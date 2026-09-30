@@ -336,8 +336,7 @@ constant or a mistyped expression.
 -- (i) every operator in the grammar, and the type it infers.
 -- Accepted fragment. The annotations check the operator results.
 
-pi : float
-pi = 3.14159
+pi = 3.141592653589793
 
 sum : int
 sum = 1 + 2
@@ -452,8 +451,8 @@ were then derived through their enclosing productions, as described below.
 | P6 | StringLit | c:9, `"in.txt"` |
 | P7 | UnitLit | b:10, `()` inside `getName(())` |
 | P8 | Punct | c:7, brackets in `Effect[...]` |
-| P9 | Op | i:8, `+` |
-| P10 | Escape | i:44, `\n` |
+| P9 | Op | i:7, `+` |
+| P10 | Escape | i:43, `\n` |
 | P11 | File | a:6, value declaration |
 | P12 | Decl | b:5, foreign declaration |
 | P13 | ForeignDecl | c:4, `foreign readFile` |
@@ -483,18 +482,18 @@ were then derived through their enclosing productions, as described below.
 | P34 | Arm | e:19, `ParseError ... -> succeed(m)` |
 | P35 | DoBlock | j:10, `work = do` |
 | P36 | Step | c:9, `raw <- readFile(...)` |
-| P37 | OpExpr | i:8, `1 + 2` |
-| P38 | Unary | i:20, `-5` |
+| P37 | OpExpr | i:7, `1 + 2` |
+| P38 | Unary | i:19, `-5` |
 | P39 | Postfix | a:18, `add(1)(2)` |
 | P40 | Suffix | f:27, call and field access |
 | P41 | Args | a:18, `(1)` and `(2)` |
 | P42 | BracedPayload | d:18, `Rect { width: 2.0, height: 3.0 }` |
 | P43 | FieldAccess | f:27, `.text` |
 | P44 | Atom | a:9, `"quill"` |
-| P45 | Paren | i:23, `(sum - 4)` |
+| P45 | Paren | i:22, `(sum - 4)` |
 | P46 | Pattern | d:12, `Circle { radius: r }` |
 | P47 | CtorPattern | d:13, `Square { side: s }` |
-| P48 | PatternName | i:48, `true` |
+| P48 | PatternName | i:47, `true` |
 | P49 | BracedPattern | e:19, `{ message: m }` |
 | P50 | FieldPattern | d:14, `width: w` |
 | P51 | InitialEnv | j:12, `fail` |

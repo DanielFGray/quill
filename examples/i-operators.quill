@@ -1,8 +1,7 @@
 -- (i) every operator in the grammar, and the type it infers.
 -- Accepted fragment. The annotations check the operator results.
 
-pi : float
-pi = 3.14159
+pi = 3.141592653589793
 
 sum : int
 sum = 1 + 2
