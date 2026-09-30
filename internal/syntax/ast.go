@@ -1,0 +1,177 @@
+package syntax
+
+import "quill/internal/types"
+
+// File contains terms and type values. Unions are the deferred S13 questions:
+// a row-variable hole in a written type refers to the Union with that Result.
+// Every member remains a types.Type; there is no second tree of type syntax.
+type File struct {
+	Name         string
+	Declarations []Decl
+	Unions       []Union
+}
+
+type Union struct {
+	Span    Span
+	Result  types.RowVar
+	Members []types.Type
+}
+
+type Decl interface{ declaration() }
+
+type ValueDecl struct {
+	Span Span
+	Name string
+	Type types.Type
+	Body Expr
+}
+type MainDecl struct {
+	Span Span
+	Type types.Type
+	Body Expr
+}
+type TypeSig struct {
+	Span Span
+	Name string
+	Type types.Type
+}
+type ForeignDecl struct {
+	Span Span
+	Name string
+	Type types.Type
+}
+type TypeDecl struct {
+	Span         Span
+	Name         string
+	Constructors []Constructor
+}
+type ErrorDecl struct {
+	Span   Span
+	Name   string
+	Fields []TypeField
+}
+type Constructor struct {
+	Span   Span
+	Name   string
+	Fields []TypeField
+}
+type TypeField struct {
+	Span Span
+	Name string
+	Type types.Type
+}
+
+func (*ValueDecl) declaration()   {}
+func (*MainDecl) declaration()    {}
+func (*TypeSig) declaration()     {}
+func (*ForeignDecl) declaration() {}
+func (*TypeDecl) declaration()    {}
+func (*ErrorDecl) declaration()   {}
+
+// ExprInfo always has a type. Computed terms start with a variable for inference;
+// literals have their known primitive type and lambdas have a function type.
+type ExprInfo struct {
+	Span Span
+	Type types.Type
+}
+
+func (e *ExprInfo) Info() *ExprInfo { return e }
+
+type Expr interface {
+	Info() *ExprInfo
+	expression()
+}
+
+type Name struct {
+	ExprInfo
+	Text string
+	Kind Kind
+}
+type Literal struct {
+	ExprInfo
+	Kind  Kind
+	Value string
+}
+type Lambda struct {
+	ExprInfo
+	Parameter Binding
+	Body      Expr
+}
+type Call struct {
+	ExprInfo
+	Function  Expr
+	Arguments []Expr
+}
+type Construct struct {
+	ExprInfo
+	Constructor Expr
+	Fields      []PayloadField
+}
+type Select struct {
+	ExprInfo
+	Value Expr
+	Field string
+}
+type Unary struct {
+	ExprInfo
+	Operator Kind
+	Operand  Expr
+}
+type Binary struct {
+	ExprInfo
+	Operator    Kind
+	Left, Right Expr
+}
+type MatchExpr struct {
+	ExprInfo
+	Value Expr
+	Arms  []Arm
+}
+type DoExpr struct {
+	ExprInfo
+	Steps []Step
+}
+type Binding struct {
+	Span Span
+	Name string
+	Type types.Var
+}
+type PayloadField struct {
+	Span  Span
+	Name  string
+	Value Expr
+}
+type Arm struct {
+	Span    Span
+	Pattern Pattern
+	Body    Expr
+}
+type Pattern struct {
+	Span   Span
+	Name   string
+	Fields []PatternField
+}
+type PatternField struct {
+	Span    Span
+	Name    string
+	Binding Binding
+}
+
+// A bare step has no binding. Its expression still has a type and must be
+// checked as an Effect by S10; the parser does not decide that semantic rule.
+type Step struct {
+	Span    Span
+	Binding *Binding
+	Value   Expr
+}
+
+func (*Name) expression()      {}
+func (*Literal) expression()   {}
+func (*Lambda) expression()    {}
+func (*Call) expression()      {}
+func (*Construct) expression() {}
+func (*Select) expression()    {}
+func (*Unary) expression()     {}
+func (*Binary) expression()    {}
+func (*MatchExpr) expression() {}
+func (*DoExpr) expression()    {}

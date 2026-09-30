@@ -1,0 +1,107 @@
+// Package syntax reads Quill source into typed terms without checking programs.
+package syntax
+
+// Token identifies a source token without interpreting a literal's value.
+type Token struct {
+	Kind Kind
+	Text string
+	Span Span
+}
+
+type Position struct {
+	Offset int
+	Line   int
+	Column int
+}
+
+// Span uses byte offsets for slicing and one-based rune columns for diagnostics.
+type Span struct{ Start, End Position }
+
+type Kind uint8
+
+const (
+	EOF Kind = iota
+	Invalid
+	LowerName
+	UpperName
+	IntLit
+	FloatLit
+	StringLit
+	Foreign
+	Type
+	Error
+	Main
+	Do
+	Match
+	True
+	False
+	Effect
+	Never
+	Int
+	String
+	Bool
+	Float
+	Unit
+	Bytes
+	LParen
+	RParen
+	LBrace
+	RBrace
+	LBracket
+	RBracket
+	Comma
+	Dot
+	Colon
+	Pipe
+	Assign
+	Bind
+	Arrow
+	Star
+	Slash
+	Plus
+	Minus
+	Concat
+	Equal
+	NotEqual
+	Less
+	LessEqual
+	Greater
+	GreaterEqual
+)
+
+func (k Kind) String() string {
+	switch k {
+	case EOF:
+		return "end of file"
+	case Invalid:
+		return "invalid token"
+	case LowerName:
+		return "LowerName"
+	case UpperName:
+		return "UpperName"
+	case IntLit:
+		return "IntLit"
+	case FloatLit:
+		return "FloatLit"
+	case StringLit:
+		return "StringLit"
+	}
+	for text, kind := range vocabulary {
+		if kind == k {
+			return text
+		}
+	}
+	return "unknown token"
+}
+
+var vocabulary = map[string]Kind{
+	"foreign": Foreign, "type": Type, "error": Error, "main": Main,
+	"do": Do, "match": Match, "true": True, "false": False,
+	"Effect": Effect, "never": Never, "int": Int, "string": String,
+	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
+	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,
+	"[": LBracket, "]": RBracket, ",": Comma, ".": Dot, ":": Colon, "|": Pipe,
+	"=": Assign, "<-": Bind, "->": Arrow, "*": Star, "/": Slash,
+	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
+	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual,
+}

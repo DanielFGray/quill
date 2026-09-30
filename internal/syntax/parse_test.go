@@ -1,0 +1,443 @@
+package syntax_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+func TestExamplesParse(t *testing.T) {
+	paths, err := filepath.Glob("../../examples/*.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 11 {
+		t.Fatalf("corpus has %d files, want 11", len(paths))
+	}
+	for _, path := range paths {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, diagnostics := syntax.Parse(path, string(source))
+			if len(diagnostics) != 0 {
+				t.Fatalf("parse failed: %v", diagnostics)
+			}
+			if file == nil || len(file.Declarations) == 0 {
+				t.Fatal("the parser lost the declarations")
+			}
+			// These files violate checker rules, not syntax. Requiring their
+			// terms here prevents the parser from enforcing S4 or exhaustiveness.
+			switch filepath.Base(path) {
+			case "g-rejected.quill":
+				main := file.Declarations[len(file.Declarations)-1].(*syntax.MainDecl)
+				if len(main.Body.(*syntax.DoExpr).Steps) != 3 {
+					t.Fatal("S4-rejected main did not retain its steps")
+				}
+			case "h-non-exhaustive-match.quill":
+				value := file.Declarations[2].(*syntax.ValueDecl)
+				match := value.Body.(*syntax.Lambda).Body.(*syntax.MatchExpr)
+				if len(match.Arms) != 2 {
+					t.Fatal("the incomplete value match was not retained")
+				}
+			case "j-do-failure.quill":
+				main := file.Declarations[0].(*syntax.MainDecl)
+				if main.Body.(*syntax.MatchExpr).Arms[0].Pattern.Name != "Stop" {
+					t.Fatal("the outside handler was lost")
+				}
+				work := file.Declarations[1].(*syntax.ValueDecl).Body.(*syntax.DoExpr)
+				if work.Steps[1].Binding != nil || work.Steps[1].Value.(*syntax.Call).Function.(*syntax.Name).Text != "fail" {
+					t.Fatal("the middle bare fail step did not parse")
+				}
+			}
+		})
+	}
+}
+
+// The snippets reduce the distinguishing source forms found by searching the
+// example corpus. Assertions inspect the public AST, not parser call sequences.
+func TestProductions(t *testing.T) {
+	cases := []struct{ production, source, want string }{
+		{"P1", "-- a comment\nx=1", "value x=int(1)"},
+		{"P2", "x=Circle", "value x=name(Circle)"},
+		{"P3", "greeting=x", "value greeting=name(x)"},
+		{"P4", "x=1", "value x=int(1)"},
+		{"P5", "x=2.0", "value x=float(2.0)"},
+		{"P6", `x="quill"`, `value x=string("quill")`},
+		{"P7", "x=()", "value x=unit"},
+		{"P8", "x:Effect[int,never,{}]", "signature x=Effect(int,never,never)"},
+		{"P9", "x=a->b", "value x=lambda(a,name(b))"},
+		{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
+		{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
+		{"P12", "foreign getName:unit->{io:getName:unit->string}", "foreign getName=(unit -> {io:{getName:(unit -> string)|never}|never})"},
+		{"P13", "foreign readFile:string->{file:readFile:string->bytes}", "foreign readFile=(string -> {file:{readFile:(string -> bytes)|never}|never})"},
+		{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
+		{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
+		{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
+		{"P17", "size=1", "value size=int(1)"},
+		{"P17a", "size:int", "signature size=int"},
+		{"P17b", "main=do{succeed(())}", "main=do[call(name(succeed),unit)]"},
+		{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
+		{"P19", "error Stop{message:string}", "error Stop{message:string}"},
+		{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
+		{"P20", "x:int", "signature x=int"},
+		{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
+		{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
+		{"P23", "x:string", "signature x=string"},
+		{"P24", "x:Effect[int,never,never]", "signature x=Effect(int,never,never)"},
+		{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
+		{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
+		{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
+		{"P28", "x:Shape", "signature x=Shape"},
+		{"P29", "x:float", "signature x=float"},
+		{"P30", "x=do{succeed(1)}", "value x=do[call(name(succeed),int(1))]"},
+		{"P31", "x=a->b", "value x=lambda(a,name(b))"},
+		{"P32", "x=a->a", "value x=lambda(a,name(a))"},
+		{"P33", "x=match a{}", "value x=match(name(a),)"},
+		{"P34", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
+		{"P35", "x=do{}", "value x=do[]"},
+		{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
+		{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
+		{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
+		{"P38", "x=-5", "value x=-(int(5))"},
+		{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
+		{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
+		{"P41", "x=getName()", "value x=call(name(getName),unit)"},
+		{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
+		{"P43", "x=line.text", "value x=select(name(line),text)"},
+		{"P44", "x=1", "value x=int(1)"},
+		{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
+		{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
+		{"P47", "x=match a{Circle{radius:r}->r}", "value x=match(name(a),Circle{radius:r}:name(r))"},
+		{"P48", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
+		{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
+		{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
+		{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
+	}
+	if len(cases) != 55 {
+		t.Fatalf("have %d cases, want 55", len(cases))
+	}
+	for _, c := range cases {
+		t.Run(c.production, func(t *testing.T) {
+			file, diagnostics := syntax.Parse("snippet.quill", c.source)
+			if len(diagnostics) != 0 {
+				t.Fatalf("%s: %v", c.source, diagnostics)
+			}
+			if got := describeFile(file); got != c.want {
+				t.Fatalf("AST = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTypeValuesAndInferenceHoles(t *testing.T) {
+	file, diagnostics := syntax.Parse("types.quill", "id:a->a\nid=x->x\nother:a->a\nrow:{io:Io,log:Log|r}\nx:Effect[a,e,r]")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	sig := file.Declarations[0].(*syntax.TypeSig).Type.(types.Func)
+	if sig.Domain().(types.Var).Name != sig.Codomain().(types.Var).Name {
+		t.Fatal("repeated type variables lost their identity")
+	}
+	other := file.Declarations[2].(*syntax.TypeSig).Type.(types.Func)
+	if sig.Domain().(types.Var).Name == other.Domain().(types.Var).Name {
+		t.Fatal("unrelated annotations captured each other's variables")
+	}
+	value := file.Declarations[1].(*syntax.ValueDecl)
+	if _, ok := value.Type.(types.Var); !ok {
+		t.Fatal("an unannotated binding has no inference variable")
+	}
+	lambda := value.Body.(*syntax.Lambda)
+	if lambda.Parameter.Type.Name == "" || lambda.Body.Info().Type == nil {
+		t.Fatal("a lambda parameter or body has a missing type")
+	}
+	if lambda.Parameter.Type.Name == lambda.Body.Info().Type.(types.Var).Name {
+		t.Fatal("a name reference was resolved before inference")
+	}
+	row := file.Declarations[3].(*syntax.TypeSig).Type.(types.RowExtend)
+	tail := row.Tail().(types.RowExtend).Tail().(types.RowVar)
+	if strings.Join(tail.Lacks, ",") != "io,log" {
+		t.Fatalf("lacks = %v, want io,log", tail.Lacks)
+	}
+	app := file.Declarations[4].(*syntax.TypeSig).Type.(types.Apply)
+	if app.Con.Name != "Effect" || app.Con.Params[2].Variance != types.Contravariant {
+		t.Fatal("constructor metadata was not preserved")
+	}
+	if _, ok := app.Args[0].(types.Var); !ok {
+		t.Fatal("A is not a type variable")
+	}
+	for _, arg := range app.Args[1:] {
+		if _, ok := arg.(types.RowVar); !ok {
+			t.Fatal("E/R is not a row variable")
+		}
+	}
+}
+
+func TestUnionQuestionDefersS13(t *testing.T) {
+	file, diagnostics := syntax.Parse("union.quill", "x:(e|f)\ny:(ParseError|tail)")
+	if len(diagnostics) != 0 {
+		t.Fatalf("S13 belongs to the checker: %v", diagnostics)
+	}
+	if len(file.Unions) != 2 {
+		t.Fatalf("got %d union questions, want 2", len(file.Unions))
+	}
+	for i, union := range file.Unions {
+		if len(union.Members) != 2 {
+			t.Fatal("a union member was lost")
+		}
+		if !types.Equal(file.Declarations[i].(*syntax.TypeSig).Type, union.Result) {
+			t.Fatal("a union question is not linked to its type hole")
+		}
+	}
+	first := file.Unions[0]
+	a, aOK := first.Members[0].(types.RowVar)
+	b, bOK := first.Members[1].(types.RowVar)
+	if !aOK || !bOK || a.Name == b.Name {
+		t.Fatal("the parser merged or discarded the two row variables")
+	}
+	if got := describeType(file.Unions[1].Members[0], file); got != "ParseError" {
+		t.Fatalf("named case = %s", got)
+	}
+}
+
+func TestAnnotationIsWrittenOnce(t *testing.T) {
+	for _, source := range []string{"x:int\nx:int=1", "x:int=1\nx:int", "x:int\nx:int"} {
+		_, diagnostics := syntax.Parse("annotation.quill", source)
+		if len(diagnostics) != 1 || diagnostics[0].Production != "P17/P17a annotation check" {
+			t.Fatalf("%q: %v", source, diagnostics)
+		}
+	}
+}
+
+func TestD28aAndReservedNames(t *testing.T) {
+	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int", "x={}"} {
+		t.Run(source, func(t *testing.T) {
+			_, diagnostics := syntax.Parse("bad.quill", source)
+			if len(diagnostics) == 0 {
+				t.Fatalf("accepted %q", source)
+			}
+		})
+	}
+	file, diagnostics := syntax.Parse("lambda.quill", "x=y->f(x)")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	if got := describeFile(file); got != "value x=lambda(y,call(name(f),name(x)))" {
+		t.Fatalf("lambda call = %s", got)
+	}
+	file, diagnostics = syntax.Parse("main.quill", "main:Effect[unit,never,{}]=succeed(())")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	main, ok := file.Declarations[0].(*syntax.MainDecl)
+	if !ok || !types.Equal(main.Type, types.Apply{Con: types.Effect, Args: []types.Type{types.Unit, types.RowEmpty{}, types.RowEmpty{}}}) {
+		t.Fatal("annotated main did not retain its type value")
+	}
+}
+
+func TestDelimitedLists(t *testing.T) {
+	for _, c := range []struct{ source, want string }{
+		{"x=f(1,2,)", "value x=call(name(f),int(1),int(2))"},
+		{"x=do{a<-f(),g(),}", "value x=do[a<-call(name(f),unit),call(name(g),unit)]"},
+		{"x=Point{x:1,y:2,}", "value x=construct(name(Point),x:int(1),y:int(2))"},
+		{"x=match a{Point{x:n,}->n,}", "value x=match(name(a),Point{x:n}:name(n))"},
+		{"error Stop{message:string,}", "error Stop{message:string}"},
+		{"x:Effect[int,never,{},]", "signature x=Effect(int,never,never)"},
+		{"x:{file:bytes,|r}", "signature x={file:bytes|row(r)}"},
+	} {
+		file, diagnostics := syntax.Parse("list.quill", c.source)
+		if len(diagnostics) != 0 {
+			t.Fatal(diagnostics)
+		}
+		if got := describeFile(file); got != c.want {
+			t.Fatalf("%s: got %s, want %s", c.source, got, c.want)
+		}
+	}
+	for _, source := range []string{"x=f(1,,)", "x=do{f(),,}", "x=Point{x:1,,}", "x=match a{Point->1,,}", "error Stop{x:int,,}"} {
+		_, diagnostics := syntax.Parse("list.quill", source)
+		if len(diagnostics) == 0 {
+			t.Fatalf("accepted repeated comma: %s", source)
+		}
+	}
+}
+
+func TestNesting5000(t *testing.T) {
+	sources := map[string]string{
+		"parentheses": "x=" + strings.Repeat("(", 5000) + "1" + strings.Repeat(")", 5000),
+		"lambdas":     "x=" + strings.Repeat("a->", 5000) + "1",
+		"payloads":    "x=" + strings.Repeat("Point{x:", 5000) + "1" + strings.Repeat("}", 5000),
+	}
+	for name, source := range sources {
+		t.Run(name, func(t *testing.T) {
+			file, diagnostics := syntax.Parse(name, source)
+			if len(diagnostics) != 0 {
+				t.Fatalf("5000 levels: %v", diagnostics)
+			}
+			value := file.Declarations[0].(*syntax.ValueDecl).Body
+			for i := 0; i < 5000 && name != "parentheses"; i++ {
+				if name == "lambdas" {
+					value = value.(*syntax.Lambda).Body
+				} else {
+					value = value.(*syntax.Construct).Fields[0].Value
+				}
+			}
+			if literal, ok := value.(*syntax.Literal); !ok || literal.Value != "1" {
+				t.Fatal("nesting changed the innermost value")
+			}
+		})
+	}
+	_, diagnostics := syntax.Parse("excess.quill", "x="+strings.Repeat("(", 10000)+"1"+strings.Repeat(")", 10000))
+	if len(diagnostics) != 1 || diagnostics[0].Production != "P30 Expr" {
+		t.Fatalf("excess nesting did not report a normal diagnostic: count=%d", len(diagnostics))
+	}
+}
+
+func TestMatchDelimiterAndNestedConstruction(t *testing.T) {
+	for _, c := range []struct{ source, want string }{
+		{"x=match Point{x:1}{}", "value x=match(construct(name(Point),x:int(1)),)"},
+		{"x=match a{}{}", "value x=match(construct(name(a),),)"},
+		{"x=Point{origin:Point{x:1,y:2}}", "value x=construct(name(Point),origin:construct(name(Point),x:int(1),y:int(2)))"},
+		{"x=match (match a{}){}", "value x=match(match(name(a),),)"},
+	} {
+		file, diagnostics := syntax.Parse("nested.quill", c.source)
+		if len(diagnostics) != 0 {
+			t.Fatal(diagnostics)
+		}
+		if got := describeFile(file); got != c.want {
+			t.Fatalf("%s: %s, want %s", c.source, got, c.want)
+		}
+	}
+}
+
+func describeFile(file *syntax.File) string {
+	if file == nil {
+		return "nil"
+	}
+	var parts []string
+	for _, decl := range file.Declarations {
+		switch d := decl.(type) {
+		case *syntax.ValueDecl:
+			parts = append(parts, "value "+d.Name+"="+describeExpr(d.Body))
+		case *syntax.MainDecl:
+			parts = append(parts, "main="+describeExpr(d.Body))
+		case *syntax.TypeSig:
+			parts = append(parts, "signature "+d.Name+"="+describeType(d.Type, file))
+		case *syntax.ForeignDecl:
+			parts = append(parts, "foreign "+d.Name+"="+describeType(d.Type, file))
+		case *syntax.ErrorDecl:
+			parts = append(parts, "error "+d.Name+describeFields(d.Fields, file))
+		case *syntax.TypeDecl:
+			var constructors []string
+			for _, c := range d.Constructors {
+				constructors = append(constructors, c.Name+describeFields(c.Fields, file))
+			}
+			parts = append(parts, "adt "+d.Name+"="+strings.Join(constructors, "|"))
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
+func describeFields(fields []syntax.TypeField, file *syntax.File) string {
+	var parts []string
+	for _, field := range fields {
+		parts = append(parts, field.Name+":"+describeType(field.Type, file))
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+func describeType(typ types.Type, file *syntax.File) string {
+	switch node := typ.(type) {
+	case types.RowVar:
+		for _, union := range file.Unions {
+			if union.Result.Name == node.Name {
+				var parts []string
+				for _, member := range union.Members {
+					parts = append(parts, describeType(member, file))
+				}
+				return "union(" + strings.Join(parts, ",") + ")"
+			}
+		}
+		return "row(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"
+	case types.Var:
+		return "var(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"
+	case types.Func:
+		return "(" + describeType(node.Domain(), file) + " -> " + describeType(node.Codomain(), file) + ")"
+	case types.RowExtend:
+		return "{" + node.Label + ":" + describeType(node.Value(), file) + "|" + describeType(node.Tail(), file) + "}"
+	case types.Apply:
+		if len(node.Args) == 0 {
+			return node.Con.Name
+		}
+		var parts []string
+		for _, arg := range node.Args {
+			parts = append(parts, describeType(arg, file))
+		}
+		return node.Con.Name + "(" + strings.Join(parts, ",") + ")"
+	}
+	return types.Print(typ)
+}
+
+func describeExpr(expr syntax.Expr) string {
+	switch e := expr.(type) {
+	case *syntax.Name:
+		return "name(" + e.Text + ")"
+	case *syntax.Literal:
+		switch e.Kind {
+		case syntax.IntLit:
+			return "int(" + e.Value + ")"
+		case syntax.FloatLit:
+			return "float(" + e.Value + ")"
+		case syntax.StringLit:
+			return fmt.Sprintf("string(%q)", e.Value)
+		case syntax.Unit:
+			return "unit"
+		}
+	case *syntax.Lambda:
+		return "lambda(" + e.Parameter.Name + "," + describeExpr(e.Body) + ")"
+	case *syntax.Call:
+		parts := []string{describeExpr(e.Function)}
+		for _, arg := range e.Arguments {
+			parts = append(parts, describeExpr(arg))
+		}
+		return "call(" + strings.Join(parts, ",") + ")"
+	case *syntax.Construct:
+		var parts []string
+		for _, field := range e.Fields {
+			parts = append(parts, field.Name+":"+describeExpr(field.Value))
+		}
+		return "construct(" + describeExpr(e.Constructor) + "," + strings.Join(parts, ",") + ")"
+	case *syntax.Select:
+		return "select(" + describeExpr(e.Value) + "," + e.Field + ")"
+	case *syntax.Unary:
+		return e.Operator.String() + "(" + describeExpr(e.Operand) + ")"
+	case *syntax.Binary:
+		return e.Operator.String() + "(" + describeExpr(e.Left) + "," + describeExpr(e.Right) + ")"
+	case *syntax.DoExpr:
+		var parts []string
+		for _, step := range e.Steps {
+			prefix := ""
+			if step.Binding != nil {
+				prefix = step.Binding.Name + "<-"
+			}
+			parts = append(parts, prefix+describeExpr(step.Value))
+		}
+		return "do[" + strings.Join(parts, ",") + "]"
+	case *syntax.MatchExpr:
+		var parts []string
+		for _, arm := range e.Arms {
+			var fields []string
+			for _, field := range arm.Pattern.Fields {
+				fields = append(fields, field.Name+":"+field.Binding.Name)
+			}
+			parts = append(parts, arm.Pattern.Name+"{"+strings.Join(fields, ",")+"}:"+describeExpr(arm.Body))
+		}
+		return "match(" + describeExpr(e.Value) + "," + strings.Join(parts, ",") + ")"
+	}
+	return "unknown"
+}

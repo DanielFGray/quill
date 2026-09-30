@@ -1,0 +1,780 @@
+package syntax
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"quill/internal/types"
+)
+
+// Parse returns complete declarations and located diagnostics. Programs with
+// semantic errors still parse: exhaustiveness, the main boundary and S13 belong
+// to the checker. A declaration with a syntax error is not returned as valid.
+func Parse(name, source string) (*File, []Diagnostic) {
+	tokens, diagnostics := Lex(name, source)
+	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics, stops: map[int]bool{}}
+	file := &File{Name: name}
+	for p.token().Kind != EOF {
+		start := p.mark()
+		p.scope++
+		decl, err := p.readDecl()
+		if err != nil {
+			if err.Token.Kind != Invalid {
+				p.diagnostics = append(p.diagnostics, *err)
+			}
+			p.unions = p.unions[:start.unions]
+			p.recover(start.pos)
+			continue
+		}
+		file.Declarations = append(file.Declarations, decl)
+	}
+	p.checkAnnotations()
+	file.Unions = p.unions
+	slices.SortStableFunc(p.diagnostics, func(a, b Diagnostic) int { return a.Token.Span.Start.Offset - b.Token.Span.Start.Offset })
+	return file, p.diagnostics
+}
+
+// Go's stack grows, but untrusted input must not grow it without a bound. The
+// limit admits the 5000-level corpus contract and reports excess nesting normally.
+const maxNesting = 8192
+
+type parser struct {
+	name, source            string
+	tokens                  []Token
+	pos, next, scope, depth int
+	stops                   map[int]bool
+	unions                  []Union
+	annotations             []annotation
+	diagnostics             []Diagnostic
+}
+
+type annotation struct {
+	name   string
+	token  Token
+	inline bool
+}
+type checkpoint struct{ pos, next, unions int }
+
+func (p *parser) readDecl() (Decl, *Diagnostic) {
+	start := p.token()
+	switch start.Kind {
+	case Foreign:
+		p.pos++
+		name, err := p.expect(LowerName, "P13 ForeignDecl")
+		if err != nil {
+			return nil, err
+		}
+		if _, err = p.expect(Colon, "P13 ForeignDecl"); err != nil {
+			return nil, err
+		}
+		typ, err := p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		return &ForeignDecl{Span: p.span(start), Name: name.Text, Type: typ}, nil
+	case Type:
+		return p.readTypeDecl()
+	case Error:
+		p.pos++
+		name, err := p.expect(UpperName, "P16 ErrorDecl")
+		if err != nil {
+			return nil, err
+		}
+		fields, err := p.readTypeFields()
+		if err != nil {
+			return nil, err
+		}
+		return &ErrorDecl{Span: p.span(start), Name: name.Text, Fields: fields}, nil
+	case Main, LowerName:
+		return p.readValueDecl()
+	}
+	return nil, p.fail("P12 Decl", "start a foreign, type, error, signature, main or value declaration")
+}
+
+func (p *parser) readValueDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	var typ types.Type = p.fresh()
+	written := p.match(Colon)
+	if written {
+		var err *Diagnostic
+		typ, err = p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		if p.token().Kind != Assign && start.Kind == LowerName {
+			p.annotations = append(p.annotations, annotation{name: start.Text, token: start})
+			return &TypeSig{Span: p.span(start), Name: start.Text, Type: typ}, nil
+		}
+	}
+	production := "P17 ValueDecl"
+	if start.Kind == Main {
+		production = "P17b MainDecl"
+	}
+	if _, err := p.expect(Assign, production); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if written {
+		p.annotations = append(p.annotations, annotation{name: start.Text, token: start, inline: true})
+	}
+	if start.Kind == Main {
+		return &MainDecl{Span: p.span(start), Type: typ, Body: body}, nil
+	}
+	return &ValueDecl{Span: p.span(start), Name: start.Text, Type: typ, Body: body}, nil
+}
+
+func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(UpperName, "P14 TypeDecl")
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Assign, "P14 TypeDecl"); err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Pipe, "P14 TypeDecl"); err != nil {
+		return nil, err
+	}
+	var constructors []Constructor
+	for {
+		ctor, err := p.expect(UpperName, "P15 Constructor")
+		if err != nil {
+			return nil, err
+		}
+		var fields []TypeField
+		if p.token().Kind == LBrace {
+			fields, err = p.readTypeFields()
+			if err != nil {
+				return nil, err
+			}
+		}
+		constructors = append(constructors, Constructor{Span: p.span(ctor), Name: ctor.Text, Fields: fields})
+		if !p.match(Pipe) {
+			break
+		}
+	}
+	return &TypeDecl{Span: p.span(start), Name: name.Text, Constructors: constructors}, nil
+}
+
+func (p *parser) readTypeFields() ([]TypeField, *Diagnostic) {
+	if _, err := p.expect(LBrace, "P18 BracedFields"); err != nil {
+		return nil, err
+	}
+	return readItems(p, RBrace, "P18 BracedFields", p.readTypeField)
+}
+
+func (p *parser) readTypeField() (TypeField, *Diagnostic) {
+	name, err := p.expect(LowerName, "P19 Field")
+	if err != nil {
+		return TypeField{}, err
+	}
+	if _, err = p.expect(Colon, "P19 Field"); err != nil {
+		return TypeField{}, err
+	}
+	typ, err := p.readType(false)
+	if err != nil {
+		return TypeField{}, err
+	}
+	return TypeField{Span: p.span(name), Name: name.Text, Type: typ}, nil
+}
+
+// readType implements P20's ordered choice, not an operator precedence table.
+// LabelType wins first. ArrowType tries its SimpleType prefix next; without an
+// arrow that already-read prefix is the SimpleType alternative, so nested type
+// forms are not read twice. The right Type gives arrows their right association.
+func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
+	if err := p.enter("P20 Type"); err != nil {
+		return nil, err
+	}
+	defer p.leave()
+	if p.token().Kind == LowerName && p.peek(1).Kind == Colon {
+		label := p.take()
+		p.pos++
+		value, err := p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		return types.Member(label.Text, value, types.RowEmpty{}), nil
+	}
+	domain, err := p.readSimpleType()
+	if err != nil {
+		return nil, err
+	}
+	if p.match(Arrow) {
+		codomain, err := p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		return types.Arrow(domain, codomain), nil
+	}
+	if row {
+		if variable, ok := domain.(types.Var); ok {
+			return types.RowVar{Name: variable.Name, Level: variable.Level}, nil
+		}
+	}
+	return domain, nil
+}
+
+func (p *parser) readSimpleType() (types.Type, *Diagnostic) {
+	token := p.token()
+	switch token.Kind {
+	case LBrace:
+		return p.readRecordType()
+	case LParen:
+		return p.readUnionType()
+	case LowerName:
+		p.pos++
+		return types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + token.Text, Level: 1}, nil
+	case UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
+		p.pos++
+		return p.readNamedType(token)
+	}
+	return nil, p.fail("P23 SimpleType", "use a named type, variable, record row or union")
+}
+
+func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
+	con := types.NewCon(token.Text)
+	if token.Kind == Effect {
+		con = types.Effect
+	}
+	if p.match(LBracket) {
+		args, err := p.readTypeArguments(con)
+		if err != nil {
+			return nil, err
+		}
+		return types.Apply{Con: con, Args: args}, nil
+	}
+	switch token.Kind {
+	case Int:
+		return types.Int, nil
+	case String:
+		return types.String, nil
+	case Bool:
+		return types.Bool, nil
+	case Float:
+		return types.Float, nil
+	case Unit:
+		return types.Unit, nil
+	case Never:
+		return types.RowEmpty{}, nil
+	}
+	return types.Apply{Con: con}, nil
+}
+
+func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
+	var args []types.Type
+	if p.match(RBracket) {
+		return args, nil
+	}
+	for {
+		row := len(args) < len(con.Params) && con.Params[len(args)].Row
+		arg, err := p.readType(row)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, arg)
+		if !p.match(Comma) || p.token().Kind == RBracket {
+			break
+		}
+	}
+	if _, err := p.expect(RBracket, "P24 AppType"); err != nil {
+		return nil, err
+	}
+	return args, nil
+}
+
+func (p *parser) readRecordType() (types.Type, *Diagnostic) {
+	p.pos++
+	var entries []types.Entry
+	var tail types.Type = types.RowEmpty{}
+	if p.match(RBrace) {
+		return tail, nil
+	}
+	for {
+		label, err := p.expect(LowerName, "P21 LabelType")
+		if err != nil {
+			return nil, err
+		}
+		if _, err = p.expect(Colon, "P21 LabelType"); err != nil {
+			return nil, err
+		}
+		value, err := p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, types.Entry{Label: label.Text, Type: value})
+		if !p.match(Comma) || p.token().Kind == RBrace || p.token().Kind == Pipe {
+			break
+		}
+	}
+	// P25 owns this pipe because its surrounding delimiter is a record brace.
+	// P14's constructor pipes and P26's union pipes are read in their own contexts.
+	if p.match(Pipe) {
+		var err *Diagnostic
+		tail, err = p.readRowTail(entries)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := p.expect(RBrace, "P25 BracedType"); err != nil {
+		return nil, err
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		tail = types.Member(entries[i].Label, entries[i].Type, tail)
+	}
+	return tail, nil
+}
+
+func (p *parser) readRowTail(entries []types.Entry) (types.Type, *Diagnostic) {
+	name, err := p.expect(LowerName, "P27 VarName")
+	if err != nil {
+		return nil, err
+	}
+	var labels []string
+	for _, entry := range entries {
+		labels = append(labels, entry.Label)
+	}
+	slices.Sort(labels)
+	labels = slices.Compact(labels)
+	return types.RowVar{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + name.Text, Level: 1, Lacks: labels}, nil
+}
+
+// Every P26 union retains its members through the same deferral path. The
+// checker validates S13 and binds Result to the resulting row. Even (e | f)
+// parses without losing either variable or inventing a concrete case label.
+func (p *parser) readUnionType() (types.Type, *Diagnostic) {
+	start := p.take()
+	var members []types.Type
+	for {
+		member, err := p.readType(true)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, member)
+		if !p.match(Pipe) {
+			break
+		}
+	}
+	if _, err := p.expect(RParen, "P26 UnionType"); err != nil {
+		return nil, err
+	}
+	fresh := p.fresh()
+	result := types.RowVar{Name: fresh.Name, Level: fresh.Level}
+	p.unions = append(p.unions, Union{Span: p.span(start), Result: result, Members: members})
+	return result, nil
+}
+
+func (p *parser) readExpr() (Expr, *Diagnostic) {
+	if err := p.enter("P30 Expr"); err != nil {
+		return nil, err
+	}
+	defer p.leave()
+	if p.token().Kind == LowerName && p.peek(1).Kind == Arrow {
+		name := p.take()
+		p.pos++
+		parameter := p.binding(name)
+		body, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		info := ExprInfo{Span: p.span(name), Type: types.Arrow(parameter.Type, body.Info().Type)}
+		return &Lambda{ExprInfo: info, Parameter: parameter, Body: body}, nil
+	}
+	switch p.token().Kind {
+	case Match:
+		return p.readMatch()
+	case Do:
+		return p.readDo()
+	}
+	return p.readBinary(1)
+}
+
+func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
+	left, err := p.readUnary()
+	if err != nil {
+		return nil, err
+	}
+	for {
+		op := p.token()
+		rank := binaryRank(op.Kind)
+		if rank < minimum {
+			return left, nil
+		}
+		p.pos++
+		right, err := p.readBinary(rank + 1)
+		if err != nil {
+			return nil, err
+		}
+		left = &Binary{ExprInfo: p.info(left.Info().Span.Start, right.Info().Span.End), Operator: op.Kind, Left: left, Right: right}
+	}
+}
+
+func binaryRank(kind Kind) int {
+	switch kind {
+	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
+		return 1
+	case Plus, Minus, Concat:
+		return 2
+	case Star, Slash:
+		return 3
+	}
+	return 0
+}
+
+func (p *parser) readUnary() (Expr, *Diagnostic) {
+	var operators []Token
+	for p.token().Kind == Minus {
+		operators = append(operators, p.take())
+	}
+	value, err := p.readPostfix()
+	if err != nil {
+		return nil, err
+	}
+	for i := len(operators) - 1; i >= 0; i-- {
+		value = &Unary{ExprInfo: p.info(operators[i].Span.Start, value.Info().Span.End), Operator: Minus, Operand: value}
+	}
+	return value, nil
+}
+
+func (p *parser) readPostfix() (Expr, *Diagnostic) {
+	value, err := p.readAtom()
+	if err != nil {
+		return nil, err
+	}
+	for {
+		switch p.token().Kind {
+		case LParen:
+			args, err := p.readArguments()
+			if err != nil {
+				return nil, err
+			}
+			value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
+		case LBrace:
+			if p.stops[p.pos] || (p.peek(1).Kind != LowerName && p.peek(1).Kind != RBrace) {
+				return value, nil
+			}
+			fields, err := p.readPayload()
+			if err != nil {
+				return nil, err
+			}
+			value = &Construct{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Constructor: value, Fields: fields}
+		case Dot:
+			p.pos++
+			field, err := p.expect(LowerName, "P43 FieldAccess")
+			if err != nil {
+				return nil, err
+			}
+			value = &Select{ExprInfo: p.info(value.Info().Span.Start, field.Span.End), Value: value, Field: field.Text}
+		default:
+			return value, nil
+		}
+	}
+}
+
+func (p *parser) readArguments() ([]Expr, *Diagnostic) {
+	start := p.take()
+	args, err := readItems(p, RParen, "P41 Args", p.readExpr)
+	if err != nil {
+		return nil, err
+	}
+	if len(args) == 0 {
+		// The grammar gives f() the same unit argument as f(()). There is no
+		// zero-argument function for the checker to infer as a separate case.
+		return []Expr{&Literal{ExprInfo: ExprInfo{Span: p.span(start), Type: types.Unit}, Kind: Unit}}, nil
+	}
+	return args, nil
+}
+
+func (p *parser) readPayload() ([]PayloadField, *Diagnostic) {
+	p.pos++
+	return readItems(p, RBrace, "P42 BracedPayload", p.readPayloadField)
+}
+
+func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
+	name, err := p.expect(LowerName, "P19a PayloadField")
+	if err != nil {
+		return PayloadField{}, err
+	}
+	if _, err = p.expect(Colon, "P19a PayloadField"); err != nil {
+		return PayloadField{}, err
+	}
+	value, err := p.readExpr()
+	if err != nil {
+		return PayloadField{}, err
+	}
+	return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
+}
+
+func (p *parser) readAtom() (Expr, *Diagnostic) {
+	token := p.token()
+	switch token.Kind {
+	case LowerName, UpperName:
+		p.pos++
+		return &Name{ExprInfo: p.info(token.Span.Start, token.Span.End), Text: token.Text, Kind: token.Kind}, nil
+	case IntLit, FloatLit, StringLit:
+		p.pos++
+		typ := types.Int
+		value := token.Text
+		if token.Kind == FloatLit {
+			typ = types.Float
+		}
+		if token.Kind == StringLit {
+			typ = types.String
+			value = escapes.Replace(token.Text[1 : len(token.Text)-1])
+		}
+		return &Literal{ExprInfo: ExprInfo{Span: token.Span, Type: typ}, Kind: token.Kind, Value: value}, nil
+	case LParen:
+		p.pos++
+		if p.match(RParen) {
+			return &Literal{ExprInfo: ExprInfo{Span: p.span(token), Type: types.Unit}, Kind: Unit}, nil
+		}
+		value, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(RParen, "P45 Paren"); err != nil {
+			return nil, err
+		}
+		value.Info().Span = p.span(token)
+		return value, nil
+	}
+	return nil, p.fail("P44 Atom", "use a name, literal, unit or parenthesised expression")
+}
+
+var escapes = strings.NewReplacer("\\n", "\n", "\\t", "\t", "\\r", "\r", "\\\"", "\"", "\\\\", "\\")
+
+func (p *parser) readDo() (Expr, *Diagnostic) {
+	start := p.take()
+	if _, err := p.expect(LBrace, "P35 DoBlock"); err != nil {
+		return nil, err
+	}
+	steps, err := readItems(p, RBrace, "P35 DoBlock", p.readStep)
+	if err != nil {
+		return nil, err
+	}
+	return &DoExpr{ExprInfo: p.info(start.Span.Start, p.previous().Span.End), Steps: steps}, nil
+}
+
+func (p *parser) readStep() (Step, *Diagnostic) {
+	start := p.token()
+	var binding *Binding
+	if p.token().Kind == LowerName && p.peek(1).Kind == Bind {
+		name := p.take()
+		p.pos++
+		b := p.binding(name)
+		binding = &b
+	}
+	value, err := p.readExpr()
+	if err != nil {
+		return Step{}, err
+	}
+	return Step{Span: p.span(start), Binding: binding, Value: value}, nil
+}
+
+// P33's delimiter can also start P42's optional postfix payload. Try complete
+// productions, including a shorter scrutinee if greedy postfix parsing consumed
+// the body brace. This is grammar backtracking, not a restriction on scrutinees.
+func (p *parser) readMatch() (Expr, *Diagnostic) {
+	start := p.take()
+	mark := p.mark()
+	result, best := p.matchBody(start)
+	if best == nil {
+		return result, nil
+	}
+	end := p.pos
+	for candidate := end - 1; candidate >= mark.pos; candidate-- {
+		if p.tokens[candidate].Kind != LBrace || p.stops[candidate] {
+			continue
+		}
+		p.restore(mark)
+		p.stops[candidate] = true
+		result, err := p.matchBody(start)
+		delete(p.stops, candidate)
+		if err == nil {
+			return result, nil
+		}
+		if err.Token.Span.Start.Offset > best.Token.Span.Start.Offset {
+			best = err
+		}
+	}
+	p.restore(mark)
+	return nil, best
+}
+
+func (p *parser) matchBody(start Token) (Expr, *Diagnostic) {
+	value, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(LBrace, "P33 Match"); err != nil {
+		return nil, err
+	}
+	arms, err := readItems(p, RBrace, "P33 Match", p.readArm)
+	if err != nil {
+		return nil, err
+	}
+	return &MatchExpr{ExprInfo: p.info(start.Span.Start, p.previous().Span.End), Value: value, Arms: arms}, nil
+}
+
+func (p *parser) readArm() (Arm, *Diagnostic) {
+	pattern, err := p.readPattern()
+	if err != nil {
+		return Arm{}, err
+	}
+	if _, err = p.expect(Arrow, "P34 Arm"); err != nil {
+		return Arm{}, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return Arm{}, err
+	}
+	return Arm{Span: Span{pattern.Span.Start, body.Info().Span.End}, Pattern: pattern, Body: body}, nil
+}
+
+func (p *parser) readPattern() (Pattern, *Diagnostic) {
+	name := p.token()
+	if name.Kind != UpperName && name.Kind != True && name.Kind != False {
+		return Pattern{}, p.fail("P48 PatternName", "use a constructor or boolean pattern name")
+	}
+	p.pos++
+	pattern := Pattern{Name: name.Text}
+	if p.match(LBrace) {
+		fields, err := readItems(p, RBrace, "P49 BracedPattern", p.readPatternField)
+		if err != nil {
+			return Pattern{}, err
+		}
+		pattern.Fields = fields
+	}
+	pattern.Span = p.span(name)
+	return pattern, nil
+}
+
+func (p *parser) readPatternField() (PatternField, *Diagnostic) {
+	field, err := p.expect(LowerName, "P50 FieldPattern")
+	if err != nil {
+		return PatternField{}, err
+	}
+	if _, err = p.expect(Colon, "P50 FieldPattern"); err != nil {
+		return PatternField{}, err
+	}
+	bound, err := p.expect(LowerName, "P50 FieldPattern")
+	if err != nil {
+		return PatternField{}, err
+	}
+	return PatternField{Span: p.span(field), Name: field.Text, Binding: p.binding(bound)}, nil
+}
+
+// All comma-delimited productions permit an empty list and one trailing comma.
+// The item reader supplies the production-specific content and diagnostics.
+func readItems[T any](p *parser, close Kind, production string, read func() (T, *Diagnostic)) ([]T, *Diagnostic) {
+	var items []T
+	if p.match(close) {
+		return items, nil
+	}
+	for {
+		item, err := read()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+		if !p.match(Comma) || p.token().Kind == close {
+			break
+		}
+	}
+	if _, err := p.expect(close, production); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (p *parser) checkAnnotations() {
+	seen := map[string]annotation{}
+	for _, check := range p.annotations {
+		if prior, ok := seen[check.name]; ok && (!check.inline || !prior.inline) {
+			p.diagnostics = append(p.diagnostics, *located(p.name, p.source, check.token, "P17/P17a annotation check", "write the binding's type only once"))
+		}
+		seen[check.name] = check
+	}
+}
+
+// Recovery uses a later declaration head at the original indentation to avoid
+// treating fields and inner bindings as independent top-level declarations.
+func (p *parser) recover(start int) {
+	anchor := p.tokens[start].Span.Start
+	if p.pos <= start {
+		p.pos = start + 1
+	}
+	for p.token().Kind != EOF {
+		token := p.token()
+		if token.Span.Start.Line > anchor.Line && token.Span.Start.Column <= anchor.Column && p.declarationHead() {
+			return
+		}
+		p.pos++
+	}
+}
+
+func (p *parser) declarationHead() bool {
+	switch p.token().Kind {
+	case Foreign, Type, Error, Main:
+		return true
+	case LowerName:
+		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon
+	}
+	return false
+}
+
+func (p *parser) fresh() types.Var {
+	p.next++
+	return types.Var{Name: p.name + "/term/" + strconv.Itoa(p.next), Level: 1}
+}
+func (p *parser) binding(token Token) Binding {
+	return Binding{Span: token.Span, Name: token.Text, Type: p.fresh()}
+}
+func (p *parser) info(start, end Position) ExprInfo {
+	return ExprInfo{Span: Span{start, end}, Type: p.fresh()}
+}
+func (p *parser) span(start Token) Span { return Span{start.Span.Start, p.previous().Span.End} }
+func (p *parser) mark() checkpoint      { return checkpoint{p.pos, p.next, len(p.unions)} }
+func (p *parser) restore(mark checkpoint) {
+	p.pos = mark.pos
+	p.next = mark.next
+	p.unions = p.unions[:mark.unions]
+}
+func (p *parser) token() Token            { return p.tokens[p.pos] }
+func (p *parser) peek(distance int) Token { return p.tokens[min(p.pos+distance, len(p.tokens)-1)] }
+func (p *parser) previous() Token         { return p.tokens[max(0, p.pos-1)] }
+func (p *parser) take() Token {
+	token := p.token()
+	if token.Kind != EOF {
+		p.pos++
+	}
+	return token
+}
+func (p *parser) match(kind Kind) bool {
+	if p.token().Kind != kind {
+		return false
+	}
+	p.pos++
+	return true
+}
+func (p *parser) expect(kind Kind, production string) (Token, *Diagnostic) {
+	if p.token().Kind != kind {
+		return Token{}, p.fail(production, "use "+kind.String()+" here")
+	}
+	return p.take(), nil
+}
+func (p *parser) fail(production, message string) *Diagnostic {
+	return located(p.name, p.source, p.token(), production, message)
+}
+func (p *parser) enter(production string) *Diagnostic {
+	if p.depth >= maxNesting {
+		return p.fail(production, "nesting exceeds the safe parser depth")
+	}
+	p.depth++
+	return nil
+}
+func (p *parser) leave() { p.depth-- }

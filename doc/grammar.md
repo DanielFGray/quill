@@ -78,6 +78,10 @@ P29  ReservedType::= "Effect" | "never" | "int" | "string" | "bool" | "float"
                     | "unit" | "bytes"
 ```
 
+S13 requires a union's members to be named cases and at most one row variable.
+P26 remains a parseable form when that rule is violated. The AST retains all
+members, and the checker validates the rule before building the union row.
+
 The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.
 
@@ -261,7 +265,8 @@ P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
-P37  OpExpr        ::= Unary { Op Unary }
+P37  OpExpr        ::= Unary { BinOp Unary }
+P37a BinOp         ::= "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<" | "<=" | ">=" | ">"
 P38  Unary         ::= "-" Unary | Postfix
 P39  Postfix       ::= Atom { Suffix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
@@ -502,6 +507,9 @@ S12  No label appears twice in one braced set or one parenthesised union, and no
      and a set has no repeated element. The second half is why the first half is
      a check: binding a row variable to a row that already holds one of its labels
      is how a row gets two entries under one name.
+S13  A parenthesised union contains named cases and at most one row variable.
+     The parser retains every member; the checker rejects a union that violates
+     this rule before constructing its type value.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
