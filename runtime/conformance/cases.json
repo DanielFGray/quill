@@ -1,0 +1,692 @@
+{
+  "about": "The corpus both runtimes execute. Each case is a program in the vocabulary below, the row the host supplies, the script the harness performs between runs, and the Exit the program is expected to end in. The Go runtime finds a service by its Go type and the JavaScript runtime by the key, so a case that touches a service carries both: goType and key. About the vocabulary: a program is a node, and a node's tag names it. succeed value, fail error, die defect, interrupt, zeroEffect (a description with no program in it), step with one of value, error or throw, suspend (a host operation that parks the fiber until the case's script wakes it), note name then (records the name and carries on, with nothing when then is absent), onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, and the value nodes arg (what the continuation received), field of name, add of by, mul of by, prefix of text. A value is null, a number, a string, or an object with a tag naming its shape: Clock, Log, NotFound, Invalid. A then is a note and a return, the two things a continuation does before it hands back a program. A script step is a wake with a value or an error, or a cancel. A case with no script is run with Run; a case with one is forked and the script's steps are performed between scheduler runs. An expected states the kind, which is the channel the failure arrived on: success, typed-failure, defect or interruption. It states the value for a success or a typed failure, the by for an interruption, and either a value for a defect the corpus raised or a message per runtime for a defect the runtime raised. It states the releases each named note ran, the order they ran in, and the count of a named note after each run when the order of runs is part of the assertion.",
+
+  "cases": [
+    {
+      "name": "a succeed is a success with its value",
+      "why": "The success value arrives intact. A port that lost the value channel would report a failure or a null here.",
+      "program": { "tag": "succeed", "value": 42 },
+      "expected": { "kind": "success", "value": 42 }
+    },
+    {
+      "name": "a fail is a typed failure and not a defect",
+      "why": "A typed failure carries the program's own error and is in one channel only. A port that collapsed the typed and defect channels reports a defect here, and a port that dropped the payload reports a null.",
+      "program": { "tag": "fail", "error": { "tag": "Invalid", "why": "no such key" } },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "no such key" }
+      }
+    },
+    {
+      "name": "a die is a defect and not a typed failure",
+      "why": "The bug channel, in one channel only. A port that made a defect catchable reports a typed failure here, which is the mistake that lets a bug hide behind a handler.",
+      "program": { "tag": "die", "defect": "a bug" },
+      "expected": { "kind": "defect", "value": "a bug" }
+    },
+    {
+      "name": "an interrupt is an interruption and names the fiber it stopped",
+      "why": "The third channel, and the fiber id inside it. A port that turned a cancellation into an error reports a typed failure here, and one that lost the id reports no fiber.",
+      "program": { "tag": "interrupt" },
+      "expected": { "kind": "interruption", "by": 1 }
+    },
+
+    {
+      "name": "map transforms the success value only",
+      "why": "A transformation runs on the value and on nothing else. A port that mapped the failure channels too would change the cause on the three cases below.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "succeed", "value": 21 },
+        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+      },
+      "expected": { "kind": "success", "value": 42 }
+    },
+    {
+      "name": "map leaves a typed failure alone",
+      "why": "The error survives a map on the channel and with the payload it arrived with. A port that rebuilt the cause reports an empty one here.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "nope" } },
+        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "nope" }
+      }
+    },
+    {
+      "name": "map leaves a defect alone",
+      "why": "A defect is not a value, so a map cannot reach it, and it must come out on the bug channel. A port that treated a defect as a value to transform reports a typed failure here.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "die", "defect": "a bug" },
+        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+      },
+      "expected": { "kind": "defect", "value": "a bug" }
+    },
+    {
+      "name": "map leaves an interruption alone",
+      "why": "A cancellation carries no value, so a map has nothing to transform and the cancellation must come out naming the same fiber.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "interrupt" },
+        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+      },
+      "expected": { "kind": "interruption", "by": 1 }
+    },
+
+    {
+      "name": "flatMap sequences the second effect on the value of the first",
+      "why": "The second effect sees the first one's value and runs after it, once. A port that ran the continuation eagerly, or with a value of its own, settles it here.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "succeed", "value": 2 },
+        "then": {
+          "note": "second",
+          "return": { "tag": "mul", "of": { "tag": "arg" }, "by": 3 }
+        }
+      },
+      "expected": { "kind": "success", "value": 6, "order": ["second"] }
+    },
+    {
+      "name": "flatMap does not run the second effect when the first fails",
+      "why": "The second effect is not built and not run after a typed failure, which the order shows, and the first failure is still the exit. A port that built the continuation eagerly, or that let a failure become a value, reports the order non-empty here.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "first failed" } },
+        "then": { "note": "second", "return": { "tag": "succeed", "value": 1 } }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "first failed" },
+        "order": []
+      }
+    },
+    {
+      "name": "flatMap does not run the second effect when the first dies",
+      "why": "The same on the bug channel: a defect is a cause like any other, so the continuation does not run and the defect is the exit. A port that let a continuation run on a defect reports the order non-empty here.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "die", "defect": "a bug" },
+        "then": { "note": "second", "return": { "tag": "succeed", "value": 1 } }
+      },
+      "expected": { "kind": "defect", "value": "a bug", "order": [] }
+    },
+
+    {
+      "name": "a step that reports a failure is a typed failure",
+      "why": "A host function that fails reports through the typed channel, not the bug channel, because the program said it could happen. A port that reported it as a defect makes every fallible host primitive a bug.",
+      "program": { "tag": "step", "error": { "tag": "Invalid", "why": "cannot read" } },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "cannot read" }
+      }
+    },
+    {
+      "name": "a step that reports a value is a success",
+      "why": "The other half of the same step: a host function that cannot fail is a single Ok, and the value crosses the boundary whole.",
+      "program": { "tag": "step", "value": 7 },
+      "expected": { "kind": "success", "value": 7 }
+    },
+    {
+      "name": "a step that throws is a defect",
+      "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The message is the one the machine wrote, and both runtimes write it the same way.",
+      "program": { "tag": "step", "throw": "the index was out of range" },
+      "expected": {
+        "kind": "defect",
+        "message": {
+          "go": "panic in a step: the index was out of range",
+          "js": "panic in a step: the index was out of range"
+        }
+      }
+    },
+    {
+      "name": "an effect with no program in it ends as a defect rather than a crash",
+      "why": "The Go machine reads a description with no program as no case of its type switch, so the fiber parks and Run reports a park as a defect. A JavaScript machine that read a tag off a missing program would throw instead, and the throw would be a different defect, so the message settles which of the two happened.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "succeed", "value": 1 },
+        "then": { "return": { "tag": "zeroEffect" } }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": {
+          "go": "the computation parked and nothing woke it",
+          "js": "the computation parked and nothing woke it"
+        }
+      }
+    },
+
+    {
+      "name": "catch handles a typed failure",
+      "why": "The handler runs on the typed channel, sees the error that arrived, and its value is the exit. A port that did not call the handler reports the original failure here.",
+      "program": {
+        "tag": "catch",
+        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "recoverable" } },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "prefix",
+            "of": { "tag": "field", "of": { "tag": "arg" }, "name": "why" },
+            "text": "recovered: "
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "recovered: recoverable",
+        "order": ["handled"]
+      }
+    },
+    {
+      "name": "catch leaves a defect alone",
+      "why": "A handler is not obliged to deal with a bug, so a defect passes straight through and the handler does not run. A port that caught every cause reports the handler's value here, which is the whole reason the channels are apart.",
+      "program": {
+        "tag": "catch",
+        "of": { "tag": "die", "defect": "a bug" },
+        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+      },
+      "expected": { "kind": "defect", "value": "a bug", "order": [] }
+    },
+    {
+      "name": "catch leaves an interruption alone",
+      "why": "A cancellation is not a failure and belongs to nobody to handle, so it passes through and the handler does not run. A port that caught a cancellation reports the handler's value here.",
+      "program": {
+        "tag": "catch",
+        "of": { "tag": "interrupt" },
+        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+      },
+      "expected": { "kind": "interruption", "by": 1, "order": [] }
+    },
+
+    {
+      "name": "catchTag handles its own tag of a multi-tag union",
+      "why": "A multi-tag error is narrowed by the tag the case names, and the handler sees that case's payload. A port that passed the whole union to the handler settles it here, and so does one that lost the tag on the way.",
+      "program": {
+        "tag": "catchTag",
+        "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
+        "on": "NotFound",
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "prefix",
+            "of": { "tag": "field", "of": { "tag": "arg" }, "name": "key" },
+            "text": "no "
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": "no quill", "order": ["handled"] }
+    },
+    {
+      "name": "catchTag leaves another tag of the union alone",
+      "why": "The other case of the union is raised again untouched, on the typed channel, and the handler for this tag does not run. A port that caught every tag of the union reports the handler's value here.",
+      "program": {
+        "tag": "catchTag",
+        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "empty" } },
+        "on": "NotFound",
+        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "empty" },
+        "order": []
+      }
+    },
+    {
+      "name": "an unhandled typed failure stays a typed failure through a scope and past a catchTag for another tag",
+      "why": "Nothing in the runtime may promote a typed failure to a defect, because a defect is not obliged to be handled by anything. The failure travels out through a release and past a handler that does not match, and it must still be a typed failure with its payload.",
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "bracket",
+          "acquire": { "tag": "succeed", "value": "resource" },
+          "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "boom" } },
+          "release": { "tag": "note", "name": "release" }
+        },
+        "on": "NotFound",
+        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "boom" },
+        "releases": { "release": 1 },
+        "order": ["release"]
+      }
+    },
+
+    {
+      "name": "a bracket releases exactly once on success",
+      "why": "The count is the assertion, not the fact that a release happened. A port that released twice leaks nothing but a second release, and a port that released zero times leaks the resource, so only the number settles it.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "succeed", "value": "used" },
+        "release": { "tag": "note", "name": "release" }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "used",
+        "releases": { "release": 1 }
+      }
+    },
+    {
+      "name": "a bracket releases exactly once on a typed failure",
+      "why": "The release is on the failure path of the use and is tied to no channel, so it runs once on the typed channel too, and the typed failure is still the exit afterwards. A port that ran the release zero times, or that turned the failure into the release's value, settles here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "use failed" } },
+        "release": { "tag": "note", "name": "release" }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "use failed" },
+        "releases": { "release": 1 }
+      }
+    },
+    {
+      "name": "a bracket releases exactly once on a defect",
+      "why": "A defect raised while the resource is in the hand does not skip the release, because the defect and the release are separate steps and the release is still pending when the defect arrives. A port that let a defect jump the failure path reports zero here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "die", "defect": "a bug" },
+        "release": { "tag": "note", "name": "release" }
+      },
+      "expected": { "kind": "defect", "value": "a bug", "releases": { "release": 1 } }
+    },
+    {
+      "name": "a bracket releases exactly once on an interruption",
+      "why": "An interruption is a cause in the flow and needs no case of its own, so the release runs for it as it does for a typed failure. A port with a case for failures and none for cancellations leaks the resource here, and the count is what shows it.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "interrupt" },
+        "release": { "tag": "note", "name": "release" }
+      },
+      "expected": { "kind": "interruption", "by": 1, "releases": { "release": 1 } }
+    },
+
+    {
+      "name": "nested brackets release inner then outer on success",
+      "why": "The inner release runs first on the way out, and the value the innermost use produced is what comes out of the whole nest. A port that unwound the other way round, or that lost the value on the way, settles here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "outer" },
+        "use": {
+          "tag": "bracket",
+          "acquire": { "tag": "succeed", "value": "inner" },
+          "use": { "tag": "succeed", "value": "used" },
+          "release": { "tag": "note", "name": "inner release" }
+        },
+        "release": { "tag": "note", "name": "outer release" }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "used",
+        "releases": { "inner release": 1, "outer release": 1 },
+        "order": ["inner release", "outer release"]
+      }
+    },
+    {
+      "name": "nested brackets release inner then outer on a typed failure",
+      "why": "The inner cause is raised again on the way out, so the inner release runs before the outer one and the typed failure is the exit of the whole nest. A port that dropped a release on a re-raise reports a count of zero here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "outer" },
+        "use": {
+          "tag": "bracket",
+          "acquire": { "tag": "succeed", "value": "inner" },
+          "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "use failed" } },
+          "release": { "tag": "note", "name": "inner release" }
+        },
+        "release": { "tag": "note", "name": "outer release" }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "use failed" },
+        "releases": { "inner release": 1, "outer release": 1 },
+        "order": ["inner release", "outer release"]
+      }
+    },
+    {
+      "name": "nested brackets release inner then outer on a defect",
+      "why": "A defect in the innermost use is a cause like any other, so both releases run, inner first, and the defect is the exit. A port that turned a defect into an early return out of the machine reports a count of one here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "outer" },
+        "use": {
+          "tag": "bracket",
+          "acquire": { "tag": "succeed", "value": "inner" },
+          "use": { "tag": "die", "defect": "a bug" },
+          "release": { "tag": "note", "name": "inner release" }
+        },
+        "release": { "tag": "note", "name": "outer release" }
+      },
+      "expected": {
+        "kind": "defect",
+        "value": "a bug",
+        "releases": { "inner release": 1, "outer release": 1 },
+        "order": ["inner release", "outer release"]
+      }
+    },
+    {
+      "name": "nested brackets release inner then outer on an interruption",
+      "why": "A cancellation in the innermost use releases both scopes from the inside out, with no case of its own anywhere. A port that added an interruption case to the bracket and got the order wrong reports the order reversed here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "outer" },
+        "use": {
+          "tag": "bracket",
+          "acquire": { "tag": "succeed", "value": "inner" },
+          "use": { "tag": "interrupt" },
+          "release": { "tag": "note", "name": "inner release" }
+        },
+        "release": { "tag": "note", "name": "outer release" }
+      },
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": { "inner release": 1, "outer release": 1 },
+        "order": ["inner release", "outer release"]
+      }
+    },
+
+    {
+      "name": "a release that parks and is woken runs once",
+      "why": "A release that waits for a host operation is the shape in which a double release is easiest to introduce. The count is zero before the wake and one after it, so the release neither ran early nor ran twice, and the use's value is the exit.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "succeed", "value": "used" },
+        "release": {
+          "tag": "flatMap",
+          "of": { "tag": "suspend" },
+          "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
+        }
+      },
+      "script": [{ "wake": { "value": null } }],
+      "expected": {
+        "kind": "success",
+        "value": "used",
+        "releases": { "release": 1 },
+        "releasesAfterEachRun": { "release": [0, 1] }
+      }
+    },
+    {
+      "name": "a second wake from the same operation does not run the release again",
+      "why": "An operation that reports twice is an operation that reported once and then reported again. The fiber has moved on after the first, so the count stays at one and the exit stays the use's value. A port that reopened a finished fiber on a late resume reports a count of two here.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "succeed", "value": "used" },
+        "release": {
+          "tag": "flatMap",
+          "of": { "tag": "suspend" },
+          "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
+        }
+      },
+      "script": [{ "wake": { "value": null } }, { "wake": { "value": null } }],
+      "expected": {
+        "kind": "success",
+        "value": "used",
+        "releases": { "release": 1 },
+        "releasesAfterEachRun": { "release": [0, 1, 1] }
+      }
+    },
+    {
+      "name": "a use that parks and is woken carries on with the woken value",
+      "why": "A parked fiber is not progress, so the scheduler leaves it parked and moves on, and the operation's own result is what continues it. A port that ran the use's continuation before the wake, or that dropped the value, settles here.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "suspend" },
+        "then": {
+          "note": "use",
+          "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
+        }
+      },
+      "script": [{ "wake": { "value": 41 } }],
+      "expected": { "kind": "success", "value": 42, "order": ["use"] }
+    },
+    {
+      "name": "a failing host operation is a typed failure and its continuation does not run",
+      "why": "A host operation reports a typed failure, not a defect, and the continuation the program attached to it does not run. A port that treated a failed operation as a value reports the note in the order here.",
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "suspend" },
+        "then": {
+          "note": "use",
+          "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
+        }
+      },
+      "script": [{ "wake": { "error": { "tag": "Invalid", "why": "read failed" } } }],
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "read failed" },
+        "order": []
+      }
+    },
+    {
+      "name": "a cancel while the use is parked still releases and the late wake cannot reopen the fiber",
+      "why": "The hardest interruption path: the use is parked on work that will not finish, the fiber is cancelled from outside, and the release must still run exactly once. The work's own resume arrives afterwards and must be dropped, or it would undo the cancel and report success. The count after the cancel, after the late wake and in the exit settles all three.",
+      "program": {
+        "tag": "bracket",
+        "acquire": { "tag": "succeed", "value": "resource" },
+        "use": { "tag": "suspend" },
+        "release": { "tag": "note", "name": "release" }
+      },
+      "script": [{ "cancel": true }, { "wake": { "value": null } }],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": { "release": 1 },
+        "releasesAfterEachRun": { "release": [0, 1, 1] },
+        "order": ["release"]
+      }
+    },
+
+    {
+      "name": "10000 chained flatMaps complete and add up",
+      "why": "Binding an effect puts a continuation on the fiber's stack instead of into a call, so a long chain is an array of frames and no stack. A port that nested the calls runs out of stack here, or drops a link and reports a number short of 10000.",
+      "program": { "tag": "deepChain", "links": 10000 },
+      "expected": { "kind": "success", "value": 10000 }
+    },
+    {
+      "name": "2000 nested brackets complete and every release runs",
+      "why": "Brackets nest the way a chain of flatMaps does, and a recursive release path would put one frame per bracket on the stack. Every one of the 2000 releases has to run, so the count settles both that the nest completed and that nothing leaked.",
+      "program": { "tag": "nestedBrackets", "depth": 2000, "ending": "success" },
+      "expected": {
+        "kind": "success",
+        "value": "leaf",
+        "releases": { "release": 2000 }
+      }
+    },
+    {
+      "name": "2000 nested brackets on an interruption run every release from the inside out",
+      "why": "The deep release path on the channel that has no case of its own. Every one of the 2000 releases runs, the innermost first, and the interruption is still the exit of the whole nest. A port that recursed to release would run out of stack here.",
+      "program": { "tag": "nestedBrackets", "depth": 2000, "ending": "interruption" },
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": { "release": 2000 }
+      }
+    },
+    {
+      "name": "a computation that parks and is never woken is a defect",
+      "why": "This runtime waits for nothing, so a computation that will never finish is reported rather than waited on. A port that looped until the operation reported would hang here, which is what this case is there to catch.",
+      "program": { "tag": "suspend" },
+      "expected": {
+        "kind": "defect",
+        "message": {
+          "go": "the computation parked and nothing woke it",
+          "js": "the computation parked and nothing woke it"
+        }
+      }
+    },
+
+    {
+      "name": "a host that supplies nothing is a defect and not a typed failure",
+      "why": "A row with no entry the program asked for is a bug in the host, and a bug is a defect, because a program cannot be asked to handle a host that did not supply what it declared. The message is where the two runtimes cannot agree and the case says so: Go names the type it found nothing of, JavaScript names the key it found nothing under, because a key is all a JavaScript row can be indexed by.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": {
+          "go": "the row has no service of type conformance.Clock",
+          "js": "the row has no service named clock"
+        }
+      }
+    },
+    {
+      "name": "a host that supplies another primitive is still a defect",
+      "why": "The row is looked up, not searched for anything that might do. A port that returned the one entry it had for any read reports a success here instead of a defect, and the message shows which primitive was asked for.",
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "map",
+        "of": { "tag": "service", "goType": "Log", "key": "log" },
+        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": {
+          "go": "the row has no service of type conformance.Log",
+          "js": "the row has no service named log"
+        }
+      }
+    },
+    {
+      "name": "a primitive is read from the host's row by its type and by its key",
+      "why": "The positive half of the lookup, and the case that shows the key is not a name the port invented. The Go runtime asserts the host's value to the type the program asked for, the JavaScript runtime reads the key the program supplied, and the corpus carries both halves on the one case so the two cannot drift apart.",
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "map",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+      },
+      "expected": { "kind": "success", "value": 9 }
+    },
+    {
+      "name": "the innermost provide shadows the host's primitive",
+      "why": "A provided value is nearer than the host's own, and a row is a stack, so the inner declaration wins. A port that searched the row from the bottom reports the host's 9 here.",
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "provide",
+        "goType": "Clock",
+        "key": "clock",
+        "value": { "tag": "Clock", "hour": 2 },
+        "of": {
+          "tag": "map",
+          "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+          "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+        }
+      },
+      "expected": { "kind": "success", "value": 2 }
+    },
+    {
+      "name": "an inner provide shadows an outer one of the same primitive",
+      "why": "Two provided values of the same name must resolve to the innermost, and reading the row by a name with no type to fall back on still has to get that right. A port that pushed onto a queue reports 1 here.",
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "provide",
+        "goType": "Clock",
+        "key": "clock",
+        "value": { "tag": "Clock", "hour": 1 },
+        "of": {
+          "tag": "provide",
+          "goType": "Clock",
+          "key": "clock",
+          "value": { "tag": "Clock", "hour": 2 },
+          "of": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": 2 }
+    },
+    {
+      "name": "a provided primitive does not outlive the scope that pushed it",
+      "why": "The pop is the bracket's release, so a provided value is gone once its scope is, and the read after the scope finds the host's 9 and not the provided 7. A port that pushed without a matching pop reports 7 here.",
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "provide",
+          "goType": "Clock",
+          "key": "clock",
+          "value": { "tag": "Clock", "hour": 7 },
+          "of": {
+            "tag": "flatMap",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "then": {
+              "note": "inside",
+              "return": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            }
+          }
+        },
+        "then": {
+          "note": "outside",
+          "return": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": 9, "order": ["inside", "outside"] }
+    },
+
+    {
+      "name": "onInterrupt runs its finalizer on an interruption and the interruption is the exit",
+      "why": "The cleanup for a cancellation that will not run the rest of the program. The finalizer runs once, and the cancellation is still the exit after it.",
+      "program": {
+        "tag": "onInterrupt",
+        "of": { "tag": "interrupt" },
+        "finalizer": { "tag": "note", "name": "finalizer" }
+      },
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": { "finalizer": 1 },
+        "order": ["finalizer"]
+      }
+    },
+    {
+      "name": "onInterrupt leaves a success alone",
+      "why": "A finalizer is for a cancellation and nothing else, so a program that ran to the end did not need one. A port that ran the finalizer on every path reports a count of one here.",
+      "program": {
+        "tag": "onInterrupt",
+        "of": { "tag": "succeed", "value": "done" },
+        "finalizer": { "tag": "note", "name": "finalizer" }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "done",
+        "releases": { "finalizer": 0 },
+        "order": []
+      }
+    },
+    {
+      "name": "a finalizer that fails is the exit instead of the interruption",
+      "why": "A failure in cleanup is not something to hide behind the cancellation it was cleaning up after, so the failure is the exit. A port that ran the finalizer after the interruption became the exit reports an interruption here.",
+      "program": {
+        "tag": "onInterrupt",
+        "of": { "tag": "interrupt" },
+        "finalizer": {
+          "tag": "flatMap",
+          "of": { "tag": "note", "name": "finalizer" },
+          "then": { "return": { "tag": "fail", "error": { "tag": "Invalid", "why": "cleanup failed" } } }
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "cleanup failed" },
+        "releases": { "finalizer": 1 },
+        "order": ["finalizer"]
+      }
+    }
+  ]
+}

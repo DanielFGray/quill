@@ -1,0 +1,194 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  Succeed,
+  Fail,
+  Die,
+  Map,
+  FlatMap,
+  Sync,
+  Ok,
+  Err,
+  Run,
+  Scheduler,
+  Suspend,
+  Interrupt,
+  AcquireRelease,
+  OnInterrupt,
+} = require('./index.js');
+const { Invalid, eventLog, value, cause, mustExit } = require('./fixture.js');
+
+// The Go package counts the goroutines before and after a hundred runs of a
+// computation that parks on nothing, because a runtime that leaves one behind per
+// run leaks a thread per run. There is nothing to count here: a fiber is an object
+// on an array in one thread. The property that test guards is the one
+// TestAHostOperationThatNeverFinishes guards, that a computation which parks and is
+// never woken is reported rather than waited for.
+
+test('a late result after a cancel cannot report success', () => {
+  let wake = null;
+  const scheduler = new Scheduler();
+  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+    () => FlatMap(Suspend((done) => {
+      wake = done;
+    }), (n) => Succeed(n)),
+    () => Succeed(null)));
+  scheduler.Run();
+  assert.ok(wake !== null, 'the use never reached the host operation');
+
+  fiber.interrupt();
+  scheduler.Run();
+
+  const exit = mustExit(assert, fiber);
+  assert.ok(!exit.isSuccess(), 'a cancelled fiber reported success');
+  assert.ok(cause(assert, exit).isInterrupted(), 'want an interruption');
+
+  // The work the fiber was waiting on finishes afterwards, and the cancel is final:
+  // the operation is over and its result would undo a cancel already delivered.
+  wake(Ok(99));
+  scheduler.Run();
+  assert.ok(!mustExit(assert, fiber).isSuccess(), 'the late result reopened a cancelled fiber');
+});
+
+test('a host operation that reports a value does not park', () => {
+  let ran = 0;
+  const exit = Run(Sync(() => {
+    ran++;
+    return Ok(7);
+  }));
+  assert.equal(ran, 1, 'the step did not run exactly once');
+  assert.equal(value(assert, exit), 7);
+});
+
+test('a failing step is a typed failure', () => {
+  const c = cause(assert, Run(Sync(() => Err(new Invalid('cannot read')))));
+  assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
+  const [held] = c.typed();
+  assert.equal(held.why, 'cannot read');
+});
+
+test('a step that throws is a defect and not a crash', () => {
+  const c = cause(assert, Run(Sync(() => {
+    throw new Error('the index was out of range');
+  })));
+  assert.ok(c.isDefect(), `want a defect for a throw, got ${c}`);
+  assert.ok(!c.isFailure(), 'a throw became a typed failure');
+  const [payload] = c.defect();
+  assert.equal(payload, 'panic in a step: the index was out of range');
+});
+
+test('a step that throws something that is not an error is a defect carrying what it threw', () => {
+  const c = cause(assert, Run(Sync(() => {
+    throw 'a bare string';
+  })));
+  assert.ok(c.isDefect(), `want a defect, got ${c}`);
+  const [payload] = c.defect();
+  assert.equal(payload, 'panic in a step: a bare string');
+});
+
+// A description with no program in it is a bug. The Go machine reads the missing
+// program as no case of its type switch, so the fiber parks and Run reports that as
+// a defect; a machine that read a tag off nothing would throw instead, and the
+// throw would be a different defect that says something else.
+test('an effect with no program in it is a defect and not a crash', () => {
+  const c = cause(assert, Run(FlatMap(Succeed(1), () => ({ program: null }))));
+  assert.ok(c.isDefect(), `want a defect, got ${c}`);
+  const [payload] = c.defect();
+  assert.equal(payload, 'the computation parked and nothing woke it');
+});
+
+// A program of no known shape is a bug of another kind: the step returned something
+// the machine cannot run. Go answers with a defect of its own, and so does this.
+test('a step that returns a program of no known shape is a defect', () => {
+  const c = cause(assert, Run(FlatMap(Succeed(1), () => ({ program: { tag: 'nonsense' } }))));
+  assert.ok(c.isDefect(), `want a defect, got ${c}`);
+  const [payload] = c.defect();
+  assert.equal(payload, 'a step returned no program to continue with');
+});
+
+test('an interruption names the fiber it stopped', () => {
+  const scheduler = new Scheduler();
+  const first = scheduler.Fork(Interrupt());
+  const second = scheduler.Fork(Interrupt());
+  scheduler.Run();
+
+  for (const fiber of [first, second]) {
+    const c = cause(assert, mustExit(assert, fiber));
+    assert.ok(c.isInterrupted(), `want an interruption, got ${c}`);
+    const [by, named] = c.interruptedBy();
+    assert.ok(named, 'the interruption named no fiber');
+    assert.equal(by, fiber.id(), `the interruption names fiber ${by}, want ${fiber.id()}`);
+  }
+});
+
+test('two nested scopes with the inner one parked, cancelled from outside, release inner then outer', () => {
+  const log = new eventLog();
+  let wake = null;
+  const inner = AcquireRelease(Succeed('inner'),
+    () => Suspend((done) => {
+      wake = done;
+    }),
+    () => {
+      log.note('inner');
+      return Succeed(null);
+    });
+  const scheduler = new Scheduler();
+  const fiber = scheduler.Fork(AcquireRelease(Succeed('outer'),
+    () => inner,
+    () => {
+      log.note('outer');
+      return Succeed(null);
+    }));
+  scheduler.Run();
+  assert.ok(wake !== null, 'the inner scope never parked');
+  assert.equal(log.count('inner'), 0, 'the inner release ran before the cancel');
+
+  fiber.interrupt();
+  scheduler.Run();
+
+  assert.equal(log.order(), 'inner,outer');
+  assert.ok(cause(assert, mustExit(assert, fiber)).isInterrupted());
+});
+
+test('an effect is a description and can be run twice', () => {
+  let released = 0;
+  const effect = AcquireRelease(Succeed('resource'),
+    () => Succeed(7),
+    () => {
+      released++;
+      return Succeed(null);
+    });
+  for (let run = 1; run <= 2; run++) {
+    assert.equal(value(assert, Run(effect)), 7, `run ${run}`);
+  }
+  assert.equal(released, 2, `want the release once per run, it ran ${released} times`);
+});
+
+test('a finalizer that fails is the exit instead of the interruption', () => {
+  const c = cause(assert, Run(OnInterrupt(Interrupt(), () => Fail(new Invalid('cleanup failed')))));
+  assert.ok(c.isFailure(), `want the failure in the cleanup, got ${c}`);
+  assert.ok(!c.isInterrupted(), 'the interruption survived a finalizer that failed');
+});
+
+test('a defect in a program does not skip the release of a scope it is inside', () => {
+  let released = 0;
+  const exit = Run(AcquireRelease(Succeed('resource'),
+    () => Die('a bug'),
+    () => {
+      released++;
+      return Succeed(null);
+    }));
+  assert.equal(released, 1, `want the release once, it ran ${released} times`);
+  assert.ok(cause(assert, exit).isDefect());
+});
+
+test('a map of a value is a value and a map of a cause is that cause', () => {
+  assert.equal(value(assert, Run(Map(Succeed(21), (n) => n * 2))), 42);
+  const c = cause(assert, Run(Map(Die('a bug'), () => 'mapped')));
+  assert.ok(c.isDefect(), `want the defect to pass through, got ${c}`);
+  const [payload] = c.defect();
+  assert.equal(payload, 'a bug');
+});

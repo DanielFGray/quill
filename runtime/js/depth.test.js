@@ -1,0 +1,81 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireRelease } = require('./index.js');
+const { value, stackDepth, MAX_STACK_DEPTH } = require('./fixture.js');
+
+// A chain of flatMaps must not turn into a chain of stack frames. The interpreter
+// keeps its continuations on an array, so the depth of the chain costs that array
+// and no stack. Every link here is a step, so the interpreter really does run all of
+// them.
+//
+// Finishing at all is not proof: a JavaScript engine will grow a stack to hold ten
+// thousand frames and a Go runtime will grow one to hold a million, so a recursive
+// encoding passes a "did not crash" test and dies on real code later. The stack depth
+// is therefore the assertion, measured at every link.
+test('a deep chain of flatMaps does not use the stack', () => {
+  const links = 10000;
+  let deepest = 0;
+  let chain = Succeed(0);
+  for (let i = 0; i < links; i++) {
+    chain = FlatMap(chain, (n) => Sync(() => {
+      deepest = Math.max(deepest, stackDepth());
+      return Ok(n + 1);
+    }));
+  }
+
+  const exit = Run(chain);
+  assert.equal(value(assert, exit), links, `want ${links} after ${links} links`);
+  assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${links} links, so the chain is recursing`);
+});
+
+// Brackets nest the same way a chain of flatMaps does, and the same measurement
+// applies: a recursive release path would put one frame per bracket on the stack, and
+// a real program nests brackets for every resource it holds.
+test('nested brackets do not use the stack', () => {
+  const depth = 2000;
+  let deepest = 0;
+
+  // The nesting is built by recursion at construction time, which is the shape a
+  // program of nested scopes has.
+  const nest = (n) => {
+    if (n === 0) {
+      return Succeed('leaf');
+    }
+    return AcquireRelease(Succeed('resource'),
+      () => {
+        deepest = Math.max(deepest, stackDepth());
+        return nest(n - 1);
+      },
+      () => Succeed(null));
+  };
+
+  const exit = Run(AcquireRelease(Succeed('outer'), () => nest(depth), () => Succeed(null)));
+  assert.equal(value(assert, exit), 'leaf', 'want the innermost value');
+  assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${depth} nested brackets, so the release path is recursing`);
+});
+
+// The deep path on the channel that has no case of its own: an interruption at the
+// bottom of a deep nest has to travel all the way out through every release.
+test('a deep nest on an interruption releases every scope without using the stack', () => {
+  const depth = 2000;
+  let released = 0;
+
+  const nest = (n) => {
+    if (n === 0) {
+      return Interrupt();
+    }
+    return AcquireRelease(Succeed('resource'), () => nest(n - 1), () => {
+      released++;
+      return Succeed(null);
+    });
+  };
+
+  const exit = Run(nest(depth));
+  assert.equal(released, depth, `want every one of the ${depth} releases to run, ${released} did`);
+  const [cause, isFailure] = exit.cause();
+  assert.ok(isFailure, 'the nest reported a value');
+  assert.ok(cause.isInterrupted(), 'the interruption did not survive the nest');
+});

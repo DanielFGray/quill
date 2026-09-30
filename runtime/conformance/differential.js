@@ -1,0 +1,470 @@
+'use strict';
+
+// differential.js runs the corpus through the JavaScript runtime and reports what
+// each case ended in, in the same shape run.go reports for the Go runtime, so the
+// two can be compared without either knowing what the other did.
+//
+// The corpus arrives on stdin and no file is ever opened: the Go test that
+// compares the two sides is the only thing that reads cases.json, and handing both
+// sides the same bytes is what makes "the same corpus" mean exactly that. To run
+// this by hand:
+//
+//	node runtime/conformance/differential.js < runtime/conformance/cases.json
+//
+// The vocabulary of program nodes is written down at the top of cases.json. This
+// file and run.go are the two interpreters of that one description.
+//
+// The runtime is reached through rt rather than destructured, because the runtime
+// exports a combinator called Map and the host's row of primitives is a Map. Both
+// names exist and only one of them is the language's.
+
+// Map here is the language's, and the runtime's combinator of the same name is
+// rt.Map, so a reader is never left wondering which one a line means.
+const rt = require('../js/index.js');
+
+// The corpus's value shapes. A value in the corpus is null, a whole number, text,
+// or one of these, and each side builds its own from the shared description: a Go
+// struct and a JavaScript class, because a value the Go runtime finds by asserting
+// the row to a type has to be a Go type, and the same value in the JavaScript row
+// has to be whatever the key maps to.
+class Clock {
+  constructor(hour) {
+    this.hour = hour;
+  }
+}
+
+class Log {
+  constructor(level) {
+    this.level = level;
+  }
+}
+
+class NotFound {
+  constructor(key) {
+    this.key = key;
+  }
+
+  // Tag is what CatchTag narrows a multi-tag error union on. It is a method and
+  // not a field because the Go runtime asserts a value against an interface, and a
+  // method is the closest thing JavaScript has to an interface a value satisfies.
+  Tag() {
+    return 'NotFound';
+  }
+}
+
+class Invalid {
+  constructor(why) {
+    this.why = why;
+  }
+
+  Tag() {
+    return 'Invalid';
+  }
+}
+
+// ZERO_EFFECT is the zero Effect of a function that returned one: a description
+// with no program in it. Go writes it as a zero struct whose program field is a nil
+// interface, and the machine reads a nil interface as no case of its type switch.
+// The same description has to reach the same answer, which is why fiber.js tests
+// for a missing program before it reads a tag off one.
+const ZERO_EFFECT = { program: null };
+
+// buildValue turns a value from the corpus into the value it stands for, and
+// renderValue is the other way. Between them they are the whole boundary the
+// corpus crosses.
+function buildValue(raw) {
+  if (raw === null) {
+    return null;
+  }
+  if (typeof raw === 'number' || typeof raw === 'string') {
+    return raw;
+  }
+  if (typeof raw !== 'object') {
+    throw new Error(`a corpus value of ${typeof raw} is not one the corpus has`);
+  }
+  switch (raw.tag) {
+    case 'Clock':
+      return new Clock(raw.hour);
+    case 'Log':
+      return new Log(raw.level);
+    case 'NotFound':
+      return new NotFound(raw.key);
+    case 'Invalid':
+      return new Invalid(raw.why);
+  }
+  throw new Error(`the corpus has no value of the shape ${JSON.stringify(raw.tag)}`);
+}
+
+function buildError(raw) {
+  const value = buildValue(raw);
+  if (value === null || typeof value.Tag !== 'function') {
+    throw new Error(`a failure has to be a case of the error union, and ${JSON.stringify(raw)} is not one: it carries no tag`);
+  }
+  return value;
+}
+
+function renderValue(value) {
+  if (value === null || typeof value === 'number' || typeof value === 'string') {
+    return value;
+  }
+  if (value instanceof Clock) {
+    return { tag: 'Clock', hour: value.hour };
+  }
+  if (value instanceof Log) {
+    return { tag: 'Log', level: value.level };
+  }
+  if (value instanceof NotFound) {
+    return { tag: 'NotFound', key: value.key };
+  }
+  if (value instanceof Invalid) {
+    return { tag: 'Invalid', why: value.why };
+  }
+  throw new Error(`a corpus value the harness cannot render back: ${value}`);
+}
+
+// fieldOf reads a named field off a corpus value. The corpus values are the only
+// shapes this harness knows, so the read is a property read here and a type switch
+// in run.go: this is the harness crossing into the language's own idea of what a
+// value is, and the runtime itself never does it.
+function fieldOf(value, name) {
+  if (value === null || typeof value !== 'object' || !(name in value)) {
+    throw new Error(`no corpus value has a field ${JSON.stringify(name)}`);
+  }
+  return value[name];
+}
+
+// build is one node of the corpus's vocabulary, as the program it stands for. A
+// value node becomes a computation of that value, because a continuation that
+// returns a value is a continuation that returns the computation of it.
+//
+// A corpus the harness cannot build is a bug in the corpus, and a JavaScript
+// continuation can throw, so the bug reaches the machine the way any other bug in a
+// step does: the machine catches it and the case ends in a defect carrying the
+// message. run.go has no way to throw from a continuation, so it keeps the message
+// and raises a defect itself; the two differ in the wording of a broken corpus and
+// in nothing a case in the corpus can reach.
+function build(ctx, node, arg) {
+  switch (node.tag) {
+    case 'succeed':
+      return rt.Succeed(buildValue(node.value));
+    case 'fail':
+      return rt.Fail(buildError(node.error));
+    case 'die':
+      return rt.Die(node.defect);
+    case 'interrupt':
+      return rt.Interrupt();
+    case 'zeroEffect':
+      return ZERO_EFFECT;
+    case 'step':
+      return buildStep(node);
+    case 'suspend':
+      return rt.Suspend((done) => {
+        ctx.parked.push(done);
+      });
+    case 'note':
+      return recorded(ctx, node.name, node.then === undefined ? rt.Succeed(null) : build(ctx, node.then, null));
+    case 'map':
+      return rt.Map(build(ctx, node.of, arg), (held) => readValue(ctx, node.with, held));
+    case 'flatMap':
+      return rt.FlatMap(build(ctx, node.of, arg), (value) => continuation(ctx, node.then, value));
+    case 'catch':
+      return rt.Catch(build(ctx, node.of, arg), (caught) => continuation(ctx, node.then, caught));
+    case 'catchTag':
+      return rt.CatchTag(build(ctx, node.of, arg), node.on, (caught) => continuation(ctx, node.then, caught));
+    case 'bracket':
+      return rt.AcquireRelease(
+        build(ctx, node.acquire, arg),
+        (held) => build(ctx, node.use, held),
+        (held) => build(ctx, node.release, held),
+      );
+    case 'provide':
+      // The key is the whole of what a provide needs here. The Go side reads the
+      // same case and pushes a value of the type the case names, and the case
+      // carries both because the two runtimes have no other way to agree on what a
+      // service is.
+      return rt.Provide(build(ctx, node.of, arg), node.key, buildValue(node.value));
+    case 'service':
+      return rt.Service(node.key);
+    case 'onInterrupt':
+      return rt.OnInterrupt(build(ctx, node.of, arg), () => build(ctx, node.finalizer, null));
+    case 'nestedBrackets':
+      return nest(ctx, node.depth, leafOf(node.ending));
+    case 'deepChain':
+      return deepChain(node.links);
+    case 'arg':
+    case 'field':
+    case 'add':
+    case 'mul':
+    case 'prefix':
+      return rt.Succeed(readValue(ctx, node, arg));
+  }
+  throw new Error(`the corpus has no program tagged ${JSON.stringify(node.tag)}`);
+}
+
+// buildStep is a host step: a plain function that reports an outcome when the fiber
+// reaches it. The three outcomes are the three things a host operation can report,
+// and the third is a bug in the host, which the machine turns into a defect.
+function buildStep(node) {
+  if (node.throw !== undefined) {
+    return rt.Sync(() => {
+      throw new Error(node.throw);
+    });
+  }
+  if (node.error !== undefined) {
+    const error = buildError(node.error);
+    return rt.Sync(() => rt.Err(error));
+  }
+  const value = buildValue(node.value);
+  return rt.Sync(() => rt.Ok(value));
+}
+
+// continuation is what a flatMap, a catch or a catchTag does next: note a name, and
+// return a program. It carries no tag of its own, because it is not a program: it
+// is what a program does once one has finished.
+function continuation(ctx, node, arg) {
+  if (node.tag !== undefined) {
+    throw new Error(`a continuation is a note and a return, and ${JSON.stringify(node.tag)} is neither`);
+  }
+  if (node.return === undefined) {
+    throw new Error('a continuation has no return, and a continuation that returns nothing is a bug');
+  }
+  return recorded(ctx, node.note, build(ctx, node.return, arg));
+}
+
+// recorded is a step that writes a name to the log and then carries on. A note is a
+// step and not a side effect, so a name in the log means the fiber reached it,
+// which is what both the count of a release and the order of events rest on.
+function recorded(ctx, name, effect) {
+  if (name === undefined) {
+    return effect;
+  }
+  const note = rt.Sync(() => {
+    ctx.log.note(name);
+    return rt.Ok(null);
+  });
+  return rt.FlatMap(note, () => effect);
+}
+
+// readValue is one value node of the corpus, read against the value its
+// continuation received. It is not called value because a continuation's own
+// parameter is one, and a harness that shadows its own reader is a harness that
+// reads nothing.
+function readValue(ctx, node, arg) {
+  switch (node.tag) {
+    case 'arg':
+      return arg;
+    case 'field':
+      return fieldOf(readValue(ctx, node.of, arg), node.name);
+    case 'add':
+      return readValue(ctx, node.of, arg) + node.by;
+    case 'mul':
+      return readValue(ctx, node.of, arg) * node.by;
+    case 'prefix':
+      return node.text + readValue(ctx, node.of, arg);
+  }
+  throw new Error(`${JSON.stringify(node.tag)} is not a value, so it cannot be read as one`);
+}
+
+// deepChain builds a chain of links, every one of them a step that adds one, so the
+// machine really does run all of them rather than collapsing them at build time.
+function deepChain(links) {
+  let chain = rt.Succeed(0);
+  for (let i = 0; i < links; i++) {
+    chain = rt.FlatMap(chain, (n) => rt.Sync(() => rt.Ok(n + 1)));
+  }
+  return chain;
+}
+
+// nest builds the nesting by recursion at construction time, which is the shape a
+// program of nested scopes has. Every release is a note, so the count of releases
+// is the count of the scopes that ran on the way out, whatever the depth.
+function nest(ctx, depth, leaf) {
+  if (depth === 0) {
+    return leaf;
+  }
+  return rt.AcquireRelease(
+    rt.Succeed('resource'),
+    () => nest(ctx, depth - 1, leaf),
+    () => recorded(ctx, 'release', rt.Succeed(null)),
+  );
+}
+
+// leafOf is the innermost use of a nest of brackets, ending in the named way.
+function leafOf(how) {
+  switch (how) {
+    case 'success':
+      return rt.Succeed('leaf');
+    case 'typed-failure':
+      return rt.Fail(new Invalid('the leaf failed'));
+    case 'defect':
+      return rt.Die('a bug in the leaf');
+    case 'interruption':
+      return rt.Interrupt();
+  }
+  throw new Error(`${JSON.stringify(how)} is not a way for a computation to end, so it cannot be the end of a nest of them`);
+}
+
+// eventLog records the order things happened in. A case asserts the order and the
+// counts from it, so nothing in the corpus depends on time passing.
+class eventLog {
+  constructor() {
+    this.entries = [];
+  }
+
+  note(name) {
+    this.entries.push(name);
+  }
+
+  count(name) {
+    let total = 0;
+    for (const entry of this.entries) {
+      if (entry === name) {
+        total++;
+      }
+    }
+    return total;
+  }
+
+  // order is what happened, in the order it happened, and it is empty rather than
+  // absent when nothing did, because a case that says nothing ran is asserting that.
+  order() {
+    return this.entries.slice();
+  }
+}
+
+// counts is the count of each named event, and an event nobody named is not
+// reported, so a case says what it is about.
+function counts(log, names) {
+  const out = {};
+  for (const name of names) {
+    out[name] = log.count(name);
+  }
+  return out;
+}
+
+// perform is one step of the script. A wake goes to the operation the program
+// parked on most recently, and parking is not undone by a wake, so a case can wake
+// the same operation twice and see whether the machine drops the second.
+function perform(ctx, step, fiber) {
+  if (step.cancel === true) {
+    fiber.interrupt();
+    return;
+  }
+  if (ctx.parked.length === 0) {
+    throw new Error('a script step wakes an operation that was never parked');
+  }
+  const done = ctx.parked[ctx.parked.length - 1];
+  if ('value' in step.wake) {
+    done(rt.Ok(buildValue(step.wake.value)));
+    return;
+  }
+  done(rt.Err(buildError(step.wake.error)));
+}
+
+// render is what one case ended in, in the shape the Go side reports too. The
+// fields that come from the case, the counts and the order, are projected through
+// the case, so the two sides report the same fields whether or not a runtime said
+// anything extra.
+function render(spec, log, exit, snapshots) {
+  const out = { name: spec.name, kind: kindOf(exit) };
+  switch (out.kind) {
+    case 'success':
+      out.value = renderValue(exit.value()[0]);
+      break;
+    case 'typed-failure':
+      out.value = renderValue(exit.cause()[0].typed()[0]);
+      break;
+    case 'defect':
+      out.payload = String(exit.cause()[0].defect()[0]);
+      break;
+    case 'interruption':
+      out.by = exit.cause()[0].interruptedBy()[0];
+      break;
+  }
+  const want = spec.expected;
+  if (want.releases) {
+    out.releases = counts(log, Object.keys(want.releases));
+  }
+  if (want.releasesAfterEachRun) {
+    out.releasesAfterEachRun = {};
+    for (const name of Object.keys(want.releasesAfterEachRun)) {
+      out.releasesAfterEachRun[name] = snapshots.map((snapshot) => snapshot[name]);
+    }
+  }
+  if (want.order) {
+    out.order = log.order();
+  }
+  return out;
+}
+
+// kindOf is the channel a computation ended in, which is the one thing this whole
+// corpus exists to compare. A Go cause can be in no channel, because a zero Cause
+// is a value the type has, and kindOf in run.go says so rather than guessing. A
+// cause in JavaScript is built by one of three functions and names one of three
+// channels, so there is no fourth answer to give.
+function kindOf(exit) {
+  if (exit.isSuccess()) {
+    return 'success';
+  }
+  const [cause] = exit.cause();
+  if (cause.isFailure()) {
+    return 'typed-failure';
+  }
+  if (cause.isDefect()) {
+    return 'defect';
+  }
+  return 'interruption';
+}
+
+// runCase is one case: build the program, do what the script does, and report what
+// the computation ended in. A case with no script goes through Run, which is the
+// entry a program reaches and which reports a computation that will never finish
+// as a defect rather than waiting for it. A case with a script is forked, because
+// waking an operation or cancelling a fiber is something a caller does to a fiber
+// that is already running.
+function runCase(spec) {
+  const ctx = { log: new eventLog(), parked: [] };
+  const program = build(ctx, spec.program, null);
+  const host = new Map((spec.services || []).map((entry) => [entry.key, buildValue(entry.value)]));
+  const script = spec.script || [];
+  if (script.length === 0) {
+    return render(spec, ctx.log, rt.Run(program, host), []);
+  }
+
+  const scheduler = new rt.Scheduler(host);
+  const fiber = scheduler.Fork(program);
+  const watched = Object.keys(spec.expected.releasesAfterEachRun || {});
+  const snapshots = [];
+  scheduler.Run();
+  snapshots.push(counts(ctx.log, watched));
+  for (const step of script) {
+    perform(ctx, step, fiber);
+    scheduler.Run();
+    snapshots.push(counts(ctx.log, watched));
+  }
+  const [exit, finished] = fiber.exit();
+  if (!finished) {
+    throw new Error('the fiber is still parked after the last step of the script, so there is nothing to report');
+  }
+  return render(spec, ctx.log, exit, snapshots);
+}
+
+async function readStdin() {
+  let corpus = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    corpus += chunk;
+  }
+  return corpus;
+}
+
+main().catch((thrown) => {
+  process.stderr.write(`${thrown && thrown.stack ? thrown.stack : thrown}\n`);
+  process.exit(1);
+});
+
+async function main() {
+  const corpus = JSON.parse(await readStdin());
+  const results = corpus.cases.map(runCase);
+  process.stdout.write(`${JSON.stringify({ results }, null, 2)}\n`);
+}

@@ -1,0 +1,209 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  Succeed,
+  Fail,
+  Die,
+  Interrupt,
+  FlatMap,
+  Sync,
+  Ok,
+  Err,
+  Run,
+  Scheduler,
+  Suspend,
+  AcquireRelease,
+} = require('./index.js');
+const { Invalid, eventLog, value, cause, mustExit, endingEffect } = require('./fixture.js');
+
+// A release is built by calling a function, and calling it is not the same as
+// running it. The release of a bracket is called on the release path alone, so the
+// order of the two is what this asserts: a release that is never reached is never
+// called, and one that is reached is called and then runs.
+test('the release is called on the release path and not before', () => {
+  const log = new eventLog();
+  const release = () => {
+    log.note('release called');
+    return Sync(() => {
+      log.note('release ran');
+      return Ok(null);
+    });
+  };
+
+  const failed = Run(AcquireRelease(Succeed('resource'),
+    () => Fail(new Invalid('body failed')),
+    release));
+  assert.equal(log.order(), 'release called,release ran');
+  assert.ok(cause(assert, failed).isFailure());
+});
+
+// The release of a bracket must run once on every way out, and the count is the
+// assertion: running twice leaks nothing but a second release, and running zero
+// times leaks the resource.
+test('a scope release runs exactly once on every exit path', () => {
+  for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
+    const log = new eventLog();
+    const exit = Run(AcquireRelease(Succeed('resource'),
+      () => endingEffect(assert, ending),
+      () => {
+        log.note('release');
+        return Succeed(null);
+      }));
+
+    assert.equal(log.count('release'), 1, `${ending}: want the release once, it ran ${log.count('release')} times`);
+    if (ending === 'success') {
+      assert.equal(value(assert, exit), 'used', `${ending}: want the use's value`);
+      continue;
+    }
+    const c = cause(assert, exit);
+    const [payload] = ending === 'typed failure' ? c.typed() : ending === 'defect' ? c.defect() : c.interruptedBy();
+    assert.ok(String(payload).length > 0, `${ending}: the cause carried nothing`);
+  }
+});
+
+// The release of a nested bracket runs from the inside out, whichever way the inner
+// use ended, because the inner cause is raised again on the way out.
+test('nested scopes release inner then outer on every path', () => {
+  for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
+    const log = new eventLog();
+    const inner = AcquireRelease(Succeed('inner'),
+      () => endingEffect(assert, ending),
+      () => {
+        log.note('inner release');
+        return Succeed(null);
+      });
+    const outer = AcquireRelease(Succeed('outer'),
+      () => inner,
+      () => {
+        log.note('outer release');
+        return Succeed(null);
+      });
+
+    Run(outer);
+    assert.equal(log.order(), 'inner release,outer release', ending);
+    assert.equal(log.count('inner release'), 1, `${ending}: want the inner release once`);
+    assert.equal(log.count('outer release'), 1, `${ending}: want the outer release once`);
+  }
+});
+
+// A defect raised while the resource is in the hand must not skip the release. The
+// defect and the release are separate steps, so the release is still pending when
+// the defect arrives.
+test('a defect raised inside the use does not skip the release', () => {
+  const log = new eventLog();
+  const exit = Run(AcquireRelease(Succeed('resource'),
+    () => FlatMap(Sync(() => {
+      log.note('use');
+      return Ok(null);
+    }), () => Die('a bug in the use')),
+    () => {
+      log.note('release');
+      return Succeed(null);
+    }));
+  assert.equal(log.count('release'), 1, `want the release once, it ran ${log.count('release')} times`);
+  assert.ok(cause(assert, exit).isDefect());
+});
+
+// A fiber that cancels itself while it is running, with a resource in its hand,
+// still releases it. The interruption is a cause in the flow, and the release is on
+// the failure path of the use.
+test('a self-interrupt mid flight runs the scope release', () => {
+  const log = new eventLog();
+  const exit = Run(AcquireRelease(Succeed('resource'),
+    () => FlatMap(Sync(() => {
+      log.note('use');
+      return Ok(null);
+    }), () => Interrupt()),
+    () => {
+      log.note('release');
+      return Succeed(null);
+    }));
+  assert.equal(log.order(), 'use,release');
+  assert.equal(log.count('release'), 1);
+  assert.ok(cause(assert, exit).isInterrupted());
+});
+
+// The hardest interruption path: the use is parked on a host operation that will not
+// finish, the fiber is cancelled from outside, and the release must still run. The
+// operation's own resume arrives afterwards and must be dropped, or it would undo
+// the cancel and run the release a second time.
+test('a fiber interrupted while suspended in a scope still releases', () => {
+  const log = new eventLog();
+  let parked = null;
+
+  const scheduler = new Scheduler();
+  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+    () => Suspend((done) => {
+      parked = done;
+    }),
+    () => {
+      log.note('release');
+      return Succeed(null);
+    }));
+
+  scheduler.Run();
+  const [, finished] = fiber.exit();
+  assert.ok(!finished, 'the fiber finished although its use was parked');
+  assert.ok(parked !== null, 'the use never reached the host operation');
+
+  fiber.interrupt();
+  scheduler.Run();
+
+  assert.equal(log.count('release'), 1, `want the release once, it ran ${log.count('release')} times`);
+  const c = cause(assert, mustExit(assert, fiber));
+  assert.ok(c.isInterrupted(), `want an interruption, got ${c}`);
+  const [by, named] = c.interruptedBy();
+  assert.ok(named && by === fiber.id(), `want the interruption to name fiber ${fiber.id()}, got ${by}`);
+
+  parked(Ok(null));
+  scheduler.Run();
+  assert.equal(log.count('release'), 1, 'the late resume ran the release again');
+});
+
+// A release of a bracket that is interrupted, then continued, must not be able to
+// run a second time when the operation the use was waiting on finally reports.
+test('a release is not rerun by the operation it was waiting for', () => {
+  let released = 0;
+  const scheduler = new Scheduler();
+  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+    () => Sync(() => Err(new Invalid('use failed'))),
+    () => {
+      released++;
+      return Succeed(null);
+    }));
+  scheduler.Run();
+  assert.equal(released, 1, `want the release once, it ran ${released} times`);
+
+  // A cancel after the fact changes nothing.
+  fiber.interrupt();
+  scheduler.Run();
+  assert.equal(released, 1, `the cancel after the fact ran the release again: ${released} times`);
+  assert.ok(cause(assert, mustExit(assert, fiber)).isFailure());
+});
+
+test('a die inside a scope is a defect and the scope still releases', () => {
+  let released = 0;
+  const exit = Run(AcquireRelease(Succeed('resource'),
+    () => Die('a bug'),
+    () => {
+      released++;
+      return Succeed(null);
+    }));
+  assert.equal(released, 1);
+  assert.ok(cause(assert, exit).isDefect());
+});
+
+test('an interrupt inside a scope is an interruption and the scope still releases', () => {
+  let released = 0;
+  const exit = Run(AcquireRelease(Succeed('resource'),
+    () => Interrupt(),
+    () => {
+      released++;
+      return Succeed(null);
+    }));
+  assert.equal(released, 1);
+  assert.ok(cause(assert, exit).isInterrupted());
+});
