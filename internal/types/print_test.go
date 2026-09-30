@@ -1,0 +1,203 @@
+package types
+
+import (
+	"strings"
+	"testing"
+)
+
+// named is a type that takes no arguments, which is how Quill names a type.
+func named(name string) Type { return Apply{Con: NewCon(name)} }
+
+// rowVar is a row variable at the outermost level.
+func rowVar(name string) Type { return RowVar{Name: name} }
+
+func TestPrint(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  Type
+		want string
+	}{
+		{"primitive int", Int, "int"},
+		{"primitive string", String, "string"},
+		{"primitive bool", Bool, "bool"},
+		{"primitive float", Float, "float"},
+		{"primitive unit", Unit, "unit"},
+
+		{"type variable", Var{Name: "a"}, "?a"},
+		{"named type", named("Io"), "Io"},
+
+		{"empty row is never", RowEmpty{}, "never"},
+		{"empty record is never", Record(), "never"},
+		{"empty union is never", Union(), "never"},
+		{"row variable", rowVar("r"), "r"},
+
+		{
+			"row members print in label order",
+			Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")}),
+			"{ io: Io, log: Log }",
+		},
+		{
+			"open row prints its tail",
+			RowExtend{Label: "io", Value: named("Io"), Tail: rowVar("r")},
+			"{ io: Io | r }",
+		},
+		{
+			"union row prints its cases in label order",
+			Union("ParseError", "NoSuchFile"),
+			"(NoSuchFile | ParseError)",
+		},
+		{
+			"union row prints its tail",
+			RowCase{Label: "ParseError", Value: named("ParseError"), Tail: rowVar("r")},
+			"(ParseError | r)",
+		},
+
+		{
+			"effect over a row",
+			Apply{Con: Effect, Args: []Type{
+				Int,
+				RowEmpty{},
+				Record(Entry{Label: "io", Type: named("Io")}),
+			}},
+			"Effect<int, never, { io: Io }>",
+		},
+		{
+			"effect with every argument empty",
+			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
+			"Effect<int, never, never>",
+		},
+
+		// The arrow is right-associative, so the codomain takes the rest.
+		{"arrow associates to the right", Func{Domain: Int, Codomain: Func{Domain: String, Codomain: Bool}}, "int -> string -> bool"},
+		{"arrow in the domain is parenthesised", Func{Domain: Func{Domain: Int, Codomain: String}, Codomain: Bool}, "(int -> string) -> bool"},
+		{
+			"arrow argument is parenthesised",
+			Apply{Con: Effect, Args: []Type{Func{Domain: Int, Codomain: String}, RowEmpty{}, RowEmpty{}}},
+			"Effect<(int -> string), never, never>",
+		},
+
+		{
+			"nested rows",
+			Record(Entry{Label: "io", Type: Record(Entry{Label: "log", Type: named("Log")})}),
+			"{ io: { log: Log } }",
+		},
+		{
+			"row entry that is an effect with a row argument",
+			Record(Entry{Label: "run", Type: Apply{Con: Effect, Args: []Type{
+				Int,
+				RowEmpty{},
+				Record(Entry{Label: "io", Type: named("Io")}),
+			}}}),
+			"{ run: Effect<int, never, { io: Io }> }",
+		},
+		{
+			"arrow in a row entry is parenthesised",
+			Record(Entry{Label: "f", Type: Func{Domain: Int, Codomain: String}}),
+			"{ f: (int -> string) }",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Print(c.typ)
+			if got != c.want {
+				t.Errorf("Print() = %q, want %q", got, c.want)
+			}
+			// Printed output must depend on the type and nothing else, so
+			// printing the same type twice gives the same string. A printer that
+			// walked a map would pass the check above and fail here.
+			if again := Print(c.typ); again != got {
+				t.Errorf("Print() twice = %q then %q", got, again)
+			}
+		})
+	}
+}
+
+func TestPrintIgnoresMemberOrder(t *testing.T) {
+	// Two rows that are the same row must print the same way, or the reader
+	// cannot tell whether a difference in the output means anything.
+	a := Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
+	b := Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
+	if !Equal(a, b) {
+		t.Fatalf("rows with the same members are not equal, so their printed forms cannot be compared")
+	}
+	if got, want := Print(a), Print(b); got != want {
+		t.Errorf("equal rows print differently: %q and %q", got, want)
+	}
+}
+
+func TestPrintDeeplyNested(t *testing.T) {
+	// Nesting has no limit in the representation, so the printer must not
+	// impose one. Every level nests in the domain, which is the position that
+	// adds parentheses, so this walks the deepest printing path as well.
+	const depth = 5000
+	typ := Type(String)
+	for range depth {
+		typ = Func{Domain: typ, Codomain: Bool}
+	}
+
+	// Each level wraps the one below it: `(string -> bool)` is the innermost
+	// function, and every level above prints `(...) -> bool` because the domain
+	// is a function and the codomain is not.
+	want := strings.Repeat("(", depth-1) + "string -> bool" +
+		strings.Repeat(") -> bool", depth-1)
+	if got := Print(typ); got != want {
+		t.Errorf("Print() of %d nested functions = %.60q... (len %d), want %.60q... (len %d)",
+			depth, got, len(got), want, len(want))
+	}
+}
+
+func TestPrintCycle(t *testing.T) {
+	// No type can point at itself, because the representation is built from
+	// values. A caller can still close the loop by storing a value back into the
+	// argument slice it came from, and the printer has to say so and stop rather
+	// than follow the loop for ever.
+	cases := []struct {
+		name  string
+		build func() Type
+		want  string
+	}{
+		{
+			name: "arguments refer to themselves",
+			build: func() Type {
+				args := make([]Type, 1)
+				loop := Apply{Con: NewCon("Loop"), Args: args}
+				args[0] = loop
+				return loop
+			},
+			want: "Loop<<cycle>>",
+		},
+		{
+			name: "two applications refer to each other",
+			build: func() Type {
+				outer := make([]Type, 1)
+				inner := make([]Type, 1)
+				outer[0] = Apply{Con: NewCon("A"), Args: inner}
+				inner[0] = Apply{Con: NewCon("B"), Args: outer}
+				return Apply{Con: NewCon("Loop"), Args: outer}
+			},
+			want: "Loop<A<<cycle>>>",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Print(c.build()); got != c.want {
+				t.Errorf("Print() = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestPrintRepeatsSharedArguments(t *testing.T) {
+	// The same arguments under two applications is a type that appears twice,
+	// not a loop, and the printer must show it twice.
+	args := []Type{Int}
+	typ := Func{
+		Domain:   Apply{Con: Effect, Args: args},
+		Codomain: Apply{Con: Effect, Args: args},
+	}
+	if got, want := Print(typ), "Effect<int> -> Effect<int>"; got != want {
+		t.Errorf("Print() = %q, want %q", got, want)
+	}
+}

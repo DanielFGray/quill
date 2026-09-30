@@ -1,0 +1,189 @@
+package types
+
+import "strings"
+
+// Print renders a type on one line. The result can be read back without
+// guessing where one type ends and the next begins, and nothing is cut short: a
+// type that needs a long line gets a long line, because a shortened type says
+// something false about the type.
+func Print(t Type) string {
+	p := printer{visiting: map[any]bool{}}
+	return p.typeString(t, precArrow)
+}
+
+// Precedence, loosest first.
+//
+// The arrow is the only operator with an order, and it associates to the right,
+// so `int -> string -> bool` is `int -> (string -> bool)`: the codomain takes the
+// rest of the expression, and a function in the domain is therefore the one
+// function that needs parentheses. Everything else is delimited by its own
+// brackets or braces, which end where they end.
+const (
+	precArrow = iota
+	precApply
+	precAtomic
+)
+
+// cycleMarker stands in for a type the printer is already inside.
+//
+// No type can point at itself, because the representation is built from values.
+// A caller can still close the loop by storing a value back into the argument
+// slice it came from, and a printer that follows that loop hangs the checker
+// that called it, so the printer refuses to walk into the same slice twice.
+const cycleMarker = "<cycle>"
+
+// A rowLayout is the notation one kind of row prints in. tailSep joins the row
+// that stands for the rest, which is not the join used between members.
+type rowLayout struct {
+	left, right, sep, tailSep string
+	values                    bool
+}
+
+var (
+	// A record row is a set of named fields, so every member prints as
+	// `label: value`.
+	recordLayout = rowLayout{left: "{ ", right: " }", sep: ", ", tailSep: " | ", values: true}
+
+	// A union row is a set of cases, so a member prints as its label alone: the
+	// label is the tag a pattern match reads, and Union builds each case around
+	// the named type, so the label already says what the case is.
+	unionLayout = rowLayout{left: "(", right: ")", sep: " | ", tailSep: " | "}
+)
+
+// printer holds what one call needs: the argument slices it is walking right now,
+// keyed by the address of the slice's first element.
+type printer struct {
+	visiting map[any]bool
+}
+
+// typeString renders t. need is the precedence the surrounding position demands,
+// so anything looser is parenthesised.
+func (p *printer) typeString(t Type, need int) string {
+	switch t := t.(type) {
+	case Primitive:
+		return t.name
+	case Var:
+		// `?` marks a metavariable, so a variable never reads as a type name.
+		return "?" + t.Name
+	case RowEmpty:
+		return parenthesise("never", precAtomic, need)
+	case RowVar:
+		return parenthesise(t.Name, precAtomic, need)
+	case RowExtend:
+		return p.rowString(t, recordLayout, need)
+	case RowCase:
+		return p.rowString(t, unionLayout, need)
+	case Apply:
+		return p.applyString(t, need)
+	case Func:
+		// The domain binds tighter than the codomain, so a function in the
+		// domain takes parentheses and the codomain takes none.
+		return parenthesise(
+			p.typeString(t.Domain, precApply)+" -> "+p.typeString(t.Codomain, precArrow),
+			precArrow, need)
+	}
+	// Type is closed, so no other case exists. The printer still has to return
+	// something, because a message with a hole in it is worse than one that says
+	// it met something it cannot print.
+	return "<unknown>"
+}
+
+// applyString renders a constructor applied to arguments.
+func (p *printer) applyString(a Apply, need int) string {
+	if len(a.Args) == 0 {
+		// A constructor that takes no arguments is a named type, so it needs no
+		// brackets of its own.
+		return parenthesise(a.Con.Name, precApply, need)
+	}
+	key := sliceKey(a.Args)
+	if !p.enter(key) {
+		return cycleMarker
+	}
+	defer p.leave(key)
+
+	var b strings.Builder
+	b.WriteString(a.Con.Name)
+	b.WriteByte('<')
+	for i, arg := range a.Args {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(p.typeString(arg, precApply))
+	}
+	b.WriteByte('>')
+	return parenthesise(b.String(), precApply, need)
+}
+
+// rowString renders the members of a row in layout's notation, with whatever
+// stands for the rest of the row last.
+func (p *printer) rowString(t Type, layout rowLayout, need int) string {
+	members, tail := flattenRow(t)
+	if len(members) == 0 {
+		// A row with no members is whatever stands behind them: the tail, or
+		// `never` when nothing does.
+		if tail == nil {
+			return parenthesise("never", precAtomic, need)
+		}
+		return p.typeString(tail, precAtomic)
+	}
+
+	key := sliceKey(members)
+	if !p.enter(key) {
+		return cycleMarker
+	}
+	defer p.leave(key)
+
+	parts := make([]string, 0, len(members))
+	for _, m := range members {
+		if layout.values {
+			parts = append(parts, m.Label+": "+p.typeString(m.Type, precApply))
+			continue
+		}
+		parts = append(parts, m.Label)
+	}
+	body := strings.Join(parts, layout.sep)
+	if tail != nil {
+		body += layout.tailSep + p.typeString(tail, precAtomic)
+	}
+	return parenthesise(layout.left+body+layout.right, precAtomic, need)
+}
+
+// parenthesise wraps s when its precedence is looser than the position it is
+// going into needs, and leaves it alone when it is tight enough.
+func parenthesise(s string, prec, need int) string {
+	if prec < need {
+		return "(" + s + ")"
+	}
+	return s
+}
+
+// sliceKey names a slice by the address of its first element, which is the same
+// on every visit. An empty slice has no key because it holds nothing to walk
+// into, so it cannot be part of a loop.
+func sliceKey[T any](s []T) any {
+	if len(s) == 0 {
+		return nil
+	}
+	return &s[0]
+}
+
+// enter records a slice the printer is about to walk into, and reports false if
+// it is already walking into it.
+func (p *printer) enter(key any) bool {
+	if key == nil {
+		return true
+	}
+	if p.visiting[key] {
+		return false
+	}
+	p.visiting[key] = true
+	return true
+}
+
+// leave forgets a slice the printer has finished with, so a type that appears
+// twice side by side is printed twice.
+func (p *printer) leave(key any) {
+	if key != nil {
+		delete(p.visiting, key)
+	}
+}
