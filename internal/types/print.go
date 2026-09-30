@@ -76,10 +76,15 @@ func (p *printer) typeString(t Type, need int) string {
 	case Apply:
 		return p.applyString(t, need)
 	case Func:
+		key := nodeKey(t)
+		if !p.enter(key) {
+			return cycleMarker
+		}
+		defer p.leave(key)
 		// The domain binds tighter than the codomain, so a function in the
 		// domain takes parentheses and the codomain takes none.
 		return parenthesise(
-			p.typeString(t.Domain, precApply)+" -> "+p.typeString(t.Codomain, precArrow),
+			p.typeString(t.Domain(), precApply)+" -> "+p.typeString(t.Codomain(), precArrow),
 			precArrow, need)
 	}
 	// Type is closed, so no other case exists. The printer still has to return
@@ -95,7 +100,7 @@ func (p *printer) applyString(a Apply, need int) string {
 		// brackets of its own.
 		return parenthesise(a.Con.Name, precApply, need)
 	}
-	key := sliceKey(a.Args)
+	key := nodeKey(a)
 	if !p.enter(key) {
 		return cycleMarker
 	}
@@ -117,6 +122,11 @@ func (p *printer) applyString(a Apply, need int) string {
 // rowString renders the members of a row in layout's notation, with whatever
 // stands for the rest of the row last.
 func (p *printer) rowString(t Type, layout rowLayout, need int) string {
+	key := nodeKey(t)
+	if !p.enter(key) {
+		return cycleMarker
+	}
+	defer p.leave(key)
 	members, tail := flattenRow(t)
 	if len(members) == 0 {
 		// A row with no members is whatever stands behind them: the tail, or
@@ -126,12 +136,6 @@ func (p *printer) rowString(t Type, layout rowLayout, need int) string {
 		}
 		return p.typeString(tail, precAtomic)
 	}
-
-	key := sliceKey(members)
-	if !p.enter(key) {
-		return cycleMarker
-	}
-	defer p.leave(key)
 
 	parts := make([]string, 0, len(members))
 	for _, m := range members {
@@ -155,16 +159,6 @@ func parenthesise(s string, prec, need int) string {
 		return "(" + s + ")"
 	}
 	return s
-}
-
-// sliceKey names a slice by the address of its first element, which is the same
-// on every visit. An empty slice has no key because it holds nothing to walk
-// into, so it cannot be part of a loop.
-func sliceKey[T any](s []T) any {
-	if len(s) == 0 {
-		return nil
-	}
-	return &s[0]
 }
 
 // enter records a slice the printer is about to walk into, and reports false if

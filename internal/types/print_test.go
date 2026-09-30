@@ -38,7 +38,7 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"open row prints its tail",
-			RowExtend{Label: "io", Value: named("Io"), Tail: rowVar("r")},
+			Member("io", named("Io"), rowVar("r")),
 			"{ io: Io | r }",
 		},
 		{
@@ -48,7 +48,7 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"union row prints its tail",
-			RowCase{Label: "ParseError", Value: named("ParseError"), Tail: rowVar("r")},
+			Case("ParseError", named("ParseError"), rowVar("r")),
 			"(ParseError | r)",
 		},
 
@@ -68,11 +68,11 @@ func TestPrint(t *testing.T) {
 		},
 
 		// The arrow is right-associative, so the codomain takes the rest.
-		{"arrow associates to the right", Func{Domain: Int, Codomain: Func{Domain: String, Codomain: Bool}}, "int -> string -> bool"},
-		{"arrow in the domain is parenthesised", Func{Domain: Func{Domain: Int, Codomain: String}, Codomain: Bool}, "(int -> string) -> bool"},
+		{"arrow associates to the right", Arrow(Int, Arrow(String, Bool)), "int -> string -> bool"},
+		{"arrow in the domain is parenthesised", Arrow(Arrow(Int, String), Bool), "(int -> string) -> bool"},
 		{
 			"arrow argument is parenthesised",
-			Apply{Con: Effect, Args: []Type{Func{Domain: Int, Codomain: String}, RowEmpty{}, RowEmpty{}}},
+			Apply{Con: Effect, Args: []Type{Arrow(Int, String), RowEmpty{}, RowEmpty{}}},
 			"Effect<(int -> string), never, never>",
 		},
 
@@ -92,7 +92,7 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"arrow in a row entry is parenthesised",
-			Record(Entry{Label: "f", Type: Func{Domain: Int, Codomain: String}}),
+			Record(Entry{Label: "f", Type: Arrow(Int, String)}),
 			"{ f: (int -> string) }",
 		},
 	}
@@ -133,7 +133,7 @@ func TestPrintDeeplyNested(t *testing.T) {
 	const depth = 5000
 	typ := Type(String)
 	for range depth {
-		typ = Func{Domain: typ, Codomain: Bool}
+		typ = Arrow(typ, Bool)
 	}
 
 	// Each level wraps the one below it: `(string -> bool)` is the innermost
@@ -176,7 +176,7 @@ func TestPrintCycle(t *testing.T) {
 				inner[0] = Apply{Con: NewCon("B"), Args: outer}
 				return Apply{Con: NewCon("Loop"), Args: outer}
 			},
-			want: "Loop<A<<cycle>>>",
+			want: "Loop<A<B<<cycle>>>>",
 		},
 	}
 
@@ -193,11 +193,23 @@ func TestPrintRepeatsSharedArguments(t *testing.T) {
 	// The same arguments under two applications is a type that appears twice,
 	// not a loop, and the printer must show it twice.
 	args := []Type{Int}
-	typ := Func{
-		Domain:   Apply{Con: Effect, Args: args},
-		Codomain: Apply{Con: Effect, Args: args},
-	}
+	typ := Arrow(
+		Apply{Con: Effect, Args: args},
+		Apply{Con: Effect, Args: args},
+	)
 	if got, want := Print(typ), "Effect<int> -> Effect<int>"; got != want {
+		t.Errorf("Print() = %q, want %q", got, want)
+	}
+}
+
+// TestPrintRepeatsASharedFunction checks that one function type used as both the
+// domain and the codomain prints twice. A type that appears twice is not a loop,
+// and a printer that called it one would report a cycle where the type has none.
+// The codomain takes no parentheses, which is the arrow's own rule.
+func TestPrintRepeatsASharedFunction(t *testing.T) {
+	shared := Arrow(Int, String)
+	typ := Arrow(shared, shared)
+	if got, want := Print(typ), "(int -> string) -> int -> string"; got != want {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}
 }

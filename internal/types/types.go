@@ -52,14 +52,19 @@ func (Var) isType() {}
 // not known yet. It is a variant of its own rather than a Var with a flag on it,
 // because a Var stands for one type and a RowVar stands for a set of them.
 //
-// The lacks-constraint that a later slice will add - the labels a row variable
-// is known not to have - belongs on this struct as a field beside Name and
-// Level, and on nothing else. A constraint travels with its variable as that
+// Lacks is the constraint: the labels this variable is known not to hold. A row
+// that got a label it lacks would hold that label twice, once where the
+// constraint came from and once here, and a row is a set. The constraint sits on
+// this struct and on nothing else because it travels with its variable as that
 // variable is substituted, so a constraint held anywhere but here would have to
 // be rewritten on every substitution.
+//
+// Lacks is sorted, and a variable with no labels to lack carries nil rather than
+// an empty list, so one set of labels has one form however it was built.
 type RowVar struct {
 	Name  string
 	Level int
+	Lacks []string
 }
 
 func (RowVar) isType() {}
@@ -74,13 +79,31 @@ func (RowEmpty) isType() {}
 // RowExtend is a row with one labelled member and the rest of the row behind it.
 // A row is a cons list, so adding a member is a cons and walking a row is a
 // walk, and the order the members were added in says nothing about the row.
+//
+// The two types behind the label live in one slice. That is what gives a row
+// member an identity: two places that hold the same member hold the same slice, so
+// a walk can recognise a member it has already seen instead of walking into it
+// again. Replacing the slice with fixed Type fields removes that identity and
+// makes a traversal revisit shared subterms once per path to them.
 type RowExtend struct {
-	Label string
-	Value Type
-	Tail  Type
+	Label    string
+	Variance Variance
+	parts    []Type
 }
 
 func (RowExtend) isType() {}
+
+// Member builds a record row member: a label, the type it stands for, and the
+// rest of the row.
+func Member(label string, value, tail Type) RowExtend {
+	return RowExtend{Label: label, parts: []Type{value, tail}}
+}
+
+// Value is the type the label stands for.
+func (r RowExtend) Value() Type { return typePart(r.parts, 0) }
+
+// Tail is whatever stands for the rest of the row.
+func (r RowExtend) Tail() Type { return typePart(r.parts, 1) }
 
 // RowCase is a row of union cases. It holds the same members as a RowExtend and
 // prints as a union instead of a record, because a case is a tag that a pattern
@@ -90,12 +113,24 @@ func (RowExtend) isType() {}
 // prints, so a chain that changes form halfway is a state the unifier must not
 // build.
 type RowCase struct {
-	Label string
-	Value Type
-	Tail  Type
+	Label    string
+	Variance Variance
+	parts    []Type
 }
 
 func (RowCase) isType() {}
+
+// Case builds a union row member: a label, the type the case stands for, and the
+// rest of the row.
+func Case(label string, value, tail Type) RowCase {
+	return RowCase{Label: label, parts: []Type{value, tail}}
+}
+
+// Value is the type the case stands for.
+func (r RowCase) Value() Type { return typePart(r.parts, 0) }
+
+// Tail is whatever stands for the rest of the row.
+func (r RowCase) Tail() Type { return typePart(r.parts, 1) }
 
 // IsRow reports whether t is a row: an empty row, a row variable, or a chain of
 // row members. It answers a question about one value rather than inferring kinds
@@ -109,19 +144,32 @@ func IsRow(t Type) bool {
 	return false
 }
 
-// Func is a function type.
+// Func is a function type. Its domain and its codomain live in one slice, for the
+// reason a row member's parts do: it gives the type an identity, so a walk can
+// recognise one it has already seen instead of walking into it again.
 type Func struct {
-	Domain   Type
-	Codomain Type
+	parts []Type
 }
 
 func (Func) isType() {}
 
-// Entry is one labelled member of a row. It is the pair Record takes, and the
-// pair a flattened row comes back as.
+// Arrow builds a function type from a domain and a codomain.
+func Arrow(domain, codomain Type) Func {
+	return Func{parts: []Type{domain, codomain}}
+}
+
+// Domain is what the function takes.
+func (f Func) Domain() Type { return typePart(f.parts, 0) }
+
+// Codomain is what the function gives.
+func (f Func) Codomain() Type { return typePart(f.parts, 1) }
+
+// Entry keeps a row label, its type, and its variance declaration together.
+// Record, substitution, and unification must preserve all three.
 type Entry struct {
-	Label string
-	Type  Type
+	Label    string
+	Type     Type
+	Variance Variance
 }
 
 // Union builds a closed row of cases from their names, each case standing for
@@ -135,7 +183,7 @@ func Union(cases ...string) Type {
 	}
 	row := Type(RowEmpty{})
 	for i := len(cases) - 1; i >= 0; i-- {
-		row = RowCase{Label: cases[i], Value: Apply{Con: NewCon(cases[i])}, Tail: row}
+		row = Case(cases[i], Apply{Con: NewCon(cases[i])}, row)
 	}
 	return row
 }
@@ -149,7 +197,9 @@ func Union(cases ...string) Type {
 func Record(members ...Entry) Type {
 	row := Type(RowEmpty{})
 	for i := len(members) - 1; i >= 0; i-- {
-		row = RowExtend{Label: members[i].Label, Value: members[i].Type, Tail: row}
+		cell := Member(members[i].Label, members[i].Type, row)
+		cell.Variance = members[i].Variance
+		row = cell
 	}
 	return row
 }
@@ -180,6 +230,12 @@ func (v Variance) String() string {
 
 // A Param is what a constructor says about one of its arguments.
 type Param struct {
+	// Name is what the constructor calls this argument, and it is empty when the
+	// constructor names none. A unification failure inside a constructor is
+	// reported by this name, so Effect can say that E did not unify rather than
+	// that a type did not, which is the difference between a message a user can
+	// act on and one they cannot.
+	Name string
 	// Variance is the direction the argument may be specialised in.
 	Variance Variance
 	// Row says the argument is a row rather than a plain type. Koka makes this
@@ -212,9 +268,9 @@ type Con struct {
 var Effect = Con{
 	Name: "Effect",
 	Params: []Param{
-		{Variance: Covariant},
-		{Variance: Covariant, Row: true},
-		{Variance: Contravariant, Row: true},
+		{Name: "A", Variance: Covariant},
+		{Name: "E", Variance: Covariant, Row: true},
+		{Name: "R", Variance: Contravariant, Row: true},
 	},
 }
 
@@ -237,6 +293,25 @@ func (Apply) isType() {}
 // Equal reports whether two types are the same type. Two rows that differ only
 // in the order of their members are the same row, because a row is a set.
 func Equal(a, b Type) bool {
+	return equal(a, b, map[pairKey]bool{})
+}
+
+// equal remembers pairs, so shared nodes and representable cycles do not expand
+// into repeated structural comparisons. Equality does not mutate the types.
+func equal(a, b Type, seen map[pairKey]bool) bool {
+	if app, ok := a.(Apply); ok {
+		other, ok := b.(Apply)
+		if !ok || !sameCon(app.Con, other.Con) {
+			return false
+		}
+	}
+	key := pairKey{left: nodeKey(a), right: nodeKey(b)}
+	if key.left != nil && key.right != nil {
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+	}
 	switch a := a.(type) {
 	case Primitive:
 		o, ok := b.(Primitive)
@@ -246,22 +321,22 @@ func Equal(a, b Type) bool {
 		return ok && a == o
 	case RowVar:
 		o, ok := b.(RowVar)
-		return ok && a == o
+		return ok && a.Name == o.Name && a.Level == o.Level && sameLabels(a.Lacks, o.Lacks)
 	case RowEmpty:
 		_, ok := b.(RowEmpty)
 		return ok
 	case RowExtend:
 		o, ok := b.(RowExtend)
-		return ok && sameRow(a, o)
+		return ok && sameRow(a, o, seen)
 	case RowCase:
 		o, ok := b.(RowCase)
-		return ok && sameRow(a, o)
+		return ok && sameRow(a, o, seen)
 	case Apply:
 		o, ok := b.(Apply)
-		return ok && sameCon(a.Con, o.Con) && sameArgs(a.Args, o.Args)
+		return ok && sameArgs(a.Args, o.Args, seen)
 	case Func:
 		o, ok := b.(Func)
-		return ok && Equal(a.Domain, o.Domain) && Equal(a.Codomain, o.Codomain)
+		return ok && sameArgs(a.parts, o.parts, seen)
 	default:
 		// The only value that reaches here is a nil Type, which is not a type.
 		// Equal answers for it rather than leaving the caller to find out.
@@ -281,59 +356,73 @@ func flattenRow(t Type) ([]Entry, Type) {
 	return members, tail
 }
 
-// collectRow walks a row's cons list, newest member first, and leaves the order
-// alone. It recurses into itself rather than into flattenRow, so one row is
-// sorted once by its caller instead of once per member.
+// collectRow leaves sorting to its caller. A repeated cons cell is returned as
+// the tail so Print and Equal can identify a cycle without losing its prefix.
 func collectRow(t Type) ([]Entry, Type) {
-	switch row := t.(type) {
-	case RowExtend:
-		members, tail := collectRow(row.Tail)
-		return append(members, Entry{Label: row.Label, Type: row.Value}), tail
-	case RowCase:
-		members, tail := collectRow(row.Tail)
-		return append(members, Entry{Label: row.Label, Type: row.Value}), tail
-	case RowVar:
-		return nil, row
-	case RowEmpty:
-		return nil, nil
+	var members []Entry
+	seen := map[any]bool{}
+	for {
+		key := nodeKey(t)
+		if key != nil && seen[key] {
+			return members, t
+		}
+		seen[key] = true
+		switch row := t.(type) {
+		case RowExtend:
+			members = append(members, Entry{Label: row.Label, Type: row.Value(), Variance: row.Variance})
+			t = row.Tail()
+		case RowCase:
+			members = append(members, Entry{Label: row.Label, Type: row.Value(), Variance: row.Variance})
+			t = row.Tail()
+		case RowEmpty:
+			return members, nil
+		default:
+			return members, t
+		}
 	}
-	// Anything else is not a row, which only a caller that skipped IsRow can
-	// build. Handing it back as the rest of the row keeps every caller total.
-	return nil, t
 }
 
 // sameRow compares two rows member by member in label order, so the order a
 // caller consed them in cannot decide whether they are the same row. The head
 // cells have already told the caller apart: a union row is never a record row.
-func sameRow(a, b Type) bool {
+func sameRow(a, b Type, seen map[pairKey]bool) bool {
 	am, at := flattenRow(a)
 	bm, bt := flattenRow(b)
 	if len(am) != len(bm) {
 		return false
 	}
 	for i := range am {
-		if am[i].Label != bm[i].Label || !Equal(am[i].Type, bm[i].Type) {
+		if am[i].Label != bm[i].Label || am[i].Variance != bm[i].Variance || !equal(am[i].Type, bm[i].Type, seen) {
 			return false
 		}
 	}
 	if at == nil || bt == nil {
 		return at == nil && bt == nil
 	}
-	return Equal(at, bt)
+	return equal(at, bt, seen)
 }
 
 // sameArgs compares argument lists pairwise, so a shorter list is never equal to
 // a longer one.
-func sameArgs(a, b []Type) bool {
+func sameArgs(a, b []Type, seen map[pairKey]bool) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if !Equal(a[i], b[i]) {
+		if !equal(a[i], b[i], seen) {
 			return false
 		}
 	}
 	return true
+}
+
+// Exported structs have a Go zero value. Readers must remain total over those
+// incomplete nodes; the unifier is responsible for rejecting them.
+func typePart(parts []Type, i int) Type {
+	if i >= len(parts) {
+		return nil
+	}
+	return parts[i]
 }
 
 // sameCon compares two constructors by value. Nothing interns a constructor, so
@@ -344,3 +433,59 @@ func sameCon(a, b Con) bool {
 
 // byLabel orders members by label.
 func byLabel(a, b Entry) int { return strings.Compare(a.Label, b.Label) }
+
+// nodeKey names a type node by the address of the slice it holds, which is the
+// same on every visit to that node. Two places that hold the same node hold the
+// same slice, so two keys are equal exactly when they are one node, and a walk
+// that remembers the keys it is inside can tell a type it has already seen from a
+// type that merely looks the same. Leaves have no children to revisit.
+//
+// This is the one place identity is taken from a type, and both the printer and
+// the unifier read it, so they agree on what one node is.
+func nodeKey(t Type) any {
+	switch t := t.(type) {
+	case RowExtend:
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 1, label: t.Label, variance: t.Variance, length: len(t.parts)}
+	case RowCase:
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 2, label: t.Label, variance: t.Variance, length: len(t.parts)}
+	case Func:
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts)}
+	case Apply:
+		if len(t.Args) != 0 {
+			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
+		}
+	}
+	// A primitive, a row variable, and the empty row hold nothing to walk into.
+	return nil
+}
+
+// A slice can appear under different labels or node forms. The header and length
+// distinguish those nodes without comparing their descendants.
+type nodeIdentity struct {
+	parts    any
+	kind     uint8
+	label    string
+	length   int
+	params   any
+	arity    int
+	variance Variance
+}
+
+// A typed pointer retains the backing slice and gives copied nodes the same
+// child-storage identity. Empty slices have no descendants to revisit.
+func sliceKey[T any](s []T) any {
+	if len(s) == 0 {
+		return nil
+	}
+	return &s[0]
+}
+
+// sameLabels compares two sorted label sets. An empty set and an absent one are
+// the same set, so a row variable written without Lacks is the row variable
+// written with nothing in it.
+func sameLabels(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return len(a) == len(b)
+	}
+	return slices.Equal(a, b)
+}

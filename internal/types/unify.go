@@ -1,0 +1,749 @@
+package types
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Unify makes two types the same type, binding the variables in them.
+//
+// A unification that fails leaves nothing behind. The unifier remembers what it
+// changed and undoes it, so a mismatch anywhere in a pair of types never leaves
+// half of that pair's answers standing: the failure of the R argument of Effect
+// takes back what the A and E arguments established. That is what makes one
+// unification of two whole Effects a single question with one answer, which is
+// the reason the row unifier has to work on two rows and a type at once.
+func (u *Unifier) Unify(left, right Type) error {
+	// Earlier public calls have committed. Their undo closures are not needed
+	// by this transaction and must not retain every past substitution.
+	u.trail = nil
+	defer func() { u.trail = nil }()
+	u.outer, u.outerRight = left, right
+	// Pair results belong to this transaction. Later bindings can change what
+	// the variables inside a previously visited pair mean.
+	u.seen = map[pairKey]bool{}
+	registered := map[any]uint8{}
+	if err := u.register(left, registered); err != nil {
+		u.rewind(0)
+		return err
+	}
+	if err := u.register(right, registered); err != nil {
+		u.rewind(0)
+		return err
+	}
+	if err := u.unify(left, right); err != nil {
+		u.rewind(0)
+		if m, ok := err.(*MismatchError); ok {
+			return &MismatchError{Left: left, Right: right, Path: m.Path, Reason: m.Reason}
+		}
+		return err
+	}
+	return nil
+}
+
+// register reserves every input variable before row rewriting allocates fresh
+// tails. An E tail must not capture a name still hidden inside the R argument.
+// Node states distinguish completed sharing from a structural cycle at this
+// public boundary; the internal walks can then trust that the input is a DAG.
+func (u *Unifier) register(t Type, nodes map[any]uint8) error {
+	if name, row, level, lacks, ok := variableName(t); ok {
+		v, kindOK := u.lookup(name, row, level, lacks)
+		if !kindOK {
+			return u.mismatch("variable " + name + " is used as both a type and a row")
+		}
+		if row && v.bound != nil {
+			return u.constrain(v.bound, v.lacks)
+		}
+		return nil
+	}
+	key := nodeKey(t)
+	if key != nil {
+		switch nodes[key] {
+		case 1:
+			return u.mismatch("type contains a structural cycle")
+		case 2:
+			return nil
+		}
+		nodes[key] = 1
+		defer func() { nodes[key] = 2 }()
+	}
+	var parts []Type
+	switch node := t.(type) {
+	case Apply:
+		parts = node.Args
+	case Func:
+		parts = node.parts
+	case RowExtend:
+		parts = node.parts
+	case RowCase:
+		parts = node.parts
+	case Primitive, RowEmpty:
+		return nil
+	default:
+		return u.mismatch("missing type")
+	}
+	if _, app := t.(Apply); !app && len(parts) != 2 {
+		return u.mismatch("incomplete function or row node")
+	}
+	for _, part := range parts {
+		if err := u.register(part, nodes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A MismatchError reports that two types do not unify.
+//
+// Left and Right are the two types the caller handed to Unify, because a message
+// opens with the pair the reader wrote rather than the pair where the failure
+// showed up. Path names the positions inside those types where it showed up, and
+// Reason says what was wrong there.
+type MismatchError struct {
+	Left, Right Type
+	Path        []string
+	Reason      string
+}
+
+func (e *MismatchError) Error() string {
+	var b strings.Builder
+	b.WriteString(Print(e.Left))
+	b.WriteString(" and ")
+	b.WriteString(Print(e.Right))
+	b.WriteString(" do not unify")
+	for _, at := range e.Path {
+		b.WriteString(", at ")
+		b.WriteString(at)
+	}
+	b.WriteString(": ")
+	b.WriteString(e.Reason)
+	return b.String()
+}
+
+// unify is the work behind Unify: no rollback and no outer pair, so it can be
+// called from anywhere inside a unification.
+//
+// A type is not always a tree. Let-polymorphism instantiates one type at several
+// sites, and a row's tail is reachable from every position it appears in, so the
+// same node is often in two places at once. Unifying a pair that names such a node
+// therefore reaches the same pair again, and again, once per path to it: a type
+// whose every node names the one below it twice has two to the power of its depth
+// paths, and a walk without a memory of where it has been never finishes. The
+// pairs already unified are therefore remembered, and a pair met a second time is
+// answered from that memory. Keying on the pair rather than on one side is what
+// makes the answer right: the same node against two different types is two
+// different questions.
+func (u *Unifier) unify(left, right Type) error {
+	switch v := left.(type) {
+	case Var:
+		return u.unifyVar(v, right)
+	case RowVar:
+		return u.unifyRowVar(v, right)
+	}
+	switch v := right.(type) {
+	case Var:
+		return u.unifyVar(v, left)
+	case RowVar:
+		return u.unifyRowVar(v, left)
+	}
+	if app, ok := left.(Apply); ok {
+		if other, ok := right.(Apply); ok {
+			return u.unifyApply(app, other)
+		}
+	}
+	if u.seenPair(left, right) {
+		return nil
+	}
+	return u.unifyNodes(left, right)
+}
+
+func (u *Unifier) seenPair(left, right Type) bool {
+	key := pairKey{left: nodeKey(left), right: nodeKey(right)}
+	if key.left != nil && key.right != nil {
+		if u.seen[key] {
+			return true
+		}
+		u.seen[key] = true
+	}
+	return false
+}
+
+// unifyNodes is unify without the memory of what has been unified. The keys are
+// remembered for the length of one Unify call, because a pair that unified under
+// one set of bindings says nothing about another.
+func (u *Unifier) unifyNodes(left, right Type) error {
+	switch left := left.(type) {
+	case Apply:
+		o, ok := right.(Apply)
+		if !ok {
+			return u.mismatch("one is a type constructor applied to arguments and the other is not")
+		}
+		return u.unifyApply(left, o)
+	case Func:
+		o, ok := right.(Func)
+		if !ok {
+			return u.mismatch("one is a function type and the other is not")
+		}
+		if err := u.unify(left.Domain(), o.Domain()); err != nil {
+			return err
+		}
+		return u.unify(left.Codomain(), o.Codomain())
+	case Primitive:
+		o, ok := right.(Primitive)
+		if !ok {
+			return u.mismatch("one is a built-in type and the other is not")
+		}
+		if left != o {
+			return u.mismatch("different built-in types")
+		}
+		return nil
+	case RowEmpty:
+		if _, ok := right.(RowEmpty); ok {
+			return nil
+		}
+	}
+	// Everything else is a row, and a row only unifies with a row.
+	return u.unifyRows(left, right)
+}
+
+// A pairKey names a pair of type nodes by the identity of each side. A nil on
+// either side means that side cannot be shared, so the pair is never remembered.
+type pairKey struct {
+	left, right any
+}
+
+// unifyVar binds a type variable to what it is being unified with.
+//
+// A variable that is already bound is not bound again: it stands for what it was
+// bound to, so the unification happens between that type and the other side. This
+// is what lets one variable stand for a whole application with a row inside it
+// and lets a later unification force that row.
+func (u *Unifier) unifyVar(left Var, right Type) error {
+	if IsRow(right) {
+		return u.mismatch("a row cannot stand for a type")
+	}
+	_, kindOK := u.lookup(left.Name, false, left.Level, nil)
+	if !kindOK {
+		return u.mismatch(left.Name + " is a row variable and cannot stand for a type")
+	}
+	if v, ok := right.(Var); ok && v.Name == left.Name {
+		return nil
+	}
+	l, r := u.deref(left), u.deref(right)
+	lv, leftFree := l.(Var)
+	rv, rightFree := r.(Var)
+	if leftFree && rightFree && lv.Name == rv.Name {
+		return nil
+	}
+	if !leftFree {
+		if rightFree {
+			return u.bind(u.vars[rv.Name], left)
+		}
+		return u.unify(l, r)
+	}
+	if rightFree && lv.Level < rv.Level {
+		return u.bind(u.vars[rv.Name], left)
+	}
+	return u.bind(u.vars[lv.Name], right)
+}
+
+// unifyRowVar binds a row variable to what it is being unified with. A variable
+// that is already bound stands for what it was bound to, so the unification
+// happens between that row and the other side.
+func (u *Unifier) unifyRowVar(left RowVar, right Type) error {
+	o, isRowVar := right.(RowVar)
+	if !isRowVar && !IsRow(right) {
+		return u.mismatch("a type cannot stand for a row")
+	}
+	target, kindOK := u.lookup(left.Name, true, left.Level, left.Lacks)
+	if !kindOK {
+		return u.mismatch(left.Name + " is a type variable and cannot stand for a row")
+	}
+	if target.bound != nil {
+		if err := u.constrain(target.bound, target.lacks); err != nil {
+			return err
+		}
+		return u.unify(target.bound, right)
+	}
+	if isRowVar {
+		bound := u.deref(o)
+		if rv, ok := bound.(RowVar); ok {
+			return u.bindRowVarToVar(left, rv)
+		}
+		right = bound
+	}
+	return u.bind(target, right)
+}
+
+// unifyApply unifies the arguments of two applications of the same constructor.
+func (u *Unifier) unifyApply(left, right Apply) error {
+	if !sameCon(left.Con, right.Con) {
+		return u.mismatch(left.Con.Name + " and " + right.Con.Name + " are different constructors")
+	}
+	if len(left.Args) != len(right.Args) {
+		return u.mismatch(
+			strconv.Itoa(len(left.Args)) + " and " + strconv.Itoa(len(right.Args)) + " arguments")
+	}
+	if err := u.checkApply(left); err != nil {
+		return err
+	}
+	if err := u.checkApply(right); err != nil {
+		return err
+	}
+	if u.seenPair(left, right) {
+		return nil
+	}
+	for i := range left.Args {
+		if err := u.unifyAt(positionName(left.Con, i), left.Args[i], right.Args[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkApply enforces the arity and row kinds declared by the constructor.
+// Checking only pairs would let a malformed application enter through a variable.
+func (u *Unifier) checkApply(t Apply) error {
+	if len(t.Args) != len(t.Con.Params) {
+		return u.mismatch(t.Con.Name + " expects " + strconv.Itoa(len(t.Con.Params)) + " arguments, found " + strconv.Itoa(len(t.Args)))
+	}
+	for i, arg := range t.Args {
+		if IsRow(u.deref(arg)) != t.Con.Params[i].Row {
+			u.at(positionName(t.Con, i))
+			err := u.mismatch("argument kind does not match the constructor's row declaration")
+			u.off()
+			return err
+		}
+	}
+	return nil
+}
+
+// unifyAt records the constructor position or row label that fails.
+func (u *Unifier) unifyAt(name string, left, right Type) error {
+	u.at(name)
+	err := u.unify(left, right)
+	u.off()
+	return err
+}
+
+// unifyRows unifies two rows.
+//
+// A row is a set of labelled members plus whatever stands for the rest of it, so
+// the members that share a label are unified one by one and the members that one
+// side has alone are the business of the tails. This is where a requirements row
+// meets an effect row, and it is the operation a provide is.
+func (u *Unifier) unifyRows(left, right Type) error {
+	left, right = u.Resolve(left), u.Resolve(right)
+
+	// Two row variables are the one case that does not need reading: the younger
+	// moves to the older and both rows are that row.
+	if l, ok := left.(RowVar); ok {
+		if r, isRowVar := right.(RowVar); isRowVar {
+			return u.bindRowVarToVar(l, r)
+		}
+	}
+
+	a, err := splitRow(left)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	b, err := splitRow(right)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	if len(a.entries) > 0 && len(b.entries) > 0 && a.notation != b.notation {
+		return u.mismatch("one row is a record and the other is a union of cases")
+	}
+	if err := u.constrain(a.rest, labelsOf(a.entries)); err != nil {
+		return err
+	}
+	if err := u.constrain(b.rest, labelsOf(b.entries)); err != nil {
+		return err
+	}
+
+	onlyLeft, onlyRight, err := u.mergeEntries(a, b)
+	if err != nil {
+		return err
+	}
+
+	// Each side's tail must supply the members the other side has alone, and a
+	// tail that is not a row variable cannot grow. Every label with nowhere to go
+	// is named at once: a user who provided the wrong row is told all of them,
+	// not only the first one the walk reached.
+	leftRest, leftGrows := a.rest.(RowVar)
+	rightRest, rightGrows := b.rest.(RowVar)
+	if (len(onlyRight) > 0 && !leftGrows) || (len(onlyLeft) > 0 && !rightGrows) {
+		return u.mismatch(strayedLabels(onlyLeft, onlyRight))
+	}
+
+	// One row variable standing for the rest of both rows. A label one row holds and
+	// the other does not would have to come out of that one variable, which stands
+	// behind both rows, so the row that already holds the label would then hold it
+	// twice. A row cannot hold a label twice, so two rows that share their open part
+	// are the same row only when they hold the same members.
+	if leftGrows && rightGrows && leftRest.Name == rightRest.Name {
+		repeated := labelsOf(slices.Concat(onlyLeft, onlyRight))
+		if len(repeated) == 0 {
+			return nil
+		}
+		return u.mismatch(
+			"row labels " + strings.Join(repeated, ", ") +
+				" are held by one row and would have to be held by the row behind both, which would hold them twice")
+	}
+
+	// After both tails have grown, the tails themselves are compared, so two that
+	// turned out to be the same variable are bound to each other here.
+	leftTail, err := u.grow(a.rest, onlyRight, b.notation)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	rightTail, err := u.grow(b.rest, onlyLeft, a.notation)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	return u.unify(leftTail, rightTail)
+}
+
+// mergeEntries unifies the members the two rows share and reports the members
+// only one of them has. Both sides arrive in label order, so one walk finds
+// every shared label and both sets of leftovers.
+func (u *Unifier) mergeEntries(a, b rowView) (onlyLeft, onlyRight []Entry, err error) {
+	i, j := 0, 0
+	for i < len(a.entries) && j < len(b.entries) {
+		x, y := a.entries[i], b.entries[j]
+		switch strings.Compare(x.Label, y.Label) {
+		case -1:
+			onlyLeft = append(onlyLeft, x)
+			i++
+		case 1:
+			onlyRight = append(onlyRight, y)
+			j++
+		default:
+			if x.Variance != y.Variance {
+				return nil, nil, u.mismatch("row label " + x.Label + " has different variance declarations")
+			}
+			if err := u.unifyAt(x.Label, x.Type, y.Type); err != nil {
+				return nil, nil, err
+			}
+			i++
+			j++
+		}
+	}
+	return append(onlyLeft, a.entries[i:]...), append(onlyRight, b.entries[j:]...), nil
+}
+
+// grow makes a row variable stand for the given members and for whatever is left
+// over. It returns the variable that stands for the rest, not the row it now is,
+// because that variable is what the other tail must then be compared with.
+func (u *Unifier) grow(rest Type, entries []Entry, notation rowNotation) (Type, error) {
+	if len(entries) == 0 {
+		return rest, nil
+	}
+	rv := rest.(RowVar)
+	target, kindOK := u.lookup(rv.Name, true, rv.Level, rv.Lacks)
+	if !kindOK {
+		return nil, fmt.Errorf("%s is a type variable and cannot stand for a row", rv.Name)
+	}
+
+	// The variable that stands for the rest afterwards must lack every label just
+	// put in, or a later unification would put one of them in a second time.
+	fresh := u.fresh(true, unionLabels(target.lacks, labelsOf(entries)))
+	if err := u.bindRow(target, joinRow(notation, entries, fresh.typ())); err != nil {
+		return nil, err
+	}
+	return fresh.typ(), nil
+}
+
+// bind points a variable at a type.
+//
+// Preserve a variable indirection on the right. Its level is the pruning boundary
+// for an older binding; expanding it here would force every younger binding to
+// revisit the entire older type. Resolve compresses chains when their result is
+// needed.
+func (u *Unifier) bind(target *variable, right Type) error {
+	if target.row {
+		return u.bindRow(target, right)
+	}
+	if err := u.adjust(target, right); err != nil {
+		return err
+	}
+	u.record(func() { target.bound = nil })
+	target.bound = right
+	return nil
+}
+
+// bindRow binds a row variable to a row.
+//
+// The row must not hold a label the variable lacks, because such a label is
+// already in the row somewhere else and the row would then hold it twice. The
+// labels the variable lacks pass onto whatever stands for the rest of the row,
+// so a later unification cannot put one of them there either.
+func (u *Unifier) bindRow(target *variable, row Type) error {
+	if err := u.adjust(target, row); err != nil {
+		return err
+	}
+	// The row is read after resolving, because a label can arrive through a tail
+	// that was bound since the caller last saw it, and a label the variable lacks
+	// must be caught wherever it turns up.
+	row = u.Resolve(row)
+	view, err := splitRow(row)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	for _, entry := range view.entries {
+		if slices.Contains(target.lacks, entry.Label) {
+			return u.mismatch(
+				"row variable " + target.name + " cannot hold " + entry.Label + ", which the row already has elsewhere")
+		}
+	}
+	if err := u.constrain(view.rest, unionLabels(target.lacks, labelsOf(view.entries))); err != nil {
+		return err
+	}
+	u.record(func() { target.bound = nil })
+	target.bound = row
+	return nil
+}
+
+// bindRowVarToVar binds one row variable to another: the younger to the older, so
+// the row made in the deeper scope is the one that moves. The older takes the
+// union of the two lacks sets, because the row that stands for both must lack
+// every label either of them lacks.
+func (u *Unifier) bindRowVarToVar(left, right RowVar) error {
+	if left.Name == right.Name {
+		return nil
+	}
+	young, youngOK := u.lookup(left.Name, true, left.Level, left.Lacks)
+	old, oldOK := u.lookup(right.Name, true, right.Level, right.Lacks)
+	if !youngOK || !oldOK {
+		return u.mismatch("a row variable and a type variable cannot stand for each other")
+	}
+	if young.level < old.level {
+		young, old = old, young
+	}
+
+	wasLevel, wasLacks := young.level, old.lacks
+	u.record(func() {
+		young.level = wasLevel
+		young.bound = nil
+		old.lacks = wasLacks
+	})
+	old.lacks = unionLabels(old.lacks, young.lacks)
+	young.level = old.level
+	young.bound = old.typ()
+	return nil
+}
+
+// addLacks retains every constraint declared for a variable, including aliases.
+// constrain checks those labels against an already bound row.
+func (u *Unifier) addLacks(name string, labels []string) {
+	if len(labels) == 0 {
+		return
+	}
+	v, ok := u.vars[name]
+	if !ok || !v.row {
+		return
+	}
+	was := v.lacks
+	next := unionLabels(was, labels)
+	if slices.Equal(was, next) {
+		return
+	}
+	u.record(func() { v.lacks = was })
+	v.lacks = next
+}
+
+// constrain checks labels against an already known tail or records them on an
+// open tail. Every prefix imposes this constraint, not only explicit RowVar.Lacks.
+func (u *Unifier) constrain(t Type, labels []string) error {
+	if t == nil || len(labels) == 0 {
+		return nil
+	}
+	t = u.deref(t)
+	if _, ok := t.(RowEmpty); ok {
+		return nil
+	}
+	if v, ok := t.(RowVar); ok {
+		u.addLacks(v.Name, labels)
+		return nil
+	}
+	view, err := splitRow(t)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	for _, entry := range view.entries {
+		if slices.Contains(labels, entry.Label) {
+			return u.mismatch("row label " + entry.Label + " is forbidden in this tail")
+		}
+	}
+	return u.constrain(view.rest, unionLabels(labels, labelsOf(view.entries)))
+}
+
+// adjust walks the right-hand side of a binding once. It fails when the variable
+// being bound occurs in it, and it lowers every variable it reaches to the level
+// of the binding, so a type made deeper cannot end up standing for a variable
+// from an outer scope.
+//
+// A variable whose level is already below the binding's level is left alone and is
+// not walked into. Everything reachable from such a variable is at or below its
+// own level, so the variable being bound cannot be in there, and that test is what
+// keeps the walk off the parts of a type that cannot matter.
+//
+// This is the level-based occurs check. A reader who replaces it with a walk that
+// visits every variable will not get a wrong answer, and will get an answer that
+// costs as much again for every binding, which on a deep type is the difference
+// between finishing and not finishing.
+func (u *Unifier) adjust(target *variable, t Type) error {
+	return u.adjustSeen(target, t, map[any]bool{})
+}
+
+// adjustSeen is adjust with the variables it has already been through, so a type
+// that mentions one variable twice is walked once.
+//
+// The nodes it has been inside are remembered too, for the reason unify remembers
+// them: a node that appears at several positions is one node, and walking into it
+// once per position is what turns a deep type into an unfinishable one. Every
+// variable under a node is reached on the first visit, so a later visit has
+// nothing left to do.
+func (u *Unifier) adjustSeen(target *variable, t Type, seen map[any]bool) error {
+	key := nodeKey(t)
+	if key != nil {
+		if seen[key] {
+			return nil
+		}
+		seen[key] = true
+	}
+	switch t := t.(type) {
+	case Var:
+		return u.adjustVar(target, t, seen)
+	case RowVar:
+		return u.adjustVar(target, t, seen)
+	case RowExtend:
+		return u.adjustRow(target, t, seen)
+	case RowCase:
+		return u.adjustRow(target, t, seen)
+	case Apply:
+		if err := u.checkApply(t); err != nil {
+			return err
+		}
+		for _, arg := range t.Args {
+			if err := u.adjustSeen(target, arg, seen); err != nil {
+				return err
+			}
+		}
+		return nil
+	case Func:
+		if err := u.adjustSeen(target, t.Domain(), seen); err != nil {
+			return err
+		}
+		return u.adjustSeen(target, t.Codomain(), seen)
+	}
+	return nil
+}
+
+// adjustRow walks a row member's type and the rest of the row.
+func (u *Unifier) adjustRow(target *variable, row Type, seen map[any]bool) error {
+	view, err := splitRow(row)
+	if err != nil {
+		return u.mismatch(err.Error())
+	}
+	if err := u.constrain(view.rest, labelsOf(view.entries)); err != nil {
+		return err
+	}
+	if err := u.adjustSeen(target, view.rest, seen); err != nil {
+		return err
+	}
+	for _, entry := range view.entries {
+		if err := u.adjustSeen(target, entry.Type, seen); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adjustVar is adjust at one variable.
+func (u *Unifier) adjustVar(target *variable, t Type, seen map[any]bool) error {
+	name, row, level, lacks, _ := variableName(t)
+	v, kindOK := u.lookup(name, row, level, lacks)
+	if !kindOK {
+		return u.mismatch("variable " + name + " is used as both a type and a row")
+	}
+	if v == target {
+		// The variable being bound is inside the type it would be bound to, so
+		// the binding would be a type inside itself. The type is named whole,
+		// because "would be infinite" with nothing else is not a message a
+		// reader can act on.
+		kind := "a type"
+		if v.row {
+			kind = "a row"
+		}
+		return u.mismatch(
+			Print(target.typ()) + " occurs in its binding, which would make " + kind + " contain itself")
+	}
+	if v.level < target.level {
+		return nil
+	}
+	if seen[v] {
+		return nil
+	}
+	seen[v] = true
+	if v.level > target.level {
+		u.lower(v, target.level)
+	}
+	if v.bound == nil {
+		return nil
+	}
+	return u.adjustSeen(target, v.bound, seen)
+}
+
+// mismatch builds the error for two types that do not unify. It is the one place
+// the unifier builds a message, so every message has the same shape, every one of
+// them names the types it is about, and none of them is an error string from
+// further down that has lost the position it was found at.
+func (u *Unifier) mismatch(reason string) error {
+	return &MismatchError{
+		Left:   u.outer,
+		Right:  u.outerRight,
+		Path:   slices.Clone(u.pos),
+		Reason: reason,
+	}
+}
+
+// at records a position the unifier has entered, so a failure there can say
+// where it was.
+func (u *Unifier) at(name string) {
+	u.pos = append(u.pos, name)
+}
+
+// off leaves the position entered last.
+func (u *Unifier) off() {
+	u.pos = u.pos[:len(u.pos)-1]
+}
+
+// strayedLabels says that labels are in one row and not the other, which is what
+// a user sees when they provide the wrong thing. The message names every such
+// label, because naming only the first leaves the reader to run the compiler
+// again to find the rest.
+func strayedLabels(expected, found []Entry) string {
+	left, right := strings.Join(labelsOf(expected), ", "), strings.Join(labelsOf(found), ", ")
+	if left == "" {
+		left = "none"
+	}
+	if right == "" {
+		right = "none"
+	}
+	return "row labels differ: expected " + left + "; found " + right
+}
+
+// positionName names argument i of a constructor for an error message: the name
+// the constructor gives that argument, or its position when it gives none. A
+// constructor that says what its arguments are called is what lets a message say
+// E instead of type, which is the whole difference between a message a user can
+// act on and one they cannot.
+func positionName(con Con, i int) string {
+	if i < len(con.Params) && con.Params[i].Name != "" {
+		return con.Params[i].Name
+	}
+	return "argument " + strconv.Itoa(i+1)
+}

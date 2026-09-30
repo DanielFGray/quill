@@ -5,7 +5,7 @@ import "testing"
 func TestEqual(t *testing.T) {
 	rows := Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
 	rowsOtherOrder := Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
-	rowsReorderedByHand := RowExtend{Label: "log", Value: named("Log"), Tail: RowExtend{Label: "io", Value: named("Io"), Tail: RowEmpty{}}}
+	rowsReorderedByHand := Member("log", named("Log"), Member("io", named("Io"), RowEmpty{}))
 
 	cases := []struct {
 		name string
@@ -49,25 +49,25 @@ func TestEqual(t *testing.T) {
 		{
 			"closed row is not an open row",
 			rows,
-			RowExtend{Label: "io", Value: named("Io"), Tail: RowExtend{Label: "log", Value: named("Log"), Tail: RowVar{Name: "r"}}},
+			Member("io", named("Io"), Member("log", named("Log"), RowVar{Name: "r"})),
 			false,
 		},
 		{
 			"open rows with the same tail",
-			RowExtend{Label: "io", Value: named("Io"), Tail: RowVar{Name: "r"}},
-			RowExtend{Label: "io", Value: named("Io"), Tail: RowVar{Name: "r"}},
+			Member("io", named("Io"), RowVar{Name: "r"}),
+			Member("io", named("Io"), RowVar{Name: "r"}),
 			true,
 		},
 		{
 			"open rows with different tails",
-			RowExtend{Label: "io", Value: named("Io"), Tail: RowVar{Name: "r"}},
-			RowExtend{Label: "io", Value: named("Io"), Tail: RowVar{Name: "s"}},
+			Member("io", named("Io"), RowVar{Name: "r"}),
+			Member("io", named("Io"), RowVar{Name: "s"}),
 			false,
 		},
 		{
 			"union row is not a record row",
 			Union("io"),
-			Record(Entry{Label: "io", Type: named("Io")}),
+			Record(Entry{Label: "io", Type: named("io")}),
 			false,
 		},
 
@@ -94,14 +94,14 @@ func TestEqual(t *testing.T) {
 
 		{
 			"same function",
-			Func{Domain: Int, Codomain: String},
-			Func{Domain: Int, Codomain: String},
+			Arrow(Int, String),
+			Arrow(Int, String),
 			true,
 		},
 		{
 			"function domain and codomain are not interchangeable",
-			Func{Domain: Int, Codomain: String},
-			Func{Domain: String, Codomain: Int},
+			Arrow(Int, String),
+			Arrow(String, Int),
 			false,
 		},
 	}
@@ -123,13 +123,38 @@ func TestEqual(t *testing.T) {
 // TestUnionDerivesCaseTypes pins the rule that lets a union print its labels and
 // lose nothing: a case's type is the named type its label names.
 func TestUnionDerivesCaseTypes(t *testing.T) {
-	want := RowCase{
-		Label: "ParseError",
-		Value: named("ParseError"),
-		Tail:  RowCase{Label: "NoSuchFile", Value: named("NoSuchFile"), Tail: RowEmpty{}},
-	}
+	want := Case("ParseError", named("ParseError"), Case("NoSuchFile", named("NoSuchFile"), RowEmpty{}))
 	if got := Union("ParseError", "NoSuchFile"); !Equal(got, want) {
 		t.Errorf("Union() = %s, want %s", Print(got), Print(want))
+	}
+}
+
+func TestRepresentableRowsRemainReadable(t *testing.T) {
+	cycle := Member("io", named("Io"), RowEmpty{})
+	cycle.parts[1] = cycle
+	otherCycle := Member("io", named("Io"), RowEmpty{})
+	otherCycle.parts[1] = otherCycle
+	for _, c := range []struct {
+		row  Type
+		want string
+	}{
+		{RowExtend{}, "{ : <unknown> }"},
+		{RowCase{}, "()"},
+		{cycle, "{ io: Io | <cycle> }"},
+		{Member("x", Int, Member("x", Bool, RowEmpty{})), "{ x: int, x: bool }"},
+	} {
+		if got := Print(c.row); got != c.want {
+			t.Fatalf("Print = %q, want %q", got, c.want)
+		}
+		if !Equal(c.row, c.row) {
+			t.Fatalf("a representable row is not equal to itself: %s", c.want)
+		}
+	}
+	if !Equal(cycle, otherCycle) {
+		t.Fatal("equal cyclic rows were not equal")
+	}
+	if Equal(cycle, Member("log", named("Log"), RowEmpty{})) {
+		t.Fatal("different cyclic and closed rows were equal")
 	}
 }
 
@@ -138,9 +163,9 @@ func TestUnionDerivesCaseTypes(t *testing.T) {
 // than a comment a reader trusts.
 func TestEffectParams(t *testing.T) {
 	want := []Param{
-		{Variance: Covariant, Row: false},
-		{Variance: Covariant, Row: true},
-		{Variance: Contravariant, Row: true},
+		{Name: "A", Variance: Covariant, Row: false},
+		{Name: "E", Variance: Covariant, Row: true},
+		{Name: "R", Variance: Contravariant, Row: true},
 	}
 	if len(Effect.Params) != len(want) {
 		t.Fatalf("Effect has %d params, want %d", len(Effect.Params), len(want))
@@ -165,7 +190,7 @@ func TestIsRow(t *testing.T) {
 		{"primitive", Int, false},
 		{"type variable", Var{Name: "a"}, false},
 		{"application", Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}}, false},
-		{"function", Func{Domain: Int, Codomain: String}, false},
+		{"function", Arrow(Int, String), false},
 	}
 
 	for _, c := range cases {

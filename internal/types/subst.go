@@ -1,0 +1,458 @@
+package types
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+)
+
+// A Unifier solves for the metavariables in a set of types: it binds them,
+// refuses a binding that would make a type contain itself, and puts every
+// binding back when a unification fails. One Unifier belongs to one job.
+//
+// The level of a variable lives here rather than in the Var values the unifier
+// walks. Lowering a level has to reach every use of that variable at once, and
+// rewriting levels inside the types would mean walking every binding again for
+// every binding, which is the quadratic cost that levels exist to remove.
+//
+// A variable is its name. Two Vars with one name are one variable, so a name the
+// unifier hands out is never one that has been used already, and the level of a
+// name is fixed by the first mention of it.
+type Unifier struct {
+	vars  map[string]*variable
+	trail []func()
+	pos   []string
+	// outer and outerRight are the pair Unify was given, so an error raised deep
+	// inside can still name the pair the reader wrote rather than the place the
+	// failure showed up.
+	outer, outerRight Type
+	// seen is the nodes one walk has already been inside. A type is not always a
+	// tree: let-polymorphism instantiates one type at several sites and a row's
+	// tail is reachable from every position it appears in, so the same node is
+	// often in two places at once. It is emptied for every Unify call, because a
+	// pair that unified under one set of bindings says nothing about another.
+	seen  map[pairKey]bool
+	level int
+	// supply counts the fresh names handed out. It never rewinds, so a name is
+	// never handed out twice even when a failed unification put one back.
+	supply int
+}
+
+// A variable is one metavariable being solved for. row says whether it stands
+// for a row, so one name cannot mean both a type and a row. bound is what it was
+// bound to, or nil. lacks is the labels a row variable is known not to hold: it
+// is sorted, and a variable with no labels to lack carries nil.
+type variable struct {
+	name  string
+	row   bool
+	level int
+	bound Type
+	lacks []string
+}
+
+// typ is the variable as a type value, carrying its level as it stands now.
+func (v *variable) typ() Type {
+	if v.row {
+		return RowVar{Name: v.name, Level: v.level, Lacks: v.lacks}
+	}
+	return Var{Name: v.name, Level: v.level}
+}
+
+// New makes an unifier whose fresh variables start at level 0.
+func New() *Unifier {
+	return &Unifier{
+		vars: map[string]*variable{},
+		seen: map[pairKey]bool{},
+	}
+}
+
+// AtLevel allocates fresh variables one level deeper while f runs and restores
+// the scope on return. Bindings may reach older variables; the occurs check
+// lowers younger variables before they can escape through an older binding.
+func (u *Unifier) AtLevel(f func() error) error {
+	u.level++
+	defer func() { u.level-- }()
+	return f()
+}
+
+// Resolve replaces every variable this unifier has bound with what it was bound
+// to. An unbound variable comes back carrying its level as it stands now, because
+// lowering a level changes what the variable may be bound to later.
+//
+// Resolve never fails. A row it cannot read comes back as it was handed over,
+// because a function that can fail has to be checked for it by every caller, and
+// the unifier is the one component that can say what to do with such a row.
+func (u *Unifier) Resolve(t Type) Type {
+	m := typeMapper{nodes: map[any]Type{}}
+	m.variable = func(v Type) Type { return u.resolve(v, m.mapType) }
+	return m.mapType(t)
+}
+
+// Instantiate replaces every variable in t with a fresh one, which is what makes
+// one let binding usable at two types. A variable that the unifier has bound is
+// resolved first, so what is replaced is only what is still free.
+//
+// Fresh variables belong to the use's current level, not the declaration's level.
+func (u *Unifier) Instantiate(t Type) Type {
+	t = u.Resolve(t)
+	fresh := map[string]Type{}
+	m := typeMapper{nodes: map[any]Type{}}
+	m.variable = func(v Type) Type {
+		name, row, _, lacks, _ := variableName(v)
+		return u.freshCopy(name, row, lacks, fresh)
+	}
+	return m.mapType(t)
+}
+
+// lookup returns the state of the variable called name, making it if the unifier
+// has not seen it. It reports false when the name is already in use for the other
+// kind, because one name stands for one thing and a variable cannot be a type and
+// a row at once.
+//
+// A variable made from a value brings that value's level and, for a row, the
+// labels it lacks: the constraint is part of the variable, so a caller that hands
+// over a constrained row variable has asked for that constraint to hold.
+func (u *Unifier) lookup(name string, row bool, level int, lacks []string) (*variable, bool) {
+	if v, ok := u.vars[name]; ok {
+		if row && v.row {
+			u.addLacks(name, lacks)
+		}
+		return v, v.row == row
+	}
+	v := &variable{name: name, row: row, level: level, lacks: unionLabels(nil, lacks)}
+	u.forget(name)
+	u.vars[name] = v
+	return v, true
+}
+
+// fresh makes a variable of a kind the unifier has not used yet, at the current
+// level. The counter never rewinds, so a name is never handed out twice even when
+// a failed unification put a variable it made back on the trail.
+func (u *Unifier) fresh(row bool, lacks []string) *variable {
+	prefix := "a"
+	if row {
+		prefix = "r"
+	}
+	for {
+		u.supply++
+		name := prefix + strconv.Itoa(u.supply)
+		if _, taken := u.vars[name]; taken {
+			continue
+		}
+		v := &variable{name: name, row: row, level: u.level, lacks: lacks}
+		u.forget(name)
+		u.vars[name] = v
+		return v
+	}
+}
+
+// record adds an undo step to the trail. This is what makes a failure
+// recoverable: the trail is an undo log, so a unification that fails halfway
+// leaves nothing behind, and copying the whole substitution to throw the copy
+// away would cost as much as the work already done.
+func (u *Unifier) record(undo func()) {
+	u.trail = append(u.trail, undo)
+}
+
+// forget arranges for a name to leave the unifier when the trail is unwound. A
+// variable that a failed unification invented is not knowledge about the program
+// and must not outlive it.
+func (u *Unifier) forget(name string) {
+	u.record(func() { delete(u.vars, name) })
+}
+
+// rewind undoes every change made since the trail was this long.
+func (u *Unifier) rewind(mark int) {
+	for i := len(u.trail) - 1; i >= mark; i-- {
+		u.trail[i]()
+	}
+	u.trail = u.trail[:mark]
+}
+
+// lower brings a variable down to a level and remembers the level it had. The
+// levels inside the variable's own binding are read again by adjust, so lowering
+// is one step rather than a walk of everything below it.
+func (u *Unifier) lower(v *variable, level int) {
+	was := v.level
+	u.record(func() { v.level = was })
+	v.level = level
+}
+
+// pointAt binds a variable straight at a type, with no checks. Only resolve uses
+// it, to shorten a chain: the end of the chain passed the checks already, and
+// every variable on the way to it is at least as deep as the one being
+// shortened.
+func (u *Unifier) pointAt(v *variable, t Type) {
+	was := v.bound
+	u.record(func() { v.bound = was })
+	v.bound = t
+}
+
+// deref follows variable bindings without rebuilding their structural contents.
+// Unification must retain node identity to visit shared subterms only once.
+func (u *Unifier) deref(t Type) Type {
+	for {
+		name, row, level, lacks, ok := variableName(t)
+		if !ok {
+			return t
+		}
+		v, kindOK := u.lookup(name, row, level, lacks)
+		if !kindOK {
+			return t
+		}
+		if v.bound == nil {
+			return v.typ()
+		}
+		t = v.bound
+	}
+}
+
+// resolve returns what a variable stands for. It follows the chain of bindings
+// to the end and points every variable it passed through straight at that end,
+// which is what makes a chain of a thousand variables cost one step rather than
+// a thousand.
+func (u *Unifier) resolve(t Type, mapBound func(Type) Type) Type {
+	name, row, level, lacks, isVar := variableName(t)
+	if !isVar {
+		return t
+	}
+	v, kindOK := u.lookup(name, row, level, lacks)
+	if !kindOK || v.bound == nil {
+		return v.typ()
+	}
+
+	var walked []*variable
+	last := v
+	for {
+		nextName, nextRow, nextLevel, nextLacks, isVar := variableName(last.bound)
+		if !isVar {
+			// The chain ends in a type, and that type is the answer.
+			target := mapBound(last.bound)
+			for _, w := range walked {
+				u.pointAt(w, target)
+			}
+			return target
+		}
+		next, kindOK := u.lookup(nextName, nextRow, nextLevel, nextLacks)
+		if !kindOK || next.bound == nil {
+			target := next.typ()
+			for _, w := range walked {
+				u.pointAt(w, target)
+			}
+			return target
+		}
+		walked = append(walked, last)
+		last = next
+	}
+}
+
+// typeMapper rebuilds a graph while replacing its variables. Both substitution
+// and instantiation must preserve sharing. The copy enters the memo before its
+// children, so even a representable cycle remains readable rather than recursing.
+type typeMapper struct {
+	nodes    map[any]Type
+	variable func(Type) Type
+}
+
+func (m *typeMapper) mapType(t Type) Type {
+	key := nodeKey(t)
+	if done, ok := m.nodes[key]; key != nil && ok {
+		return done
+	}
+	var source, parts []Type
+	var result Type
+	switch node := t.(type) {
+	case Var, RowVar:
+		return m.variable(t)
+	case Apply:
+		source = node.Args
+		node.Args = make([]Type, len(source))
+		parts, result = node.Args, node
+	case Func:
+		source = node.parts
+		node.parts = make([]Type, len(source))
+		parts, result = node.parts, node
+	case RowExtend:
+		source = node.parts
+		node.parts = make([]Type, len(source))
+		parts, result = node.parts, node
+	case RowCase:
+		source = node.parts
+		node.parts = make([]Type, len(source))
+		parts, result = node.parts, node
+	default:
+		return t
+	}
+	if key != nil {
+		m.nodes[key] = result
+	}
+	for i, child := range source {
+		parts[i] = m.mapType(child)
+	}
+	return result
+}
+
+// freshCopy is one variable of an instantiation, made once per name so that both
+// uses of a variable come back as the same fresh variable.
+func (u *Unifier) freshCopy(name string, row bool, lacks []string, fresh map[string]Type) Type {
+	if f, ok := fresh[name]; ok {
+		return f
+	}
+	v := u.fresh(row, lacks)
+	fresh[name] = v.typ()
+	return fresh[name]
+}
+
+// variableName says what a type is when it is a variable: its name, whether it
+// stands for a row, its level, and the labels it lacks. It reads them out of the
+// value rather than out of the unifier's state, because a type can arrive from
+// outside before the unifier has seen it.
+func variableName(t Type) (name string, row bool, level int, lacks []string, ok bool) {
+	switch t := t.(type) {
+	case Var:
+		return t.Name, false, t.Level, nil, true
+	case RowVar:
+		return t.Name, true, t.Level, t.Lacks, true
+	}
+	return "", false, 0, nil, false
+}
+
+// A rowNotation says which of the two row forms a row is written in. The head
+// cell of a row says it for the whole row, so the two forms cannot be mixed in
+// one row.
+type rowNotation uint8
+
+const (
+	recordNotation rowNotation = iota
+	unionNotation
+)
+
+// A rowView is a row read as its members in label order plus whatever stands for
+// the rest of it.
+type rowView struct {
+	entries  []Entry
+	rest     Type
+	notation rowNotation
+}
+
+// splitRow reads a row as members in label order and the rest of it, and it is
+// the unifier's normaliser. It makes three calls about the states the
+// representation can hold but a row must not:
+//
+//   - a closed row in tail position is spliced in, because { a: A | { b: B } }
+//     and { a: A, b: B } are one row and refusing the first would push the same
+//     decision onto every other component;
+//   - a label that appears twice is refused, because a row is a set and two
+//     entries under one label have no meaning to choose between;
+//   - a chain that changes from record notation to union notation partway is
+//     refused, because the head cell says how the whole row prints and a chain
+//     with two answers has none.
+func splitRow(t Type) (rowView, error) {
+	view := rowView{rest: RowEmpty{}}
+
+	switch head := t.(type) {
+	case RowEmpty:
+		return view, nil
+	case RowVar:
+		view.rest = head
+		return view, nil
+	case RowExtend:
+		view.entries = append(view.entries, Entry{Label: head.Label, Type: head.Value(), Variance: head.Variance})
+		view.rest = head.Tail()
+		view.notation = recordNotation
+	case RowCase:
+		view.entries = append(view.entries, Entry{Label: head.Label, Type: head.Value(), Variance: head.Variance})
+		view.rest = head.Tail()
+		view.notation = unionNotation
+	default:
+		return rowView{}, fmt.Errorf("%s is not a row", Print(t))
+	}
+
+	// The rest of the row is read the same way and its members join this one's,
+	// so a row nested in tail position is not a second row but a longer one.
+	for {
+		switch tail := view.rest.(type) {
+		case RowEmpty:
+			view.rest = RowEmpty{}
+			return view.done()
+		case RowVar:
+			return view.done()
+		case RowExtend:
+			if view.notation != recordNotation {
+				return rowView{}, errMixedNotation()
+			}
+			view.entries = append(view.entries, Entry{Label: tail.Label, Type: tail.Value(), Variance: tail.Variance})
+			view.rest = tail.Tail()
+		case RowCase:
+			if view.notation != unionNotation {
+				return rowView{}, errMixedNotation()
+			}
+			view.entries = append(view.entries, Entry{Label: tail.Label, Type: tail.Value(), Variance: tail.Variance})
+			view.rest = tail.Tail()
+		default:
+			return rowView{}, fmt.Errorf("%s is not a row", Print(view.rest))
+		}
+	}
+}
+
+// done puts the members a walk collected in label order and refuses a label that
+// appears twice. A row is a set, so a row read in spine order is not in label
+// order and two entries under one label have no meaning to choose between.
+func (v rowView) done() (rowView, error) {
+	slices.SortStableFunc(v.entries, byLabel)
+	for i := 1; i < len(v.entries); i++ {
+		if v.entries[i].Label == v.entries[i-1].Label {
+			return rowView{}, fmt.Errorf("row label %s appears twice, and a row is a set", v.entries[i].Label)
+		}
+	}
+	return v, nil
+}
+
+// joinRow builds a row from members and the rest of it, in the notation the head
+// cell of the row already chose.
+func joinRow(notation rowNotation, entries []Entry, rest Type) Type {
+	row := rest
+	if row == nil {
+		row = RowEmpty{}
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		if notation == unionNotation {
+			cell := Case(entries[i].Label, entries[i].Type, row)
+			cell.Variance = entries[i].Variance
+			row = cell
+			continue
+		}
+		cell := Member(entries[i].Label, entries[i].Type, row)
+		cell.Variance = entries[i].Variance
+		row = cell
+	}
+	return row
+}
+
+// errMixedNotation reports a row that would print two ways. It is built here,
+// where the row is being read, because this is the only place that knows which
+// of the two notations the row started in.
+func errMixedNotation() error {
+	return fmt.Errorf("a row cannot be written as a record in front of a union of cases")
+}
+
+// unionLabels joins two sorted label sets into one sorted set, so a set of labels
+// has one form however it was built.
+func unionLabels(a, b []string) []string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	joined := slices.Concat(a, b)
+	slices.Sort(joined)
+	return slices.Compact(joined)
+}
+
+// labelsOf is the set of labels a set of row members carries.
+func labelsOf(entries []Entry) []string {
+	labels := make([]string, len(entries))
+	for i, e := range entries {
+		labels[i] = e.Label
+	}
+	slices.Sort(labels)
+	return labels
+}
