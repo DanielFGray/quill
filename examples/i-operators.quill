@@ -1,0 +1,49 @@
+-- (i) every operator in the grammar, and the type it infers.
+
+pi : float
+pi = 3.14159
+
+sum : int
+sum = 1 + 2
+
+diff : int
+diff = sum - 4
+
+area : float
+area = pi * 2.0 * 2.0
+
+ratio : float
+ratio = pi / 2.0
+
+neg : int
+neg = -5
+
+offset : int
+offset = -(sum - 4)
+
+eq : bool
+eq = sum == 3
+
+ne : bool
+ne = sum != 4
+
+lt : bool
+lt = sum < 10
+
+le : bool
+le = sum <= 3
+
+gt : bool
+gt = sum > 0
+
+ge : bool
+ge = sum >= 3
+
+name : string
+name = "quill\n" ++ "lang"
+
+verdict : string
+verdict = match gt {
+  true -> "positive",
+  false -> "not positive"
+}

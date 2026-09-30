@@ -1,0 +1,16 @@
+-- (c) a foreign declaration, a call to it, and a row written closed and open.
+
+foreign readFile : string -> { file: readFile: string -> bytes }
+foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
+
+size : Effect[int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int }]
+size = do {
+  raw <- readFile("in.txt"),
+  sizeOf(raw)
+}
+
+measure : string -> Effect[int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }]
+measure = path -> do {
+  raw <- readFile(path),
+  sizeOf(raw)
+}

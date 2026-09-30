@@ -1,0 +1,14 @@
+-- (h) REJECTED. The match does not cover every constructor of Shape.
+-- Compare examples/d-adt-match.quill, which is the same file with the Rect arm.
+
+type Shape =
+  | Circle { radius: float }
+  | Square { side: float }
+  | Rect { width: float, height: float }
+
+area : Shape -> float
+area = shape ->
+  match shape {
+    Circle { radius: r } -> 3.14159 * r * r,
+    Square { side: s } -> s * s
+  }

@@ -1,0 +1,17 @@
+-- (d) an ADT with three constructors, built and matched exhaustively.
+
+type Shape =
+  | Circle { radius: float }
+  | Square { side: float }
+  | Rect { width: float, height: float }
+
+area : Shape -> float
+area = shape ->
+  match shape {
+    Circle { radius: r } -> 3.14159 * r * r,
+    Square { side: s } -> s * s,
+    Rect { width: w, height: h } -> w * h
+  }
+
+total : float
+total = area(Rect { width: 2.0, height: 3.0 })

@@ -1,0 +1,13 @@
+-- (e) an error row with two tags. One tag is handled; the other stays in the row.
+
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+
+foreign readFile : string -> { file: readFile: string -> (ParseError | NoSuchFile) }
+
+load : string -> Effect[bytes, (ParseError | NoSuchFile), { file: readFile: string -> (ParseError | NoSuchFile) }]
+load = path -> readFile(path)
+
+partial = match load("in.txt") {
+  ParseError { message: m } -> succeed(m)
+}

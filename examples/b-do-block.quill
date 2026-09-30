@@ -1,0 +1,12 @@
+-- (b) a do block sequencing three effects.
+-- The value of the block is the value of its last step.
+
+foreign getName : unit -> { io: getName: unit -> string }
+foreign countChars : string -> { count: countChars: string -> int }
+foreign describe : string -> int -> { render: describe: string -> int -> string }
+
+title = do {
+  name <- getName(),
+  n <- countChars(name),
+  describe(name, n)
+}

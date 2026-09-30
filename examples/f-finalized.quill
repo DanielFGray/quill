@@ -1,0 +1,22 @@
+-- (f) a program that finalizes. main handles every typed error it can meet.
+
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+
+type Text =
+  | Line { number: int, text: string }
+
+foreign readFile : string -> { file: readFile: string -> bytes }
+foreign printLine : string -> { out: printLine: string -> unit }
+
+parse : string -> Effect[Text, (ParseError | NoSuchFile), never]
+parse = text -> succeed(Line { number: 1, text: text })
+
+main = do {
+  raw <- readFile("in.txt"),
+  line <- match parse(raw) {
+    ParseError { message: m } -> succeed(Line { number: 0, text: m }),
+    NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
+  },
+  printLine(line.text)
+}
