@@ -1,4 +1,5 @@
 -- (d) an ADT with three constructors, built and matched exhaustively.
+-- Accepted fragment. pi is named so the area formula states its meaning.
 
 type Shape =
   | Circle { radius: float }
@@ -8,10 +9,12 @@ type Shape =
 area : Shape -> float
 area = shape ->
   match shape {
-    Circle { radius: r } -> 3.14159 * r * r,
+    Circle { radius: r } -> pi * r * r,
     Square { side: s } -> s * s,
     Rect { width: w, height: h } -> w * h
   }
 
 total : float
 total = area(Rect { width: 2.0, height: 3.0 })
+
+pi = 3.141592653589793

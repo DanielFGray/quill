@@ -1,5 +1,5 @@
 -- (h) REJECTED. The match does not cover every constructor of Shape.
--- Compare examples/d-adt-match.quill, which is the same file with the Rect arm.
+-- Compare examples/d-adt-match.quill, whose match also covers Rect.
 
 type Shape =
   | Circle { radius: float }
@@ -9,6 +9,8 @@ type Shape =
 area : Shape -> float
 area = shape ->
   match shape {
-    Circle { radius: r } -> 3.14159 * r * r,
+    Circle { radius: r } -> pi * r * r,
     Square { side: s } -> s * s
   }
+
+pi = 3.141592653589793

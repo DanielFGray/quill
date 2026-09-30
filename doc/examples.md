@@ -1,25 +1,22 @@
 # Worked examples
 
-Each example is a file under `examples/`, and the source below is that file byte
-for byte. The second half of each entry is what the checker infers, which is
-where a grammar stops being a grammar and starts being a claim.
+These files show the source forms and the types the design expects to infer.
+There is no parser or checker yet. "Accepted" means the file meets the written
+rules; it is not a claim that a compiler has run. Examples g and h deliberately
+violate static rules. The source blocks below are byte-identical to their files.
 
-The grammar is `doc/grammar.md`. It is not a JavaScript subset, and the reserved
-word list is in its section 1. Production numbers (`P`), static rules (`S`), and
-derived forms (`F`) refer to that document. Names are placeholders and will move
-(D13); the structure will not.
+Production numbers refer to [the grammar](grammar.md). Value annotations are
+optional checks under D9/D16. Foreign signatures state host promises and remain
+explicit. None of these examples introduces a Layer or Context type constructor.
+D19 defines a Layer as a function and a Context as a row value.
 
-The coverage table at the end names the example that exercises every production,
-and the last section says what the inference notes turned up.
-
----
-
-## (a) A pure value and a curried call
+## a. Pure values and curried calls
 
 `examples/a-pure-value-and-call.quill`
 
-```
+```quill
 -- (a) a pure value and a curried call.
+-- Accepted fragment. Annotations check inferred types; they are optional.
 -- No main, so this file is a fragment, and no boundary check applies.
 
 add : int -> int -> int
@@ -38,22 +35,18 @@ total : int
 total = add(1)(2)
 ```
 
-**Inferred.** `add` is `int -> (int -> int)`, the annotation and the body agree.
-`shout` is `string -> string`. `shouted : string`. `total : int = 3`.
+`add` infers `int -> int -> int`, and `shout` infers `string -> string`.
+`shouted` is a string, and `total` is the integer 3. Each standalone signature
+checks one binding through P17a. The two calls in `add(1)(2)` follow the arrows
+in the type. F1 derives the uncurried emitted call without another source form.
 
-`add(1)(2)` is two application steps of one function value (P39, P40, P41). The
-type is read the same way the call is written: an arrow per application. Nothing
-in the source says the call takes two arguments, and nothing needs to.
-
-`greeting = "quill"` needs no type. `greeting : string` is a check that the
-inferred `string` matches, not a request for it (D9).
-
-## (b) A `do` block sequencing three effects
+## b. Successful sequencing
 
 `examples/b-do-block.quill`
 
-```
+```quill
 -- (b) a do block sequencing three effects.
+-- Accepted fragment. All three steps are total; compare j-do-failure.quill.
 -- The value of the block is the value of its last step.
 
 foreign getName : unit -> { io: getName: unit -> string }
@@ -61,41 +54,28 @@ foreign countChars : string -> { count: countChars: string -> int }
 foreign describe : string -> int -> { render: describe: string -> int -> string }
 
 title = do {
-  name <- getName(),
+  name <- getName(()),
   n <- countChars(name),
   describe(name, n)
 }
 ```
 
-**Inferred.**
+`title` infers `Effect[string, never, { count: countChars: string -> int,
+io: getName: unit -> string, render: describe: string -> int -> string }]`.
+Each step contributes its requirement; none contributes a typed error.
+The final step supplies the result, with no `return` or unwrapping operation.
 
-```
-title : Effect[string, never,
-                { count: countChars: string -> int,
-                  io: getName: unit -> string,
-                  render: describe: string -> int -> string }]
-```
+`getName(())` contains a P7 unit literal inside P41 arguments. The shorter
+`getName()` is the same call, but its empty argument list is P41, not a P7
+literal. This distinction matters when checking production coverage.
 
-Three points the note has to make, because they are the whole value of the form:
-
-- **The error row is `never`.** Each `foreign` states the row entry it introduces
-  and nothing else, so no foreign can fail. A program that cannot fail is
-  inferrable without writing `never`.
-- **The requirements row is the union of the three steps' rows.** Each step
-  contributes one entry with a different label, and the row is a set, so the
-  union is three entries. Written sorted by label, as the printer writes a row.
-- **The block's value is the last step's value.** `describe(name, n)` is a bare
-  step, so the block is a `string`, not a `unit` and not an effect-of-an-effect.
-  There is no `return` to add and nothing to unwrap (P35, P36, S10).
-
-`getName()` is one call of one `unit` argument (P7, P41).
-
-## (c) A `foreign` declaration, a call to it, and a row written two ways
+## c. Foreign calls with annotations
 
 `examples/c-foreign-call.quill`
 
-```
+```quill
 -- (c) a foreign declaration, a call to it, and a row written closed and open.
+-- Accepted fragment. Compare c-foreign-call-inferred.quill without annotations.
 
 foreign readFile : string -> { file: readFile: string -> bytes }
 foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
@@ -113,38 +93,60 @@ measure = path -> do {
 }
 ```
 
-**Inferred.** Both bindings have the same body, so both infer the same closed
-row, `file` plus `stat`. The difference is only in what is written down.
+`size` infers an integer result, no typed errors, and the `file` and `stat`
+requirements. `measure` infers a string parameter and the same Effect result.
+The closed annotation checks that row. In the open annotation, unification binds
+`r` to `never`; the body does not require an additional capability. This example
+shows row syntax, not a proof of subtyping or generalization.
 
-`size`'s annotation is a closed row and matches the body exactly. `measure`'s
-annotation ends in `| r`, an open row. The body's row unifies with
-`{file, stat | r}` by binding `r` to `never`, so the annotation is the more
-general type and the body is the more specific one. That is sound because `R` is
-contravariant: a function needing less can be used where more is available. It is
-the first place honest variance (D3) is load bearing in real code rather than in
-a paper.
+The tail's implicit lacks-set contains `file` and `stat` under D17. Neither the
+source nor the signature writes that set. The nested label `readFile` identifies
+the primitive inside the `file` requirement, as S9 requires.
 
-The two rows are the only thing the user chooses between, and the difference is
-one `|`. The tail `r` also carries a lacks-set (D17), the set of labels it must
-not contain, and here that set is `{ file, stat }`: the labels to its left. The
-user does not write it and the grammar has no syntax for it, because the parser is
-already reading left to right and, under D16, the row it is reading *is* the type
-(D17). So the open form costs one token and the constraint is free.
+## c inferred. The same calls without value annotations
 
-`readFile`'s row entry label is `file` and the field is `readFile` (P21 nested
-inside P25). The row entry is the requirement; the field is the primitive inside
-it. The runtime key is derived from both, so a declaration cannot name a
-requirement it does not introduce (S9).
+`examples/c-foreign-call-inferred.quill`
 
-`{ io: Io, log: Log }`, `{ io: Io | r }` and `(ParseError | NoSuchFile)` are the
-three row spellings; (c) uses the first two, (e) uses the third.
+```quill
+-- (c inferred) the same foreign calls without value annotations.
+-- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
+-- Foreign signatures remain: they are the promises supplied by the host.
 
-## (d) An ADT with three constructors, matched exhaustively
+foreign readFile : string -> { file: readFile: string -> bytes }
+foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
+
+size = do {
+  raw <- readFile("in.txt"),
+  sizeOf(raw)
+}
+
+measure = path -> do {
+  raw <- readFile(path),
+  sizeOf(raw)
+}
+```
+
+The declarations and bodies are unchanged. Only the two value signatures are
+absent. `size` still infers `Effect[int, never, { file: readFile: string -> bytes,
+stat: sizeOf: bytes -> int }]`. `measure` infers a string parameter followed by
+that same closed Effect type.
+
+This pair supports D9's promise at the source level: ordinary composition writes
+no Effect parameters. Foreign declarations still write rows because those types
+specify the host interface. Removing them would remove the promise, not infer it.
+The pair does not prove that an eventual checker implements inference correctly.
+
+Excluding comments and blank lines, the annotated file is 441 bytes and the
+inferred file is 242 bytes. Removing the two signatures reduces the source by
+45 percent without changing either body.
+
+## d. Exhaustive ADT matching
 
 `examples/d-adt-match.quill`
 
-```
+```quill
 -- (d) an ADT with three constructors, built and matched exhaustively.
+-- Accepted fragment. pi is named so the area formula states its meaning.
 
 type Shape =
   | Circle { radius: float }
@@ -154,75 +156,69 @@ type Shape =
 area : Shape -> float
 area = shape ->
   match shape {
-    Circle { radius: r } -> 3.14159 * r * r,
+    Circle { radius: r } -> pi * r * r,
     Square { side: s } -> s * s,
     Rect { width: w, height: h } -> w * h
   }
 
 total : float
 total = area(Rect { width: 2.0, height: 3.0 })
+
+pi = 3.141592653589793
 ```
 
-**Inferred.** `area : Shape -> float`. Each arm's body is a `float`, so the match
-is a `float`, and the three arms together are total, so the `match` type is
-`float` with no default. `total : float = 6.0`.
+`area` infers `Shape -> float`. All arms produce floats and cover every
+constructor. `total` is 6.0. The named `pi` separates the constant's value from
+the circle formula.
 
-`Rect { width: 2.0, height: 3.0 }` is construction: a name, then a braced
-payload (P42). Field order does not matter, because the payload is a set of
-labelled fields (P18) and not a tuple.
+Declared fields use P18/P19 and contain types. Construction uses P42/P19a and
+contains expressions. Pattern fields use P49/P50 and bind names. The braces look
+alike, but these positions do not share a member production.
 
-Three constructor declarations, three arms, no sentinel, no trailing default. The
-check is S1 and it is one rule. Example (h) is this file with the `Rect` arm
-deleted, and it does not compile.
-
-## (e) An error row with two tags, one handled and one not
+## e. Partial typed-error handling
 
 `examples/e-error-row-partial.quill`
 
-```
+```quill
 -- (e) an error row with two tags. One tag is handled; the other stays in the row.
+-- Accepted fragment. No main, so the remaining tag is not a boundary error.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-foreign readFile : string -> { file: readFile: string -> (ParseError | NoSuchFile) }
+foreign readFile : string -> { file: readFile: string -> string }
 
-load : string -> Effect[bytes, (ParseError | NoSuchFile), { file: readFile: string -> (ParseError | NoSuchFile) }]
-load = path -> readFile(path)
+load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "empty path", line: 0 }),
+    false -> readFile(path)
+  }
+}
 
 partial = match load("in.txt") {
   ParseError { message: m } -> succeed(m)
 }
 ```
 
-**Inferred.**
+`load` can succeed with a string or fail with either declared tag. Its signature
+makes P26's union syntax visible and checks the inferred type. The foreign
+returns text. It does not manufacture a typed failure merely by returning an
+error-shaped value; `fail` introduces the typed-error channel.
 
-```
-partial : Effect[string, NoSuchFile,
-                  { file: readFile: string -> (ParseError | NoSuchFile) }]
-```
+`partial` infers `Effect[string, NoSuchFile, { file: readFile: string -> string }]`.
+The success path and the recovery arm both produce strings. Handling `ParseError`
+removes that tag; `NoSuchFile` remains under S2. Ignoring `line` is allowed by S6.
+There is no `main`, so S4 does not reject this fragment.
 
-`load` has the error row `(ParseError | NoSuchFile)`, written by hand as a union
-in parentheses (P26). The `match` is on an Effect, so its arms are Effects
-(`succeed(m)` is one) and the result's error row is the union of the arms' error
-rows (S2). One arm handles `ParseError`, so that tag leaves the row and
-`NoSuchFile` stays in it.
-
-`NoSuchFile` is not an error. It is the type. It is visible at `partial`, and it
-has to be handled by whoever calls `partial`, or the file is a program and
-`partial` is `main`. This is the per-tag handler, written as a `match` on an
-Effect instead of a call with a mapped-type argument list that asserts the keys
-you did not handle are `never` (Effect.ts:2843).
-
-`ParseError { message: m }` binds one of two fields and ignores `line` (S6).
-Exhaustiveness is per constructor, so ignoring a field cannot hide a case.
-
-## (f) A program that finalizes
+## f. A program that handles every typed error
 
 `examples/f-finalized.quill`
 
-```
+```quill
 -- (f) a program that finalizes. main handles every typed error it can meet.
+-- Accepted by D8/D24: declaring main requires an inferred empty error row.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
@@ -230,11 +226,16 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-foreign readFile : string -> { file: readFile: string -> bytes }
+foreign readFile : string -> { file: readFile: string -> string }
 foreign printLine : string -> { out: printLine: string -> unit }
 
-parse : string -> Effect[Text, (ParseError | NoSuchFile), never]
-parse = text -> succeed(Line { number: 1, text: text })
+parse = text -> match text == "" {
+  true -> fail(ParseError { message: "empty input", line: 1 }),
+  false -> match text == "missing" {
+    true -> fail(NoSuchFile { path: "in.txt" }),
+    false -> succeed(Line { number: 1, text: text })
+  }
+}
 
 main = do {
   raw <- readFile("in.txt"),
@@ -246,37 +247,24 @@ main = do {
 }
 ```
 
-**Inferred.**
+`parse` infers `string -> Effect[Text, (ParseError | NoSuchFile), never]` from
+its success and failure branches. No annotation adds imaginary failure tags.
+The foreign returns a string, matching `parse`'s input.
 
-```
-main : Effect[unit, never,
-               { file: readFile: string -> bytes,
-                 out: printLine: string -> unit }]
-```
+`main` infers `Effect[unit, never, { file: readFile: string -> string,
+out: printLine: string -> unit }]`. The two recovery arms produce `Text` and
+name both tags. D8/D24 makes S4 a static obligation of P17b `MainDecl`, not an
+annotation on a value. The inferred empty error row satisfies it. The host still
+supplies the requirements. Field access is permitted because `Text` has one
+constructor, as S8 requires.
 
-The error row is empty, so the boundary check passes (S4). The requirements row
-is not empty and that is fine: the host provides it, and the host is where a
-program's capabilities come from.
-
-Two places where the annotation is wider than the body, and both are variance
-working for the program rather than against it:
-
-- `parse`'s body is `succeed(...)`, so it infers `Effect[Text, never, never]`.
-  The annotation widens the error row to two tags. That is sound because `E` is
-  covariant: an effect that cannot fail can be used where one that might fail is
-  expected.
-- `parse`'s requirements row is `never` and stays `never`. `readFile` inside
-  `main` brings its own requirement, and `main` is the one that needs it.
-
-`line.text` is field access on a single-constructor ADT (S8). It would not type
-on `Shape` from (d), which has three constructors and no single field to read.
-
-## (g) REJECTED: `main` leaves a typed error unhandled
+## g. Rejected at the program boundary
 
 `examples/g-rejected.quill`
 
-```
+```quill
 -- (g) REJECTED. main leaves a typed error unhandled.
+-- D8/D24 checks main's inferred error row. Compare f's match naming both tags.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
@@ -284,11 +272,16 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-foreign readFile : string -> { file: readFile: string -> bytes }
+foreign readFile : string -> { file: readFile: string -> string }
 foreign printLine : string -> { out: printLine: string -> unit }
 
-parse : string -> Effect[Text, (ParseError | NoSuchFile), never]
-parse = text -> succeed(Line { number: 1, text: text })
+parse = text -> match text == "" {
+  true -> fail(ParseError { message: "empty input", line: 1 }),
+  false -> match text == "missing" {
+    true -> fail(NoSuchFile { path: "in.txt" }),
+    false -> succeed(Line { number: 1, text: text })
+  }
+}
 
 main = do {
   raw <- readFile("in.txt"),
@@ -297,38 +290,23 @@ main = do {
 }
 ```
 
-**Inferred.**
+`main` infers `Effect[unit, (ParseError | NoSuchFile),
+{ file: readFile: string -> string, out: printLine: string -> unit }]`.
+That non-empty error row violates S4. The file is rejected before execution,
+even when a particular host result might select `parse`'s successful branch.
 
-```
-main : Effect[unit, (ParseError | NoSuchFile),
-               { file: readFile: string -> bytes,
-                 out: printLine: string -> unit }]
-```
+The pair's common declarations are identical. The difference in executable
+source is f's match naming both error tags. Neither file hand-writes an Effect
+row or an entry-point annotation. Removing `main` would make a fragment, not
+an alternative way to finalize this program.
 
-**Rejected, and the reason is one line:** `main`'s error row is
-`(ParseError | NoSuchFile)` and a program's error row must be empty (S4), so
-this file does not compile.
-
-It is worth being exact about why, because the tempting reading is "the program
-crashes on bad input". It does not get that far. `parse` is annotated as an
-effect that can fail, so the `do` step that calls it puts those two tags into
-`main`'s error row, and there is no accepted form of this program until every tag
-is handled. Adding a `match` step is the fix, and that is example (f). There is no
-function that takes `Effect[A, E]` for an open `E` and returns a bare value, so
-there is no other door. Effect v4 has that door at its boundary, and its promise
-runner is `<A, E>(effect: Effect<A, E>) => Promise<A>` (Effect.ts:9030): `E` is
-unconstrained at the exact point where it is about to be thrown away, and the
-failure reappears as a rejected promise that no type mentioned.
-
-Compare (f), which is this file with one `match` step added, and which compiles.
-
-## (h) REJECTED: a `match` that is not exhaustive
+## h. Rejected for an incomplete value match
 
 `examples/h-non-exhaustive-match.quill`
 
-```
+```quill
 -- (h) REJECTED. The match does not cover every constructor of Shape.
--- Compare examples/d-adt-match.quill, which is the same file with the Rect arm.
+-- Compare examples/d-adt-match.quill, whose match also covers Rect.
 
 type Shape =
   | Circle { radius: float }
@@ -338,34 +316,25 @@ type Shape =
 area : Shape -> float
 area = shape ->
   match shape {
-    Circle { radius: r } -> 3.14159 * r * r,
+    Circle { radius: r } -> pi * r * r,
     Square { side: s } -> s * s
   }
+
+pi = 3.141592653589793
 ```
 
-**Inferred.** The two arms agree on `float`, so the arms are fine. What is missing
-is a case.
+Both arms return floats, but `Rect` has no arm. S1 rejects the match. P46/P48
+provide no wildcard or default case that could hide the omitted constructor.
+The definition of `pi` agrees with d; the rejection does not depend on a missing
+constant or a mistyped expression.
 
-**Rejected, and the reason is one line:** `Rect` is a constructor of `Shape` and
-no arm matches it, so the `match` is not total over its scrutinee and the file
-does not compile (S1).
-
-This is exhaustive by construction rather than by a trick, and the grammar is
-where that shows. There is no wildcard pattern (P46) and no default name
-(P48), so there is nothing a programmer can write to make an incomplete `match`
-type check. Reconstructing this in a language that cannot do it is what the
-exhaustiveness module in Effect v4 is: 2682 lines that rebuild coverage checking
-from union narrowing with a `never` sentinel (Match.ts), plus a mapped type
-asserting the unhandled keys are `never` in the tag-keyed form (Effect.ts:2843).
-Here it is one production and one rule, checked in the checker the language
-already has.
-
-## (i) Every operator, and the type it infers
+## i. Operators and precedence
 
 `examples/i-operators.quill`
 
-```
+```quill
 -- (i) every operator in the grammar, and the type it infers.
+-- Accepted fragment. The annotations check the operator results.
 
 pi : float
 pi = 3.14159
@@ -416,193 +385,181 @@ verdict = match gt {
 }
 ```
 
-**Inferred.** `pi : float`, `sum : int = 3`, `diff : int = -1`,
-`area : float`, `ratio : float = 1.570795`, `neg : int = -5`,
-`offset : int = 1`.
+`sum` is 3, `diff` is -1, `neg` is -5, and `offset` is 1. `area` and `ratio`
+are floats. All six comparisons produce booleans. `name` and `verdict` are
+strings. `/` accepts floats, not integers.
 
-`eq`, `ne`, `lt`, `le`, `gt`, `ge` are all `bool`, and all take their left
-operand from the tightest binding group, so `sum - 4` is grouped before `-` is
-applied. `offset` is the precedence table's clearest test: `-(sum - 4)` needs
-the parentheses because unary `-` binds tighter than binary `-`, and without them
-it would parse as `-sum - 4`.
+The parentheses in `-(sum - 4)` are P45 expression parentheses. The parentheses
+in e's error union are P26, not P45. Boolean branches use P48's literal pattern
+names, with no separate conditional construct.
 
-`/` is `float -> float -> float` and there is no integer division, so `pi / 2.0`
-is a `float` and `sum / 2` does not compile. `++` is `string -> string -> string`,
-and the `\n` is the only escape any example uses (P10).
+## j. A failed step prevents later output
 
-`verdict` is the case that decides the whole control-flow question. `bool` is an
-ADT with two nullary constructors, so a `match` on it is a `match` like any
-other and the exhaustiveness rule applies unchanged (P48, S1). That is why the
-grammar has no `if`, and why it has no `&&`, `||`, or `!`: a short-circuiting
-operator over Effects is a control-flow construct, and this language has exactly
-one. `verdict` is what `if gt then "positive" else "not positive"` would be,
-with the two branches written as constructors instead.
+`examples/j-do-failure.quill`
 
----
+```quill
+-- (j) a typed failure stops sequencing and reaches the handler outside the block.
+-- Accepted program. Output is "before", then "stopped: middle step", never "after".
+-- A defect is not a typed error and this match cannot catch it (D22).
+-- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
+
+main = match work {
+  Stop { message: m } -> printLine("stopped: " ++ m)
+}
+
+work = do {
+  printLine("before"),
+  fail(Stop { message: "middle step" }),
+  printLine("after")
+}
+
+error Stop { message: string }
+
+foreign printLine : string -> { out: printLine: string -> unit }
+```
+
+`work` infers `Effect[unit, Stop, { out: printLine: string -> unit }]`.
+The failure bypasses its remaining continuation, so the final `printLine` is
+not evaluated. The handler is outside the block and receives the `Stop` value,
+including its message. It removes the only tag, leaving
+`main : Effect[unit, never, { out: printLine: string -> unit }]`.
+
+The output trace specified by these operations is:
+
+1. `before`
+2. `stopped: middle step`
+
+The distinct `after` operation makes non-execution observable when an eventual
+runner executes the file. This is a semantic derivation, not an execution result.
+P51 has no defect-producing builtin, and D22 prohibits defect-catching
+combinators. No new syntax or host behavior is invented to simulate a defect.
 
 ## Production coverage
 
-Every production in `doc/grammar.md`, and every example that exercises it. This
-is the cross-check: every production is exercised by some example, and every
-construct in an example comes from some production. The example lists were
-derived by searching the `examples/*.quill` files for each production's
-distinguishing form, not by reading the examples and guessing.
+The table contains one search-derived witness for every production. It is not a
+list of every file that contains each form. The IDs a through j refer to the
+sections above; ci is c inferred. Each witness gives a source line from a search
+of `examples/*.quill`. Comments were excluded except for P1. Composite witnesses
+were then derived through their enclosing productions, as described below.
 
-| production | form | exercised in |
+| Production | Form | Witness |
 |---|---|---|
-| P1 | `Comment` | a b c d e f g h i |
-| P2 | `UpperName` | d e f g h |
-| P3 | `LowerName` | a b c d e f g h i |
-| P4 | `IntLit` | a f g i |
-| P5 | `FloatLit` | d h i |
-| P6 | `StringLit` | a c e f g i |
-| P7 | `UnitLit` | b |
-| P8 | `Punct` | a b c d e f g h i |
-| P9 | `Op` | a b c d e f g h i |
-| P10 | `Escape` | i |
-| P11 | `File` | a b c d e f g h i |
-| P12 | `Decl` | a b c d e f g h i |
-| P13 | `ForeignDecl` | b c e f g |
-| P14 | `TypeDecl` | d f g h |
-| P15 | `Constructor` | d f g h |
-| P16 | `ErrorDecl` | e f g |
-| P17 | `ValueDecl` | a b c d e f g h i |
-| P18 | `BracedFields` | d e f g h |
-| P19 | `Field` | d e f g h |
-| P20 | `Type` | a b c d e f g h i |
-| P21 | `LabelType` | b c e f g |
-| P22 | `ArrowType` | a b c d e f g h |
-| P23 | `SimpleType` | a b c d e f g h i |
-| P24 | `AppType` | c e f g |
-| P25 | `BracedType` | b c e f g |
-| P26 | `UnionType` | e f g |
-| P27 | `VarName` | c |
-| P28 | `TypeName` | d e f g h |
-| P29 | `ReservedType` | a b c d e f g h i |
-| P30 | `Expr` | a b c d e f g h i |
-| P31 | `Lambda` | a c d e f g h |
-| P32 | `Param` | a c d e f g h |
-| P33 | `Match` | d e f h i |
-| P34 | `Arm` | d e f h i |
-| P35 | `DoBlock` | b c f g |
-| P36 | `Step` | b c f g |
-| P37 | `OpExpr` | a d h i |
-| P38 | `Unary` | i |
-| P39 | `Postfix` | a b c d e f g h i |
-| P40 | `Suffix` | a b c d e f g |
-| P41 | `Args` | a b c d e f g |
-| P42 | `BracedPayload` | d f g |
-| P43 | `FieldAccess` | f g |
-| P44 | `Atom` | a b c d e f g h i |
-| P45 | `Paren` | i |
-| P46 | `Pattern` | d e f h i |
-| P47 | `CtorPattern` | d e f h i |
-| P48 | `PatternName` | d e f h i |
-| P49 | `BracedPattern` | d e f h |
-| P50 | `FieldPattern` | d e f h |
-| P51 | `InitialEnv` | e f g |
+| P1 | Comment | a:1, `--` |
+| P2 | UpperName | d:4, `Shape` |
+| P3 | LowerName | a:5, `add` |
+| P4 | IntLit | a:18, `1` in `add(1)(2)` |
+| P5 | FloatLit | d:18, `2.0` |
+| P6 | StringLit | c:9, `"in.txt"` |
+| P7 | UnitLit | b:10, `()` inside `getName(())` |
+| P8 | Punct | c:7, brackets in `Effect[...]` |
+| P9 | Op | i:8, `+` |
+| P10 | Escape | i:44, `\n` |
+| P11 | File | a:6, value declaration |
+| P12 | Decl | b:5, foreign declaration |
+| P13 | ForeignDecl | c:4, `foreign readFile` |
+| P14 | TypeDecl | d:4, `type Shape` |
+| P15 | Constructor | d:5, `Circle` declaration |
+| P16 | ErrorDecl | e:4, `error ParseError` |
+| P17 | ValueDecl | ci:8, `size = do` |
+| P17a | TypeSig | c:7, `size : Effect[...]` |
+| P17b | MainDecl | f:21, `main = do` |
+| P18 | BracedFields | d:5, declared `radius: float` |
+| P19 | Field | d:7, declared `width: float` |
+| P19a | PayloadField | d:18, constructed `width: 2.0` |
+| P20 | Type | a:5, `int -> int -> int` |
+| P21 | LabelType | c:4, `file: readFile: string -> bytes` |
+| P22 | ArrowType | a:5, `int -> int -> int` |
+| P23 | SimpleType | a:8, `string` |
+| P24 | AppType | c:7, `Effect[...]` |
+| P25 | BracedType | c:4, `{ file: ... }` |
+| P26 | UnionType | e:9, `(ParseError \| NoSuchFile)` |
+| P27 | VarName | c:13, open-row tail `r` |
+| P28 | TypeName | d:9, `Shape` in a signature |
+| P29 | ReservedType | a:8, `string` in a signature |
+| P30 | Expr | ci:8, `do` expression |
+| P31 | Lambda | ci:13, `path -> do` |
+| P32 | Param | a:6, `x -> y ->` |
+| P33 | Match | e:18, `match load(...)` |
+| P34 | Arm | e:19, `ParseError ... -> succeed(m)` |
+| P35 | DoBlock | j:10, `work = do` |
+| P36 | Step | c:9, `raw <- readFile(...)` |
+| P37 | OpExpr | i:8, `1 + 2` |
+| P38 | Unary | i:20, `-5` |
+| P39 | Postfix | a:18, `add(1)(2)` |
+| P40 | Suffix | f:27, call and field access |
+| P41 | Args | a:18, `(1)` and `(2)` |
+| P42 | BracedPayload | d:18, `Rect { width: 2.0, height: 3.0 }` |
+| P43 | FieldAccess | f:27, `.text` |
+| P44 | Atom | a:9, `"quill"` |
+| P45 | Paren | i:23, `(sum - 4)` |
+| P46 | Pattern | d:12, `Circle { radius: r }` |
+| P47 | CtorPattern | d:13, `Square { side: s }` |
+| P48 | PatternName | i:48, `true` |
+| P49 | BracedPattern | e:19, `{ message: m }` |
+| P50 | FieldPattern | d:14, `width: w` |
+| P51 | InitialEnv | j:12, `fail` |
 
-Three rows in that table are worth reading, because the obvious answer is the
-wrong one.
+For example, `rg -n '^main =' examples/*.quill` locates P17b declarations,
+`rg -n '^size :' examples/*.quill` locates the P17a signature, and
+`rg -n 'width: 2\.0' examples/*.quill` locates a P19a expression field.
+The full 54-witness search output is retained in the task's verification log.
+Finding a spelling alone is not a derivation; declaration, type, expression,
+and pattern contexts must still agree with the productions.
 
-- **P19 and P49 are not the same thing.** `radius: float` in a `type`
-  declaration is P19, a declared field, and it is never read as a type. `radius: r`
-  in a `match` arm is P50, a pattern that binds a name. Both spell `name: thing`
-  and the two never occur in the same file, which is a happy accident of the
-  examples, not something the grammar guarantees.
-- **P18 and P25 are not the same thing either.** `{ radius: float }` in a
-  declaration is P18 with P19 fields. `{ file: readFile: string -> bytes }` in a
-  type is P25 with P21 labelled types. The braces look the same and the
-  productions are different, which is the same point grammar section 2 makes
-  about rows and records.
-- **P45 is one example, not two.** The parentheses in `(ParseError | NoSuchFile)`
-  belong to P26, not to P45, so (e) does not exercise `Paren`. The only
-  `Paren` in the whole set is `-(sum - 4)` in (i).
+## Reverse derivation and static checks
 
-Rules and derived forms, and the example that shows each biting:
+Every source construct belongs to the following production paths. The two
+rejected files are syntactically derivable; rejection is a static-rule result.
 
-| rule | what it forbids | example |
-|---|---|---|
-| S1 | a `match` on a value missing a constructor | h |
-| S2 | a `match` on an Effect that handles no tag | e |
-| S3 | a `match` on a record or a primitive | none needed; no example does it |
-| S4 | a `main` with a non-empty error row | g |
-| S5 | an arm that can never match | none needed; no example does it |
-| S6 | nothing; it permits the field `line` to be ignored | e, f, g |
-| S7 | a duplicate name | none needed; no example does it |
-| S8 | field access on a multi-constructor ADT | f (`Text` has one, so it passes) |
-| S9 | a `foreign` whose row entry names a different primitive | c (two declarations that pass) |
-| S10 | a `do` step that is not an Effect | b, c, f, g |
-| S11 | a type application headed by a user type name | c (`Effect` is the only head used) |
-| S12 | a label twice in one row, union, or record | none needed; no example repeats a label |
-| F1 | writing the uncurried form | a (`add(1)(2)` is the curried form) |
+| Files | Declarations and expression derivations |
+|---|---|
+| a | P11/P12 select P17a signatures and P17 bindings. Lambdas use P30/P31/P32; calls use P37/P38/P39/P40/P41; strings, integers, and names use P44. |
+| b | P13 signatures use P20/P22/P25/P21. P17's body selects P35; binds and the final bare step use P36. `getName(())` derives a P7 atom inside P41. |
+| c, ci | Foreigns use P13. c alone has P17a, whose Effect application is P24 and whose requirements are P25; the tail `r` is P27. Both bodies use P31/P35/P36/P41. |
+| d, h | P14/P15 declare constructors through P18/P19. Signatures use P17a and P22. Matching uses P33/P34 with P46/P47/P48/P49/P50. Multiplication uses P37. d's construction uses P39/P40/P42/P19a; its floats use P44/P5. |
+| e | Errors use P16/P18/P19. The signature uses P17a/P24/P26/P25. Lambdas and nested matches use P31/P33/P34. Boolean pattern names use P48. `fail` and `succeed` are P51 names called through P41. Error payloads use P42/P19a. |
+| f, g | Errors, the ADT, foreigns, lambdas, matches, and payloads use the same paths as d/e. P17b declares `main`. Its block uses P35/P36; `.text` uses P43. f's recovery is a P33 expression inside a step. |
+| i | P17a/P17 generate signatures and bindings. P37 contains every binary operator. P38 generates unary minus; P45 generates the grouped subtraction. P6/P10 generate the escaped string. The boolean match uses P33/P34/P48. |
+| j | P17b's body selects P33 and P17's body selects P35. Bare calls are P36 steps. The error uses P16/P18/P19; construction uses P42/P19a. The handler uses P49/P50 and concatenation uses P37. |
 
-## What the inference notes turned up
+Type derivations terminate through P23's simple forms. In c, for example,
+`readFile: string -> bytes` is P21 with a right Type selecting P22; its domain
+and final result are P23/P28/P29. P20 keeps P22 reachable. Arrow chains select
+P22 again on the right, so they associate to the right. Labels select P21
+first and receive the whole right-hand Type.
 
-Four things that only showed up once the examples were written down. Each is a
-finding about the type system, not about the syntax.
+D26's entry point derives through P11/P12/P17b. An inline annotated entry point
+uses P17b's optional P20 Type before its expression. `x = main` cannot derive:
+P17 would require a P44 atom for the body, and the reserved `main` token is not
+a permitted LowerName there. The exception applies only to P17b's literal head.
 
-**Inferring `never` is not a special case.** (b) infers an empty error row
-without writing `never`, because a `foreign` introduces a requirement and
-nothing else. That is a consequence of D5, not a feature added for it: the error
-row is a union of failure tags, and a declaration with no failure tag in its type
-has no tag to contribute.
+D27's payload derivations were checked before the amendment:
 
-**Variance is load bearing in ordinary code, not just in the thesis.** (c)'s open
-row and (f)'s widened error row are both annotations that are more general than
-their bodies. Both are sound only because `R` is contravariant and `E` is
-covariant. If the representation marks them the other way round, these two
-examples stop type checking, and they are the least contrived code in the set.
+- `Rect { width: 2.0, height: 3.0 }` uses a P44 UpperName followed by
+  P40/P42. Each P19a field selects P30/P37/P38/P39/P44/P5 for its float.
+- `Line { number: 1, text: text }` follows the same path, selecting P4 for
+  the integer and P3 for the expression name.
+- `| Line { number: int, text: string }` remains a P15 constructor declaration
+  with P18/P19 fields, whose types end through P23/P28/P29.
+- `Point { origin: Point { x: 1, y: 2 } }` nests P19a's Expr, which selects
+  P39 with a P44 UpperName and another P40/P42 suffix. Its inner fields use
+  P19a and P44 integers. This is a syntax derivation; it assumes suitable
+  constructor declarations for static checking.
 
-**`R` contravariance needs the host to be the provider.** (b), (c), (f) and (g)
-all end with a non-empty requirements row, and S4 only constrains the error row.
-The split is the point: a program declares what it needs and what it can fail
-with, and those two are not the same question. A checker that treated them
-alike would reject (f) for having a requirements row at all.
+Static review also checks the intended outcomes:
 
-**The grammar's hardest requirement is the absence of syntax.** Exhaustiveness
-(S1) holds because P46 has no wildcard and P48 has no default. The narrowing
-behaviour of S2 holds because an Effect's error row is a set of declared names,
-so "one tag" needs no syntax at all, while in a language where the error union is
-written at each call site, partial handling needs a type-level assertion to be
-expressible. Most of the weight of D7 and D8 sits in productions that are
-missing on purpose, which is the part a grammar is worst at recording and the
-part this document had to make explicit.
+- g violates S4; h violates S1. The other files contain no unhandled program
+  error, incomplete value match, duplicate declaration, or duplicate row label.
+- e is deliberately partial under S2. Its remaining tag is not a boundary
+  violation because it is a fragment. f and j remove all their program tags.
+- Recovery arms preserve their scrutinee's success type: strings in e, `Text`
+  in f, and unit in j. All do steps are Effects under S10.
+- Foreign labels are unique per file, and each entry names its declared
+  primitive under S9. Value annotations are checks, not required input to
+  inference. Only Effect heads a written type application under S11.
 
-**D16 deletes syntax, and (a) is where it shows.** (a) writes three annotations
-and the language has no syntax for an annotation as a separate thing: P20 is the
-only type nonterminal, so a written type and a check are the same production. The
-other half of D16 shows in what is *absent*: no example anywhere has a syntax for
-"this type is not known yet", because an unwritten type is a variable in the tree
-from the start. That is why there is no parameter annotation on P32, and why
-`add = x -> y -> x + y` needs nothing to say what `x` and `y` are.
-
-**D17 costs one token and buys a check.** (c) is the only example that writes a
-row, and it writes one closed and one open. The open one differs by a single `|`,
-and the tail's lacks-set — which the user never writes — is exactly the labels to
-its left. D16 is what makes that free: the parser is reading the row left to
-right and the row it is reading already *is* the type, so the constraint is
-available at the moment the tail is read rather than in a pass that would have to
-come back and re-derive it. S12, the ban on a repeated label, then costs no
-syntax at all, because a row is a set and a parser reading left to right can
-reject the second `io` with the labels to its left already in hand. It is worth
-noticing that S12 is not an extra rule this grammar invented for tidiness. It is
-the D17 mechanism showing through: a row variable bound to a row holding a label
-it lacks is how a row ends up with two entries under one name, so every row system
-with a typed error channel has to catch it somewhere.
-
-**Three things the examples could not say, which a reader should know are open.**
-None of these are holes I filled; each is a question this slice did not have the
-answers to and did not invent an answer for.
-
-- A service with several methods under one row label is not expressible. The
-  entry's type would have to become a row, and the settled unifier rejects two
-  entries with the same label and different types. That is a change to the type
-  representation and the unifier, not to this grammar.
-- There is no way to move a typed error to the defect channel. Effect v4 has one
-  (Effect.ts:3688) and it would satisfy the boundary rule rather than defeat it,
-  so its absence is a choice about the builtin set, not a consequence of D8.
-- There is no user type constructor, so there is no way to name a type that takes
-  an error row as an argument. Whether that matters is a question for the
-  schema-validated spike, and a parametric type is the type level's business (D4)
-  rather than the grammar's.
+The review corrected e's confusion between returned error values and typed
+failures, and f/g's bytes-to-string mismatch. The earlier coverage table also
+mistook an empty call argument list for a unit literal. These were incorrect
+claims, not merely stale wording. No new defect builtin, catch-all handler,
+Layer constructor, or Context constructor was introduced.

@@ -42,7 +42,8 @@ P10  Escape         ::= "\\" ( "n" | "t" | "r" | '"' | "\\" )
 ```
 
 Reserved words. None may be rebound, and none may be used as a name in any
-position.
+position. The only exception is `main` as the head of P17b `MainDecl`.
+This exception does not permit `main` in an expression, a type, or a field.
 
 ```
 do        match     true      false
@@ -65,7 +66,7 @@ Lexer rules a parser needs:
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
-P22  ArrowType   ::= SimpleType "->" ArrowType
+P22  ArrowType   ::= SimpleType "->" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P24  AppType     ::= TypeName "[" [ Type { "," Type } [ "," ] ] "]"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ]
@@ -79,6 +80,9 @@ P29  ReservedType::= "Effect" | "never" | "int" | "string" | "bool" | "float"
 
 The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.
+
+P20 keeps `ArrowType` reachable. P22 ends an arrow with a whole `Type`, which
+permits a simple result and makes arrow chains associate to the right.
 
 Type precedence, tightest first:
 
@@ -160,14 +164,17 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | ValueDecl
-P13  ForeignDecl   ::= "foreign" UpperName ":" Type
+P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | TypeSig | MainDecl | ValueDecl
+P13  ForeignDecl   ::= "foreign" LowerName ":" Type
 P14  TypeDecl      ::= "type" UpperName "=" "|" Constructor { "|" Constructor }
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= "error" UpperName BracedFields
 P17  ValueDecl     ::= LowerName [ ":" Type ] "=" Expr
+P17a TypeSig       ::= LowerName ":" Type
+P17b MainDecl      ::= "main" [ ":" Type ] "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
+P19a PayloadField  ::= LowerName ":" Expr
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
@@ -196,6 +203,16 @@ requirement (D9). When it is absent the binding's type is a variable from the
 start, so "optional" does not mean "filled in later" (D16). With `foreign` and
 the fields of a constructor or an error, it is the only place a type is written
 by hand.
+
+A standalone `TypeSig` checks the associated binding, whose `ValueDecl` then
+has no annotation. Writing both a standalone signature and an inline annotation
+for the same binding is an error. A signature and its binding name one value,
+not two declarations of different values.
+
+`MainDecl` declares the program's entry point. Its annotation is optional and
+checks the inferred type once. Without an annotation, the boundary rule S4 still
+applies. The reserved word `main` cannot name an ordinary value or be referenced
+as a value.
 
 ## 4. `foreign` declarations
 
@@ -249,7 +266,7 @@ P38  Unary         ::= "-" Unary | Postfix
 P39  Postfix       ::= Atom { Suffix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
-P42  BracedPayload ::= BracedFields
+P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit
                       | UnitLit | Paren

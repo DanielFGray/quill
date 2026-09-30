@@ -1,4 +1,5 @@
 -- (a) a pure value and a curried call.
+-- Accepted fragment. Annotations check inferred types; they are optional.
 -- No main, so this file is a fragment, and no boundary check applies.
 
 add : int -> int -> int

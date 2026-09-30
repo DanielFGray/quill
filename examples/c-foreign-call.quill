@@ -1,4 +1,5 @@
 -- (c) a foreign declaration, a call to it, and a row written closed and open.
+-- Accepted fragment. Compare c-foreign-call-inferred.quill without annotations.
 
 foreign readFile : string -> { file: readFile: string -> bytes }
 foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }

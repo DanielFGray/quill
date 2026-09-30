@@ -1,0 +1,18 @@
+-- (j) a typed failure stops sequencing and reaches the handler outside the block.
+-- Accepted program. Output is "before", then "stopped: middle step", never "after".
+-- A defect is not a typed error and this match cannot catch it (D22).
+-- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
+
+main = match work {
+  Stop { message: m } -> printLine("stopped: " ++ m)
+}
+
+work = do {
+  printLine("before"),
+  fail(Stop { message: "middle step" }),
+  printLine("after")
+}
+
+error Stop { message: string }
+
+foreign printLine : string -> { out: printLine: string -> unit }

@@ -1,12 +1,19 @@
 -- (e) an error row with two tags. One tag is handled; the other stays in the row.
+-- Accepted fragment. No main, so the remaining tag is not a boundary error.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-foreign readFile : string -> { file: readFile: string -> (ParseError | NoSuchFile) }
+foreign readFile : string -> { file: readFile: string -> string }
 
-load : string -> Effect[bytes, (ParseError | NoSuchFile), { file: readFile: string -> (ParseError | NoSuchFile) }]
-load = path -> readFile(path)
+load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "empty path", line: 0 }),
+    false -> readFile(path)
+  }
+}
 
 partial = match load("in.txt") {
   ParseError { message: m } -> succeed(m)
