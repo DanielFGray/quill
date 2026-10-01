@@ -1,0 +1,294 @@
+{
+ "run": "depth-25",
+ "windows": [
+  {
+   "name": "deep",
+   "range": [
+    0,
+    100
+   ],
+   "samples": [
+    {
+     "kind": "group",
+     "label": "level-25",
+     "members": [
+      {
+       "kind": "leaf",
+       "at": "2026-09-30T10:25:00Z",
+       "value": 22.5
+      },
+      {
+       "kind": "group",
+       "label": "level-24",
+       "members": [
+        {
+         "kind": "leaf",
+         "at": "2026-09-30T10:24:00Z",
+         "value": 22.4
+        },
+        {
+         "kind": "group",
+         "label": "level-23",
+         "members": [
+          {
+           "kind": "leaf",
+           "at": "2026-09-30T10:23:00Z",
+           "value": 22.3
+          },
+          {
+           "kind": "group",
+           "label": "level-22",
+           "members": [
+            {
+             "kind": "leaf",
+             "at": "2026-09-30T10:22:00Z",
+             "value": 22.2
+            },
+            {
+             "kind": "group",
+             "label": "level-21",
+             "members": [
+              {
+               "kind": "leaf",
+               "at": "2026-09-30T10:21:00Z",
+               "value": 22.1
+              },
+              {
+               "kind": "group",
+               "label": "level-20",
+               "members": [
+                {
+                 "kind": "leaf",
+                 "at": "2026-09-30T10:20:00Z",
+                 "value": 22
+                },
+                {
+                 "kind": "group",
+                 "label": "level-19",
+                 "members": [
+                  {
+                   "kind": "leaf",
+                   "at": "2026-09-30T10:19:00Z",
+                   "value": 21.9
+                  },
+                  {
+                   "kind": "group",
+                   "label": "level-18",
+                   "members": [
+                    {
+                     "kind": "leaf",
+                     "at": "2026-09-30T10:18:00Z",
+                     "value": 21.8
+                    },
+                    {
+                     "kind": "group",
+                     "label": "level-17",
+                     "members": [
+                      {
+                       "kind": "leaf",
+                       "at": "2026-09-30T10:17:00Z",
+                       "value": 21.7
+                      },
+                      {
+                       "kind": "group",
+                       "label": "level-16",
+                       "members": [
+                        {
+                         "kind": "leaf",
+                         "at": "2026-09-30T10:16:00Z",
+                         "value": 21.6
+                        },
+                        {
+                         "kind": "group",
+                         "label": "level-15",
+                         "members": [
+                          {
+                           "kind": "leaf",
+                           "at": "2026-09-30T10:15:00Z",
+                           "value": 21.5
+                          },
+                          {
+                           "kind": "group",
+                           "label": "level-14",
+                           "members": [
+                            {
+                             "kind": "leaf",
+                             "at": "2026-09-30T10:14:00Z",
+                             "value": 21.4
+                            },
+                            {
+                             "kind": "group",
+                             "label": "level-13",
+                             "members": [
+                              {
+                               "kind": "leaf",
+                               "at": "2026-09-30T10:13:00Z",
+                               "value": 21.3
+                              },
+                              {
+                               "kind": "group",
+                               "label": "level-12",
+                               "members": [
+                                {
+                                 "kind": "leaf",
+                                 "at": "2026-09-30T10:12:00Z",
+                                 "value": 21.2
+                                },
+                                {
+                                 "kind": "group",
+                                 "label": "level-11",
+                                 "members": [
+                                  {
+                                   "kind": "leaf",
+                                   "at": "2026-09-30T10:11:00Z",
+                                   "value": 21.1
+                                  },
+                                  {
+                                   "kind": "group",
+                                   "label": "level-10",
+                                   "members": [
+                                    {
+                                     "kind": "leaf",
+                                     "at": "2026-09-30T10:10:00Z",
+                                     "value": 21
+                                    },
+                                    {
+                                     "kind": "group",
+                                     "label": "level-9",
+                                     "members": [
+                                      {
+                                       "kind": "leaf",
+                                       "at": "2026-09-30T10:09:00Z",
+                                       "value": 20.9
+                                      },
+                                      {
+                                       "kind": "group",
+                                       "label": "level-8",
+                                       "members": [
+                                        {
+                                         "kind": "leaf",
+                                         "at": "2026-09-30T10:08:00Z",
+                                         "value": 20.8
+                                        },
+                                        {
+                                         "kind": "group",
+                                         "label": "level-7",
+                                         "members": [
+                                          {
+                                           "kind": "leaf",
+                                           "at": "2026-09-30T10:07:00Z",
+                                           "value": 20.7
+                                          },
+                                          {
+                                           "kind": "group",
+                                           "label": "level-6",
+                                           "members": [
+                                            {
+                                             "kind": "leaf",
+                                             "at": "2026-09-30T10:06:00Z",
+                                             "value": 20.6
+                                            },
+                                            {
+                                             "kind": "group",
+                                             "label": "level-5",
+                                             "members": [
+                                              {
+                                               "kind": "leaf",
+                                               "at": "2026-09-30T10:05:00Z",
+                                               "value": 20.5
+                                              },
+                                              {
+                                               "kind": "group",
+                                               "label": "level-4",
+                                               "members": [
+                                                {
+                                                 "kind": "leaf",
+                                                 "at": "2026-09-30T10:04:00Z",
+                                                 "value": 20.4
+                                                },
+                                                {
+                                                 "kind": "group",
+                                                 "label": "level-3",
+                                                 "members": [
+                                                  {
+                                                   "kind": "leaf",
+                                                   "at": "2026-09-30T10:03:00Z",
+                                                   "value": 20.3
+                                                  },
+                                                  {
+                                                   "kind": "group",
+                                                   "label": "level-2",
+                                                   "members": [
+                                                    {
+                                                     "kind": "leaf",
+                                                     "at": "2026-09-30T10:02:00Z",
+                                                     "value": 20.2
+                                                    },
+                                                    {
+                                                     "kind": "group",
+                                                     "label": "level-1",
+                                                     "members": [
+                                                      {
+                                                       "kind": "leaf",
+                                                       "at": "2026-09-30T10:01:00Z",
+                                                       "value": 20.1
+                                                      },
+                                                      {
+                                                       "kind": "leaf",
+                                                       "at": "2026-09-30T10:00:00Z",
+                                                       "value": 20
+                                                      }
+                                                     ]
+                                                    }
+                                                   ]
+                                                  }
+                                                 ]
+                                                }
+                                               ]
+                                              }
+                                             ]
+                                            }
+                                           ]
+                                          }
+                                         ]
+                                        }
+                                       ]
+                                      }
+                                     ]
+                                    }
+                                   ]
+                                  }
+                                 ]
+                                }
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

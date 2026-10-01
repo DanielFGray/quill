@@ -1,0 +1,27 @@
+{
+  "run": "2026-09-30/beta",
+  "windows": [
+    {
+      "name": "core",
+      "range": [20.0, 24.0],
+      "samples": [
+        { "kind": "leaf", "at": "2026-09-30T10:00:00Z", "value": 21.4 },
+        {
+          "kind": "group",
+          "label": "cold-start",
+          "members": [
+            { "kind": "leaf", "at": "2026-09-30T10:02:00Z", "value": 20.3 },
+            {
+              "kind": "group",
+              "label": "warmup",
+              "members": [
+                { "kind": "leaf", "at": "yesterday", "value": 22.15 },
+                { "kind": "leaf", "at": "2026-09-30T10:04:00Z", "value": 99.5 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

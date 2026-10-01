@@ -1,0 +1,7 @@
+{
+  "run": "2026-09-30/beta",
+  "windows": [
+    { "name": "core", "range": [20.0, 24.0], "samples": [
+      { "kind": "leaf", "at": "2026-09-30T10:00:00Z", "value": 21.4 },
+    ] }
+  ]

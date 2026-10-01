@@ -1,0 +1,51 @@
+{
+  "run": "2026-09-30/alpha",
+  "windows": [
+    {
+      "name": "core",
+      "range": [20.0, 24.0],
+      "samples": [
+        { "kind": "leaf", "at": "2026-09-30T10:00:00Z", "value": 21.4 },
+        { "kind": "leaf", "at": "2026-09-30T10:01:00Z", "value": 21.9 },
+        {
+          "kind": "group",
+          "label": "cold-start",
+          "members": [
+            { "kind": "leaf", "at": "2026-09-30T10:02:00Z", "value": 20.3 },
+            {
+              "kind": "group",
+              "label": "warmup",
+              "members": [
+                { "kind": "leaf", "at": "2026-09-30T10:03:00Z", "value": 22.15 },
+                { "kind": "leaf", "at": "2026-09-30T10:04:00Z", "value": 23.8 },
+                {
+                  "kind": "group",
+                  "label": "peak",
+                  "members": [
+                    { "kind": "leaf", "at": "2026-09-30T10:05:00Z", "value": 24.0 },
+                    { "kind": "leaf", "at": "2026-09-30T10:06:00Z", "value": 22.65 }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "aux",
+      "range": [-5.0, 5.0],
+      "samples": [
+        { "kind": "leaf", "at": "2026-09-30T10:00:30Z", "value": -2.5 },
+        {
+          "kind": "group",
+          "label": "drift",
+          "members": [
+            { "kind": "leaf", "at": "2026-09-30T10:01:30Z", "value": 0.25 },
+            { "kind": "leaf", "at": "2026-09-30T10:02:30Z", "value": 4.75 }
+          ]
+        }
+      ]
+    }
+  ]
+}
