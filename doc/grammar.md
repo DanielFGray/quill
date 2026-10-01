@@ -107,6 +107,14 @@ variable is decided by the checker from the slot it sits in, because only rows
 appear in row slots: the tail in P25, and a lowercase element of P26. The parser
 cannot know and does not need to.
 
+A lowercase name in a P14a parameter list is a third thing, and the distinction
+matters to a reader writing a checker: it is a DECLARED and RIGID variable, bound
+by the declaration that writes it and not by inference. An ordinary type variable
+in a field type is inferred and may be solved; a declared parameter may not,
+because it stands for whatever the caller instantiates. Both are `VarName`, so the
+grammar says nothing about the difference - which is the point: the syntax is
+shared and the binding is the checker's.
+
 ### Rows by hand
 
 A row is a braced set. The same production serves a record, a requirements row,
@@ -172,7 +180,9 @@ P11  File          ::= { Decl }
 P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | TypeSig | MainDecl
                     | ValueDecl | RecDecl
 P13  ForeignDecl   ::= "foreign" LowerName ":" Type
-P14  TypeDecl      ::= "type" UpperName "=" "|" Constructor { "|" Constructor }
+P14  TypeDecl      ::= "type" UpperName [ TypeParams ] "=" "|" Constructor
+                    { "|" Constructor }
+P14a TypeParams    ::= "[" [ VarName { "," VarName } [ "," ] ] "]"
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= "error" UpperName BracedFields
 P17  ValueDecl     ::= LowerName [ ":" Type ] "=" Expr
@@ -210,6 +220,66 @@ error ParseError { message: string, line: int }
 
 An `error` declaration declares one tag. The error row is the set of declared
 error names, so a new error tag is a new declaration and no type is edited.
+
+### A type declaration may take type parameters (D38)
+
+```
+type List[a] = | Nil | Cons { head: a, tail: List[a] }
+type Pair[a, b] = | Both { left: a, right: b }
+```
+
+`type List[a] = ...` IS THE FORM. Before this, a type declaration named a bare
+`UpperName`, so nothing a user declared could be applied to an argument and the
+language had no reusable container at all - a fixed structure could be written
+with one hand-written ADT per level, but nothing could be written "over any
+list".
+
+A parameter is written with existing syntax: P14a holds `VarName`s, so it is P27
+all the way down, and `head: a` is P19 with an ordinary type variable as its
+value. Nothing new is needed to write a parameter's USE, only to write its
+DECLARATION.
+
+**A type parameter is DECLARED and RIGID.** The checker binds each one and treats
+it as a rigid variable in every constructor field type, universally quantified at
+the type level. This is a different mechanism from let-polymorphism, which is
+INFERRED, and the two do not substitute for each other: a declared parameter is
+not generalised, and an inferred one is not declared.
+
+**Every parameter is INVARIANT, because the programmer wrote no variance.** There
+is no annotation for it here, so the grammar claims nothing and the conservative
+reading stands. If a program needs `List[int]` to widen to a list of a supertype,
+the answer is a variance annotation on P14a, which is a separate amendment and
+not this one. Nothing in the target program needs it: every list in it is used at
+one concrete element type.
+
+**Every parameter is a PLAIN TYPE, and the grammar does not check that.** There is
+no syntax for declaring a row parameter, and a kind system is deliberately not
+inferred - see the epic's "A CAPABILITY CANNOT BE ABSTRACTED OVER" for why, which
+is a decision about non-duplication and not about error messages. So a user who
+writes `List[{ io: Io }]` gets no early kind error. The mistake surfaces when the
+two types are unified, as "argument kind does not match the constructor's row
+declaration". That cost is named in advance and accepted rather than papered over.
+
+**An applied type constructor carries its DECLARED parameters, not a bare name.**
+This is the part of D38 that is not a new production, and it is load-bearing.
+`List[int]` is P24 and P24 always was, but a parser that reads an applied name
+without consulting the declarations builds a constructor of ZERO arguments and
+applies it to one, which the unifier rejects:
+
+    unify List[int] with List[string]  ->  "List expects 0 arguments, found 1"
+
+So a type application is resolved against the file's type declarations as the
+token stream is read, before the first declaration is parsed. P11 puts no order
+on declarations, so a use may precede its declaration and the resolution must not
+depend on which comes first.
+
+**NO PRODUCTION CHANGED FOR THE APPLICATION.** P24 already reads
+`TypeName "[" ... "]"` and already builds an application. What changed is which
+constructor it builds. The arity and the row-versus-plain claim come from the
+declaration, so the checker receives a constructor that agrees with its own
+arguments. That is forced by two settled decisions rather than chosen: D16 leaves
+no elaborator to repair it afterwards, and D38's claim that the representation
+already works is true only when the constructor is the declared one.
 
 A type annotation is optional on a value binding and is a check, not a
 requirement (D9). When it is absent the binding's type is a variable from the
@@ -558,13 +628,19 @@ S9   A foreign declaration's type is a braced set with exactly one entry. That
      declarations. The declaration's own name is not part of the key and need
      not appear anywhere in the type.
 S10  Every step expression in a do block is an Effect.
-S11  The head of a type application is Effect. A user type constructor is not in
-     this grammar.
+S11  The head of a type application is a declared name: a reserved type, a type
+     declared by P14, or a tag declared by P16. An undeclared name is an error.
+     An application supplies exactly as many arguments as the head declares, and
+     each argument has the row-or-plain kind that head declares. A parameter of a
+     P14 declaration is a plain type, so a row where one is expected is the
+     mistake this rule cannot catch early.
 S12  No label appears twice in one braced set or one parenthesised union, and no
-     row tail is bound to a row holding a label it lacks. P25 and P26 denote sets,
-     and a set has no repeated element. The second half is why the first half is
-     a check: binding a row variable to a row that already holds one of its labels
-     is how a row gets two entries under one name.
+     name appears twice in one P14a parameter list, and no row tail is bound to a
+     row holding a label it lacks. P25, P26 and P14a each denote a scope of
+     distinct names, and a set has no repeated element. The row-tail half is why
+     the rest is a check: binding a row variable to a row that already holds one
+     of its labels is how a row gets two entries under one name. The parser
+     retains every member of all three; the checker rejects the repetition.
 S13  A parenthesised union contains named cases and at most one row variable.
      The parser retains every member; the checker rejects a union that violates
      this rule before constructing its type value.
@@ -608,9 +684,19 @@ one; a parser must not expect one.
   P30 has no declaration alternative, so nothing can be bound inside a body
   except by a `do` bind, and `let rec` cannot appear in an expression at all.
   A `do` bind is the only local binding.
-- **No user type constructors.** A parametric type needs a constructor
-  declaration, and the type level is quoted data interpreted at check time (D4).
-  Which way a user declares one is an open question, not a hole to fill here.
+- **No type constructors beyond a plain parameterised one.** A `type` declaration
+  takes a list of type parameters and its constructors take named fields, and that
+  is the whole of what a user can declare about a type. There is no user
+  declaration of a type CONSTRUCTOR - no alias, no new arity, no way to write
+  `* -> *` - because higher-kinded types exist to abstract over a constructor's
+  shape and a capability cannot be abstracted over that way: it is an effect, and
+  effects do not duplicate. Two instantiations of one shape-generic function over
+  a capability would put two handles on one world, and every row naming it could
+  unify with only one. Ordinary parameters are unaffected; see the epic's "A
+  CAPABILITY CANNOT BE ABSTRACTED OVER".
+- **No variance annotation on a parameter.** Every parameter is invariant. If a
+  program needs a container to widen, that is an amendment to P14a and a separate
+  decision, not a hole filled here.
 - **No modules, imports, or build syntax.** Out of scope by the epic.
 - **No moving a typed error to the defect channel.** Effect v4 has it, as
   `Effect<A, E, R> => Effect<A, never, R>` (Effect.ts:3688). It would satisfy S4
@@ -619,14 +705,16 @@ one; a parser must not expect one.
   this grammar's to add; a later slice that wants it adds one line to P51.
   Handling every tag in a `match` is not an escape from S4. It is S4.
 
-## 14. Derivation record: D34 and D35
+## 14. Derivation record: D34, D35 and D38
 
 Six defects were found in this grammar before a parser existed, and every one was
 found by DERIVING an example rather than by reading a production. One was
-introduced by the fix for another. So each of these was written down first and
-checked against the grammar as it stood, before its amendment was applied.
+introduced by the fix for another. A seventh was found later by designing a
+program, which is the only method that finds the ones a small fragment cannot.
+So each of these was written down first and checked against the grammar as it
+stood, before its amendment was applied.
 
-One claim failed, and it was not a claim of either amendment. It was a claim the
+One claim failed, and it was not a claim of any amendment. It was a claim the
 amendments were going to be TESTED with, and it is the reason this section
 exists.
 
@@ -709,3 +797,70 @@ semantic rule, which this grammar forbids: a file with a semantic error still
 parses. What P17 and P17c distinguish is the FORM, and that is the fact a checker
 needs in order to apply the monomorphic rule to one binding and not the other.
 The two nodes say so, and the checker decides what a self-reference means.
+
+### D38, `type List[a] = ...`
+
+**The blocker is confirmed, and it fails at one token.** Checked against the
+shipped parser before the amendment: `type List[a] = | Nil` was REJECTED with "use
+= here" at the `[`. The same rejection, at the same place, for two parameters, an
+empty list, a trailing comma, an UpperName in the list, and a parameter used in a
+field. That is what a missing optional production looks like from the outside.
+
+**THE REAL FINDING: P24 was already broken, and D38 is what made it visible.**
+`x: List[int]` parsed before the amendment and always did - P24 reads
+`TypeName "[" ... "]"` and needed nothing. But the value it produced was
+
+    Con{Name:"List", Params:[]} Args:1
+
+which claims zero arguments and is applied to one. Called rather than read:
+
+    unify List[int] with List[string]  ->  "List expects 0 arguments, found 1"
+    Equal(that, List applied to int)   ->  false
+
+So the moment a parametric type could be declared, every legal application of it
+would be a checker error and two applications of one constructor would not be
+equal. Nothing caught it because no user type could be declared, so no test
+reached it. Adding P14a alone would have produced a language where `List[int]`
+does not typecheck.
+
+The fix is forced rather than chosen, by two settled decisions: D16 leaves no
+elaborator to repair it afterwards, and D38's claim that the representation
+already works is true only when the constructor is the declared one. So a type
+application carries its declaration's parameters, resolved from the token stream
+before the first declaration is parsed.
+
+**Resolution over tokens is safe from the two things that imitate a declaration.**
+Checked by lexing: `-- type Ghost[a] = | Nil` produces NO tokens, and
+`x: "type Ghost[b] = | Nil"` produces `LowerName Colon StringLit`. Neither can be
+a `type` keyword to a pass over tokens. P11 imposes no order on declarations, so
+the resolution must not depend on which declaration comes first, and a use before
+its declaration parses.
+
+**P14a cannot be confused with a type application.** P27 is `LowerName`, so
+`[a]` derives and `[A]` does not - rejected as "P27 VarName: use LowerName here".
+P14a sits immediately after the UpperName of a type declaration and the `=` that
+follows separates it from P24's bracket. One token of context decides, which is
+the rule P12 and P20 already use.
+
+**What P14a costs nothing on, and where the nesting actually is.** A parameter
+list holds names, not types, so it cannot nest and no arity reaches the depth
+guard: 2000 declared parameters parse and the last one reaches the application. A
+type APPLICATION does nest, through P24 into P20, and 5000 levels parse while
+10000 give one `P20 Type` diagnostic. So the nesting case this amendment adds is
+the nested application, not the parameter list.
+
+**A repeated parameter name is retained, not rejected.** `type Pair[x,x]` parses.
+The same reasoning as a repeated row label applies: P14a denotes a scope of
+distinct names, S12 says so, and a parser that enforced it would be a parser
+enforcing a static rule.
+
+**A bug this amendment introduced, caught by two tests written for something
+else.** Giving an undeclared name one invented parameter per argument also
+overwrote `Effect` with a bare `NewCon("Effect")` of three unnamed parameters,
+because `Effect` was not in the declaration table either. Two existing tests went
+red at once - the one asserting constructor metadata and the one asserting an
+annotated `main` - and the fix was to treat a reserved type as a real
+constructor, which it is. Recorded because the second bug is the kind that only
+appears when a new code path writes a value another component already owns.
+</newString><newString>GRAMMAR
+echo "appended"; wc -l doc/grammar.md

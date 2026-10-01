@@ -56,9 +56,21 @@ type ForeignDecl struct {
 	Name string
 	Type types.Type
 }
+
+// TypeDecl is P14 and may declare type parameters (D38). Params holds them in
+// declaration order, and it is what makes the declaration a constructor of that
+// arity: an application of this name elsewhere in the file is resolved against
+// these, so the checker is handed a constructor that agrees with its own
+// arguments.
+//
+// Every parameter is invariant and is a plain type. The programmer writes no
+// variance and no row marker, so the grammar claims nothing beyond "a type", and
+// the conservative reading stands. A variance annotation on P14a is a separate
+// amendment.
 type TypeDecl struct {
 	Span         Span
 	Name         string
+	Params       []types.Param
 	Constructors []Constructor
 }
 type ErrorDecl struct {

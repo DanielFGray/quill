@@ -13,7 +13,8 @@ import (
 // to the checker. A declaration with a syntax error is not returned as valid.
 func Parse(name, source string) (*File, []Diagnostic) {
 	tokens, diagnostics := Lex(name, source)
-	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics, stops: map[int]bool{}}
+	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics,
+		stops: map[int]bool{}, constructors: declaredConstructors(tokens)}
 	file := &File{Name: name}
 	for p.token().Kind != EOF {
 		start := p.mark()
@@ -46,6 +47,7 @@ type parser struct {
 	stops                   map[int]bool
 	unions                  []Union
 	annotations             []annotation
+	constructors            map[string][]types.Param
 	diagnostics             []Diagnostic
 }
 
@@ -182,9 +184,63 @@ func (p *parser) recordAnnotation(name Token, inline bool) {
 	p.annotations = append(p.annotations, annotation{name: name.Text, token: name, inline: inline})
 }
 
+// declaredConstructors reads every P14 head in the token stream before any
+// declaration is parsed, so that an applied type name can be resolved to the
+// constructor its declaration states (D38).
+//
+// This pass is over TOKENS, so it is safe from the two things that imitate a
+// declaration in source: a comment produces no tokens at all, and a string
+// literal is one StringLit token. Neither can appear here as the `type` keyword.
+//
+// It is deliberately strict. A head it cannot read completely contributes
+// nothing, and the main pass reports the real error; a half-registered
+// constructor would put a wrong arity into every use of the name.
+func declaredConstructors(tokens []Token) map[string][]types.Param {
+	declared := map[string][]types.Param{}
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i].Kind != Type || i+2 >= len(tokens) || tokens[i+1].Kind != UpperName {
+			continue
+		}
+		name, params, next := tokens[i+1].Text, []types.Param(nil), i+2
+		switch tokens[next].Kind {
+		case Assign:
+		case LBracket:
+			closed := next + 1
+			for closed < len(tokens) && tokens[closed].Kind != RBracket {
+				closed++
+			}
+			// A parameter list holds only names, so counting them is enough; the
+			// main pass is what reports a name in the list that is not one.
+			for j := next + 1; j < closed; j++ {
+				if tokens[j].Kind == LowerName {
+					params = append(params, types.Param{Name: tokens[j].Text})
+				}
+			}
+			next = closed
+		default:
+			continue
+		}
+		if next+1 < len(tokens) && tokens[next].Kind == RBracket {
+			next++
+		}
+		if next < len(tokens) && tokens[next].Kind == Assign {
+			declared[name] = params
+		}
+		i = next
+	}
+	return declared
+}
+
+// P14 and P14a. The parameter list is read before the constructors because a
+// constructor field may use a parameter, and a parameter is an ordinary P27 name
+// once it is bound to the declaration rather than to the checker.
 func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
 	start := p.take()
 	name, err := p.expect(UpperName, "P14 TypeDecl")
+	if err != nil {
+		return nil, err
+	}
+	params, err := p.readTypeParams()
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +268,34 @@ func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
 			break
 		}
 	}
-	return &TypeDecl{Span: p.span(start), Name: name.Text, Constructors: constructors}, nil
+	return &TypeDecl{Span: p.span(start), Name: name.Text, Params: params, Constructors: constructors}, nil
+}
+
+// readTypeParams reads P14a. It returns an empty slice for a declaration that
+// declares no parameters, which is the same thing: a constructor of no
+// arguments.
+func (p *parser) readTypeParams() ([]types.Param, *Diagnostic) {
+	if !p.match(LBracket) {
+		return nil, nil
+	}
+	var params []types.Param
+	if p.match(RBracket) {
+		return params, nil
+	}
+	for {
+		name, err := p.expect(LowerName, "P27 VarName")
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, types.Param{Name: name.Text})
+		if !p.match(Comma) || p.token().Kind == RBracket {
+			break
+		}
+	}
+	if _, err := p.expect(RBracket, "P14a TypeParams"); err != nil {
+		return nil, err
+	}
+	return params, nil
 }
 
 func (p *parser) readTypeFields() ([]TypeField, *Diagnostic) {
@@ -291,33 +374,60 @@ func (p *parser) readSimpleType() (types.Type, *Diagnostic) {
 	return nil, p.fail("P23 SimpleType", "use a named type, variable, record row or union")
 }
 
+// readNamedType resolves the head of an application. A name declared by P14
+// carries THAT declaration's parameters, so the constructor agrees with the
+// arguments it is about to be applied to and the unifier's arity check sees the
+// truth (D38).
+// readNamedType reads a TypeName and, after it, an optional application.
+//
+// An application carries the parameters its DECLARATION states, so the
+// constructor agrees with the arguments it is applied to and the unifier's arity
+// check sees the truth. A bare `NewCon(name)` would claim zero arguments and be
+// applied to one, which the unifier rejects (D38).
 func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
-	con := types.NewCon(token.Text)
-	if token.Kind == Effect {
-		con = types.Effect
-	}
-	if p.match(LBracket) {
-		args, err := p.readTypeArguments(con)
-		if err != nil {
-			return nil, err
+	// resolved means this constructor is a real one: a reserved type, or a name a
+	// P14 declaration states. Only an unresolved name gets parameters invented for
+	// it, and Effect must never be one of those - it is the package's own
+	// constructor, carrying its own variance and row claims.
+	con, resolved := types.Effect, token.Kind == Effect
+	if token.Kind != Effect {
+		con = types.NewCon(token.Text)
+		if declared, isDeclared := p.constructors[token.Text]; isDeclared {
+			con = types.NewCon(token.Text, declared...)
+			resolved = true
 		}
-		return types.Apply{Con: con, Args: args}, nil
 	}
-	switch token.Kind {
-	case Int:
-		return types.Int, nil
-	case String:
-		return types.String, nil
-	case Bool:
-		return types.Bool, nil
-	case Float:
-		return types.Float, nil
-	case Unit:
-		return types.Unit, nil
-	case Never:
-		return types.RowEmpty{}, nil
+	if !p.match(LBracket) {
+		switch token.Kind {
+		case Int:
+			return types.Int, nil
+		case String:
+			return types.String, nil
+		case Bool:
+			return types.Bool, nil
+		case Float:
+			return types.Float, nil
+		case Unit:
+			return types.Unit, nil
+		case Never:
+			return types.RowEmpty{}, nil
+		}
+		return types.Apply{Con: con}, nil
 	}
-	return types.Apply{Con: con}, nil
+	args, err := p.readTypeArguments(con)
+	if err != nil {
+		return nil, err
+	}
+	if !resolved && len(args) > 0 {
+		// An UNDECLARED name gets one unnamed plain parameter per argument, so the
+		// Apply never contradicts its own arity. With none, an undeclared name
+		// would report "expects 0 arguments, found 1", which describes a nullary
+		// constructor nobody wrote. Resolving names is S11's job and not done
+		// here; this only keeps the value honest. A DECLARED name keeps its
+		// declared arity, so applying a nullary type to an argument still says so.
+		con = types.NewCon(token.Text, make([]types.Param, len(args))...)
+	}
+	return types.Apply{Con: con, Args: args}, nil
 }
 
 func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {

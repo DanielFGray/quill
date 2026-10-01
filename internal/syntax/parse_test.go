@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,6 +83,7 @@ var productionCases = []productionCase{
 	{"P12", "foreign getName:{io:{getName:unit->string}}", "foreign getName={io:{getName:(unit -> string)|never}|never}"},
 	{"P13", "foreign readFile:{file:{readFile:string->bytes}}", "foreign readFile={file:{readFile:(string -> bytes)|never}|never}"},
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
+	{"P14a", "type Pair[x,y]=|Both", "adt Pair[x,y]=Both{}"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
 	{"P17", "size=1", "value size=int(1)"},
@@ -127,8 +129,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 56 {
-		t.Fatalf("have %d cases, want 56", len(productionCases))
+	if len(productionCases) != 57 {
+		t.Fatalf("have %d cases, want 57", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -599,6 +601,145 @@ func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 	}
 }
 
+// The blocker D38 removes: a type declaration that takes a parameter, and an
+// application of it. The target program is a list of services, each with a list
+// of endpoints, and none of that has an expressible type without this.
+func TestParametricTypeDeclaration(t *testing.T) {
+	source := `type List[a] = | Nil | Cons { head: a, tail: List[a] }
+first : List[int] = Nil`
+	file, diagnostics := syntax.Parse("list.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	declaration, ok := file.Declarations[0].(*syntax.TypeDecl)
+	if !ok {
+		t.Fatalf("the declaration parsed as %T, want a type declaration", file.Declarations[0])
+	}
+	if declaration.Name != "List" {
+		t.Fatalf("the declared name is %q, want List", declaration.Name)
+	}
+	// The parameter is a real thing in the AST, with its name, not a discarded
+	// bracket. Nothing downstream can bind a variable it cannot read.
+	if len(declaration.Params) != 1 || declaration.Params[0].Name != "a" {
+		t.Fatalf("the declaration's parameters are %v, want one named a", declaration.Params)
+	}
+	// Every parameter is invariant and is a plain type. The programmer wrote
+	// neither, so the grammar claims nothing beyond "a type" and the
+	// conservative reading stands. See doc/grammar.md, D38.
+	if declaration.Params[0].Variance != types.Invariant || declaration.Params[0].Row {
+		t.Fatalf("parameter a is %s/row=%v, want invariant and not a row",
+			declaration.Params[0].Variance, declaration.Params[0].Row)
+	}
+	if len(declaration.Constructors) != 2 {
+		t.Fatalf("the declaration has %d constructors, want 2", len(declaration.Constructors))
+	}
+	cons := declaration.Constructors[1]
+	if cons.Name != "Cons" || len(cons.Fields) != 2 {
+		t.Fatalf("Cons is %q with %d fields, want Cons with 2", cons.Name, len(cons.Fields))
+	}
+	if got := describeType(cons.Fields[0].Type, file); got != "var(a)" {
+		t.Fatalf("the head field's type is %s, want the declared parameter", got)
+	}
+	// The recursive use inside the declaration resolved to the same constructor.
+	if got := describeType(cons.Fields[1].Type, file); got != "List(var(a))" {
+		t.Fatalf("the tail field's type is %s, want List applied to a", got)
+	}
+	// And the application in type position, which is P24 and always was.
+	annotated, ok := file.Declarations[1].(*syntax.ValueDecl)
+	if !ok {
+		t.Fatalf("the binding parsed as %T, want a value binding", file.Declarations[1])
+	}
+	application, ok := annotated.Type.(types.Apply)
+	if !ok || len(application.Args) != 1 || application.Args[0] != types.Int {
+		t.Fatalf("List[int] parsed as %s, want List applied to int", types.Print(annotated.Type))
+	}
+}
+
+// The load-bearing part of D38, and the reason it was not only a new production.
+// An applied type name must carry the constructor its DECLARATION states. A bare
+// name claims zero arguments and is applied to one, and the unifier rejects
+// that, so the moment a parametric type exists every legal use of it is a
+// checker error. These assertions are the regression guard for that.
+func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
+	file, diagnostics := syntax.Parse("apply.quill",
+		"type List[a] = | Nil\ntype Pair[x, y] = | Both\nlist : List[int]\npair : Pair[int, string]")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	list := file.Declarations[2].(*syntax.TypeSig).Type.(types.Apply)
+	if len(list.Con.Params) != 1 || list.Con.Params[0].Name != "a" {
+		t.Fatalf("List's constructor is %v, want one parameter named a", list.Con.Params)
+	}
+	if len(list.Con.Params) != len(list.Args) {
+		t.Fatalf("List declares %d parameters and is applied to %d", len(list.Con.Params), len(list.Args))
+	}
+	pair := file.Declarations[3].(*syntax.TypeSig).Type.(types.Apply)
+	if len(pair.Con.Params) != 2 || pair.Con.Params[0].Name != "x" || pair.Con.Params[1].Name != "y" {
+		t.Fatalf("Pair's constructor is %v, want parameters named x and y", pair.Con.Params)
+	}
+
+	// Two instantiations of one constructor now fail on the ARGUMENT, which is
+	// the type error a user wrote, and not on the arity of a constructor the
+	// parser invented.
+	other := types.Apply{Con: list.Con, Args: []types.Type{types.String}}
+	err := types.New().Unify(list, other)
+	if err == nil {
+		t.Fatal("List[int] and List[string] unified")
+	}
+	if strings.Contains(err.Error(), "arguments") {
+		t.Fatalf("the unifier still sees an arity mismatch, so the Con is still a bare name: %v", err)
+	}
+	// Param.Name exists so the message can say which argument failed.
+	if !strings.Contains(err.Error(), "at a") {
+		t.Fatalf("the failure does not name the parameter: %v", err)
+	}
+
+	// A DECLARED nullary type keeps its declared arity, so applying it to an
+	// argument is a real arity error rather than a synthesised constructor.
+	colour, diagnostics := syntax.Parse("nullary.quill", "type Color = | Red\nc : Color[int]")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	applied := colour.Declarations[1].(*syntax.TypeSig).Type.(types.Apply)
+	if len(applied.Con.Params) != 0 {
+		t.Fatalf("Color's constructor has %d parameters, want the declared 0", len(applied.Con.Params))
+	}
+	if err := types.New().Unify(applied, applied); err == nil || !strings.Contains(err.Error(), "arguments") {
+		t.Fatalf("applying a declared nullary type to an argument reported %v, want an arity error", err)
+	}
+}
+
+// P14a is a list of names and nothing else, so these are its boundaries. The
+// repeated name is RETAINED rather than rejected, because S12 is the checker's
+// rule and the parser does not enforce static rules.
+func TestTypeParameterListBoundaries(t *testing.T) {
+	for _, c := range []struct{ source, want string }{
+		{"type Pair[x,y]=|Both", "adt Pair[x,y]=Both{}"},
+		{"type Pair[x, y,]=|Both", "adt Pair[x,y]=Both{}"},
+		{"type Pair[x,y,z,]=|Both", "adt Pair[x,y,z]=Both{}"},
+		{"type Pair[x,]=|Both", "adt Pair[x]=Both{}"},
+		// An empty list and no list are the SAME declaration: a constructor of no
+		// arguments. P24 collapses `Effect[]` the same way.
+		{"type Pair[]=|Both", "adt Pair=Both{}"},
+		{"type Pair[x,x]=|Both", "adt Pair[x,x]=Both{}"},
+	} {
+		file, diagnostics := syntax.Parse("params.quill", c.source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("%s: %v", c.source, diagnostics)
+		}
+		if got := describeFile(file); got != c.want {
+			t.Fatalf("%s: got %s, want %s", c.source, got, c.want)
+		}
+	}
+	// P27 is LowerName, so a type application can never be swallowed by a
+	// parameter list. This is the check that keeps the two brackets apart.
+	for _, source := range []string{"type Pair[X]=|Both", "type Pair[x,,y]=|Both", "type Pair[x,y]=Both"} {
+		if _, diagnostics := syntax.Parse("params.quill", source); len(diagnostics) == 0 {
+			t.Fatalf("accepted %s", source)
+		}
+	}
+}
+
 func TestDelimitedLists(t *testing.T) {
 	for _, c := range []struct{ source, want string }{
 		{"x=f(1,2,)", "value x=call(name(f),int(1),int(2))"},
@@ -705,6 +846,61 @@ func TestNestingTypes(t *testing.T) {
 	}
 }
 
+// P14a holds names, so it cannot nest and no number of parameters reaches the
+// depth guard. A type APPLICATION nests, through P24 into P20, and that is the
+// case worth covering: `List[List[List[a]]]` is a type a user can write.
+func TestNestingApplications(t *testing.T) {
+	deep := "type L[a] = | Nil\nx: L" + strings.Repeat("[L", 5000) + "[a]" + strings.Repeat("]", 5000)
+	file, diagnostics := syntax.Parse("nest.quill", deep)
+	if len(diagnostics) != 0 {
+		t.Fatalf("5000 nested applications: %v", diagnostics)
+	}
+	application, ok := file.Declarations[1].(*syntax.TypeSig).Type.(types.Apply)
+	if !ok {
+		t.Fatalf("the annotation is %T, want an application", file.Declarations[1].(*syntax.TypeSig).Type)
+	}
+	depth := 0
+	for {
+		nested, ok := application.Args[0].(types.Apply)
+		if !ok {
+			break
+		}
+		application = nested
+		depth++
+	}
+	if depth != 5000 {
+		t.Fatalf("walked %d nested applications, want 5000", depth)
+	}
+	excess := "type L[a] = | Nil\nx: L" + strings.Repeat("[L", 10000) + "[a]" + strings.Repeat("]", 10000)
+	_, diagnostics = syntax.Parse("excess.quill", excess)
+	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
+		t.Fatalf("excess application nesting did not report a normal diagnostic: count=%d", len(diagnostics))
+	}
+
+	// A wide parameter list is the other direction: it cannot nest, so it must
+	// simply work at a size no program would write.
+	names := make([]string, 2000)
+	for i := range names {
+		names[i] = "p" + strconv.Itoa(i)
+	}
+	wide := "type Wide[" + strings.Join(names, ",") + "] = | Nil\nx: Wide[" + strings.Join(names, ",") + "]"
+	file, diagnostics = syntax.Parse("wide.quill", wide)
+	if len(diagnostics) != 0 {
+		t.Fatalf("2000 declared parameters: %v", diagnostics)
+	}
+	declared, ok := file.Declarations[0].(*syntax.TypeDecl)
+	if !ok || len(declared.Params) != len(names) {
+		t.Fatalf("the declaration kept %d parameters, want %d", len(declared.Params), len(names))
+	}
+	applied, ok := file.Declarations[1].(*syntax.TypeSig).Type.(types.Apply)
+	if !ok || len(applied.Con.Params) != len(names) {
+		t.Fatalf("the application carries %d parameters, want %d", len(applied.Con.Params), len(names))
+	}
+	if declared.Params[1999].Name != "p1999" || applied.Con.Params[1999].Name != "p1999" {
+		t.Fatal("the last declared parameter did not reach the application")
+	}
+}
+
 func TestMatchDelimiterAndNestedConstruction(t *testing.T) {
 	for _, c := range []struct{ source, want string }{
 		{"x=match Point{x:1}{}", "value x=match(construct(name(Point),x:int(1)),)"},
@@ -746,7 +942,7 @@ func describeFile(file *syntax.File) string {
 			for _, c := range d.Constructors {
 				constructors = append(constructors, c.Name+describeFields(c.Fields, file))
 			}
-			parts = append(parts, "adt "+d.Name+"="+strings.Join(constructors, "|"))
+			parts = append(parts, "adt "+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
 		}
 	}
 	return strings.Join(parts, ";")
@@ -758,6 +954,19 @@ func describeFields(fields []syntax.TypeField, file *syntax.File) string {
 		parts = append(parts, field.Name+":"+describeType(field.Type, file))
 	}
 	return "{" + strings.Join(parts, ",") + "}"
+}
+
+// describeParams renders P14a's list the way it is written, so a case for it can
+// be read without knowing that the AST holds types.Param rather than strings.
+func describeParams(params []types.Param) string {
+	if len(params) == 0 {
+		return ""
+	}
+	var names []string
+	for _, param := range params {
+		names = append(names, param.Name)
+	}
+	return "[" + strings.Join(names, ",") + "]"
 }
 
 func describeType(typ types.Type, file *syntax.File) string {
