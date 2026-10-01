@@ -1,7 +1,31 @@
 {
-  "about": "The corpus both runtimes execute. Each case is a program in the vocabulary below, the row the host supplies, the script the harness performs between runs, and the Exit the program is expected to end in. The Go runtime finds a service by its Go type and the JavaScript runtime by the key, so a case that touches a service carries both: goType and key. About the vocabulary: a program is a node, and a node's tag names it. succeed value, fail error, die defect, interrupt, zeroEffect (a description with no program in it), step with one of value, error or throw, suspend (a host operation that parks the fiber until the case's script wakes it), note name then (records the name and carries on, with nothing when then is absent), onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, and the value nodes arg (what the continuation received), field of name, add of by, mul of by, prefix of text. A value is null, a number, a string, or an object with a tag naming its shape: Clock, Log, NotFound, Invalid. A then is a note and a return, the two things a continuation does before it hands back a program. A script step is a wake with a value or an error, or a cancel. A case with no script is run with Run; a case with one is forked and the script's steps are performed between scheduler runs. An expected states the kind, which is the channel the failure arrived on: success, typed-failure, defect or interruption. It states the value for a success or a typed failure, the by for an interruption, and either a value for a defect the corpus raised or a message per runtime for a defect the runtime raised. It states the releases each named note ran, the order they ran in, and the count of a named note after each run when the order of runs is part of the assertion.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions.",
 
   "cases": [
+    {
+      "name": "data maps use structural keys rather than printing or object identity",
+      "why": "Insert, absent lookup, equal-key overwrite and unequal-key negative controls must agree with DataEqual.",
+      "program": { "tag": "dataMap", "name": "structural" },
+      "expected": { "kind": "success", "value": true }
+    },
+    {
+      "name": "data map keys keep Ref identity after mutation",
+      "why": "A hash of cell contents would lose the entry; a different cell with equal contents must remain absent.",
+      "program": { "tag": "dataMap", "name": "ref-identity" },
+      "expected": { "kind": "success", "value": true }
+    },
+    {
+      "name": "data maps accept keys containing cyclic Ref graphs",
+      "why": "Hash and equality must stop at cell identity rather than follow a cycle.",
+      "program": { "tag": "dataMap", "name": "cyclic-ref" },
+      "expected": { "kind": "success", "value": true }
+    },
+    {
+      "name": "data map key hashing and equality do not recurse on depth 20000",
+      "why": "A JavaScript recursive key walker overflows at this depth; an equal independently built key must retrieve 7, while an absent key remains absent.",
+      "program": { "tag": "dataMap", "name": "deep", "depth": 20000 },
+      "expected": { "kind": "success", "value": true }
+    },
     {
       "name": "a succeed is a success with its value",
       "why": "The success value arrives intact. A port that lost the value channel would report a failure or a null here.",

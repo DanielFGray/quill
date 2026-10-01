@@ -21,6 +21,7 @@
 // Map here is the language's, and the runtime's combinator of the same name is
 // rt.Map, so a reader is never left wondering which one a line means.
 const rt = require('../js/index.js');
+const { dataMapResult } = require('./data_map.js');
 
 // The corpus's value shapes. A value in the corpus is null, a whole number, text,
 // or one of these, and each side builds its own from the shared description: a Go
@@ -145,6 +146,7 @@ function fieldOf(value, name) {
 // in nothing a case in the corpus can reach.
 function build(ctx, node, arg) {
   switch (node.tag) {
+    case 'dataMap': return rt.Succeed(dataMapResult(node.name, node.depth));
     case 'ref': {
       const cell = rt.RefNew(node.value);
       switch (node.name) {

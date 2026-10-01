@@ -60,7 +60,8 @@ func (e *emitter) file(program *checker.Program) string {
 	}
 	b.WriteString(`import { createRequire } from "node:module";` + "\n")
 	b.WriteString("const require = createRequire(import.meta.url);\n")
-	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq } = require(%s);\n\n", strconv.Quote(e.runtime))
+	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual, MapNew, MapHas, MapGet, MapSet } = require(%s);\n\n", strconv.Quote(e.runtime))
+	b.WriteString("const MapOps = { new: (unit) => MapNew(unit), has: (map) => (key) => MapHas(map, key), get: (map) => (key) => (fallback) => MapGet(map, key, fallback), set: (map) => (key) => (value) => MapSet(map, key, value) };\n\n")
 	b.WriteString("function tagged(tag, fields = {}) {\n")
 	b.WriteString("  return { tag, ...fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
@@ -217,6 +218,9 @@ func (e *emitter) literal(n *checker.Literal) string {
 }
 
 func (e *emitter) name(n *checker.Name) string {
+	if n.Text == "Map" {
+		return "MapOps"
+	}
 	if n.Text == "true" || n.Text == "false" {
 		return n.Text
 	}
@@ -313,9 +317,9 @@ func (e *emitter) binary(n *checker.Binary) string {
 	case syntax.Concat:
 		return fmt.Sprintf("(%s + %s)", l, r)
 	case syntax.Equal:
-		return fmt.Sprintf("(%s === %s)", l, r)
+		return fmt.Sprintf("DataEqual(%s, %s)", l, r)
 	case syntax.NotEqual:
-		return fmt.Sprintf("(%s !== %s)", l, r)
+		return fmt.Sprintf("(!DataEqual(%s, %s))", l, r)
 	case syntax.Less:
 		return fmt.Sprintf("(%s < %s)", l, r)
 	case syntax.LessEqual:

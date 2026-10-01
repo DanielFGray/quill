@@ -130,6 +130,32 @@ wrong = Ref.eq(intCell, stringCell)
 	t.Fatalf("Ref.eq accepted Ref[int] and Ref[string], or failed for an unrelated reason: %v", diagnostics)
 }
 
+func TestMapOperationsUseDeclaredTypes(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+table : Map[int,string] = Map.new(())
+write : unit = Map.set(table, 1, "found")
+read : string = Map.get(table)(1)("absent")
+present : bool = Map.has(table, 1)
+held : Ref[Map[int,string]] = Ref.new(table)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("map operations did not type-check: %v", diagnostics)
+	}
+	for _, source := range []string{
+		`table : Map[int,string] = Map.new(())
+wrong = Map.set(table, "key", "value")`,
+		`table : Map[int,string] = Map.new(())
+wrong = Map.set(table, 1, 2)`,
+		`table : Map[int,string] = Map.new(())
+wrong = Map.get(table, 1, 2)`,
+	} {
+		_, diagnostics := checkSource(t, source)
+		if !hasDiagnostic(diagnostics, "call", "do not unify") {
+			t.Fatalf("map accepted an incorrect key/value type: %v", diagnostics)
+		}
+	}
+}
+
 func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 	t.Helper()
 	file, parseErrors := syntax.Parse("static-rule.quill", source)

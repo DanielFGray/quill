@@ -630,6 +630,8 @@ type builder struct {
 // returns a value is a continuation that returns the computation of it.
 func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 	switch n.Tag {
+	case "dataMap":
+		return b.dataMap(n)
 	case "ref":
 		initialValue, err := buildValue(n.Value, n.Tag, "value")
 		if err != nil {

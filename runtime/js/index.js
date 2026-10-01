@@ -26,6 +26,8 @@ const effect = require('./effect.js');
 const scope = require('./scope.js');
 const fiber = require('./fiber.js');
 const ref = require('./ref.js');
+const data = require('./data.js');
+const valueMap = require('./value_map.js');
 
 module.exports = {
   // Cause and Exit are the two results a computation ends in, and the constructors
@@ -60,6 +62,11 @@ module.exports = {
   RefGet: ref.RefGet,
   RefSet: ref.RefSet,
   RefEq: ref.RefEq,
+  DataEqual: data.DataEqual,
+  MapNew: valueMap.MapNew,
+  MapHas: valueMap.MapHas,
+  MapGet: valueMap.MapGet,
+  MapSet: valueMap.MapSet,
 
   // The bracket and the row it holds.
   AcquireRelease: scope.AcquireRelease,

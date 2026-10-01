@@ -76,7 +76,7 @@ P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
-                    | "unit" | "bytes" | "Ref"
+                    | "unit" | "bytes" | "Ref" | "Map"
 ```
 
 S13 requires a union's members to be named cases and at most one row variable.
@@ -627,12 +627,62 @@ P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
 | `+` `-` `*` | `int -> int -> int` and `float -> float -> float` | |
 | `/` | `float -> float -> float` | no integer division; `div` is not in this grammar |
 | `++` | `string -> string -> string` | |
-| `==` `!=` | `a -> a -> bool` | |
+| `==` `!=` | `a -> a -> bool` | structural data equality; Ref cells compare by identity |
 | `<` `<=` `>` `>=` | on `int` and `float` | |
 | `bool` | `true` or `false` | an ADT with two nullary constructors, so it is matchable |
 
 `bool` being a two-constructor ADT is why the language has no `if`: branching is
 a `match` on `true` and `false`, and the exhaustiveness rule applies unchanged.
+
+### Data maps
+
+`Map[k,v]` is a mutable table with a typed key and value. `Map` uses the same
+reserved-upper-name parsing as `Ref`. It adds no expression production.
+
+| Operation | Type |
+|---|---|
+| `Map.new` | `unit -> Map[k,v]` |
+| `Map.has` | `Map[k,v] -> k -> bool` |
+| `Map.get` | `Map[k,v] -> k -> v -> v` |
+| `Map.set` | `Map[k,v] -> k -> v -> unit` |
+
+The last argument of `Map.get` is the fallback for an absent key. A stored zero,
+false, or unit value is present. `Map.set` replaces an equal key's value.
+Calls can use one argument list or curried application. Operations can be passed
+as values. A `Ref[Map[k,v]]` can hold a map.
+
+```quill
+table : Map[int,string] = Map.new(())
+write = Map.set(table, 7, "found")
+answer = Map.get(table)(7)("absent")
+```
+
+Keys are data values, not quoted language types or printed text. Constructor
+tags and immutable fields compare structurally. Field order does not matter.
+Ref cells compare by identity, including when their contents contain a cycle.
+Mutation of a cell does not change its hash or its key equality. `==` and `!=`
+use this same data rule. Compiler type equality in `internal/types.Equal` is a
+separate operation and does not change.
+
+Hashing walks the key iteratively and stops at Ref cells. The table uses hash
+buckets and checks equality within a collision bucket. For a bounded-size key,
+lookup takes expected constant time as the table grows. Hashing costs time
+proportional to the key's data size, plus sorting record fields. Collisions can
+increase lookup cost; this is not a worst-case constant-time guarantee.
+
+The runtime snapshots immutable fields on insertion and retains Ref identities.
+It never calls a printer. Numbers use the JavaScript numeric model. Negative zero
+equals zero; NaN equals NaN for data equality and map keys. Functions, effects,
+maps used as keys, and data cycles without Ref cells are outside the key domain.
+The current type checker enforces the key and value types, but does not yet
+express this data-domain constraint on polymorphic types. The runtime rejects
+unsupported keys rather than assign them an unstable identity. Host code must
+supply plain data, with Ref cells created by the runtime.
+
+This map does not add iteration. The language has no builtin List type; List in
+the unifier port is a user-declared ADT. A generic fold needs a collection
+contract before it can be a builtin. No loop expression or list fold is claimed
+by this slice, and the recursive unifier port still needs that work.
 
 ## 11. Static rules
 

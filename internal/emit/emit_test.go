@@ -147,7 +147,7 @@ eq = sum == 3
 	assertContains(t, src, `(1 + 2)`)
 	assertContains(t, src, `("a" + "b")`)
 	assertContains(t, src, `(-5)`)
-	assertContains(t, src, `===`)
+	assertContains(t, src, `DataEqual(sum, 3)`)
 }
 
 func TestForeignCallbackAdapter(t *testing.T) {

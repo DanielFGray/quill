@@ -20,3 +20,5 @@ func RefSet[T any](ref *Ref[T], value T) struct{} {
 
 // RefEq reports whether left and right are the same cell.
 func RefEq[T any](left, right *Ref[T]) bool { return left == right }
+
+func (ref *Ref[T]) refIdentity() any { return ref }

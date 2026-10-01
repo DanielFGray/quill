@@ -207,6 +207,17 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "set", Type: types.Arrow(cellRef, types.Arrow(cell, types.Unit))},
 		types.Entry{Label: "eq", Type: types.Arrow(cellRef, types.Arrow(cellRef, types.Bool))},
 	)
+	keyParameter, valueParameter := types.Param{}, types.Param{}
+	c.typeParams["Map"] = []types.Param{keyParameter, valueParameter}
+	c.names["Map"] = true
+	key, value := c.freshType(), c.freshType()
+	table := types.Apply{Con: types.NewCon("Map", keyParameter, valueParameter), Args: []types.Type{key, value}}
+	c.env["Map"] = types.Record(
+		types.Entry{Label: "new", Type: types.Arrow(types.Unit, table)},
+		types.Entry{Label: "has", Type: types.Arrow(table, types.Arrow(key, types.Bool))},
+		types.Entry{Label: "get", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, value)))},
+		types.Entry{Label: "set", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, types.Unit)))},
+	)
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
 		e := types.Type(a)

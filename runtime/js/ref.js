@@ -1,8 +1,15 @@
 'use strict';
 
+const identities = new WeakMap();
+let nextIdentity = 0;
+
 function RefNew(value) {
-  return { value };
+  const ref = { value };
+  identities.set(ref, ++nextIdentity);
+  return ref;
 }
+
+function refIdentity(ref) { return identities.get(ref); }
 
 function RefGet(ref) {
   return ref.value;
@@ -17,4 +24,4 @@ function RefEq(left, right) {
   return left === right;
 }
 
-module.exports = { RefNew, RefGet, RefSet, RefEq };
+module.exports = { RefNew, RefGet, RefSet, RefEq, refIdentity };

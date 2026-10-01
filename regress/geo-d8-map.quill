@@ -1,9 +1,8 @@
 -- quill-regress
 -- id: geo-d8-map
--- outcome: REJECTED
+-- outcome: ACCEPTED
 -- phase: check
--- diagnostic: S11
 -- feature: hash-maps
--- role: known-defect
--- note: geometry D8 — no Map type
+-- role: must-compile
+-- note: geometry D8. Map[k,v] is a reserved builtin; this source must compile.
 x : Map[string, int]
