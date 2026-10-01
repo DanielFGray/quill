@@ -122,6 +122,7 @@ type Checker struct {
 	u             *types.Unifier
 	fresh         int
 	env           map[string]types.Type
+	monomorphic   map[string]bool
 	constructors  map[string]constructor
 	typeParams    map[string][]types.Param
 	names         map[string]bool
@@ -153,7 +154,7 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 
 func newChecker(file string) *Checker {
 	return &Checker{
-		file: file, u: types.New(), env: map[string]types.Type{}, constructors: map[string]constructor{},
+		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, names: map[string]bool{}, signatures: map[string]types.Type{},
 		publicSigs: map[string]bool{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
@@ -330,6 +331,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 		}
 	}
+	// Mark mutable-producing bindings before inference so forward references share
+	// the eventual binding's type variables too.
+	c.markMutableCandidates(file)
 	// Bind every value before inference so declarations can refer forward.
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
@@ -465,6 +469,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.unify(d.Span, d.Name, t, e.Info().Type)
 			t = c.u.Resolve(t)
 			c.env[d.Name] = t
+			c.monomorphic[d.Name] = types.ContainsConstructor(t, "Ref", "Map")
 			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
 		case *syntax.RecDecl:
 			t := d.Type
@@ -475,6 +480,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.unify(d.Span, d.Name, t, e.Info().Type)
 			t = c.u.Resolve(t)
 			c.env[d.Name] = t
+			c.monomorphic[d.Name] = types.ContainsConstructor(t, "Ref", "Map")
 			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
 		case *syntax.MainDecl:
 			t := d.Type
@@ -787,7 +793,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 		}
 		if t, ok := c.env[n.Text]; ok {
-			if _, isCon := c.constructors[n.Text]; !isCon {
+			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] {
 				t = c.u.Instantiate(t)
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text}
@@ -984,6 +990,68 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}
 }
+
+// markMutableCandidates identifies bindings that must stay monomorphic even
+// when a declaration that uses them appears earlier in the file. Their final
+// restriction is confirmed from the resolved inferred type after inference.
+func (c *Checker) markMutableCandidates(file *syntax.File) {
+	for changed := true; changed; {
+		changed = false
+		for _, declaration := range file.Declarations {
+			var name string
+			var typ types.Type
+			var body syntax.Expr
+			switch declaration := declaration.(type) {
+			case *syntax.ValueDecl:
+				name, typ, body = declaration.Name, declaration.Type, declaration.Body
+			case *syntax.RecDecl:
+				name, typ, body = declaration.Name, declaration.Type, declaration.Body
+			default:
+				continue
+			}
+			if !c.monomorphic[name] && (types.ContainsConstructor(typ, "Ref", "Map") || mutableCandidateExpr(body, c.monomorphic)) {
+				c.monomorphic[name] = true
+				changed = true
+			}
+		}
+	}
+}
+
+func mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bool {
+	switch expression := expression.(type) {
+	case *syntax.Name:
+		return candidates[expression.Text]
+	case *syntax.Lambda:
+		return mutableCandidateExpr(expression.Body, candidates)
+	case *syntax.Call:
+		if selectExpr, ok := expression.Function.(*syntax.Select); ok {
+			if base, ok := selectExpr.Value.(*syntax.Name); ok && (base.Text == "Map" || base.Text == "Ref") && selectExpr.Field == "new" {
+				return true
+			}
+		}
+		return mutableCandidateExpr(expression.Function, candidates)
+	case *syntax.Construct:
+		for _, field := range expression.Fields {
+			if mutableCandidateExpr(field.Value, candidates) {
+				return true
+			}
+		}
+	case *syntax.Select:
+		return mutableCandidateExpr(expression.Value, candidates)
+	case *syntax.MatchExpr:
+		for _, arm := range expression.Arms {
+			if mutableCandidateExpr(arm.Body, candidates) {
+				return true
+			}
+		}
+	case *syntax.DoExpr:
+		if len(expression.Steps) > 0 {
+			return mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value, candidates)
+		}
+	}
+	return false
+}
+
 func copyEnv(src map[string]types.Type) map[string]types.Type {
 	dst := map[string]types.Type{}
 	for k, v := range src {

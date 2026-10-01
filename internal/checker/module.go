@@ -104,6 +104,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				c.seededImports[n.Text] = true
 				c.names[n.Text] = true
 				c.env[n.Text] = ex.typ
+				c.monomorphic[n.Text] = types.ContainsConstructor(ex.typ, "Ref", "Map")
 				if ex.ctor != nil {
 					c.constructors[n.Text] = *ex.ctor
 				}

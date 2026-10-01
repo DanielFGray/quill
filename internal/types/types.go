@@ -290,6 +290,44 @@ type Apply struct {
 
 func (Apply) isType() {}
 
+// ContainsConstructor reports whether t contains an application of one of the
+// named constructors, including inside function and row types.
+func ContainsConstructor(t Type, names ...string) bool {
+	wanted := make(map[string]bool, len(names))
+	for _, name := range names {
+		wanted[name] = true
+	}
+	return containsConstructor(t, wanted, map[any]bool{})
+}
+
+func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool {
+	key := nodeKey(t)
+	if key != nil {
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	switch t := t.(type) {
+	case Apply:
+		if wanted[t.Con.Name] {
+			return true
+		}
+		for _, arg := range t.Args {
+			if containsConstructor(arg, wanted, seen) {
+				return true
+			}
+		}
+	case Func:
+		return containsConstructor(t.Domain(), wanted, seen) || containsConstructor(t.Codomain(), wanted, seen)
+	case RowExtend:
+		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
+	case RowCase:
+		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
+	}
+	return false
+}
+
 // Equal reports whether two types are the same type. Two rows that differ only
 // in the order of their members are the same row, because a row is a set.
 func Equal(a, b Type) bool {

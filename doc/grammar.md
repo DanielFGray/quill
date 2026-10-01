@@ -679,14 +679,24 @@ express this data-domain constraint on polymorphic types. The runtime rejects
 unsupported keys rather than assign them an unstable identity. Host code must
 supply plain data, with Ref cells created by the runtime.
 
-There is also an unresolved type-safety defect for inferred mutable bindings.
-An unannotated `table = Map.new(())` receives fresh key and value variables on
-each global use. The checker can then accept an integer insertion and a string
-lookup on the same table. `TestInferredMapCannotChangeItsValueType` records this
-as a failing regression. A complete concrete `Map[k,v]` annotation prevents
-that particular mismatch. This is not a sound general inference rule; the
-checker needs value restriction or explicit type schemes before this feature
-is ready without such annotations.
+Inferred bindings use a value restriction (decision: checker). After inference,
+the checker resolves a binding's type and scans it recursively through function
+arguments and results, constructor arguments, and row members. If it contains an
+application of the reserved `Ref` or `Map` constructor, every global use shares
+the binding's type variables instead of receiving fresh ones. The rule is based
+on the inferred type, not the syntax of the expression, so aliases and functions
+whose types contain `Ref` or `Map` are covered as well. An unannotated
+`table = Map.new(())` therefore cannot be written with integer values and read
+with string values. An inferred Ref has the same stability. Ordinary pure
+bindings retain the existing per-use instantiation. Users pay by losing
+multi-type reuse for a binding whose type contains a mutable value; separate
+bindings can hold values at separate types. General let-generalisation remains
+declined because it can instantiate effectful types at different effect rows.
+An unresolved forward reference keeps its placeholder shared until the binding
+is inferred, so a use before the declaration constrains the eventual mutable
+value too. Imported bindings use the same resolved-type rule. The checker
+regression tests pin both mutable constructors, a mutable type inside a function
+type, the forward-reference case, and the pure case.
 
 This map does not add iteration. The language has no builtin List type; List in
 the unifier port is a user-declared ADT. A generic fold needs a collection
