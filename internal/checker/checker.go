@@ -76,13 +76,25 @@ type Step struct {
 }
 
 type Binding struct {
-	Name  string
-	Type  types.Type
-	Value Expr
+	Name     string
+	Type     types.Type
+	Value    Expr
+	Public   bool
+	Imported bool // bound from another module; emitter must not redefine it
 }
+
+// ImportRef records one P19b for the emitter.
+type ImportRef struct {
+	Path  string // resolved module path (File.Name of the target)
+	Names []string
+}
+
 type Program struct {
-	Bindings []Binding
-	Main     *Binding
+	Bindings     []Binding
+	Main         *Binding
+	PublicRow    types.Type // inferred capabilities of this module's pub surface
+	Requirements types.Type // PublicRow plus imported modules' PublicRows (and main's R)
+	Imports      []ImportRef
 }
 type Diagnostic struct {
 	File        string
@@ -106,23 +118,46 @@ type constructor struct {
 	parent string
 }
 type Checker struct {
-	file         string
-	u            *types.Unifier
-	fresh        int
-	env          map[string]types.Type
-	constructors map[string]constructor
-	typeParams   map[string][]types.Param
-	names        map[string]bool
-	signatures   map[string]types.Type
-	unionMembers map[string][]string
-	diagnostics  []Diagnostic
+	file          string
+	u             *types.Unifier
+	fresh         int
+	env           map[string]types.Type
+	constructors  map[string]constructor
+	typeParams    map[string][]types.Param
+	names         map[string]bool
+	signatures    map[string]types.Type
+	publicSigs    map[string]bool
+	unionMembers  map[string][]string
+	diagnostics   []Diagnostic
+	foreignLabels map[string]bool
+	adtNames      map[string]bool
+	seededImports map[string]bool
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
+// Files that import other modules should be checked with CheckAll so those
+// imports resolve; a lone Check still accepts a file with no imports.
 func Check(file *syntax.File) (*Program, []Diagnostic) {
-	c := &Checker{file: file.Name, u: types.New(), env: map[string]types.Type{}, constructors: map[string]constructor{}, typeParams: map[string][]types.Param{}, names: map[string]bool{}, signatures: map[string]types.Type{}, unionMembers: map[string][]string{}}
-	c.installBuiltins()
-	return c.check(file)
+	programs, diagnostics := CheckAll([]*syntax.File{file})
+	if programs == nil {
+		return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
+	}
+	if p, ok := programs[normalizePath(file.Name)]; ok {
+		return p, diagnostics
+	}
+	for _, p := range programs {
+		return p, diagnostics
+	}
+	return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
+}
+
+func newChecker(file string) *Checker {
+	return &Checker{
+		file: file, u: types.New(), env: map[string]types.Type{}, constructors: map[string]constructor{},
+		typeParams: map[string][]types.Param{}, names: map[string]bool{}, signatures: map[string]types.Type{},
+		publicSigs: map[string]bool{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
+		adtNames: map[string]bool{}, seededImports: map[string]bool{},
+	}
 }
 func (c *Checker) freshType() types.Var {
 	c.fresh++
@@ -142,6 +177,17 @@ func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 			left, right = m.Left, m.Right
 		}
 		c.report(span, name, err.Error(), left, right)
+		return false
+	}
+	return true
+}
+func (c *Checker) unifyRule(span syntax.Span, name, rule string, a, b types.Type) bool {
+	if err := c.u.Unify(a, b); err != nil {
+		left, right := a, b
+		if mismatch, ok := err.(*types.MismatchError); ok {
+			left, right = mismatch.Left, mismatch.Right
+		}
+		c.report(span, name, rule+": "+err.Error(), left, right)
 		return false
 	}
 	return true
@@ -170,8 +216,34 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.TypeDecl:
 			c.declare(d.Name, d.Span)
 			c.typeParams[d.Name] = d.Params
+			c.adtNames[d.Name] = true
+			seenParams := map[string]bool{}
+			for _, p := range d.Params {
+				if seenParams[p.Name] {
+					c.report(d.Span, p.Name, "S12: duplicate type parameter", nil, nil)
+				}
+				seenParams[p.Name] = true
+			}
+			for _, ctor := range d.Constructors {
+				c.declare(ctor.Name, ctor.Span)
+				seenFields := map[string]bool{}
+				for _, field := range ctor.Fields {
+					if seenFields[field.Name] {
+						c.report(field.Span, field.Name, "S12: duplicate label", nil, nil)
+					}
+					seenFields[field.Name] = true
+				}
+			}
 		case *syntax.ErrorDecl:
 			c.declare(d.Name, d.Span)
+			c.adtNames[d.Name] = true
+			seenFields := map[string]bool{}
+			for _, field := range d.Fields {
+				if seenFields[field.Name] {
+					c.report(field.Span, field.Name, "S12: duplicate label", nil, nil)
+				}
+				seenFields[field.Name] = true
+			}
 		case *syntax.ValueDecl:
 			c.declare(d.Name, d.Span)
 		case *syntax.RecDecl:
@@ -182,6 +254,55 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.declare(d.Name, d.Span)
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
+			if d.Public {
+				c.publicSigs[d.Name] = true
+			}
+		case *syntax.ImportDecl:
+			// Names are seeded by CheckAll before check runs. A missing seed
+			// means the importer was checked alone or the module was absent.
+			for _, n := range d.Names {
+				if !c.seededImports[n.Text] {
+					c.report(n.Span, n.Text, "S16: import could not be resolved", nil, nil)
+				}
+			}
+		}
+	}
+	// S11 and the row portion of S12 are checked while their source declaration
+	// still identifies the scope in which type parameters are bound.
+	for _, d := range file.Declarations {
+		switch d := d.(type) {
+		case *syntax.TypeDecl:
+			for _, ctor := range d.Constructors {
+				for _, f := range ctor.Fields {
+					c.validateType(f.Type, d.Span)
+				}
+			}
+		case *syntax.ErrorDecl:
+			for _, f := range d.Fields {
+				c.validateType(f.Type, d.Span)
+			}
+		case *syntax.ValueDecl:
+			c.validateType(d.Type, d.Span)
+		case *syntax.RecDecl:
+			c.validateType(d.Type, d.Span)
+		case *syntax.MainDecl:
+			c.validateType(d.Type, d.Span)
+		case *syntax.TypeSig:
+			c.validateType(d.Type, d.Span)
+		case *syntax.ForeignDecl:
+			c.validateType(d.Type, d.Span)
+		}
+	}
+	for _, u := range file.Unions {
+		seen := map[string]bool{}
+		for _, member := range u.Members {
+			if app, ok := member.(types.Apply); ok {
+				c.validateType(app, u.Span)
+				if seen[app.Con.Name] {
+					c.report(u.Span, app.Con.Name, "S12: duplicate union label", nil, nil)
+				}
+				seen[app.Con.Name] = true
+			}
 		}
 	}
 	// Bind every value before inference so declarations can refer forward.
@@ -253,6 +374,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			c.constructors[d.Name] = constructor{typ: errType, fields: fields, parent: d.Name}
 			c.env[d.Name] = errType
+			c.unionMembers[types.Print(types.Apply{Con: types.NewCon(d.Name)})] = []string{d.Name}
 			_ = row
 		}
 	}
@@ -300,35 +422,39 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			continue
 		case *syntax.ForeignDecl:
 			if !c.validForeign(d.Type) {
-				c.report(d.Span, d.Name, "S9: foreign type must contain one capability record of functions", nil, nil)
+				c.report(d.Span, d.Name, "S9: foreign type must contain exactly one capability entry with function members", nil, nil)
+			} else if label := foreignLabel(d.Type); c.foreignLabels[label] {
+				c.report(d.Span, d.Name, "S9: duplicate foreign capability label", nil, nil)
+			} else {
+				c.foreignLabels[label] = true
 			}
 			t := foreignType(d.Name, d.Type)
 			c.env[d.Name] = t
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t})
+			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Public: d.Public || c.publicSigs[d.Name]})
 		case *syntax.ValueDecl:
 			t := d.Type
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			e := c.infer(d.Body, nil)
+			e := c.inferExpected(d.Body, nil, t)
 			c.unify(d.Span, d.Name, t, e.Info().Type)
 			t = c.u.Resolve(t)
 			c.env[d.Name] = t
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e})
+			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
 		case *syntax.RecDecl:
 			t := d.Type
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			e := c.infer(d.Body, nil)
+			e := c.inferExpected(d.Body, nil, t)
 			c.unify(d.Span, d.Name, t, e.Info().Type)
 			t = c.u.Resolve(t)
 			c.env[d.Name] = t
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e})
+			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
 		case *syntax.MainDecl:
 			t := d.Type
 			c.env["main"] = t
-			e := c.infer(d.Body, nil)
+			e := c.inferExpected(d.Body, nil, t)
 			c.unify(d.Span, "main", t, e.Info().Type)
 			t = c.u.Resolve(t)
 			if a, ok := t.(types.Apply); ok && a.Con.Name == "Effect" && len(a.Args) == 3 {
@@ -340,6 +466,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			b := Binding{Name: "main", Type: c.u.Resolve(t), Value: e}
 			program.Main = &b
+		case *syntax.ImportDecl:
+			continue
 		}
 	}
 	return program, c.diagnostics
@@ -388,13 +516,118 @@ func (c *Checker) declare(name string, span syntax.Span) {
 	}
 	c.names[name] = true
 }
+
+func (c *Checker) validateType(t types.Type, span syntax.Span) {
+	switch x := t.(type) {
+	case types.Apply:
+		name := x.Con.Name
+		params, known := c.typeParams[name]
+		if name == "Effect" {
+			params, known = types.Effect.Params, true
+		}
+		if c.adtNames[name] {
+			known = true
+		}
+		if name == "never" || name == "int" || name == "string" || name == "bool" || name == "float" || name == "unit" || name == "bytes" {
+			known = true
+		}
+		if !known {
+			c.report(span, name, "S11: type application head is undeclared", nil, nil)
+		} else {
+			if len(x.Args) != len(params) {
+				c.report(span, name, "S11: type application has wrong arity", nil, nil)
+			} else {
+				for i, arg := range x.Args {
+					if types.IsRow(arg) != params[i].Row {
+						c.report(span, name, "S11: type argument has the wrong row kind", nil, nil)
+					}
+				}
+			}
+		}
+		for _, arg := range x.Args {
+			c.validateType(arg, span)
+		}
+	case types.Func:
+		c.validateType(x.Domain(), span)
+		c.validateType(x.Codomain(), span)
+	case types.RowExtend:
+		entries, _ := flattenRecordType(x)
+		seen := map[string]bool{}
+		for _, entry := range entries {
+			if seen[entry.Label] {
+				c.report(span, entry.Label, "S12: duplicate row label", nil, nil)
+			}
+			seen[entry.Label] = true
+			c.validateType(entry.Type, span)
+		}
+	case types.RowCase:
+		seen := map[string]bool{}
+		for row := types.Type(x); ; {
+			member, ok := row.(types.RowCase)
+			if !ok {
+				break
+			}
+			if seen[member.Label] {
+				c.report(span, member.Label, "S12: duplicate union label", nil, nil)
+			}
+			seen[member.Label] = true
+			c.validateType(member.Value(), span)
+			row = member.Tail()
+		}
+	}
+}
+
+func flattenRecordType(row types.RowExtend) ([]types.Entry, types.Type) {
+	entries := []types.Entry{}
+	var rest types.Type = row
+	for {
+		member, ok := rest.(types.RowExtend)
+		if !ok {
+			return entries, rest
+		}
+		entries = append(entries, types.Entry{Label: member.Label, Type: member.Value()})
+		rest = member.Tail()
+	}
+}
+
+func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[string]types.Type) {
+	replacements := map[string]types.Type{}
+	for _, p := range c.typeParams[con.parent] {
+		replacements["rigid/"+con.parent+"/"+p.Name] = c.freshType()
+	}
+	fields := make(map[string]types.Type, len(con.fields))
+	for name, field := range con.fields {
+		fields[name] = replaceTypeVars(field, replacements)
+	}
+	return replaceTypeVars(con.typ, replacements), fields
+}
+
+func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Type {
+	switch x := t.(type) {
+	case types.Var:
+		if replacement, ok := replacements[x.Name]; ok {
+			return replacement
+		}
+	case types.Apply:
+		args := make([]types.Type, len(x.Args))
+		for i, arg := range x.Args {
+			args[i] = replaceTypeVars(arg, replacements)
+		}
+		x.Args = args
+		return x
+	case types.Func:
+		return types.Arrow(replaceTypeVars(x.Domain(), replacements), replaceTypeVars(x.Codomain(), replacements))
+	case types.RowExtend:
+		return types.Member(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
+	case types.RowCase:
+		return types.Case(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
+	}
+	return t
+}
 func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.Type {
 	if v, ok := t.(types.Var); ok {
 		for _, p := range params {
-			if v.Name == c.file+"/annotation/" {
-				_ = p
-			}
-			if p.Name != "" && containsVarText(v.Name, p.Name) {
+			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
 				return types.Var{Name: "rigid/" + owner + "/" + p.Name, Level: -1}
 			}
 		}
@@ -415,6 +648,45 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 	return t
 }
 func containsVarText(name, p string) bool { return len(name) >= len(p) && name[len(name)-len(p):] == p }
+
+func findCase(row types.Type, label string) (types.Type, bool) {
+	for {
+		switch x := row.(type) {
+		case types.RowCase:
+			if x.Label == label {
+				return x.Value(), true
+			}
+			row = x.Tail()
+		case types.RowVar:
+			return nil, false
+		default:
+			return nil, false
+		}
+	}
+}
+
+func (c *Checker) validMatchScrutinee(t types.Type) bool {
+	if types.Equal(t, types.Bool) {
+		return true
+	}
+	app, ok := t.(types.Apply)
+	return ok && c.adtNames[app.Con.Name]
+}
+
+func foreignLabel(t types.Type) string {
+	for {
+		f, ok := t.(types.Func)
+		if !ok {
+			break
+		}
+		t = f.Codomain()
+	}
+	outer, ok := t.(types.RowExtend)
+	if !ok {
+		return ""
+	}
+	return outer.Label
+}
 func makeUnion(names []string, tail types.Type) types.Type {
 	row := tail
 	for i := len(names) - 1; i >= 0; i-- {
@@ -456,6 +728,22 @@ func (c *Checker) validForeign(t types.Type) bool {
 	}
 }
 
+func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expected types.Type) Expr {
+	if lambda, ok := x.(*syntax.Lambda); ok {
+		parameterType := types.Type(lambda.Parameter.Type)
+		var bodyExpected types.Type
+		if function, ok := c.u.Resolve(expected).(types.Func); ok {
+			parameterType = function.Domain()
+			bodyExpected = function.Codomain()
+		}
+		child := copyEnv(local)
+		child[lambda.Parameter.Name] = parameterType
+		body := c.inferExpected(lambda.Body, child, bodyExpected)
+		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: types.Arrow(parameterType, body.Info().Type)}, Parameter: lambda.Parameter.Name, Body: body}
+	}
+	return c.infer(x, local)
+}
+
 func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: x.Info().Span, Type: t} }
 	switch n := x.(type) {
@@ -464,7 +752,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	case *syntax.Name:
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
-				return &Name{ExprInfo: info(c.u.Instantiate(con.typ)), Text: n.Text}
+				typ, _ := c.instantiateConstructor(con)
+				return &Name{ExprInfo: info(typ), Text: n.Text}
 			}
 		}
 		if local != nil {
@@ -523,13 +812,20 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			return &Construct{ExprInfo: info(c.freshType())}
 		}
 		fields := map[string]Expr{}
-		result := c.u.Instantiate(con.typ)
+		result, ctorFields := c.instantiateConstructor(con)
+		seenFields := map[string]bool{}
+		for _, field := range n.Fields {
+			if seenFields[field.Name] {
+				c.report(field.Span, field.Name, "S12: duplicate constructor field", nil, nil)
+			}
+			seenFields[field.Name] = true
+		}
 		if f, ok := result.(types.Func); ok {
 			payload := types.Type(types.RowEmpty{})
 			if len(n.Fields) > 0 {
 				entries := []types.Entry{}
 				for _, pf := range n.Fields {
-					entries = append(entries, types.Entry{Label: pf.Name, Type: con.fields[pf.Name]})
+					entries = append(entries, types.Entry{Label: pf.Name, Type: ctorFields[pf.Name]})
 				}
 				payload = types.Record(entries...)
 			}
@@ -539,7 +835,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		for _, f := range n.Fields {
 			v := c.infer(f.Value, local)
 			fields[f.Name] = v
-			ft := fieldType(con.fields, f.Name)
+			ft := fieldType(ctorFields, f.Name)
 			if ft == nil {
 				c.report(f.Span, f.Name, "unknown constructor field", nil, nil)
 			} else {
@@ -561,13 +857,42 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				}
 			}
 			if count == 1 && found != nil {
-				if ft := found.fields[n.Field]; ft != nil {
-					return &Select{ExprInfo: info(ft), Value: v, Field: n.Field}
+				ct, fields := c.instantiateConstructor(*found)
+				result := ct
+				if f, ok := result.(types.Func); ok {
+					result = f.Codomain()
+				}
+				if ft := fields[n.Field]; ft != nil {
+					c.unify(n.Span, n.Field, resolved, result)
+					return &Select{ExprInfo: info(c.u.Resolve(ft)), Value: v, Field: n.Field}
 				}
 			}
+			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT field", nil, resolved)
+			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
+		}
+		if row, ok := resolved.(types.RowExtend); ok {
+			for {
+				if row.Label == n.Field {
+					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field}
+				}
+				tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
+				if !ok {
+					break
+				}
+				row = tail
+			}
+			if _, open := c.u.Resolve(row.Tail()).(types.RowVar); !open {
+				c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
+				return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
+			}
+		} else if _, variable := resolved.(types.Var); !variable {
+			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
+			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 		}
 		row := types.Member(n.Field, out, c.freshRow())
-		c.unify(n.Span, n.Field, v.Info().Type, row)
+		if !c.unify(n.Span, n.Field, v.Info().Type, row) {
+			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
+		}
 		return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 	case *syntax.Unary:
 		v := c.infer(n.Operand, local)
@@ -712,36 +1037,65 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	arms := make([]Arm, 0, len(n.Arms))
 	var cases []string
 	if app, ok := a.(types.Apply); ok {
-		cases = c.unionMembers[types.Print(app)]
-		if len(cases) == 0 {
-			if con, ok := c.constructors[app.Con.Name]; ok {
-				cases = []string{con.parent}
+		for name, con := range c.constructors {
+			if con.parent == app.Con.Name {
+				cases = append(cases, name)
 			}
 		}
+		slices.Sort(cases)
+	}
+	if types.Equal(c.u.Resolve(a), types.Bool) {
+		cases = []string{"false", "true"}
 	}
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
+		patternLabels := map[string]bool{}
+		for _, field := range arm.Pattern.Fields {
+			if patternLabels[field.Name] {
+				c.report(field.Span, field.Name, "S12: duplicate pattern label", nil, nil)
+			}
+			patternLabels[field.Name] = true
+		}
 		patternType := types.Type(types.Apply{Con: types.NewCon(arm.Pattern.Name)})
-		if con, ok := c.constructors[arm.Pattern.Name]; ok {
-			patternType = con.typ
+		con, knownConstructor := c.constructors[arm.Pattern.Name]
+		var patternFields map[string]types.Type
+		if knownConstructor {
+			patternType, patternFields = c.instantiateConstructor(con)
 			if f, ok := patternType.(types.Func); ok {
 				patternType = f.Codomain()
 			}
 			for _, f := range arm.Pattern.Fields {
-				if ft := con.fields[f.Name]; ft != nil {
-					child[f.Binding.Name] = ft
+				if ft := patternFields[f.Name]; ft != nil {
+					child[f.Binding.Name] = c.u.Resolve(ft)
 				} else {
-					c.report(f.Span, f.Name, "unknown pattern field", nil, nil)
+					c.report(f.Span, f.Name, "S5: pattern names no field of this constructor", nil, nil)
 				}
 			}
 		} else if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
 			patternType = types.Bool
 		}
 		if isEffect {
-			handled := types.Apply{Con: types.NewCon(arm.Pattern.Name)}
-			_ = handled
+			caseType, found := findCase(e, arm.Pattern.Name)
+			if !found || !knownConstructor {
+				c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, e)
+			} else {
+				c.unifyRule(arm.Span, arm.Pattern.Name, "S5", caseType, patternType)
+			}
 		} else {
-			c.unify(arm.Span, arm.Pattern.Name, a, patternType)
+			validPattern := false
+			current := c.u.Resolve(a)
+			if _, unknown := current.(types.Var); unknown {
+				validPattern = knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
+			} else if types.Equal(current, types.Bool) {
+				validPattern = arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
+			} else if app, ok := current.(types.Apply); ok {
+				validPattern = knownConstructor && con.parent == app.Con.Name
+			}
+			if !validPattern {
+				c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, a)
+			} else if knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
+				c.unifyRule(arm.Span, arm.Pattern.Name, "S5", a, patternType)
+			}
 		}
 		if seen[arm.Pattern.Name] {
 			c.report(arm.Span, arm.Pattern.Name, "duplicate match case", nil, nil)
@@ -799,6 +1153,24 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 			}
 		}
 		arms = append(arms, Arm{Pattern: arm.Pattern, Body: body})
+	}
+	if !isEffect {
+		resolvedScrutinee := c.u.Resolve(a)
+		if !c.validMatchScrutinee(resolvedScrutinee) {
+			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT or Effect", nil, resolvedScrutinee)
+		}
+		if len(cases) == 0 {
+			if app, ok := resolvedScrutinee.(types.Apply); ok {
+				for name, con := range c.constructors {
+					if con.parent == app.Con.Name {
+						cases = append(cases, name)
+					}
+				}
+				slices.Sort(cases)
+			} else if types.Equal(resolvedScrutinee, types.Bool) {
+				cases = []string{"false", "true"}
+			}
+		}
 	}
 	if len(cases) > 0 && !isEffect {
 		for _, name := range cases {

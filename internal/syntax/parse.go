@@ -59,8 +59,19 @@ type annotation struct {
 type checkpoint struct{ pos, next, unions int }
 
 func (p *parser) readDecl() (Decl, *Diagnostic) {
+	pubTok := p.token()
+	public := false
+	if pubTok.Kind == Pub {
+		public = true
+		p.pos++
+	}
 	start := p.token()
 	switch start.Kind {
+	case Import:
+		if public {
+			return nil, p.fail("P19b ImportDecl", "import cannot be marked pub")
+		}
+		return p.readImportDecl()
 	case Foreign:
 		p.pos++
 		name, err := p.expect(LowerName, "P13 ForeignDecl")
@@ -74,9 +85,13 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		return &ForeignDecl{Span: p.span(start), Name: name.Text, Type: typ}, nil
+		span := p.span(start)
+		if public {
+			span.Start = pubTok.Span.Start
+		}
+		return &ForeignDecl{Span: span, Public: public, Name: name.Text, Type: typ}, nil
 	case Type:
-		return p.readTypeDecl()
+		return p.readTypeDecl(public, pubTok)
 	case Error:
 		p.pos++
 		name, err := p.expect(UpperName, "P16 ErrorDecl")
@@ -87,19 +102,74 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		return &ErrorDecl{Span: p.span(start), Name: name.Text, Fields: fields}, nil
-	case Main, LowerName:
-		return p.readValueDecl()
+		span := p.span(start)
+		if public {
+			span.Start = pubTok.Span.Start
+		}
+		return &ErrorDecl{Span: span, Public: public, Name: name.Text, Fields: fields}, nil
+	case Main:
+		if public {
+			return nil, p.fail("P17b MainDecl", "main cannot be marked pub")
+		}
+		return p.readValueDecl(false, pubTok)
+	case LowerName:
+		return p.readValueDecl(public, pubTok)
 	case Let:
-		return p.readRecDecl()
+		return p.readRecDecl(public, pubTok)
 	}
-	return nil, p.fail("P12 Decl", "start a foreign, type, error, signature, main, value or let rec declaration")
+	if public {
+		return nil, p.fail("P12 Decl", "pub must precede a foreign, type, error, signature, value or let rec declaration")
+	}
+	return nil, p.fail("P12 Decl", "start a import, foreign, type, error, signature, main, value or let rec declaration")
+}
+
+// P19b ImportDecl.
+func (p *parser) readImportDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	pathTok, err := p.expect(StringLit, "P19b ImportDecl")
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(LBrace, "P19b ImportDecl"); err != nil {
+		return nil, err
+	}
+	var names []ImportedName
+	if p.token().Kind != RBrace {
+		for {
+			name, err := p.readImportName()
+			if err != nil {
+				return nil, err
+			}
+			names = append(names, name)
+			if p.match(Comma) {
+				if p.token().Kind == RBrace {
+					break
+				}
+				continue
+			}
+			break
+		}
+	}
+	if _, err = p.expect(RBrace, "P19b ImportDecl"); err != nil {
+		return nil, err
+	}
+	return &ImportDecl{Span: p.span(start), Path: escapes.Replace(pathTok.Text[1 : len(pathTok.Text)-1]), Names: names}, nil
+}
+
+func (p *parser) readImportName() (ImportedName, *Diagnostic) {
+	tok := p.token()
+	switch tok.Kind {
+	case LowerName, UpperName:
+		p.pos++
+		return ImportedName{Span: tok.Span, Text: tok.Text, Kind: tok.Kind}, nil
+	}
+	return ImportedName{}, p.fail("P19c ImportName", "use a LowerName or UpperName here")
 }
 
 // P17 and P17b: a name, an optional annotation, an equals sign and a body. The
 // annotation goes through readAnnotation, which P17c shares too, because one
 // binding's annotation is one concept that three productions spell.
-func (p *parser) readValueDecl() (Decl, *Diagnostic) {
+func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
 	typ, written, err := p.readAnnotation(start)
 	if err != nil {
@@ -107,7 +177,11 @@ func (p *parser) readValueDecl() (Decl, *Diagnostic) {
 	}
 	if written && p.token().Kind != Assign && start.Kind == LowerName {
 		p.recordAnnotation(start, false)
-		return &TypeSig{Span: p.span(start), Name: start.Text, Type: typ}, nil
+		span := p.span(start)
+		if public {
+			span.Start = pubTok.Span.Start
+		}
+		return &TypeSig{Span: span, Public: public, Name: start.Text, Type: typ}, nil
 	}
 	production := "P17 ValueDecl"
 	if start.Kind == Main {
@@ -123,10 +197,14 @@ func (p *parser) readValueDecl() (Decl, *Diagnostic) {
 	if written {
 		p.recordAnnotation(start, true)
 	}
-	if start.Kind == Main {
-		return &MainDecl{Span: p.span(start), Type: typ, Body: body}, nil
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
 	}
-	return &ValueDecl{Span: p.span(start), Name: start.Text, Type: typ, Body: body}, nil
+	if start.Kind == Main {
+		return &MainDecl{Span: span, Type: typ, Body: body}, nil
+	}
+	return &ValueDecl{Span: span, Public: public, Name: start.Text, Type: typ, Body: body}, nil
 }
 
 // P17c. `let` and `rec` are two reserved words rather than one token, so a file
@@ -136,7 +214,7 @@ func (p *parser) readValueDecl() (Decl, *Diagnostic) {
 //
 // The body cannot contain a declaration, so this adds no path to the depth
 // guard and cannot be nested by a program.
-func (p *parser) readRecDecl() (Decl, *Diagnostic) {
+func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
 	if _, err := p.expect(Rec, "P17c RecDecl"); err != nil {
 		return nil, err
@@ -159,7 +237,11 @@ func (p *parser) readRecDecl() (Decl, *Diagnostic) {
 	if written {
 		p.recordAnnotation(name, true)
 	}
-	return &RecDecl{Span: p.span(start), Name: name.Text, Type: typ, Body: body}, nil
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &RecDecl{Span: span, Public: public, Name: name.Text, Type: typ, Body: body}, nil
 }
 
 // The optional annotation of a binding. Its type is a variable from the start
@@ -234,7 +316,7 @@ func declaredConstructors(tokens []Token) map[string][]types.Param {
 // P14 and P14a. The parameter list is read before the constructors because a
 // constructor field may use a parameter, and a parameter is an ordinary P27 name
 // once it is bound to the declaration rather than to the checker.
-func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
+func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
 	name, err := p.expect(UpperName, "P14 TypeDecl")
 	if err != nil {
@@ -268,7 +350,11 @@ func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
 			break
 		}
 	}
-	return &TypeDecl{Span: p.span(start), Name: name.Text, Params: params, Constructors: constructors}, nil
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Constructors: constructors}, nil
 }
 
 // readTypeParams reads P14a. It returns an empty slice for a declaration that
@@ -884,7 +970,7 @@ func (p *parser) recover(start int) {
 
 func (p *parser) declarationHead() bool {
 	switch p.token().Kind {
-	case Foreign, Type, Error, Main, Let:
+	case Foreign, Type, Error, Main, Let, Import, Pub:
 		return true
 	case LowerName:
 		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon

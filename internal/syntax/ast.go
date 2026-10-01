@@ -20,10 +20,11 @@ type Union struct {
 type Decl interface{ declaration() }
 
 type ValueDecl struct {
-	Span Span
-	Name string
-	Type types.Type
-	Body Expr
+	Span   Span
+	Public bool
+	Name   string
+	Type   types.Type
+	Body   Expr
 }
 
 // RecDecl is P17c, the recursive binding of D35. It is a distinct node and not
@@ -36,10 +37,11 @@ type ValueDecl struct {
 // stated and not implemented here: assume Name : Type, infer Body, then unify
 // with Type. The binding is monomorphic, so it is never generalised.
 type RecDecl struct {
-	Span Span
-	Name string
-	Type types.Type
-	Body Expr
+	Span   Span
+	Public bool
+	Name   string
+	Type   types.Type
+	Body   Expr
 }
 type MainDecl struct {
 	Span Span
@@ -47,14 +49,32 @@ type MainDecl struct {
 	Body Expr
 }
 type TypeSig struct {
-	Span Span
-	Name string
-	Type types.Type
+	Span   Span
+	Public bool
+	Name   string
+	Type   types.Type
 }
 type ForeignDecl struct {
+	Span   Span
+	Public bool
+	Name   string
+	Type   types.Type
+}
+
+// ImportDecl is P19b. Path is the StringLit contents (no quotes). Names are the
+// bare bindings brought into the importer; the target module's public
+// requirements row is added regardless of which names are listed.
+type ImportDecl struct {
+	Span  Span
+	Path  string
+	Names []ImportedName
+}
+
+// ImportedName is P19c: a LowerName or UpperName from the target module.
+type ImportedName struct {
 	Span Span
-	Name string
-	Type types.Type
+	Text string
+	Kind Kind
 }
 
 // TypeDecl is P14 and may declare type parameters (D38). Params holds them in
@@ -69,12 +89,14 @@ type ForeignDecl struct {
 // amendment.
 type TypeDecl struct {
 	Span         Span
+	Public       bool
 	Name         string
 	Params       []types.Param
 	Constructors []Constructor
 }
 type ErrorDecl struct {
 	Span   Span
+	Public bool
 	Name   string
 	Fields []TypeField
 }
@@ -96,6 +118,7 @@ func (*TypeSig) declaration()     {}
 func (*ForeignDecl) declaration() {}
 func (*TypeDecl) declaration()    {}
 func (*ErrorDecl) declaration()   {}
+func (*ImportDecl) declaration()  {}
 
 // ExprInfo always has a type. Computed terms start with a variable for inference;
 // literals have their known primitive type and lambdas have a function type.

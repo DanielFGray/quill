@@ -279,6 +279,26 @@ func absRuntime(t *testing.T) string {
 	return path
 }
 
+func TestEmitImportsESModules(t *testing.T) {
+	lib, libErr := syntax.Parse("lib.quill", "pub id = x -> x\n")
+	if len(libErr) != 0 {
+		t.Fatal(libErr)
+	}
+	app, appErr := syntax.Parse("app.quill", "import \"lib.quill\" { id }\nmain = succeed(id(1))\n")
+	if len(appErr) != 0 {
+		t.Fatal(appErr)
+	}
+	programs, diags := checker.CheckAll([]*syntax.File{lib, app})
+	if len(diags) != 0 {
+		t.Fatal(diags)
+	}
+	src := Emit(programs["app.quill"], absRuntime(t))
+	assertContains(t, src, `import { id } from "./lib.js";`)
+	if strings.Contains(src, "id = /* @__PURE__ */") {
+		t.Fatalf("importer must not redefine imported binding:\n%s", src)
+	}
+}
+
 func assertContains(t *testing.T, src, frag string) {
 	t.Helper()
 	if !strings.Contains(src, frag) {

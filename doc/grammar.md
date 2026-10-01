@@ -48,7 +48,7 @@ This exception does not permit `main` in an expression, a type, or a field.
 ```
 do        match     true      false
 type      error     foreign   main
-let       rec
+let       rec       import    pub
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
@@ -177,26 +177,56 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | TypeSig | MainDecl
-                    | ValueDecl | RecDecl
-P13  ForeignDecl   ::= "foreign" LowerName ":" Type
-P14  TypeDecl      ::= "type" UpperName [ TypeParams ] "=" "|" Constructor
+P12  Decl          ::= ImportDecl | ForeignDecl | TypeDecl | ErrorDecl | TypeSig
+                    | MainDecl | ValueDecl | RecDecl
+P13  ForeignDecl   ::= [ "pub" ] "foreign" LowerName ":" Type
+P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
                     { "|" Constructor }
 P14a TypeParams    ::= "[" [ VarName { "," VarName } [ "," ] ] "]"
 P15  Constructor   ::= UpperName [ BracedFields ]
-P16  ErrorDecl     ::= "error" UpperName BracedFields
-P17  ValueDecl     ::= LowerName [ ":" Type ] "=" Expr
-P17a TypeSig       ::= LowerName ":" Type
+P16  ErrorDecl     ::= [ "pub" ] "error" UpperName BracedFields
+P17  ValueDecl     ::= [ "pub" ] LowerName [ ":" Type ] "=" Expr
+P17a TypeSig       ::= [ "pub" ] LowerName ":" Type
 P17b MainDecl      ::= "main" [ ":" Type ] "=" Expr
-P17c RecDecl       ::= "let" "rec" LowerName [ ":" Type ] "=" Expr
+P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ ":" Type ] "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
+P19b ImportDecl    ::= "import" StringLit "{" [ ImportName { "," ImportName } [ "," ] ] "}"
+P19c ImportName    ::= LowerName | UpperName
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
 no `def` and no separate function declaration, because a function has no other
 property.
+
+### Modules: import brings names, and brings a row
+
+A file is a module. Its identity is its path (see path resolution under the
+static rules). There is no separate module-name declaration.
+
+```
+import "lib.quill" { load, Point }
+```
+
+P19b is the only import form. The string is the module path. The brace list is
+the names brought into scope; an import without a name list is not a production,
+because the decision that import must say which names arrive (or that they are
+qualified) is settled by requiring the list. Qualification-by-alias is not in
+this grammar: every imported name is bound bare in the importer.
+
+`pub` marks the public surface of a module. Only a `pub` declaration may appear
+in another file's import list (S15). A declaration without `pub` is private to
+its file: its name cannot be imported, and any capability it uses that does not
+also appear on a `pub` binding's type stays out of the module's public
+requirements row.
+
+The module's requirements row is INFERRED from its `pub` bindings after checking
+(see the epic's MODULES ARE ROWS). Importing a module adds that public row to the
+importer's requirements, whether or not the importer mentions those capabilities
+in its own signatures. That is row addition, not mere name binding.
+
+`main` is never `pub`: it is the program boundary (P17b), not an export.
 
 `let rec` is the one keyword a binding carries (P17c), and it carries exactly
 one fact: the name is bound inside its own body. Everything else about P17c is
@@ -644,6 +674,12 @@ S12  No label appears twice in one braced set or one parenthesised union, and no
 S13  A parenthesised union contains named cases and at most one row variable.
      The parser retains every member; the checker rejects a union that violates
      this rule before constructing its type value.
+S14  The module import graph is a DAG. An import cycle is rejected.
+S15  Every name in an ImportDecl refers to a `pub` declaration of the target
+     module. A name that is missing or not `pub` is rejected.
+S16  An import path is a StringLit resolved relative to the directory of the
+     importing file's path. The module's identity is that resolved path. There
+     is no declared module name distinct from the path.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -653,12 +689,13 @@ language can satisfy it by erasing `E`.
 
 | token | uses | how they are kept apart |
 |---|---|---|
-| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P49 | one separator everywhere, trailing comma allowed everywhere |
+| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P49, P19b | one separator everywhere, trailing comma allowed everywhere |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26) | the three never nest. P14 sits at declaration level, P25 inside braces, P26 inside parens |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
 | `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P50) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
+| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b) | by the token that opened the declaration or expression; P19b follows a StringLit after `import`, which no other Decl does |
 
 Two of these are worth a second line. A record entry and a labelled type are the
 same production (P21), which is why `{ file: { readFile: string -> bytes } }`
@@ -697,7 +734,11 @@ one; a parser must not expect one.
 - **No variance annotation on a parameter.** Every parameter is invariant. If a
   program needs a container to widen, that is an amendment to P14a and a separate
   decision, not a hole filled here.
-- **No modules, imports, or build syntax.** Out of scope by the epic.
+- **No module-name declaration distinct from the path.** A module's identity is
+  its resolved path (S16). Import syntax names that path; there is no `module Foo`
+  form.
+- **No import alias / qualified import.** P19b binds imported names bare. An
+  alias form would be a separate amendment.
 - **No moving a typed error to the defect channel.** Effect v4 has it, as
   `Effect<A, E, R> => Effect<A, never, R>` (Effect.ts:3688). It would satisfy S4
   rather than defeat it, because the result still has an empty error row, so it is
@@ -862,5 +903,84 @@ red at once - the one asserting constructor metadata and the one asserting an
 annotated `main` - and the fix was to treat a reserved type as a real
 constructor, which it is. Recorded because the second bug is the kind that only
 appears when a new code path writes a value another component already owns.
-</newString><newString>GRAMMAR
-echo "appended"; wc -l doc/grammar.md
+
+## 15. Derivation record: modules (import and pub)
+
+Checked before relying on the amendment, against the grammar as it stood (no
+`import`, no `pub`, section 13 still said modules were out of scope).
+
+### Import syntax chosen
+
+```
+import "lib.quill" { load, Point }
+```
+
+Rejected alternatives, and why:
+
+- `from "lib.quill" import load` — needs a second reserved word `from`, and
+  puts the path in the middle; P12's first-token dispatch prefers a keyword that
+  opens the declaration.
+- `import lib/path.{load}` — Gleam paths without a string need a new lexical
+  form for `/` inside names; a StringLit already exists (P6) and needs no lexer
+  change.
+- `import "lib.quill"` with no brace list — fails the brief's requirement that
+  import state which names arrive (or that they be qualified). Alias
+  qualification is not in this grammar, so the brace list is mandatory.
+- ES `import { load } from "..."` — `from` again, and it reads as JavaScript
+  surface; Quill's declarations are keyword-led (foreign, type, let, main).
+
+### Pre-amendment: the witness does not derive
+
+Witness: `import "lib.quill" { load }`
+
+1. P11 File → Decl. P12 Decl's alternatives all open with `foreign`, `type`,
+   `error`, `main`, `let`, or LowerName. `import` is not among them and is not a
+   reserved word, so the lexer would emit LowerName("import").
+2. As LowerName, P17 ValueDecl expects `:` or `=` next. The next token is
+   StringLit. Neither matches. The witness does not derive.
+
+### Post-amendment derivation of the witness
+
+1. P11 File → Decl
+2. P12 Decl → ImportDecl
+3. P19b → `import` StringLit `{` ImportName `}`
+4. P6 StringLit derives `"lib.quill"`
+5. P19c ImportName → LowerName → P3 `load`
+
+Termination: P19b does not recurse into Decl or Expr; the brace list is a flat
+sequence of ImportName. Nesting depth is constant.
+
+### Reachability of an UpperName import
+
+Witness: `import "lib.quill" { Point }`
+
+Same spine as above; P19c → UpperName → P2. Needed so type and constructor
+names can cross files (the geometry-port defect).
+
+### `pub` prefix derivation
+
+Witness: `pub load = 1`
+
+Pre-amendment: `pub` lexes as LowerName. P17 takes it as the binding name, then
+expects `:` or `=`, and finds LowerName `load`. Does not derive.
+
+Post-amendment: P17 → `[ "pub" ]` LowerName `=` Expr. The optional `pub` is
+consumed as the reserved word; `load` is the binding name; `1` is P4.
+
+`pub` on ForeignDecl, TypeDecl, ErrorDecl, TypeSig and RecDecl is the same
+optional prefix on each production. MainDecl has no `pub`: the program boundary
+is not an export.
+
+### Trailing comma and empty list
+
+`import "lib.quill" { load, }` derives by the same trailing-comma convention as
+P18/P25. `import "lib.quill" { }` derives (empty name list); S15 is vacuously
+true of the names, and the importer still receives the target's public
+requirements row. An empty import is therefore a deliberate row-only dependency.
+
+### What this does not break
+
+Every existing example and the geometry port has no `import` and no `pub`. Their
+derivations are unchanged: optional `pub` is absent, and P12 still admits every
+prior Decl alternative. A file with no imports keeps working (the brief's
+constraint).

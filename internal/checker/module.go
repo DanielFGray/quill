@@ -1,0 +1,299 @@
+package checker
+
+import (
+	"path/filepath"
+
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+// CheckAll checks a set of modules together, resolving imports by path, rejecting
+// cycles (S14), requiring pub targets (S15), and composing each importer's
+// Requirements from imported PublicRows.
+func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	byPath := map[string]*syntax.File{}
+	for _, f := range files {
+		byPath[normalizePath(f.Name)] = f
+	}
+	var diagnostics []Diagnostic
+	color := map[string]int{} // 0 white, 1 gray, 2 black
+	var order []string
+	var visit func(string, syntax.Span) bool
+	visit = func(path string, at syntax.Span) bool {
+		switch color[path] {
+		case 1:
+			diagnostics = append(diagnostics, Diagnostic{
+				File: path, Span: at, Name: "import",
+				Message: "S14: import cycle",
+			})
+			return true
+		case 2:
+			return false
+		}
+		color[path] = 1
+		file := byPath[path]
+		if file == nil {
+			color[path] = 2
+			return false
+		}
+		for _, d := range file.Declarations {
+			imp, ok := d.(*syntax.ImportDecl)
+			if !ok {
+				continue
+			}
+			target := resolveImport(path, imp.Path)
+			if visit(target, imp.Span) {
+				return true
+			}
+		}
+		color[path] = 2
+		order = append(order, path)
+		return false
+	}
+	for path := range byPath {
+		if color[path] == 0 {
+			visit(path, syntax.Span{})
+		}
+	}
+
+	type mod struct {
+		program   *Program
+		exports   map[string]export
+		publicRow types.Type
+		checker   *Checker // retained only for constructor/type metadata at export time
+	}
+	states := map[string]*mod{}
+	programs := map[string]*Program{}
+
+	for _, path := range order {
+		file := byPath[path]
+		if file == nil {
+			continue
+		}
+		c := newChecker(path)
+		c.installBuiltins()
+		var importedRows []types.Type
+		var importRefs []ImportRef
+		for _, d := range file.Declarations {
+			imp, ok := d.(*syntax.ImportDecl)
+			if !ok {
+				continue
+			}
+			target := resolveImport(path, imp.Path)
+			dep, ok := states[target]
+			if !ok {
+				for _, n := range imp.Names {
+					diagnostics = append(diagnostics, Diagnostic{
+						File: path, Span: n.Span, Name: n.Text,
+						Message: "S16: import module not found: " + target,
+					})
+				}
+				continue
+			}
+			names := make([]string, 0, len(imp.Names))
+			for _, n := range imp.Names {
+				names = append(names, n.Text)
+				ex, found := dep.exports[n.Text]
+				if !found || !ex.public {
+					diagnostics = append(diagnostics, Diagnostic{
+						File: path, Span: n.Span, Name: n.Text,
+						Message: "S15: import names a binding that is not pub",
+					})
+					continue
+				}
+				c.seededImports[n.Text] = true
+				c.names[n.Text] = true
+				c.env[n.Text] = ex.typ
+				if ex.ctor != nil {
+					c.constructors[n.Text] = *ex.ctor
+				}
+				if ex.typeParams != nil {
+					c.typeParams[n.Text] = ex.typeParams
+					c.adtNames[n.Text] = true
+				}
+				if len(ex.unionMembers) > 0 {
+					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
+				}
+			}
+			importedRows = append(importedRows, dep.publicRow)
+			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
+		}
+		program, diags := c.check(file)
+		diagnostics = append(diagnostics, diags...)
+		publicRow := modulePublicRow(file, program, c)
+		reqs := []types.Type{publicRow}
+		reqs = append(reqs, importedRows...)
+		if program.Main != nil {
+			if _, _, r, ok := effectArgs(c.u.Resolve(program.Main.Type)); ok {
+				reqs = append(reqs, r)
+			}
+		}
+		program.PublicRow = publicRow
+		program.Requirements = unionRows(reqs, true)
+		program.Imports = importRefs
+		// Mark imported bindings so the emitter does not redefine them.
+		imported := map[string]bool{}
+		for _, ref := range importRefs {
+			for _, n := range ref.Names {
+				imported[n] = true
+			}
+		}
+		for i := range program.Bindings {
+			if imported[program.Bindings[i].Name] {
+				program.Bindings[i].Imported = true
+			}
+		}
+		states[path] = &mod{
+			program:   program,
+			exports:   collectExports(file, program, c),
+			publicRow: publicRow,
+			checker:   c,
+		}
+		programs[path] = program
+	}
+	return programs, diagnostics
+}
+
+type export struct {
+	typ          types.Type
+	ctor         *constructor
+	typeParams   []types.Param
+	unionMembers []string
+	unionKey     string
+	public       bool
+}
+
+func collectExports(file *syntax.File, program *Program, c *Checker) map[string]export {
+	out := map[string]export{}
+	public := map[string]bool{}
+	for _, d := range file.Declarations {
+		switch d := d.(type) {
+		case *syntax.ValueDecl:
+			if d.Public || c.publicSigs[d.Name] {
+				public[d.Name] = true
+			}
+		case *syntax.RecDecl:
+			if d.Public || c.publicSigs[d.Name] {
+				public[d.Name] = true
+			}
+		case *syntax.ForeignDecl:
+			if d.Public || c.publicSigs[d.Name] {
+				public[d.Name] = true
+			}
+		case *syntax.TypeSig:
+			if d.Public {
+				public[d.Name] = true
+			}
+		case *syntax.TypeDecl:
+			if !d.Public {
+				continue
+			}
+			public[d.Name] = true
+			for _, ctor := range d.Constructors {
+				public[ctor.Name] = true
+			}
+		case *syntax.ErrorDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
+		}
+	}
+	for _, b := range program.Bindings {
+		if !public[b.Name] {
+			continue
+		}
+		out[b.Name] = export{typ: b.Type, public: true}
+	}
+	for name, ctor := range c.constructors {
+		if !public[name] {
+			continue
+		}
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, parent: ctor.parent}, public: true}
+		if params, ok := c.typeParams[ctor.parent]; ok {
+			ex.typeParams = params
+		}
+		key := types.Print(types.Apply{Con: types.NewCon(ctor.parent)})
+		if members, ok := c.unionMembers[key]; ok {
+			ex.unionMembers = members
+			ex.unionKey = key
+		}
+		out[name] = ex
+	}
+	for name, params := range c.typeParams {
+		if !public[name] {
+			continue
+		}
+		if _, ok := out[name]; ok {
+			continue
+		}
+		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true}
+	}
+	return out
+}
+
+func modulePublicRow(file *syntax.File, program *Program, c *Checker) types.Type {
+	var rows []types.Type
+	for _, b := range program.Bindings {
+		if !b.Public {
+			continue
+		}
+		if r, ok := requirementOf(c.u.Resolve(b.Type)); ok {
+			rows = append(rows, r)
+		}
+	}
+	if len(rows) == 0 {
+		return types.RowEmpty{}
+	}
+	return unionRows(rows, true)
+}
+
+// requirementOf peels arrows to find an Effect's requirements row.
+func requirementOf(t types.Type) (types.Type, bool) {
+	for {
+		f, ok := t.(types.Func)
+		if !ok {
+			break
+		}
+		t = f.Codomain()
+	}
+	_, _, r, ok := effectArgs(t)
+	return r, ok
+}
+
+func normalizePath(path string) string {
+	if path == "" {
+		return path
+	}
+	return filepath.Clean(path)
+}
+
+func resolveImport(importerPath, importPath string) string {
+	if filepath.IsAbs(importPath) {
+		return filepath.Clean(importPath)
+	}
+	dir := filepath.Dir(importerPath)
+	if dir == "." || dir == "" {
+		return filepath.Clean(importPath)
+	}
+	return filepath.Clean(filepath.Join(dir, importPath))
+}
+
+// RowHasLabel reports whether a requirements row mentions label. Used by tests.
+func RowHasLabel(row types.Type, label string) bool {
+	for {
+		switch r := row.(type) {
+		case types.RowExtend:
+			if r.Label == label {
+				return true
+			}
+			row = r.Tail()
+		case types.RowCase:
+			if r.Label == label {
+				return true
+			}
+			row = r.Tail()
+		default:
+			return false
+		}
+	}
+}

@@ -93,6 +93,8 @@ var productionCases = []productionCase{
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
 	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
+	{"P19b", `import "lib.quill" { load }`, `import "lib.quill"{load}`},
+	{"P19c", `import "lib.quill" { Point }`, `import "lib.quill"{Point}`},
 	{"P20", "x:int", "signature x=int"},
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
 	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
@@ -129,8 +131,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 57 {
-		t.Fatalf("have %d cases, want 57", len(productionCases))
+	if len(productionCases) != 59 {
+		t.Fatalf("have %d cases, want 59", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -925,24 +927,54 @@ func describeFile(file *syntax.File) string {
 	var parts []string
 	for _, decl := range file.Declarations {
 		switch d := decl.(type) {
+		case *syntax.ImportDecl:
+			names := make([]string, len(d.Names))
+			for i, n := range d.Names {
+				names[i] = n.Text
+			}
+			parts = append(parts, "import "+strconv.Quote(d.Path)+"{"+strings.Join(names, ",")+"}")
 		case *syntax.ValueDecl:
-			parts = append(parts, "value "+d.Name+"="+describeExpr(d.Body))
+			prefix := "value "
+			if d.Public {
+				prefix = "pub value "
+			}
+			parts = append(parts, prefix+d.Name+"="+describeExpr(d.Body))
 		case *syntax.RecDecl:
-			parts = append(parts, "rec "+d.Name+"="+describeExpr(d.Body))
+			prefix := "rec "
+			if d.Public {
+				prefix = "pub rec "
+			}
+			parts = append(parts, prefix+d.Name+"="+describeExpr(d.Body))
 		case *syntax.MainDecl:
 			parts = append(parts, "main="+describeExpr(d.Body))
 		case *syntax.TypeSig:
-			parts = append(parts, "signature "+d.Name+"="+describeType(d.Type, file))
+			prefix := "signature "
+			if d.Public {
+				prefix = "pub signature "
+			}
+			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file))
 		case *syntax.ForeignDecl:
-			parts = append(parts, "foreign "+d.Name+"="+describeType(d.Type, file))
+			prefix := "foreign "
+			if d.Public {
+				prefix = "pub foreign "
+			}
+			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file))
 		case *syntax.ErrorDecl:
-			parts = append(parts, "error "+d.Name+describeFields(d.Fields, file))
+			prefix := "error "
+			if d.Public {
+				prefix = "pub error "
+			}
+			parts = append(parts, prefix+d.Name+describeFields(d.Fields, file))
 		case *syntax.TypeDecl:
 			var constructors []string
 			for _, c := range d.Constructors {
 				constructors = append(constructors, c.Name+describeFields(c.Fields, file))
 			}
-			parts = append(parts, "adt "+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
+			prefix := "adt "
+			if d.Public {
+				prefix = "pub adt "
+			}
+			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
 		}
 	}
 	return strings.Join(parts, ";")
