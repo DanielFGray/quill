@@ -630,6 +630,40 @@ type builder struct {
 // returns a value is a continuation that returns the computation of it.
 func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 	switch n.Tag {
+	case "ref":
+		initialValue, err := buildValue(n.Value, n.Tag, "value")
+		if err != nil {
+			return b.broken(err)
+		}
+		initial, err := asInt(initialValue, n.Tag)
+		if err != nil {
+			return b.broken(err)
+		}
+		updated, err := need(n.By, n.Tag, "by")
+		if err != nil {
+			return b.broken(err)
+		}
+		cell := runtime.RefNew(initial)
+		operation, err := need(n.Name, n.Tag, "name")
+		if err != nil {
+			return b.broken(err)
+		}
+		var result any
+		switch operation {
+		case "get":
+			result = runtime.RefGet(cell)
+		case "set":
+			runtime.RefSet(cell, updated)
+			result = runtime.RefGet(cell)
+		case "eq-same":
+			result = runtime.RefEq(cell, cell)
+		case "eq-distinct":
+			equalCell := runtime.RefNew(initial)
+			result = runtime.RefEq(cell, equalCell)
+		default:
+			return b.broken(fmt.Errorf("the ref node names unknown operation %q", operation))
+		}
+		return runtime.Succeed[any, corpusError](result)
 	case "succeed":
 		value, err := buildValue(n.Value, n.Tag, "value")
 		if err != nil {
@@ -1073,6 +1107,12 @@ func decodeValue(raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return text, nil
+	case 't', 'f':
+		var boolean bool
+		if err := json.Unmarshal(trimmed, &boolean); err != nil {
+			return nil, err
+		}
+		return boolean, nil
 	case '{':
 		var shape valueShape
 		if err := strictUnmarshal(trimmed, &shape); err != nil {
@@ -1135,6 +1175,8 @@ func renderValue(value any) (any, error) {
 	case nil:
 		return nil, nil
 	case int:
+		return held, nil
+	case bool:
 		return held, nil
 	case string:
 		return held, nil

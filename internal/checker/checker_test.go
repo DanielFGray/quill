@@ -101,6 +101,35 @@ func TestGenericConstructorSubstitution(t *testing.T) {
 	}
 }
 
+func TestRefOperationsUseDeclaredTypes(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+cell : Ref[int] = Ref.new(1)
+read : int = Ref.get(cell)
+write : unit = Ref.set(cell, 2)
+same : bool = Ref.eq(cell, cell)
+`)
+	if len(diagnostics) > 0 {
+		t.Fatalf("Ref operations did not type-check: %v", diagnostics)
+	}
+	if len(program.Bindings) != 4 {
+		t.Fatalf("checker returned %d bindings, want the four Ref operation results", len(program.Bindings))
+	}
+}
+
+func TestRefIntAndStringDoNotUnify(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+intCell : Ref[int] = Ref.new(1)
+stringCell : Ref[string] = Ref.new("value")
+wrong = Ref.eq(intCell, stringCell)
+`)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Name == "call" && strings.Contains(diagnostic.Message, "Ref") {
+			return
+		}
+	}
+	t.Fatalf("Ref.eq accepted Ref[int] and Ref[string], or failed for an unrelated reason: %v", diagnostics)
+}
+
 func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 	t.Helper()
 	file, parseErrors := syntax.Parse("static-rule.quill", source)

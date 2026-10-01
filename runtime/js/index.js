@@ -25,6 +25,7 @@ const cause = require('./cause.js');
 const effect = require('./effect.js');
 const scope = require('./scope.js');
 const fiber = require('./fiber.js');
+const ref = require('./ref.js');
 
 module.exports = {
   // Cause and Exit are the two results a computation ends in, and the constructors
@@ -54,6 +55,11 @@ module.exports = {
   Interrupt: effect.Interrupt,
   OnInterrupt: effect.OnInterrupt,
   Service: effect.Service,
+
+  RefNew: ref.RefNew,
+  RefGet: ref.RefGet,
+  RefSet: ref.RefSet,
+  RefEq: ref.RefEq,
 
   // The bracket and the row it holds.
   AcquireRelease: scope.AcquireRelease,

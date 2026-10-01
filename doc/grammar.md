@@ -76,7 +76,7 @@ P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
-                    | "unit" | "bytes"
+                    | "unit" | "bytes" | "Ref"
 ```
 
 S13 requires a union's members to be named cases and at most one row variable.
@@ -984,3 +984,27 @@ Every existing example and the geometry port has no `import` and no `pub`. Their
 derivations are unchanged: optional `pub` is absent, and P12 still admits every
 prior Decl alternative. A file with no imports keeps working (the brief's
 constraint).
+
+## 16. Derivation record: `Ref` as a reserved type
+
+Witness: `x:Ref[int]`
+
+1. P11 File → P12 Decl → P17a TypeSig.
+2. P17a reads LowerName `x`, then `:`, then P20 Type.
+3. P20 chooses P23 SimpleType; P23 chooses P24 AppType.
+4. P24 reads TypeName `Ref`, derived as P28 TypeName → P29 ReservedType →
+   `Ref`, then `[`, P20 Type → P23 SimpleType → P28 TypeName → P29
+   ReservedType → `int`, and `]`.
+
+This is reachable because P24 is an alternative of P23 and P29 is an
+alternative of P28; `Ref` is named directly by P29. The application nests only
+through the existing P24-to-P20 path. P20's parser depth guard bounds that
+recursion; the reserved name adds no recursive production and cannot create a
+nonterminating derivation. Reachability and termination are checked
+independently: the checker test parses and checks the witness `Ref[int]` through
+the shipped parser, while the existing nested-application depth test checks
+that type recursion stops at its guard.
+
+`Ref` is a type constructor and is useful applied to one type argument. The
+grammar deliberately leaves arity to the checker, as it does for every type
+application; this amendment adds no parser-side arity rule.

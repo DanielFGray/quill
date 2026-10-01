@@ -60,7 +60,7 @@ func (e *emitter) file(program *checker.Program) string {
 	}
 	b.WriteString(`import { createRequire } from "node:module";` + "\n")
 	b.WriteString("const require = createRequire(import.meta.url);\n")
-	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok } = require(%s);\n\n", strconv.Quote(e.runtime))
+	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq } = require(%s);\n\n", strconv.Quote(e.runtime))
 	b.WriteString("function tagged(tag, fields = {}) {\n")
 	b.WriteString("  return { tag, ...fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
@@ -250,6 +250,18 @@ func (e *emitter) lambda(n *checker.Lambda) string {
 }
 
 func (e *emitter) call(n *checker.Call) string {
+	if selected, ok := n.Function.(*checker.Select); ok {
+		if base, isName := selected.Value.(*checker.Name); isName && base.Text == "Ref" {
+			functions := map[string]string{"new": "RefNew", "get": "RefGet", "set": "RefSet", "eq": "RefEq"}
+			if runtimeFunction, known := functions[selected.Field]; known {
+				arguments := make([]string, len(n.Arguments))
+				for i, arg := range n.Arguments {
+					arguments[i] = e.expr(arg)
+				}
+				return fmt.Sprintf("%s(%s)", runtimeFunction, strings.Join(arguments, ", "))
+			}
+		}
+	}
 	if named, ok := n.Function.(*checker.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 		arg := e.expr(n.Arguments[0])
 		if named.Text == "succeed" {

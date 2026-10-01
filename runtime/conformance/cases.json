@@ -687,6 +687,30 @@
         "releases": { "finalizer": 1 },
         "order": ["finalizer"]
       }
+    },
+    {
+      "name": "Ref.get returns the cell value",
+      "why": "The cell created with 7 returns 7 from get.",
+      "program": { "tag": "ref", "name": "get", "value": 7, "by": 9 },
+      "expected": { "kind": "success", "value": 7 }
+    },
+    {
+      "name": "Ref.set changes the value returned by Ref.get",
+      "why": "A set to 9 is visible to a following get on the same cell.",
+      "program": { "tag": "ref", "name": "set", "value": 7, "by": 9 },
+      "expected": { "kind": "success", "value": 9 }
+    },
+    {
+      "name": "Ref.eq is true for the same cell",
+      "why": "Physical equality recognizes a cell compared with itself.",
+      "program": { "tag": "ref", "name": "eq-same", "value": 7, "by": 9 },
+      "expected": { "kind": "success", "value": true }
+    },
+    {
+      "name": "Ref.eq is false for distinct cells with equal values",
+      "why": "Structural equality would return true here; the cell operation must compare identity.",
+      "program": { "tag": "ref", "name": "eq-distinct", "value": 7, "by": 9 },
+      "expected": { "kind": "success", "value": false }
     }
   ]
 }

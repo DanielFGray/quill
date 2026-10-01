@@ -193,6 +193,20 @@ func (c *Checker) unifyRule(span syntax.Span, name, rule string, a, b types.Type
 	return true
 }
 func (c *Checker) installBuiltins() {
+	refParameter := types.Param{}
+	c.typeParams["Ref"] = []types.Param{refParameter}
+	c.names["Ref"] = true
+	refType := func(value types.Type) types.Type {
+		return types.Apply{Con: types.NewCon("Ref", refParameter), Args: []types.Type{value}}
+	}
+	cell := c.freshType()
+	cellRef := refType(cell)
+	c.env["Ref"] = types.Record(
+		types.Entry{Label: "new", Type: types.Arrow(cell, cellRef)},
+		types.Entry{Label: "get", Type: types.Arrow(cellRef, cell)},
+		types.Entry{Label: "set", Type: types.Arrow(cellRef, types.Arrow(cell, types.Unit))},
+		types.Entry{Label: "eq", Type: types.Arrow(cellRef, types.Arrow(cellRef, types.Bool))},
+	)
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
 		e := types.Type(a)

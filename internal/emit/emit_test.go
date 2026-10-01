@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -245,6 +246,44 @@ process.stdout.write(String(value));
 	}
 	if got := string(out); got != "hello" {
 		t.Fatalf("got %q, want %q", got, "hello")
+	}
+}
+
+func TestRefOperationsEmitAndRunUnderNode(t *testing.T) {
+	program := checkSource(t, "ref.quill", `
+type Checks = | Checked { after: int, same: bool, distinct: bool }
+cell = Ref.new(1)
+setResult = Ref.set(cell, 2)
+other = Ref.new(2)
+main = succeed(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinct: Ref.eq(cell, other) })
+`)
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`
+import { run } from "./program.mjs";
+const exit = run();
+const [value, ok] = exit.value();
+if (!ok) process.exit(1);
+process.stdout.write(JSON.stringify(value));
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\n%s", err, out, src)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	want := map[string]any{"tag": "Checked", "after": float64(2), "same": true, "distinct": false}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }
 

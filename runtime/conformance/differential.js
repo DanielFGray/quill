@@ -76,7 +76,7 @@ function buildValue(raw) {
   if (raw === null) {
     return null;
   }
-  if (typeof raw === 'number' || typeof raw === 'string') {
+  if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') {
     return raw;
   }
   if (typeof raw !== 'object') {
@@ -104,7 +104,7 @@ function buildError(raw) {
 }
 
 function renderValue(value) {
-  if (value === null || typeof value === 'number' || typeof value === 'string') {
+  if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
     return value;
   }
   if (value instanceof Clock) {
@@ -145,6 +145,22 @@ function fieldOf(value, name) {
 // in nothing a case in the corpus can reach.
 function build(ctx, node, arg) {
   switch (node.tag) {
+    case 'ref': {
+      const cell = rt.RefNew(node.value);
+      switch (node.name) {
+        case 'get':
+          return rt.Succeed(rt.RefGet(cell));
+        case 'set':
+          rt.RefSet(cell, node.by);
+          return rt.Succeed(rt.RefGet(cell));
+        case 'eq-same':
+          return rt.Succeed(rt.RefEq(cell, cell));
+        case 'eq-distinct':
+          return rt.Succeed(rt.RefEq(cell, rt.RefNew(node.value)));
+        default:
+          throw new Error(`the ref node names unknown operation ${JSON.stringify(node.name)}`);
+      }
+    }
     case 'succeed':
       return rt.Succeed(buildValue(node.value));
     case 'fail':
