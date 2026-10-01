@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"quill/internal/checker"
 	"quill/internal/emit"
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // TestCompilerTypesSourcesParseAndCheck pins every Quill file under
@@ -94,19 +97,7 @@ func runQuillMain(t *testing.T, rel string) map[string]any {
 
 func runCompilerTypesSource(t *testing.T, name, source string) map[string]any {
 	t.Helper()
-	file, parseErrors := syntax.Parse(name, source)
-	if len(parseErrors) != 0 {
-		t.Fatalf("parse: %v", parseErrors)
-	}
-	program, checkErrors := checker.Check(file)
-	if len(checkErrors) != 0 {
-		t.Fatalf("check: %v", checkErrors)
-	}
-	runtime, err := filepath.Abs("../runtime/js/index.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := emit.Emit(program, runtime)
+	js := emitCompilerTypesSource(t, name, source)
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "program.mjs")
 	if err := os.WriteFile(mod, []byte(js), 0o600); err != nil {
@@ -133,6 +124,142 @@ process.stdout.write(JSON.stringify(value));
 	}
 	return got
 }
+
+func emitCompilerTypesSource(t *testing.T, name, source string) string {
+	t.Helper()
+	file, parseErrors := syntax.Parse(name, source)
+	if len(parseErrors) != 0 {
+		t.Fatalf("parse: %v", parseErrors)
+	}
+	program, checkErrors := checker.Check(file)
+	if len(checkErrors) != 0 {
+		t.Fatalf("check: %v", checkErrors)
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return emit.Emit(program, runtime)
+}
+
+// Measure diagnostic inputs in fresh Node processes. This does not replace,
+// skip, catch, or resize any of the full-size oracle assertions.
+func TestCompilerTypesRecursionMeasurements(t *testing.T) {
+	var goChain types.Type = types.Int
+	for range 20000 {
+		goChain = types.Arrow(goChain, types.Bool)
+	}
+	var walkGo func(types.Type) int
+	walkGo = func(typ types.Type) int {
+		if fn, ok := typ.(types.Func); ok {
+			return 1 + walkGo(fn.Domain())
+		}
+		return 0
+	}
+	start := time.Now()
+	if got := walkGo(goChain); got != 20000 {
+		t.Fatalf("Go recursive descent visited %d functions, want 20000", got)
+	}
+	t.Logf("Go direct non-tail descent: depth=20000 PASS, elapsed=%s", time.Since(start))
+	source := compilerTypesSource(t, "compiler/types/recursion_probes.quill")
+	js := emitCompilerTypesSource(t, "recursion_probes.quill", string(source))
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "measure.mjs")
+	if err := os.WriteFile(runner, []byte(recursionMeasurementRunner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tail", "uncurriedTail", "build", "nodes", "pairs", "descent", "shared", "deep"} {
+		t.Run(name, func(t *testing.T) {
+			measureCompilerTypesBoundary(t, runner, name)
+		})
+	}
+}
+
+func measureCompilerTypesBoundary(t *testing.T, runner, name string) {
+	t.Helper()
+	low, high := 0, 20000
+	if ok, _ := measureCompilerTypesDepth(t, runner, name, low); !ok {
+		t.Fatal("zero-depth control failed")
+	}
+	if ok, _ := measureCompilerTypesDepth(t, runner, name, high); ok {
+		t.Logf("%s: depth %d passed; no boundary in measured range", name, high)
+		return
+	}
+	for high-low > 1 {
+		mid := low + (high-low)/2
+		if ok, _ := measureCompilerTypesDepth(t, runner, name, mid); ok {
+			low = mid
+		} else {
+			high = mid
+		}
+	}
+	passed, _ := measureCompilerTypesDepth(t, runner, name, low)
+	failed, trace := measureCompilerTypesDepth(t, runner, name, high)
+	if !passed || failed {
+		t.Fatalf("boundary was not repeatable: pass at %d=%v; pass at %d=%v", low, passed, high, failed)
+	}
+	t.Logf("%s: last passing depth=%d; first failing depth=%d; %s", name, low, high, trace)
+}
+
+func measureCompilerTypesDepth(t *testing.T, runner, name string, depth int) (bool, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "node", runner, name, strconv.Itoa(depth)).CombinedOutput()
+	if err == nil {
+		if string(out) != "true" {
+			t.Fatalf("%s depth %d: assertion returned %q", name, depth, out)
+		}
+		return true, ""
+	}
+	if ctx.Err() != nil || !strings.Contains(string(out), "RangeError: Maximum call stack size exceeded") {
+		t.Fatalf("%s depth %d: unexpected failure: %v\n%s", name, depth, err, out)
+	}
+	frame := regexp.MustCompile(`(?:program|measure)\.mjs:\d+:\d+`).Find(out)
+	if frame == nil {
+		t.Fatalf("stack overflow has no emitted frame:\n%s", out)
+	}
+	return false, "RangeError: Maximum call stack size exceeded at " + string(frame)
+}
+
+const recursionMeasurementRunner = `
+import * as q from './program.mjs';
+const [name, text] = process.argv.slice(2);
+const depth = Number(text);
+let result;
+if (name === 'uncurriedTail') {
+  const count = (remaining, total) => remaining === 0 ? total : count(remaining - 1, total + 1);
+  result = count(depth, 0) === depth;
+} else if (name === 'nodes' || name === 'pairs') {
+  const left = q.arrow(q.tyInt)(q.tyBool);
+  const right = q.arrow(q.tyInt)(q.tyBool);
+  let list = { tag: 'Nil' };
+  const item = name === 'nodes' ? q.nodeKey(left) : { tag: 'MkPair', left, right };
+  for (let i = 0; i < depth; i++) list = { tag: 'Cons', head: item, tail: list };
+  const query = q.arrow(q.tyInt)(q.tyBool);
+  result = name === 'nodes' ? !q.seenHas(list)(q.nodeKey(query)) : !q.pairSeen(list)(query)(right);
+} else if (name === 'descent') {
+  let type = q.tyInt;
+  for (let i = 0; i < depth; i++) type = q.arrow(type)(q.tyBool);
+  result = q.walkFunctions(type) === depth;
+} else if (name === 'build') {
+  let type = q.buildFunctions(depth);
+  let actual = 0;
+  while (type.tag === 'TyFunc') {
+    if (q.funcDomain(type.parts).name !== 'bool') throw new Error('builder domain mismatch');
+    actual++;
+    type = q.funcCodomain(type.parts);
+  }
+  result = actual === depth && type.tag === 'TyPrim' && type.name === 'int';
+} else {
+  result = q[name + 'Probe'](depth);
+}
+if (result !== true) throw new Error('probe assertion failed');
+process.stdout.write('true');
+`
 
 // Each entry ports one Go Test function. Subcases retain its concrete inputs,
 // substitutions, and diagnostics; all assertions execute the Quill library.

@@ -57,15 +57,85 @@ unchanged. The full test suite is therefore red, not complete.
 
 ### Stack-safe execution
 
-Full-size probes fail with `RangeError: Maximum call stack size exceeded`.
-The shared unification fails in recursive pair lookup. The deep chain fails in
-recursive node lookup. The pathological case fails while constructing the
-20,000-level input, before that input reaches the unifier.
+The first failing operations are port artifacts. They are not all inherent
+recursion in the Go algorithm. A separate measurement also demonstrates a limit
+on genuine recursive descent in emitted Quill.
 
-The generated JavaScript uses native calls for Quill recursion, including list
-scans. A compiler/runtime change for stack-safe execution is outside this slice's
-paths. No Node stack flag, smaller input, skipped assertion, or expected-error
-replacement is used to make these cases pass.
+| Full-size oracle | Failing input depth | Emitted failure site | Go at the same depth | Classification of the first failure |
+| --- | ---: | --- | --- | --- |
+| `TestSharedSubtermsUnifyIsLinear` | 500 | `program.mjs:926:74`, `pairSeen` | PASS, 0.00 s at Go's displayed precision | Artifact: recursive list lookup replaces Go's map lookup in `unify.go:162-170`. Recursive unifier descent remains underneath it. |
+| `TestDeepChainUnifies` | 2000 | `program.mjs:197:54`, `seenHas` | PASS, 0.01 s | Artifact: recursive list lookup replaces Go's visited-node map access in `unify.go:61-70`. The surrounding `register` descent is recursive in Go too. |
+| `TestPathologicalDoesNotHang` | 20000 | `program.mjs:93:32` and `1616:94`, `arrow`/`deepType` | PASS, 0.10 s for both subcases | Artifact: recursive construction replaces the loop in `unify_test.go:602-606`. This input never reaches unification, so its Quill unifier cost is unproven. |
+
+These line numbers are from the full-size oracle modules, not the diagnostic
+module below. Go times come from a fresh safe test run and include the original
+assertions. The 60-second Quill deadline remains in place. No stack flag, catch,
+trampoline, reduced oracle input, or expected-error replacement is used.
+
+#### Reproducible depth measurements
+
+`recursion_probes.quill` and `TestCompilerTypesRecursionMeasurements` separate
+construction, lookup, and descent. The harness runs each diagnostic depth in a
+fresh Node process, searches between 0 and 20000, and reruns both sides of the
+observed boundary. Stack overflow is an uncaught child-process error. The
+original oracle cases still fail the gate normally.
+
+```sh
+./script/safe-go-test.sh ./program/ -run TestCompilerTypesRecursionMeasurements -v
+```
+
+Observed on Node v26.3.0 with default stack settings:
+
+| Diagnostic operation | Last passing depth | First failing depth | Emitted frame |
+| --- | ---: | ---: | --- |
+| Shared, same-shape unification | 441 | 442 | `program.mjs:164:42`, key comparison during pair lookup |
+| Plain, same-shape unification | 441 | 442 | `program.mjs:164:42`, key comparison during pair lookup |
+| Recursive pathological-style construction | 9236 | 9237 | `program.mjs:93:91`, `arrow` |
+| Node lookup, with its input built by a host loop | 4637 | 4638 | `program.mjs:180:47`, key comparison |
+| Pair lookup, with its input built by a host loop | 2980 | 2981 | `program.mjs:164:42`, key comparison |
+| Non-tail structural descent, without building or lookup | 3210 | 3211 | `program.mjs:1502:3`, `walkFunctions` |
+| Curried scalar tail recursion | 9631 | 9632 | `program.mjs:1486:63`, `countTail` |
+| Uncurried JavaScript scalar tail recursion | 8944 | 8945 | `measure.mjs:7:39` |
+
+The host loops prepare diagnostic inputs or inspect results; they do not replace
+any oracle operation. The non-tail descent visits a literal expected number of
+function nodes. Its Go counterpart uses the same recursive descent and passes
+at depth 20000 in 1.830239 ms in this run.
+
+The numbers depend on Node, emitted call structure, and available stack. They
+are measurements, not portable language constants. Two earlier measurements
+differed by one frame for scalar recursion and construction. The depth-442
+unification boundary was unchanged.
+
+#### What limits the port and the language
+
+The collection scans and input builder add recursion that Go does not have.
+Fixing those artifacts faithfully needs iteration and map access. Quill has no
+loop production in grammar P30-P44; `regress/geo-d3-while.quill` records the parse
+rejection. `Checker.installBuiltins` supplies Ref and effect constructors, but
+no map or iteration operation. Replacing a loop with another recursive helper
+does not remove the stack cost. A new map algorithm or trampoline would change
+the specified implementation and is not a fix in this slice.
+
+There is also an inherent execution limit. Go `register`, `unifyNodes`, and
+`adjustSeen` contain recursive structural descent. Emitted Quill uses native
+JavaScript calls for that descent. The isolated depth-3211 failure proves this
+limit without the port's builder or collection scans. This part is a limit of
+the language as compiled today, not a mistake in the tested recursive algorithm.
+A Quill user should expect such a walk to fail at depth 3211 in this measured
+environment, while its Go counterpart succeeds at depth 20000. The current
+unifier fails earlier, at depth 442, because lookup and descent share the stack.
+
+Currying is not established as the primary cause. The scalar curried and
+uncurried controls both overflow; the curried control reaches slightly farther
+in this run. Intermediate argument closures return before later arguments run.
+Recursive calls and match-dispatch IIFEs retain native frames. These measurements
+do not quantify closure allocation or prove that uncurrying the compiler would
+fix the unifier.
+
+The necessary language/compiler/runtime work is outside this slice's owned
+paths. No unifier algorithm or original oracle assertion was changed to conceal
+these limits. The full gate remains red.
 
 ### Maps and string ordering
 
