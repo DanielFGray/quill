@@ -168,12 +168,26 @@ func TestCompilerTypesRecursionMeasurements(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "measure.mjs")
-	if err := os.WriteFile(runner, []byte(recursionMeasurementRunner), 0o600); err != nil {
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runnerSource := strings.Replace(recursionMeasurementRunner, "RUNTIME_MODULE", strconv.Quote(runtime), 1)
+	if err := os.WriteFile(runner, []byte(runnerSource), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"tail", "uncurriedTail", "build", "nodes", "pairs", "descent", "shared", "deep"} {
 		t.Run(name, func(t *testing.T) {
 			measureCompilerTypesBoundary(t, runner, name)
+		})
+	}
+	for _, name := range []string{"effectTail", "effectBuild"} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			if passed, trace := measureCompilerTypesDepth(t, runner, name, 20000); !passed {
+				t.Fatalf("effect trampoline failed at depth 20000: %s", trace)
+			}
+			t.Logf("%s: depth=20000 PASS, elapsed=%s (includes Node startup)", name, time.Since(start))
 		})
 	}
 }
@@ -227,9 +241,16 @@ func measureCompilerTypesDepth(t *testing.T, runner, name string, depth int) (bo
 
 const recursionMeasurementRunner = `
 import * as q from './program.mjs';
+import runtime from RUNTIME_MODULE;
+const { Run } = runtime;
 const [name, text] = process.argv.slice(2);
 const depth = Number(text);
 let result;
+const effectValue = effect => {
+  const [value, ok] = Run(effect).value();
+  if (!ok) throw new Error('effect probe failed');
+  return value;
+};
 if (name === 'uncurriedTail') {
   const count = (remaining, total) => remaining === 0 ? total : count(remaining - 1, total + 1);
   result = count(depth, 0) === depth;
@@ -245,8 +266,10 @@ if (name === 'uncurriedTail') {
   let type = q.tyInt;
   for (let i = 0; i < depth; i++) type = q.arrow(type)(q.tyBool);
   result = q.walkFunctions(type) === depth;
-} else if (name === 'build') {
-  let type = q.buildFunctions(depth);
+} else if (name === 'effectTail') {
+  result = effectValue(q.countTailEffect(depth)(0)) === depth;
+} else if (name === 'build' || name === 'effectBuild') {
+  let type = name === 'build' ? q.buildFunctions(depth) : effectValue(q.buildFunctionsEffect(depth));
   let actual = 0;
   while (type.tag === 'TyFunc') {
     if (q.funcDomain(type.parts).name !== 'bool') throw new Error('builder domain mismatch');

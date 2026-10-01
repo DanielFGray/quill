@@ -70,7 +70,28 @@ on genuine recursive descent in emitted Quill.
 These line numbers are from the full-size oracle modules, not the diagnostic
 module below. Go times come from a fresh safe test run and include the original
 assertions. The 60-second Quill deadline remains in place. No stack flag, catch,
-trampoline, reduced oracle input, or expected-error replacement is used.
+reduced oracle input, or expected-error replacement is used. No trampoline has
+been applied to the production library or oracle.
+
+#### Tail positions and trampoline verdicts
+
+Quill does not optimize plain tail calls. In this direct port, Quill's lack of
+maps and loops turns Go map lookup into a recursive list scan, and a scan of
+length N retains at least N native call frames, plus match-dispatch frames.
+
+| Case | First failing operation | Structural descent after that operation | Trampoline verdict |
+| --- | --- | --- | --- |
+| Shared subterms, depth 500 | `pairSeen` calls itself in tail position. Go `seenPair` uses constant-time map access at `unify.go:162-170`, not a scan. | Go registration at `unify.go:90-93` is non-tail: more children and completion work remain. The recursive domain call at `189-191` is non-tail; the codomain return at `192` is tail position. The shared-chain builder is also non-tail. | No as a complete map-port fix: a tail trampoline would remove scan stack growth but leave linear lookup and quadratic aggregate scan cost. Structural descent needs continuation handling, not only tail-call elimination. |
+| Deep chain, depth 2000 | `seenHas` calls itself in tail position. Go registration uses the node map at `unify.go:61-70`. | The same non-tail registration at `90-93` remains. This chain grows through the domain, so unification repeatedly takes the non-tail call at `189-191`, not only the tail codomain call at `192`. | No as a complete map-port fix. Tail trampolining helps the scan's stack only. A continuation trampoline could also handle the non-tail structural walk. |
+| Pathological input, depth 20000 | `deepType` is non-tail: `arrow(tyBool)(...)` must run after recursion returns. Its Go counterpart is the builder loop at `unify_test.go:602-606`. | Construction fails before registration. If construction succeeds, registration at `unify.go:90-93` still needs completion continuations. The recursive builder grows through the codomain; a function-to-function walk would use the tail return at `192`, after the non-tail domain call at `189-191`. This case binds a variable to the deep type, so that comparison is not proof of its later binding/adjustment cost. | No for a tail-only trampoline. Yes for a continuation trampoline as a stack mechanism, or language iteration for the original builder. Neither fixes map cost or proves the full pathological case passes. |
+
+No second overflow after removing the first failing operation has been measured
+in these full-size oracle cases. Their later recursion is classified from source,
+not reported as an observed failure. The isolated structural-descent depth below
+demonstrates the execution risk; it is not a new depth limit for each oracle.
+
+Go does not guarantee proper tail-call optimization. Its growable goroutine
+stack explains why these recursive Go walks can pass without such optimization.
 
 #### Reproducible depth measurements
 
@@ -84,7 +105,8 @@ original oracle cases still fail the gate normally.
 ./script/safe-go-test.sh ./program/ -run TestCompilerTypesRecursionMeasurements -v
 ```
 
-Observed on Node v26.3.0 with default stack settings:
+Round-0 measurements on Node v26.3.0 with default stack settings (emitted line
+numbers refer to that diagnostic module):
 
 | Diagnostic operation | Last passing depth | First failing depth | Emitted frame |
 | --- | ---: | ---: | --- |
@@ -110,12 +132,32 @@ unification boundary was unchanged.
 #### What limits the port and the language
 
 The collection scans and input builder add recursion that Go does not have.
-Fixing those artifacts faithfully needs iteration and map access. Quill has no
-loop production in grammar P30-P44; `regress/geo-d3-while.quill` records the parse
-rejection. `Checker.installBuiltins` supplies Ref and effect constructors, but
-no map or iteration operation. Replacing a loop with another recursive helper
-does not remove the stack cost. A new map algorithm or trampoline would change
-the specified implementation and is not a fix in this slice.
+Quill has no loop production in grammar P30-P44;
+`regress/geo-d3-while.quill` records the parse rejection.
+`Checker.installBuiltins` supplies Ref and effect constructors, but no map or
+iteration operation. A trampoline changes the calling convention, not the
+unifier algorithm. It can remove stack growth without repairing the different
+collection cost. Map support and iteration remain needed for a faithful cost
+model. These language changes are outside this slice's owned paths.
+
+The existing effect runtime already has a trampoline: `effect.js:35-40`
+represents steps and parks, `FlatMap` at `77-88` installs continuations, and
+`fiber.js:178-205` advances them without a native call per recursive link.
+It can support both tail recursion and non-tail recursion with pending work.
+The diagnostic `countTailEffect` and `buildFunctionsEffect` both pass at depth
+20000. They take 35.27 ms and 76.80 ms, respectively, including Node startup
+in the measured run. The builder retains arrow construction after recursion.
+Removing their initial delayed bind makes both diagnostic assertions fail with
+stack overflow at that same depth. The delay was restored before reporting.
+
+This proves the mechanism, not an oracle fix. Direct use changes plain return
+types to `Effect` and requires callers to sequence them. There is no Quill
+builtin that runs an Effect and returns its plain value; the emitter calls
+JavaScript `Run` at the program boundary. Using the mechanism transparently for
+plain recursion needs compiler-generated continuations and a driver boundary,
+or an explicit library-wide effect API change. No such change was made in this
+slice. A tail-only trampoline would not handle the builder and registration's
+pending work; a continuation trampoline can.
 
 There is also an inherent execution limit. Go `register`, `unifyNodes`, and
 `adjustSeen` contain recursive structural descent. Emitted Quill uses native
