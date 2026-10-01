@@ -1,0 +1,287 @@
+package emit
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"quill/internal/checker"
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+func TestCleanExamplesEmit(t *testing.T) {
+	files, err := filepath.Glob("../../examples/*.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clean []string
+	for _, path := range files {
+		base := filepath.Base(path)
+		if base == "g-rejected.quill" || base == "h-non-exhaustive-match.quill" {
+			continue
+		}
+		clean = append(clean, path)
+	}
+	if len(clean) != 9 {
+		t.Fatalf("want 9 clean examples, found %d", len(clean))
+	}
+	runtime := absRuntime(t)
+	for _, path := range clean {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			program := checkFile(t, path)
+			src := Emit(program, runtime)
+			if src == "" {
+				t.Fatal("empty emission")
+			}
+			if strings.Contains(src, "throw new Error(\"foreign") {
+				t.Fatalf("foreign surface failed:\n%s", src)
+			}
+		})
+	}
+}
+
+func TestEmittedModuleIsESMWithPurity(t *testing.T) {
+	program := checkSource(t, "pure.quill", `
+add = x -> y -> x + y
+total = add(1)(2)
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, `import { createRequire } from "node:module"`) {
+		t.Fatal("want ES module import")
+	}
+	if !strings.Contains(src, "export {") {
+		t.Fatal("want export")
+	}
+	if !strings.Contains(src, "/* @__PURE__ */") {
+		t.Fatal("want purity annotations")
+	}
+	if strings.Count(src, "/* @__PURE__ */") < 2 {
+		t.Fatalf("want purity on each top-level binding, got:\n%s", src)
+	}
+}
+
+func TestLiteralsNamesBindings(t *testing.T) {
+	program := checkSource(t, "lit.quill", `
+greeting = "quill"
+shout = s -> s ++ "!"
+shouted = shout(greeting)
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `"quill"`)
+	assertContains(t, src, `(s) =>`)
+	assertContains(t, src, `shout(greeting)`)
+}
+
+func TestLambdasCurried(t *testing.T) {
+	program := checkSource(t, "curry.quill", `
+add = x -> y -> x + y
+total = add(1)(2)
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `(x) => (y) =>`)
+	assertContains(t, src, `add(1)(2)`)
+}
+
+func TestConstructorsTagged(t *testing.T) {
+	program := checkSource(t, "adt.quill", `
+type Shape =
+  | Circle { radius: float }
+  | Rect { width: float, height: float }
+
+box = Rect { width: 2.0, height: 3.0 }
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `tagged("Rect"`)
+	assertContains(t, src, `width:`)
+	assertContains(t, src, `height:`)
+}
+
+func TestMatchDispatchesOnTag(t *testing.T) {
+	program := checkSource(t, "match.quill", `
+type Shape =
+  | Circle { radius: float }
+  | Square { side: float }
+
+area = shape -> match shape {
+  Circle { radius: r } -> r,
+  Square { side: s } -> s
+}
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `v.tag === "Circle"`)
+	assertContains(t, src, `v.tag === "Square"`)
+	if strings.Contains(src, "default") {
+		t.Fatal("match must not emit a default arm")
+	}
+}
+
+func TestDoBlockUsesFlatMap(t *testing.T) {
+	program := checkSource(t, "doblock.quill", `
+foreign getName : unit -> { io: getName: unit -> string }
+foreign countChars : string -> { count: countChars: string -> int }
+
+title = do {
+  name <- getName(()),
+  countChars(name)
+}
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, "FlatMap")
+	assertContains(t, src, "Service(\"io\")")
+	assertContains(t, src, "Service(\"count\")")
+}
+
+func TestOperators(t *testing.T) {
+	program := checkSource(t, "ops.quill", `
+sum = 1 + 2
+name = "a" ++ "b"
+neg = -5
+eq = sum == 3
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `(1 + 2)`)
+	assertContains(t, src, `("a" + "b")`)
+	assertContains(t, src, `(-5)`)
+	assertContains(t, src, `===`)
+}
+
+func TestForeignCallbackAdapter(t *testing.T) {
+	// Parentheses are union syntax in Quill, so a function-typed domain cannot be
+	// written in source. Build the foreign binding's type directly: the host
+	// apply takes a curried Quill callback and one int.
+	callback := types.Arrow(types.Int, types.Int)
+	hostFn := types.Arrow(callback, types.Arrow(types.Int, types.Int))
+	surface := types.Member("apply", hostFn, types.RowEmpty{})
+	cap := types.Member("fn", surface, types.RowEmpty{})
+	effect := types.Apply{Con: types.Effect, Args: []types.Type{types.Int, types.RowEmpty{}, cap}}
+	declared := types.Arrow(callback, types.Arrow(types.Int, effect))
+	program := &checker.Program{
+		Bindings: []checker.Binding{{Name: "apply", Type: declared}},
+	}
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, "adapt(")
+	assertContains(t, src, `Service("fn")`)
+}
+
+func TestMainRunsUnderNode(t *testing.T) {
+	program := checkFile(t, "../../examples/j-do-failure.quill")
+	runtime := absRuntime(t)
+	src := Emit(program, runtime)
+
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const lines = [];
+const host = new Map([
+  ["out", {
+    printLine(s) { lines.push(s); return null; },
+  }],
+]);
+const exit = run(host);
+const [value, ok] = exit.value();
+if (!ok) {
+  const [cause] = exit.cause();
+  console.error("failed", cause);
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(lines));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", runner)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
+	}
+	var lines []string
+	if err := json.Unmarshal(out, &lines); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	want := []string{"before", "stopped: middle step"}
+	if len(lines) != len(want) {
+		t.Fatalf("lines = %#v, want %#v", lines, want)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Fatalf("lines = %#v, want %#v", lines, want)
+		}
+	}
+}
+
+func TestMainSucceedValueUnderNode(t *testing.T) {
+	program := checkSource(t, "hello.quill", `
+main = succeed("hello")
+`)
+	runtime := absRuntime(t)
+	src := Emit(program, runtime)
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`
+import { run } from "./program.mjs";
+const exit = run();
+const [value, ok] = exit.value();
+if (!ok) process.exit(1);
+process.stdout.write(String(value));
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\n%s", err, out, src)
+	}
+	if got := string(out); got != "hello" {
+		t.Fatalf("got %q, want %q", got, "hello")
+	}
+}
+
+func checkFile(t *testing.T, path string) *checker.Program {
+	t.Helper()
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checkSource(t, path, string(source))
+}
+
+func checkSource(t *testing.T, name, source string) *checker.Program {
+	t.Helper()
+	parsed, parseErrors := syntax.Parse(name, source)
+	if len(parseErrors) > 0 {
+		t.Fatalf("parse: %v", parseErrors)
+	}
+	program, diagnostics := checker.Check(parsed)
+	if len(diagnostics) > 0 {
+		t.Fatalf("check: %v", diagnostics)
+	}
+	return program
+}
+
+func absRuntime(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func assertContains(t *testing.T, src, frag string) {
+	t.Helper()
+	if !strings.Contains(src, frag) {
+		t.Fatalf("missing %q in:\n%s", frag, src)
+	}
+}
