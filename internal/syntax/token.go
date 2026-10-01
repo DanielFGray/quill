@@ -31,6 +31,8 @@ const (
 	Type
 	Error
 	Main
+	Let
+	Rec
 	Do
 	Match
 	True
@@ -96,6 +98,7 @@ func (k Kind) String() string {
 
 var vocabulary = map[string]Kind{
 	"foreign": Foreign, "type": Type, "error": Error, "main": Main,
+	"let": Let, "rec": Rec,
 	"do": Do, "match": Match, "true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,

@@ -48,6 +48,7 @@ This exception does not permit `main` in an expression, a type, or a field.
 ```
 do        match     true      false
 type      error     foreign   main
+let       rec
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
@@ -74,7 +75,7 @@ P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ]
 P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
-P29  ReservedType::= "Effect" | "never" | "int" | "string" | "bool" | "float"
+P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
                     | "unit" | "bytes"
 ```
 
@@ -145,12 +146,12 @@ already known.
 
 ### Types are values, not syntax waiting to be converted (D16)
 
-A `Type` in this grammar is a type value. `foreign readFile : string -> { io:
-readFile: string -> bytes }` parses to a type, not to a syntax node that a later
-pass turns into one. So the grammar has no separate category for a written type:
-P20 is the only type nonterminal, and P13, P17, and P19 all hand a P20 to the same
-consumer. An annotation is not a distinct syntactic thing that gets converted; it
-is a type, written where a type goes.
+A `Type` in this grammar is a type value. `foreign fileOps : { file: { readFile:
+string -> bytes } }` parses to a type, not to a syntax node that a later pass
+turns into one. So the grammar has no separate category for a written type:
+P20 is the only type nonterminal, and P13, P17, P17c and P19 all hand a P20 to
+the same consumer. An annotation is not a distinct syntactic thing that gets
+converted; it is a type, written where a type goes.
 
 Two consequences, and both shrink the grammar instead of growing it:
 
@@ -168,7 +169,8 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | TypeSig | MainDecl | ValueDecl
+P12  Decl          ::= ForeignDecl | TypeDecl | ErrorDecl | TypeSig | MainDecl
+                    | ValueDecl | RecDecl
 P13  ForeignDecl   ::= "foreign" LowerName ":" Type
 P14  TypeDecl      ::= "type" UpperName "=" "|" Constructor { "|" Constructor }
 P15  Constructor   ::= UpperName [ BracedFields ]
@@ -176,14 +178,21 @@ P16  ErrorDecl     ::= "error" UpperName BracedFields
 P17  ValueDecl     ::= LowerName [ ":" Type ] "=" Expr
 P17a TypeSig       ::= LowerName ":" Type
 P17b MainDecl      ::= "main" [ ":" Type ] "=" Expr
+P17c RecDecl       ::= "let" "rec" LowerName [ ":" Type ] "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
-no `def`, no `let`, and no separate function declaration, because a function has
-no other property.
+no `def` and no separate function declaration, because a function has no other
+property.
+
+`let rec` is the one keyword a binding carries (P17c), and it carries exactly
+one fact: the name is bound inside its own body. Everything else about P17c is
+P17, so the two forms differ in scope and in nothing else. Decoding a nested
+structure is a recursive descent, so without P17c the first real program cannot
+be written at all (D35).
 
 A type declaration is a type name plus a list of constructors, and an error
 declaration is a name plus its fields. Both take named fields (P18, P19): a
@@ -216,44 +225,91 @@ not two declarations of different values.
 `MainDecl` declares the program's entry point. Its annotation is optional and
 checks the inferred type once. Without an annotation, the boundary rule S4 still
 applies. The reserved word `main` cannot name an ordinary value or be referenced
-as a value.
+as a value, and P17c will not take it either: the reserved-word exception is
+granted to the head of P17b and to nothing else, so `let rec main` has no
+derivation.
+
+### `let rec` is monomorphic (D35)
+
+```
+let rec go = xs -> match xs {
+  Nil -> 0,
+  Cons { head: h, tail: t } -> h + go(t)
+}
+```
+
+The binding is MONOMORPHIC. Infer the body's type with `go : t` assumed, then
+unify that with the type of the whole binding. Inference still happens; the
+binding's own type is merely fixed while its body is inferred, which is what
+composes with D9.
+
+Monomorphic is the principled choice rather than a small one: generalising a
+binding whose body performs effects is unsound, because the binding can then be
+duplicated at two different effect rows. The alternative forms were rejected for
+reasons that belong here rather than in the epic. A dedicated `rec f x = e`
+costs more productions and says again what the lambda already says. A
+fix-point combinator needs no grammar change at all, but a user who writes
+`let rec` is a user this language is for.
+
+Two things the grammar does NOT settle, stated so a later agent does not have to
+guess. First, `P17c` is a declaration and P30 `Expr` has no declaration
+alternative, so `let rec` cannot appear inside an expression and cannot nest;
+a `do` bind (P36) remains the only local binding. Second, whether a plain
+binding that names itself resolves is a checker question, not a grammar one -
+section 14 records the derivation that settled it.
 
 ## 4. `foreign` declarations
 
+A `foreign` declaration introduces ONE ROW ENTRY PER CAPABILITY, and that
+entry's value is a BRACED RECORD OF FUNCTIONS (D34, which amends D5).
+
 ```
-foreign readFile : string -> { io: readFile: string -> bytes }
+foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }
 ```
 
-The row entry is inside the type, and that is the whole design (D5). The
-declaration's type states which requirement it introduces, so the compiler reads
-the row label and the field name out of the type and derives the runtime key from
-them: `io.readFile`. Nothing else names the key. In Effect v4 the equivalent is a
-string the author writes twice and the runtime looks up in a
-`ReadonlyMap<string, any>` (Context.ts:68 `readonly key: string`, Context.ts:471),
-so a mismatch between the two names is not a type error, it is a `Map.get` that
-returns `undefined` at run time. Here there is no second name to get wrong: S9
-requires the declaration's name to be a field of the row entry's type whose type
-is the arrow's codomain, so `foreign readFile : string -> { io: other: string ->
-bytes }` fails to compile instead of returning `undefined` later.
+`file` is the capability and its value is the whole surface the host provides
+for that one capability. Adding a function to the surface adds a member of the
+record; it does not add a capability. So a program needing two functions from
+one filesystem declares one capability rather than two, and never has to merge
+two rows to combine them.
+
+**NO PRODUCTION CHANGED.** P21 is `LowerName ":" Type` and takes any type as a
+label's value, and P25 nests, so a record-valued row entry already derived
+before D34. What D34 changes is what a row entry MEANS. D5 read one entry as one
+function; it is now one capability. Section 14 holds the derivation that was
+checked before the amendment.
+
+The declaration's type still states the requirement it introduces, so the
+compiler reads the row label out of the type and derives the runtime key from
+the CAPABILITY and its record type: `file`. Nothing else names the key. In
+Effect v4 the equivalent is a string the author writes twice and the runtime
+looks up in a `ReadonlyMap<string, any>` (Context.ts:68 `readonly key: string`,
+Context.ts:471), so a mismatch between the two names is not a type error, it is
+a `Map.get` that returns `undefined` at run time. Here there is no second name
+to get wrong, and D34 makes that stronger rather than weaker: the declaration's
+own name is no longer part of the contract at all, so there is nothing left to
+disagree with the key.
 
 One declaration introduces one row entry, and the entry's label must be unique
-across the program's `foreign` declarations. The reason is the settled unifier: a
-row entry is a label with one type, and two entries with the same label must have
-the same type, so one label carries one primitive. A service with several methods
-today needs one label per method:
+across the program's `foreign` declarations (S9). The reason is the settled
+unifier: a row entry is a label with one type, and two entries with the same
+label must have the same type. Under D34 the entry is a record rather than a
+function, so the type is the record and the rule is unchanged in form - one
+label, one type - and a program cannot write two different surfaces under one
+capability.
 
-```
-foreign readFile  : string -> { file: readFile: string -> bytes }
-foreign sizeOf    : bytes -> { stat: sizeOf: bytes -> int }
-```
+What D34 removed is the limit the old shape needed. This used to be the
+sentence:
 
-Both live in one row, `file` and `stat` are different entries, and the row merges.
-A service with several methods under one label is not expressible in this
-grammar. It would need a row-valued entry type and a unifier that merges two rows
-field-wise when their labels match, and the settled unifier rejects two entries
-with the same label and different types instead. That is a change to the type
-representation and the unifier, not to the grammar, so it is left as a limit
-rather than designed around here.
+> A service with several methods under one label is not expressible in this
+> grammar. It would need a row-valued entry type and a unifier that merges two
+> rows field-wise when their labels match.
+
+A row-valued entry type is what P21 already accepted, so the limit was never a
+grammar limit and the grammar said so. It is deleted rather than restated, and
+the capability surface is what a host binds: the browser and the server provide
+`file` by different implementations of the same surface, which is D33 tested by
+a program rather than argued about.
 
 ## 5. Expressions
 
@@ -421,8 +477,8 @@ main = do {
 }
 ```
 
-Now `main : Effect[unit, never, { file: readFile: string -> bytes,
-out: printLine: string -> unit }]`. The requirements row is not the host's
+Now `main : Effect[unit, never, { file: { readFile: string -> bytes },
+out: { printLine: string -> unit } }]`. The requirements row is not the host's
 business; the host provides it. The error row is the programmer's, and in this
 grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
@@ -496,9 +552,11 @@ S7   Types, constructors, and values share one flat namespace per file. A
      duplicate name is an error.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
-S9   A foreign declaration's type is an arrow whose codomain is a braced set with
-     exactly one entry, and the declaration's name is a field of that entry's
-     type whose type is the codomain.
+S9   A foreign declaration's type is a braced set with exactly one entry. That
+     entry's label is the capability, its value is a braced set whose every
+     member is an arrow, and the label is unique across the program's foreign
+     declarations. The declaration's own name is not part of the key and need
+     not appear anywhere in the type.
 S10  Every step expression in a do block is an Effect.
 S11  The head of a type application is Effect. A user type constructor is not in
      this grammar.
@@ -522,14 +580,14 @@ language can satisfy it by erasing `E`.
 | `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P49 | one separator everywhere, trailing comma allowed everywhere |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26) | the three never nest. P14 sits at declaration level, P25 inside braces, P26 inside parens |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
-| `:` | labelled type (P21), annotation (P13, P17), field pattern (P50) | P21 is the only one inside a type, and a record entry *is* a P21 |
+| `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P50) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
 
 Two of these are worth a second line. A record entry and a labelled type are the
-same production (P21), which is why `{ io: readFile: string -> bytes }` needs no
-separate record-entries rule. And `-` is decided by position, so the language has
-no `-x` literal and no ambiguity about one.
+same production (P21), which is why `{ file: { readFile: string -> bytes } }`
+needs no separate record-entries rule. And `-` is decided by position, so the
+language has no `-x` literal and no ambiguity about one.
 
 ## 13. Not in this grammar
 
@@ -546,7 +604,10 @@ one; a parser must not expect one.
 - **No tuple types.** Two values travel as a record.
 - **No pattern that destructures a nested constructor.** A pattern binds names.
   A nested shape gets its own `match`.
-- **No local `let`.** A `do` bind is the only local binding.
+- **No local `let`.** `let rec` is a declaration (P17c), not an expression form:
+  P30 has no declaration alternative, so nothing can be bound inside a body
+  except by a `do` bind, and `let rec` cannot appear in an expression at all.
+  A `do` bind is the only local binding.
 - **No user type constructors.** A parametric type needs a constructor
   declaration, and the type level is quoted data interpreted at check time (D4).
   Which way a user declares one is an open question, not a hole to fill here.
@@ -557,3 +618,94 @@ one; a parser must not expect one.
   not a hole in the boundary rule. It is a builtin and not syntax, so it is not
   this grammar's to add; a later slice that wants it adds one line to P51.
   Handling every tag in a `match` is not an escape from S4. It is S4.
+
+## 14. Derivation record: D34 and D35
+
+Six defects were found in this grammar before a parser existed, and every one was
+found by DERIVING an example rather than by reading a production. One was
+introduced by the fix for another. So each of these was written down first and
+checked against the grammar as it stood, before its amendment was applied.
+
+One claim failed, and it was not a claim of either amendment. It was a claim the
+amendments were going to be TESTED with, and it is the reason this section
+exists.
+
+### D34, a capability holds a record
+
+**The new shape already derives.** Checked against the shipped parser with no
+amendment applied:
+
+    foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }
+
+parses, and the `file` entry's value is a row chain ending in the empty row
+rather than an arrow. Three levels of nesting parse too, so the shape is not a
+one-level accident. This confirms D34's own claim rather than assuming it.
+
+**Reachability survives the nesting.** `{ file: { a: int } | r }` keeps `r` as the
+OUTER row's tail. P21 takes a whole `Type` as a label's value, so the nested
+record is consumed before the outer entry list ends and the pipe belongs to the
+outer P25. Fixing one property did not break the other here, which is the check
+that has broken it twice before.
+
+**Every constraint on a row entry's value was found by SEARCHING for one, not by
+reading the production list.** Five places constrained or illustrated the old
+one-function entry: S9, the "not expressible in this grammar" limit in section 4,
+the worked `main` row in section 8, the D16 example in section 2 and the header
+example in section 4. No PRODUCTION constrained the value at all, which is why
+the search returned five prose sites and zero grammar sites. Reading P21 would
+have found none of them, because there is nothing there to find.
+
+**No production change is required, so none was made.** P25 already nests and
+P21 already takes any type. Making a new production here would have been the
+second dialect the amendment was supposed to avoid.
+
+### D35, `let rec`
+
+**`let rec` introduces no ambiguity.** P12's alternatives are separated by their
+first token, and `let` is a first token no other alternative begins with. P30
+`Expr` has no declaration alternative, so `let` cannot appear in an expression at
+all.
+
+**Reserving the words changes four programs, which is the cost and is worth
+naming.** `let` and `rec` were ordinary lowercase names, so all four of these
+derived before the amendment and none of them derives now:
+
+    let = 1        value let=int(1)
+    x = let        value x=name(let)
+    rec = 1        value rec=int(1)
+    x = rec        value x=name(rec)
+
+No example file used either word as a name, so nothing in `examples/` moves.
+
+**`let rec main` has no derivation, and did not before either - for the wrong
+reason.** Before, `let` lexed as a lowercase name, so P17 ran and then wanted `=`
+where `rec` stood: rejected, but by P17's arrow rule rather than by P17c's name
+rule. After, P17c requires a `LowerName` and the reserved `main` is not one. Both
+reject; only the second rejects for the reason the grammar gives.
+
+**`let rec` cannot nest, so there is no nesting case to extend the termination
+corpus with.** P17c's body is a whole P30 and P30 has no declaration
+alternative, and P11's repetition is read by a loop rather than by recursion, so
+no number of `let rec` declarations can reach the depth guard. The nesting case
+this amendment does add is the capability record, which nests through P25.
+
+### The claim that failed
+
+**A plain binding that names itself IS derivable, and the parser is right to
+accept it.** All three of these parsed before the amendment and still do:
+
+    f = x -> f(x)   value f=lambda(x,call(name(f),name(x)))
+    f = f           value f=name(f)
+    f = g           value f=name(g)
+
+The grammar has no scoping rule. P17 binds a name and P30 derives a body that may
+name anything, so a self-reference is not a syntax error and there is no
+production that fails to derive it. Reachability and scoping are different
+properties, and this grammar has reachability only.
+
+So a test asserting that a `let` which is not `let rec` and references itself is
+REJECTED cannot be written, and a parser that rejected it would be enforcing a
+semantic rule, which this grammar forbids: a file with a semantic error still
+parses. What P17 and P17c distinguish is the FORM, and that is the fact a checker
+needs in order to apply the monomorphic rule to one binding and not the other.
+The two nodes say so, and the checker decides what a self-reference means.

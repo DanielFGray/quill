@@ -62,68 +62,75 @@ func TestExamplesParse(t *testing.T) {
 
 // The snippets reduce the distinguishing source forms found by searching the
 // example corpus. Assertions inspect the public AST, not parser call sequences.
+type productionCase struct{ production, source, want string }
+
+// One case per production ID. TestEveryProductionHasACase holds this table
+// against doc/grammar.md, so a production added to one and not the other fails
+// loudly instead of going untested.
+var productionCases = []productionCase{
+	{"P1", "-- a comment\nx=1", "value x=int(1)"},
+	{"P2", "x=Circle", "value x=name(Circle)"},
+	{"P3", "greeting=x", "value greeting=name(x)"},
+	{"P4", "x=1", "value x=int(1)"},
+	{"P5", "x=2.0", "value x=float(2.0)"},
+	{"P6", `x="quill"`, `value x=string("quill")`},
+	{"P7", "x=()", "value x=unit"},
+	{"P8", "x:Effect[int,never,{}]", "signature x=Effect(int,never,never)"},
+	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
+	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
+	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
+	{"P12", "foreign getName:{io:{getName:unit->string}}", "foreign getName={io:{getName:(unit -> string)|never}|never}"},
+	{"P13", "foreign readFile:{file:{readFile:string->bytes}}", "foreign readFile={file:{readFile:(string -> bytes)|never}|never}"},
+	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
+	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
+	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
+	{"P17", "size=1", "value size=int(1)"},
+	{"P17a", "size:int", "signature size=int"},
+	{"P17b", "main=do{succeed(())}", "main=do[call(name(succeed),unit)]"},
+	{"P17c", "let rec go=x->go(x)", "rec go=lambda(x,call(name(go),name(x)))"},
+	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
+	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
+	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
+	{"P20", "x:int", "signature x=int"},
+	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
+	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
+	{"P23", "x:string", "signature x=string"},
+	{"P24", "x:Effect[int,never,never]", "signature x=Effect(int,never,never)"},
+	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
+	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
+	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
+	{"P28", "x:Shape", "signature x=Shape"},
+	{"P29", "x:float", "signature x=float"},
+	{"P30", "x=do{succeed(1)}", "value x=do[call(name(succeed),int(1))]"},
+	{"P31", "x=a->b", "value x=lambda(a,name(b))"},
+	{"P32", "x=a->a", "value x=lambda(a,name(a))"},
+	{"P33", "x=match a{}", "value x=match(name(a),)"},
+	{"P34", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
+	{"P35", "x=do{}", "value x=do[]"},
+	{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
+	{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
+	{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
+	{"P38", "x=-5", "value x=-(int(5))"},
+	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
+	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
+	{"P41", "x=getName()", "value x=call(name(getName),unit)"},
+	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
+	{"P43", "x=line.text", "value x=select(name(line),text)"},
+	{"P44", "x=1", "value x=int(1)"},
+	{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
+	{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
+	{"P47", "x=match a{Circle{radius:r}->r}", "value x=match(name(a),Circle{radius:r}:name(r))"},
+	{"P48", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
+	{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
+	{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
+	{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
+}
+
 func TestProductions(t *testing.T) {
-	cases := []struct{ production, source, want string }{
-		{"P1", "-- a comment\nx=1", "value x=int(1)"},
-		{"P2", "x=Circle", "value x=name(Circle)"},
-		{"P3", "greeting=x", "value greeting=name(x)"},
-		{"P4", "x=1", "value x=int(1)"},
-		{"P5", "x=2.0", "value x=float(2.0)"},
-		{"P6", `x="quill"`, `value x=string("quill")`},
-		{"P7", "x=()", "value x=unit"},
-		{"P8", "x:Effect[int,never,{}]", "signature x=Effect(int,never,never)"},
-		{"P9", "x=a->b", "value x=lambda(a,name(b))"},
-		{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
-		{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
-		{"P12", "foreign getName:unit->{io:getName:unit->string}", "foreign getName=(unit -> {io:{getName:(unit -> string)|never}|never})"},
-		{"P13", "foreign readFile:string->{file:readFile:string->bytes}", "foreign readFile=(string -> {file:{readFile:(string -> bytes)|never}|never})"},
-		{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
-		{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
-		{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
-		{"P17", "size=1", "value size=int(1)"},
-		{"P17a", "size:int", "signature size=int"},
-		{"P17b", "main=do{succeed(())}", "main=do[call(name(succeed),unit)]"},
-		{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
-		{"P19", "error Stop{message:string}", "error Stop{message:string}"},
-		{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
-		{"P20", "x:int", "signature x=int"},
-		{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
-		{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
-		{"P23", "x:string", "signature x=string"},
-		{"P24", "x:Effect[int,never,never]", "signature x=Effect(int,never,never)"},
-		{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
-		{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
-		{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
-		{"P28", "x:Shape", "signature x=Shape"},
-		{"P29", "x:float", "signature x=float"},
-		{"P30", "x=do{succeed(1)}", "value x=do[call(name(succeed),int(1))]"},
-		{"P31", "x=a->b", "value x=lambda(a,name(b))"},
-		{"P32", "x=a->a", "value x=lambda(a,name(a))"},
-		{"P33", "x=match a{}", "value x=match(name(a),)"},
-		{"P34", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
-		{"P35", "x=do{}", "value x=do[]"},
-		{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
-		{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
-		{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
-		{"P38", "x=-5", "value x=-(int(5))"},
-		{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
-		{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
-		{"P41", "x=getName()", "value x=call(name(getName),unit)"},
-		{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
-		{"P43", "x=line.text", "value x=select(name(line),text)"},
-		{"P44", "x=1", "value x=int(1)"},
-		{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
-		{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
-		{"P47", "x=match a{Circle{radius:r}->r}", "value x=match(name(a),Circle{radius:r}:name(r))"},
-		{"P48", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
-		{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
-		{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
-		{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
+	if len(productionCases) != 56 {
+		t.Fatalf("have %d cases, want 56", len(productionCases))
 	}
-	if len(cases) != 55 {
-		t.Fatalf("have %d cases, want 55", len(cases))
-	}
-	for _, c := range cases {
+	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
 			file, diagnostics := syntax.Parse("snippet.quill", c.source)
 			if len(diagnostics) != 0 {
@@ -134,6 +141,77 @@ func TestProductions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A production defined in doc/grammar.md with no case above is either dead or
+// untested, and the two are different bugs. Checking the table against the
+// document here means a future amendment cannot add a production and leave it
+// unexercised without a red test saying so.
+func TestEveryProductionHasACase(t *testing.T) {
+	document, err := os.ReadFile("../../doc/grammar.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	covered := map[string]bool{}
+	for _, c := range productionCases {
+		covered[c.production] = true
+	}
+	var defined []string
+	for _, line := range strings.Split(string(document), "\n") {
+		id, ok := productionID(line)
+		if !ok {
+			continue
+		}
+		if covered[id] {
+			continue
+		}
+		defined = append(defined, id)
+	}
+	if len(defined) != 0 {
+		t.Fatalf("doc/grammar.md defines %v and no test reaches them", defined)
+	}
+	for _, c := range productionCases {
+		if !strings.Contains(string(document), "\n"+c.production+" ") && !strings.HasPrefix(string(document), c.production+" ") {
+			t.Fatalf("test case %s names a production the grammar does not define", c.production)
+		}
+	}
+}
+
+// productionID reads the identifier off a production definition line: an ID at
+// the start of the line and the definition marker somewhere after it. It does
+// not depend on the columns lining up, because a check that silently skips a
+// production whose row is misaligned is worse than no check - P29 was written
+// `ReservedType::=` and was skipped until this was noticed.
+func productionID(line string) (string, bool) {
+	id, rest, separated := strings.Cut(line, " ")
+	if !separated || !isProductionID(id) {
+		return "", false
+	}
+	if !strings.Contains(rest, "::=") {
+		return "", false
+	}
+	return id, true
+}
+
+// A production ID is P, digits, and at most one lowercase letter. The letter is
+// what distinguishes P17a from P17, so an ID that cannot be written is not one.
+func isProductionID(id string) bool {
+	if len(id) < 2 || id[0] != 'P' {
+		return false
+	}
+	body, tail := id[1:], ""
+	if last := id[len(id)-1]; last >= 'a' && last <= 'z' {
+		body, tail = id[1:len(id)-1], id[len(id)-1:]
+	}
+	if body == "" {
+		return false
+	}
+	for _, r := range body {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return tail == "" || len(tail) == 1
 }
 
 func TestTypeValuesAndInferenceHoles(t *testing.T) {
@@ -216,7 +294,10 @@ func TestAnnotationIsWrittenOnce(t *testing.T) {
 }
 
 func TestD28aAndReservedNames(t *testing.T) {
-	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int", "x={}"} {
+	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int", "x={}",
+		// `let` and `rec` became reserved words for P17c, so three programs that
+		// used to parse no longer do. See doc/grammar.md section 14.
+		"let = 1", "rec = 1", "x = let", "x = rec", "let f = 1", "let rec main = 1"} {
 		t.Run(source, func(t *testing.T) {
 			_, diagnostics := syntax.Parse("bad.quill", source)
 			if len(diagnostics) == 0 {
@@ -238,6 +319,283 @@ func TestD28aAndReservedNames(t *testing.T) {
 	main, ok := file.Declarations[0].(*syntax.MainDecl)
 	if !ok || !types.Equal(main.Type, types.Apply{Con: types.Effect, Args: []types.Type{types.Unit, types.RowEmpty{}, types.RowEmpty{}}}) {
 		t.Fatal("annotated main did not retain its type value")
+	}
+}
+
+// A `foreign` declaration's row entry holds a RECORD, not a function (D34). The
+// parser produced this shape before D34, so what is asserted here is that the
+// value under the capability label is a row chain ending in the empty row rather
+// than an arrow, which is the fact D34 turns on.
+func TestCapabilityHoldsARecord(t *testing.T) {
+	capability := oneCapability(t, "foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }")
+	if capability.Label != "file" {
+		t.Fatalf("the capability is labelled %q, want file", capability.Label)
+	}
+	if _, isFunc := capability.Value().(types.Func); isFunc {
+		t.Fatal("the row entry's value is an arrow: this is the D5 shape D34 replaced")
+	}
+	if !types.IsRow(capability.Value()) {
+		t.Fatalf("the capability's value is %s, not a row", types.Print(capability.Value()))
+	}
+	surface := closedRow(t, capability.Value(), "the capability's surface")
+	if got := labels(surface); got != "readFile,sizeOf" {
+		t.Fatalf("the surface has members %s, want readFile,sizeOf", got)
+	}
+	for _, member := range surface {
+		if _, isFunc := member.Type.(types.Func); !isFunc {
+			t.Fatalf("%s is %s, want a function", member.Label, types.Print(member.Type))
+		}
+	}
+	// One capability carries both functions, so a program needing the file
+	// surface declares one entry rather than one entry per function.
+	one := oneCapability(t, "foreign f : { file: { read: string -> bytes } }")
+	if surface := closedRow(t, one.Value(), "a one-function surface"); labels(surface) != "read" {
+		t.Fatalf("a one-function surface has members %s, want read", labels(surface))
+	}
+}
+
+// oneCapability parses a foreign declaration that introduces a single row entry
+// and returns that entry, so a test can read the capability label and then the
+// value standing under it.
+func oneCapability(t *testing.T, source string) types.RowExtend {
+	t.Helper()
+	file, diagnostics := syntax.Parse("capability.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	declaration, ok := file.Declarations[0].(*syntax.ForeignDecl)
+	if !ok {
+		t.Fatalf("%s parsed as %T, want a foreign declaration", source, file.Declarations[0])
+	}
+	entry, ok := declaration.Type.(types.RowExtend)
+	if !ok {
+		t.Fatalf("%s did not parse as one row entry, it is %s", source, types.Print(declaration.Type))
+	}
+	return entry
+}
+
+func labels(members []types.Entry) string {
+	var names []string
+	for _, member := range members {
+		names = append(names, member.Label)
+	}
+	return strings.Join(names, ",")
+}
+
+// closedRow walks a row that must be closed, so a failure names the exact
+// member and the exact open tail instead of printing a whole nested type.
+func closedRow(t *testing.T, typ types.Type, what string) []types.Entry {
+	t.Helper()
+	var members []types.Entry
+	for node, ok := typ.(types.RowExtend); ok; {
+		members = append(members, types.Entry{Label: node.Label, Type: node.Value()})
+		switch node.Tail().(type) {
+		case types.RowEmpty:
+			return members
+		case types.RowExtend:
+			node = node.Tail().(types.RowExtend)
+		default:
+			t.Fatalf("%s is open: it ends in %s, not in the empty row", what, types.Print(node.Tail()))
+		}
+	}
+	t.Fatalf("%s is not a row chain: it is %s", what, types.Print(typ))
+	return nil
+}
+
+// A recursive binding walks a recursive data type, which is the shape the spike
+// is: decoding a nested structure is a recursive descent (D35). The assertions
+// read the tree, because the point is that the recursion SURVIVED the parse -
+// a parser that flattened it would still produce a file.
+func TestRecursiveFunctionOverRecursiveData(t *testing.T) {
+	source := `type Items =
+  | Nil
+  | Cons { head: Item, tail: Items }
+
+type Item =
+  | Number { raw: string }
+  | Pair { left: Item, right: Item }
+
+let rec count = items -> match items {
+  Nil -> 0,
+  Cons { head: h, tail: t } -> match h {
+    Number { raw: n } -> 1 + count(t),
+    Pair { left: l, right: r } -> count(l) + count(r)
+  }
+}`
+	file, diagnostics := syntax.Parse("spike.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	if len(file.Declarations) != 3 {
+		t.Fatalf("got %d declarations, want 3", len(file.Declarations))
+	}
+	items, ok := file.Declarations[0].(*syntax.TypeDecl)
+	if !ok || len(items.Constructors) != 2 {
+		t.Fatal("the recursive list did not survive as two constructors")
+	}
+	if got := types.Print(items.Constructors[1].Fields[1].Type); got != "Items" {
+		t.Fatalf("the list refers to itself as %s, want Items", got)
+	}
+	if got := types.Print(file.Declarations[1].(*syntax.TypeDecl).Constructors[1].Fields[1].Type); got != "Item" {
+		t.Fatalf("the item refers to itself as %s, want Item", got)
+	}
+	rec, ok := file.Declarations[2].(*syntax.RecDecl)
+	if !ok || rec.Name != "count" {
+		t.Fatalf("the binding is %T, want a recursive binding named count", file.Declarations[2])
+	}
+	// count = items -> match items { Nil, Cons { match h { Number, Pair } } }
+	outer, ok := rec.Body.(*syntax.Lambda).Body.(*syntax.MatchExpr)
+	if !ok || len(outer.Arms) != 2 {
+		t.Fatal("the outer match did not keep its two arms")
+	}
+	if outer.Arms[0].Pattern.Name != "Nil" || outer.Arms[1].Pattern.Name != "Cons" {
+		t.Fatalf("the outer arms are %s and %s", outer.Arms[0].Pattern.Name, outer.Arms[1].Pattern.Name)
+	}
+	if len(outer.Arms[1].Pattern.Fields) != 2 {
+		t.Fatal("the Cons pattern lost a field")
+	}
+	inner, ok := outer.Arms[1].Body.(*syntax.MatchExpr)
+	if !ok || len(inner.Arms) != 2 {
+		t.Fatal("the nested match did not keep its two arms")
+	}
+	// The recursion is three calls in the tree and the names are the bound name.
+	var calls []string
+	var walk func(expr syntax.Expr)
+	walk = func(expr syntax.Expr) {
+		if call, isCall := expr.(*syntax.Call); isCall {
+			if name, isName := call.Function.(*syntax.Name); isName && name.Text == "count" {
+				calls = append(calls, name.Text)
+			}
+		}
+		for _, child := range children(expr) {
+			walk(child)
+		}
+	}
+	walk(rec.Body)
+	if strings.Join(calls, ",") != "count,count,count" {
+		t.Fatalf("the recursive calls in the body are %v, want three named count", calls)
+	}
+}
+
+// children lists an expression's subterms, so a test can assert on a call
+// anywhere in a body without writing one walker per shape.
+func children(expr syntax.Expr) []syntax.Expr {
+	switch e := expr.(type) {
+	case *syntax.Lambda:
+		return []syntax.Expr{e.Body}
+	case *syntax.Call:
+		return append([]syntax.Expr{e.Function}, e.Arguments...)
+	case *syntax.Construct:
+		var out []syntax.Expr
+		for _, field := range e.Fields {
+			out = append(out, field.Value)
+		}
+		return out
+	case *syntax.Select:
+		return []syntax.Expr{e.Value}
+	case *syntax.Unary:
+		return []syntax.Expr{e.Operand}
+	case *syntax.Binary:
+		return []syntax.Expr{e.Left, e.Right}
+	case *syntax.DoExpr:
+		var out []syntax.Expr
+		for _, step := range e.Steps {
+			out = append(out, step.Value)
+		}
+		return out
+	case *syntax.MatchExpr:
+		out := []syntax.Expr{e.Value}
+		for _, arm := range e.Arms {
+			out = append(out, arm.Body)
+		}
+		return out
+	}
+	return nil
+}
+
+// A written annotation is a type value, not a string that a later pass turns
+// into one (D16). An unwritten recursive binding's type is a variable from the
+// start, so there is no missing-annotation node to represent.
+func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
+	file, diagnostics := syntax.Parse("rec.quill", "let rec go : Items -> int = xs -> 1")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	rec, ok := file.Declarations[0].(*syntax.RecDecl)
+	if !ok {
+		t.Fatalf("the binding is %T, want a recursive binding", file.Declarations[0])
+	}
+	written, ok := rec.Type.(types.Func)
+	if !ok {
+		t.Fatalf("the annotation is %s, want a function type", types.Print(rec.Type))
+	}
+	if got := types.Print(written.Domain()); got != "Items" {
+		t.Fatalf("the annotation's domain is %s, want Items", got)
+	}
+	if got := types.Print(written.Codomain()); got != "int" {
+		t.Fatalf("the annotation's codomain is %s, want int", got)
+	}
+
+	file, diagnostics = syntax.Parse("rec.quill", "let rec go = xs -> 1")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	variable, ok := file.Declarations[0].(*syntax.RecDecl).Type.(types.Var)
+	if !ok || variable.Name == "" {
+		t.Fatal("an unannotated recursive binding has no inference variable")
+	}
+}
+
+// The two binding forms are distinguishable, but only by their FORM. The brief
+// for this slice asked for a test asserting that a plain `let` which names
+// itself is rejected. That assertion is not writable, and the derivation in
+// doc/grammar.md section 14 is why: the grammar has no scoping rule, so P17
+// derives `f = x -> f(x)` exactly as P17c derives `let rec f = x -> f(x)`.
+// Whether the plain binding's reference resolves is the checker's question. What
+// the parser carries, and what a checker needs to apply D35's monomorphic rule
+// to one binding and not the other, is which form was written.
+func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
+	for _, source := range []string{"f = x -> f(x)", "f = f", "f = g"} {
+		file, diagnostics := syntax.Parse("selfref.quill", source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("the parser rejected %q, which P17 derives: %v", source, diagnostics)
+		}
+		if _, ok := file.Declarations[0].(*syntax.ValueDecl); !ok {
+			t.Fatalf("%q parsed as %T, want a P17 value binding", source, file.Declarations[0])
+		}
+	}
+	file, diagnostics := syntax.Parse("rec.quill", "let rec f = x -> f(x)")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	rec, ok := file.Declarations[0].(*syntax.RecDecl)
+	if !ok {
+		t.Fatalf("let rec parsed as %T, want a P17c recursive binding", file.Declarations[0])
+	}
+	if rec.Name != "f" {
+		t.Fatalf("the bound name is %q, want f", rec.Name)
+	}
+	call, ok := rec.Body.(*syntax.Lambda).Body.(*syntax.Call)
+	if !ok {
+		t.Fatalf("the body is %T, want a call", rec.Body)
+	}
+	if name, ok := call.Function.(*syntax.Name); !ok || name.Text != "f" {
+		t.Fatal("the self reference did not survive as a named call")
+	}
+	// P17c cannot nest: P30 has no declaration alternative, so a `let rec`
+	// inside a body is not a thing the grammar derives.
+	_, diagnostics = syntax.Parse("nest.quill", "f = let rec g = 1")
+	if len(diagnostics) == 0 {
+		t.Fatal("a recursive binding inside an expression was accepted")
+	}
+	// A standalone signature still checks an unannotated recursive binding, and
+	// writing the type on both is still the one-write rule.
+	if _, diagnostics := syntax.Parse("sig.quill", "f: int\nlet rec f = 1"); len(diagnostics) != 0 {
+		t.Fatalf("a signature and an unannotated recursive binding: %v", diagnostics)
+	}
+	_, diagnostics = syntax.Parse("twice.quill", "f: int\nlet rec f: int = 1")
+	if len(diagnostics) != 1 || diagnostics[0].Production != "P17/P17a annotation check" {
+		t.Fatalf("a signature plus an inline annotation on a recursive binding: %v", diagnostics)
 	}
 }
 
@@ -298,6 +656,55 @@ func TestNesting5000(t *testing.T) {
 	}
 }
 
+// A capability record nests through P25 (D34), and P25 is not an expression, so
+// the three cases above never reach P20's guard. Nesting therefore gets its own
+// pair: 5000 levels parse, and excess is a located diagnostic rather than a
+// stack overflow.
+func TestNestingTypes(t *testing.T) {
+	record := "foreign f : " + strings.Repeat("{ a: ", 5000) + "int" + strings.Repeat(" }", 5000)
+	file, diagnostics := syntax.Parse("record.quill", record)
+	if len(diagnostics) != 0 {
+		t.Fatalf("5000 nested rows: %v", diagnostics)
+	}
+	// Walk to the innermost value rather than printing the type: printing a
+	// 5000-deep row is a failure message nobody can read.
+	innermost, depth := file.Declarations[0].(*syntax.ForeignDecl).Type, 0
+	for {
+		row, ok := innermost.(types.RowExtend)
+		if !ok {
+			break
+		}
+		innermost = row.Value()
+		depth++
+	}
+	if depth != 5000 {
+		t.Fatalf("walked %d rows, want 5000", depth)
+	}
+	if got := types.Print(innermost); got != "int" {
+		t.Fatalf("5000 levels of nesting changed the innermost type to %s", got)
+	}
+	excess := "foreign f : " + strings.Repeat("{ a: ", 10000) + "int" + strings.Repeat(" }", 10000)
+	_, diagnostics = syntax.Parse("excess.quill", excess)
+	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
+		t.Fatalf("excess type nesting did not report a normal diagnostic: count=%d", len(diagnostics))
+	}
+
+	// `let rec` is the opposite case and the reason is structural: P30 has no
+	// declaration alternative, so recursion is reached through the COUNT of
+	// declarations and never through their depth. A file with 5000 of them must
+	// parse rather than exhaust the stack.
+	file, diagnostics = syntax.Parse("many.quill", strings.Repeat("let rec f = 1\n", 5000))
+	if len(diagnostics) != 0 {
+		t.Fatalf("5000 recursive declarations: %v", diagnostics)
+	}
+	if len(file.Declarations) != 5000 {
+		t.Fatalf("got %d declarations, want 5000", len(file.Declarations))
+	}
+	if _, ok := file.Declarations[4999].(*syntax.RecDecl); !ok {
+		t.Fatalf("the last declaration is %T, want a recursive binding", file.Declarations[4999])
+	}
+}
+
 func TestMatchDelimiterAndNestedConstruction(t *testing.T) {
 	for _, c := range []struct{ source, want string }{
 		{"x=match Point{x:1}{}", "value x=match(construct(name(Point),x:int(1)),)"},
@@ -324,6 +731,8 @@ func describeFile(file *syntax.File) string {
 		switch d := decl.(type) {
 		case *syntax.ValueDecl:
 			parts = append(parts, "value "+d.Name+"="+describeExpr(d.Body))
+		case *syntax.RecDecl:
+			parts = append(parts, "rec "+d.Name+"="+describeExpr(d.Body))
 		case *syntax.MainDecl:
 			parts = append(parts, "main="+describeExpr(d.Body))
 		case *syntax.TypeSig:

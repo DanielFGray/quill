@@ -88,24 +88,24 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		return &ErrorDecl{Span: p.span(start), Name: name.Text, Fields: fields}, nil
 	case Main, LowerName:
 		return p.readValueDecl()
+	case Let:
+		return p.readRecDecl()
 	}
-	return nil, p.fail("P12 Decl", "start a foreign, type, error, signature, main or value declaration")
+	return nil, p.fail("P12 Decl", "start a foreign, type, error, signature, main, value or let rec declaration")
 }
 
+// P17 and P17b: a name, an optional annotation, an equals sign and a body. The
+// annotation goes through readAnnotation, which P17c shares too, because one
+// binding's annotation is one concept that three productions spell.
 func (p *parser) readValueDecl() (Decl, *Diagnostic) {
 	start := p.take()
-	var typ types.Type = p.fresh()
-	written := p.match(Colon)
-	if written {
-		var err *Diagnostic
-		typ, err = p.readType(false)
-		if err != nil {
-			return nil, err
-		}
-		if p.token().Kind != Assign && start.Kind == LowerName {
-			p.annotations = append(p.annotations, annotation{name: start.Text, token: start})
-			return &TypeSig{Span: p.span(start), Name: start.Text, Type: typ}, nil
-		}
+	typ, written, err := p.readAnnotation(start)
+	if err != nil {
+		return nil, err
+	}
+	if written && p.token().Kind != Assign && start.Kind == LowerName {
+		p.recordAnnotation(start, false)
+		return &TypeSig{Span: p.span(start), Name: start.Text, Type: typ}, nil
 	}
 	production := "P17 ValueDecl"
 	if start.Kind == Main {
@@ -119,12 +119,67 @@ func (p *parser) readValueDecl() (Decl, *Diagnostic) {
 		return nil, err
 	}
 	if written {
-		p.annotations = append(p.annotations, annotation{name: start.Text, token: start, inline: true})
+		p.recordAnnotation(start, true)
 	}
 	if start.Kind == Main {
 		return &MainDecl{Span: p.span(start), Type: typ, Body: body}, nil
 	}
 	return &ValueDecl{Span: p.span(start), Name: start.Text, Type: typ, Body: body}, nil
+}
+
+// P17c. `let` and `rec` are two reserved words rather than one token, so a file
+// that writes one without the other is rejected at a known place instead of
+// becoming a dialect. `main` is not a LowerName here: the reserved-word
+// exception belongs to P17b's head and to nothing else.
+//
+// The body cannot contain a declaration, so this adds no path to the depth
+// guard and cannot be nested by a program.
+func (p *parser) readRecDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	if _, err := p.expect(Rec, "P17c RecDecl"); err != nil {
+		return nil, err
+	}
+	name, err := p.expect(LowerName, "P17c RecDecl")
+	if err != nil {
+		return nil, err
+	}
+	typ, written, err := p.readAnnotation(name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(Assign, "P17c RecDecl"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if written {
+		p.recordAnnotation(name, true)
+	}
+	return &RecDecl{Span: p.span(start), Name: name.Text, Type: typ, Body: body}, nil
+}
+
+// The optional annotation of a binding. Its type is a variable from the start
+// when the annotation is absent, so there is nothing here to fill in later
+// (D16). The second result says whether a type was written at all.
+func (p *parser) readAnnotation(name Token) (types.Type, bool, *Diagnostic) {
+	var typ types.Type = p.fresh()
+	if !p.match(Colon) {
+		return typ, false, nil
+	}
+	typ, err := p.readType(false)
+	if err != nil {
+		return nil, false, err
+	}
+	return typ, true, nil
+}
+
+// recordAnnotation notes that a name's type was written. A standalone signature
+// and the unannotated binding it checks are not two writes of one name; two
+// writes are, and only checkAnnotations knows which of the two this is.
+func (p *parser) recordAnnotation(name Token, inline bool) {
+	p.annotations = append(p.annotations, annotation{name: name.Text, token: name, inline: inline})
 }
 
 func (p *parser) readTypeDecl() (Decl, *Diagnostic) {
@@ -719,7 +774,7 @@ func (p *parser) recover(start int) {
 
 func (p *parser) declarationHead() bool {
 	switch p.token().Kind {
-	case Foreign, Type, Error, Main:
+	case Foreign, Type, Error, Main, Let:
 		return true
 	case LowerName:
 		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon

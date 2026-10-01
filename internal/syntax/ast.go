@@ -25,6 +25,22 @@ type ValueDecl struct {
 	Type types.Type
 	Body Expr
 }
+
+// RecDecl is P17c, the recursive binding of D35. It is a distinct node and not
+// a ValueDecl carrying a flag, so a checker that switches over declarations
+// cannot omit the case where the name is bound inside its own body - which is
+// the whole difference between this binding and a ValueDecl.
+//
+// Type is the binding's own type and is a variable when the annotation is
+// absent (D16), exactly as on any other binding. How a checker uses it is
+// stated and not implemented here: assume Name : Type, infer Body, then unify
+// with Type. The binding is monomorphic, so it is never generalised.
+type RecDecl struct {
+	Span Span
+	Name string
+	Type types.Type
+	Body Expr
+}
 type MainDecl struct {
 	Span Span
 	Type types.Type
@@ -62,6 +78,7 @@ type TypeField struct {
 }
 
 func (*ValueDecl) declaration()   {}
+func (*RecDecl) declaration()     {}
 func (*MainDecl) declaration()    {}
 func (*TypeSig) declaration()     {}
 func (*ForeignDecl) declaration() {}
