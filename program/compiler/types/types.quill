@@ -1,0 +1,30 @@
+-- The type graph's value representation. Recursive lists keep the data model
+-- expressible in Quill; they do not preserve Go slice identity (see DEFECTS.md).
+
+type List[a] =
+  | Nil
+  | Cons { head: a, tail: List[a] }
+
+type Variance =
+  | Invariant
+  | Covariant
+  | Contravariant
+
+type Param =
+  | Param { name: string, variance: Variance, row: bool }
+
+type Con =
+  | Con { name: string, params: List[Param] }
+
+type Type =
+  | Primitive { name: string }
+  | Var { name: string, level: int }
+  | RowVar { name: string, level: int, lacks: List[string] }
+  | RowEmpty
+  | RowExtend { label: string, variance: Variance, value: Type, tail: Type }
+  | RowCase { label: string, variance: Variance, value: Type, tail: Type }
+  | Func { domain: Type, codomain: Type }
+  | Apply { con: Con, args: List[Type] }
+
+type Entry =
+  | Entry { label: string, valueType: Type, variance: Variance }
