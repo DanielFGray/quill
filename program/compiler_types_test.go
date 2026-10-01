@@ -257,11 +257,20 @@ if (name === 'uncurriedTail') {
 } else if (name === 'nodes' || name === 'pairs') {
   const left = q.arrow(q.tyInt)(q.tyBool);
   const right = q.arrow(q.tyInt)(q.tyBool);
-  let list = { tag: 'Nil' };
-  const item = name === 'nodes' ? q.nodeKey(left) : { tag: 'MkPair', left, right };
-  for (let i = 0; i < depth; i++) list = { tag: 'Cons', head: item, tail: list };
   const query = q.arrow(q.tyInt)(q.tyBool);
-  result = name === 'nodes' ? !q.seenHas(list)(q.nodeKey(query)) : !q.pairSeen(list)(query)(right);
+  if (name === 'nodes') {
+    let list = { tag: 'Nil' };
+    for (let i = 0; i < depth; i++) list = { tag: 'Cons', head: q.nodeKey(left), tail: list };
+    result = !q.seenHas(list)(q.nodeKey(query));
+  } else {
+    const pairs = runtime.MapNew();
+    for (let i = 0; i < depth; i++) {
+      const other = q.arrow(q.tyInt)(q.tyBool);
+      runtime.MapSet(pairs, q.seenPairKey(q.nodeKey(other))(q.nodeKey(right)), true);
+    }
+    runtime.MapSet(pairs, q.seenPairKey(q.nodeKey(left))(q.nodeKey(right)), true);
+    result = q.pairSeen(pairs)(left)(right);
+  }
 } else if (name === 'descent') {
   let type = q.tyInt;
   for (let i = 0; i < depth; i++) type = q.arrow(type)(q.tyBool);

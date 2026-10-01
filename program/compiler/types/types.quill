@@ -65,7 +65,7 @@ type Unifier =
       pos: Ref[List[string]],
       supply: Ref[int],
       level: Ref[int],
-      seen: Ref[List[Pair]],
+      seen: Ref[Map[SeenPair, bool]],
       outer: Ref[Pair]
     }
 
@@ -73,6 +73,11 @@ type NodeKey =
   | NoKey
   | KeyPair { parts: Ref[Pair], kind: int, label: string, variance: Variance }
   | KeyApply { args: Ref[List[Type]], con: Con }
+
+type SeenPair =
+  | MkSeenPair { left: NodeKey, right: NodeKey }
+
+seenPairKey = left -> right -> MkSeenPair { left: left, right: right }
 
 type RowNotation =
   | RecordNotation
@@ -492,41 +497,18 @@ let rec sameArgs = a -> b ->
 -- equal remembers node keys so shared/cyclic graphs terminate.
 seq = ignored -> result -> result
 
-rememberPair = a -> b -> seen ->
-  match nodeKey(a) {
-    NoKey -> no,
-    KeyPair { parts: ap } -> match nodeKey(b) {
-      NoKey -> no,
-      KeyPair { parts: bp } -> match seenHas(seen)(nodeKey(a)) {
-        true -> keyEq(nodeKey(a))(nodeKey(b)),
-        false -> no
-      },
-      KeyApply { args: ba } -> no
-    },
-    KeyApply { args: aa } -> match nodeKey(b) {
-      NoKey -> no,
-      KeyPair { parts: bp } -> no,
-      KeyApply { args: ba } -> match seenHas(seen)(nodeKey(a)) {
-        true -> keyEq(nodeKey(a))(nodeKey(b)),
-        false -> no
-      }
-    }
-  }
+rememberPair = a -> b -> seen -> pairSeen(seen)(a)(b)
 
-extendSeen = a -> b -> seen ->
-  match nodeKey(a) {
-    NoKey -> seen,
-    KeyPair { parts: ap } -> match nodeKey(b) {
-      NoKey -> seen,
-      KeyPair { parts: bp } -> Cons { head: nodeKey(a), tail: seen },
-      KeyApply { args: ba } -> seen
-    },
-    KeyApply { args: aa } -> match nodeKey(b) {
-      NoKey -> seen,
-      KeyPair { parts: bp } -> seen,
-      KeyApply { args: ba } -> Cons { head: nodeKey(a), tail: seen }
-    }
-  }
+extendSeen = a -> b -> seen -> match nodeKey(a) {
+  NoKey -> seen,
+  KeyPair { parts: ap, kind: ak, label: al, variance: av } -> extendSeenRight(a)(b)(seen),
+  KeyApply { args: aa, con: ac } -> extendSeenRight(a)(b)(seen)
+}
+extendSeenRight = a -> b -> seen -> match nodeKey(b) {
+  NoKey -> seen,
+  KeyPair { parts: bp, kind: bk, label: bl, variance: bv } -> seq(Map.set(seen)(MkSeenPair { left: nodeKey(a), right: nodeKey(b) })(yes))(seen),
+  KeyApply { args: ba, con: bc } -> seq(Map.set(seen)(MkSeenPair { left: nodeKey(a), right: nodeKey(b) })(yes))(seen)
+}
 
 let rec sameArgsSeen = a -> b -> seen ->
   match a {
@@ -648,7 +630,7 @@ equalBody = a -> b -> seen ->
     }
   }
 
-pub equal = a -> b -> equalSeen(a)(b)(Nil)
+pub equal = a -> b -> equalSeen(a)(b)(Map.new(()))
 
 -- Print: cycle marker is <cycle>; Apply of Loop with self arg prints Loop<<cycle>>.
 cycleMarker = "<cycle>"
@@ -794,7 +776,7 @@ makeUnifier = ignored -> MkUnifier {
   pos: Ref.new(Nil),
   supply: Ref.new(0),
   level: Ref.new(0),
-  seen: Ref.new(Nil),
+  seen: Ref.new(Map.new(())),
   outer: Ref.new(mkPair(tyInt)(tyInt))
 }
 
@@ -1011,7 +993,7 @@ unifyOpenRow = u -> left -> right -> unifyRows(u)(left)(right)
 pub unifyAll = u -> left -> right ->
   match u {
     MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level, seen: seen, outer: outer } ->
-      seq(Ref.set(outer, mkPair(left)(right)))(seq(Ref.set(trail, Nil))(seq(Ref.set(seen, Nil))(
+      seq(Ref.set(outer, mkPair(left)(right)))(seq(Ref.set(trail, Nil))(seq(Ref.set(seen, Map.new(())))(
         finishUnify(u)(registerBoth(u)(left)(right)) (left)(right)
       )))
   }
@@ -1090,51 +1072,52 @@ registerVariable = u -> n -> row -> lv -> lacks ->
     }
   }
 
-registerBoth = u -> left -> right -> registerInputs(u)(left)(right)(Ref.new(Nil))
-registerInputs = u -> left -> right -> done ->
-  match registerType(u)(left)(Nil)(done) {
-    Ok -> registerType(u)(right)(Nil)(done),
+registerBoth = u -> left -> right -> registerInputs(u)(left)(right)(Map.new(()))
+registerInputs = u -> left -> right -> nodes ->
+  match registerType(u)(left)(nodes) {
+    Ok -> registerType(u)(right)(nodes),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 
-let rec registerType = u -> t -> active -> done ->
-  match seenHas(active)(nodeKey(t)) {
-    true -> mismatch("type contains a structural cycle"),
-    false -> match seenHas(Ref.get(done))(nodeKey(t)) {
-      true -> Ok,
-      false -> registerNode(u)(t)(Cons { head: nodeKey(t), tail: active })(done)
-    }
+let rec registerType = u -> t -> nodes -> match nodeKey(t) {
+  NoKey -> registerNode(u)(t)(nodes),
+  KeyPair { parts: parts, kind: kind, label: label, variance: variance } -> registerKey(u)(t)(nodeKey(t))(nodes),
+  KeyApply { args: args, con: con } -> registerKey(u)(t)(nodeKey(t))(nodes)
+}
+registerKey = u -> t -> key -> nodes -> match Map.get(nodes)(key)(0) == 1 {
+  true -> mismatch("type contains a structural cycle"),
+  false -> match Map.get(nodes)(key)(0) == 2 {
+    true -> Ok,
+    false -> seq(Map.set(nodes)(key)(1))(match registerNode(u)(t)(nodes) {
+      Ok -> seq(Map.set(nodes)(key)(2))(Ok),
+      Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
+    })
   }
+}
 
-registerNode = u -> t -> active -> done ->
+registerNode = u -> t -> nodes ->
   match t {
     TyVar { name: n, level: lv } -> registerVariable(u)(n)(no)(lv)(Nil),
     TyRowVar { name: n, level: lv, lacks: lacks } -> registerVariable(u)(n)(yes)(lv)(lacks),
     TyPrim { name: n } -> Ok,
     TyRowEmpty -> Ok,
-    TyFunc { parts: parts } -> registerPair(u)(t)(parts)(active)(done),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(active)(done),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(active)(done),
-    TyApply { con: con, args: args } -> match registerArgs(u)(Ref.get(args))(active)(done) {
-      Ok -> seq(Ref.set(done, Cons { head: nodeKey(t), tail: Ref.get(done) }))(Ok),
-      Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
-    }
+    TyFunc { parts: parts } -> registerPair(u)(t)(parts)(nodes),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(nodes),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(nodes),
+    TyApply { con: con, args: args } -> registerArgs(u)(Ref.get(args))(nodes)
   }
 
-registerPair = u -> t -> parts -> active -> done ->
-  match registerType(u)(rowValue(parts))(active)(done) {
-    Ok -> match registerType(u)(rowTail(parts))(active)(done) {
-      Ok -> seq(Ref.set(done, Cons { head: nodeKey(t), tail: Ref.get(done) }))(Ok),
-      Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
-    },
+registerPair = u -> t -> parts -> nodes ->
+  match registerType(u)(rowValue(parts))(nodes) {
+    Ok -> registerType(u)(rowTail(parts))(nodes),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 
-let rec registerArgs = u -> args -> active -> done ->
+let rec registerArgs = u -> args -> nodes ->
   match args {
     Nil -> Ok,
-    Cons { head: h, tail: t } -> match registerType(u)(h)(active)(done) {
-      Ok -> registerArgs(u)(t)(active)(done),
+    Cons { head: h, tail: t } -> match registerType(u)(h)(nodes) {
+      Ok -> registerArgs(u)(t)(nodes),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     }
   }
@@ -1153,19 +1136,16 @@ finishTransaction = u -> result -> match u {
 
 -- Constructor checks precede memoization: a shared argument store can have
 -- different constructor headers.
-let rec pairSeen = pairs -> left -> right ->
-  match pairs {
-    Nil -> no,
-    Cons { head: p, tail: rest } -> match p {
-      MkPair { left: a, right: b } -> match keyEq(nodeKey(a))(nodeKey(left)) {
-        true -> match keyEq(nodeKey(b))(nodeKey(right)) {
-          true -> yes,
-          false -> pairSeen(rest)(left)(right)
-        },
-        false -> pairSeen(rest)(left)(right)
-      }
-    }
-  }
+pairSeen = pairs -> left -> right -> match nodeKey(left) {
+  NoKey -> no,
+  KeyPair { parts: lp, kind: lk, label: ll, variance: lv } -> pairSeenLeft(pairs)(left)(right),
+  KeyApply { args: la, con: lc } -> pairSeenLeft(pairs)(left)(right)
+}
+pairSeenLeft = pairs -> left -> right -> match nodeKey(right) {
+  NoKey -> no,
+  KeyPair { parts: rp, kind: rk, label: rl, variance: rv } -> Map.has(pairs)(MkSeenPair { left: nodeKey(left), right: nodeKey(right) }),
+  KeyApply { args: ra, con: rc } -> Map.has(pairs)(MkSeenPair { left: nodeKey(left), right: nodeKey(right) })
+}
 
 unify = u -> left -> right -> unifyPrepared(u)(left)(right)(deref(u)(left))(deref(u)(right))
 unifyPrepared = u -> originalLeft -> originalRight -> left -> right ->
@@ -1236,7 +1216,7 @@ unifyRightVariable = u -> originalLeft -> left -> right -> match right {
 unifyRemember = u -> left -> right -> match u {
   MkUnifier { seen: seen } -> match pairSeen(Ref.get(seen))(left)(right) {
     true -> Ok,
-    false -> seq(Ref.set(seen, Cons { head: mkPair(left)(right), tail: Ref.get(seen) }))(
+    false -> seq(Map.set(Ref.get(seen))(MkSeenPair { left: nodeKey(left), right: nodeKey(right) })(yes))(
       unifyNodes(u)(left)(right)
     )
   }
