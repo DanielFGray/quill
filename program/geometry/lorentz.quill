@@ -1,0 +1,196 @@
+-- Lorentz / Klein core, ported from noneuclid engine/space/lorentz.ts.
+-- Pure records and floats only. Renderer, GPU buffers and Float64Array are out of scope.
+--
+-- GAP notes name a grammar hole; see DEFECTS.md. Bodies marked GAP are placeholders so
+-- the file parses. They are not the source algorithm.
+
+type List[a] =
+  | Nil
+  | Cons { head: a, tail: List[a] }
+
+-- Source: type V4 = Float64Array. Closest: a single-constructor ADT of four floats.
+-- Cost: no indexed store, no subarray view, no in-place column update (renormalize*).
+type V4 =
+  | V4 { x: float, y: float, z: float, w: float }
+
+-- Source: type M4 = Float64Array (column-major, 16). Closest: named fields a{row}{col}.
+-- Cost: mul/apply must name every entry; no m[i] update.
+type M4 =
+  | M4 {
+      a00: float, a10: float, a20: float, a30: float,
+      a01: float, a11: float, a21: float, a31: float,
+      a02: float, a12: float, a22: float, a32: float,
+      a03: float, a13: float, a23: float, a33: float
+    }
+
+-- Source: axis: 0 | 1 | 2. Numeric literal unions are not Quill; named cases are.
+type BoostAxis =
+  | AxisX
+  | AxisY
+  | AxisZ
+
+v4 : float -> float -> float -> float -> V4
+v4 = x -> y -> z -> w -> V4 { x: x, y: y, z: z, w: w }
+
+origin : V4
+origin = V4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+identity : M4
+identity = M4 {
+  a00: 1.0, a10: 0.0, a20: 0.0, a30: 0.0,
+  a01: 0.0, a11: 1.0, a21: 0.0, a31: 0.0,
+  a02: 0.0, a12: 0.0, a22: 1.0, a32: 0.0,
+  a03: 0.0, a13: 0.0, a23: 0.0, a33: 1.0
+}
+
+-- Minkowski product a·b − a_w b_w. Source lorentz.ts minkowski. Fully expressible.
+minkowski : V4 -> V4 -> float
+minkowski = a -> b -> a.x * b.x + a.y * b.y + a.z * b.z - a.w * b.w
+
+euclidean : V4 -> V4 -> float
+euclidean = a -> b -> a.x * b.x + a.y * b.y + a.z * b.z
+
+-- apply(m, v). Source uses indexed Float64Array; here field projection.
+apply : M4 -> V4 -> V4
+apply = m -> v -> V4 {
+  x: m.a00 * v.x + m.a01 * v.y + m.a02 * v.z + m.a03 * v.w,
+  y: m.a10 * v.x + m.a11 * v.y + m.a12 * v.z + m.a13 * v.w,
+  z: m.a20 * v.x + m.a21 * v.y + m.a22 * v.z + m.a23 * v.w,
+  w: m.a30 * v.x + m.a31 * v.y + m.a32 * v.z + m.a33 * v.w
+}
+
+-- mul(a, b), column-major. Expanded: no local let (P30), no for-loop.
+mul : M4 -> M4 -> M4
+mul = a -> b -> M4 {
+  a00: a.a00 * b.a00 + a.a01 * b.a10 + a.a02 * b.a20 + a.a03 * b.a30,
+  a10: a.a10 * b.a00 + a.a11 * b.a10 + a.a12 * b.a20 + a.a13 * b.a30,
+  a20: a.a20 * b.a00 + a.a21 * b.a10 + a.a22 * b.a20 + a.a23 * b.a30,
+  a30: a.a30 * b.a00 + a.a31 * b.a10 + a.a32 * b.a20 + a.a33 * b.a30,
+  a01: a.a00 * b.a01 + a.a01 * b.a11 + a.a02 * b.a21 + a.a03 * b.a31,
+  a11: a.a10 * b.a01 + a.a11 * b.a11 + a.a12 * b.a21 + a.a13 * b.a31,
+  a21: a.a20 * b.a01 + a.a21 * b.a11 + a.a22 * b.a21 + a.a23 * b.a31,
+  a31: a.a30 * b.a01 + a.a31 * b.a11 + a.a32 * b.a21 + a.a33 * b.a31,
+  a02: a.a00 * b.a02 + a.a01 * b.a12 + a.a02 * b.a22 + a.a03 * b.a32,
+  a12: a.a10 * b.a02 + a.a11 * b.a12 + a.a12 * b.a22 + a.a13 * b.a32,
+  a22: a.a20 * b.a02 + a.a21 * b.a12 + a.a22 * b.a22 + a.a23 * b.a32,
+  a32: a.a30 * b.a02 + a.a31 * b.a12 + a.a32 * b.a22 + a.a33 * b.a32,
+  a03: a.a00 * b.a03 + a.a01 * b.a13 + a.a02 * b.a23 + a.a03 * b.a33,
+  a13: a.a10 * b.a03 + a.a11 * b.a13 + a.a12 * b.a23 + a.a13 * b.a33,
+  a23: a.a20 * b.a03 + a.a21 * b.a13 + a.a22 * b.a23 + a.a23 * b.a33,
+  a33: a.a30 * b.a03 + a.a31 * b.a13 + a.a32 * b.a23 + a.a33 * b.a33
+}
+
+-- chain(...ms) is variadic in source. Closest: binary fold over List[M4].
+let rec chainFrom = ms -> acc ->
+  match ms {
+    Nil -> acc,
+    Cons { head: h, tail: t } -> chainFrom(t)(mul(acc)(h))
+  }
+
+chain : List[M4] -> M4
+chain = ms -> chainFrom(ms)(identity)
+
+-- η Mᵀ η with η = diag(1,1,1,-1). Expressible with field copies and unary minus.
+lorentzInverse : M4 -> M4
+lorentzInverse = m -> M4 {
+  a00: m.a00, a10: m.a01, a20: m.a02, a30: -m.a03,
+  a01: m.a10, a11: m.a11, a21: m.a12, a31: -m.a13,
+  a02: m.a20, a12: m.a21, a22: m.a22, a32: -m.a23,
+  a03: -m.a30, a13: -m.a31, a23: -m.a32, a33: m.a33
+}
+
+transpose : M4 -> M4
+transpose = m -> M4 {
+  a00: m.a00, a10: m.a01, a20: m.a02, a30: m.a03,
+  a01: m.a10, a11: m.a11, a21: m.a12, a31: m.a13,
+  a02: m.a20, a12: m.a21, a22: m.a22, a32: m.a23,
+  a03: m.a30, a13: m.a31, a23: m.a32, a33: m.a33
+}
+
+-- GAP D1 transcendental: Math.cosh / Math.sinh (lorentz.ts boost). P51 has no such names.
+-- Closest: this signature with an identity body. Cost: no hyperbolic translation along an axis.
+boost : BoostAxis -> float -> M4
+boost = axis -> d -> identity
+
+-- GAP D1: boostTo needs the same transcendentals only indirectly; spatial block is algebraic,
+-- but production use chains through boost/renormalize. Placeholder.
+boostTo : V4 -> M4
+boostTo = p -> identity
+
+-- GAP D1: hdist = acosh(max(1, -minkowski(a,b))). No acosh, no max builtin.
+hdist : V4 -> V4 -> float
+hdist = a -> b -> 0.0 - minkowski(a)(b)
+
+-- GAP D1: fromKlein needs Math.sqrt. Algebraic shape shown; scale is wrong without sqrt.
+-- Source: s = 1/sqrt(1-(x²+y²+z²)); return (x*s,y*s,z*s,s).
+fromKlein : float -> float -> float -> V4
+fromKlein = x -> y -> z -> V4 { x: x, y: y, z: z, w: 1.0 }
+
+-- toKlein: xyz/w. Fully expressible (division is in P51).
+toKleinX : V4 -> float
+toKleinX = p -> p.x / p.w
+
+toKleinY : V4 -> float
+toKleinY = p -> p.y / p.w
+
+toKleinZ : V4 -> float
+toKleinZ = p -> p.z / p.w
+
+-- Source returns a tuple [x,y,z]. No tuple types (grammar §13). Closest: V3 ADT.
+type V3 =
+  | V3 { x: float, y: float, z: float }
+
+toKlein : V4 -> V3
+toKlein = p -> V3 { x: p.x / p.w, y: p.y / p.w, z: p.z / p.w }
+
+-- GAP D1: rotY/rotX need Math.cos / Math.sin.
+rotY : float -> M4
+rotY = a -> identity
+
+rotX : float -> M4
+rotX = a -> identity
+
+translate : float -> float -> float -> M4
+translate = x -> y -> z -> M4 {
+  a00: 1.0, a10: 0.0, a20: 0.0, a30: 0.0,
+  a01: 0.0, a11: 1.0, a21: 0.0, a31: 0.0,
+  a02: 0.0, a12: 0.0, a22: 1.0, a32: 0.0,
+  a03: x, a13: y, a23: z, a33: 1.0
+}
+
+-- cross4: source indexes V4 with a[i]. Closest: name every component. Cost: four closed minors
+-- instead of one higher-order minor(i,j,k); no dynamic axis.
+minor123 : V4 -> V4 -> V4 -> float
+minor123 = a -> b -> c ->
+  a.y * (b.z * c.w - b.w * c.z) - a.z * (b.y * c.w - b.w * c.y) + a.w * (b.y * c.z - b.z * c.y)
+
+minor023 : V4 -> V4 -> V4 -> float
+minor023 = a -> b -> c ->
+  a.x * (b.z * c.w - b.w * c.z) - a.z * (b.x * c.w - b.w * c.x) + a.w * (b.x * c.z - b.z * c.x)
+
+minor013 : V4 -> V4 -> V4 -> float
+minor013 = a -> b -> c ->
+  a.x * (b.y * c.w - b.w * c.y) - a.y * (b.x * c.w - b.w * c.x) + a.w * (b.x * c.y - b.y * c.x)
+
+minor012 : V4 -> V4 -> V4 -> float
+minor012 = a -> b -> c ->
+  a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)
+
+cross4 : V4 -> V4 -> V4 -> V4
+cross4 = a -> b -> c -> V4 {
+  x: minor123(a)(b)(c),
+  y: 0.0 - minor023(a)(b)(c),
+  z: minor013(a)(b)(c),
+  w: 0.0 - minor012(a)(b)(c)
+}
+
+-- GAP D3 mutation: renormalizeLorentz mutates Float64Array columns via subarray views.
+-- Closest expressible: a pure function M4 -> M4. Cost: must rebuild every field; Gram-Schmidt
+-- intermediates need local bindings the grammar forbids (no local let). Unwritable as source shaped.
+renormalizeLorentz : M4 -> M4
+renormalizeLorentz = m -> m
+
+hyperboloidResidual : V4 -> float
+hyperboloidResidual = p ->
+  -- GAP D1: Math.abs. Closest: return the signed residual; cost: callers must compare both ways.
+  minkowski(p)(p) + 1.0

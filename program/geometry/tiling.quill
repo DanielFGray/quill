@@ -1,0 +1,280 @@
+-- {4,5} tile address space, ported from noneuclid engine/space/tiling.ts.
+-- Enumeration, frames and seeds. Mesh building stays in the TypeScript engine.
+--
+-- Self-contained: the grammar has no modules/imports (DEFECTS D4). Lorentz types
+-- are restated here rather than shared.
+
+type List[a] =
+  | Nil
+  | Cons { head: a, tail: List[a] }
+
+type V4 =
+  | V4 { x: float, y: float, z: float, w: float }
+
+type M4 =
+  | M4 {
+      a00: float, a10: float, a20: float, a30: float,
+      a01: float, a11: float, a21: float, a31: float,
+      a02: float, a12: float, a22: float, a32: float,
+      a03: float, a13: float, a23: float, a33: float
+    }
+
+type BoostAxis =
+  | AxisX
+  | AxisY
+  | AxisZ
+
+-- Source: TileStep = 0 | 1 | 2 | 3. Named constructors replace numeric literal unions.
+type TileStep =
+  | S0
+  | S1
+  | S2
+  | S3
+
+-- Source: CoxeterGenerator = 0 | 1 | 2.
+type CoxeterGenerator =
+  | G0
+  | G1
+  | G2
+
+-- Source: interface TileAddress { steps: ReadonlyArray<CoxeterGenerator>, key: string }
+-- Record type aliases are not P14 (must be | Constructor). Closest: single-constructor ADT.
+type TileAddress =
+  | TileAddress { steps: List[CoxeterGenerator], key: string }
+
+-- Source: interface TilingGeometry { p, q, cornerKlein, edgeHalf, stepLength }
+type TilingGeometry =
+  | TilingGeometry {
+      p: float,
+      q: float,
+      cornerKlein: float,
+      edgeHalf: float,
+      stepLength: float
+    }
+
+-- Source: TileRegistry holds Map<string, TileAddress>. No Map type.
+-- Closest: association list. Cost: linear lookup; no structural sharing of hash tables.
+type Assoc =
+  | AssocNil
+  | AssocCons { key: string, value: TileAddress, rest: Assoc }
+
+type TileRegistry =
+  | TileRegistry {
+      geometry: TilingGeometry,
+      tiles: List[TileAddress],
+      byCenter: Assoc,
+      byKey: Assoc
+    }
+
+originV4 : V4
+originV4 = V4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+identity : M4
+identity = M4 {
+  a00: 1.0, a10: 0.0, a20: 0.0, a30: 0.0,
+  a01: 0.0, a11: 1.0, a21: 0.0, a31: 0.0,
+  a02: 0.0, a12: 0.0, a22: 1.0, a32: 0.0,
+  a03: 0.0, a13: 0.0, a23: 0.0, a33: 1.0
+}
+
+originTile : TileAddress
+originTile = TileAddress { steps: Nil, key: "" }
+
+-- Frozen {4,5} numbers from tilingGeometry(4,5) in the source.
+-- GAP D1: deriving them needs cot, tan, cos, sin, acosh, tanh. Constants are copied.
+-- Cost: a future {5,4} cell cannot recompute; it must paste numbers again.
+tiling45 : TilingGeometry
+tiling45 = TilingGeometry {
+  p: 4.0,
+  q: 5.0,
+  cornerKlein: 0.7861513777574233,
+  edgeHalf: 0.5306375309525178,
+  stepLength: 1.0612750619050355
+}
+
+moves : List[TileStep]
+moves = Cons {
+  head: S0,
+  tail: Cons {
+    head: S1,
+    tail: Cons {
+      head: S2,
+      tail: Cons { head: S3, tail: Nil }
+    }
+  }
+}
+
+genKey : CoxeterGenerator -> string
+genKey = g -> match g {
+  G0 -> "0",
+  G1 -> "1",
+  G2 -> "2"
+}
+
+-- Join generator keys with dots. Source: canonicalSteps.join('.').
+let rec joinKeys = steps -> prefix ->
+  match steps {
+    Nil -> prefix,
+    Cons { head: h, tail: t } -> match (prefix == "") {
+      true -> joinKeys(t)(genKey(h)),
+      false -> joinKeys(t)(prefix ++ "." ++ genKey(h))
+    }
+  }
+
+keyOf : List[CoxeterGenerator] -> string
+keyOf = steps -> joinKeys(steps)("")
+
+-- moveCoxeterWord: for turn in 0..move push (0,1); then push (0,2,0,1,0,1).
+-- Expressible as a match on TileStep producing a list. No bigint yet.
+append02 : List[CoxeterGenerator] -> List[CoxeterGenerator]
+append02 = word -> Cons {
+  head: G0,
+  tail: Cons {
+    head: G2,
+    tail: Cons {
+      head: G0,
+      tail: Cons {
+        head: G1,
+        tail: Cons {
+          head: G0,
+          tail: Cons { head: G1, tail: word }
+        }
+      }
+    }
+  }
+}
+
+-- Prepend pairs (G0,G1) `n` times, then the fixed edge word. Built by cases on step.
+moveCoxeterWord : TileStep -> List[CoxeterGenerator]
+moveCoxeterWord = step -> match step {
+  S0 -> append02(Nil),
+  S1 -> Cons {
+    head: G0,
+    tail: Cons { head: G1, tail: append02(Nil) }
+  },
+  S2 -> Cons {
+    head: G0,
+    tail: Cons {
+      head: G1,
+      tail: Cons {
+        head: G0,
+        tail: Cons { head: G1, tail: append02(Nil) }
+      }
+    }
+  },
+  S3 -> Cons {
+    head: G0,
+    tail: Cons {
+      head: G1,
+      tail: Cons {
+        head: G0,
+        tail: Cons {
+          head: G1,
+          tail: Cons {
+            head: G0,
+            tail: Cons { head: G1, tail: append02(Nil) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let rec append = xs -> ys ->
+  match xs {
+    Nil -> ys,
+    Cons { head: h, tail: t } -> Cons { head: h, tail: append(t)(ys) }
+  }
+
+-- compareWords: shortlex. Fully expressible.
+let rec compareWords = a -> b ->
+  match a {
+    Nil -> match b {
+      Nil -> 0,
+      Cons { head: bh, tail: bt } -> 0 - 1
+    },
+    Cons { head: ah, tail: at } -> match b {
+      Nil -> 1,
+      Cons { head: bh, tail: bt } -> match (genOrd(ah) == genOrd(bh)) {
+        true -> compareWords(at)(bt),
+        false -> genOrd(ah) - genOrd(bh)
+      }
+    }
+  }
+
+genOrd : CoxeterGenerator -> int
+genOrd = g -> match g {
+  G0 -> 0,
+  G1 -> 1,
+  G2 -> 2
+}
+
+-- GAP D5 bigint: exact coset reduction (Exact = bigint×4, RootAction, exactNormalForm)
+-- is the source of canonical addresses. Quill has no bigint, no array-of-array, and no
+-- while. Closest: leave the reduction unwritten. Cost: childAddress / addressOfPoint /
+-- buildRegistry cannot produce the source's keys.
+--
+-- Placeholder: identity on the word (NOT shortlex-minimal). Named so callers stay honest.
+addressFromCoxeterWord : List[CoxeterGenerator] -> TileAddress
+addressFromCoxeterWord = word -> TileAddress { steps: word, key: keyOf(word) }
+
+childAddress : TileAddress -> TileStep -> TileAddress
+childAddress = parent -> step ->
+  addressFromCoxeterWord(append(parent.steps)(moveCoxeterWord(step)))
+
+-- GAP D1+D3: frameOf folds coxeterMirrors (cosh/sinh/cos/sin) then renormalizeLorentz.
+frameOf : TileAddress -> TilingGeometry -> M4
+frameOf = address -> geometry -> identity
+
+-- GAP D1+D3: directStep = renormalizeLorentz(chain(frame, tileRotation, boost(...))).
+directStep : M4 -> TileStep -> TilingGeometry -> M4
+directStep = frame -> move -> geometry -> frame
+
+-- GAP D6 seed: FNV-1a over address.key needs charCodeAt, XOR, Math.imul, >>>.
+-- None are in P9/P51. Closest: constant. Cost: every tile shares one seed; content is not
+-- address-pure in the source sense.
+seedOf : TileAddress -> int
+seedOf = address -> 2166136261
+
+-- tileCenterKey: rounded hyperboloid centre. GAP D1 Math.round; GAP D7 no int->string
+-- formatting builtin (source uses template `${n},${m}`). Closest: drop the key string and
+-- note the registry cannot dedupe. Placeholder empty key.
+tileCenterKey : V4 -> string
+tileCenterKey = p -> ""
+
+-- GAP D8 assoc-list registry: source mutates Map and an array queue in a while loop.
+-- Closest expressible shape: let rec over List queue + Assoc. Still blocked on childAddress
+-- canonicalisation and tileCenterKey. Skeleton returns the origin only.
+buildRegistry : TilingGeometry -> float -> TileRegistry
+buildRegistry = geometry -> radiusR -> TileRegistry {
+  geometry: geometry,
+  tiles: Cons { head: originTile, tail: Nil },
+  byCenter: AssocCons { key: "", value: originTile, rest: AssocNil },
+  byKey: AssocCons { key: "", value: originTile, rest: AssocNil }
+}
+
+hyperbolicTiles : float -> TileRegistry
+hyperbolicTiles = radiusR -> buildRegistry(tiling45)(radiusR)
+
+-- neighboursOf: four edge-adjacent tiles. Source returns (TileAddress | undefined)[].
+-- Closest: List of optional addresses.
+type MaybeAddress =
+  | NoAddress
+  | SomeAddress { address: TileAddress }
+
+neighboursOf : TileAddress -> TileRegistry -> List[MaybeAddress]
+neighboursOf = address -> registry ->
+  Cons {
+    head: NoAddress,
+    tail: Cons {
+      head: NoAddress,
+      tail: Cons {
+        head: NoAddress,
+        tail: Cons { head: NoAddress, tail: Nil }
+      }
+    }
+  }
+
+-- centerOf = apply(frameOf(address), ORIGIN). Blocked while frameOf is.
+centerOf : TileAddress -> TilingGeometry -> V4
+centerOf = address -> geometry -> originV4

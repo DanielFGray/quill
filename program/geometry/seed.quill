@@ -1,0 +1,105 @@
+-- Per-tile content seed and description, ported from hyperbolic.ts pure functions.
+-- MeshBuilder, WebGL, Float32Array and GPU paths are excluded (DEFECTS D9).
+--
+-- Self-contained again: no modules (D4). Address and list types restated.
+
+type List[a] =
+  | Nil
+  | Cons { head: a, tail: List[a] }
+
+type CoxeterGenerator =
+  | G0
+  | G1
+  | G2
+
+type TileAddress =
+  | TileAddress { steps: List[CoxeterGenerator], key: string }
+
+-- Source: TileArmillary | null. Closest: ADT. Cost: every consumer matches.
+type Armillary =
+  | NoArmillary
+  | Armillary { lx: float, lz: float, h: float, tilt: float }
+
+type TileDescription =
+  | TileDescription { shade: float, armillary: Armillary }
+
+type LandmarkKind =
+  | ArmillaryKind
+
+-- GAP D6: seedOf is unwritable (bitwise / char codes). Same placeholder as tiling.quill.
+seedOf : TileAddress -> int
+seedOf = address -> 2166136261
+
+-- hyperbolic.ts tileSeed. Thin alias; purity claim is the source's.
+tileSeed : TileAddress -> int
+tileSeed = address -> seedOf(address)
+
+-- GAP D10: mulberry32 closes over a mutable `let a = seed >>> 0` and uses |, ^, >>>, Math.imul.
+-- Quill has no mutation, no bitwise ops, no imul. Closest: a pure float -> float that ignores
+-- state. Cost: shade and landmark jitter are constant; tiles are not visually distinct.
+mulberry32Next : int -> float
+mulberry32Next = seed -> 0.5
+
+-- Landmark rule constants from hyperbolic.ts. oneIn uses modulo in source.
+landmarkMaxCenterDistanceR : float
+landmarkMaxCenterDistanceR = 2.122550123810071
+
+landmarkOneIn : int
+landmarkOneIn = 8
+
+-- GAP D11: no `%` operator (P9). Source: tileSeed(address) % rule.oneIn === 0.
+-- Closest: always-false worldwide rule. Cost: WORLD_LANDMARK_RULE never fires in Quill.
+-- GAP D16: true/false are patterns only (P48), not expression atoms (P44). Bool values
+-- must come from comparisons. Closest: 0 == 1 for false, 0 == 0 for true.
+worldwideLandmark : TileAddress -> bool
+worldwideLandmark = address -> 0 == 1
+
+arrivalLandmark : float -> bool
+arrivalLandmark = centerDistanceR -> centerDistanceR <= landmarkMaxCenterDistanceR
+
+-- landmarkKinds: source pushes into an array and dedupes. Closest: List build by match.
+landmarkKinds : TileAddress -> float -> List[LandmarkKind]
+landmarkKinds = address -> centerDistanceR -> match (arrivalLandmark(centerDistanceR)) {
+  true -> Cons { head: ArmillaryKind, tail: Nil },
+  false -> match (worldwideLandmark(address)) {
+    true -> Cons { head: ArmillaryKind, tail: Nil },
+    false -> Nil
+  }
+}
+
+let rec hasArmillary = kinds ->
+  match kinds {
+    Nil -> 0 == 1,
+    Cons { head: h, tail: t } -> match h {
+      ArmillaryKind -> 0 == 0
+    }
+  }
+
+-- describeTile: pure in address + centre distance. RNG and trig blocked (D1, D10).
+-- Shape of the result is preserved; numeric fields are placeholders where blocked.
+describeTile : TileAddress -> float -> TileDescription
+describeTile = address -> centerDistanceR ->
+  match (hasArmillary(landmarkKinds(address)(centerDistanceR))) {
+    true -> TileDescription {
+      shade: 0.2 + 0.07 * mulberry32Next(tileSeed(address)),
+      armillary: Armillary {
+        lx: 0.26,
+        lz: 0.0,
+        h: 2.0,
+        tilt: 0.0
+      }
+    },
+    false -> TileDescription {
+      shade: 0.2 + 0.07 * mulberry32Next(tileSeed(address)),
+      armillary: NoArmillary
+    }
+  }
+
+worldRadius : float
+worldRadius = 5.6
+
+-- hyperbolicTiles is the address-space enumeration entry the cell builds from.
+-- Implementation lives in tiling.quill; restated call shape for this fragment.
+-- GAP D8: see buildRegistry. This binding only records the radius the source uses.
+cellRadius : float
+cellRadius = worldRadius
