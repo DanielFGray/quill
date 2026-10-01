@@ -679,6 +679,15 @@ express this data-domain constraint on polymorphic types. The runtime rejects
 unsupported keys rather than assign them an unstable identity. Host code must
 supply plain data, with Ref cells created by the runtime.
 
+There is also an unresolved type-safety defect for inferred mutable bindings.
+An unannotated `table = Map.new(())` receives fresh key and value variables on
+each global use. The checker can then accept an integer insertion and a string
+lookup on the same table. `TestInferredMapCannotChangeItsValueType` records this
+as a failing regression. A complete concrete `Map[k,v]` annotation prevents
+that particular mismatch. This is not a sound general inference rule; the
+checker needs value restriction or explicit type schemes before this feature
+is ready without such annotations.
+
 This map does not add iteration. The language has no builtin List type; List in
 the unifier port is a user-declared ADT. A generic fold needs a collection
 contract before it can be a builtin. No loop expression or list fold is claimed
