@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d11-modulo
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P1-P10 lexical token
+-- feature: modulo
+-- role: known-defect
+-- note: geometry D11 — no modulo operator
+x = 5 % 3

@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: geo-d4-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: support module for geo-d4-modules FIX pin
+pub origin = 1

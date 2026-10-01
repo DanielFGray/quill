@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-p17b-main
+-- outcome: ACCEPTED
+-- feature: main-boundary
+-- role: must-compile
+-- note: FIX of missing P17b — main is declarable
+main = do { succeed(()) }

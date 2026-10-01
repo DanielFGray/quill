@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d8-map
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S11
+-- feature: hash-maps
+-- role: known-defect
+-- note: geometry D8 — no Map type
+x : Map[string, int]

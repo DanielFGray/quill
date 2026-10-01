@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d6-bitwise
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P1-P10 lexical token
+-- feature: bitwise-ops
+-- role: known-defect
+-- note: geometry D6 — no bitwise operators
+x = 1 ^ 2

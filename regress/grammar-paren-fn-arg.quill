@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: grammar-paren-fn-arg
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: union members must be named cases
+-- feature: function-types
+-- role: known-defect
+-- note: OPEN — function type in argument position; parens are P26 UnionType
+f : (int -> int) -> int

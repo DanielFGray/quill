@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-effect-app
+-- outcome: ACCEPTED
+-- feature: effect-types
+-- role: must-compile
+-- note: FIX of Effect overwrite by D38 pre-pass — reserved Effect keeps its params
+x : Effect[int, never, never]

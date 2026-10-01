@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d12-anon-record
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P44 Atom
+-- feature: anonymous-records
+-- role: known-defect
+-- note: geometry D12 — anonymous record values do not parse
+x = { a: 1.0 }

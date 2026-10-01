@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-p17c-let-rec
+-- outcome: ACCEPTED
+-- feature: let-rec
+-- role: must-compile
+-- note: D35 — let rec is a distinct monomorphic binding
+let rec go = x -> go(x)

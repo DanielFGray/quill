@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: grammar-p24-list-app
+-- outcome: ACCEPTED
+-- feature: parametric-types
+-- role: must-compile
+-- note: FIX of P24 coherence (D38) — List[int] carries declared arity
+type List[a] = | Nil | Cons { head: a, tail: List[a] }
+x : List[int] = Nil

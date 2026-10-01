@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d2-index
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P12 Decl
+-- feature: indexed-buffers
+-- role: known-defect
+-- note: geometry D2 — no index expression m[i]
+f = m -> m[0]

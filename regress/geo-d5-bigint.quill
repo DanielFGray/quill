@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d5-bigint
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P17 ValueDecl
+-- feature: big-integers
+-- role: known-defect
+-- note: geometry D5 — no bigint literal
+x = 1n

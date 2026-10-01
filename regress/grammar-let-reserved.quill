@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: grammar-let-reserved
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P17c RecDecl
+-- feature: let-rec
+-- role: must-reject
+-- note: D35 cost — let is reserved, so let = 1 does not derive
+let = 1

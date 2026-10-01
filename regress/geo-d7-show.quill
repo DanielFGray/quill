@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d7-show
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name
+-- feature: string-formatting
+-- role: known-defect
+-- note: geometry D7 — no number-to-string formatting builtin
+x = show(1)

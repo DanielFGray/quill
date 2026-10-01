@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d1-abs
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name
+-- feature: transcendentals
+-- role: known-defect
+-- note: geometry D1 — abs is not a builtin
+x = abs(1)

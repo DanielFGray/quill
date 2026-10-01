@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: grammar-main-as-value
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P44 Atom
+-- feature: main-boundary
+-- role: must-reject
+-- note: main stays reserved as a value name
+x = main

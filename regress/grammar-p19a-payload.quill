@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: grammar-p19a-payload
+-- outcome: ACCEPTED
+-- feature: adt-construction
+-- role: must-compile
+-- note: FIX of P42/P19a — braced payload in expression position
+type Shape = | Rect { width: float }
+x = Rect { width: 2.0 }

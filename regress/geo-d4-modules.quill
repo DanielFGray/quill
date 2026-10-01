@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: geo-d4-modules
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: FIX of geometry D4 — import/pub exist; cross-file names work
+import "geo-d4-lib.quill" { origin }
+x = origin

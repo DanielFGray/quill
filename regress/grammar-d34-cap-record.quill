@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-d34-cap-record
+-- outcome: ACCEPTED
+-- feature: capability-records
+-- role: must-compile
+-- note: D34 — a capability entry holds a record of functions
+foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d12-type-alias
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P14 TypeDecl
+-- feature: type-aliases
+-- role: known-defect
+-- note: geometry D12 — no type alias / anonymous record type
+type T = { a: int }

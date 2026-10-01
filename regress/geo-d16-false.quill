@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d16-false
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P44 Atom
+-- feature: boolean-literals
+-- role: known-defect
+-- note: geometry D16 — false is not an expression atom
+x = false

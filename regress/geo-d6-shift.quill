@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d6-shift
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P44 Atom
+-- feature: bitwise-ops
+-- role: known-defect
+-- note: geometry D6 — no shift operators
+x = 1 << 2

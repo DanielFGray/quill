@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d3-while
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P19a PayloadField
+-- feature: mutation-loops
+-- role: known-defect
+-- note: geometry D3 — no while / for
+f = x -> while (x) { x }

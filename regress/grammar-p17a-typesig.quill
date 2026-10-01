@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: grammar-p17a-typesig
+-- outcome: ACCEPTED
+-- feature: type-signatures
+-- role: must-compile
+-- note: FIX of missing P17a — standalone type signature
+size : int
+size = 1

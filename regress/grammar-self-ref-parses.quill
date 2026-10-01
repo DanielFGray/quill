@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-self-ref-parses
+-- outcome: ACCEPTED
+-- feature: bindings
+-- role: must-compile
+-- note: a non-rec self-reference still parses; scoping is the checker's
+f = x -> f(x)

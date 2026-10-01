@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d13-lit-union
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P14 TypeDecl
+-- feature: numeric-literal-unions
+-- role: known-defect
+-- note: geometry D13 — no numeric literal union types
+type Step = 0 | 1 | 2

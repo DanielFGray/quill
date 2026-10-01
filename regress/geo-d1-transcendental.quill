@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d1-transcendental
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name
+-- feature: transcendentals
+-- role: known-defect
+-- note: geometry D1 — no cosh/sinh/sqrt/abs builtins
+x = cosh(1.0)

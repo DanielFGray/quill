@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: geo-d14-try
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P19a PayloadField
+-- feature: exceptions
+-- role: known-defect
+-- note: geometry D14 — no try / catch
+f = x -> try { x } catch { e -> e }

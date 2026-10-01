@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: geo-d16-bool-via-compare
+-- outcome: ACCEPTED
+-- feature: boolean-literals
+-- role: must-compile
+-- note: D16 workaround — bool values come from comparisons, not true/false atoms
+x = 0 == 1

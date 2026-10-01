@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: grammar-p22-arrow
+-- outcome: ACCEPTED
+-- feature: function-types
+-- role: must-compile
+-- note: FIX of P22 — a finite arrow type is derivable
+f : int -> int
+f = x -> x
