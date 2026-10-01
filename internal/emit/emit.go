@@ -21,6 +21,11 @@ import (
 // string `tag` field and a Tag() method (so CatchTag can narrow them). Top-level
 // bindings are pure IIFEs. Calls stay curried; the only uncurry is at the foreign
 // host boundary, where arity comes from the declared type.
+//
+// Pure expressions are lowered through the runtime's existing FlatMap/Succeed
+// trampoline: a Quill function returns an Effect when fully applied, and each
+// call is a FlatMap step so recursion does not grow the native stack. Effect-
+// typed source is unchanged. Top-level pure bindings are forced with Run once.
 func Emit(program *checker.Program, runtimeRequire string) string {
 	e := &emitter{
 		runtime: runtimeRequire,
@@ -61,15 +66,28 @@ func (e *emitter) file(program *checker.Program) string {
 	b.WriteString(`import { createRequire } from "node:module";` + "\n")
 	b.WriteString("const require = createRequire(import.meta.url);\n")
 	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual: $dataEqual, MapNew: $mapNew, MapHas: $mapHas, MapGet: $mapGet, MapSet: $mapSet } = require(%s);\n\n", strconv.Quote(e.runtime))
+	b.WriteString(`function $force(eff) {
+  const exit = Run(eff);
+  const [value, ok] = exit.value();
+  if (!ok) throw new Error("pure evaluation failed");
+  return value;
+}
+function $app(fn, arg) {
+  const r = fn(arg);
+  return r != null && typeof r === "object" && Object.prototype.hasOwnProperty.call(r, "program") ? r : Succeed(r);
+}
+`)
 	b.WriteString("const $map = { new: (unit) => $mapNew(unit), has: (map) => (key) => $mapHas(map, key), get: (map) => (key) => (fallback) => $mapGet(map, key, fallback), set: (map) => (key) => (value) => $mapSet(map, key, value) };\n\n")
 	b.WriteString("function tagged(tag, fields = {}) {\n")
 	b.WriteString("  return { tag, ...fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
 	b.WriteString("function adapt(arity, fn) {\n")
-	b.WriteString("  if (arity <= 1) return (a) => fn(a);\n")
 	b.WriteString("  return (...args) => {\n")
 	b.WriteString("    let cur = fn;\n")
-	b.WriteString("    for (const a of args) cur = cur(a);\n")
+	b.WriteString("    for (const a of args) {\n")
+	b.WriteString("      cur = cur(a);\n")
+	b.WriteString("      if (cur != null && typeof cur === \"object\" && Object.prototype.hasOwnProperty.call(cur, \"program\")) cur = $force(cur);\n")
+	b.WriteString("    }\n")
 	b.WriteString("    return cur;\n")
 	b.WriteString("  };\n")
 	b.WriteString("}\n\n")
@@ -135,8 +153,14 @@ func (e *emitter) binding(bind checker.Binding) string {
 	var body string
 	if bind.Value == nil {
 		body = e.foreign(bind)
+	} else if isEffectType(bind.Type) {
+		// Effect descriptors are values: build them, do not Run at binding time.
+		body = e.effect(bind.Value)
 	} else {
-		body = e.expr(bind.Value)
+		// Pure bindings (including functions) are forced once so the exported
+		// name is a plain JS value. Function bodies still return Effects when
+		// fully applied, so recursion goes through the trampoline.
+		body = fmt.Sprintf("$force(%s)", e.effect(bind.Value))
 	}
 	return fmt.Sprintf("%s = /* @__PURE__ */ (() => %s)();\n\n", bind.Name, body)
 }
@@ -173,31 +197,184 @@ func (e *emitter) hostArg(domain types.Type, name string) string {
 	return name
 }
 
-func (e *emitter) expr(x checker.Expr) string {
+// effect lowers an expression to a JS Effect. Pure Quill code becomes
+// FlatMap/Succeed steps; Effect-typed Quill code keeps its existing shape.
+func (e *emitter) effect(x checker.Expr) string {
+	if isEffectType(e.exprType(x)) {
+		return e.effectful(x)
+	}
+	if m, ok := x.(*checker.Match); ok && e.isEffectScrutinee(m.Value) {
+		return e.matchEffectful(m)
+	}
+	return e.pureEffect(x)
+}
+
+// exprType prefers the program binding type for names. A Name node's own Info
+// can still hold a forward-reference variable the checker unified later.
+func (e *emitter) exprType(x checker.Expr) types.Type {
+	if name, ok := x.(*checker.Name); ok {
+		if t, ok := e.types[name.Text]; ok {
+			return t
+		}
+	}
+	return x.Info().Type
+}
+
+func (e *emitter) effectful(x checker.Expr) string {
+	switch n := x.(type) {
+	case *checker.Name:
+		return e.name(n)
+	case *checker.Lambda:
+		return e.lambdaEffect(n)
+	case *checker.Call:
+		return e.callEffect(n)
+	case *checker.Match:
+		return e.matchEffectful(n)
+	case *checker.Do:
+		return e.doBlock(n)
+	default:
+		return e.pureEffect(x)
+	}
+}
+
+func (e *emitter) pureEffect(x checker.Expr) string {
+	if e.isEager(x) {
+		return fmt.Sprintf("Succeed(%s)", e.eager(x))
+	}
+	switch n := x.(type) {
+	case *checker.Literal:
+		return fmt.Sprintf("Succeed(%s)", e.literal(n))
+	case *checker.Name:
+		return fmt.Sprintf("Succeed(%s)", e.name(n))
+	case *checker.Lambda:
+		return fmt.Sprintf("Succeed(%s)", e.lambdaEffect(n))
+	case *checker.Call:
+		return e.callEffect(n)
+	case *checker.Construct:
+		return e.constructEffect(n)
+	case *checker.Select:
+		if e.isEager(n.Value) {
+			return fmt.Sprintf("Succeed((%s).%s)", e.eager(n.Value), n.Field)
+		}
+		return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v.%s))", e.effect(n.Value), n.Field)
+	case *checker.Unary:
+		if e.isEager(n.Operand) {
+			return fmt.Sprintf("Succeed((- %s))", e.eager(n.Operand))
+		}
+		return fmt.Sprintf("FlatMap(%s, (v) => Succeed((-v)))", e.effect(n.Operand))
+	case *checker.Binary:
+		return e.binaryEffect(n)
+	case *checker.Match:
+		return e.matchPureEffect(n)
+	case *checker.Do:
+		return e.doBlock(n)
+	default:
+		return "Succeed(null)"
+	}
+}
+
+// isEager reports a pure tree with no calls or matches. Those trees compile to
+// direct JS inside one Succeed, so the trampoline pays a step per call rather
+// than a step per operator.
+func (e *emitter) isEager(x checker.Expr) bool {
+	switch n := x.(type) {
+	case *checker.Literal, *checker.Name, *checker.Lambda:
+		return true
+	case *checker.Unary:
+		return e.isEager(n.Operand)
+	case *checker.Binary:
+		return e.isEager(n.Left) && e.isEager(n.Right)
+	case *checker.Select:
+		return e.isEager(n.Value)
+	case *checker.Construct:
+		for _, f := range n.Fields {
+			if !e.isEager(f) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// eager emits direct JS for an isEager tree.
+func (e *emitter) eager(x checker.Expr) string {
 	switch n := x.(type) {
 	case *checker.Literal:
 		return e.literal(n)
 	case *checker.Name:
 		return e.name(n)
 	case *checker.Lambda:
-		return e.lambda(n)
-	case *checker.Call:
-		return e.call(n)
-	case *checker.Construct:
-		return e.construct(n)
+		return e.lambdaEffect(n)
 	case *checker.Select:
-		return fmt.Sprintf("(%s).%s", e.expr(n.Value), n.Field)
+		return fmt.Sprintf("(%s).%s", e.eager(n.Value), n.Field)
 	case *checker.Unary:
-		return fmt.Sprintf("(-%s)", e.expr(n.Operand))
+		return fmt.Sprintf("(-%s)", e.eager(n.Operand))
 	case *checker.Binary:
-		return e.binary(n)
-	case *checker.Match:
-		return e.match(n)
-	case *checker.Do:
-		return e.doBlock(n)
+		return e.eagerBinary(n)
+	case *checker.Construct:
+		return e.eagerConstruct(n)
 	default:
 		return "null"
 	}
+}
+
+func (e *emitter) eagerBinary(n *checker.Binary) string {
+	l, r := e.eager(n.Left), e.eager(n.Right)
+	switch n.Operator {
+	case syntax.Plus:
+		return fmt.Sprintf("(%s + %s)", l, r)
+	case syntax.Minus:
+		return fmt.Sprintf("(%s - %s)", l, r)
+	case syntax.Star:
+		return fmt.Sprintf("(%s * %s)", l, r)
+	case syntax.Slash:
+		return fmt.Sprintf("(%s / %s)", l, r)
+	case syntax.Concat:
+		return fmt.Sprintf("(%s + %s)", l, r)
+	case syntax.Equal:
+		return fmt.Sprintf("$dataEqual(%s, %s)", l, r)
+	case syntax.NotEqual:
+		return fmt.Sprintf("(!$dataEqual(%s, %s))", l, r)
+	case syntax.Less:
+		return fmt.Sprintf("(%s < %s)", l, r)
+	case syntax.LessEqual:
+		return fmt.Sprintf("(%s <= %s)", l, r)
+	case syntax.Greater:
+		return fmt.Sprintf("(%s > %s)", l, r)
+	case syntax.GreaterEqual:
+		return fmt.Sprintf("(%s >= %s)", l, r)
+	default:
+		return fmt.Sprintf("(%s)", l)
+	}
+}
+
+func (e *emitter) eagerConstruct(n *checker.Construct) string {
+	if len(n.Fields) == 0 {
+		return fmt.Sprintf("tagged(%s)", strconv.Quote(n.Constructor))
+	}
+	keys := sortedKeys(n.Fields)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s: %s", k, e.eager(n.Fields[k])))
+	}
+	return fmt.Sprintf("tagged(%s, { %s })", strconv.Quote(n.Constructor), strings.Join(parts, ", "))
+}
+
+func sortedKeys(fields map[string]checker.Expr) []string {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	return keys
 }
 
 func (e *emitter) literal(n *checker.Literal) string {
@@ -241,10 +418,22 @@ func (e *emitter) name(n *checker.Name) string {
 	return n.Text
 }
 
-func (e *emitter) lambda(n *checker.Lambda) string {
+// lambdaEffect emits a JS function. Intermediate curried parameters return the
+// next function directly; only the final non-function body is an Effect, so a
+// fully applied call is what enters the trampoline.
+func (e *emitter) lambdaEffect(n *checker.Lambda) string {
 	saved := e.locals[n.Parameter]
 	e.locals[n.Parameter] = true
-	body := e.expr(n.Body)
+	var body string
+	if _, isFunc := e.exprType(n.Body).(types.Func); isFunc {
+		if inner, ok := n.Body.(*checker.Lambda); ok {
+			body = e.lambdaEffect(inner)
+		} else {
+			body = fmt.Sprintf("$force(%s)", e.effect(n.Body))
+		}
+	} else {
+		body = e.effect(n.Body)
+	}
 	if saved {
 		e.locals[n.Parameter] = true
 	} else {
@@ -253,100 +442,122 @@ func (e *emitter) lambda(n *checker.Lambda) string {
 	return fmt.Sprintf("(%s) => %s", n.Parameter, body)
 }
 
-func (e *emitter) call(n *checker.Call) string {
+func (e *emitter) callEffect(n *checker.Call) string {
 	if selected, ok := n.Function.(*checker.Select); ok {
 		if base, isName := selected.Value.(*checker.Name); isName && base.Text == "Ref" {
 			functions := map[string]string{"new": "RefNew", "get": "RefGet", "set": "RefSet", "eq": "RefEq"}
 			if runtimeFunction, known := functions[selected.Field]; known {
-				arguments := make([]string, len(n.Arguments))
-				for i, arg := range n.Arguments {
-					arguments[i] = e.expr(arg)
-				}
-				return fmt.Sprintf("%s(%s)", runtimeFunction, strings.Join(arguments, ", "))
+				return e.refCallEffect(runtimeFunction, n.Arguments)
 			}
 		}
 	}
 	if named, ok := n.Function.(*checker.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
-		arg := e.expr(n.Arguments[0])
+		arg := e.effect(n.Arguments[0])
 		if named.Text == "succeed" {
-			return fmt.Sprintf("Succeed(%s)", arg)
+			return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v))", arg)
 		}
-		return fmt.Sprintf("Fail(%s)", arg)
+		return fmt.Sprintf("FlatMap(%s, (v) => Fail(v))", arg)
 	}
-	out := e.expr(n.Function)
+	out := e.effect(n.Function)
 	for _, arg := range n.Arguments {
-		out = fmt.Sprintf("%s(%s)", out, e.expr(arg))
+		if e.isEager(arg) {
+			out = fmt.Sprintf("FlatMap(%s, (fn) => $app(fn, %s))", out, e.eager(arg))
+		} else {
+			out = fmt.Sprintf("FlatMap(%s, (fn) => FlatMap(%s, (arg) => $app(fn, arg)))", out, e.effect(arg))
+		}
 	}
 	return out
 }
 
-func (e *emitter) construct(n *checker.Construct) string {
-	if len(n.Fields) == 0 {
-		return fmt.Sprintf("tagged(%s)", strconv.Quote(n.Constructor))
+func (e *emitter) refCallEffect(runtimeFunction string, args []checker.Expr) string {
+	return e.refCallEffectAt(runtimeFunction, args, 0, nil)
+}
+
+func (e *emitter) refCallEffectAt(runtimeFunction string, args []checker.Expr, i int, bound []string) string {
+	if i == len(args) {
+		return fmt.Sprintf("Succeed(%s(%s))", runtimeFunction, strings.Join(bound, ", "))
 	}
-	keys := make([]string, 0, len(n.Fields))
-	for k := range n.Fields {
-		keys = append(keys, k)
+	name := fmt.Sprintf("a%d", i)
+	rest := e.refCallEffectAt(runtimeFunction, args, i+1, append(append([]string{}, bound...), name))
+	return fmt.Sprintf("FlatMap(%s, (%s) => %s)", e.effect(args[i]), name, rest)
+}
+
+func (e *emitter) constructEffect(n *checker.Construct) string {
+	if e.isEager(n) {
+		return fmt.Sprintf("Succeed(%s)", e.eagerConstruct(n))
 	}
-	// Stable field order for readable output.
-	for i := 0; i < len(keys); i++ {
-		for j := i + 1; j < len(keys); j++ {
-			if keys[j] < keys[i] {
-				keys[i], keys[j] = keys[j], keys[i]
-			}
+	keys := sortedKeys(n.Fields)
+	return e.constructFields(n.Constructor, keys, n.Fields, 0, nil)
+}
+
+func (e *emitter) constructFields(ctor string, keys []string, fields map[string]checker.Expr, i int, bound []string) string {
+	if i == len(keys) {
+		parts := make([]string, len(keys))
+		for j, k := range keys {
+			parts[j] = fmt.Sprintf("%s: %s", k, bound[j])
+		}
+		return fmt.Sprintf("Succeed(tagged(%s, { %s }))", strconv.Quote(ctor), strings.Join(parts, ", "))
+	}
+	name := fmt.Sprintf("f%d", i)
+	rest := e.constructFields(ctor, keys, fields, i+1, append(append([]string{}, bound...), name))
+	return fmt.Sprintf("FlatMap(%s, (%s) => %s)", e.effect(fields[keys[i]]), name, rest)
+}
+
+func (e *emitter) binaryEffect(n *checker.Binary) string {
+	op := func(l, r string) string {
+		switch n.Operator {
+		case syntax.Plus:
+			return fmt.Sprintf("(%s + %s)", l, r)
+		case syntax.Minus:
+			return fmt.Sprintf("(%s - %s)", l, r)
+		case syntax.Star:
+			return fmt.Sprintf("(%s * %s)", l, r)
+		case syntax.Slash:
+			return fmt.Sprintf("(%s / %s)", l, r)
+		case syntax.Concat:
+			return fmt.Sprintf("(%s + %s)", l, r)
+		case syntax.Equal:
+			return fmt.Sprintf("$dataEqual(%s, %s)", l, r)
+		case syntax.NotEqual:
+			return fmt.Sprintf("(!$dataEqual(%s, %s))", l, r)
+		case syntax.Less:
+			return fmt.Sprintf("(%s < %s)", l, r)
+		case syntax.LessEqual:
+			return fmt.Sprintf("(%s <= %s)", l, r)
+		case syntax.Greater:
+			return fmt.Sprintf("(%s > %s)", l, r)
+		case syntax.GreaterEqual:
+			return fmt.Sprintf("(%s >= %s)", l, r)
+		default:
+			return l
 		}
 	}
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s: %s", k, e.expr(n.Fields[k])))
+	if e.isEager(n.Left) && e.isEager(n.Right) {
+		return fmt.Sprintf("Succeed(%s)", e.eagerBinary(n))
 	}
-	return fmt.Sprintf("tagged(%s, { %s })", strconv.Quote(n.Constructor), strings.Join(parts, ", "))
+	if e.isEager(n.Right) {
+		return fmt.Sprintf("FlatMap(%s, (l) => Succeed(%s))", e.effect(n.Left), op("l", e.eager(n.Right)))
+	}
+	if e.isEager(n.Left) {
+		return fmt.Sprintf("FlatMap(%s, (r) => Succeed(%s))", e.effect(n.Right), op(e.eager(n.Left), "r"))
+	}
+	return fmt.Sprintf("FlatMap(%s, (l) => FlatMap(%s, (r) => Succeed(%s)))", e.effect(n.Left), e.effect(n.Right), op("l", "r"))
 }
 
-func (e *emitter) binary(n *checker.Binary) string {
-	l, r := e.expr(n.Left), e.expr(n.Right)
-	switch n.Operator {
-	case syntax.Plus:
-		return fmt.Sprintf("(%s + %s)", l, r)
-	case syntax.Minus:
-		return fmt.Sprintf("(%s - %s)", l, r)
-	case syntax.Star:
-		return fmt.Sprintf("(%s * %s)", l, r)
-	case syntax.Slash:
-		return fmt.Sprintf("(%s / %s)", l, r)
-	case syntax.Concat:
-		return fmt.Sprintf("(%s + %s)", l, r)
-	case syntax.Equal:
-		return fmt.Sprintf("$dataEqual(%s, %s)", l, r)
-	case syntax.NotEqual:
-		return fmt.Sprintf("(!$dataEqual(%s, %s))", l, r)
-	case syntax.Less:
-		return fmt.Sprintf("(%s < %s)", l, r)
-	case syntax.LessEqual:
-		return fmt.Sprintf("(%s <= %s)", l, r)
-	case syntax.Greater:
-		return fmt.Sprintf("(%s > %s)", l, r)
-	case syntax.GreaterEqual:
-		return fmt.Sprintf("(%s >= %s)", l, r)
-	default:
-		return fmt.Sprintf("(%s)", l)
-	}
-}
-
-func (e *emitter) match(n *checker.Match) string {
-	scrut := e.expr(n.Value)
+func (e *emitter) matchEffectful(n *checker.Match) string {
 	if e.isEffectScrutinee(n.Value) {
-		return e.effectMatch(scrut, n.Arms)
+		return e.effectMatch(e.effect(n.Value), n.Arms)
 	}
-	if isBoolMatch(n.Arms) {
-		return e.boolMatch(scrut, n.Arms)
-	}
-	return e.valueMatch(scrut, n.Arms)
+	return e.matchPureEffect(n)
 }
 
-// isEffectScrutinee reports whether a match catches typed failures. Binding
-// types are resolved on the Program even when a Name node's own Info still
-// holds the forward-reference variable the checker unified later.
+func (e *emitter) matchPureEffect(n *checker.Match) string {
+	if isBoolMatch(n.Arms) {
+		return e.boolMatchEffect(n)
+	}
+	return e.valueMatchEffect(n)
+}
+
 func (e *emitter) isEffectScrutinee(x checker.Expr) bool {
 	if isEffectType(x.Info().Type) {
 		return true
@@ -360,22 +571,21 @@ func (e *emitter) isEffectScrutinee(x checker.Expr) bool {
 }
 
 func (e *emitter) effectMatch(scrut string, arms []checker.Arm) string {
-	// Nested CatchTag; success path is the untouched effect value.
 	out := scrut
 	for i := len(arms) - 1; i >= 0; i-- {
 		arm := arms[i]
 		binds, restore := e.bindPattern(arm, "err")
-		handler := fmt.Sprintf("(err) => { %sreturn %s; }", binds, e.expr(arm.Body))
+		handler := fmt.Sprintf("(err) => { %sreturn %s; }", binds, e.effect(arm.Body))
 		restore()
 		out = fmt.Sprintf("CatchTag(%s, %s, %s)", out, strconv.Quote(arm.Pattern.Name), handler)
 	}
 	return out
 }
 
-func (e *emitter) boolMatch(scrut string, arms []checker.Arm) string {
+func (e *emitter) boolMatchEffect(n *checker.Match) string {
 	var whenTrue, whenFalse string
-	for _, arm := range arms {
-		body := e.expr(arm.Body)
+	for _, arm := range n.Arms {
+		body := e.effect(arm.Body)
 		if arm.Pattern.Name == "true" {
 			whenTrue = body
 		} else {
@@ -383,24 +593,26 @@ func (e *emitter) boolMatch(scrut string, arms []checker.Arm) string {
 		}
 	}
 	if whenTrue == "" {
-		whenTrue = "null"
+		whenTrue = "Succeed(null)"
 	}
 	if whenFalse == "" {
-		whenFalse = "null"
+		whenFalse = "Succeed(null)"
 	}
-	return fmt.Sprintf("((%s) ? (%s) : (%s))", scrut, whenTrue, whenFalse)
+	return fmt.Sprintf("FlatMap(%s, (c) => ((c) ? (%s) : (%s)))", e.effect(n.Value), whenTrue, whenFalse)
 }
 
-func (e *emitter) valueMatch(scrut string, arms []checker.Arm) string {
+func (e *emitter) valueMatchEffect(n *checker.Match) string {
 	var b strings.Builder
-	b.WriteString("((v) => {\n")
-	for _, arm := range arms {
+	b.WriteString("FlatMap(")
+	b.WriteString(e.effect(n.Value))
+	b.WriteString(", (v) => {\n")
+	for _, arm := range n.Arms {
 		binds, restore := e.bindPattern(arm, "v")
-		fmt.Fprintf(&b, "  if (v.tag === %s) { %sreturn %s; }\n", strconv.Quote(arm.Pattern.Name), binds, e.expr(arm.Body))
+		fmt.Fprintf(&b, "  if (v.tag === %s) { %sreturn %s; }\n", strconv.Quote(arm.Pattern.Name), binds, e.effect(arm.Body))
 		restore()
 	}
 	b.WriteString("  throw new Error(\"non-exhaustive match\");\n")
-	b.WriteString("})(" + scrut + ")")
+	b.WriteString("})")
 	return b.String()
 }
 
@@ -432,12 +644,11 @@ func (e *emitter) doBlock(n *checker.Do) string {
 
 func (e *emitter) doSteps(steps []checker.Step, i int) string {
 	step := steps[i]
-	val := e.expr(step.Value)
+	val := e.effect(step.Value)
 	if i == len(steps)-1 {
 		if step.Name == "" {
 			return val
 		}
-		// Final binding is still the step's effect value.
 		return val
 	}
 	restSaved := false

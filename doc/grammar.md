@@ -701,7 +701,24 @@ type, the forward-reference case, and the pure case.
 This map does not add iteration. The language has no builtin List type; List in
 the unifier port is a user-declared ADT. A generic fold needs a collection
 contract before it can be a builtin. No loop expression or list fold is claimed
-by this slice, and the recursive unifier port still needs that work.
+by this slice.
+
+### Pure recursion and the effect trampoline
+
+Pure Quill calls are lowered through the runtime's existing FlatMap/Succeed
+trampoline (the same step/park path host calls already use). There is no source
+annotation and no second runtime: every fully applied pure call is one fiber
+step, including non-tail calls with work pending after the recursive return.
+Call-free trees (literals, names, operators, constructs) stay in one Succeed so
+the cost is a step per call, not a step per operator.
+
+Measured under that emit: non-tail pure recursion at depth 5000 completes;
+`deepType(20000)` builds in about 41ms; the unifier oracle's shared-subterms
+(depth 500) and deep-chain (depth 2000) cases pass at full size. The
+pathological oracle case (depth 20000 plus 2000 bindings) no longer stack-
+overflows, but exceeds the harness's 60-second Node deadline under per-call
+trampoline cost when occurs-check walks repeat on the deep type. Effect order
+around trampolined pure calls is preserved (interleave test in `internal/emit`).
 
 ## 11. Static rules
 

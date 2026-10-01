@@ -74,7 +74,9 @@ shouted = shout(greeting)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `"quill"`)
 	assertContains(t, src, `(s) =>`)
-	assertContains(t, src, `shout(greeting)`)
+	assertContains(t, src, `$app`)
+	assertContains(t, src, `shout`)
+	assertContains(t, src, `greeting`)
 }
 
 func TestLambdasCurried(t *testing.T) {
@@ -84,7 +86,8 @@ total = add(1)(2)
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `(x) => (y) =>`)
-	assertContains(t, src, `add(1)(2)`)
+	assertContains(t, src, `$app`)
+	assertContains(t, src, `FlatMap`)
 }
 
 func TestConstructorsTagged(t *testing.T) {
@@ -148,6 +151,7 @@ eq = sum == 3
 	assertContains(t, src, `("a" + "b")`)
 	assertContains(t, src, `(-5)`)
 	assertContains(t, src, `$dataEqual(sum, 3)`)
+	assertContains(t, src, `$force`)
 }
 
 func TestForeignCallbackAdapter(t *testing.T) {

@@ -251,43 +251,46 @@ const effectValue = effect => {
   if (!ok) throw new Error('effect probe failed');
   return value;
 };
+const force = v => (v != null && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'program')) ? effectValue(v) : v;
+const app = (fn, arg) => force(fn(force(arg)));
 if (name === 'uncurriedTail') {
   const count = (remaining, total) => remaining === 0 ? total : count(remaining - 1, total + 1);
   result = count(depth, 0) === depth;
 } else if (name === 'nodes' || name === 'pairs') {
-  const left = q.arrow(q.tyInt)(q.tyBool);
-  const right = q.arrow(q.tyInt)(q.tyBool);
-  const query = q.arrow(q.tyInt)(q.tyBool);
+  const left = app(app(q.arrow, q.tyInt), q.tyBool);
+  const right = app(app(q.arrow, q.tyInt), q.tyBool);
+  const query = app(app(q.arrow, q.tyInt), q.tyBool);
   if (name === 'nodes') {
     let list = { tag: 'Nil' };
-    for (let i = 0; i < depth; i++) list = { tag: 'Cons', head: q.nodeKey(left), tail: list };
-    result = !q.seenHas(list)(q.nodeKey(query));
+    for (let i = 0; i < depth; i++) list = { tag: 'Cons', head: force(q.nodeKey(left)), tail: list };
+    result = !app(app(q.seenHas, list), force(q.nodeKey(query)));
   } else {
     const pairs = runtime.MapNew();
     for (let i = 0; i < depth; i++) {
-      const other = q.arrow(q.tyInt)(q.tyBool);
-      runtime.MapSet(pairs, q.seenPairKey(q.nodeKey(other))(q.nodeKey(right)), true);
+      const other = app(app(q.arrow, q.tyInt), q.tyBool);
+      runtime.MapSet(pairs, app(app(q.seenPairKey, force(q.nodeKey(other))), force(q.nodeKey(right))), true);
     }
-    runtime.MapSet(pairs, q.seenPairKey(q.nodeKey(left))(q.nodeKey(right)), true);
-    result = q.pairSeen(pairs)(left)(right);
+    runtime.MapSet(pairs, app(app(q.seenPairKey, force(q.nodeKey(left))), force(q.nodeKey(right))), true);
+    result = app(app(app(q.pairSeen, pairs), left), right);
   }
 } else if (name === 'descent') {
   let type = q.tyInt;
-  for (let i = 0; i < depth; i++) type = q.arrow(type)(q.tyBool);
-  result = q.walkFunctions(type) === depth;
+  for (let i = 0; i < depth; i++) type = app(app(q.arrow, type), q.tyBool);
+  result = force(q.walkFunctions(type)) === depth;
 } else if (name === 'effectTail') {
-  result = effectValue(q.countTailEffect(depth)(0)) === depth;
+  result = force(app(app(q.countTailEffect, depth), 0)) === depth;
 } else if (name === 'build' || name === 'effectBuild') {
-  let type = name === 'build' ? q.buildFunctions(depth) : effectValue(q.buildFunctionsEffect(depth));
+  let type = name === 'build' ? force(q.buildFunctions(depth)) : force(q.buildFunctionsEffect(depth));
   let actual = 0;
   while (type.tag === 'TyFunc') {
-    if (q.funcDomain(type.parts).name !== 'bool') throw new Error('builder domain mismatch');
+    const domain = force(q.funcDomain(type.parts));
+    if (domain.name !== 'bool') throw new Error('builder domain mismatch');
     actual++;
-    type = q.funcCodomain(type.parts);
+    type = force(q.funcCodomain(type.parts));
   }
   result = actual === depth && type.tag === 'TyPrim' && type.name === 'int';
 } else {
-  result = q[name + 'Probe'](depth);
+  result = force(q[name + 'Probe'](depth));
 }
 if (result !== true) throw new Error('probe assertion failed');
 process.stdout.write('true');
