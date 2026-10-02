@@ -88,11 +88,6 @@ next reader can check it rather than trust it.
 - **A parser is not a checker.** A file with a semantic error still parses.
   Exhaustiveness, the `main` boundary, and the union rules belong to the checker, and a
   test should fail if a parser enforces them.
-- **`prog` uses SQLite and concurrent writers collide.** `SQLITE_BUSY`, "failed to enable
-  WAL mode" and "unable to open database file" are contention, not a wall: run the same
-  command again, immediately, as many times as it takes. Do not report it as a blocker, do
-  not wait, and do not let it cost you your report — an agent once lost a finished report
-  to this and had it reconstructed from a pane transcript.
 - **Prose with backticks, `$`, or `<` goes through a file or stdin**, never a shell
   substitution. `prog log <id> -` reads the report from stdin.
 - **No subagents.** You do the work yourself.
