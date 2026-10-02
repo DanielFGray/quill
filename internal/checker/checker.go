@@ -92,6 +92,7 @@ type ImportRef struct {
 type Program struct {
 	Bindings     []Binding
 	Main         *Binding
+	Order        [][]string
 	PublicRow    types.Type // inferred capabilities of this module's pub surface
 	Requirements types.Type // PublicRow plus imported modules' PublicRows (and main's R)
 	Imports      []ImportRef
@@ -488,7 +489,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
-	for _, group := range c.valueGroups(file.Declarations) {
+	typingOrder, evaluationOrder := c.valueOrders(file.Declarations)
+	program.Order = evaluationOrder
+	for _, group := range typingOrder {
 		// Inside a group a member without a signature is still being inferred, so a
 		// use must share its type rather than instantiate a copy of a free variable.
 		for _, i := range group {

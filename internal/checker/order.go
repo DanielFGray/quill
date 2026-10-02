@@ -6,15 +6,9 @@ import (
 	"quill/internal/syntax"
 )
 
-// valueGroups orders the top-level value declarations (values, let rec, main)
-// by dependency: the strongly connected components of the reference graph, a
-// component only after every component it refers to. Inferring a binding after
-// the bindings it uses means a use sees the used binding's inferred type, not a
-// still-free variable. Each group lists declaration indices in source order.
-//
-// A reference to a name that has a signature adds no edge: the signature is the
-// type, known before any inference, so it cannot force an order or close a cycle.
-func (c *Checker) valueGroups(decls []syntax.Decl) [][]int {
+// valueOrders returns the typing order and the stricter evaluation order over
+// one reference graph. Signatures remove edges only from the typing view.
+func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string) {
 	names := map[string]int{}
 	var nodes []int
 	for i, d := range decls {
@@ -25,7 +19,8 @@ func (c *Checker) valueGroups(decls []syntax.Decl) [][]int {
 			nodes = append(nodes, i)
 		}
 	}
-	edges := map[int][]int{}
+	evaluationEdges := map[int][]int{}
+	typingEdges := map[int][]int{}
 	for _, i := range nodes {
 		_, body, _ := valueDeclName(decls[i])
 		seen := map[int]bool{}
@@ -34,17 +29,30 @@ func (c *Checker) valueGroups(decls []syntax.Decl) [][]int {
 			if !ok || seen[j] {
 				continue
 			}
-			if _, signed := c.signatures[ref]; signed {
-				continue
-			}
 			seen[j] = true
-			edges[i] = append(edges[i], j)
+			evaluationEdges[i] = append(evaluationEdges[i], j)
+			if _, signed := c.signatures[ref]; !signed {
+				typingEdges[i] = append(typingEdges[i], j)
+			}
 		}
-		slices.Sort(edges[i])
+		slices.Sort(evaluationEdges[i])
+		slices.Sort(typingEdges[i])
 	}
+	typing := stronglyConnected(nodes, typingEdges)
+	evaluation := stronglyConnected(nodes, evaluationEdges)
+	nameGroups := make([][]string, len(evaluation))
+	for i, group := range evaluation {
+		for _, declIndex := range group {
+			name, _, _ := valueDeclName(decls[declIndex])
+			nameGroups[i] = append(nameGroups[i], name)
+		}
+	}
+	return typing, nameGroups
+}
 
-	// Tarjan's algorithm emits a component after all components it reaches,
-	// which is the dependency order wanted here.
+// stronglyConnected emits each SCC after every component it refers to.
+// Members remain in source order for stable inference and emission.
+func stronglyConnected(nodes []int, edges map[int][]int) [][]int {
 	var (
 		groups  [][]int
 		stack   []int

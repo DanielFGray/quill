@@ -70,8 +70,7 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	segments := decodeMappings(t, module.Map.Mappings)
 
 	js := module.JS
-	js = js[strings.Index(js, "function $adapt"):]
-	base := len(module.JS) - len(js)
+	base := 0
 	lines := strings.Split(source, "\n")
 	atSource := func(line, col int) string { return lines[line][col:] }
 

@@ -59,7 +59,7 @@ total = add(1)(2)
 			t.Fatalf("emitted module mentions %q: it must run in a browser", banned)
 		}
 	}
-	if !strings.Contains(src, "export {") {
+	if !strings.Contains(src, "export const add =") {
 		t.Fatal("want export")
 	}
 	if !strings.Contains(src, "/* @__PURE__ */") {
@@ -104,7 +104,7 @@ type Shape =
 box = Rect { width: 2.0, height: 3.0 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `tagged("Rect"`)
+	assertContains(t, src, `$tagged("Rect"`)
 	assertContains(t, src, `width:`)
 	assertContains(t, src, `height:`)
 }
@@ -173,7 +173,7 @@ func TestForeignCallbackAdapter(t *testing.T) {
 		Bindings: []checker.Binding{{Name: "apply", Type: declared}},
 	}
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "adapt(")
+	assertContains(t, src, "$adapt(")
 	assertContains(t, src, `Service("fn")`)
 }
 
@@ -342,8 +342,35 @@ func TestEmitImportsESModules(t *testing.T) {
 	}
 	src := Emit(programs["app.quill"], absRuntime(t))
 	assertContains(t, src, `import { id } from "./lib.js";`)
-	if strings.Contains(src, "id = /* @__PURE__ */") {
+	if strings.Contains(src, "export const id =") {
 		t.Fatalf("importer must not redefine imported binding:\n%s", src)
+	}
+}
+
+func TestEvaluationOrderIncludesSignedReferences(t *testing.T) {
+	program := checkSource(t, "ordered.quill", `
+type Out = | Result { got: int }
+total = later(())
+later : unit -> int
+later = u -> 42
+main = succeed(Result { got: total })
+`)
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(42) {
+		t.Fatalf("forward signed binding produced %v, want 42", got["got"])
+	}
+}
+
+func TestRecursiveGroupPreservesMutualCalls(t *testing.T) {
+	program := checkSource(t, "mutual.quill", `
+type Out = | Result { got: int }
+let rec even = n -> match n == 0 { true -> 1, false -> odd(n - 1) }
+let rec odd = n -> match n == 0 { true -> 0, false -> even(n - 1) }
+main = succeed(Result { got: even(20) })
+`)
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(1) {
+		t.Fatalf("mutual recursion produced %v, want 1", got["got"])
 	}
 }
 

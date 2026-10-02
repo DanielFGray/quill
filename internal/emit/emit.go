@@ -59,6 +59,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Mod
 type emitter struct {
 	runtime string
 	locals  map[string]bool
+	groupID int
 	w       *writer
 }
 
@@ -77,65 +78,21 @@ func (e *emitter) file(program *checker.Program) {
 			e.locals[name] = true
 		}
 	}
+	e.f("import { force as $force, app as $app, map as $map, list as $list, option as $option, tagged as $tagged, adapt as $adapt } from %s;\n", strconv.Quote(emitterModulePath(e.runtime)))
 	e.f("import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
-	e.str(`function $force($eff) {
-  const $exit = Run($eff);
-  const [$value, $ok] = $exit.value();
-  if (!$ok) throw new Error("pure evaluation failed");
-  return $value;
-}
-function $app($fn, $arg) {
-  const $result = $fn($arg);
-  return $result != null && typeof $result === "object" && Object.prototype.hasOwnProperty.call($result, "program") ? $result : Succeed($result);
-}
-`)
-	e.str("const $map = { new: ($unit) => $mapNew($unit), has: ($mapValue) => ($key) => $mapHas($mapValue, $key), get: ($mapValue) => ($key) => ($fallback) => $mapGet($mapValue, $key, $fallback), set: ($mapValue) => ($key) => ($value) => $mapSet($mapValue, $key, $value) };\n\n")
-	// A left fold is a loop over the Cons chain, so a long list costs no stack. The
-	// folded function is Quill code, so each step runs to a value as $force does.
-	e.str("const $list = { fold: ($f) => ($init) => ($listValue) => {\n")
-	e.str("  let $acc = $init;\n")
-	e.str("  for (let $cell = $listValue; $cell.tag === \"Cons\"; $cell = $cell.fields.tail) {\n")
-	e.str("    $acc = $force($app($force($app($f, $acc)), $cell.fields.head));\n")
-	e.str("  }\n")
-	e.str("  return $acc;\n")
-	e.str("} };\n\n")
-	e.str("function $tagged($tag, $fields = {}) {\n")
-	e.str("  return { tag: $tag, fields: $fields, Tag() { return $tag; } };\n")
-	e.str("}\n")
-	// Option methods are a tag check each, not a loop. They sit after tagged so
-	// map can build None / Some the same way a constructor expression does.
-	e.str("const $option = {\n")
-	e.str("  getOrElse: ($opt) => ($fallback) => $opt.tag === \"Some\" ? $opt.fields.value : $fallback,\n")
-	e.str("  map: ($f) => ($opt) => $opt.tag === \"Some\" ? $tagged(\"Some\", { value: $force($app($f, $opt.fields.value)) }) : $tagged(\"None\"),\n")
-	e.str("  andThen: ($f) => ($opt) => $opt.tag === \"Some\" ? $force($app($f, $opt.fields.value)) : $tagged(\"None\")\n")
-	e.str("};\n")
-	e.str("function $adapt($arity, $fn) {\n")
-	e.str("  return (...$args) => {\n")
-	e.str("    let $cur = $fn;\n")
-	e.str("    for (const $arg of $args) {\n")
-	e.str("      $cur = $cur($arg);\n")
-	e.str("      if ($cur != null && typeof $cur === \"object\" && Object.prototype.hasOwnProperty.call($cur, \"program\")) $cur = $force($cur);\n")
-	e.str("    }\n")
-	e.str("    return $cur;\n")
-	e.str("  };\n")
-	e.str("}\n\n")
+	e.str("\n")
 
-	names := make([]string, 0, len(program.Bindings)+1)
+	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	for _, bind := range program.Bindings {
 		if bind.Imported {
 			continue
 		}
-		names = append(names, bind.Name)
+		bindings[bind.Name] = bind
 	}
 	if program.Main != nil {
-		names = append(names, "main")
+		bindings["main"] = *program.Main
 	}
-	if len(names) > 0 {
-		e.str("let " + strings.Join(names, ", ") + ";\n\n")
-	}
-
-	// Foreigns first so value bodies can close over them; main last so it can
-	// close over every other binding (forward refs in source are allowed).
+	// Foreign wrappers are independent and available to every value binding.
 	for _, bind := range program.Bindings {
 		if bind.Imported {
 			continue
@@ -144,26 +101,22 @@ function $app($fn, $arg) {
 			e.binding(bind)
 		}
 	}
-	for _, bind := range program.Bindings {
-		if bind.Imported {
-			continue
+	for _, group := range program.Order {
+		ordered := make([]checker.Binding, 0, len(group))
+		for _, name := range group {
+			if bind, ok := bindings[name]; ok && bind.Value != nil {
+				ordered = append(ordered, bind)
+			}
 		}
-		if bind.Value != nil {
-			e.binding(bind)
+		if len(ordered) == 1 {
+			e.binding(ordered[0])
+		} else if len(ordered) > 1 {
+			e.bindingGroup(ordered)
 		}
 	}
 	if program.Main != nil {
-		e.binding(*program.Main)
 		e.str("export function run($host = new Map()) {\n")
-		e.str("  return Run(main, $host);\n")
-		e.str("}\n")
-		e.str("export { main };\n")
-	}
-	for _, bind := range program.Bindings {
-		if bind.Imported {
-			continue
-		}
-		e.f("export { %s };\n", bind.Name)
+		e.str("  return Run(main, $host);\n}\n")
 	}
 }
 
@@ -176,10 +129,48 @@ func jsModulePath(quillPath string) string {
 	return "./" + path
 }
 
+func emitterModulePath(runtimeSpecifier string) string {
+	if strings.HasSuffix(runtimeSpecifier, "index.js") {
+		return strings.TrimSuffix(runtimeSpecifier, "index.js") + "emitter.js"
+	}
+	if slash := strings.LastIndex(runtimeSpecifier, "/"); slash >= 0 {
+		return runtimeSpecifier[:slash+1] + "emitter.js"
+	}
+	return "./emitter.js"
+}
+
 func (e *emitter) binding(bind checker.Binding) {
 	declaration := e.declaration(bind)
 	e.w.at(declaration)
-	e.f("%s = /* @__PURE__ */ (() => ", bind.Name)
+	e.f("export const %s = /* @__PURE__ */ (() => { let %s; %s = ", bind.Name, bind.Name, bind.Name)
+	e.bindingValue(bind, declaration)
+	e.f("; return %s; })();\n\n", bind.Name)
+}
+
+func (e *emitter) bindingGroup(group []checker.Binding) {
+	names := make([]string, len(group))
+	for i, bind := range group {
+		names[i] = bind.Name
+	}
+	groupName := fmt.Sprintf("$qGroup%d", e.groupID)
+	initName := fmt.Sprintf("$qInit%d", e.groupID)
+	e.groupID++
+	e.f("let %s;\nfunction %s() {\n  if (%s !== undefined) return %s;\n  let %s;\n", groupName, initName, groupName, groupName, strings.Join(names, ", "))
+	for _, bind := range group {
+		declaration := e.declaration(bind)
+		e.w.at(declaration)
+		e.f("  %s = ", bind.Name)
+		e.bindingValue(bind, declaration)
+		e.str(";\n")
+	}
+	e.f("  %s = { %s };\n  return %s;\n}\n", groupName, strings.Join(names, ", "), groupName)
+	for _, name := range names {
+		e.f("export const %s = /* @__PURE__ */ (() => %s().%s)();\n", name, initName, name)
+	}
+	e.str("\n")
+}
+
+func (e *emitter) bindingValue(bind checker.Binding, declaration syntax.Span) {
 	if bind.Value == nil {
 		e.foreign(bind, declaration)
 	} else if isEffectType(bind.Type) {
@@ -193,7 +184,6 @@ func (e *emitter) binding(bind checker.Binding) {
 		e.effect(bind.Value)
 		e.str(")")
 	}
-	e.str(")();\n\n")
 }
 
 // declaration is the span of the Quill declaration a binding came from. The
