@@ -156,26 +156,38 @@ func armSpan(pattern syntax.Span, body *Node) Span {
 	return Span{Start: positionOf(pattern.Start), End: body.Span.End}
 }
 
-// checkedTree holds one node per binding, spanned by its declaration, with the
-// checker's own expression tree below it. The checker's Binding carries no span,
-// so the declaration's span comes from the parse tree.
-func checkedTree(file *syntax.File, program *checker.Program) *Node {
-	spans := map[string]syntax.Span{}
+// declarationSpans maps each binding the file declares to its declaration's span.
+// The checker's Binding carries no span, so both the checked tree and the binding
+// list take it from the parse tree: one concept, one span. A binding the file only
+// imports has no entry.
+func declarationSpans(file *syntax.File) map[string]Span {
+	spans := map[string]Span{}
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.ValueDecl:
-			spans[d.Name] = d.Span
+			spans[d.Name] = spanOf(d.Span)
 		case *syntax.RecDecl:
-			spans[d.Name] = d.Span
+			spans[d.Name] = spanOf(d.Span)
 		case *syntax.MainDecl:
-			spans["main"] = d.Span
+			spans["main"] = spanOf(d.Span)
 		case *syntax.ForeignDecl:
-			spans[d.Name] = d.Span
+			spans[d.Name] = spanOf(d.Span)
 		}
 	}
+	return spans
+}
+
+// checkedTree holds one node per binding the file declares, spanned by its
+// declaration, with the checker's own expression tree below it. An imported
+// binding belongs to another file's tree.
+func checkedTree(file *syntax.File, program *checker.Program, spans map[string]Span) *Node {
 	root := &Node{Kind: "program", Text: file.Name}
 	add := func(b checker.Binding) {
-		n := &Node{Kind: "binding", Span: spanOf(spans[b.Name]), Text: b.Name, Type: types.Print(b.Type), Public: b.Public}
+		span, declared := spans[b.Name]
+		if !declared {
+			return
+		}
+		n := &Node{Kind: "binding", Span: span, Text: b.Name, Type: types.Print(b.Type), Public: b.Public}
 		if b.Value != nil {
 			n.Children = []*Node{checkedExpr(b.Value, "body")}
 		}

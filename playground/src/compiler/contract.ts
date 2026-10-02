@@ -50,10 +50,13 @@ export const ErrorRow = Schema.Struct({
 });
 export type ErrorRow = typeof ErrorRow.Type;
 
+// `type` is the whole printed type. `params` are the printed argument types in order and `result`
+// is what follows the last argument; a field that is not a function has no params.
 export const Field = Schema.Struct({
   name: Schema.String,
   type: Schema.String,
-  arity: Schema.Finite,
+  params: Schema.Array(Schema.String),
+  result: Schema.String,
 });
 export type Field = typeof Field.Type;
 
@@ -83,6 +86,8 @@ export const Binding = Schema.Struct({
   type: Schema.String,
   public: Schema.Boolean,
   imported: Schema.optionalKey(Schema.Boolean),
+  // The whole declaration, equal to the span of its node in the checked tree. Absent for an
+  // imported binding, which the file does not declare.
   span: Schema.optionalKey(Span),
   effect: Schema.optionalKey(Effect),
 });

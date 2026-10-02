@@ -33,7 +33,7 @@
 // diagnostic leaves the checked tree, bindings, rows and emitted code empty.
 //
 // A CapabilityRow lists capabilities by label. Each Capability lists the fields
-// of its record, with the printed type and arity of each field, which is enough
+// of its record, with the printed type, argument types and result type of each field, which is enough
 // to name every host function a program needs and to generate a stub for it.
 // An ErrorRow lists the tags of the error union. A non-empty Tail means the row
 // is open: more tags may arrive from the caller.
@@ -111,8 +111,9 @@ func Compile(in Input) Result {
 			continue
 		}
 		fr := &result.Files[i]
-		fr.Checked = checkedTree(file, program)
-		fr.Bindings = bindingsOf(program)
+		spans := declarationSpans(file)
+		fr.Checked = checkedTree(file, program, spans)
+		fr.Bindings = bindingsOf(program, spans)
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {

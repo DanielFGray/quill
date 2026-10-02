@@ -51,29 +51,33 @@ type Capability struct {
 	Fields []Field `json:"fields"`
 }
 
-// Field is one host function of a capability. Arity is the number of arrows in
-// its type, so a field of type `string -> bytes` has arity 1.
+// Field is one host function of a capability. Type is the whole printed type.
+// Params are the printed types of its arguments in order, and Result is the
+// printed type after the last argument, so `string -> bytes` has Params
+// ["string"] and Result "bytes". A field that is not a function has no Params.
 type Field struct {
-	Name  string `json:"name"`
-	Type  string `json:"type"`
-	Arity int    `json:"arity"`
+	Name   string   `json:"name"`
+	Type   string   `json:"type"`
+	Params []string `json:"params"`
+	Result string   `json:"result"`
 }
 
-func bindingsOf(program *checker.Program) []Binding {
+// bindingsOf lists the program's bindings. Span is the declaration's span, the
+// same one the checked tree's binding node has; an imported binding has none.
+func bindingsOf(program *checker.Program, spans map[string]Span) []Binding {
 	out := make([]Binding, 0, len(program.Bindings)+1)
 	for _, b := range program.Bindings {
-		out = append(out, bindingOf(b))
+		out = append(out, bindingOf(b, spans))
 	}
 	if program.Main != nil {
-		out = append(out, bindingOf(*program.Main))
+		out = append(out, bindingOf(*program.Main, spans))
 	}
 	return out
 }
 
-func bindingOf(b checker.Binding) Binding {
+func bindingOf(b checker.Binding, spans map[string]Span) Binding {
 	out := Binding{Name: b.Name, Type: types.Print(b.Type), Public: b.Public, Imported: b.Imported}
-	if b.Value != nil {
-		span := spanOf(b.Value.Info().Span)
+	if span, declared := spans[b.Name]; declared {
 		out.Span = &span
 	}
 	out.Effect = effectOf(b.Type)
@@ -124,7 +128,7 @@ func capabilityRow(t types.Type) *CapabilityRow {
 		if _, ok := m.Type.(types.RowExtend); ok {
 			fields, _ := rowMembers(m.Type)
 			for _, f := range fields {
-				c.Fields = append(c.Fields, Field{Name: f.Label, Type: types.Print(f.Type), Arity: arity(f.Type)})
+				c.Fields = append(c.Fields, fieldOf(f.Label, f.Type))
 			}
 		}
 		out.Capabilities = append(out.Capabilities, c)
@@ -156,14 +160,18 @@ func sortEntries(m []types.Entry) []types.Entry {
 	return m
 }
 
-func arity(t types.Type) int {
-	n := 0
+// fieldOf peels the arrows of a field's type from the structure, so an argument
+// that is itself a function type stays one argument.
+func fieldOf(name string, t types.Type) Field {
+	out := Field{Name: name, Type: types.Print(t), Params: []string{}}
 	for {
 		f, ok := t.(types.Func)
 		if !ok {
-			return n
+			break
 		}
+		out.Params = append(out.Params, types.Print(f.Domain()))
 		t = f.Codomain()
-		n++
 	}
+	out.Result = types.Print(t)
+	return out
 }

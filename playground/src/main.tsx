@@ -3,7 +3,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { App } from "./app/App";
 import { decodeSession, type Session } from "./app/session";
 import { browserCompiler } from "./compiler/browser";
-import { RUNTIME_SPECIFIER } from "./runner/browser";
+import { BrowserLayer, RUNTIME_SPECIFIER } from "./runner/browser";
 
 const welcome: Session = {
   files: [
@@ -13,9 +13,12 @@ const welcome: Session = {
     },
   ],
   active: "main.quill",
+  host: "",
 };
 
-const runtime = ManagedRuntime.make(Layer.mergeAll(browserCompiler(RUNTIME_SPECIFIER)));
+const runtime = ManagedRuntime.make(
+  Layer.mergeAll(browserCompiler(RUNTIME_SPECIFIER), BrowserLayer),
+);
 
 // A link with a bad or missing hash opens the welcome file. That is expected, not a failure.
 const initial = await Effect.runPromise(

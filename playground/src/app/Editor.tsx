@@ -1,10 +1,12 @@
 import { Annotation, EditorState, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, hoverTooltip } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic as LintDiagnostic } from "@codemirror/lint";
 import { basicSetup } from "codemirror";
 import { createEffect, onSettled, untrack } from "solid-js";
+import type { Hover } from "./hover";
+import type { IndexRange } from "./spans";
 
-/** Marks a change that came from `value`, so it is not reported back through `onInput`. */
+/** Marks a change that came from the props, so it is not reported back through `onInput` or `onCursor`. */
 const fromProps = Annotation.define<boolean>();
 
 export interface EditorProps {
@@ -12,6 +14,12 @@ export interface EditorProps {
   readonly language?: Extension;
   /** Present for an editable editor. */
   readonly onInput?: (text: string) => void;
+  /** The user moved the selection; `range` is in UTF-16 indexes. A selection set by `reveal` is not reported. */
+  readonly onCursor?: (range: IndexRange) => void;
+  /** Selects this range and scrolls it into view. A new object selects again. */
+  readonly reveal?: IndexRange | undefined;
+  /** What to show for the text at a UTF-16 index, if anything. */
+  readonly hover?: (index: number) => Hover | undefined;
   readonly diagnostics?: ReadonlyArray<LintDiagnostic>;
 }
 
@@ -34,9 +42,28 @@ export function Editor(props: EditorProps) {
           props.language ?? [],
           EditorState.readOnly.of(!editable),
           EditorView.editable.of(editable),
+          hoverTooltip((_view, index) => {
+            const hover = props.hover?.(index);
+            if (hover === undefined) return null;
+            return {
+              pos: hover.from,
+              end: hover.to,
+              above: true,
+              create: () => {
+                const dom = document.createElement("div");
+                dom.className = "hover-type";
+                dom.textContent = hover.text;
+                return { dom };
+              },
+            };
+          }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged && !update.transactions.some((t) => t.annotation(fromProps)))
-              props.onInput?.(update.state.doc.toString());
+            if (update.transactions.some((t) => t.annotation(fromProps))) return;
+            if (update.docChanged) props.onInput?.(update.state.doc.toString());
+            if (update.selectionSet) {
+              const { from, to } = update.state.selection.main;
+              props.onCursor?.({ from, to });
+            }
           }),
         ],
       }),
@@ -52,6 +79,21 @@ export function Editor(props: EditorProps) {
           annotations: fromProps.of(true),
         });
       }
+    },
+  );
+  createEffect(
+    () => props.reveal,
+    (range) => {
+      if (!view || !range) return;
+      const length = view.state.doc.length;
+      const anchor = Math.min(range.from, length);
+      const head = Math.min(range.to, length);
+      view.dispatch({
+        selection: { anchor, head },
+        effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+        annotations: fromProps.of(true),
+      });
+      view.focus();
     },
   );
   createEffect(

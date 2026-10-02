@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildQuillWasm, repoRoot } from "./build";
 import { Compiler, CompilerError, layerFrom } from "./compiler";
-import { byteToIndex } from "./offsets";
+import { byteToIndex, indexToByte } from "./offsets";
 
 const sources = (dir: string) =>
   readdirSync(join(repoRoot, dir))
@@ -52,6 +52,15 @@ describe("contract", () => {
     const result = await compile([{ name: "bad.quill", source: "x = = 1" }]);
     expect(result.diagnostics[0]?.phase).toBe("parse");
     expect(result.files[0]?.emitted).toBeUndefined();
+  });
+});
+
+describe("indexToByte", () => {
+  it("is the inverse of byteToIndex over multi-byte characters", () => {
+    // "é" is 2 bytes and one UTF-16 unit; "😀" is 4 bytes and two units.
+    expect(indexToByte("é😀x", 1)).toBe(2);
+    expect(indexToByte("é😀x", 3)).toBe(6);
+    expect(indexToByte("é😀x", 99)).toBe(7);
   });
 });
 

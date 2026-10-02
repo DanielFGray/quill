@@ -1,0 +1,98 @@
+// Running a program from the page: which bindings can run, the request a run sends, and the
+// state of the latest run. The runner (src/runner) does the work; this is the page's side.
+import { Effect, Option } from "effect";
+import { createMemo, createSignal } from "solid-js";
+import type { Binding, FileResult, Result } from "../compiler/contract";
+import { run, type RunRequest } from "../runner/client";
+import type { RunnerError, RunReport } from "../runner/protocol";
+import type { AppRuntime, Workspace } from "./workspace";
+
+/** A run that reaches the Worker is cut off after this long, and its report says so. */
+export const timeoutMs = 5000;
+
+/**
+ * The bindings of a module that can be run: Effects that take no arguments and that the module
+ * defines itself. `main` comes first, because it is the program; the rest keep source order.
+ */
+export const runnables = (file: FileResult): ReadonlyArray<Binding> =>
+  file.bindings
+    .filter((b) => b.imported !== true && b.effect?.arity === 0)
+    .toSorted((a, b) => Number(b.name === "main") - Number(a.name === "main"));
+
+/**
+ * The request for running `binding` of `entry`, or why there is none. A run never starts from a
+ * result that has diagnostics, and only a module that compiled has JavaScript to send.
+ */
+export const runRequest = (
+  result: Result,
+  entry: string,
+  binding: string,
+  hostSource: string,
+): Option.Option<RunRequest> =>
+  result.diagnostics.length > 0
+    ? Option.none()
+    : Option.some({
+        modules: result.files.flatMap((f) =>
+          f.emitted === undefined ? [] : [{ name: moduleName(f.name), js: f.emitted }],
+        ),
+        entry: moduleName(entry),
+        binding,
+        hostSource,
+        timeoutMs,
+      });
+
+/** The published name of a module: how the emitter's imports spell it. */
+export const moduleName = (file: string): string => file.replace(/\.quill$/, ".js");
+
+export type RunState =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Running"; readonly binding: string }
+  | { readonly _tag: "Finished"; readonly binding: string; readonly report: RunReport }
+  | { readonly _tag: "NotRun"; readonly binding: string; readonly error: RunnerError };
+
+/**
+ * What the Run control offers and the latest run. Starting a run replaces the previous report.
+ * It reads the workspace's settled result, so it never waits on the compiler.
+ */
+export function createRunner(runtime: AppRuntime, workspace: Workspace) {
+  const [state, setState] = createSignal<RunState>({ _tag: "Idle" });
+  const [chosen, choose] = createSignal<string | undefined>(undefined);
+
+  const options = createMemo(() => {
+    const file = workspace.settled()?.result.files.find((f) => f.name === workspace.activeName());
+    return file === undefined ? [] : runnables(file);
+  });
+  /** The binding a run would start: the chosen one if it still exists, else the first. */
+  const target = () => options().find((b) => b.name === chosen()) ?? options()[0];
+
+  /** Why a run cannot start now, if it cannot. */
+  const blocked = (): string | undefined => {
+    const settled = workspace.settled();
+    if (settled === undefined) return "The compiler is still loading.";
+    if (!workspace.current()) return "Compiling the latest edit.";
+    if (settled.result.diagnostics.length > 0) return "Fix the diagnostics first.";
+    if (target() === undefined) return "This file has no Effect that takes no arguments.";
+    if (state()._tag === "Running") return "A run is in progress.";
+    return undefined;
+  };
+
+  const start = () => {
+    const settled = workspace.settled();
+    const binding = target()?.name;
+    if (blocked() !== undefined || settled === undefined || binding === undefined) return;
+    const request = runRequest(settled.result, workspace.activeName(), binding, workspace.host());
+    if (Option.isNone(request)) return;
+    setState({ _tag: "Running", binding });
+    void runtime.runPromise(
+      run(request.value).pipe(
+        Effect.map((report): RunState => ({ _tag: "Finished", binding, report })),
+        Effect.catch((error) => Effect.succeed<RunState>({ _tag: "NotRun", binding, error })),
+        Effect.tap((next) => Effect.sync(() => setState(next))),
+      ),
+    );
+  };
+
+  return { state, options, target, choose, blocked, start };
+}
+
+export type Runner = ReturnType<typeof createRunner>;

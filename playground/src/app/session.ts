@@ -1,11 +1,14 @@
-// A session is every file plus the active tab. It lives in the URL hash, so a link reproduces
-// it: JSON, deflated with the platform's CompressionStream, then base64url. No dependency.
+// A session is every file, the active tab, and the host source that supplies the program's
+// capabilities. It lives in the URL hash, so a link reproduces it: JSON, deflated with the
+// platform's CompressionStream, then base64url. No dependency.
 import { Effect, Schema } from "effect";
 import { SourceFile } from "../compiler/contract";
 
 export const Session = Schema.Struct({
   files: Schema.NonEmptyArray(SourceFile),
   active: Schema.String,
+  /** The text of host.js. Empty until the user generates or writes it. */
+  host: Schema.String,
 });
 export type Session = typeof Session.Type;
 

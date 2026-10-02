@@ -75,7 +75,7 @@ func TestPartialErrorRowSplitsTagsAndCapabilities(t *testing.T) {
 	if len(caps) != 1 || caps[0].Label != "file" {
 		t.Fatalf("R = %+v", load.Effect.R)
 	}
-	if f := caps[0].Fields; len(f) != 1 || f[0].Name != "readFile" || f[0].Arity != 1 || f[0].Type != "string -> string" {
+	if f := caps[0].Fields; len(f) != 1 || f[0].Name != "readFile" || f[0].Type != "string -> string" || !slices.Equal(f[0].Params, []string{"string"}) || f[0].Result != "string" {
 		t.Errorf("file fields = %+v", f)
 	}
 }
@@ -140,5 +140,39 @@ func TestModuleRowsAcrossImports(t *testing.T) {
 	}
 	if lib.Emitted == "" || app.Emitted == "" {
 		t.Error("clean set lacks emitted JS")
+	}
+}
+
+// A binding's span is its declaration's span, the same one its node in the checked tree has.
+func TestBindingSpanIsTheDeclarationSpan(t *testing.T) {
+	r := Compile(Input{Runtime: "./rt.js", Files: []SourceFile{
+		{Name: "lib.quill", Source: "pub greeting = \"hi\"\n"},
+		{Name: "app.quill", Source: "import \"lib.quill\" { greeting }\nanswer = 40 + 2\nmain = do {\n  printLine(greeting)\n}\nforeign printLine : string -> { out: printLine: string -> unit }\n"},
+	}})
+	if len(r.Diagnostics) != 0 {
+		t.Fatalf("diagnostics: %+v", r.Diagnostics)
+	}
+	app := r.Files[1]
+	nodes := map[string]*Node{}
+	for _, n := range app.Checked.Children {
+		nodes[n.Text] = n
+	}
+	for _, b := range app.Bindings {
+		if b.Imported {
+			if b.Span != nil || nodes[b.Name] != nil {
+				t.Errorf("imported %s has a span or a checked node in the importing file", b.Name)
+			}
+			continue
+		}
+		node := nodes[b.Name]
+		if node == nil || b.Span == nil {
+			t.Fatalf("%s: node %v span %v", b.Name, node, b.Span)
+		}
+		if *b.Span != node.Span {
+			t.Errorf("%s: binding span %+v, checked node span %+v", b.Name, *b.Span, node.Span)
+		}
+		if b.Name == "answer" && *b.Span == node.Children[0].Span {
+			t.Errorf("answer: span is the body's span %+v, not the declaration's", *b.Span)
+		}
 	}
 }
