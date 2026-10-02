@@ -22,15 +22,14 @@ type Out = | Result {
   andThenSome: int,
   andThenNone: int
 }
-unwrap = opt -> match opt { None -> -1, Some { value: n } -> n }
 halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
 main = succeed(Result {
   noneFallback: Option.getOrElse(None, 0),
   someValue: Option.getOrElse(Some { value: 7 }, 0),
-  mappedSome: unwrap(Option.map(x -> x + x, Some { value: 3 })),
-  mappedNone: unwrap(Option.map(x -> x + x, None)),
-  andThenSome: unwrap(Option.andThen(halve, Some { value: 4 })),
-  andThenNone: unwrap(Option.andThen(halve, None))
+  mappedSome: Option.getOrElse(Option.map(x -> x + x, Some { value: 3 }), -1),
+  mappedNone: Option.getOrElse(Option.map(x -> x + x, None), -1),
+  andThenSome: Option.getOrElse(Option.andThen(halve, Some { value: 4 }), -1),
+  andThenNone: Option.getOrElse(Option.andThen(halve, None), -1)
 })
 `)
 	dir := t.TempDir()
