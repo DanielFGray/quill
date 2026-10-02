@@ -31,6 +31,27 @@ if [ "$deploy_dir" = "$bare_dir" ]; then
 	printf 'DEPLOY FAILED: DEPLOY_DIR points at the bare repository %s.\n' "$bare_dir" >&2
 	exit 1
 fi
+# PUBLISH_DIR is separate because the checkout lives in a private home directory that
+# the web server cannot traverse, while the built site is served from /srv.
+if [ -z "${PUBLISH_DIR:-}" ]; then
+	printf '%s\n' 'DEPLOY FAILED: PUBLISH_DIR is unset. It is the directory the web server reads.' >&2
+	exit 1
+fi
+publish_dir=$(mkdir -p -- "$PUBLISH_DIR" && CDPATH='' cd -- "$PUBLISH_DIR" && pwd -P)
+if [ "$publish_dir" = / ]; then
+	printf '%s\n' 'DEPLOY FAILED: PUBLISH_DIR cannot be the filesystem root.' >&2
+	exit 1
+fi
+case "$publish_dir/" in
+	"$bare_dir/"*)
+		printf 'DEPLOY FAILED: PUBLISH_DIR %s is inside the bare repository %s.\n' "$publish_dir" "$bare_dir" >&2
+		exit 1
+		;;
+	"$deploy_dir/"*)
+		printf 'DEPLOY FAILED: PUBLISH_DIR %s is inside the checkout %s.\n' "$publish_dir" "$deploy_dir" >&2
+		exit 1
+		;;
+esac
 
 deploy_main=
 while IFS=' ' read -r _ new_rev ref_name; do
@@ -71,7 +92,7 @@ if [ "$actual_rev" != "$deploy_main" ]; then
 	exit 1
 fi
 
-if ! DEPLOY_DIR="$deploy_dir" "$checkout/deploy/deploy.sh"; then
+if ! DEPLOY_DIR="$deploy_dir" PUBLISH_DIR="$publish_dir" "$checkout/deploy/deploy.sh"; then
 	printf 'DEPLOY FAILED: build or activation failed for %s. The push itself may still report success.\n' "$deploy_main" >&2
 	exit 1
 fi
