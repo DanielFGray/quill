@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: option-and-then
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: parametric-types
+-- role: must-compile
+-- note: Option.andThen is data-last; the continuation returns Option and None short-circuits.
+halve : int -> Option<int>
+halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
+kept : Option<int> = Option.andThen(halve, Some { value: 4 })
+dropped : Option<int> = Option.andThen(halve, None)

@@ -80,6 +80,13 @@ function $app(fn, arg) {
 	b.WriteString("function tagged(tag, fields = {}) {\n")
 	b.WriteString("  return { tag, fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
+	// Option methods are a tag check each, not a loop. They sit after tagged so
+	// map can build None / Some the same way a constructor expression does.
+	b.WriteString("const $option = {\n")
+	b.WriteString("  getOrElse: (opt) => (fallback) => opt.tag === \"Some\" ? opt.fields.value : fallback,\n")
+	b.WriteString("  map: (f) => (opt) => opt.tag === \"Some\" ? tagged(\"Some\", { value: $force($app(f, opt.fields.value)) }) : tagged(\"None\"),\n")
+	b.WriteString("  andThen: (f) => (opt) => opt.tag === \"Some\" ? $force($app(f, opt.fields.value)) : tagged(\"None\")\n")
+	b.WriteString("};\n")
 	b.WriteString("function adapt(arity, fn) {\n")
 	b.WriteString("  return (...args) => {\n")
 	b.WriteString("    let cur = fn;\n")
@@ -386,7 +393,7 @@ func (e *emitter) literal(n *checker.Literal) string {
 // value keeps its user fields under `fields`; the builtin Map namespace is not a
 // constructor value, so its members sit on the object itself.
 func memberPath(n *checker.Select) string {
-	if base, isName := n.Value.(*checker.Name); isName && (base.Text == "Map" || base.Text == "List") {
+	if base, isName := n.Value.(*checker.Name); isName && (base.Text == "Map" || base.Text == "List" || base.Text == "Option") {
 		return "." + n.Field
 	}
 	return ".fields." + n.Field
@@ -398,6 +405,9 @@ func (e *emitter) name(n *checker.Name) string {
 	}
 	if n.Text == "List" {
 		return "$list"
+	}
+	if n.Text == "Option" {
+		return "$option"
 	}
 	if n.Text == "true" || n.Text == "false" {
 		return n.Text

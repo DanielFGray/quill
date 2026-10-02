@@ -227,6 +227,16 @@ func (c *Checker) installBuiltins() {
 	c.env["List"] = types.Record(
 		types.Entry{Label: "fold", Type: types.Arrow(types.Arrow(accumulator, types.Arrow(element, accumulator)), types.Arrow(accumulator, types.Arrow(list, accumulator)))},
 	)
+	// Option's constructors come from the prelude; getOrElse, map and andThen
+	// are the operations the engine's null sites ask for, data-last like List.fold.
+	absent, present := c.freshType(), c.freshType()
+	optionA := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{absent}}
+	optionB := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{present}}
+	c.env["Option"] = types.Record(
+		types.Entry{Label: "getOrElse", Type: types.Arrow(optionA, types.Arrow(absent, absent))},
+		types.Entry{Label: "map", Type: types.Arrow(types.Arrow(absent, present), types.Arrow(optionA, optionB))},
+		types.Entry{Label: "andThen", Type: types.Arrow(types.Arrow(absent, optionB), types.Arrow(optionA, optionB))},
+	)
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
 		var result types.Type

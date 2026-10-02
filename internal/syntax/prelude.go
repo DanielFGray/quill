@@ -12,6 +12,7 @@ import (
 // these declarations already in scope, so a file that declares the same name
 // reports a duplicate (S7).
 const preludeSource = `type List<a> = | Nil | Cons { head: a, tail: List<a> }
+type Option<a> = | None | Some { value: a }
 `
 
 // Prelude returns the declarations every module starts with. The checker puts

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: option-get-or-else
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: parametric-types
+-- role: must-compile
+-- note: Option.getOrElse is data-last; a None yields the fallback and a Some yields its value.
+absent : int = Option.getOrElse(None, 0)
+present : int = Option.getOrElse(Some { value: 7 }, 0)

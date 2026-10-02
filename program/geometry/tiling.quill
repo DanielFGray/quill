@@ -250,20 +250,17 @@ hyperbolicTiles : float -> TileRegistry
 hyperbolicTiles = radiusR -> buildRegistry(tiling45)(radiusR)
 
 -- neighboursOf: four edge-adjacent tiles. Source returns (TileAddress | undefined)[].
--- Closest: List of optional addresses.
-type MaybeAddress =
-  | NoAddress
-  | SomeAddress { address: TileAddress }
-
-neighboursOf : TileAddress -> TileRegistry -> List<MaybeAddress>
+-- Closest: List of optional addresses. The four-None shape is faithful to the
+-- source array length; a variable-length List<TileAddress> would say it better.
+neighboursOf : TileAddress -> TileRegistry -> List<Option<TileAddress>>
 neighboursOf = address -> registry ->
   Cons {
-    head: NoAddress,
+    head: None,
     tail: Cons {
-      head: NoAddress,
+      head: None,
       tail: Cons {
-        head: NoAddress,
-        tail: Cons { head: NoAddress, tail: Nil }
+        head: None,
+        tail: Cons { head: None, tail: Nil }
       }
     }
   }

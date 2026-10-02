@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: option-map
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: parametric-types
+-- role: must-compile
+-- note: Option.map is data-last; it lifts a function over Some and leaves None alone.
+doubled : Option<int> = Option.map(x -> x + x, Some { value: 3 })
+empty : Option<int> = Option.map(x -> x + x, None)

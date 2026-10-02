@@ -150,6 +150,17 @@ func TestListIsReserved(t *testing.T) {
 	}
 }
 
+func TestOptionIsReserved(t *testing.T) {
+	_, diagnostics := checkSource(t, "type Option<a> = | Missing")
+	if !hasDiagnostic(diagnostics, "Option", "S7") {
+		t.Fatalf("declaring Option was not a duplicate: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, "type Mine = | None")
+	if !hasDiagnostic(diagnostics, "None", "S7") {
+		t.Fatalf("declaring None was not a duplicate: %v", diagnostics)
+	}
+}
+
 func TestListFoldTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 ints : List<int> = Cons { head: 1, tail: Nil }
@@ -180,5 +191,37 @@ first = xs -> match xs { Cons { head: h } -> h }
 `)
 	if !hasDiagnostic(diagnostics, "Nil", "non-exhaustive") {
 		t.Fatalf("a match missing Nil was accepted: %v", diagnostics)
+	}
+}
+
+func TestOptionMethodTypes(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+fallback : int = Option.getOrElse(None, 0)
+mapped : Option<int> = Option.map(x -> x + 1, Some { value: 2 })
+chained : Option<int> = Option.andThen(x -> Some { value: x }, Some { value: 3 })
+opened : Option<int> -> int
+opened = opt -> match opt { None -> 0, Some { value: v } -> v }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("Option methods, or a match over Option, were rejected: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+bad = Option.getOrElse(Some { value: 1 }, "no")
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("getOrElse with a string fallback for Option<int> was accepted")
+	}
+	_, diagnostics = checkSource(t, `
+bad = Option.map(x -> x ++ "!", Some { value: 1 })
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("mapping a string append over Option<int> was accepted")
+	}
+	_, diagnostics = checkSource(t, `
+opened : Option<int> -> int
+opened = opt -> match opt { Some { value: v } -> v }
+`)
+	if !hasDiagnostic(diagnostics, "None", "non-exhaustive") {
+		t.Fatalf("a match missing None was accepted: %v", diagnostics)
 	}
 }
