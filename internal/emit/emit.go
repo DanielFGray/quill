@@ -20,7 +20,9 @@ import (
 // browser, so the output names no node built-in.
 //
 // Types are erased. ADT and error constructors become tagged objects with a
-// string `tag` field and a Tag() method (so CatchTag can narrow them). Top-level
+// string `tag`, a Tag() method (so CatchTag can narrow them) and the user's fields
+// nested under `fields`: the value's top level belongs to the runtime, so no field
+// name a program can write changes how a match or CatchTag identifies the value. Top-level
 // bindings are pure IIFEs. Calls stay curried; the only uncurry is at the foreign
 // host boundary, where arity comes from the declared type.
 //
@@ -79,7 +81,7 @@ function $app(fn, arg) {
 `)
 	b.WriteString("const $map = { new: (unit) => $mapNew(unit), has: (map) => (key) => $mapHas(map, key), get: (map) => (key) => (fallback) => $mapGet(map, key, fallback), set: (map) => (key) => (value) => $mapSet(map, key, value) };\n\n")
 	b.WriteString("function tagged(tag, fields = {}) {\n")
-	b.WriteString("  return { tag, ...fields, Tag() { return tag; } };\n")
+	b.WriteString("  return { tag, fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
 	b.WriteString("function adapt(arity, fn) {\n")
 	b.WriteString("  return (...args) => {\n")
@@ -254,9 +256,9 @@ func (e *emitter) pureEffect(x checker.Expr) string {
 		return e.constructEffect(n)
 	case *checker.Select:
 		if e.isEager(n.Value) {
-			return fmt.Sprintf("Succeed((%s).%s)", e.eager(n.Value), n.Field)
+			return fmt.Sprintf("Succeed(%s)", e.eager(n))
 		}
-		return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v.%s))", e.effect(n.Value), n.Field)
+		return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v%s))", e.effect(n.Value), memberPath(n))
 	case *checker.Unary:
 		if e.isEager(n.Operand) {
 			return fmt.Sprintf("Succeed((- %s))", e.eager(n.Operand))
@@ -308,7 +310,7 @@ func (e *emitter) eager(x checker.Expr) string {
 	case *checker.Lambda:
 		return e.lambdaEffect(n)
 	case *checker.Select:
-		return fmt.Sprintf("(%s).%s", e.eager(n.Value), n.Field)
+		return fmt.Sprintf("(%s)%s", e.eager(n.Value), memberPath(n))
 	case *checker.Unary:
 		return fmt.Sprintf("(-%s)", e.eager(n.Operand))
 	case *checker.Binary:
@@ -392,6 +394,16 @@ func (e *emitter) literal(n *checker.Literal) string {
 		return "null"
 	}
 	return n.Value
+}
+
+// memberPath is the JavaScript property path a selection reads. A constructor
+// value keeps its user fields under `fields`; the builtin Map namespace is not a
+// constructor value, so its members sit on the object itself.
+func memberPath(n *checker.Select) string {
+	if base, isName := n.Value.(*checker.Name); isName && base.Text == "Map" {
+		return "." + n.Field
+	}
+	return ".fields." + n.Field
 }
 
 func (e *emitter) name(n *checker.Name) string {
@@ -622,7 +634,7 @@ func (e *emitter) bindPattern(arm checker.Arm, src string) (bindings string, res
 	for _, f := range arm.Pattern.Fields {
 		saved[f.Binding.Name] = e.locals[f.Binding.Name]
 		e.locals[f.Binding.Name] = true
-		fmt.Fprintf(&b, "const %s = %s.%s; ", f.Binding.Name, src, f.Name)
+		fmt.Fprintf(&b, "const %s = %s.fields.%s; ", f.Binding.Name, src, f.Name)
 	}
 	return b.String(), func() {
 		for _, f := range arm.Pattern.Fields {

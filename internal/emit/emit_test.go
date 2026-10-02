@@ -290,7 +290,7 @@ process.stdout.write(JSON.stringify(value));
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	want := map[string]any{"tag": "Checked", "after": float64(2), "same": true, "distinct": false}
+	want := map[string]any{"tag": "Checked", "fields": map[string]any{"after": float64(2), "same": true, "distinct": false}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
@@ -351,5 +351,40 @@ func assertContains(t *testing.T, src, frag string) {
 	t.Helper()
 	if !strings.Contains(src, frag) {
 		t.Fatalf("missing %q in:\n%s", frag, src)
+	}
+}
+
+// A constructor's fields live under their own key, so a field named tag or Tag
+// cannot change how a match or a catch identifies the value. The program is the
+// regress case, so the checker suite and this run read the same file.
+func TestConstructorFieldsCannotCollideWithIdentity(t *testing.T) {
+	program := checkFile(t, "../../regress/emit-constructor-field-collision.quill")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = run().value();
+if (!ok) {
+  const [cause] = [run().cause()[0]];
+  const { inspect } = await import('node:util');
+  console.error('program failed', String(cause), inspect(cause.typed(), { depth: 8 }), inspect(cause.defect(), { depth: 8 }));
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(value.fields));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	want := map[string]any{"discriminated": "round,flat", "caught": "Other", "same": true, "different": true, "keyed": float64(5)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
