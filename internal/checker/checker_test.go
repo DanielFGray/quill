@@ -102,6 +102,102 @@ func TestGenericConstructorSubstitution(t *testing.T) {
 	}
 }
 
+// TestCheckedErrorBoundary pins S4: a program cannot leave the typed world with
+// an unhandled typed error. Each case that can leave main's error row non-empty
+// is a named subtest, plus the two accepted controls that keep it empty.
+func TestCheckedErrorBoundary(t *testing.T) {
+	cases := []struct {
+		name, source string
+		wantReject   bool
+	}{
+		{
+			name: "direct raise leaves typed error unhandled",
+			source: `
+error Oops { why: string }
+main = fail(Oops { why: "x" })
+`,
+			wantReject: true,
+		},
+		{
+			name: "call leaves callee error row on main",
+			source: `
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "bad", line: 0 }),
+    false -> succeed(path)
+  }
+}
+main = load("missing")
+`,
+			wantReject: true,
+		},
+		{
+			name: "partial match leaves residual error on main",
+			source: `
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+foreign printLine : string -> { out: printLine: string -> unit }
+load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "bad", line: 0 }),
+    false -> succeed(path)
+  }
+}
+main = match load("missing") {
+  ParseError { message: m } -> printLine(m)
+}
+`,
+			wantReject: true,
+		},
+		{
+			name: "fully handled error row is accepted",
+			source: `
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+foreign printLine : string -> { out: printLine: string -> unit }
+load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "bad", line: 0 }),
+    false -> succeed(path)
+  }
+}
+main = match load("missing") {
+  ParseError { message: m } -> printLine(m),
+  NoSuchFile { path: p } -> printLine(p)
+}
+`,
+			wantReject: false,
+		},
+		{
+			name: "empty error row from the start is accepted",
+			source: `
+main = succeed(1)
+`,
+			wantReject: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, tc.source)
+			found := hasDiagnostic(diagnostics, "main", "S4: main leaves a typed error unhandled")
+			if tc.wantReject && !found {
+				t.Fatalf("expected S4 unhandled-error diagnostic, got %v", diagnostics)
+			}
+			if !tc.wantReject && len(diagnostics) > 0 {
+				t.Fatalf("expected no diagnostics, got %v", diagnostics)
+			}
+		})
+	}
+}
+
 func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 error ParseError { message: string, line: int }
