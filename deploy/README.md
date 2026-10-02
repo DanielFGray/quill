@@ -1,101 +1,112 @@
 # Deploy the playground to quill.dfg.rocks
 
-This guide sets up a Debian or Ubuntu x86-64 VPS. Point the domain's DNS A record at the VPS first, and allow inbound ports 80 and 443. Caddy uses those ports to obtain and renew HTTPS certificates.
+The same shape as the game engine's deploy: push to a bare repo, a `post-receive` hook checks
+the pushed commit out and builds it, and the built site is published where the web server
+already looks. No docker.
 
-The bare Git repository receives pushes to `main`. Its `post-receive` hook checks out the pushed commit and runs `deploy/deploy.sh`. The build runs on the VPS and needs Go 1.27.1 or newer and Bun. Vite builds the WebAssembly compiler from Go source and copies `runtime/js` into `playground/dist/quill-runtime/`, so the served release contains the full site.
+One difference from the game engine, forced by this host. The checkout lives in
+`~/build/quill`, in a home directory that is `drwx------`, so the web server cannot traverse
+it and could never serve from there. The built site is therefore copied into `/srv/quill`,
+where every other site on this box already lives. `DEPLOY_DIR` is the checkout,
+`PUBLISH_DIR` is what Caddy reads.
 
-## Copy the setup files
+## Prerequisites on the VPS
 
-From the repository checkout on your workstation, copy the hook and Caddyfile to the VPS:
-
-```sh
-scp deploy/post-receive deploy/Caddyfile deployer@your-vps:/tmp/
-```
-
-Replace `deployer@your-vps` with the SSH account and host. Run the remaining commands on the VPS as that account. Use `sudo` where shown.
-
-## Install Go, Bun, and Caddy
-
-Install the Go 1.27.1 Linux x86-64 archive and verify its published checksum:
+None, if these are already true:
 
 ```sh
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git unzip
-curl -fsSLo /tmp/go1.27.1.linux-amd64.tar.gz https://go.dev/dl/go1.27.1.linux-amd64.tar.gz
-printf '%s  %s\n' '63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445' /tmp/go1.27.1.linux-amd64.tar.gz | sha256sum --check
-sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf /tmp/go1.27.1.linux-amd64.tar.gz
-curl -fsSL https://bun.sh/install | bash
-printf '\nexport PATH="$HOME/.bun/bin:/usr/local/go/bin:$PATH"\n' >> "$HOME/.profile"
-export PATH="$HOME/.bun/bin:/usr/local/go/bin:$PATH"
-go version
-bun --version
+go env GOTOOLCHAIN     # 'auto' lets an older Go fetch the version go.mod asks for
+go version             # 1.21 or newer for GOTOOLCHAIN to work; go.mod requires 1.27
+command -v bun curl caddy
 ```
 
-Install Caddy from its official Debian and Ubuntu package repository:
+`playground/src/compiler/build.ts` runs `go build -o <tmp> ./cmd/quill-wasm` on every Vite
+build, so the build compiles the WebAssembly compiler from Go source and needs `go` on the
+hook's `PATH`. The hook exports it itself. The build also copies `runtime/js` into
+`playground/dist/quill-runtime/`, so the published site is self-contained.
+
+## Set up the bare repo, once
+
+Run in the account that will receive the push:
 
 ```sh
-sudo apt-get install --yes debian-keyring debian-archive-keyring apt-transport-https gnupg
-curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt | sudo tee /etc/apt/sources.list.d/caddy-stable.list
-sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-sudo chmod o+r /etc/apt/sources.list.d/caddy-stable.list
-sudo apt-get update
-sudo apt-get install --yes caddy
+mkdir -p ~/build
+git init --bare ~/build/quill.git
+git --git-dir=~/build/quill.git symbolic-ref HEAD refs/heads/main
+printf 'DEPLOY_DIR=/home/dan/build/quill\nPUBLISH_DIR=/srv/quill\n' > ~/build/quill.git/deploy.conf
+cp deploy/post-receive ~/build/quill.git/hooks/post-receive
+chmod +x ~/build/quill.git/hooks/post-receive
 ```
 
-## Create the bare repository and install its hook
+The hook clones itself into `DEPLOY_DIR` on the first push. `/srv/quill` is created by the
+deploy, which sets it mode 755 so the web server's user can read it.
 
-Create the deploy directories as the SSH account. Caddy needs read and directory traversal access; mode `0755` provides that access for the static files.
+## Add the site to Caddy
+
+The playground gets its own file. The main `Caddyfile` serves twelve sites already, so it
+gains one `import` line and nothing else.
 
 ```sh
-sudo install -d -o "$USER" -g "$USER" -m 0755 /srv/git /srv/quill /srv/quill/releases
-git init --bare /srv/git/quill.git
-git --git-dir=/srv/git/quill.git symbolic-ref HEAD refs/heads/main
-cat > /srv/git/quill.git/deploy.conf <<'EOF'
-DEPLOY_DIR=/srv/quill
-EOF
-install -m 0755 /tmp/post-receive /srv/git/quill.git/hooks/post-receive
-```
-
-The hook deploys only when a push updates `refs/heads/main`. Git ignores a `post-receive` exit status after updating the ref, so a deployment failure does not make the push fail. Read the hook's `DEPLOY FAILED` message in the push output or VPS logs.
-
-## Install the Caddyfile
-
-Install the file copied earlier, then reload Caddy:
-
-```sh
-sudo install -m 0644 /tmp/Caddyfile /etc/caddy/Caddyfile
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl reload caddy
-```
-
-The Caddyfile contents are:
-
-```caddyfile
+sudo tee /etc/caddy/quill.dfg.rocks.caddy >/dev/null <<'EOF'
 quill.dfg.rocks {
-    root /srv/quill/current
-    file_server
+	root /srv/quill/current
+	file_server
 }
+EOF
+
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.pre-quill
+printf '\nimport quill.dfg.rocks.caddy\n' | sudo tee -a /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy
 ```
 
-The `file_server` reads files from the configured filesystem root. The deploy hook points that root through `current` at a release directory. The post-swap HTTPS check verifies that Caddy follows the symlink and serves the new `index.html` on the VPS.
-
-## Push the first release
-
-On your workstation, add the bare repository as a remote and push the current branch as `main`:
+Validate before reloading. If validation fails the `&&` stops, the reload does not run, and
+the other sites keep serving. To undo:
 
 ```sh
-git remote add vps deployer@your-vps:/srv/git/quill.git
-git push vps HEAD:main
+sudo cp /etc/caddy/Caddyfile.pre-quill /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
-The hook installs dependencies from `playground/bun.lock`, builds the playground, and checks `https://quill.dfg.rocks/` after switching `current`. It retries three times, then requires the served index to match the new release and reference an asset that exists there but is absent from the previous index. It retains the five newest release directories. A failed build leaves `current` unchanged. A failed health check prints an error and restores the previous `current` symlink when one exists.
+The DNS A record for `quill.dfg.rocks` must point at this VPS before the first push, or the
+deploy's health check will fail three times and roll back.
 
-You can also run the build script by hand from a checkout on the VPS:
+## Push
+
+From the dev machine:
 
 ```sh
-DEPLOY_DIR=/srv/quill ./deploy/deploy.sh
+git remote add vps <user>@<host>
+git push vps main:main      # the first push, which creates the remote main
+git push vps develop:main   # after that, when main is meant to move
 ```
 
-To exercise the build and local file swap without a live Caddy service, set `DEPLOY_HEALTH_URL` to a local HTTP endpoint that serves the release. The normal health check targets `https://quill.dfg.rocks/`.
+Only `refs/heads/main` deploys; any other ref prints one line saying it does not. Git ignores
+a `post-receive` exit status, so a failed deploy still ends the push with exit 0. Read the
+last lines of the push output.
+
+## What a successful deploy prints
+
+```
+Health check proved revision <sha> is being served.
+```
+
+That line is a real claim, not "the server answered". The check requires the served bytes to
+be identical to the new release's `index.html`, every `/assets/` path it references to exist
+in that release, and at least one of them to be absent from the previous index. Vite's hashed
+asset names are what make "this is the new build" decidable.
+
+A failed build changes nothing: the build runs before anything is swapped. A health check
+that fails three times restores the previous symlink and prints why.
+
+Releases are kept under `/srv/quill/releases/<sha>`, the newest five.
+
+## Running it by hand
+
+From a checkout on the VPS:
+
+```sh
+DEPLOY_DIR=/home/dan/build/quill PUBLISH_DIR=/srv/quill ./deploy/deploy.sh
+```
+
+To exercise the build and the swap without a live site, point the health check at a local
+file: `DEPLOY_HEALTH_URL=file:///srv/quill/current/index.html`. `DEPLOY_DRY_RUN=1` prints what
+it would do and stops.
