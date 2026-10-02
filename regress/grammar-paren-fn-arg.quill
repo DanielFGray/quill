@@ -1,9 +1,8 @@
 -- quill-regress
 -- id: grammar-paren-fn-arg
--- outcome: REJECTED
+-- outcome: ACCEPTED
 -- phase: check
--- diagnostic: union members must be named cases
 -- feature: function-types
--- role: known-defect
--- note: OPEN — function type in argument position; parens are P26 UnionType
+-- role: must-compile
+-- note: FIX of P26 interpretation — a one-member parenthesised type in a type slot is grouping, so a function type can appear in argument position. In a row slot it stays a one-member union, which is why an E position written (Stop) is unchanged.
 f : (int -> int) -> int

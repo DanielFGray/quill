@@ -11,31 +11,6 @@ import (
 
 // A printed type is source: pasting Print(t) after a colon parses, and printing
 // what it parsed gives the same text. One spelling, both directions.
-//
-// knownUnreadable holds the printed types that parse but read back as something
-// else, each keyed to the filed defect: P26 reads a parenthesised function type
-// and a union row as a union. Every other type must be an exact fixed point,
-// and an entry that starts round-tripping fails the test, so fixing the defect
-// removes its entry.
-var knownUnreadable = map[string]string{
-	"bytes -> Effect<int, never, { stat: { sizeOf: (bytes -> int) } }>":                                                                                              "ts-fe4b76",
-	"Effect<int, never, { file: { readFile: (string -> bytes) }, stat: { sizeOf: (bytes -> int) } }>":                                                                "ts-fe4b76",
-	"Effect<(int -> string), never, { count: { countChars: (string -> int) }, io: { getName: (unit -> string) }, render: { describe: (string -> int -> string) } }>": "ts-fe4b76",
-	"Effect<string, (NoSuchFile), { file: { readFile: (string -> string) } }>":                                                                                       "ts-fe4b76",
-	"Effect<unit, never, { file: { readFile: (string -> string) }, out: { printLine: (string -> unit) } }>":                                                          "ts-fe4b76",
-	"Effect<unit, never, { out: { printLine: (string -> unit) } }>":                                                                                                  "ts-fe4b76",
-	"Effect<unit, (Stop), { out: { printLine: (string -> unit) } }>":                                                                                                 "ts-fe4b76",
-	"string -> Effect<bytes, never, { file: { readFile: (string -> bytes) } }>":                                                                                      "ts-fe4b76",
-	"string -> Effect<int, never, { count: { countChars: (string -> int) } }>":                                                                                       "ts-fe4b76",
-	"string -> Effect<int, never, { file: { readFile: (string -> bytes) }, stat: { sizeOf: (bytes -> int) } }>":                                                      "ts-fe4b76",
-	"string -> Effect<string, never, { file: { readFile: (string -> string) } }>":                                                                                    "ts-fe4b76",
-	"string -> Effect<string, (NoSuchFile | ParseError), { file: { readFile: (string -> string) } }>":                                                                "ts-fe4b76",
-	"string -> Effect<Text, (NoSuchFile | ParseError), never>":                                                                                                       "ts-fe4b76",
-	"string -> Effect<unit, never, { out: { printLine: (string -> unit) } }>":                                                                                        "ts-fe4b76",
-	"string -> int -> Effect<(int -> string), never, { render: { describe: (string -> int -> string) } }>":                                                           "ts-fe4b76",
-	"unit -> Effect<string, never, { io: { getName: (unit -> string) } }>":                                                                                           "ts-fe4b76",
-}
-
 func TestPrintedTypesParseBack(t *testing.T) {
 	files, err := filepath.Glob("../../examples/*.quill")
 	if err != nil {
@@ -76,12 +51,10 @@ func TestPrintedTypesParseBack(t *testing.T) {
 				t.Errorf("%s: %s parsed as %T, want a signature", base, text, parsed.Declarations[0])
 				continue
 			}
-			again := types.Print(signature.Type)
-			defect, known := knownUnreadable[text]
-			switch {
-			case known && again == text:
-				t.Errorf("%s now reads back as itself; remove its knownUnreadable entry (%s)", text, defect)
-			case !known && again != text:
+			checker := newChecker(parsed.Name)
+			checker.check(parsed)
+			again := types.Print(checker.u.Resolve(signature.Type))
+			if again != text {
 				t.Errorf("%s: %s printed %q, parsed back as %q", base, binding.Name, text, again)
 			}
 		}
@@ -89,11 +62,81 @@ func TestPrintedTypesParseBack(t *testing.T) {
 	if len(seen) == 0 {
 		t.Fatal("no binding type was printed")
 	}
-	for text := range knownUnreadable {
-		if !seen[text] {
-			t.Errorf("knownUnreadable has %q, which no example prints", text)
+	t.Logf("%d distinct printed types covered from examples", len(seen))
+}
+
+func TestParenthesizedTypeRoundTrips(t *testing.T) {
+	cases := []string{
+		"{ file: { readFile: (string -> bytes) } }",
+		"(int -> int) -> int",
+		"Effect<unit, (Stop), never>",
+	}
+	for _, source := range cases {
+		parsed, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nx : "+source)
+		if len(diagnostics) != 0 {
+			t.Errorf("%s does not parse: %v", source, diagnostics)
+			continue
+		}
+		signature := parsed.Declarations[1].(*syntax.TypeSig)
+		checker := newChecker(parsed.Name)
+		_, checkDiagnostics := checker.check(parsed)
+		if len(checkDiagnostics) != 0 {
+			t.Errorf("%s does not check: %v", source, checkDiagnostics)
+			continue
+		}
+		switch source {
+		case cases[0]:
+			outer, ok := checker.u.Resolve(signature.Type).(types.RowExtend)
+			if !ok {
+				t.Errorf("record type parsed as %T", checker.u.Resolve(signature.Type))
+				continue
+			}
+			inner, ok := outer.Value().(types.RowExtend)
+			if !ok {
+				t.Errorf("file field parsed as %T", outer.Value())
+				continue
+			}
+			if _, ok := inner.Value().(types.Func); !ok {
+				t.Errorf("readFile field parsed as %T, want a function", inner.Value())
+			}
+		case cases[1]:
+			function, ok := checker.u.Resolve(signature.Type).(types.Func)
+			if !ok {
+				t.Errorf("higher-order type parsed as %T", checker.u.Resolve(signature.Type))
+				continue
+			}
+			if _, ok := function.Domain().(types.Func); !ok {
+				t.Errorf("higher-order function domain parsed as %T", function.Domain())
+			}
+		case cases[2]:
+			application, ok := checker.u.Resolve(signature.Type).(types.Apply)
+			if !ok || len(application.Args) != 3 {
+				t.Errorf("Effect row sample parsed as %T", checker.u.Resolve(signature.Type))
+				continue
+			}
+			row, ok := checker.u.Resolve(application.Args[1]).(types.RowCase)
+			if !ok || row.Label != "Stop" {
+				t.Errorf("(Stop) parsed as %T, want the Stop error row", checker.u.Resolve(application.Args[1]))
+			}
+		}
+		printed := types.Print(checker.u.Resolve(signature.Type))
+		again, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nx : "+printed)
+		if len(diagnostics) != 0 {
+			t.Errorf("printed %q does not parse: %v", printed, diagnostics)
+			continue
+		}
+		againChecker := newChecker(again.Name)
+		_, checkDiagnostics = againChecker.check(again)
+		if len(checkDiagnostics) != 0 {
+			t.Errorf("printed %q does not check: %v", printed, checkDiagnostics)
+			continue
+		}
+		second := types.Print(againChecker.u.Resolve(again.Declarations[1].(*syntax.TypeSig).Type))
+		if second != printed {
+			t.Errorf("%q printed as %q then %q", source, printed, second)
 		}
 	}
+	t.Logf("3 explicit parenthesized type forms covered")
 }
 
 func TestListIsReserved(t *testing.T) {

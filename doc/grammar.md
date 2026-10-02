@@ -87,6 +87,9 @@ P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
 S13 requires a union's members to be named cases and at most one row variable.
 P26 remains a parseable form when that rule is violated. The AST retains all
 members, and the checker validates the rule before building the union row.
+When P26 has one member and occurs where a type is expected, its parentheses
+group that type. Where a row is expected, it remains a one-member union, so
+`(Stop)` in the error-row argument of `Effect` denotes the `Stop` row.
 
 The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.

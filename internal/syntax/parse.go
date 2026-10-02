@@ -444,7 +444,7 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		}
 		return types.Member(label.Text, value, types.RowEmpty{}), nil
 	}
-	domain, err := p.readSimpleType()
+	domain, err := p.readSimpleType(row)
 	if err != nil {
 		return nil, err
 	}
@@ -463,13 +463,13 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 	return domain, nil
 }
 
-func (p *parser) readSimpleType() (types.Type, *Diagnostic) {
+func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 	token := p.token()
 	switch token.Kind {
 	case LBrace:
 		return p.readRecordType()
 	case LParen:
-		return p.readUnionType()
+		return p.readUnionType(row)
 	case LowerName:
 		p.pos++
 		return types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + token.Text, Level: 1}, nil
@@ -614,10 +614,10 @@ func (p *parser) readRowTail(entries []types.Entry) (types.Type, *Diagnostic) {
 	return types.RowVar{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + name.Text, Level: 1, Lacks: labels}, nil
 }
 
-// Every P26 union retains its members through the same deferral path. The
-// checker validates S13 and binds Result to the resulting row. Even (e | f)
-// parses without losing either variable or inventing a concrete case label.
-func (p *parser) readUnionType() (types.Type, *Diagnostic) {
+// A singleton P26 in a type slot is grouping. A row slot, and every P26 with
+// multiple members, retains its members for the checker to validate and bind
+// into a row. Even (e | f) preserves both variables without inventing labels.
+func (p *parser) readUnionType(row bool) (types.Type, *Diagnostic) {
 	start := p.take()
 	var members []types.Type
 	for {
@@ -632,6 +632,12 @@ func (p *parser) readUnionType() (types.Type, *Diagnostic) {
 	}
 	if _, err := p.expect(RParen, "P26 UnionType"); err != nil {
 		return nil, err
+	}
+	if len(members) == 1 && !row {
+		if variable, ok := members[0].(types.RowVar); ok {
+			members[0] = types.Var{Name: variable.Name, Level: variable.Level}
+		}
+		return members[0], nil
 	}
 	fresh := p.fresh()
 	result := types.RowVar{Name: fresh.Name, Level: fresh.Level}
