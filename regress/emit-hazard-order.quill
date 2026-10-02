@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: emit-hazard-order
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: The value hazard graph orders delayed reads as w, g, v without an initializer IIFE.
+type Cell = | CellNode { h: int -> Cell }
+
+v : Cell
+v = g(1)
+
+g : int -> Cell
+g = x -> w
+
+w : Cell
+w = CellNode { h: y -> v }

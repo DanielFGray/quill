@@ -1,0 +1,252 @@
+package emit
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"quill/internal/checker"
+	"quill/internal/syntax"
+)
+
+// TestEmitCorpusMetrics prints a stable baseline for the complete source corpus.
+// It is intentionally an output-producing test so the coordinator can capture
+// numbers alongside the package gate.
+func TestEmitCorpusMetrics(t *testing.T) {
+	runtime := absRuntime(t)
+	paths := make([]string, 0)
+	for _, dir := range []string{"../../examples", "../../regress"} {
+		matches, err := filepath.Glob(filepath.Join(dir, "*.quill"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, matches...)
+	}
+	sort.Strings(paths)
+
+	var total metricCounts
+	skipped := 0
+	fmt.Println("module\thelper_refs\tnesting\tbytes")
+	for _, path := range paths {
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, parseErrors := syntax.Parse(path, string(source))
+		if len(parseErrors) != 0 {
+			skipped++
+			if strings.HasPrefix(filepath.Base(path), "emit-") {
+				t.Errorf("new emitter source %s does not parse: %v", path, parseErrors)
+			}
+			continue
+		}
+		program, diagnostics := checker.Check(file)
+		if len(diagnostics) != 0 {
+			skipped++
+			if strings.HasPrefix(filepath.Base(path), "emit-") {
+				t.Errorf("new emitter source %s does not check: %v", path, diagnostics)
+			}
+			continue
+		}
+		js := Emit(program, runtime)
+		counts := measureJS(js)
+		total.helpers += counts.helpers
+		if counts.nesting > total.nesting {
+			total.nesting = counts.nesting
+		}
+		total.bytes += counts.bytes
+		fmt.Printf("%s\t%d\t%d\t%d\n", filepath.Base(path), counts.helpers, counts.nesting, counts.bytes)
+	}
+	t.Logf("skipped %d source files that do not parse or check", skipped)
+	fmt.Printf("TOTAL\t%d\t%d\t%d\n", total.helpers, total.nesting, total.bytes)
+}
+
+// TestD40PureGoldensRunUnderNode runs the goldens that today's runtime can already
+// run. A golden that calls a runtime or helper API D40 changes (gen, the flat-tag
+// runtime, the prelude helpers at definition arity) joins this list in the slice that
+// changes that API.
+func TestD40PureGoldensRunUnderNode(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "internal", "emit", "testdata", "golden")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copyTree(t, "../../runtime/js", filepath.Join(root, "runtime", "js"))
+	files := []string{
+		"d-adt-match.js",
+		"emit-call-conventions.js",
+		"effect-mutual-recursion.js",
+		"emit-hazard-order.js",
+		"consumer.js",
+	}
+	for _, name := range files {
+		source, err := os.ReadFile(filepath.Join("testdata", "golden", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), source, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	checks := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"consumer.js", "", "20"},
+		{"d-adt-match.js", `import * as m from "./d-adt-match.js"; console.log(JSON.stringify([m.area({_tag:"Square",side:4}),m.total,m.pi]));`, `[16,6,3.141592653589793]`},
+		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.partial(5),m.overSaturated]));`, `[5,15,15]`},
+		{"effect-mutual-recursion.js", `import * as m from "./effect-mutual-recursion.js"; console.log(JSON.stringify([m.down(4),m.up(3)]));`, `[0,0]`},
+		{"emit-hazard-order.js", `import * as m from "./emit-hazard-order.js"; console.log(JSON.stringify([m.v._tag,m.v.h(0)===m.v]));`, `["CellNode",true]`},
+	}
+	for i, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			path := filepath.Join(dir, check.name)
+			if check.src != "" {
+				runner := filepath.Join(dir, fmt.Sprintf("check-%d.mjs", i))
+				if err := os.WriteFile(runner, []byte(check.src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				path = runner
+			}
+			cmd := exec.Command("node", path)
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("node: %v\n%s", err, out)
+			}
+			if got := strings.TrimSpace(string(out)); got != check.want {
+				t.Fatalf("output = %q, want %q", got, check.want)
+			}
+		})
+	}
+}
+
+func copyTree(t *testing.T, source, target string) {
+	t.Helper()
+	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		out := filepath.Join(target, relative)
+		if entry.IsDir() {
+			return os.MkdirAll(out, 0o700)
+		}
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(out, contents, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type metricCounts struct {
+	helpers int
+	nesting int
+	bytes   int
+}
+
+func measureJS(js string) metricCounts {
+	// Count actual helper identifier occurrences in generated JS, including imports.
+	helperNames := map[string]bool{}
+	for _, helper := range []string{
+		"$force", "$app", "$map", "$list", "$option", "$tagged", "$adapt",
+		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
+		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",
+		"MapHas", "MapGet", "MapSet",
+	} {
+		helperNames[helper] = true
+	}
+	helpers := 0
+	for i := 0; i < len(js); {
+		if isIdentifierByte(js[i]) {
+			start := i
+			for i < len(js) && isIdentifierByte(js[i]) {
+				i++
+			}
+			if helperNames[js[start:i]] {
+				helpers++
+			}
+			continue
+		}
+		i++
+	}
+	return metricCounts{helpers: helpers, nesting: maxDelimiterDepth(js), bytes: len(js)}
+}
+
+func isIdentifierByte(char byte) bool {
+	return char == '$' || char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9'
+}
+
+func maxDelimiterDepth(js string) int {
+	depth, maximum := 0, 0
+	var quote byte
+	lineComment, blockComment, escaped := false, false, false
+	for i := 0; i < len(js); i++ {
+		char := js[i]
+		if lineComment {
+			if char == '\n' {
+				lineComment = false
+			}
+			continue
+		}
+		if blockComment {
+			if char == '*' && i+1 < len(js) && js[i+1] == '/' {
+				blockComment = false
+				i++
+			}
+			continue
+		}
+		if quote != 0 {
+			if escaped {
+				escaped = false
+			} else if char == '\\' {
+				escaped = true
+			} else if char == quote {
+				quote = 0
+			}
+			continue
+		}
+		if char == '/' && i+1 < len(js) {
+			if js[i+1] == '/' {
+				lineComment = true
+				i++
+				continue
+			}
+			if js[i+1] == '*' {
+				blockComment = true
+				i++
+				continue
+			}
+		}
+		if char == '\'' || char == '"' || char == '`' {
+			quote = char
+			continue
+		}
+		switch char {
+		case '(', '[', '{':
+			depth++
+			if depth > maximum {
+				maximum = depth
+			}
+		case ')', ']', '}':
+			depth--
+		}
+	}
+	return maximum
+}

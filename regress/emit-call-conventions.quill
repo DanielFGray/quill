@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: emit-call-conventions
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: Source currying is preserved while the emitted function is specialized to its definition arity.
+combine = a -> b -> a + b
+partial = combine(10)
+identity = value -> value
+overSaturated = identity(partial, 5)
