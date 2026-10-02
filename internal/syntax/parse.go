@@ -472,7 +472,15 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 		return p.readUnionType(row)
 	case LowerName:
 		p.pos++
-		return types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + token.Text, Level: 1}, nil
+		v := types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + token.Text, Level: 1}
+		if p.match(Less) {
+			args, err := p.readTypeArguments(types.Con{})
+			if err != nil {
+				return nil, err
+			}
+			return types.ApplyVar{Head: v, Args: args}, nil
+		}
+		return v, nil
 	case UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
 		p.pos++
 		return p.readNamedType(token)

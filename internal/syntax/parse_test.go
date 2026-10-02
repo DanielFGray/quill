@@ -706,8 +706,8 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	if len(applied.Con.Params) != 0 {
 		t.Fatalf("Color's constructor has %d parameters, want the declared 0", len(applied.Con.Params))
 	}
-	if err := types.New().Unify(applied, applied); err == nil || !strings.Contains(err.Error(), "arguments") {
-		t.Fatalf("applying a declared nullary type to an argument reported %v, want an arity error", err)
+	if err := types.New().Unify(applied, applied); err == nil || !strings.Contains(err.Error(), "kind mismatch") {
+		t.Fatalf("applying a declared nullary type to an argument reported %v, want a kind error", err)
 	}
 }
 

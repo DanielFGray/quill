@@ -74,7 +74,7 @@ P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
 P22  ArrowType   ::= SimpleType "->" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
-P24  AppType     ::= TypeName "<" [ Type { "," Type } [ "," ] ] ">"
+P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ]
                              [ "|" VarName ] ] "}"
 P26  UnionType   ::= "(" Type { "|" Type } ")"
@@ -83,6 +83,13 @@ P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
                     | "unit" | "bytes" | "Ref" | "Map" | "List"
 ```
+
+An application head may be a type variable (`f<a>`). At unification, matching
+`f<a>` with a declared constructor application binds `f` to that constructor
+applied to its leading arguments and matches `a` against the remaining trailing
+arguments. This is the first-order trailing-parameter rule described by Mark P.
+Jones, “A system of constructor classes” (1995); it does not solve arbitrary
+higher-order unification problems.
 
 S13 requires a union's members to be named cases and at most one row variable.
 P26 remains a parseable form when that rule is violated. The AST retains all

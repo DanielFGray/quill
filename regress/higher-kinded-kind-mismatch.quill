@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: higher-kinded-kind-mismatch
+-- outcome: REJECTED
+-- phase: check
+-- feature: kind-diagnostic
+-- role: must-reject
+-- diagnostic: kind mismatch
+-- note: A row cannot be supplied where a value type is required.
+wrong : List<{}>

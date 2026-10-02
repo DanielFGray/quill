@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: higher-kinded-constructor-kinds
+-- outcome: REJECTED
+-- phase: check
+-- feature: inferred-kinds
+-- role: must-reject
+-- diagnostic: kind mismatch
+-- note: Constructor arity and declared row kinds are enforced through kind unification.
+tooMany : List<int, int>
+wrongRow : Effect<int, never, int>

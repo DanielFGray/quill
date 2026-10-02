@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: higher-kinded-identity
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: higher-kinded-type-application
+-- role: must-compile
+-- note: A type variable may be applied in an annotation and retained polymorphically.
+identity : f<a> -> f<a>
+identity = value -> value

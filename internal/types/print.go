@@ -75,6 +75,18 @@ func (p *printer) typeString(t Type, need int) string {
 		return p.rowString(t, unionLayout, need)
 	case Apply:
 		return p.applyString(t, need)
+	case ApplyVar:
+		var b strings.Builder
+		b.WriteString(p.typeString(t.Head, precApply))
+		b.WriteByte('<')
+		for i, arg := range t.Args {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(p.typeString(arg, precApply))
+		}
+		b.WriteByte('>')
+		return parenthesise(b.String(), precApply, need)
 	case Func:
 		key := nodeKey(t)
 		if !p.enter(key) {

@@ -33,6 +33,7 @@ type Unifier struct {
 	// pair that unified under one set of bindings says nothing about another.
 	seen  map[pairKey]bool
 	level int
+	kinds kindSolver
 	// supply counts the fresh names handed out. It never rewinds, so a name is
 	// never handed out twice even when a failed unification put one back.
 	supply int
@@ -60,10 +61,12 @@ func (v *variable) typ() Type {
 
 // New makes an unifier whose fresh variables start at level 0.
 func New() *Unifier {
-	return &Unifier{
+	u := &Unifier{
 		vars: map[string]*variable{},
 		seen: map[pairKey]bool{},
 	}
+	u.kinds = newKindSolver(u.record, u.mismatch)
+	return u
 }
 
 // AtLevel allocates fresh variables one level deeper while f runs and restores
@@ -265,6 +268,23 @@ func (m *typeMapper) mapType(t Type) Type {
 	case Var, RowVar:
 		return m.variable(t)
 	case Apply:
+		source = node.Args
+		node.Args = make([]Type, len(source))
+		parts, result = node.Args, node
+	case ApplyVar:
+		head := m.variable(node.Head)
+		if app, ok := head.(Apply); ok {
+			args := make([]Type, len(app.Args)+len(node.Args))
+			copy(args, app.Args)
+			result := Apply{Con: app.Con, Args: args}
+			if key != nil {
+				m.nodes[key] = result
+			}
+			for i, arg := range node.Args {
+				args[len(app.Args)+i] = m.mapType(arg)
+			}
+			return result
+		}
 		source = node.Args
 		node.Args = make([]Type, len(source))
 		parts, result = node.Args, node

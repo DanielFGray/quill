@@ -648,6 +648,14 @@ func (c *Checker) declare(name string, span syntax.Span) {
 }
 
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
+	if err := c.u.DefaultKinds(t); err != nil {
+		c.report(span, "type", "S11: "+err.Error(), t, nil)
+		return
+	}
+	c.validateTypeStructure(t, span)
+}
+
+func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
 	switch x := t.(type) {
 	case types.Apply:
 		name := x.Con.Name
@@ -666,20 +674,18 @@ func (c *Checker) validateType(t types.Type, span syntax.Span) {
 		} else {
 			if len(x.Args) != len(params) {
 				c.report(span, name, "S11: type application has wrong arity", nil, nil)
-			} else {
-				for i, arg := range x.Args {
-					if types.IsRow(arg) != params[i].Row {
-						c.report(span, name, "S11: type argument has the wrong row kind", nil, nil)
-					}
-				}
 			}
 		}
 		for _, arg := range x.Args {
-			c.validateType(arg, span)
+			c.validateTypeStructure(arg, span)
+		}
+	case types.ApplyVar:
+		for _, arg := range x.Args {
+			c.validateTypeStructure(arg, span)
 		}
 	case types.Func:
-		c.validateType(x.Domain(), span)
-		c.validateType(x.Codomain(), span)
+		c.validateTypeStructure(x.Domain(), span)
+		c.validateTypeStructure(x.Codomain(), span)
 	case types.RowExtend:
 		entries, _ := flattenRecordType(x)
 		seen := map[string]bool{}
@@ -688,7 +694,7 @@ func (c *Checker) validateType(t types.Type, span syntax.Span) {
 				c.report(span, entry.Label, "S12: duplicate row label", nil, nil)
 			}
 			seen[entry.Label] = true
-			c.validateType(entry.Type, span)
+			c.validateTypeStructure(entry.Type, span)
 		}
 	case types.RowCase:
 		seen := map[string]bool{}
@@ -701,7 +707,7 @@ func (c *Checker) validateType(t types.Type, span syntax.Span) {
 				c.report(span, member.Label, "S12: duplicate union label", nil, nil)
 			}
 			seen[member.Label] = true
-			c.validateType(member.Value(), span)
+			c.validateTypeStructure(member.Value(), span)
 			row = member.Tail()
 		}
 	}

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: higher-kinded-row-head
+-- outcome: REJECTED
+-- phase: check
+-- feature: inferred-kinds
+-- role: must-reject
+-- diagnostic: kind mismatch
+-- note: A row variable cannot be the head of a type application.
+bad : { value: f<int> | f }

@@ -33,6 +33,21 @@ func (u *Unifier) Unify(left, right Type) error {
 		u.rewind(0)
 		return err
 	}
+	leftKind, err := u.typeKind(left)
+	if err == nil {
+		var rightKind *kindTerm
+		rightKind, err = u.typeKind(right)
+		if err == nil {
+			err = u.kinds.unify(leftKind, rightKind)
+		}
+	}
+	if err != nil {
+		u.rewind(0)
+		if m, ok := err.(*MismatchError); ok {
+			return &MismatchError{Left: left, Right: right, Path: m.Path, Reason: m.Reason}
+		}
+		return err
+	}
 	if err := u.unify(left, right); err != nil {
 		u.rewind(0)
 		if m, ok := err.(*MismatchError); ok {
@@ -51,7 +66,11 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	if name, row, level, lacks, ok := variableName(t); ok {
 		v, kindOK := u.lookup(name, row, level, lacks)
 		if !kindOK {
-			return u.mismatch("variable " + name + " is used as both a type and a row")
+			found, expected := "*", "Row"
+			if row {
+				found, expected = "Row", "*"
+			}
+			return u.mismatch("kind mismatch: found " + found + ", expected " + expected + " for variable " + name)
 		}
 		if row && v.bound != nil {
 			return u.constrain(v.bound, v.lacks)
@@ -73,6 +92,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	switch node := t.(type) {
 	case Apply:
 		parts = node.Args
+	case ApplyVar:
+		parts = node.Args
 	case Func:
 		parts = node.parts
 	case RowExtend:
@@ -84,7 +105,9 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	default:
 		return u.mismatch("missing type")
 	}
-	if _, app := t.(Apply); !app && len(parts) != 2 {
+	_, namedApp := t.(Apply)
+	_, variableApp := t.(ApplyVar)
+	if !namedApp && !variableApp && len(parts) != 2 {
 		return u.mismatch("incomplete function or row node")
 	}
 	for _, part := range parts {
@@ -136,6 +159,18 @@ func (e *MismatchError) Error() string {
 // makes the answer right: the same node against two different types is two
 // different questions.
 func (u *Unifier) unify(left, right Type) error {
+	if app, ok := left.(ApplyVar); ok {
+		if bound, ok := u.deref(app.Head).(Apply); ok {
+			return u.unify(Apply{Con: bound.Con, Args: append(slices.Clone(bound.Args), app.Args...)}, right)
+		}
+		return u.unifyApplyVar(app, right)
+	}
+	if app, ok := right.(ApplyVar); ok {
+		if bound, ok := u.deref(app.Head).(Apply); ok {
+			return u.unify(left, Apply{Con: bound.Con, Args: append(slices.Clone(bound.Args), app.Args...)})
+		}
+		return u.unifyApplyVar(app, left)
+	}
 	switch v := left.(type) {
 	case Var:
 		return u.unifyVar(v, right)
@@ -157,6 +192,77 @@ func (u *Unifier) unify(left, right Type) error {
 		return nil
 	}
 	return u.unifyNodes(left, right)
+}
+
+// unifyApplyVar solves only trailing constructor parameters. This is the
+// first-order rule from Jones, "A system of constructor classes" (1995):
+// matching f<a> with C<x,y> binds f to C<x> and then compares a with y.
+func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
+	if app, ok := right.(Apply); ok {
+		if len(app.Args) < len(left.Args) {
+			return u.mismatch("constructor has fewer arguments than the applied type variable")
+		}
+		fixed := len(app.Args) - len(left.Args)
+		if err := u.kinds.unify(u.kinds.variable(left.Head.Name), constructorKind(app.Con, fixed)); err != nil {
+			return err
+		}
+		if err := u.checkPartial(app, fixed); err != nil {
+			return err
+		}
+		prefix := Apply{Con: app.Con, Args: slices.Clone(app.Args[:fixed])}
+		if err := u.unify(left.Head, prefix); err != nil {
+			return err
+		}
+		for i := range left.Args {
+			if err := u.unify(left.Args[i], app.Args[fixed+i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if other, ok := right.(ApplyVar); ok && len(left.Args) == len(other.Args) {
+		leftKind, err := u.typeKind(left.Head)
+		if err != nil {
+			return err
+		}
+		rightKind, err := u.typeKind(other.Head)
+		if err != nil {
+			return err
+		}
+		if err := u.kinds.unify(leftKind, rightKind); err != nil {
+			return err
+		}
+		if err := u.unify(left.Head, other.Head); err != nil {
+			return err
+		}
+		for i := range left.Args {
+			if err := u.unify(left.Args[i], other.Args[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return u.mismatch("a type constructor application does not match")
+}
+
+func (u *Unifier) checkPartial(app Apply, count int) error {
+	if count > len(app.Con.Params) {
+		return u.mismatch("constructor has too many fixed arguments")
+	}
+	for i := 0; i < count; i++ {
+		got, err := u.typeKind(app.Args[i])
+		if err != nil {
+			return err
+		}
+		want := starKind()
+		if app.Con.Params[i].Row {
+			want = rowKind()
+		}
+		if err := u.kinds.unify(got, want); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (u *Unifier) seenPair(left, right Type) bool {
@@ -306,14 +412,22 @@ func (u *Unifier) unifyApply(left, right Apply) error {
 // checkApply enforces the arity and row kinds declared by the constructor.
 // Checking only pairs would let a malformed application enter through a variable.
 func (u *Unifier) checkApply(t Apply) error {
-	if len(t.Args) != len(t.Con.Params) {
-		return u.mismatch(t.Con.Name + " expects " + strconv.Itoa(len(t.Con.Params)) + " arguments, found " + strconv.Itoa(len(t.Args)))
+	if len(t.Args) > len(t.Con.Params) {
+		return u.mismatch(t.Con.Name + " expects at most " + strconv.Itoa(len(t.Con.Params)) + " arguments, found " + strconv.Itoa(len(t.Args)))
 	}
 	for i, arg := range t.Args {
-		if IsRow(u.deref(arg)) != t.Con.Params[i].Row {
-			u.at(positionName(t.Con, i))
-			err := u.mismatch("argument kind does not match the constructor's row declaration")
-			u.off()
+		got, err := u.typeKind(arg)
+		if err != nil {
+			return err
+		}
+		want := starKind()
+		if t.Con.Params[i].Row {
+			want = rowKind()
+		}
+		u.at(positionName(t.Con, i))
+		err = u.kinds.unify(got, want)
+		u.off()
+		if err != nil {
 			return err
 		}
 	}
@@ -625,6 +739,16 @@ func (u *Unifier) adjustSeen(target *variable, t Type, seen map[any]bool) error 
 		return u.adjustRow(target, t, seen)
 	case Apply:
 		if err := u.checkApply(t); err != nil {
+			return err
+		}
+		for _, arg := range t.Args {
+			if err := u.adjustSeen(target, arg, seen); err != nil {
+				return err
+			}
+		}
+		return nil
+	case ApplyVar:
+		if err := u.adjustVar(target, t.Head, seen); err != nil {
 			return err
 		}
 		for _, arg := range t.Args {

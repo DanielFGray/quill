@@ -1011,3 +1011,126 @@ func TestRowStatesAreRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyVariablePeelsTrailingConstructorArguments(t *testing.T) {
+	f := Var{Name: "f"}
+	a := Var{Name: "a"}
+	u := New()
+	if err := u.Unify(ApplyVar{Head: f, Args: []Type{a}}, Apply{Con: NewCon("Map", Param{}, Param{}), Args: []Type{String, Int}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Print(u.Resolve(f)), "Map<string>"; got != want {
+		t.Fatalf("f = %s, want %s", got, want)
+	}
+	if got, want := Print(u.Resolve(a)), "int"; got != want {
+		t.Fatalf("a = %s, want %s", got, want)
+	}
+	if !Equal(u.Resolve(ApplyVar{Head: f, Args: []Type{a}}), Apply{Con: NewCon("Map", Param{}, Param{}), Args: []Type{String, Int}}) {
+		t.Fatal("resolved application is not canonical")
+	}
+}
+
+func TestApplyVariableUnifiesWithListAndEffect(t *testing.T) {
+	cases := []struct {
+		name string
+		con  Con
+		args []Type
+		want string
+	}{
+		{name: "List", con: NewCon("List", Param{Name: "A"}), args: []Type{Int}, want: "List"},
+		{name: "Effect", con: Effect, args: []Type{RowEmpty{}, RowEmpty{}, Int}, want: "Effect<never, never>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, a := Var{Name: "f"}, Var{Name: "a"}
+			u := New()
+			if err := u.Unify(ApplyVar{Head: f, Args: []Type{a}}, Apply{Con: tc.con, Args: tc.args}); err != nil {
+				t.Fatal(err)
+			}
+			if got := Print(u.Resolve(f)); got != tc.want {
+				t.Fatalf("f = %s, want %s", got, tc.want)
+			}
+			if got := Print(u.Resolve(a)); got != "int" {
+				t.Fatalf("a = %s, want int", got)
+			}
+		})
+	}
+}
+
+func TestApplyVariableBindingIsConsistentAndRollsBack(t *testing.T) {
+	f, a := Var{Name: "f"}, Var{Name: "a"}
+	u := New()
+	variableApp := ApplyVar{Head: f, Args: []Type{a}}
+	list := Apply{Con: NewCon("List", Param{}), Args: []Type{Int}}
+	if err := u.Unify(variableApp, list); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Unify(variableApp, list); err != nil {
+		t.Fatalf("same binding: %v", err)
+	}
+	if err := u.Unify(variableApp, Apply{Con: NewCon("List", Param{}), Args: []Type{String}}); err == nil {
+		t.Fatal("inconsistent binding succeeded")
+	}
+	if !Equal(u.Resolve(variableApp), list) {
+		t.Fatal("failed unification did not roll back the prior binding")
+	}
+}
+
+func TestDistinctApplyVariablesUnifyTheirHeadsAndArguments(t *testing.T) {
+	f, g := Var{Name: "f"}, Var{Name: "g"}
+	a, b := Var{Name: "a"}, Var{Name: "b"}
+	u := New()
+	if err := u.Unify(ApplyVar{Head: f, Args: []Type{a}}, ApplyVar{Head: g, Args: []Type{b}}); err != nil {
+		t.Fatal(err)
+	}
+	if !Equal(u.Resolve(f), u.Resolve(g)) || !Equal(u.Resolve(a), u.Resolve(b)) {
+		t.Fatal("distinct heads or arguments were not unified")
+	}
+}
+
+func TestApplyVariableUsesPreviouslyBoundHeadAndChecksKinds(t *testing.T) {
+	f := Var{Name: "f"}
+	u := New()
+	partial := Apply{Con: NewCon("Map", Param{}, Param{}), Args: []Type{String}}
+	if err := u.Unify(f, partial); err != nil {
+		t.Fatal(err)
+	}
+	app := ApplyVar{Head: f, Args: []Type{Int}}
+	if err := u.Unify(app, Apply{Con: partial.Con, Args: []Type{String, Int}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Unify(app, Apply{Con: partial.Con, Args: []Type{String, Bool}}); err == nil {
+		t.Fatal("bound head accepted an inconsistent trailing argument")
+	}
+
+	for _, test := range []struct {
+		invalid Type
+		want    []string
+	}{
+		{invalid: Apply{Con: NewCon("List", Param{}), Args: []Type{Int, Int}}, want: []string{"*", "->"}},
+		{invalid: Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, Int}}, want: []string{"found *", "expected Row"}},
+	} {
+		err := New().DefaultKinds(test.invalid)
+		if err == nil || !strings.Contains(err.Error(), "kind mismatch") {
+			t.Errorf("DefaultKinds(%s) = %v, want a kind mismatch", Print(test.invalid), err)
+			continue
+		}
+		for _, want := range test.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("DefaultKinds(%s) = %v, want it to name %q", Print(test.invalid), err, want)
+			}
+		}
+	}
+}
+
+func TestKindConstraintsRollBackWithFailedUnification(t *testing.T) {
+	f := Var{Name: "f"}
+	u := New()
+	err := u.Unify(ApplyVar{Head: f, Args: []Type{Int}}, Apply{Con: NewCon("List", Param{}), Args: []Type{String}})
+	if err == nil {
+		t.Fatal("mismatched element types unified")
+	}
+	if err := u.Unify(f, Int); err != nil {
+		t.Fatalf("failed unification left a kind binding behind: %v", err)
+	}
+}

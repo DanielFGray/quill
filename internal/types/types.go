@@ -302,6 +302,16 @@ type Apply struct {
 
 func (Apply) isType() {}
 
+// ApplyVar is an application whose head is a type variable. Its arguments are
+// stored together, just like a named Apply, so f<a, b> has one representation.
+// Named constructors continue to use Apply, which retains declaration metadata.
+type ApplyVar struct {
+	Head Var
+	Args []Type
+}
+
+func (ApplyVar) isType() {}
+
 // ContainsConstructor reports whether t contains an application of one of the
 // named constructors, including inside function and row types.
 func ContainsConstructor(t Type, names ...string) bool {
@@ -325,6 +335,12 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 		if wanted[t.Con.Name] {
 			return true
 		}
+		for _, arg := range t.Args {
+			if containsConstructor(arg, wanted, seen) {
+				return true
+			}
+		}
+	case ApplyVar:
 		for _, arg := range t.Args {
 			if containsConstructor(arg, wanted, seen) {
 				return true
@@ -384,6 +400,9 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 	case Apply:
 		o, ok := b.(Apply)
 		return ok && sameArgs(a.Args, o.Args, seen)
+	case ApplyVar:
+		o, ok := b.(ApplyVar)
+		return ok && a.Head == o.Head && sameArgs(a.Args, o.Args, seen)
 	case Func:
 		o, ok := b.(Func)
 		return ok && sameArgs(a.parts, o.parts, seen)
@@ -504,6 +523,8 @@ func nodeKey(t Type) any {
 		if len(t.Args) != 0 {
 			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
 		}
+	case ApplyVar:
+		return nodeIdentity{parts: sliceKey(t.Args), kind: 5, length: len(t.Args), label: t.Head.Name}
 	}
 	// A primitive, a row variable, and the empty row hold nothing to walk into.
 	return nil

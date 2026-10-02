@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: higher-kinded-head-kind
+-- outcome: REJECTED
+-- phase: check
+-- feature: inferred-kinds
+-- role: must-reject
+-- diagnostic: kind mismatch
+-- note: One type variable cannot be used both at kind * and as a constructor.
+bad : f -> f<int>
