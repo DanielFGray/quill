@@ -1,9 +1,13 @@
 import solid from "@solidjs/vite-plugin"
-import { defineConfig } from "vite"
+import { defineConfig } from "vitest/config"
+import { quillCompiler } from "./src/compiler/plugin"
+import { quillRunner } from "./src/runner/plugin"
 
 export default defineConfig({
-  plugins: [solid()],
+  plugins: [solid(), quillCompiler(), quillRunner()],
   worker: { format: "es" },
   // examples/ and regress/ live in the repository root and load through the example picker.
   server: { fs: { allow: [".."] } },
+  // The tests exercise the compiler and the runner, not the DOM.
+  test: { environment: "node" },
 })

@@ -1,10 +1,31 @@
-import { render } from "@solidjs/web"
-import { createSignal } from "solid-js"
-import { Effect } from "effect"
+import { render } from "@solidjs/web";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { App } from "./app/App";
+import { decodeSession, type Session } from "./app/session";
+import { browserCompiler } from "./compiler/browser";
+import { RUNTIME_SPECIFIER } from "./runner/browser";
 
-const App = () => {
-  const [greeting] = createSignal(Effect.runSync(Effect.succeed("Quill playground")))
-  return <h1>{greeting()}</h1>
-}
+const welcome: Session = {
+  files: [
+    {
+      name: "main.quill",
+      source: 'greeting : string\ngreeting = "hello, quill"\n',
+    },
+  ],
+  active: "main.quill",
+};
 
-render(() => <App />, document.getElementById("root")!)
+const runtime = ManagedRuntime.make(Layer.mergeAll(browserCompiler(RUNTIME_SPECIFIER)));
+
+// A link with a bad or missing hash opens the welcome file. That is expected, not a failure.
+const initial = await Effect.runPromise(
+  decodeSession(location.hash).pipe(
+    Effect.catch((error) =>
+      location.hash === ""
+        ? Effect.succeed(welcome)
+        : Effect.logWarning(`ignoring the URL hash: ${error.message}`).pipe(Effect.as(welcome)),
+    ),
+  ),
+);
+
+render(() => <App initial={initial} runtime={runtime} />, document.getElementById("root")!);

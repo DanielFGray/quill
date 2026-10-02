@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@codemirror/language": "^6.12.4",
+    "@codemirror/lint": "^6.9.7",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",
     "@solidjs/web": "^2.0.0-rc.13",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@effect/tsgo": "0.47.2",
     "@solidjs/vite-plugin": "^3.0.0-next.35",
+    "@types/node": "^26.6.4",
     "oxfmt": "^0.71.0",
     "oxlint": "1.86.0",
     "oxlint-tsgolint": "7.0.2003",

@@ -1,0 +1,67 @@
+// Fixtures come from the real WASM build: nothing here is hand-written JSON, so a drift
+// between internal/inspect and contract.ts fails as a CompilerError of stage "decode".
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { runInThisContext } from "node:vm";
+import { Effect, Layer } from "effect";
+import { beforeAll, describe, expect, it } from "vitest";
+import { buildQuillWasm, repoRoot } from "./build";
+import { Compiler, CompilerError, layerFrom } from "./compiler";
+import { byteToIndex } from "./offsets";
+
+const sources = (dir: string) =>
+  readdirSync(join(repoRoot, dir))
+    .filter((name) => name.endsWith(".quill"))
+    .map((name) => ({ name, source: readFileSync(join(repoRoot, dir, name), "utf8") }));
+
+let compiler: Layer.Layer<Compiler, CompilerError>;
+
+beforeAll(() => {
+  const { wasm, glue } = buildQuillWasm();
+  runInThisContext(glue);
+  compiler = layerFrom("/quill-runtime/index.js", (imports) =>
+    Effect.tryPromise({
+      try: async () => WebAssembly.instantiate(await WebAssembly.compile(wasm.slice()), imports),
+      catch: (cause) => new CompilerError({ stage: "load", message: String(cause) }),
+    }),
+  );
+}, 120_000);
+
+const compile = (files: ReadonlyArray<{ name: string; source: string }>) =>
+  Effect.runPromise(Compiler.use((c) => c.compile(files)).pipe(Effect.provide(compiler)));
+
+describe("contract", () => {
+  for (const dir of ["examples", "regress"]) {
+    for (const file of sources(dir)) {
+      it(`decodes the compile result of ${dir}/${file.name}`, async () => {
+        const result = await compile([file]);
+        expect(result.files).toHaveLength(1);
+        expect(result.files[0]?.name).toBe(file.name);
+      });
+    }
+  }
+
+  it("reports an error row split into tags and a capability row with fields", async () => {
+    const file = sources("examples").find((f) => f.name === "e-error-row-partial.quill")!;
+    const [checked] = (await compile([file])).files;
+    const load = checked?.bindings.find((b) => b.name === "load");
+    expect(load?.effect?.e.tags).toEqual(["NoSuchFile", "ParseError"]);
+  });
+
+  it("places a parse diagnostic at a byte span", async () => {
+    const result = await compile([{ name: "bad.quill", source: "x = = 1" }]);
+    expect(result.diagnostics[0]?.phase).toBe("parse");
+    expect(result.files[0]?.emitted).toBeUndefined();
+  });
+});
+
+describe("byteToIndex", () => {
+  it("agrees with the string index on ASCII", () => {
+    expect(byteToIndex("abcdef", 3)).toBe(3);
+  });
+  it("steps over multi-byte characters", () => {
+    // "é" is 2 bytes and one UTF-16 unit; "😀" is 4 bytes and two units.
+    expect(byteToIndex("é😀x", 2)).toBe(1);
+    expect(byteToIndex("é😀x", 6)).toBe(3);
+  });
+});

@@ -1,0 +1,239 @@
+// What the Worker does for one run: load the host stub, build the host Map the program
+// reads capabilities from, wrap every host function so each call is recorded, run the
+// chosen binding, and read its Exit as data.
+//
+// Everything is reported as it happens (a call, a printed line, a host fault), so a run
+// that is cut off still leaves what it did. This file is the Worker's whole program minus
+// the message plumbing, so a test can drive it under node. It imports the runtime and the
+// program by URL, which is how their relative imports resolve for real.
+import { Predicate } from "effect";
+import { displayValue, type RefIdentity } from "./display";
+import type { Display, RunExit, WorkerEvent, WorkerRequest } from "./protocol";
+
+type Event = typeof WorkerEvent.Encoded;
+type EncodedExit = typeof RunExit.Encoded;
+type Send = (event: Event) => void;
+
+export const execute = async (request: WorkerRequest, send: Send): Promise<void> => {
+  try {
+    await executeRun(request, send);
+  } catch (thrown) {
+    if (thrown instanceof Unloadable) send({ _tag: "NotLoaded", ...thrown.reason });
+    else throw thrown;
+  }
+};
+
+interface Reason {
+  readonly what: "module" | "host" | "runtime";
+  readonly message: string;
+}
+
+// A load step that cannot continue throws its reason, so the steps below read as a
+// straight line.
+class Unloadable {
+  readonly reason: Reason;
+  constructor(what: Reason["what"], message: string) {
+    this.reason = { what, message };
+  }
+}
+
+const executeRun = async (request: WorkerRequest, send: Send): Promise<void> => {
+  const runtime = await loadRuntime(request.runtimeUrl);
+  const stub = await loadStub(request.hostSource, (text) => send({ _tag: "Print", text }));
+  const effect = await loadBinding(request.entryUrl, request.binding);
+  const row = recordingRow(stub, runtime.refIdentity, send);
+
+  const started = performance.now();
+  const exit = runtime.run(effect, row);
+  send({
+    _tag: "Done",
+    exit: readExit(exit, runtime.refIdentity),
+    durationMs: performance.now() - started,
+  });
+};
+
+interface Runtime {
+  readonly refIdentity: RefIdentity;
+  readonly run: (effect: unknown, host: Map<string, object>) => unknown;
+}
+
+// The runtime's Ref identity table is private to ref.js, so both modules are imported
+// from the URLs the program imports them from: one module instance, one table.
+const loadRuntime = async (runtimeUrl: string): Promise<Runtime> => {
+  try {
+    const index: unknown = await import(/* @vite-ignore */ runtimeUrl);
+    const ref: unknown = await import(/* @vite-ignore */ new URL("./ref.js", runtimeUrl).href);
+    if (!Predicate.hasProperty(index, "Run") || !Predicate.isFunction(index.Run)) {
+      throw new Unloadable("runtime", "the runtime does not export Run");
+    }
+    if (!Predicate.hasProperty(ref, "refIdentity") || !Predicate.isFunction(ref.refIdentity)) {
+      throw new Unloadable("runtime", "the runtime's ref.js does not export refIdentity");
+    }
+    const { Run } = index;
+    const identity = ref.refIdentity;
+    return {
+      refIdentity: (value) => numberOrUndefined(identity(value)),
+      run: (effect, host) => Reflect.apply(Run, undefined, [effect, host]),
+    };
+  } catch (thrown) {
+    throw asUnloadable("runtime", thrown);
+  }
+};
+
+// The emitter exports every binding. Only an Effect can be run: a function, or a pure
+// value, has nothing to hand to Run.
+const loadBinding = async (entryUrl: string, binding: string): Promise<unknown> => {
+  try {
+    const module: unknown = await import(/* @vite-ignore */ entryUrl);
+    if (!Predicate.hasProperty(module, binding)) {
+      throw new Unloadable("module", `the module exports no binding named "${binding}"`);
+    }
+    const value = module[binding];
+    if (!Predicate.hasProperty(value, "program")) {
+      throw new Unloadable("module", `"${binding}" is not an Effect, so it cannot be run`);
+    }
+    return value;
+  } catch (thrown) {
+    throw asUnloadable("module", thrown);
+  }
+};
+
+type Stub = ReadonlyMap<string, Readonly<Record<string, (...args: Array<unknown>) => unknown>>>;
+
+// The host source is a module whose default export is `(io) => ({ label: { fn() {} } })`.
+// A data: URL imports it with no relative imports to resolve and no file to publish.
+const loadStub = async (hostSource: string, print: (text: string) => void): Promise<Stub> => {
+  try {
+    const module: unknown = await import(/* @vite-ignore */ dataUrl(hostSource));
+    if (!Predicate.hasProperty(module, "default") || !Predicate.isFunction(module.default)) {
+      throw new Unloadable("host", "the host source must `export default` a function of `io`");
+    }
+    const made: unknown = Reflect.apply(module.default, undefined, [{ print }]);
+    if (!Predicate.isObject(made)) {
+      throw new Unloadable("host", "the host function must return an object of capabilities");
+    }
+    const capabilities = new Map<string, Record<string, (...args: Array<unknown>) => unknown>>();
+    for (const [label, capability] of Object.entries(made)) {
+      if (!Predicate.isObject(capability)) {
+        throw new Unloadable("host", `capability "${label}" must be an object of functions`);
+      }
+      const fns: Record<string, (...args: Array<unknown>) => unknown> = {};
+      for (const [name, fn] of Object.entries(capability)) {
+        if (!Predicate.isFunction(fn)) {
+          throw new Unloadable("host", `capability "${label}": "${name}" must be a function`);
+        }
+        fns[name] = (...args) => Reflect.apply(fn, capability, args);
+      }
+      capabilities.set(label, fns);
+    }
+    return capabilities;
+  } catch (thrown) {
+    throw asUnloadable("host", thrown);
+  }
+};
+
+// Builds the Map the program reads capabilities from. Each call, and each host fault,
+// is sent as it happens.
+const recordingRow = (stub: Stub, refIdentity: RefIdentity, send: Send): Map<string, object> => {
+  let logged = 0;
+  const show = (value: unknown): Display => displayValue(value, refIdentity);
+  const fault = (fault: Extract<Event, { readonly _tag: "Fault" }>["fault"]["fault"]) =>
+    send({ _tag: "Fault", fault: { at: logged, fault } });
+
+  const record =
+    (label: string, fn: string, impl: (...args: Array<unknown>) => unknown) =>
+    (...args: Array<unknown>): unknown => {
+      const shown = args.map(show);
+      try {
+        const result = impl(...args);
+        send({ _tag: "Call", call: { label, fn, args: shown, result: show(result) } });
+        logged += 1;
+        return result;
+      } catch (thrown) {
+        const message = describe(thrown);
+        send({ _tag: "Call", call: { label, fn, args: shown, thrown: message } });
+        fault({ _tag: "HostThrew", label, fn, message });
+        logged += 1;
+        throw thrown;
+      }
+    };
+
+  // The runtime asks `has` before `get`, and a miss there is the only moment the
+  // missing label is known, so a subclass of Map is how it is caught.
+  const row = new (class extends Map<string, object> {
+    override has(key: string): boolean {
+      if (super.has(key)) return true;
+      fault({ _tag: "MissingCapability", label: key });
+      return false;
+    }
+  })();
+
+  for (const [label, fns] of stub) {
+    const wrapped = new Map(Object.entries(fns).map(([fn, impl]) => [fn, record(label, fn, impl)]));
+    row.set(
+      label,
+      new Proxy(
+        {},
+        {
+          get: (_target, name) => {
+            if (!Predicate.isString(name)) return undefined;
+            const found = wrapped.get(name);
+            if (found) return found;
+            fault({ _tag: "MissingCapability", label, fn: name });
+            return () => {
+              throw new Error(`the host stub has no function "${name}" in "${label}"`);
+            };
+          },
+        },
+      ),
+    );
+  }
+  return row;
+};
+
+// An Exit is an object with value() -> [value, ok] and cause() -> [cause, ok]; a
+// Cause names its channel with isFailure/isDefect/isInterrupted and hands the payload
+// out of typed()/defect()/interruptedBy(), each [payload, ok]. See runtime/js/cause.js.
+const readExit = (exit: unknown, refIdentity: RefIdentity): EncodedExit => {
+  const show = (value: unknown): Display => displayValue(value, refIdentity);
+  const [value, succeeded] = pair(callMethod(exit, "value"));
+  if (succeeded) return { kind: "success", value: show(value) };
+  const [cause] = pair(callMethod(exit, "cause"));
+  if (callMethod(cause, "isFailure") === true) {
+    return { kind: "failure", channel: "fail", error: show(pair(callMethod(cause, "typed"))[0]) };
+  }
+  if (callMethod(cause, "isInterrupted") === true) {
+    const [by] = pair(callMethod(cause, "interruptedBy"));
+    return { kind: "failure", channel: "interrupt", interruptedBy: show(by) };
+  }
+  return {
+    kind: "failure",
+    channel: "die",
+    defect: show(pair(callMethod(cause, "defect"))[0]),
+  };
+};
+
+const callMethod = (target: unknown, name: string): unknown =>
+  Predicate.hasProperty(target, name) && Predicate.isFunction(target[name])
+    ? Reflect.apply(target[name], target, [])
+    : undefined;
+
+const pair = (value: unknown): readonly [unknown, boolean] =>
+  Array.isArray(value) ? [value[0], value[1] === true] : [undefined, false];
+
+const numberOrUndefined = (value: unknown): number | undefined =>
+  Predicate.isNumber(value) ? value : undefined;
+
+// An Unloadable thrown inside a load step passes through the step's own catch unchanged.
+const asUnloadable = (what: Reason["what"], thrown: unknown): Unloadable =>
+  thrown instanceof Unloadable ? thrown : new Unloadable(what, describe(thrown));
+
+const describe = (thrown: unknown): string =>
+  thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+
+const dataUrl = (source: string): string => {
+  const bytes = new TextEncoder().encode(source);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:text/javascript;base64,${btoa(binary)}`;
+};

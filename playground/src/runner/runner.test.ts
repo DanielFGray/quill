@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { Effect } from "effect";
+import { run, ModuleHost } from "./client";
+import { emit, example } from "./test/emit";
+import { nodeLayer } from "./test/node";
+
+const layer = await nodeLayer();
+const host = Effect.service(ModuleHost).pipe(Effect.provide(layer));
+
+// The runtime specifier is whatever the host serves the runtime at.
+const specifier = (await Effect.runPromise(host)).runtimeSpecifier;
+
+const printStub = `export default (io) => ({
+  out: { printLine(s) { io.print(s); return null } },
+})`;
+
+const text = (value: string) => ({ _tag: "string", value });
+const printLine = (line: string) => ({
+  label: "out",
+  fn: "printLine",
+  args: [text(line)],
+  result: { _tag: "unit" },
+});
+
+const start = (
+  files: ReadonlyArray<{ readonly name: string; readonly source: string }>,
+  entry: string,
+  hostSource: string,
+  options: { readonly binding?: string; readonly timeoutMs?: number | undefined } = {},
+) =>
+  Effect.promise(() => emit(specifier, files)).pipe(
+    Effect.flatMap((modules) =>
+      run({
+        modules,
+        entry,
+        hostSource,
+        timeoutMs: options.timeoutMs ?? 10_000,
+        ...(options.binding === undefined ? {} : { binding: options.binding }),
+      }),
+    ),
+    Effect.provide(layer),
+  );
+
+const jDoFailure = (hostSource: string, timeoutMs?: number) =>
+  start([example("j-do-failure.quill")], "j-do-failure.js", hostSource, { timeoutMs });
+
+const fails = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
+
+describe("run", () => {
+  it("runs a program whose modules import each other", async () => {
+    const report = await Effect.runPromise(
+      start(
+        [
+          { name: "lib.quill", source: `pub greeting = "hello from lib"` },
+          {
+            name: "main.quill",
+            source: `import "lib.quill" { greeting }
+main = printLine(greeting)
+foreign printLine : string -> { out: printLine: string -> unit }`,
+          },
+        ],
+        "main.js",
+        printStub,
+      ),
+    );
+    expect(report.output).toEqual(["hello from lib"]);
+    expect(report.ending).toEqual({ kind: "success", value: { _tag: "unit" } });
+  });
+
+  it("runs examples/j-do-failure: the typed failure is handled and the call log has two calls", async () => {
+    const report = await Effect.runPromise(jDoFailure(printStub));
+    expect(report.output).toEqual(["before", "stopped: middle step"]);
+    expect(report.calls).toEqual([printLine("before"), printLine("stopped: middle step")]);
+    expect(report.faults).toEqual([]);
+    expect(report.ending.kind).toBe("success");
+  });
+
+  it("runs a named binding, and shows a typed failure as channel fail with its tag", async () => {
+    const report = await Effect.runPromise(
+      start(
+        [
+          {
+            name: "main.quill",
+            source: `error Oops { why: string }
+main = succeed("unused")
+bad = do { fail(Oops { why: "x" }) }`,
+          },
+        ],
+        "main.js",
+        `export default () => ({})`,
+        { binding: "bad" },
+      ),
+    );
+    expect(report.ending).toEqual({
+      kind: "failure",
+      channel: "fail",
+      error: { _tag: "tagged", tag: "Oops", fields: [{ name: "why", value: text("x") }] },
+    });
+  });
+
+  it("keeps the runtime's defect and records a missing capability as a fault", async () => {
+    const report = await Effect.runPromise(jDoFailure(`export default () => ({})`));
+    expect(report.ending).toEqual({
+      kind: "failure",
+      channel: "die",
+      defect: text("the row has no service named out"),
+    });
+    expect(report.faults).toEqual([{ at: 0, fault: { _tag: "MissingCapability", label: "out" } }]);
+  });
+
+  it("records a function the capability lacks as a fault", async () => {
+    const report = await Effect.runPromise(jDoFailure(`export default () => ({ out: {} })`));
+    expect(report.ending.kind).toBe("failure");
+    expect(report.faults).toEqual([
+      { at: 0, fault: { _tag: "MissingCapability", label: "out", fn: "printLine" } },
+    ]);
+  });
+
+  it("keeps the log of a run whose stub threw on the second call", async () => {
+    const report = await Effect.runPromise(
+      jDoFailure(`export default (io) => {
+        let n = 0
+        return { out: { printLine(s) { io.print(s); if (++n === 2) throw new Error("boom"); return null } } }
+      }`),
+    );
+    expect(report.output).toEqual(["before", "stopped: middle step"]);
+    expect(report.calls).toEqual([
+      printLine("before"),
+      {
+        label: "out",
+        fn: "printLine",
+        args: [text("stopped: middle step")],
+        thrown: "Error: boom",
+      },
+    ]);
+    expect(report.faults).toEqual([
+      {
+        at: 1,
+        fault: { _tag: "HostThrew", label: "out", fn: "printLine", message: "Error: boom" },
+      },
+    ]);
+    expect(report.ending.kind).toBe("failure");
+  });
+
+  it("ends a run that never returns with a Timeout and keeps what it did", async () => {
+    const report = await Effect.runPromise(
+      jDoFailure(
+        `export default (io) => ({ out: { printLine(s) { io.print(s); if (s !== "before") while (true) {}; return null } } })`,
+        300,
+      ),
+    );
+    expect(report.ending).toEqual({ kind: "timeout", ms: 300 });
+    expect(report.output).toEqual(["before", "stopped: middle step"]);
+    expect(report.calls).toEqual([printLine("before")]);
+  });
+
+  it("reports LoadFailed when the host source is not a module of the right shape", async () => {
+    const error = await fails(jDoFailure(`export default 3`));
+    expect(error).toMatchObject({ _tag: "LoadFailed", what: "host" });
+  });
+
+  it("reports LoadFailed for a binding that is not an Effect, or does not exist", async () => {
+    const files = [{ name: "main.quill", source: `pub greeting = "hi"\nmain = succeed(greeting)` }];
+    const stub = `export default () => ({})`;
+    expect(await fails(start(files, "main.js", stub, { binding: "greeting" }))).toMatchObject({
+      _tag: "LoadFailed",
+      what: "module",
+      message: expect.stringContaining("not an Effect"),
+    });
+    expect(await fails(start(files, "main.js", stub, { binding: "nope" }))).toMatchObject({
+      _tag: "LoadFailed",
+      what: "module",
+    });
+  });
+});
