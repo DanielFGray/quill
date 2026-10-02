@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { run, ModuleHost } from "./client";
 import { emit, example } from "./test/emit";
 import { nodeLayer } from "./test/node";
+import { parseStackSite } from "./execute";
 
 const layer = await nodeLayer();
 const host = Effect.service(ModuleHost).pipe(Effect.provide(layer));
@@ -47,6 +48,21 @@ const jDoFailure = (hostSource: string, timeoutMs?: number) =>
 const fails = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
 
 describe("run", () => {
+  it("parses Chromium and Firefox stack formats to a published module site", () => {
+    const entry = "https://quill.test/quill-run/abc/main.js";
+    expect(
+      parseStackSite("Error\n    at Fail (https://quill.test/quill-run/abc/main.js:12:7)", entry),
+    ).toEqual({
+      module: "main.js",
+      line: 11,
+      column: 6,
+    });
+    expect(parseStackSite("Fail@https://quill.test/quill-run/abc/main.js:12:7", entry)).toEqual({
+      module: "main.js",
+      line: 11,
+      column: 6,
+    });
+  });
   it("runs a program whose modules import each other", async () => {
     const report = await Effect.runPromise(
       start(
@@ -63,16 +79,32 @@ foreign printLine : string -> { out: printLine: string -> unit }`,
         printStub,
       ),
     );
-    expect(report.output).toEqual(["hello from lib"]);
+    expect(report.events.flatMap((event) => (event._tag === "Print" ? [event.text] : []))).toEqual([
+      "hello from lib",
+    ]);
     expect(report.ending).toEqual({ kind: "success", value: { _tag: "unit" } });
   });
 
   it("runs examples/j-do-failure: the typed failure is handled and the call log has two calls", async () => {
     const report = await Effect.runPromise(jDoFailure(printStub));
-    expect(report.output).toEqual(["before", "stopped: middle step"]);
-    expect(report.calls).toEqual([printLine("before"), printLine("stopped: middle step")]);
-    expect(report.faults).toEqual([]);
     expect(report.ending.kind).toBe("success");
+    expect(report.events.map((event) => event._tag)).toEqual([
+      "lookup",
+      "Print",
+      "Call",
+      "raised",
+      "caught",
+      "lookup",
+      "Print",
+      "Call",
+    ]);
+    expect(report.events.filter((event) => event._tag === "Call")).toEqual([
+      { _tag: "Call", call: printLine("before") },
+      { _tag: "Call", call: printLine("stopped: middle step") },
+    ]);
+    expect(
+      report.events.filter((event) => event._tag === "raised" || event._tag === "caught"),
+    ).toHaveLength(2);
   });
 
   it("runs a named binding, and shows a typed failure as channel fail with its tag", async () => {
@@ -105,14 +137,16 @@ bad = do { fail(Oops { why: "x" }) }`,
       channel: "die",
       defect: text("the row has no service named out"),
     });
-    expect(report.faults).toEqual([{ at: 0, fault: { _tag: "MissingCapability", label: "out" } }]);
+    expect(report.events.filter((event) => event._tag === "Fault")).toEqual([
+      { _tag: "Fault", fault: { _tag: "MissingCapability", label: "out" } },
+    ]);
   });
 
   it("records a function the capability lacks as a fault", async () => {
     const report = await Effect.runPromise(jDoFailure(`export default () => ({ out: {} })`));
     expect(report.ending.kind).toBe("failure");
-    expect(report.faults).toEqual([
-      { at: 0, fault: { _tag: "MissingCapability", label: "out", fn: "printLine" } },
+    expect(report.events.filter((event) => event._tag === "Fault")).toEqual([
+      { _tag: "Fault", fault: { _tag: "MissingCapability", label: "out", fn: "printLine" } },
     ]);
   });
 
@@ -123,22 +157,26 @@ bad = do { fail(Oops { why: "x" }) }`,
         return { out: { printLine(s) { io.print(s); if (++n === 2) throw new Error("boom"); return null } } }
       }`),
     );
-    expect(report.output).toEqual(["before", "stopped: middle step"]);
-    expect(report.calls).toEqual([
-      printLine("before"),
+    expect(report.events.filter((event) => event._tag === "Print")).toEqual([
+      { _tag: "Print", text: "before" },
+      { _tag: "Print", text: "stopped: middle step" },
+    ]);
+    expect(report.events.filter((event) => event._tag === "Call")).toEqual([
+      { _tag: "Call", call: printLine("before") },
       {
-        label: "out",
-        fn: "printLine",
-        args: [text("stopped: middle step")],
-        thrown: "Error: boom",
+        _tag: "Call",
+        call: {
+          label: "out",
+          fn: "printLine",
+          args: [text("stopped: middle step")],
+          thrown: "Error: boom",
+        },
       },
     ]);
-    expect(report.faults).toEqual([
-      {
-        at: 1,
-        fault: { _tag: "HostThrew", label: "out", fn: "printLine", message: "Error: boom" },
-      },
-    ]);
+    expect(report.events.at(-1)).toEqual({
+      _tag: "Fault",
+      fault: { _tag: "HostThrew", label: "out", fn: "printLine", message: "Error: boom" },
+    });
     expect(report.ending.kind).toBe("failure");
   });
 
@@ -150,8 +188,13 @@ bad = do { fail(Oops { why: "x" }) }`,
       ),
     );
     expect(report.ending).toEqual({ kind: "timeout", ms: 300 });
-    expect(report.output).toEqual(["before", "stopped: middle step"]);
-    expect(report.calls).toEqual([printLine("before")]);
+    expect(report.events.flatMap((event) => (event._tag === "Print" ? [event.text] : []))).toEqual([
+      "before",
+      "stopped: middle step",
+    ]);
+    expect(report.events.filter((event) => event._tag === "Call")).toEqual([
+      { _tag: "Call", call: printLine("before") },
+    ]);
   });
 
   it("reports LoadFailed when the host source is not a module of the right shape", async () => {

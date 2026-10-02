@@ -1,5 +1,5 @@
-import { Annotation, EditorState, type Extension } from "@codemirror/state";
-import { EditorView, hoverTooltip } from "@codemirror/view";
+import { Annotation, EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
+import { EditorView, GutterMarker, gutter, hoverTooltip } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic as LintDiagnostic } from "@codemirror/lint";
 import { basicSetup } from "codemirror";
 import { createEffect, onSettled, untrack } from "solid-js";
@@ -8,6 +8,7 @@ import type { IndexRange } from "./spans";
 
 /** Marks a change that came from the props, so it is not reported back through `onInput` or `onCursor`. */
 const fromProps = Annotation.define<boolean>();
+const refreshTraceGutter = StateEffect.define<void>();
 
 export interface EditorProps {
   readonly value: string;
@@ -21,6 +22,35 @@ export interface EditorProps {
   /** What to show for the text at a UTF-16 index, if anything. */
   readonly hover?: (index: number) => Hover | undefined;
   readonly diagnostics?: ReadonlyArray<LintDiagnostic>;
+  readonly traceMarkers?: ReadonlyArray<{
+    readonly id: number;
+    readonly line: number;
+    readonly title: string;
+    readonly selected: boolean;
+  }>;
+  readonly onTraceMarker?: (id: number) => void;
+}
+
+class TraceMarker extends GutterMarker {
+  constructor(
+    readonly id: number,
+    readonly title: string,
+    readonly selected: boolean,
+    readonly select: (id: number) => void,
+  ) {
+    super();
+  }
+  eq(other: TraceMarker) {
+    return this.id === other.id && this.title === other.title && this.selected === other.selected;
+  }
+  toDOM() {
+    const button = document.createElement("button");
+    button.className = `trace-gutter${this.selected ? " selected" : ""}`;
+    button.title = this.title;
+    button.textContent = "●";
+    button.onclick = () => this.select(this.id);
+    return button;
+  }
 }
 
 /**
@@ -39,11 +69,26 @@ export function Editor(props: EditorProps) {
         doc: untrack(() => props.value),
         extensions: [
           basicSetup,
-          props.language ?? [],
+          gutter({
+            class: "trace-gutter-lane",
+            markers: (editor) => {
+              const marks = untrack(() => props.traceMarkers ?? []).flatMap((marker) => {
+                if (marker.line < 1 || marker.line > editor.state.doc.lines) return [];
+                const line = editor.state.doc.line(marker.line);
+                return [
+                  new TraceMarker(marker.id, marker.title, marker.selected, (id) =>
+                    untrack(() => props.onTraceMarker?.(id)),
+                  ).range(line.from),
+                ];
+              });
+              return RangeSet.of(marks.sort((a, b) => a.from - b.from));
+            },
+          }),
+          untrack(() => props.language ?? []),
           EditorState.readOnly.of(!editable),
           EditorView.editable.of(editable),
           hoverTooltip((_view, index) => {
-            const hover = props.hover?.(index);
+            const hover = untrack(() => props.hover?.(index));
             if (hover === undefined) return null;
             return {
               pos: hover.from,
@@ -59,10 +104,10 @@ export function Editor(props: EditorProps) {
           }),
           EditorView.updateListener.of((update) => {
             if (update.transactions.some((t) => t.annotation(fromProps))) return;
-            if (update.docChanged) props.onInput?.(update.state.doc.toString());
+            if (update.docChanged) untrack(() => props.onInput?.(update.state.doc.toString()));
             if (update.selectionSet) {
               const { from, to } = update.state.selection.main;
-              props.onCursor?.({ from, to });
+              untrack(() => props.onCursor?.({ from, to }));
             }
           }),
         ],
@@ -99,6 +144,10 @@ export function Editor(props: EditorProps) {
   createEffect(
     () => props.diagnostics ?? [],
     (diagnostics) => view?.dispatch(setDiagnostics(view.state, [...diagnostics])),
+  );
+  createEffect(
+    () => props.traceMarkers ?? [],
+    () => view?.dispatch({ effects: refreshTraceGutter.of(undefined) }),
   );
   onSettled(() => () => view?.destroy());
 

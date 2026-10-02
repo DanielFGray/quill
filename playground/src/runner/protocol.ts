@@ -116,12 +116,40 @@ export const HostFault = Schema.Union([
 ]);
 export type HostFault = typeof HostFault.Type;
 
-/** A host fault and where it happened: `at` is the number of calls logged before it. */
-export const PositionedFault = Schema.Struct({ at: Schema.Finite, fault: HostFault });
-export type PositionedFault = typeof PositionedFault.Type;
+/** A stack frame in one of this run's published modules, using zero-based JS positions. */
+export const Site = Schema.Struct({
+  module: Schema.String,
+  line: Schema.Finite,
+  column: Schema.Finite,
+});
+export type Site = typeof Site.Type;
+
+export const TraceEvent = Schema.Union([
+  Schema.TaggedStruct("raised", {
+    defect: Schema.Boolean,
+    value: Display,
+    site: Schema.optionalKey(Site),
+  }),
+  Schema.TaggedStruct("caught", { tag: Schema.String, site: Schema.optionalKey(Site) }),
+  Schema.TaggedStruct("passed", {
+    tag: Schema.String,
+    handles: Schema.String,
+    site: Schema.optionalKey(Site),
+  }),
+  Schema.TaggedStruct("lookup", { label: Schema.String, site: Schema.optionalKey(Site) }),
+]);
+export type TraceEvent = typeof TraceEvent.Type;
+
+export const TimelineEvent = Schema.Union([
+  Schema.TaggedStruct("Call", { call: Call }),
+  Schema.TaggedStruct("Print", { text: Schema.String }),
+  Schema.TaggedStruct("Fault", { fault: HostFault }),
+  TraceEvent,
+]);
+export type TimelineEvent = typeof TimelineEvent.Type;
 
 // How a run ended once the program had started: with the program's own Exit, or because
-// the run was cut off. Either way the report keeps the call log and the output so far.
+// the run was cut off. The ordered event stream is the sole record of work done so far.
 export const Ending = Schema.Union([
   RunExit,
   /** The run did not finish within its time limit; the Worker was terminated. */
@@ -133,9 +161,7 @@ export type Ending = typeof Ending.Type;
 
 export class RunReport extends Schema.Class<RunReport>("quill/runner/RunReport")({
   ending: Ending,
-  calls: Schema.Array(Call),
-  output: Schema.Array(Schema.String),
-  faults: Schema.Array(PositionedFault),
+  events: Schema.Array(TimelineEvent),
   durationMs: Schema.Finite,
 }) {}
 
@@ -172,7 +198,8 @@ export type WorkerRequest = typeof WorkerRequest.Type;
 export const WorkerEvent = Schema.Union([
   Schema.TaggedStruct("Call", { call: Call }),
   Schema.TaggedStruct("Print", { text: Schema.String }),
-  Schema.TaggedStruct("Fault", { fault: PositionedFault }),
+  Schema.TaggedStruct("Fault", { fault: HostFault }),
+  Schema.TaggedStruct("Trace", { trace: TraceEvent }),
   Schema.TaggedStruct("Done", { exit: RunExit, durationMs: Schema.Finite }),
   Schema.TaggedStruct("NotLoaded", {
     what: Schema.Literals(["module", "host", "runtime"]),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Call, Display } from "../runner/protocol";
+import type { Call, Display, TimelineEvent } from "../runner/protocol";
 import { callLog, callText, children, endingView, faultText, preview } from "./report";
 
 const text = (value: string): Display => ({ _tag: "string", value });
@@ -11,7 +11,7 @@ const ok = (fn: string, arg: string): Call => ({
 });
 
 describe("callLog", () => {
-  it("draws a fault about a call that threw after that call", () => {
+  it("keeps calls and faults in the order of the one event log", () => {
     const threw: Call = { label: "out", fn: "printLine", args: [text("b")], thrown: "Error: boom" };
     const fault = {
       _tag: "HostThrew",
@@ -19,27 +19,15 @@ describe("callLog", () => {
       fn: "printLine",
       message: "Error: boom",
     } as const;
-    const log = callLog({ calls: [ok("printLine", "a"), threw], faults: [{ at: 1, fault }] });
-    expect(log.map((e) => e.kind)).toEqual(["call", "call", "fault"]);
-  });
-
-  it("draws a missing capability before the call at its position, or at the end", () => {
-    const missing = { _tag: "MissingCapability", label: "net" } as const;
-    const log = callLog({
-      calls: [ok("a", "1"), ok("b", "2")],
-      faults: [
-        { at: 1, fault: missing },
-        { at: 2, fault: missing },
-      ],
-    });
-    expect(log.map((e) => e.kind)).toEqual(["call", "fault", "call", "fault"]);
-  });
-
-  it("is only the fault when no call completed", () => {
     const missing = { _tag: "MissingCapability", label: "out" } as const;
-    expect(callLog({ calls: [], faults: [{ at: 0, fault: missing }] })).toEqual([
-      { kind: "fault", fault: missing },
-    ]);
+    const events: ReadonlyArray<TimelineEvent> = [
+      { _tag: "Call", call: ok("printLine", "a") },
+      { _tag: "Fault", fault: missing },
+      { _tag: "Call", call: threw },
+      { _tag: "Fault", fault },
+      { _tag: "Print", text: "ignored by call log" },
+    ];
+    expect(callLog(events).map((entry) => entry.kind)).toEqual(["call", "fault", "call", "fault"]);
   });
 });
 

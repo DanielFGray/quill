@@ -1,13 +1,19 @@
-import { For, Show, createSignal } from "solid-js";
-import type { Call, Display, RunReport } from "../runner/protocol";
-import { callLog, callText, children, endingView, faultText, preview } from "./report";
+import { For, Show, createSignal, untrack } from "solid-js";
+import type { Call, Display, RunReport, TimelineEvent } from "../runner/protocol";
+import { callText, children, endingView, faultText, preview } from "./report";
+import type { MappedTrace } from "../runner/trace";
 import type { Runner } from "./run";
 
 /**
  * The latest run: how it ended, the calls it made with each host fault beside the call it
  * belongs to, what it printed, and how long it took.
  */
-export function Output(props: { runner: Runner }) {
+export function Output(props: {
+  runner: Runner;
+  traces: ReadonlyMap<number, MappedTrace>;
+  selectedTrace?: number | undefined;
+  onTraceSelect: (id: number, trace: MappedTrace) => void;
+}) {
   const finished = () => {
     const state = props.runner.state();
     return state._tag === "Finished" ? state : undefined;
@@ -28,15 +34,28 @@ export function Output(props: { runner: Runner }) {
         {(state) => <p class="failure">Nothing ran: {state().error.message}</p>}
       </Show>
       <Show when={finished()}>
-        {(state) => <ReportView binding={state().binding} report={state().report} />}
+        {(state) => (
+          <ReportView
+            binding={state().binding}
+            report={state().report}
+            traces={props.traces}
+            selectedTrace={props.selectedTrace}
+            onTraceSelect={props.onTraceSelect}
+          />
+        )}
       </Show>
     </div>
   );
 }
 
-function ReportView(props: { binding: string; report: RunReport }) {
+function ReportView(props: {
+  binding: string;
+  report: RunReport;
+  traces: ReadonlyMap<number, MappedTrace>;
+  selectedTrace?: number | undefined;
+  onTraceSelect: (id: number, trace: MappedTrace) => void;
+}) {
   const ending = () => endingView(props.report.ending);
-  const log = () => callLog(props.report);
   return (
     <>
       <section>
@@ -48,20 +67,14 @@ function ReportView(props: { binding: string; report: RunReport }) {
         <Show when={ending().value}>{(value) => <ValueTree value={value()} depth={0} />}</Show>
       </section>
       <section>
-        <h3>Host calls ({props.report.calls.length})</h3>
+        <h3>Execution timeline ({props.report.events.length})</h3>
         <Show
-          when={log().length > 0}
-          fallback={<p class="muted">The program made no host calls.</p>}
+          when={props.report.events.length > 0}
+          fallback={<p class="muted">The program produced no runtime events.</p>}
         >
           <ol class="calls">
-            <For each={log()}>
-              {(entry) =>
-                entry.kind === "call" ? (
-                  <CallRow call={entry.call} />
-                ) : (
-                  <li class="fault">⚠ {faultText(entry.fault)}</li>
-                )
-              }
+            <For each={props.report.events}>
+              {(event, index) => <TimelineRow event={event} id={index()} props={props} />}
             </For>
           </ol>
         </Show>
@@ -69,16 +82,95 @@ function ReportView(props: { binding: string; report: RunReport }) {
       <section>
         <h3>Printed</h3>
         <Show
-          when={props.report.output.length > 0}
+          when={props.report.events.some((event) => event._tag === "Print")}
           fallback={<p class="muted">Nothing was printed.</p>}
         >
-          <pre class="printed">{props.report.output.join("\n")}</pre>
+          <pre class="printed">
+            {props.report.events
+              .flatMap((event) => (event._tag === "Print" ? [event.text] : []))
+              .join("\n")}
+          </pre>
         </Show>
       </section>
       <p class="muted">{props.report.durationMs.toFixed(1)} ms</p>
     </>
   );
 }
+
+function TimelineRow(props: {
+  event: TimelineEvent;
+  id: number;
+  props: {
+    traces: ReadonlyMap<number, MappedTrace>;
+    selectedTrace?: number | undefined;
+    onTraceSelect: (id: number, trace: MappedTrace) => void;
+  };
+}) {
+  const event = untrack(() => props.event);
+  const id = untrack(() => props.id);
+  const trace = untrack(() => props.props.traces.get(id));
+  switch (event._tag) {
+    case "Call":
+      return <CallRow call={event.call} />;
+    case "Print":
+      return <li class="timeline-print">Print: {event.text}</li>;
+    case "Fault":
+      return <li class="fault">⚠ {faultText(event.fault)}</li>;
+    case "raised":
+    case "caught":
+    case "passed":
+    case "lookup": {
+      if (!trace) return <li class="trace-row">{traceLabel(event)} (source unavailable)</li>;
+      const before = trace.before;
+      const after = trace.after;
+      return (
+        <li>
+          <button
+            class={["trace-row", { selected: props.props.selectedTrace === id }]}
+            title={
+              trace.span === undefined
+                ? trace.event.site === undefined
+                  ? "The stack did not include a published module frame"
+                  : `${trace.event.site.module}:${trace.event.site.line + 1}:${trace.event.site.column + 1} (source map did not resolve)`
+                : `${trace.file}:${trace.span.start.line}:${trace.span.start.col}`
+            }
+            onClick={() => props.props.onTraceSelect(id, trace)}
+          >
+            <span>{traceLabel(event)}</span>
+            <Show when={before !== undefined && after !== undefined}>
+              <span class="trace-errors">
+                E {`{${before?.join(", ")}}`} → {`{${after?.join(", ")}}`}
+              </span>
+            </Show>
+          </button>
+        </li>
+      );
+    }
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
+  }
+}
+
+const traceLabel = (
+  event: Extract<TimelineEvent, { readonly _tag: "raised" | "caught" | "passed" | "lookup" }>,
+): string => {
+  switch (event._tag) {
+    case "raised":
+      return `Raised ${event.defect ? "defect" : "failure"}: ${preview(event.value)}`;
+    case "caught":
+      return `Caught ${event.tag}`;
+    case "passed":
+      return `Passed ${event.tag} through handler for ${event.handles}`;
+    case "lookup":
+      return `Lookup ${event.label}`;
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
+  }
+};
 
 // One call: `label.fn(args) → result`, or `✗ message` when the host function threw. It opens
 // into the arguments and the result as trees.

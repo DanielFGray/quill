@@ -396,6 +396,44 @@ select:disabled {
   border-left: 3px solid var(--error);
   color: var(--error);
 }
+.timeline-print {
+  padding: 0.1rem 0.4rem;
+  color: var(--muted);
+}
+.trace-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.1rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.trace-row.selected {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.trace-errors {
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+}
+.trace-gutter-lane {
+  min-width: 1.25rem;
+}
+.trace-gutter {
+  border: 0;
+  padding: 0 0.2rem;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.trace-gutter.selected {
+  color: var(--error);
+}
 .printed {
   margin: 0;
   padding: 0.4rem;

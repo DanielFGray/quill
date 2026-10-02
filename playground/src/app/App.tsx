@@ -1,4 +1,4 @@
-import { Errored, For, Loading, Show, createSignal } from "solid-js";
+import { Errored, For, Loading, Show, createMemo, createSignal } from "solid-js";
 import { Effect } from "effect";
 import { Ast } from "./AstPane";
 import { Bindings } from "./Bindings";
@@ -13,6 +13,8 @@ import { examples, loadExample } from "./examples";
 import { typeHover } from "./hover";
 import { quillLanguage } from "./quill-language";
 import { createRunner } from "./run";
+import { createTraceMapper, type MappedTrace } from "../runner/trace";
+import type { TraceEvent } from "../runner/protocol";
 import type { AppRuntime } from "./workspace";
 import { createWorkspace } from "./workspace";
 import type { Session } from "./session";
@@ -31,6 +33,43 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   const workspace = createWorkspace(props.initial, props.runtime);
   const runner = createRunner(props.runtime, workspace);
   const [pane, setPane] = createSignal<PaneId>("bindings");
+  const [selectedTrace, setSelectedTrace] = createSignal<number | undefined>(undefined);
+  const traces = createMemo(() => {
+    const state = runner.state();
+    const settled = workspace.settled();
+    if (state._tag !== "Finished" || settled === undefined) return new Map<number, MappedTrace>();
+    const sources = new Map(settled.input.map((file) => [file.name, file.source]));
+    const mapTrace = createTraceMapper(settled.result.files, sources);
+    return new Map(
+      state.report.events.flatMap((event, id) =>
+        event._tag === "raised" ||
+        event._tag === "caught" ||
+        event._tag === "passed" ||
+        event._tag === "lookup"
+          ? [[id, mapTrace(event)] as const]
+          : [],
+      ),
+    );
+  });
+  const traceMarkers = createMemo(() =>
+    [...traces()].flatMap(([id, trace]) =>
+      trace.file === workspace.activeName() && trace.span !== undefined
+        ? [
+            {
+              id,
+              line: trace.span.start.line,
+              title: traceTitle(trace.event),
+              selected: selectedTrace() === id,
+            },
+          ]
+        : [],
+    ),
+  );
+  const selectTrace = (id: number, trace: MappedTrace) => {
+    setSelectedTrace(id);
+    if (trace.file !== undefined && trace.span !== undefined)
+      workspace.show(trace.file, trace.span);
+  };
 
   const pick = (key: string) => {
     const example = examples.find((e) => e.key === key);
@@ -68,6 +107,7 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
         <RunControl
           runner={runner}
           onRun={() => {
+            setSelectedTrace(undefined);
             runner.start();
             setPane("output");
           }}
@@ -84,6 +124,11 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
                 onInput={(text) => workspace.edit(file().name, text)}
                 onCursor={(range) => workspace.focusFromEditor(file().name, range)}
                 reveal={workspace.reveal()}
+                traceMarkers={traceMarkers()}
+                onTraceMarker={(id) => {
+                  const trace = traces().get(id);
+                  if (trace !== undefined) selectTrace(id, trace);
+                }}
                 hover={hoverAt}
                 diagnostics={activeDiagnostics()}
               />
@@ -123,7 +168,12 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
             </Errored>
             <Show when={pane() === "output"}>
               <div class="output-split">
-                <Output runner={runner} />
+                <Output
+                  runner={runner}
+                  traces={traces()}
+                  selectedTrace={selectedTrace()}
+                  onTraceSelect={selectTrace}
+                />
                 <HostPane workspace={workspace} target={runner.target()} />
               </div>
             </Show>
@@ -154,3 +204,20 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
     return checked ? typeHover(file.source, checked, index) : undefined;
   }
 }
+
+const traceTitle = (event: TraceEvent): string => {
+  switch (event._tag) {
+    case "raised":
+      return `Raised ${event.defect ? "defect" : "failure"}`;
+    case "caught":
+      return `Caught ${event.tag}`;
+    case "passed":
+      return `Passed ${event.tag} through handler for ${event.handles}`;
+    case "lookup":
+      return `Lookup ${event.label}`;
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
+  }
+};

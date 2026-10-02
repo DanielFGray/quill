@@ -11,9 +11,8 @@ import {
   ProtocolError,
   RunReport,
   WorkerEvent,
-  type Call,
   type Ending,
-  type PositionedFault,
+  type TimelineEvent,
   type WorkerRequest,
 } from "./protocol";
 
@@ -115,23 +114,17 @@ export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
 
 // The events of one run, folded as they arrive.
 class RunLog {
-  readonly calls: Array<Call> = [];
-  readonly output: Array<string> = [];
-  readonly faults: Array<PositionedFault> = [];
+  readonly events: Array<TimelineEvent> = [];
   durationMs: number | undefined = undefined;
 
   add(event: Exclude<WorkerEvent, { readonly _tag: "Done" | "NotLoaded" }>): void {
-    if (event._tag === "Call") this.calls.push(event.call);
-    else if (event._tag === "Print") this.output.push(event.text);
-    else this.faults.push(event.fault);
+    this.events.push(event._tag === "Trace" ? event.trace : event);
   }
 
   /** The Worker's own duration when the program finished; otherwise the time the client waited. */
   report(elapsed: number) {
     return {
-      calls: this.calls,
-      output: this.output,
-      faults: this.faults,
+      events: this.events,
       durationMs: this.durationMs ?? elapsed,
     };
   }

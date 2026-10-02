@@ -7,8 +7,9 @@
 // the message plumbing, so a test can drive it under node. It imports the runtime and the
 // program by URL, which is how their relative imports resolve for real.
 import { Predicate } from "effect";
+import ErrorStackParser from "error-stack-parser";
 import { displayValue, type RefIdentity } from "./display";
-import type { Display, RunExit, WorkerEvent, WorkerRequest } from "./protocol";
+import type { Display, RunExit, Site, TraceEvent, WorkerEvent, WorkerRequest } from "./protocol";
 
 type Event = typeof WorkerEvent.Encoded;
 type EncodedExit = typeof RunExit.Encoded;
@@ -40,22 +41,55 @@ class Unloadable {
 const executeRun = async (request: WorkerRequest, send: Send): Promise<void> => {
   const runtime = await loadRuntime(request.runtimeUrl);
   const stub = await loadStub(request.hostSource, (text) => send({ _tag: "Print", text }));
-  const effect = await loadBinding(request.entryUrl, request.binding);
   const row = recordingRow(stub, runtime.refIdentity, send);
-
-  const started = performance.now();
-  const exit = runtime.run(effect, row);
-  send({
-    _tag: "Done",
-    exit: readExit(exit, runtime.refIdentity),
-    durationMs: performance.now() - started,
+  const restore = runtime.observe({
+    report: (event) => {
+      const trace = toTraceEvent(event, runtime.refIdentity, request.entryUrl);
+      if (trace !== undefined) send({ _tag: "Trace", trace });
+    },
   });
+  try {
+    const effect = await loadBinding(request.entryUrl, request.binding);
+    const started = performance.now();
+    const exit = runtime.run(effect, row);
+    send({
+      _tag: "Done",
+      exit: readExit(exit, runtime.refIdentity),
+      durationMs: performance.now() - started,
+    });
+  } finally {
+    restore();
+  }
 };
 
 interface Runtime {
   readonly refIdentity: RefIdentity;
   readonly run: (effect: unknown, host: Map<string, object>) => unknown;
+  readonly observe: (observer: {
+    readonly report: (event: RuntimeTraceEvent) => void;
+  }) => () => void;
 }
+
+type RuntimeTraceEvent =
+  | {
+      readonly kind: "raised";
+      readonly value: unknown;
+      readonly defect?: true;
+      readonly site: string;
+    }
+  | {
+      readonly kind: "caught";
+      readonly tag: string;
+      readonly handles: string;
+      readonly site: string;
+    }
+  | {
+      readonly kind: "passed";
+      readonly tag: string;
+      readonly handles: string;
+      readonly site: string;
+    }
+  | { readonly kind: "lookup"; readonly label: string; readonly site: string };
 
 // The runtime's Ref identity table is private to ref.js, so both modules are imported
 // from the URLs the program imports them from: one module instance, one table.
@@ -66,17 +100,87 @@ const loadRuntime = async (runtimeUrl: string): Promise<Runtime> => {
     if (!Predicate.hasProperty(index, "Run") || !Predicate.isFunction(index.Run)) {
       throw new Unloadable("runtime", "the runtime does not export Run");
     }
+    if (!Predicate.hasProperty(index, "Observe") || !Predicate.isFunction(index.Observe)) {
+      throw new Unloadable("runtime", "the runtime does not export Observe");
+    }
     if (!Predicate.hasProperty(ref, "refIdentity") || !Predicate.isFunction(ref.refIdentity)) {
       throw new Unloadable("runtime", "the runtime's ref.js does not export refIdentity");
     }
     const { Run } = index;
+    const { Observe } = index;
     const identity = ref.refIdentity;
     return {
       refIdentity: (value) => numberOrUndefined(identity(value)),
       run: (effect, host) => Reflect.apply(Run, undefined, [effect, host]),
+      observe: (observer) => {
+        const restore: unknown = Reflect.apply(Observe, undefined, [observer]);
+        if (!Predicate.isFunction(restore)) {
+          throw new Unloadable(
+            "runtime",
+            "the runtime's Observe did not return a restore function",
+          );
+        }
+        return () => Reflect.apply(restore, undefined, []);
+      },
     };
   } catch (thrown) {
     throw asUnloadable("runtime", thrown);
+  }
+};
+
+/** Parse a raw stack with ErrorStackParser, then keep the frame in this run's published tree. */
+export const parseStackSite = (stack: string, entryUrl: string): Site | undefined => {
+  const error = new Error();
+  error.stack = stack;
+  const root = new URL(".", entryUrl);
+  for (const frame of ErrorStackParser.parse(error)) {
+    if (
+      frame.fileName === undefined ||
+      frame.lineNumber === undefined ||
+      frame.columnNumber === undefined
+    ) {
+      continue;
+    }
+    try {
+      const url = new URL(frame.fileName, entryUrl);
+      if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) continue;
+      return {
+        module: decodeURIComponent(url.pathname.slice(root.pathname.length)),
+        line: frame.lineNumber - 1,
+        column: frame.columnNumber - 1,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+};
+
+const toTraceEvent = (
+  event: RuntimeTraceEvent,
+  refIdentity: RefIdentity,
+  entryUrl: string,
+): TraceEvent => {
+  const site = parseStackSite(event.site, entryUrl);
+  const located = site === undefined ? {} : { site };
+  switch (event.kind) {
+    case "raised":
+      return {
+        _tag: "raised",
+        defect: event.defect === true,
+        value: displayValue(event.value, refIdentity),
+        ...located,
+      };
+    case "caught":
+      return { _tag: "caught", tag: event.tag, ...located };
+    case "passed":
+      return { _tag: "passed", tag: event.tag, handles: event.handles, ...located };
+    case "lookup":
+      return { _tag: "lookup", label: event.label, ...located };
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
   }
 };
 
@@ -135,10 +239,9 @@ const loadStub = async (hostSource: string, print: (text: string) => void): Prom
 // Builds the Map the program reads capabilities from. Each call, and each host fault,
 // is sent as it happens.
 const recordingRow = (stub: Stub, refIdentity: RefIdentity, send: Send): Map<string, object> => {
-  let logged = 0;
   const show = (value: unknown): Display => displayValue(value, refIdentity);
-  const fault = (fault: Extract<Event, { readonly _tag: "Fault" }>["fault"]["fault"]) =>
-    send({ _tag: "Fault", fault: { at: logged, fault } });
+  const fault = (fault: Extract<Event, { readonly _tag: "Fault" }>["fault"]) =>
+    send({ _tag: "Fault", fault });
 
   const record =
     (label: string, fn: string, impl: (...args: Array<unknown>) => unknown) =>
@@ -147,13 +250,11 @@ const recordingRow = (stub: Stub, refIdentity: RefIdentity, send: Send): Map<str
       try {
         const result = impl(...args);
         send({ _tag: "Call", call: { label, fn, args: shown, result: show(result) } });
-        logged += 1;
         return result;
       } catch (thrown) {
         const message = describe(thrown);
         send({ _tag: "Call", call: { label, fn, args: shown, thrown: message } });
         fault({ _tag: "HostThrew", label, fn, message });
-        logged += 1;
         throw thrown;
       }
     };

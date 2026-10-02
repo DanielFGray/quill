@@ -169,12 +169,16 @@ describe("a generated host, run", () => {
     expect(request._tag).toBe("Some");
     if (request._tag !== "Some") return;
     const report = await Effect.runPromise(run(request.value).pipe(Effect.provide(layer)));
-    expect(report.output).toEqual(["before", "stopped: middle step"]);
-    expect(report.calls.map((call) => `${call.label}.${call.fn}`)).toEqual([
-      "out.printLine",
-      "out.printLine",
+    expect(report.events.flatMap((event) => (event._tag === "Print" ? [event.text] : []))).toEqual([
+      "before",
+      "stopped: middle step",
     ]);
-    expect(report.faults).toEqual([]);
+    expect(
+      report.events
+        .filter((event) => event._tag === "Call")
+        .map((event) => (event._tag === "Call" ? `${event.call.label}.${event.call.fn}` : "")),
+    ).toEqual(["out.printLine", "out.printLine"]);
+    expect(report.events.filter((event) => event._tag === "Fault")).toEqual([]);
     expect(report.ending.kind).toBe("success");
   });
 });

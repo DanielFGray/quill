@@ -1,31 +1,31 @@
 // A RunReport reduced to what the Output pane draws, and a Display reduced to what a row of
 // the tree shows. No view code here: the pane renders what these return.
-import type { Call, Display, Ending, HostFault, RunReport } from "../runner/protocol";
+import type { Call, Display, Ending, HostFault, TimelineEvent } from "../runner/protocol";
 
-/** One line of the call log: a call, or a host fault drawn at the place it happened. */
+/** One line of the call log: a call, or a host fault, in event order. */
 export type LogEntry =
   | { readonly kind: "call"; readonly call: Call }
   | { readonly kind: "fault"; readonly fault: HostFault };
 
-/**
- * The calls in order with each fault in the place it happened. A fault's `at` is the number of
- * calls logged when it was recorded, so a fault about a call that never completed (a missing
- * capability) sits before the call at that index, and a fault about a call that threw sits after
- * that call, which is the one at that index.
- */
-export function callLog(report: Pick<RunReport, "calls" | "faults">): ReadonlyArray<LogEntry> {
-  const at = (index: number, threw: boolean) =>
-    report.faults
-      .filter((f) => f.at === index && (f.fault._tag === "HostThrew") === threw)
-      .map((f): LogEntry => ({ kind: "fault", fault: f.fault }));
-  return [
-    ...report.calls.flatMap((call, index): ReadonlyArray<LogEntry> => [
-      ...at(index, false),
-      { kind: "call", call },
-      ...at(index, true),
-    ]),
-    ...at(report.calls.length, false),
-  ];
+export function callLog(events: ReadonlyArray<TimelineEvent>): ReadonlyArray<LogEntry> {
+  return events.flatMap((event): ReadonlyArray<LogEntry> => {
+    switch (event._tag) {
+      case "Call":
+        return [{ kind: "call", call: event.call }];
+      case "Fault":
+        return [{ kind: "fault", fault: event.fault }];
+      case "Print":
+      case "raised":
+      case "caught":
+      case "passed":
+      case "lookup":
+        return [];
+      default: {
+        const exhaustive: never = event;
+        return exhaustive;
+      }
+    }
+  });
 }
 
 export const faultText = (fault: HostFault): string =>
