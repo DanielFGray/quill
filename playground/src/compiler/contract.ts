@@ -14,36 +14,6 @@ export type Position = typeof Position.Type;
 export const Span = Schema.Struct({ start: Position, end: Position });
 export type Span = typeof Span.Type;
 
-export interface Node {
-  readonly kind: string;
-  readonly role?: string;
-  readonly span: Span;
-  readonly text?: string;
-  readonly type?: string;
-  readonly public?: boolean;
-  readonly children?: ReadonlyArray<Node>;
-}
-
-export const Node: Schema.Codec<Node> = Schema.Struct({
-  kind: Schema.String,
-  role: Schema.optionalKey(Schema.String),
-  span: Span,
-  text: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
-  public: Schema.optionalKey(Schema.Boolean),
-  children: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<Node> => Node))),
-});
-
-export const Diagnostic = Schema.Struct({
-  phase: Schema.Literals(["parse", "check"]),
-  file: Schema.String,
-  span: Span,
-  message: Schema.String,
-  left: Schema.optionalKey(Schema.String),
-  right: Schema.optionalKey(Schema.String),
-});
-export type Diagnostic = typeof Diagnostic.Type;
-
 export const ErrorRow = Schema.Struct({
   tags: Schema.Array(Schema.String),
   tail: Schema.optionalKey(Schema.String),
@@ -81,6 +51,39 @@ export const Effect = Schema.Struct({
 });
 export type Effect = typeof Effect.Type;
 
+export interface Node {
+  readonly kind: string;
+  readonly role?: string;
+  readonly span: Span;
+  readonly text?: string;
+  readonly type?: string;
+  /** Present on a checked node whose type is an Effect: that type split into A, E and R. */
+  readonly effect?: Effect;
+  readonly public?: boolean;
+  readonly children?: ReadonlyArray<Node>;
+}
+
+export const Node: Schema.Codec<Node> = Schema.Struct({
+  kind: Schema.String,
+  role: Schema.optionalKey(Schema.String),
+  span: Span,
+  text: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  effect: Schema.optionalKey(Effect),
+  public: Schema.optionalKey(Schema.Boolean),
+  children: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<Node> => Node))),
+});
+
+export const Diagnostic = Schema.Struct({
+  phase: Schema.Literals(["parse", "check"]),
+  file: Schema.String,
+  span: Span,
+  message: Schema.String,
+  left: Schema.optionalKey(Schema.String),
+  right: Schema.optionalKey(Schema.String),
+});
+export type Diagnostic = typeof Diagnostic.Type;
+
 export const Binding = Schema.Struct({
   name: Schema.String,
   type: Schema.String,
@@ -101,6 +104,9 @@ export const FileResult = Schema.Struct({
   publicRow: Schema.optionalKey(CapabilityRow),
   requirements: Schema.optionalKey(CapabilityRow),
   emitted: Schema.optionalKey(Schema.String),
+  // The JSON text of an ECMA-426 (version 3) source map from `emitted` to the Quill file. Present
+  // exactly when `emitted` is. Unlike a Span, its lines and columns are 0-based UTF-16 code units.
+  sourceMap: Schema.optionalKey(Schema.String),
 });
 export type FileResult = typeof FileResult.Type;
 

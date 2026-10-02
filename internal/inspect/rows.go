@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"quill/internal/checker"
+	"quill/internal/syntax"
 	"quill/internal/types"
 )
 
@@ -64,7 +65,7 @@ type Field struct {
 
 // bindingsOf lists the program's bindings. Span is the declaration's span, the
 // same one the checked tree's binding node has; an imported binding has none.
-func bindingsOf(program *checker.Program, spans map[string]Span) []Binding {
+func bindingsOf(program *checker.Program, spans map[string]syntax.Span) []Binding {
 	out := make([]Binding, 0, len(program.Bindings)+1)
 	for _, b := range program.Bindings {
 		out = append(out, bindingOf(b, spans))
@@ -75,13 +76,23 @@ func bindingsOf(program *checker.Program, spans map[string]Span) []Binding {
 	return out
 }
 
-func bindingOf(b checker.Binding, spans map[string]Span) Binding {
+func bindingOf(b checker.Binding, spans map[string]syntax.Span) Binding {
 	out := Binding{Name: b.Name, Type: types.Print(b.Type), Public: b.Public, Imported: b.Imported}
-	if span, declared := spans[b.Name]; declared {
+	if declared, ok := spans[b.Name]; ok {
+		span := spanOf(declared)
 		out.Span = &span
 	}
 	out.Effect = effectOf(b.Type)
 	return out
+}
+
+// effectOfValue splits t when t itself is an Effect, with no arrow before it: the
+// rows of a value that is an effect, as opposed to a function that returns one.
+func effectOfValue(t types.Type) *Effect {
+	if e := effectOf(t); e != nil && e.Arity == 0 {
+		return e
+	}
+	return nil
 }
 
 // effectOf peels arrows, as the checker does when it finds a binding's

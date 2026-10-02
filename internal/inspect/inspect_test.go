@@ -176,3 +176,51 @@ func TestBindingSpanIsTheDeclarationSpan(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanFileCarriesASourceMapAndTheRowsOfItsEffectNodes(t *testing.T) {
+	r := compileExample(t, "e-error-row-partial")
+	f := r.Files[0]
+	var m struct {
+		Version        int      `json:"version"`
+		Sources        []string `json:"sources"`
+		SourcesContent []string `json:"sourcesContent"`
+		Mappings       string   `json:"mappings"`
+	}
+	if err := json.Unmarshal([]byte(f.SourceMap), &m); err != nil {
+		t.Fatalf("sourceMap is not JSON: %v", err)
+	}
+	if m.Version != 3 || !slices.Equal(m.Sources, []string{"e-error-row-partial.quill"}) || len(m.SourcesContent) != 1 || m.Mappings == "" {
+		t.Errorf("map = %+v", m)
+	}
+
+	// The match's scrutinee still carries ParseError and NoSuchFile; the match
+	// itself, after the handled tag, carries the residual.
+	var matches []*Node
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n.Kind == "match" && n.Effect != nil {
+			matches = append(matches, n)
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(f.Checked)
+	if len(matches) == 0 {
+		t.Fatal("no checked match node carries an effect")
+	}
+	partial := matches[len(matches)-1]
+	if want := []string{"NoSuchFile"}; !slices.Equal(partial.Effect.E.Tags, want) {
+		t.Errorf("match E = %v, want %v", partial.Effect.E.Tags, want)
+	}
+	if scrutinee := partial.Children[0]; scrutinee.Effect == nil || len(scrutinee.Effect.E.Tags) != 2 {
+		t.Errorf("scrutinee effect = %+v", scrutinee.Effect)
+	}
+}
+
+func TestDirtyFileHasNoSourceMap(t *testing.T) {
+	r := compileExample(t, "g-rejected")
+	if r.Files[0].SourceMap != "" {
+		t.Error("a file with diagnostics has a source map")
+	}
+}

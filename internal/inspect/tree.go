@@ -12,12 +12,16 @@ import (
 // ("value", "call", "match"). Role says what the node is to its parent ("body",
 // "argument", "arm"). Text is the item's own text: a name, a literal, an
 // operator, a field. Type is the printed type of an expression or binding.
+// Effect is that type split into A, E and R, set only on a checked node whose
+// type is an Effect: it is how a consumer reads the node's error and capability
+// rows from structure rather than from the printed Type.
 type Node struct {
 	Kind     string  `json:"kind"`
 	Role     string  `json:"role,omitempty"`
 	Span     Span    `json:"span"`
 	Text     string  `json:"text,omitempty"`
 	Type     string  `json:"type,omitempty"`
+	Effect   *Effect `json:"effect,omitempty"`
 	Public   bool    `json:"public,omitempty"`
 	Children []*Node `json:"children,omitempty"`
 }
@@ -160,18 +164,18 @@ func armSpan(pattern syntax.Span, body *Node) Span {
 // The checker's Binding carries no span, so both the checked tree and the binding
 // list take it from the parse tree: one concept, one span. A binding the file only
 // imports has no entry.
-func declarationSpans(file *syntax.File) map[string]Span {
-	spans := map[string]Span{}
+func declarationSpans(file *syntax.File) map[string]syntax.Span {
+	spans := map[string]syntax.Span{}
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.ValueDecl:
-			spans[d.Name] = spanOf(d.Span)
+			spans[d.Name] = d.Span
 		case *syntax.RecDecl:
-			spans[d.Name] = spanOf(d.Span)
+			spans[d.Name] = d.Span
 		case *syntax.MainDecl:
-			spans["main"] = spanOf(d.Span)
+			spans["main"] = d.Span
 		case *syntax.ForeignDecl:
-			spans[d.Name] = spanOf(d.Span)
+			spans[d.Name] = d.Span
 		}
 	}
 	return spans
@@ -180,14 +184,14 @@ func declarationSpans(file *syntax.File) map[string]Span {
 // checkedTree holds one node per binding the file declares, spanned by its
 // declaration, with the checker's own expression tree below it. An imported
 // binding belongs to another file's tree.
-func checkedTree(file *syntax.File, program *checker.Program, spans map[string]Span) *Node {
+func checkedTree(file *syntax.File, program *checker.Program, spans map[string]syntax.Span) *Node {
 	root := &Node{Kind: "program", Text: file.Name}
 	add := func(b checker.Binding) {
 		span, declared := spans[b.Name]
 		if !declared {
 			return
 		}
-		n := &Node{Kind: "binding", Span: span, Text: b.Name, Type: types.Print(b.Type), Public: b.Public}
+		n := &Node{Kind: "binding", Span: spanOf(span), Text: b.Name, Type: types.Print(b.Type), Effect: effectOfValue(b.Type), Public: b.Public}
 		if b.Value != nil {
 			n.Children = []*Node{checkedExpr(b.Value, "body")}
 		}
@@ -207,7 +211,7 @@ func checkedTree(file *syntax.File, program *checker.Program, spans map[string]S
 
 func checkedExpr(e checker.Expr, role string) *Node {
 	info := e.Info()
-	n := &Node{Role: role, Span: spanOf(info.Span), Type: types.Print(info.Type)}
+	n := &Node{Role: role, Span: spanOf(info.Span), Type: types.Print(info.Type), Effect: effectOfValue(info.Type)}
 	switch e := e.(type) {
 	case *checker.Name:
 		n.Kind, n.Text = "name", e.Text

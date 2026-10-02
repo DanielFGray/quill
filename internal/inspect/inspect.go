@@ -24,6 +24,14 @@
 //     publicRow and requirements: the module rows, as CapabilityRow.
 //     emitted: the module's JavaScript. Present only when every file in the
 //     set parsed and checked clean.
+//     sourceMap: the JSON text of an ECMA-426 (version 3) source map from emitted
+//     to the Quill file. It is present exactly when emitted is. Its sources is the
+//     file's name, its sourcesContent the Quill text, and its lines and columns
+//     are 0-based UTF-16 code units, unlike a Span (see below). Every call that
+//     builds Fail, CatchTag, Service or Sync, and every binding, maps to the Quill
+//     node that produced it.
+//     Each checked Node whose type is an Effect also carries effect: the same
+//     split {A, E, R} a Binding has, with E as an ErrorRow and R as a CapabilityRow.
 //   - diagnostics: every parse and check diagnostic, with phase ("parse" or
 //     "check"), file, span and message. A check diagnostic that unified two
 //     types also has left and right, printed.
@@ -77,6 +85,7 @@ type FileResult struct {
 	PublicRow    *CapabilityRow `json:"publicRow,omitempty"`
 	Requirements *CapabilityRow `json:"requirements,omitempty"`
 	Emitted      string         `json:"emitted,omitempty"`
+	SourceMap    string         `json:"sourceMap,omitempty"`
 }
 
 // Compile runs every phase over in. It never fails: a problem in the source is
@@ -117,7 +126,9 @@ func Compile(in Input) Result {
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {
-			fr.Emitted = emit.Emit(program, in.Runtime)
+			module := emit.EmitModule(program, in.Runtime, emit.Origin{Name: file.Name, Source: in.Files[i].Source, Declarations: spans})
+			fr.Emitted = module.JS
+			fr.SourceMap = module.Map.JSON()
 		}
 	}
 	return result
