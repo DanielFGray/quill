@@ -123,6 +123,7 @@ type Checker struct {
 	fresh         int
 	env           map[string]types.Type
 	monomorphic   map[string]bool
+	open          map[string]bool // group members still being inferred; uses share their type
 	constructors  map[string]constructor
 	typeParams    map[string][]types.Param
 	names         map[string]bool
@@ -154,7 +155,7 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 
 func newChecker(file string) *Checker {
 	return &Checker{
-		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, constructors: map[string]constructor{},
+		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, names: map[string]bool{}, signatures: map[string]types.Type{},
 		publicSigs: map[string]bool{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
@@ -441,7 +442,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
 	}
-	for _, d := range file.Declarations {
+	foreign := map[int]Binding{}
+	for i, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.TypeSig:
 			continue
@@ -457,46 +459,36 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			t := foreignType(d.Name, d.Type)
 			c.env[d.Name] = t
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Public: d.Public || c.publicSigs[d.Name]})
-		case *syntax.ValueDecl:
-			t := d.Type
-			if sig, ok := c.signatures[d.Name]; ok {
-				t = sig
-			}
-			e := c.inferExpected(d.Body, nil, t)
-			c.unify(d.Span, d.Name, t, e.Info().Type)
-			t = c.u.Resolve(t)
-			c.env[d.Name] = t
-			c.monomorphic[d.Name] = types.ContainsConstructor(t, "Ref", "Map")
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
-		case *syntax.RecDecl:
-			t := d.Type
-			if sig, ok := c.signatures[d.Name]; ok {
-				t = sig
-			}
-			e := c.inferExpected(d.Body, nil, t)
-			c.unify(d.Span, d.Name, t, e.Info().Type)
-			t = c.u.Resolve(t)
-			c.env[d.Name] = t
-			c.monomorphic[d.Name] = types.ContainsConstructor(t, "Ref", "Map")
-			program.Bindings = append(program.Bindings, Binding{Name: d.Name, Type: t, Value: e, Public: d.Public || c.publicSigs[d.Name]})
-		case *syntax.MainDecl:
-			t := d.Type
-			c.env["main"] = t
-			e := c.inferExpected(d.Body, nil, t)
-			c.unify(d.Span, "main", t, e.Info().Type)
-			t = c.u.Resolve(t)
-			if a, ok := t.(types.Apply); ok && a.Con.Name == "Effect" && len(a.Args) == 3 {
-				if !types.Equal(c.u.Resolve(a.Args[1]), types.RowEmpty{}) {
-					c.report(d.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(a.Args[1]), types.RowEmpty{})
-				}
-			} else {
-				c.report(d.Span, "main", "S4: main must have an Effect type", t, nil)
-			}
-			b := Binding{Name: "main", Type: c.u.Resolve(t), Value: e}
-			program.Main = &b
+			foreign[i] = Binding{Name: d.Name, Type: t, Public: d.Public || c.publicSigs[d.Name]}
 		case *syntax.ImportDecl:
 			continue
+		}
+	}
+	// Values are inferred in dependency order, then listed in source order.
+	checked := map[int]Binding{}
+	for _, group := range c.valueGroups(file.Declarations) {
+		// Inside a group a member without a signature is still being inferred, so a
+		// use must share its type rather than instantiate a copy of a free variable.
+		for _, i := range group {
+			if name, _, _ := valueDeclName(file.Declarations[i]); c.signatures[name] == nil {
+				c.open[name] = true
+			}
+		}
+		for _, i := range group {
+			checked[i] = c.checkValue(file.Declarations[i])
+		}
+		clear(c.open)
+	}
+	program.Bindings = nil
+	for i, d := range file.Declarations {
+		switch d.(type) {
+		case *syntax.ForeignDecl:
+			program.Bindings = append(program.Bindings, foreign[i])
+		case *syntax.ValueDecl, *syntax.RecDecl:
+			program.Bindings = append(program.Bindings, checked[i])
+		case *syntax.MainDecl:
+			b := checked[i]
+			program.Main = &b
 		}
 	}
 	for _, b := range program.Bindings {
@@ -506,6 +498,47 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.resolveTypes(program.Main.Value)
 	}
 	return program, c.diagnostics
+}
+
+// checkValue infers one value, let rec or main declaration against its
+// signature when it has one.
+func (c *Checker) checkValue(decl syntax.Decl) Binding {
+	if m, ok := decl.(*syntax.MainDecl); ok {
+		c.env["main"] = m.Type
+		e := c.inferExpected(m.Body, nil, m.Type)
+		c.unify(m.Span, "main", m.Type, e.Info().Type)
+		t := c.u.Resolve(m.Type)
+		if a, ok := t.(types.Apply); ok && a.Con.Name == "Effect" && len(a.Args) == 3 {
+			if !types.Equal(c.u.Resolve(a.Args[1]), types.RowEmpty{}) {
+				c.report(m.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(a.Args[1]), types.RowEmpty{})
+			}
+		} else {
+			c.report(m.Span, "main", "S4: main must have an Effect type", t, nil)
+		}
+		return Binding{Name: "main", Type: t, Value: e}
+	}
+	var (
+		span   syntax.Span
+		name   string
+		public bool
+		t      types.Type
+		body   syntax.Expr
+	)
+	switch d := decl.(type) {
+	case *syntax.ValueDecl:
+		span, name, public, t, body = d.Span, d.Name, d.Public, d.Type, d.Body
+	case *syntax.RecDecl:
+		span, name, public, t, body = d.Span, d.Name, d.Public, d.Type, d.Body
+	}
+	if sig, ok := c.signatures[name]; ok {
+		t = sig
+	}
+	e := c.inferExpected(body, nil, t)
+	c.unify(span, name, t, e.Info().Type)
+	t = c.u.Resolve(t)
+	c.env[name] = t
+	c.monomorphic[name] = types.ContainsConstructor(t, "Ref", "Map")
+	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name]}
 }
 
 // resolveTypes replaces every node's type with its final form. Inference leaves
@@ -837,7 +870,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 		}
 		if t, ok := c.env[n.Text]; ok {
-			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] {
+			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] && !c.open[n.Text] {
 				t = c.u.Instantiate(t)
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text}

@@ -217,3 +217,44 @@ func hasDiagnostic(ds []Diagnostic, name, part string) bool {
 	}
 	return false
 }
+
+// Bindings in one reference group share a type: a mutual pair that disagrees on
+// its result is rejected, where a copy per use would let it through.
+func TestMutualGroupSharesTypes(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+down = n -> match n == 0 {
+  true -> 0,
+  false -> up(n - 1)
+}
+up = n -> match n == 0 {
+  true -> "one",
+  false -> down(n - 1)
+}
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("mutually recursive bindings with different result types were accepted")
+	}
+}
+
+// A use declared before an unannotated binding still sees that binding's Effect type.
+func TestForwardReferenceKeepsEffectType(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+error Stop { message: string }
+foreign printLine : string -> { out: printLine: string -> unit }
+main = match work {
+  Stop { message: m } -> printLine(m)
+}
+work = do {
+  printLine("before"),
+  fail(Stop { message: "x" }),
+  printLine("after")
+}
+`)
+	if len(diagnostics) > 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	scrutinee := program.Main.Value.(*Match).Value.Info().Type
+	if _, _, _, ok := effectArgs(scrutinee); !ok {
+		t.Fatalf("scrutinee type is %s, want an Effect", types.Print(scrutinee))
+	}
+}

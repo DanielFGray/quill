@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: effect-mutual-recursion
+-- outcome: ACCEPTED
+-- feature: let-rec
+-- role: must-compile
+-- note: two unannotated top-level functions that call each other form one group; each use shares the other's type instead of a copy.
+down = n -> match n == 0 {
+  true -> 0,
+  false -> up(n - 1)
+}
+
+up = n -> match n == 0 {
+  true -> 1,
+  false -> down(n - 1)
+}

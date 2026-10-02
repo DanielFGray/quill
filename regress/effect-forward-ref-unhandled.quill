@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: effect-forward-ref-unhandled
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4: main leaves a typed error unhandled
+-- feature: main-boundary
+-- role: must-reject
+-- note: work is declared after main and has no signature; main still sees work as an Effect, so the tag it leaves unhandled reaches the boundary.
+error Stop { message: string }
+error Halt { code: int }
+
+foreign printLine : string -> { out: printLine: string -> unit }
+
+main = match work {
+  Stop { message: m } -> printLine(m)
+}
+
+work = do {
+  printLine("before"),
+  match 1 == 1 {
+    true -> fail(Stop { message: "stop" }),
+    false -> fail(Halt { code: 1 })
+  }
+}
