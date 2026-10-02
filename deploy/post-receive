@@ -5,6 +5,14 @@ set -eu
 PATH="${HOME:-}/.bun/bin:/usr/local/go/bin:$PATH"
 export PATH
 
+# Git exports GIT_DIR=. for hooks in a bare repository. It is relative, so `git -C some/dir`
+# below would resolve that '.' against some/dir instead of the bare repo, and every command
+# that touches the checkout dies with "not a git repository: '.'". Clearing it makes each
+# command find the repository its -C names. GIT_QUARANTINE_PATH goes for the same reason:
+# receive-pack sets it while a push is in flight, and the quarantined objects are not in the
+# object store the checkout reads.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
 bare_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 if [ -z "${DEPLOY_DIR:-}" ] && [ -f "$bare_dir/deploy.conf" ]; then
 	# shellcheck source=/dev/null
