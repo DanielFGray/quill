@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: effect-partial-match-main
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4: main leaves a typed error unhandled
+-- feature: main-boundary
+-- role: must-reject
+-- note: a match that handles only some error tags leaves the others in E; they must not move into R, where the boundary cannot see them.
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+foreign printLine : string -> { out: printLine: string -> unit }
+
+load : string -> Effect[string, (ParseError | NoSuchFile), {}]
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "bad", line: 0 }),
+    false -> succeed(path)
+  }
+}
+
+main = match load("missing") {
+  ParseError { message: m } -> printLine(m)
+}

@@ -221,14 +221,12 @@ func (c *Checker) installBuiltins() {
 	)
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
-		e := types.Type(a)
-		result := types.Type(types.Apply{Con: types.Effect, Args: []types.Type{types.RowEmpty{}, types.RowEmpty{}, types.RowEmpty{}}})
+		var result types.Type
 		if n == "succeed" {
 			result = types.Apply{Con: types.Effect, Args: []types.Type{a, types.RowEmpty{}, types.RowEmpty{}}}
 		} else {
-			result = types.Apply{Con: types.Effect, Args: []types.Type{types.RowEmpty{}, a, types.RowEmpty{}}}
+			result = types.Apply{Con: types.Effect, Args: []types.Type{c.freshType(), a, types.RowEmpty{}}}
 		}
-		_ = e
 		c.env[n] = types.Arrow(a, result)
 	}
 	for _, n := range []string{"true", "false"} {
@@ -501,7 +499,53 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			continue
 		}
 	}
+	for _, b := range program.Bindings {
+		c.resolveTypes(b.Value)
+	}
+	if program.Main != nil {
+		c.resolveTypes(program.Main.Value)
+	}
 	return program, c.diagnostics
+}
+
+// resolveTypes replaces every node's type with its final form. Inference leaves
+// a node holding the variable that was current when it was visited, so a later
+// consumer reading Info().Type would otherwise see an unresolved variable.
+func (c *Checker) resolveTypes(x Expr) {
+	switch n := x.(type) {
+	case nil:
+		return
+	case *Lambda:
+		c.resolveTypes(n.Body)
+	case *Call:
+		c.resolveTypes(n.Function)
+		for _, a := range n.Arguments {
+			c.resolveTypes(a)
+		}
+	case *Construct:
+		for _, f := range n.Fields {
+			c.resolveTypes(f)
+		}
+	case *Select:
+		c.resolveTypes(n.Value)
+	case *Unary:
+		c.resolveTypes(n.Operand)
+	case *Binary:
+		c.resolveTypes(n.Left)
+		c.resolveTypes(n.Right)
+	case *Match:
+		c.resolveTypes(n.Value)
+		for _, arm := range n.Arms {
+			c.resolveTypes(arm.Body)
+		}
+	case *Do:
+		for _, s := range n.Steps {
+			c.resolveTypes(s.Value)
+		}
+	}
+	if info := x.Info(); info != nil && info.Type != nil {
+		info.Type = c.u.Resolve(info.Type)
+	}
 }
 
 func foreignType(name string, declared types.Type) types.Type {
@@ -819,7 +863,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					label = nn.Text
 				}
 			}
-			return &Call{ExprInfo: info(effect(types.RowEmpty{}, types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), types.RowEmpty{})), Function: fn, Arguments: []Expr{arg}}
+			return &Call{ExprInfo: info(effect(c.freshType(), types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), types.RowEmpty{})), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		result := fn.Info().Type
@@ -1125,7 +1169,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		r = types.RowEmpty{}
 	}
 	var result types.Type
-	var errRows []types.Type
+	var errRows, reqRows []types.Type
 	seen := map[string]bool{}
 	arms := make([]Arm, 0, len(n.Arms))
 	var cases []string
@@ -1206,43 +1250,20 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 					c.unify(arm.Span, "match result", result, ba)
 				}
 				errRows = append(errRows, be)
-				_ = br
+				reqRows = append(reqRows, br)
 			}
 		} else {
 			if result == nil {
 				result = body.Info().Type
-			} else if _, _, _, leftEffect := effectArgs(c.u.Resolve(result)); leftEffect {
-				if _, _, _, rightEffect := effectArgs(c.u.Resolve(body.Info().Type)); rightEffect {
-					la, le, lr, _ := effectArgs(c.u.Resolve(result))
-					ra, re, rr, _ := effectArgs(c.u.Resolve(body.Info().Type))
-					if !types.Equal(la, types.RowEmpty{}) {
-						if !types.Equal(ra, types.RowEmpty{}) {
-							c.unify(arm.Span, "match result", la, ra)
-						} else {
-							ra = la
-						}
-					} else {
-						la = ra
-					}
+			} else {
+				la, le, lr, leftEffect := effectArgs(c.u.Resolve(result))
+				ra, re, rr, rightEffect := effectArgs(c.u.Resolve(body.Info().Type))
+				if leftEffect && rightEffect {
+					c.unify(arm.Span, "match result", la, ra)
 					result = effect(la, unionRows([]types.Type{le, re}, false), unionRows([]types.Type{lr, rr}, true))
 				} else {
 					c.unify(arm.Span, "match result", result, body.Info().Type)
 				}
-			} else if _, _, _, rightEffect := effectArgs(c.u.Resolve(body.Info().Type)); rightEffect {
-				la, le, lr, _ := effectArgs(c.u.Resolve(result))
-				ra, re, rr, _ := effectArgs(c.u.Resolve(body.Info().Type))
-				if !types.Equal(la, types.RowEmpty{}) {
-					if !types.Equal(ra, types.RowEmpty{}) {
-						c.unify(arm.Span, "match result", la, ra)
-					} else {
-						ra = la
-					}
-				} else {
-					la = ra
-				}
-				result = effect(la, unionRows([]types.Type{le, re}, false), unionRows([]types.Type{lr, rr}, true))
-			} else {
-				c.unify(arm.Span, "match result", result, body.Info().Type)
 			}
 		}
 		arms = append(arms, Arm{Pattern: arm.Pattern, Body: body})
@@ -1287,7 +1308,8 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	}
 	if isEffect {
 		residual := filterRow(e, seen)
-		result = effect(result, unionRows(errRows, false), unionRows([]types.Type{residual, r}, true))
+		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
+		result = effect(result, unionRows(append(errRows, residual), false), unionRows(append(reqRows, r), true))
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }

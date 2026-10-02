@@ -388,3 +388,30 @@ process.stdout.write(JSON.stringify(value.fields));`), 0o600); err != nil {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// A match on a call to an Effect-returning function must catch the failure
+// rather than treat the scrutinee as a value.
+func TestCallScrutineeCatchesFailure(t *testing.T) {
+	program := checkFile(t, "../../regress/emit-call-scrutinee-catch.quill")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = run().value();
+if (!ok) {
+  console.error('program failed', String(run().cause()[0]));
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if string(out) != `"caught clash"` {
+		t.Fatalf("got %s, want \"caught clash\"", out)
+	}
+}

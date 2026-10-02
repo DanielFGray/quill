@@ -571,15 +571,7 @@ func (e *emitter) matchPureEffect(n *checker.Match) string {
 }
 
 func (e *emitter) isEffectScrutinee(x checker.Expr) bool {
-	if isEffectType(x.Info().Type) {
-		return true
-	}
-	if name, ok := x.(*checker.Name); ok {
-		if t, ok := e.types[name.Text]; ok {
-			return isEffectType(t)
-		}
-	}
-	return false
+	return isEffectType(e.exprType(x))
 }
 
 func (e *emitter) effectMatch(scrut string, arms []checker.Arm) string {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // The shipped examples define the checker boundary: nine fragments/programs
@@ -99,6 +100,49 @@ func TestGenericConstructorSubstitution(t *testing.T) {
 	if len(diagnostics) > 0 {
 		t.Fatalf("generic constructor parameters were not specialized: %v", diagnostics)
 	}
+}
+
+func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+foreign readFile : string -> { file: readFile: string -> string }
+load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "empty", line: 0 }),
+    false -> readFile(path)
+  }
+}
+partial = match load("in.txt") {
+  ParseError { message: m } -> succeed(m)
+}
+`)
+	if len(diagnostics) > 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	for _, b := range program.Bindings {
+		if b.Name != "partial" {
+			continue
+		}
+		a, e, r, ok := effectArgs(b.Type)
+		if !ok {
+			t.Fatalf("partial is not an Effect: %s", types.Print(b.Type))
+		}
+		if _, found := findCase(e, "NoSuchFile"); !found {
+			t.Errorf("NoSuchFile missing from E: %s", types.Print(b.Type))
+		}
+		if _, found := findCase(e, "ParseError"); found {
+			t.Errorf("handled ParseError still in E: %s", types.Print(b.Type))
+		}
+		if strings.Contains(types.Print(r), "NoSuchFile") || !strings.Contains(types.Print(r), "file") {
+			t.Errorf("R must hold only the file capability: %s", types.Print(b.Type))
+		}
+		_ = a
+		return
+	}
+	t.Fatal("partial binding missing")
 }
 
 func TestRefOperationsUseDeclaredTypes(t *testing.T) {

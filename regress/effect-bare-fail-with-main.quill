@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: effect-bare-fail-with-main
+-- outcome: ACCEPTED
+-- feature: error-rows
+-- role: must-compile
+-- note: a bare fail binding beside an unrelated main checks; fail's A is an open type, not the empty row.
+error Oops { why: string }
+
+bad = fail(Oops { why: "x" })
+
+main = succeed(1)

@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: effect-partial-match-residual
+-- outcome: ACCEPTED
+-- feature: main-boundary
+-- role: must-compile
+-- note: after a partial match the unhandled tag stays in E and the requirements stay in R; internal/checker TestPartialMatchKeepsResidualInErrorRow pins the printed type.
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+
+foreign readFile : string -> { file: readFile: string -> string }
+
+load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load = path -> match path == "missing" {
+  true -> fail(NoSuchFile { path: path }),
+  false -> match path == "" {
+    true -> fail(ParseError { message: "empty path", line: 0 }),
+    false -> readFile(path)
+  }
+}
+
+partial = match load("in.txt") {
+  ParseError { message: m } -> succeed(m)
+}

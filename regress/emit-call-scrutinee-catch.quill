@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: emit-call-scrutinee-catch
+-- outcome: ACCEPTED
+-- feature: error-rows
+-- role: must-compile
+-- note: a match on a call to an Effect-returning function catches the failure; internal/emit TestCallScrutineeCatchesFailure runs this file under node.
+error Clash { why: string }
+error Other { why: string }
+
+work : int -> Effect[string, (Clash | Other), never]
+work = n -> match n == 0 {
+  true -> fail(Clash { why: "clash" }),
+  false -> match n == 1 {
+    true -> fail(Other { why: "other" }),
+    false -> succeed("fine")
+  }
+}
+
+main = match work(0) {
+  Clash { why: w } -> succeed("caught " ++ w),
+  Other { why: w } -> succeed(w)
+}
