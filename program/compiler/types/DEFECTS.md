@@ -7,24 +7,23 @@ The library is `types.quill`. The Go harness compiles each case with that librar
 
 The oracle is the 34 test functions in `internal/types/unify_test.go`.
 
-- 30 functions are ported and passing.
-- 3 functions have full-size executable assertions but fail in Node:
-  - `TestSharedSubtermsUnifyIsLinear`, depth 500.
-  - `TestDeepChainUnifies`, depth 2000.
-  - `TestPathologicalDoesNotHang`, depths 60 and 20000, with 2000 bindings.
+- 33 functions are ported and passing at full size, including
+  `TestSharedSubtermsUnifyIsLinear`, `TestDeepChainUnifies`, and
+  `TestPathologicalDoesNotHang` (depths 60 and 20000, 2000 bindings).
 - 1 function is not fully ported:
   - `TestUnifyChecksConstructorContract`. Its three malformed applications are
     tested in both operand forms. Its Go zero-value function and row nodes cannot
     be built with the current Quill `Type` representation.
 
-The three failing assertions remain in `TestCompilerTypesUnifierOracle`. Run:
+The oracle table is `TestCompilerTypesUnifierOracle` (31 subtests). Run:
 
 ```sh
 ./script/safe-go-test.sh ./program/ -run TestCompilerTypesUnifierOracle -v
 ```
 
 The Node process has a 60-second deadline. Input sizes and expected results are
-unchanged. The full test suite is therefore red, not complete.
+unchanged. `TestPathologicalDoesNotHang` takes about 11 s of it; see
+"Stack-safe execution".
 
 ## Closed gaps
 
@@ -57,136 +56,100 @@ unchanged. The full test suite is therefore red, not complete.
 
 ### Stack-safe execution
 
-The first failing operations are port artifacts. They are not all inherent
-recursion in the Go algorithm. A separate measurement also demonstrates a limit
-on genuine recursive descent in emitted Quill.
-
-| Full-size oracle | Failing input depth | Emitted failure site | Go at the same depth | Classification of the first failure |
-| --- | ---: | --- | --- | --- |
-| `TestSharedSubtermsUnifyIsLinear` | 500 | `program.mjs:926:74`, `pairSeen` | PASS, 0.00 s at Go's displayed precision | Artifact: recursive list lookup replaces Go's map lookup in `unify.go:162-170`. Recursive unifier descent remains underneath it. |
-| `TestDeepChainUnifies` | 2000 | `program.mjs:197:54`, `seenHas` | PASS, 0.01 s | Artifact: recursive list lookup replaces Go's visited-node map access in `unify.go:61-70`. The surrounding `register` descent is recursive in Go too. |
-| `TestPathologicalDoesNotHang` | 20000 | `program.mjs:93:32` and `1616:94`, `arrow`/`deepType` | PASS, 0.10 s for both subcases | Artifact: recursive construction replaces the loop in `unify_test.go:602-606`. This input never reaches unification, so its Quill unifier cost is unproven. |
-
-These line numbers are from the full-size oracle modules, not the diagnostic
-module below. Go times come from a fresh safe test run and include the original
-assertions. The 60-second Quill deadline remains in place. No stack flag, catch,
-reduced oracle input, or expected-error replacement is used. No trampoline has
-been applied to the production library or oracle.
-
-#### Tail positions and trampoline verdicts
-
-Quill does not optimize plain tail calls. In this direct port, Quill's lack of
-maps and loops turns Go map lookup into a recursive list scan, and a scan of
-length N retains at least N native call frames, plus match-dispatch frames.
-
-| Case | First failing operation | Structural descent after that operation | Trampoline verdict |
-| --- | --- | --- | --- |
-| Shared subterms, depth 500 | `pairSeen` calls itself in tail position. Go `seenPair` uses constant-time map access at `unify.go:162-170`, not a scan. | Go registration at `unify.go:90-93` is non-tail: more children and completion work remain. The recursive domain call at `189-191` is non-tail; the codomain return at `192` is tail position. The shared-chain builder is also non-tail. | No as a complete map-port fix: a tail trampoline would remove scan stack growth but leave linear lookup and quadratic aggregate scan cost. Structural descent needs continuation handling, not only tail-call elimination. |
-| Deep chain, depth 2000 | `seenHas` calls itself in tail position. Go registration uses the node map at `unify.go:61-70`. | The same non-tail registration at `90-93` remains. This chain grows through the domain, so unification repeatedly takes the non-tail call at `189-191`, not only the tail codomain call at `192`. | No as a complete map-port fix. Tail trampolining helps the scan's stack only. A continuation trampoline could also handle the non-tail structural walk. |
-| Pathological input, depth 20000 | `deepType` is non-tail: `arrow(tyBool)(...)` must run after recursion returns. Its Go counterpart is the builder loop at `unify_test.go:602-606`. | Construction fails before registration. If construction succeeds, registration at `unify.go:90-93` still needs completion continuations. The recursive builder grows through the codomain; a function-to-function walk would use the tail return at `192`, after the non-tail domain call at `189-191`. This case binds a variable to the deep type, so that comparison is not proof of its later binding/adjustment cost. | No for a tail-only trampoline. Yes for a continuation trampoline as a stack mechanism, or language iteration for the original builder. Neither fixes map cost or proves the full pathological case passes. |
-
-No second overflow after removing the first failing operation has been measured
-in these full-size oracle cases. Their later recursion is classified from source,
-not reported as an observed failure. The isolated structural-descent depth below
-demonstrates the execution risk; it is not a new depth limit for each oracle.
-
-Go does not guarantee proper tail-call optimization. Its growable goroutine
-stack explains why these recursive Go walks can pass without such optimization.
-
-#### Reproducible depth measurements
-
-`recursion_probes.quill` and `TestCompilerTypesRecursionMeasurements` separate
-construction, lookup, and descent. The harness runs each diagnostic depth in a
-fresh Node process, searches between 0 and 20000, and reruns both sides of the
-observed boundary. Stack overflow is an uncaught child-process error. The
-original oracle cases still fail the gate normally.
+Pure recursion in emitted Quill runs through the effect runtime's trampoline
+(`FlatMap` and `Succeed` in `effect.js`, advanced by `fiber.js`), so a recursive
+walk no longer overflows the native stack. `TestCompilerTypesRecursionMeasurements`
+finds no boundary to depth 20000 for tail recursion, construction, node and pair
+lookup, structural descent, and the shared and deep unifier chains. The one
+boundary left is the host-JavaScript control `uncurriedTail` (8944), which does
+not run through the trampoline and exists to show what the stack limit is.
 
 ```sh
 ./script/safe-go-test.sh ./program/ -run TestCompilerTypesRecursionMeasurements -v
 ```
 
-Round-0 measurements on Node v26.3.0 with default stack settings (emitted line
-numbers refer to that diagnostic module):
+All 31 oracle functions pass, including `TestPathologicalDoesNotHang`, with the
+original inputs and the 60-second Node deadline. No flag, catch, reduced input,
+or second calling convention is involved.
 
-| Diagnostic operation | Last passing depth | First failing depth | Emitted frame |
-| --- | ---: | ---: | --- |
-| Shared, same-shape unification | 441 | 442 | `program.mjs:164:42`, key comparison during pair lookup |
-| Plain, same-shape unification | 441 | 442 | `program.mjs:164:42`, key comparison during pair lookup |
-| Recursive pathological-style construction | 9236 | 9237 | `program.mjs:93:91`, `arrow` |
-| Node lookup, with its input built by a host loop | 4637 | 4638 | `program.mjs:180:47`, key comparison |
-| Pair lookup, with its input built by a host loop | 2980 | 2981 | `program.mjs:164:42`, key comparison |
-| Non-tail structural descent, without building or lookup | 3210 | 3211 | `program.mjs:1502:3`, `walkFunctions` |
-| Curried scalar tail recursion | 9631 | 9632 | `program.mjs:1486:63`, `countTail` |
-| Uncurried JavaScript scalar tail recursion | 8944 | 8945 | `measure.mjs:7:39` |
+The price of the trampoline is time, not stack. A pure loop
+(`count(n - 1)(acc + 1)`, 3,000,000 iterations, one process) takes 3.07 s, about
+1.0 million iterations per second. Each iteration builds and steps roughly six
+`FlatMap`/`Succeed` nodes. The measurement is one run on Node v26.3.0 against
+the emitter at the base commit; it is a cost, not a constant.
 
-The host loops prepare diagnostic inputs or inspect results; they do not replace
-any oracle operation. The non-tail descent visits a literal expected number of
-function nodes. Its Go counterpart uses the same recursive descent and passes
-at depth 20000 in 1.830239 ms in this run.
+#### Where `TestPathologicalDoesNotHang` spent its time
 
-The numbers depend on Node, emitted call structure, and available stack. They
-are measurements, not portable language constants. Two earlier measurements
-differed by one frame for scalar recursion and construction. The depth-442
-unification boundary was unchanged.
+Measured by running the case in a scratch module under `node --cpu-prof`,
+varying one size at a time. Times are whole-process wall seconds, including
+module evaluation, because the case runs at module load. `deep` is the type
+depth; `many` is the count of `manyBindings`.
 
-#### What limits the port and the language
+The profile at `deep=2000` had the fiber step loop on top and `keyEq` and
+`seenHas` as the hottest emitted functions: the visited-sets were cons lists
+scanned linearly, so each walk over a deep type was quadratic. Two
+structures caused it:
 
-The collection scans and input builder add recursion that Go does not have.
-Quill has no loop production in grammar P30-P44;
-`regress/geo-d3-while.quill` records the parse rejection.
-`Checker.installBuiltins` supplies Ref and effect constructors, but no map or
-iteration operation. A trampoline changes the calling convention, not the
-unifier algorithm. It can remove stack growth without repairing the different
-collection cost. Map support and iteration remain needed for a faithful cost
-model. These language changes are outside this slice's owned paths.
+1. The visited-sets in `adjust`, `collectEntries`, `collectRest`, and
+   `splitRowSeen`.
+2. The `resolve` memo, a list scanned by `resolvedLookup`.
 
-The existing effect runtime already has a trampoline: `effect.js:35-40`
-represents steps and parks, `FlatMap` at `77-88` installs continuations, and
-`fiber.js:178-205` advances them without a native call per recursive link.
-It can support both tail recursion and non-tail recursion with pending work.
-The diagnostic `countTailEffect` and `buildFunctionsEffect` both pass at depth
-20000. They take 35.27 ms and 76.80 ms, respectively, including Node startup
-in the measured run. The builder retains arrow construction after recursion.
-Removing their initial delayed bind makes both diagnostic assertions fail with
-stack overflow at that same depth. The delay was restored before reporting.
+| Size | Before | Visited-sets are Maps | Plus `resolve` memo is a Map |
+| --- | ---: | ---: | ---: |
+| deep 500, many 0 | 2.07 s | 0.50 s | |
+| deep 2000, many 0 | 18.1 s | 0.62 s | |
+| deep 4000, many 0 | 62.8 s | 0.80 s | |
+| deep 500, many 400 | 4.50 s | | 2.26 s |
+| deep 2000, many 400 | 12.3 s | 13.6 s | 2.70 s |
+| deep 4000, many 400 | | 57.0 s | 3.24 s |
+| deep 2000, many 800 | | | 5.47 s |
+| deep 20000, many 2000 (the oracle size) | over 100 s, killed | | 35.4 s |
 
-This proves the mechanism, not an oracle fix. Direct use changes plain return
-types to `Effect` and requires callers to sequence them. There is no Quill
-builtin that runs an Effect and returns its plain value; the emitter calls
-JavaScript `Run` at the program boundary. Using the mechanism transparently for
-plain recursion needs compiler-generated continuations and a driver boundary,
-or an explicit library-wide effect API change. No such change was made in this
-slice. A tail-only trampoline would not handle the builder and registration's
-pending work; a continuation trampoline can.
+Converting only the visited-sets fixed the `many = 0` rows and left the
+`many > 0` rows quadratic in depth, which is why the earlier Map conversion of
+unify's seen-pairs did not move the number: `resolve` was the other scan.
 
-There is also an inherent execution limit. Go `register`, `unifyNodes`, and
-`adjustSeen` contain recursive structural descent. Emitted Quill uses native
-JavaScript calls for that descent. The isolated depth-3211 failure proves this
-limit without the port's builder or collection scans. This part is a limit of
-the language as compiled today, not a mistake in the tested recursive algorithm.
-A Quill user should expect such a walk to fail at depth 3211 in this measured
-environment, while its Go counterpart succeeds at depth 20000. The current
-unifier fails earlier, at depth 442, because lookup and descent share the stack.
+The variable table (`vars`, read by `getVar`) was the next scan: a list searched
+by name, growing with `many`. It is now a Map keyed by name. `Map` has no delete,
+so the slot type `VarSlot` carries `NoVar`, and rewinding a new name
+(`UndoForget`) writes `NoVar`.
 
-Currying is not established as the primary cause. The scalar curried and
-uncurried controls both overflow; the curried control reaches slightly farther
-in this run. Intermediate argument closures return before later arguments run.
-Recursive calls and match-dispatch IIFEs retain native frames. These measurements
-do not quantify closure allocation or prove that uncurrying the compiler would
-fix the unifier.
+Measured alone, whole-process wall time, on the emitter in the tree at that time.
+That emitter ran the list version slower than the round-1 emitter, so "list"
+here differs from the table above.
 
-The necessary language/compiler/runtime work is outside this slice's owned
-paths. No unifier algorithm or original oracle assertion was changed to conceal
-these limits. The full gate remains red.
+| Size | Variable table a list | Variable table a Map |
+| --- | ---: | ---: |
+| deep 500, many 400 | 6.7 s | 1.4 s |
+| deep 2000, many 400 | 38.8 s | 2.1 s |
+| deep 2000, many 800 | 46.0 s | 2.9 s |
+| deep 20000, many 2000 (the oracle size) | over 110 s, killed | 12.8 s |
+
+Inside the full `./program/` run the case takes 11.3 s against the 60-second
+deadline. At the oracle size the profile is now `Map` key tokenization
+(`compositeData`, `hashTokens`, about a third), fiber overhead, and garbage
+collection. The printer's list does not appear in it.
 
 ### Maps and string ordering
 
-Go uses maps for variables and visited nodes, and sorts row labels. Quill uses
-Ref-held lists. Lookup is linear. Shared-member matching uses label lookup rather
-than Go's sorted two-pointer merge. Growth sets and substitutions have the same
-meaning, but the cost and first diagnostic for multiple bad members can differ.
-The test named `TestSharedSubtermsUnifyIsLinear` does not establish linear cost for
-this port; it currently fails at the original size.
+Go keeps variables and visited nodes in maps and sorts row labels. Quill now
+matches Go for every grow-only visited-set and memo: unify's seen-pairs, the
+visited-sets in `adjust`, `collectEntries`, `collectRest`, and `splitRowSeen`,
+and the `resolve` memo are `Map`s keyed by `nodeKey` through `markSeen`,
+`memoLookup`, and `memoRemember`. A `NoKey` node has no identity and is never
+recorded, as in `keyEq`. The variable table is a `Map` keyed by name.
+
+Two structures are still lists, with a linear lookup:
+
+- The printer's `visiting` list. It is path-scoped: an entry leaves when the
+  walk returns. `Map` has no delete, so a grow-only map cannot express it. The
+  printer is not on the unify path.
+- `freshMap` in `Instantiate`, by name; it is bounded by the distinct variables
+  in one type, not by depth.
+
+Shared-member matching uses label lookup rather than Go's sorted two-pointer
+merge. Growth sets and substitutions have the same meaning, but the cost and
+first diagnostic for multiple bad members can differ.
 
 Print retains spine order. Lacks constraints are sets without a sorted storage
 order. Go's printer and lack lists are sorted. Exact sorted diagnostics are not

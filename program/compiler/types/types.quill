@@ -49,7 +49,7 @@ type Undo =
   | UndoSetBound { cell: Ref[OptionType], prior: OptionType }
   | UndoSetLevel { cell: Ref[int], prior: int }
   | UndoSetLacks { cell: Ref[List[string]], prior: List[string] }
-  | UndoForget { cells: Ref[List[VarCell]], name: string }
+  | UndoForget { vars: Map[string, VarSlot], name: string }
 
 type VarCell =
   | MkVar {
@@ -60,9 +60,14 @@ type VarCell =
       lacks: Ref[List[string]]
     }
 
+-- A variable table slot. Map has no delete, so rewinding a new name writes NoVar.
+type VarSlot =
+  | NoVar
+  | SomeVar { cell: VarCell }
+
 type Unifier =
   | MkUnifier {
-      vars: Ref[List[VarCell]],
+      vars: Map[string, VarSlot],
       trail: Ref[List[Undo]],
       pos: Ref[List[string]],
       supply: Ref[int],
@@ -317,6 +322,23 @@ keyEq = a -> b ->
     }
   }
 
+-- A visited-set that only grows is a Map keyed by nodeKey, as unify's seen-pairs
+-- are: Go's adjustSeen and splitRow keep theirs in a hash map, and a linear scan
+-- over a 20000-deep type makes every walk quadratic. markSeen records the key and
+-- says whether it was new. A NoKey node has no identity, so it is always new.
+markSeen = seen -> key -> match key {
+  NoKey -> yes,
+  KeyPair { parts: parts } -> markKey(seen)(key),
+  KeyApply { args: args } -> markKey(seen)(key)
+}
+
+markKey = seen -> key -> match Map.has(seen)(key) {
+  true -> no,
+  false -> seq(Map.set(seen)(key)(yes))(yes)
+}
+
+-- The printer's visiting-list is path-scoped (an entry leaves when the walk
+-- returns), which a grow-only Map cannot express, so it stays a list.
 let rec seenHas = seen -> key ->
   match seen {
     Nil -> no,
@@ -382,18 +404,18 @@ sameCon = a -> b ->
 
 let rec collectEntries = t -> seen ->
   match t {
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> match seenHas(seen)(nodeKey(t)) {
-      true -> Nil,
-      false -> Cons {
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+      false -> Nil,
+      true -> Cons {
         head: MkEntry { label: lab, valueType: rowValue(parts), variance: variance },
-        tail: collectEntries(rowTail(parts))(Cons { head: nodeKey(t), tail: seen })
+        tail: collectEntries(rowTail(parts))(seen)
       }
     },
-    TyRowCase { label: lab, variance: variance, parts: parts } -> match seenHas(seen)(nodeKey(t)) {
-      true -> Nil,
-      false -> Cons {
+    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+      false -> Nil,
+      true -> Cons {
         head: MkEntry { label: lab, valueType: rowValue(parts), variance: variance },
-        tail: collectEntries(rowTail(parts))(Cons { head: nodeKey(t), tail: seen })
+        tail: collectEntries(rowTail(parts))(seen)
       }
     },
     TyRowEmpty -> Nil,
@@ -406,13 +428,13 @@ let rec collectEntries = t -> seen ->
 
 let rec collectRest = t -> seen ->
   match t {
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> match seenHas(seen)(nodeKey(t)) {
-      true -> t,
-      false -> collectRest(rowTail(parts))(Cons { head: nodeKey(t), tail: seen })
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+      false -> t,
+      true -> collectRest(rowTail(parts))(seen)
     },
-    TyRowCase { label: lab, variance: variance, parts: parts } -> match seenHas(seen)(nodeKey(t)) {
-      true -> t,
-      false -> collectRest(rowTail(parts))(Cons { head: nodeKey(t), tail: seen })
+    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+      false -> t,
+      true -> collectRest(rowTail(parts))(seen)
     },
     TyRowEmpty -> TyRowEmpty,
     TyPrim { name: n } -> t,
@@ -422,8 +444,8 @@ let rec collectRest = t -> seen ->
     TyApply { con: con, args: args } -> t
   }
 
-flattenMembers = t -> collectEntries(t)(Nil)
-flattenRest = t -> collectRest(t)(Nil)
+flattenMembers = t -> collectEntries(t)(Map.new(()))
+flattenRest = t -> collectRest(t)(Map.new(()))
 
 let rec entryMatches = e -> other ->
   match e {
@@ -790,7 +812,7 @@ pub printType = t -> printTypeSeen(t)(0)(Nil)
 
 -- Unifier: trail is a Ref holding undo steps; failure rewinds by applying them.
 makeUnifier = ignored -> MkUnifier {
-  vars: Ref.new(Nil),
+  vars: Map.new(()),
   trail: Ref.new(Nil),
   pos: Ref.new(Nil),
   supply: Ref.new(0),
@@ -811,7 +833,7 @@ applyUndo = step ->
     UndoSetBound { cell: cell, prior: prior } -> Ref.set(cell, prior),
     UndoSetLevel { cell: cell, prior: prior } -> Ref.set(cell, prior),
     UndoSetLacks { cell: cell, prior: prior } -> Ref.set(cell, prior),
-    UndoForget { cells: cells, name: name } -> Ref.set(cells, forgetVar(Ref.get(cells))(name))
+    UndoForget { vars: vars, name: name } -> Map.set(vars)(name)(NoVar)
   }
 
 let rec rewindSteps = steps ->
@@ -826,16 +848,7 @@ rewind = u ->
       seq(rewindSteps(Ref.get(trail)))(Ref.set(trail, Nil))
   }
 
-let rec getVar = cells -> name ->
-  match cells {
-    Nil -> Nil,
-    Cons { head: h, tail: t } -> match h {
-      MkVar { name: n, row: row, level: level, bound: bound, lacks: lacks } -> match n == name {
-        true -> Cons { head: h, tail: Nil },
-        false -> getVar(t)(name)
-      }
-    }
-  }
+getVar = vars -> name -> Map.get(vars)(name)(NoVar)
 
 mkFreshVar = name -> row -> lvl -> lacks ->
   MkVar {
@@ -848,15 +861,16 @@ mkFreshVar = name -> row -> lvl -> lacks ->
 
 ensureVar = u -> name -> row -> lvl -> lacks ->
   match u {
-    MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(Ref.get(vars))(name) {
-      Cons { head: existing, tail: rest } -> seq(addCellLacks(u)(existing)(lacks))(existing),
-      Nil -> insertVar(u)(vars)(mkFreshVar(name)(row)(lvl)(lacks))
+    MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(name) {
+      SomeVar { cell: existing } -> seq(addCellLacks(u)(existing)(lacks))(existing),
+      NoVar -> insertVar(u)(vars)(mkFreshVar(name)(row)(lvl)(lacks))
     }
   }
 
+-- The trail owns new names as well as mutations. Supply does not rewind.
 insertVar = u -> vars -> cell -> match cell {
-  MkVar { name: name } -> seq(pushUndo(u)(UndoForget { cells: vars, name: name }))(
-    seq(Ref.set(vars, Cons { head: cell, tail: Ref.get(vars) }))(cell)
+  MkVar { name: name } -> seq(pushUndo(u)(UndoForget { vars: vars, name: name }))(
+    seq(Map.set(vars)(name)(SomeVar { cell: cell }))(cell)
   )
 }
 
@@ -877,9 +891,9 @@ bindCell = u -> cell -> typ ->
 let rec deref = u -> t ->
   match t {
     TyVar { name: n, level: lv } -> match u {
-      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(Ref.get(vars))(n) {
-        Nil -> t,
-        Cons { head: cell, tail: rest } -> match cell {
+      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(n) {
+        NoVar -> t,
+        SomeVar { cell: cell } -> match cell {
           MkVar { name: cn, row: row, level: clevel, bound: bound, lacks: lacks } -> match Ref.get(bound) {
             NoType -> varAsType(cell),
             SomeType { typ: typ } -> deref(u)(typ)
@@ -888,9 +902,9 @@ let rec deref = u -> t ->
       }
     },
     TyRowVar { name: n, level: lv, lacks: lacks } -> match u {
-      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(Ref.get(vars))(n) {
-        Nil -> t,
-        Cons { head: cell, tail: rest } -> match cell {
+      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(n) {
+        NoVar -> t,
+        SomeVar { cell: cell } -> match cell {
           MkVar { name: cn, row: row, level: clevel, bound: bound, lacks: clacks } -> match Ref.get(bound) {
             NoType -> varAsType(cell),
             SomeType { typ: typ } -> deref(u)(typ)
@@ -1017,7 +1031,7 @@ pub unifyAll = u -> left -> right ->
       )))
   }
 
-pub resolve = u -> t -> resolveSeen(u)(t)(Ref.new(Nil))
+pub resolve = u -> t -> resolveSeen(u)(t)(Map.new(()))
 
 pub errorText = u -> result -> match result {
   Ok -> "",
@@ -1034,18 +1048,6 @@ let rec pathText = path -> match path {
   Nil -> "",
   Cons { head: h, tail: t } -> ", at " ++ h ++ pathText(t)
 }
-
--- The trail owns new names as well as mutations. Supply does not rewind.
-let rec forgetVar = cells -> name ->
-  match cells {
-    Nil -> Nil,
-    Cons { head: cell, tail: rest } -> match cell {
-      MkVar { name: n } -> match n == name {
-        true -> rest,
-        false -> Cons { head: cell, tail: forgetVar(rest)(name) }
-      }
-    }
-  }
 
 addCellLacks = u -> cell -> labels ->
   match cell {
@@ -1280,11 +1282,9 @@ let rec checkKinds = u -> params -> args -> match params {
 }
 
 let rec adjust = u -> cell -> t -> seen ->
-  match seenHas(Ref.get(seen))(nodeKey(t)) {
-    true -> Ok,
-    false -> seq(Ref.set(seen, Cons { head: nodeKey(t), tail: Ref.get(seen) }))(
-      adjustNode(u)(cell)(t)(seen)
-    )
+  match markSeen(seen)(nodeKey(t)) {
+    false -> Ok,
+    true -> adjustNode(u)(cell)(t)(seen)
   }
 
 adjustNode = u -> cell -> t -> seen -> match t {
@@ -1357,7 +1357,7 @@ let rec adjustEntries = u -> cell -> entries -> seen -> match entries {
   }
 }
 
-bindChecked = u -> cell -> t -> match adjust(u)(cell)(t)(Ref.new(Nil)) {
+bindChecked = u -> cell -> t -> match adjust(u)(cell)(t)(Map.new(())) {
   Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path },
   Ok -> match cell {
     MkVar { row: row, lacks: lacks } -> match row {
@@ -1445,10 +1445,10 @@ bindRowCells = u -> young -> old -> match young {
   }
 }
 
-splitRow = t -> splitRowSeen(t)(RecordNotation)(Nil)(Nil)
-let rec splitRowSeen = t -> notation -> entries -> seen -> match seenHas(seen)(nodeKey(t)) {
-  true -> RowBad { reason: "row contains a cycle" },
-  false -> match t {
+splitRow = t -> splitRowSeen(t)(RecordNotation)(Nil)(Map.new(()))
+let rec splitRowSeen = t -> notation -> entries -> seen -> match markSeen(seen)(nodeKey(t)) {
+  false -> RowBad { reason: "row contains a cycle" },
+  true -> match t {
     TyRowEmpty -> RowOk { entries: entries, rest: t, notation: notation },
     TyRowVar { name: n, level: lv, lacks: lacks } -> RowOk { entries: entries, rest: t, notation: notation },
     TyRowExtend { label: lab, variance: variance, parts: parts } -> splitMember(t)(lab)(variance)(parts)(RecordNotation)(notation)(entries)(seen),
@@ -1479,7 +1479,7 @@ splitMember = t -> lab -> variance -> parts -> form -> notation -> entries -> se
 splitNext = t -> lab -> variance -> parts -> form -> entries -> seen ->
   splitRowSeen(rowTail(parts))(form)(
     Cons { head: MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, tail: entries }
-  )(Cons { head: nodeKey(t), tail: seen })
+  )(seen)
 
 type MergeResult =
   | Merged { onlyLeft: List[Entry], onlyRight: List[Entry] }
@@ -1639,24 +1639,25 @@ let rec freshRow = u -> lacks -> match u {
   )
 }
 freshRowName = u -> lacks -> name -> match u {
-  MkUnifier { vars: vars, level: level } -> match getVar(Ref.get(vars))(name) {
-    Cons { head: h, tail: t } -> freshRow(u)(lacks),
-    Nil -> varAsType(ensureVar(u)(name)(yes)(Ref.get(level))(lacks))
+  MkUnifier { vars: vars, level: level } -> match getVar(vars)(name) {
+    SomeVar { cell: h } -> freshRow(u)(lacks),
+    NoVar -> varAsType(ensureVar(u)(name)(yes)(Ref.get(level))(lacks))
   }
 }
 
-type ResolvedNode =
-  | Resolved { key: NodeKey, typ: Type }
-let rec resolvedLookup = nodes -> key -> match nodes {
-  Nil -> NoType,
-  Cons { head: node, tail: rest } -> match node {
-    Resolved { key: k, typ: t } -> match keyEq(k)(key) {
-      true -> SomeType { typ: t },
-      false -> resolvedLookup(rest)(key)
-    }
-  }
+-- resolve memoises each pair or application node by its nodeKey in a Map; a NoKey
+-- node has no identity and is never memoised.
+memoLookup = memo -> key -> match key {
+  NoKey -> NoType,
+  KeyPair { parts: parts } -> Map.get(memo)(key)(NoType),
+  KeyApply { args: args } -> Map.get(memo)(key)(NoType)
 }
-let rec resolveSeen = u -> t -> memo -> match resolvedLookup(Ref.get(memo))(nodeKey(t)) {
+memoRemember = memo -> key -> result -> match key {
+  NoKey -> memo,
+  KeyPair { parts: parts } -> seq(Map.set(memo)(key)(SomeType { typ: result }))(memo),
+  KeyApply { args: args } -> seq(Map.set(memo)(key)(SomeType { typ: result }))(memo)
+}
+let rec resolveSeen = u -> t -> memo -> match memoLookup(memo)(nodeKey(t)) {
   SomeType { typ: typ } -> typ,
   NoType -> resolveNode(u)(t)(memo)
 }
@@ -1698,7 +1699,7 @@ copyPairNode = t -> parts -> match t {
   TyApply { con: con, args: args } -> t
 }
 resolvePairResult = u -> t -> source -> memo -> parts -> result ->
-  seq(Ref.set(memo, Cons { head: Resolved { key: nodeKey(t), typ: result }, tail: Ref.get(memo) }))(
+  seq(memoRemember(memo)(nodeKey(t))(result))(
     seq(Ref.set(parts, resolvePairParts(u)(Ref.get(source))(memo)))(result)
   )
 let rec resolvePairParts = u -> pair -> memo -> match pair {
@@ -1712,7 +1713,7 @@ let rec resolvePairParts = u -> pair -> memo -> match pair {
 resolveApplication = u -> t -> con -> source -> memo -> args ->
   resolveApplicationResult(u)(t)(source)(memo)(args)(TyApply { con: con, args: args })
 resolveApplicationResult = u -> t -> source -> memo -> args -> result ->
-  seq(Ref.set(memo, Cons { head: Resolved { key: nodeKey(t), typ: result }, tail: Ref.get(memo) }))(
+  seq(memoRemember(memo)(nodeKey(t))(result))(
     seq(Ref.set(args, resolveArgs(u)(Ref.get(source))(memo)))(result)
   )
 let rec resolveArgs = u -> args -> memo -> match args {
