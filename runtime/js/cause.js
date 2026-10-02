@@ -1,5 +1,3 @@
-'use strict';
-
 // The three channels a cause travels on. Go numbers them with an int enum; the
 // names are here so a cause reads the same in a log as it does in the spec.
 const FAILURE = 'typed-failure';
@@ -176,7 +174,7 @@ function Failed(cause) {
   return new Exit(EXIT_BUILT, undefined, cause);
 }
 
-module.exports = {
+export {
   Cause,
   Exit,
   FailCause,

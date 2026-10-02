@@ -1,6 +1,4 @@
-'use strict';
-
-const {
+import {
   FlatMap,
   fromProgram,
   valueProgram,
@@ -8,7 +6,7 @@ const {
   pushService,
   popService,
   bind,
-} = require('./effect.js');
+} from './effect.js';
 
 // AcquireRelease is the bracket: acquire a resource, use it, and release it on
 // every way out. Release runs on success, on a typed failure, on a defect, and on
@@ -36,7 +34,7 @@ function AcquireRelease(acquire, use, release) {
 // and provide pushes and pops. It is a bracket over that stack, so a self that
 // fails, dies, or is interrupted leaves the row as it found it. It lives beside
 // AcquireRelease because that is the shape it is made of, which is also what keeps
-// this runtime's requires a straight line instead of a cycle between two modules
+// this runtime's imports a straight line instead of a cycle between two modules
 // that both reach for each other.
 function Provide(self, key, value) {
   return AcquireRelease(
@@ -72,4 +70,4 @@ function releaseThen(release, outcome) {
   );
 }
 
-module.exports = { AcquireRelease, Provide };
+export { AcquireRelease, Provide };

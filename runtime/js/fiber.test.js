@@ -1,10 +1,8 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const { Succeed, FlatMap, Sync, Ok, Run, Scheduler, Suspend, Interrupt } = require('./index.js');
-const { eventLog, value, cause, mustExit } = require('./fixture.js');
+import { Succeed, FlatMap, Sync, Ok, Run, Scheduler, Suspend, Interrupt } from './index.js';
+import { eventLog, value, cause, mustExit } from './fixture.js';
 
 test('a scheduler runs a ready fiber to completion', () => {
   const scheduler = new Scheduler();

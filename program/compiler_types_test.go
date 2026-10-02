@@ -241,7 +241,7 @@ func measureCompilerTypesDepth(t *testing.T, runner, name string, depth int) (bo
 
 const recursionMeasurementRunner = `
 import * as q from './program.mjs';
-import runtime from RUNTIME_MODULE;
+import * as runtime from RUNTIME_MODULE;
 const { Run } = runtime;
 const [name, text] = process.argv.slice(2);
 const depth = Number(text);

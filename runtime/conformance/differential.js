@@ -1,5 +1,3 @@
-'use strict';
-
 // differential.js runs the corpus through the JavaScript runtime and reports what
 // each case ended in, in the same shape run.go reports for the Go runtime, so the
 // two can be compared without either knowing what the other did.
@@ -20,8 +18,8 @@
 
 // Map here is the language's, and the runtime's combinator of the same name is
 // rt.Map, so a reader is never left wondering which one a line means.
-const rt = require('../js/index.js');
-const { dataMapResult } = require('./data_map.js');
+import * as rt from '../js/index.js';
+import { dataMapResult } from './data_map.js';
 
 // The corpus's value shapes. A value in the corpus is null, a whole number, text,
 // or one of these, and each side builds its own from the shared description: a Go

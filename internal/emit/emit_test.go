@@ -51,8 +51,13 @@ add = x -> y -> x + y
 total = add(1)(2)
 `)
 	src := Emit(program, absRuntime(t))
-	if !strings.Contains(src, `import { createRequire } from "node:module"`) {
-		t.Fatal("want ES module import")
+	if !strings.Contains(src, "} from \""+absRuntime(t)+"\";") {
+		t.Fatal("want one named import of the runtime")
+	}
+	for _, banned := range []string{"require", "createRequire", "node:"} {
+		if strings.Contains(src, banned) {
+			t.Fatalf("emitted module mentions %q: it must run in a browser", banned)
+		}
 	}
 	if !strings.Contains(src, "export {") {
 		t.Fatal("want export")

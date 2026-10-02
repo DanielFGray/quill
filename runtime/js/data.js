@@ -1,6 +1,4 @@
-'use strict';
-
-const { refIdentity } = require('./ref.js');
+import { refIdentity } from './ref.js';
 
 function DataEqual(left, right) {
   const kind = typeof left;
@@ -86,4 +84,4 @@ function hashTokens(tokens) {
   return hash >>> 0;
 }
 
-module.exports = { DataEqual, dataTokens, equalTokens, hashTokens };
+export { DataEqual, dataTokens, equalTokens, hashTokens };

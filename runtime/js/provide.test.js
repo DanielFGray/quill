@@ -1,9 +1,7 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const {
+import {
   Succeed,
   Fail,
   Die,
@@ -18,8 +16,8 @@ const {
   Service,
   Provide,
   AcquireRelease,
-} = require('./index.js');
-const { Clock, Invalid, value, cause, mustExit } = require('./fixture.js');
+} from './index.js';
+import { Clock, Invalid, value, cause, mustExit } from './fixture.js';
 
 const host = (entries) => new Map(entries);
 

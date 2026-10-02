@@ -1,9 +1,7 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const {
+import {
   Succeed,
   Fail,
   Die,
@@ -19,8 +17,8 @@ const {
   Interrupt,
   OnInterrupt,
   Service,
-} = require('./index.js');
-const {
+} from './index.js';
+import {
   NotFound,
   Invalid,
   Clock,
@@ -28,7 +26,7 @@ const {
   value,
   cause,
   mustExit,
-} = require('./fixture.js');
+} from './fixture.js';
 
 test('a succeed is a success with its value', () => {
   assert.equal(value(assert, Run(Succeed(42))), 42);

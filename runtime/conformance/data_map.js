@@ -1,6 +1,4 @@
-'use strict';
-
-const rt = require('../js/index.js');
+import * as rt from '../js/index.js';
 
 function dataMapResult(operation, depth = 0) {
   const table = rt.MapNew();
@@ -35,4 +33,4 @@ function dataMapResult(operation, depth = 0) {
   }
 }
 
-module.exports = { dataMapResult };
+export { dataMapResult };

@@ -1,7 +1,5 @@
-'use strict';
-
-const { DieCause, InterruptCause, Succeeded, Failed } = require('./cause.js');
-const { failureProgram } = require('./effect.js');
+import { DieCause, InterruptCause, Succeeded, Failed } from './cause.js';
+import { failureProgram } from './effect.js';
 
 // The two defects the machine raises about itself. Only a step that returned
 // nothing, or a function that returned a zero Effect, can produce the first, and
@@ -246,4 +244,4 @@ function messageOf(thrown) {
   return String(thrown);
 }
 
-module.exports = { Run, Scheduler, Fiber };
+export { Run, Scheduler, Fiber };

@@ -1,9 +1,7 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const {
+import {
   Succeed,
   Fail,
   Die,
@@ -18,8 +16,8 @@ const {
   Interrupt,
   AcquireRelease,
   OnInterrupt,
-} = require('./index.js');
-const { Invalid, eventLog, value, cause, mustExit } = require('./fixture.js');
+} from './index.js';
+import { Invalid, eventLog, value, cause, mustExit } from './fixture.js';
 
 // The Go package counts the goroutines before and after a hundred runs of a
 // computation that parks on nothing, because a runtime that leaves one behind per

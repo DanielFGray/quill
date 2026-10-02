@@ -1,9 +1,7 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const {
+import {
   Succeed,
   Fail,
   Die,
@@ -16,8 +14,8 @@ const {
   Scheduler,
   Suspend,
   AcquireRelease,
-} = require('./index.js');
-const { Invalid, eventLog, value, cause, mustExit, endingEffect } = require('./fixture.js');
+} from './index.js';
+import { Invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
 
 // A release is built by calling a function, and calling it is not the same as
 // running it. The release of a bracket is called on the release path alone, so the

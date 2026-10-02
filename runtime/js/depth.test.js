@@ -1,10 +1,8 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireRelease } = require('./index.js');
-const { value, stackDepth, MAX_STACK_DEPTH } = require('./fixture.js');
+import { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireRelease } from './index.js';
+import { value, stackDepth, MAX_STACK_DEPTH } from './fixture.js';
 
 // A chain of flatMaps must not turn into a chain of stack frames. The interpreter
 // keeps its continuations on an array, so the depth of the chain costs that array

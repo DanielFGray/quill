@@ -1,17 +1,15 @@
-'use strict';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-
-const {
+import {
   Cause,
   FailCause,
   DieCause,
   InterruptCause,
   Succeeded,
   Failed,
-} = require('./index.js');
-const { value, cause } = require('./fixture.js');
+} from './index.js';
+import { value, cause } from './fixture.js';
 
 test('a die is a defect and not a typed failure', () => {
   const exit = Failed(DieCause('index out of range'));

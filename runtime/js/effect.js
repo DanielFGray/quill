@@ -1,6 +1,4 @@
-'use strict';
-
-const { FailCause, DieCause, InterruptCause } = require('./cause.js');
+import { FailCause, DieCause, InterruptCause } from './cause.js';
 
 // Effect is a description of a computation, not a running one. Nothing in an
 // Effect happens until Run or a scheduler runs it, so an Effect is a value: it
@@ -253,7 +251,7 @@ function Service(key) {
 }
 
 // Provide is a bracket over the service stack, so it lives in scope.js with the
-// bracket it is built from. Keeping it there is what leaves the requires in this
+// bracket it is built from. Keeping it there is what leaves the imports in this
 // runtime a straight line, which a cycle between two modules that both reach for
 // each other would not.
 
@@ -304,7 +302,7 @@ function resultProgram(result) {
     : failureProgram(FailCause(result.error));
 }
 
-module.exports = {
+export {
   Succeed,
   Fail,
   Die,

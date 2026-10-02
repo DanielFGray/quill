@@ -14,8 +14,10 @@ import (
 	"quill/internal/types"
 )
 
-// Emit renders program as an ES module. runtimeRequire is the path passed to
-// createRequire(...).require, typically an absolute path to runtime/js/index.js.
+// Emit renders program as an ES module. runtimeSpecifier is the specifier the
+// module imports the runtime from: an absolute file path or a URL, typically the
+// path of runtime/js/index.js. The one import form runs under node and in a
+// browser, so the output names no node built-in.
 //
 // Types are erased. ADT and error constructors become tagged objects with a
 // string `tag` field and a Tag() method (so CatchTag can narrow them). Top-level
@@ -26,9 +28,9 @@ import (
 // trampoline: a Quill function returns an Effect when fully applied, and each
 // call is a FlatMap step so recursion does not grow the native stack. Effect-
 // typed source is unchanged. Top-level pure bindings are forced with Run once.
-func Emit(program *checker.Program, runtimeRequire string) string {
+func Emit(program *checker.Program, runtimeSpecifier string) string {
 	e := &emitter{
-		runtime: runtimeRequire,
+		runtime: runtimeSpecifier,
 		locals:  map[string]bool{},
 	}
 	return e.file(program)
@@ -63,9 +65,7 @@ func (e *emitter) file(program *checker.Program) string {
 			e.locals[name] = true
 		}
 	}
-	b.WriteString(`import { createRequire } from "node:module";` + "\n")
-	b.WriteString("const require = createRequire(import.meta.url);\n")
-	fmt.Fprintf(&b, "const { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual: $dataEqual, MapNew: $mapNew, MapHas: $mapHas, MapGet: $mapGet, MapSet: $mapSet } = require(%s);\n\n", strconv.Quote(e.runtime))
+	fmt.Fprintf(&b, "import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
 	b.WriteString(`function $force(eff) {
   const exit = Run(eff);
   const [value, ok] = exit.value();

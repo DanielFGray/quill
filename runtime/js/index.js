@@ -1,5 +1,3 @@
-'use strict';
-
 // The public surface of the JavaScript runtime, a port of the Go package at
 // internal/runtime. The Go names of exported functions are kept unchanged, so the
 // two can be read side by side and a change to one is a change to the other: the
@@ -21,59 +19,45 @@
 //
 // A program is never handed one of the machine classes: a Fiber comes back from
 // Fork, and the programs a program builds go through the constructors below.
-const cause = require('./cause.js');
-const effect = require('./effect.js');
-const scope = require('./scope.js');
-const fiber = require('./fiber.js');
-const ref = require('./ref.js');
-const data = require('./data.js');
-const valueMap = require('./value_map.js');
 
-module.exports = {
-  // Cause and Exit are the two results a computation ends in, and the constructors
-  // are the only way to build either, so a cause carries a value for its own
-  // channel and nothing for the other two.
-  Cause: cause.Cause,
-  Exit: cause.Exit,
-  FailCause: cause.FailCause,
-  DieCause: cause.DieCause,
-  InterruptCause: cause.InterruptCause,
-  Succeeded: cause.Succeeded,
-  Failed: cause.Failed,
-  Ok: cause.Ok,
-  Err: cause.Err,
+// Cause and Exit are the two results a computation ends in, and the constructors
+// are the only way to build either, so a cause carries a value for its own
+// channel and nothing for the other two.
+export {
+  Cause,
+  Exit,
+  FailCause,
+  DieCause,
+  InterruptCause,
+  Succeeded,
+  Failed,
+  Ok,
+  Err,
+} from './cause.js';
 
-  // The effect constructors. An Effect is a plain object carrying a program, with
-  // its value and error types erased, exactly as the Go interpreter erases them.
-  Succeed: effect.Succeed,
-  Fail: effect.Fail,
-  Die: effect.Die,
-  Map: effect.Map,
-  FlatMap: effect.FlatMap,
-  Catch: effect.Catch,
-  CatchTag: effect.CatchTag,
-  Sync: effect.Sync,
-  Suspend: effect.Suspend,
-  Interrupt: effect.Interrupt,
-  OnInterrupt: effect.OnInterrupt,
-  Service: effect.Service,
+// The effect constructors. An Effect is a plain object carrying a program, with
+// its value and error types erased, exactly as the Go interpreter erases them.
+export {
+  Succeed,
+  Fail,
+  Die,
+  Map,
+  FlatMap,
+  Catch,
+  CatchTag,
+  Sync,
+  Suspend,
+  Interrupt,
+  OnInterrupt,
+  Service,
+} from './effect.js';
 
-  RefNew: ref.RefNew,
-  RefGet: ref.RefGet,
-  RefSet: ref.RefSet,
-  RefEq: ref.RefEq,
-  DataEqual: data.DataEqual,
-  MapNew: valueMap.MapNew,
-  MapHas: valueMap.MapHas,
-  MapGet: valueMap.MapGet,
-  MapSet: valueMap.MapSet,
+export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
+export { DataEqual } from './data.js';
+export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
 
-  // The bracket and the row it holds.
-  AcquireRelease: scope.AcquireRelease,
-  Provide: scope.Provide,
+// The bracket and the row it holds.
+export { AcquireRelease, Provide } from './scope.js';
 
-  // The machine.
-  Run: fiber.Run,
-  Scheduler: fiber.Scheduler,
-  Fiber: fiber.Fiber,
-};
+// The machine.
+export { Run, Scheduler, Fiber } from './fiber.js';

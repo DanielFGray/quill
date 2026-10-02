@@ -1,5 +1,3 @@
-'use strict';
-
 // The pieces the tests in this package share, which the Go package's fixture file
 // holds for the same reason. Everything here is test scaffolding: a value type or
 // two, a log that records what happened, and the two or three assertions that read
@@ -7,7 +5,7 @@
 // success.
 
 // The combinators the shared helpers below build with.
-const { Succeed, Fail, Die, Interrupt } = require('./index.js');
+import { Succeed, Fail, Die, Interrupt } from './index.js';
 
 // notFound and invalid are the two cases of the error union the catchTag tests pick
 // from. A union of struct types is an interface in Go, and the method the cases
@@ -136,7 +134,7 @@ function stackDepth() {
 // its depth, and a recursive one measures its depth.
 const MAX_STACK_DEPTH = 200;
 
-module.exports = {
+export {
   NotFound,
   Invalid,
   Clock,

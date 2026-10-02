@@ -1,6 +1,4 @@
-'use strict';
-
-const { dataTokens, equalTokens, hashTokens } = require('./data.js');
+import { dataTokens, equalTokens, hashTokens } from './data.js';
 
 class ValueMap {
   constructor() { this.buckets = new Map(); }
@@ -33,4 +31,4 @@ function find(table, key) {
   return entries.find(entry => equalTokens(entry.key, tokens));
 }
 
-module.exports = { MapNew, MapHas, MapGet, MapSet };
+export { MapNew, MapHas, MapGet, MapSet };

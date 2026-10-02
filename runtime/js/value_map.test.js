@@ -1,9 +1,7 @@
-'use strict';
-
-const assert = require('node:assert/strict');
-const { test } = require('node:test');
-const rt = require('./index.js');
-const { dataTokens, hashTokens } = require('./data.js');
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as rt from './index.js';
+import { dataTokens, hashTokens } from './data.js';
 
 test('structural keys, absent lookup, overwrite, and stored zero', () => {
   const table = rt.MapNew();
