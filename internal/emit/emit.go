@@ -68,6 +68,15 @@ function $app(fn, arg) {
 }
 `)
 	b.WriteString("const $map = { new: (unit) => $mapNew(unit), has: (map) => (key) => $mapHas(map, key), get: (map) => (key) => (fallback) => $mapGet(map, key, fallback), set: (map) => (key) => (value) => $mapSet(map, key, value) };\n\n")
+	// A left fold is a loop over the Cons chain, so a long list costs no stack. The
+	// folded function is Quill code, so each step runs to a value as $force does.
+	b.WriteString("const $list = { fold: (f) => (init) => (list) => {\n")
+	b.WriteString("  let acc = init;\n")
+	b.WriteString("  for (let cell = list; cell.tag === \"Cons\"; cell = cell.fields.tail) {\n")
+	b.WriteString("    acc = $force($app($force($app(f, acc)), cell.fields.head));\n")
+	b.WriteString("  }\n")
+	b.WriteString("  return acc;\n")
+	b.WriteString("} };\n\n")
 	b.WriteString("function tagged(tag, fields = {}) {\n")
 	b.WriteString("  return { tag, fields, Tag() { return tag; } };\n")
 	b.WriteString("}\n")
@@ -377,7 +386,7 @@ func (e *emitter) literal(n *checker.Literal) string {
 // value keeps its user fields under `fields`; the builtin Map namespace is not a
 // constructor value, so its members sit on the object itself.
 func memberPath(n *checker.Select) string {
-	if base, isName := n.Value.(*checker.Name); isName && base.Text == "Map" {
+	if base, isName := n.Value.(*checker.Name); isName && (base.Text == "Map" || base.Text == "List") {
 		return "." + n.Field
 	}
 	return ".fields." + n.Field
@@ -386,6 +395,9 @@ func memberPath(n *checker.Select) string {
 func (e *emitter) name(n *checker.Name) string {
 	if n.Text == "Map" {
 		return "$map"
+	}
+	if n.Text == "List" {
+		return "$list"
 	}
 	if n.Text == "true" || n.Text == "false" {
 		return n.Text

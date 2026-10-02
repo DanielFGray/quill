@@ -76,14 +76,14 @@ var productionCases = []productionCase{
 	{"P5", "x=2.0", "value x=float(2.0)"},
 	{"P6", `x="quill"`, `value x=string("quill")`},
 	{"P7", "x=()", "value x=unit"},
-	{"P8", "x:Effect[int,never,{}]", "signature x=Effect(int,never,never)"},
+	{"P8", "x:Effect<int,never,{}>", "signature x=Effect(int,never,never)"},
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
 	{"P12", "foreign getName:{io:{getName:unit->string}}", "foreign getName={io:{getName:(unit -> string)|never}|never}"},
 	{"P13", "foreign readFile:{file:{readFile:string->bytes}}", "foreign readFile={file:{readFile:(string -> bytes)|never}|never}"},
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
-	{"P14a", "type Pair[x,y]=|Both", "adt Pair[x,y]=Both{}"},
+	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
 	{"P17", "size=1", "value size=int(1)"},
@@ -99,7 +99,7 @@ var productionCases = []productionCase{
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
 	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
 	{"P23", "x:string", "signature x=string"},
-	{"P24", "x:Effect[int,never,never]", "signature x=Effect(int,never,never)"},
+	{"P24", "x:Effect<int,never,never>", "signature x=Effect(int,never,never)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
@@ -219,7 +219,7 @@ func isProductionID(id string) bool {
 }
 
 func TestTypeValuesAndInferenceHoles(t *testing.T) {
-	file, diagnostics := syntax.Parse("types.quill", "id:a->a\nid=x->x\nother:a->a\nrow:{io:Io,log:Log|r}\nx:Effect[a,e,r]")
+	file, diagnostics := syntax.Parse("types.quill", "id:a->a\nid=x->x\nother:a->a\nrow:{io:Io,log:Log|r}\nx:Effect<a,e,r>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -316,7 +316,7 @@ func TestD28aAndReservedNames(t *testing.T) {
 	if got := describeFile(file); got != "value x=lambda(y,call(name(f),name(x)))" {
 		t.Fatalf("lambda call = %s", got)
 	}
-	file, diagnostics = syntax.Parse("main.quill", "main:Effect[unit,never,{}]=succeed(())")
+	file, diagnostics = syntax.Parse("main.quill", "main:Effect<unit,never,{}>=succeed(())")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -607,8 +607,8 @@ func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 // application of it. The target program is a list of services, each with a list
 // of endpoints, and none of that has an expressible type without this.
 func TestParametricTypeDeclaration(t *testing.T) {
-	source := `type List[a] = | Nil | Cons { head: a, tail: List[a] }
-first : List[int] = Nil`
+	source := `type List<a> = | Nil | Cons { head: a, tail: List<a> }
+first : List<int> = Nil`
 	file, diagnostics := syntax.Parse("list.quill", source)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
@@ -653,7 +653,7 @@ first : List[int] = Nil`
 	}
 	application, ok := annotated.Type.(types.Apply)
 	if !ok || len(application.Args) != 1 || application.Args[0] != types.Int {
-		t.Fatalf("List[int] parsed as %s, want List applied to int", types.Print(annotated.Type))
+		t.Fatalf("List<int> parsed as %s, want List applied to int", types.Print(annotated.Type))
 	}
 }
 
@@ -664,7 +664,7 @@ first : List[int] = Nil`
 // checker error. These assertions are the regression guard for that.
 func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	file, diagnostics := syntax.Parse("apply.quill",
-		"type List[a] = | Nil\ntype Pair[x, y] = | Both\nlist : List[int]\npair : Pair[int, string]")
+		"type List<a> = | Nil\ntype Pair<x, y> = | Both\nlist : List<int>\npair : Pair<int, string>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -686,7 +686,7 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	other := types.Apply{Con: list.Con, Args: []types.Type{types.String}}
 	err := types.New().Unify(list, other)
 	if err == nil {
-		t.Fatal("List[int] and List[string] unified")
+		t.Fatal("List<int> and List<string> unified")
 	}
 	if strings.Contains(err.Error(), "arguments") {
 		t.Fatalf("the unifier still sees an arity mismatch, so the Con is still a bare name: %v", err)
@@ -698,7 +698,7 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 
 	// A DECLARED nullary type keeps its declared arity, so applying it to an
 	// argument is a real arity error rather than a synthesised constructor.
-	colour, diagnostics := syntax.Parse("nullary.quill", "type Color = | Red\nc : Color[int]")
+	colour, diagnostics := syntax.Parse("nullary.quill", "type Color = | Red\nc : Color<int>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -716,14 +716,14 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 // rule and the parser does not enforce static rules.
 func TestTypeParameterListBoundaries(t *testing.T) {
 	for _, c := range []struct{ source, want string }{
-		{"type Pair[x,y]=|Both", "adt Pair[x,y]=Both{}"},
-		{"type Pair[x, y,]=|Both", "adt Pair[x,y]=Both{}"},
-		{"type Pair[x,y,z,]=|Both", "adt Pair[x,y,z]=Both{}"},
-		{"type Pair[x,]=|Both", "adt Pair[x]=Both{}"},
+		{"type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
+		{"type Pair<x, y,>=|Both", "adt Pair<x,y>=Both{}"},
+		{"type Pair<x,y,z,>=|Both", "adt Pair<x,y,z>=Both{}"},
+		{"type Pair<x,>=|Both", "adt Pair<x>=Both{}"},
 		// An empty list and no list are the SAME declaration: a constructor of no
 		// arguments. P24 collapses `Effect[]` the same way.
-		{"type Pair[]=|Both", "adt Pair=Both{}"},
-		{"type Pair[x,x]=|Both", "adt Pair[x,x]=Both{}"},
+		{"type Pair<>=|Both", "adt Pair=Both{}"},
+		{"type Pair<x,x>=|Both", "adt Pair<x,x>=Both{}"},
 	} {
 		file, diagnostics := syntax.Parse("params.quill", c.source)
 		if len(diagnostics) != 0 {
@@ -735,7 +735,7 @@ func TestTypeParameterListBoundaries(t *testing.T) {
 	}
 	// P27 is LowerName, so a type application can never be swallowed by a
 	// parameter list. This is the check that keeps the two brackets apart.
-	for _, source := range []string{"type Pair[X]=|Both", "type Pair[x,,y]=|Both", "type Pair[x,y]=Both"} {
+	for _, source := range []string{"type Pair<X>=|Both", "type Pair<x,,y>=|Both", "type Pair<x,y>=Both"} {
 		if _, diagnostics := syntax.Parse("params.quill", source); len(diagnostics) == 0 {
 			t.Fatalf("accepted %s", source)
 		}
@@ -749,7 +749,7 @@ func TestDelimitedLists(t *testing.T) {
 		{"x=Point{x:1,y:2,}", "value x=construct(name(Point),x:int(1),y:int(2))"},
 		{"x=match a{Point{x:n,}->n,}", "value x=match(name(a),Point{x:n}:name(n))"},
 		{"error Stop{message:string,}", "error Stop{message:string}"},
-		{"x:Effect[int,never,{},]", "signature x=Effect(int,never,never)"},
+		{"x:Effect<int,never,{},>", "signature x=Effect(int,never,never)"},
 		{"x:{file:bytes,|r}", "signature x={file:bytes|row(r)}"},
 	} {
 		file, diagnostics := syntax.Parse("list.quill", c.source)
@@ -850,9 +850,9 @@ func TestNestingTypes(t *testing.T) {
 
 // P14a holds names, so it cannot nest and no number of parameters reaches the
 // depth guard. A type APPLICATION nests, through P24 into P20, and that is the
-// case worth covering: `List[List[List[a]]]` is a type a user can write.
+// case worth covering: `List<List<List<a>>>` is a type a user can write.
 func TestNestingApplications(t *testing.T) {
-	deep := "type L[a] = | Nil\nx: L" + strings.Repeat("[L", 5000) + "[a]" + strings.Repeat("]", 5000)
+	deep := "type L<a> = | Nil\nx: L" + strings.Repeat("<L", 5000) + "<a>" + strings.Repeat(">", 5000)
 	file, diagnostics := syntax.Parse("nest.quill", deep)
 	if len(diagnostics) != 0 {
 		t.Fatalf("5000 nested applications: %v", diagnostics)
@@ -873,7 +873,7 @@ func TestNestingApplications(t *testing.T) {
 	if depth != 5000 {
 		t.Fatalf("walked %d nested applications, want 5000", depth)
 	}
-	excess := "type L[a] = | Nil\nx: L" + strings.Repeat("[L", 10000) + "[a]" + strings.Repeat("]", 10000)
+	excess := "type L<a> = | Nil\nx: L" + strings.Repeat("<L", 10000) + "<a>" + strings.Repeat(">", 10000)
 	_, diagnostics = syntax.Parse("excess.quill", excess)
 	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
 		t.Fatalf("excess application nesting did not report a normal diagnostic: count=%d", len(diagnostics))
@@ -885,7 +885,7 @@ func TestNestingApplications(t *testing.T) {
 	for i := range names {
 		names[i] = "p" + strconv.Itoa(i)
 	}
-	wide := "type Wide[" + strings.Join(names, ",") + "] = | Nil\nx: Wide[" + strings.Join(names, ",") + "]"
+	wide := "type Wide<" + strings.Join(names, ",") + "> = | Nil\nx: Wide<" + strings.Join(names, ",") + ">"
 	file, diagnostics = syntax.Parse("wide.quill", wide)
 	if len(diagnostics) != 0 {
 		t.Fatalf("2000 declared parameters: %v", diagnostics)
@@ -998,7 +998,7 @@ func describeParams(params []types.Param) string {
 	for _, param := range params {
 		names = append(names, param.Name)
 	}
-	return "[" + strings.Join(names, ",") + "]"
+	return "<" + strings.Join(names, ",") + ">"
 }
 
 func describeType(typ types.Type, file *syntax.File) string {

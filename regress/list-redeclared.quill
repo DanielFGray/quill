@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: list-redeclared
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S7
+-- feature: parametric-types
+-- role: must-reject
+-- note: List is reserved by the prelude, so a file that declares it declares a duplicate.
+type List<a> = | Empty

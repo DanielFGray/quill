@@ -4,10 +4,6 @@
 -- Self-contained: the grammar has no modules/imports (DEFECTS D4). Lorentz types
 -- are restated here rather than shared.
 
-type List[a] =
-  | Nil
-  | Cons { head: a, tail: List[a] }
-
 type V4 =
   | V4 { x: float, y: float, z: float, w: float }
 
@@ -40,7 +36,7 @@ type CoxeterGenerator =
 -- Source: interface TileAddress { steps: ReadonlyArray<CoxeterGenerator>, key: string }
 -- Record type aliases are not P14 (must be | Constructor). Closest: single-constructor ADT.
 type TileAddress =
-  | TileAddress { steps: List[CoxeterGenerator], key: string }
+  | TileAddress { steps: List<CoxeterGenerator>, key: string }
 
 -- Source: interface TilingGeometry { p, q, cornerKlein, edgeHalf, stepLength }
 type TilingGeometry =
@@ -61,7 +57,7 @@ type Assoc =
 type TileRegistry =
   | TileRegistry {
       geometry: TilingGeometry,
-      tiles: List[TileAddress],
+      tiles: List<TileAddress>,
       byCenter: Assoc,
       byKey: Assoc
     }
@@ -92,7 +88,7 @@ tiling45 = TilingGeometry {
   stepLength: 1.0612750619050355
 }
 
-moves : List[TileStep]
+moves : List<TileStep>
 moves = Cons {
   head: S0,
   tail: Cons {
@@ -112,21 +108,18 @@ genKey = g -> match g {
 }
 
 -- Join generator keys with dots. Source: canonicalSteps.join('.').
-let rec joinKeys = steps -> prefix ->
-  match steps {
-    Nil -> prefix,
-    Cons { head: h, tail: t } -> match (prefix == "") {
-      true -> joinKeys(t)(genKey(h)),
-      false -> joinKeys(t)(prefix ++ "." ++ genKey(h))
-    }
-  }
+joinKeys = steps -> prefix ->
+  List.fold(joined -> h -> match (joined == "") {
+    true -> genKey(h),
+    false -> joined ++ "." ++ genKey(h)
+  }, prefix, steps)
 
-keyOf : List[CoxeterGenerator] -> string
+keyOf : List<CoxeterGenerator> -> string
 keyOf = steps -> joinKeys(steps)("")
 
 -- moveCoxeterWord: for turn in 0..move push (0,1); then push (0,2,0,1,0,1).
 -- Expressible as a match on TileStep producing a list. No bigint yet.
-append02 : List[CoxeterGenerator] -> List[CoxeterGenerator]
+append02 : List<CoxeterGenerator> -> List<CoxeterGenerator>
 append02 = word -> Cons {
   head: G0,
   tail: Cons {
@@ -145,7 +138,7 @@ append02 = word -> Cons {
 }
 
 -- Prepend pairs (G0,G1) `n` times, then the fixed edge word. Built by cases on step.
-moveCoxeterWord : TileStep -> List[CoxeterGenerator]
+moveCoxeterWord : TileStep -> List<CoxeterGenerator>
 moveCoxeterWord = step -> match step {
   S0 -> append02(Nil),
   S1 -> Cons {
@@ -215,7 +208,7 @@ genOrd = g -> match g {
 -- buildRegistry cannot produce the source's keys.
 --
 -- Placeholder: identity on the word (NOT shortlex-minimal). Named so callers stay honest.
-addressFromCoxeterWord : List[CoxeterGenerator] -> TileAddress
+addressFromCoxeterWord : List<CoxeterGenerator> -> TileAddress
 addressFromCoxeterWord = word -> TileAddress { steps: word, key: keyOf(word) }
 
 childAddress : TileAddress -> TileStep -> TileAddress
@@ -262,7 +255,7 @@ type MaybeAddress =
   | NoAddress
   | SomeAddress { address: TileAddress }
 
-neighboursOf : TileAddress -> TileRegistry -> List[MaybeAddress]
+neighboursOf : TileAddress -> TileRegistry -> List<MaybeAddress>
 neighboursOf = address -> registry ->
   Cons {
     head: NoAddress,

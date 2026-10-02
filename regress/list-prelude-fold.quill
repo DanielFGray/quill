@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: list-prelude-fold
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: parametric-types
+-- role: must-compile
+-- note: List is a prelude type with Nil and Cons, and List.fold is the left fold over it; no declaration is needed.
+xs : List<int> = Cons { head: 1, tail: Cons { head: 2, tail: Nil } }
+total : int = List.fold(a -> x -> a + x, 0, xs)

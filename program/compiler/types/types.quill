@@ -3,10 +3,6 @@
 -- true/false are not expression atoms; use yes/no (0 == 0 / 0 == 1).
 -- Type and constructor names differ (S7). Match arms bind only via constructors.
 
-type List[a] =
-  | Nil
-  | Cons { head: a, tail: List[a] }
-
 type Variance =
   | Invariant
   | Covariant
@@ -16,7 +12,7 @@ type Param =
   | MkParam { name: string, variance: Variance, row: bool }
 
 type Con =
-  | MkCon { name: string, params: List[Param] }
+  | MkCon { name: string, params: List<Param> }
 
 type Pair =
   | EmptyPair
@@ -26,12 +22,12 @@ type Pair =
 type Type =
   | TyPrim { name: string }
   | TyVar { name: string, level: int }
-  | TyRowVar { name: string, level: int, lacks: List[string] }
+  | TyRowVar { name: string, level: int, lacks: List<string> }
   | TyRowEmpty
-  | TyRowExtend { label: string, variance: Variance, parts: Ref[Pair] }
-  | TyRowCase { label: string, variance: Variance, parts: Ref[Pair] }
-  | TyFunc { parts: Ref[Pair] }
-  | TyApply { con: Con, args: Ref[List[Type]] }
+  | TyRowExtend { label: string, variance: Variance, parts: Ref<Pair> }
+  | TyRowCase { label: string, variance: Variance, parts: Ref<Pair> }
+  | TyFunc { parts: Ref<Pair> }
+  | TyApply { con: Con, args: Ref<List<Type>> }
 
 type Entry =
   | MkEntry { label: string, valueType: Type, variance: Variance }
@@ -42,22 +38,22 @@ type OptionType =
 
 type UnifyErr =
   | Ok
-  | Mismatch { reason: string, path: List[string] }
+  | Mismatch { reason: string, path: List<string> }
 
 type Undo =
-  | UndoClearBound { cell: Ref[OptionType] }
-  | UndoSetBound { cell: Ref[OptionType], prior: OptionType }
-  | UndoSetLevel { cell: Ref[int], prior: int }
-  | UndoSetLacks { cell: Ref[List[string]], prior: List[string] }
-  | UndoForget { vars: Map[string, VarSlot], name: string }
+  | UndoClearBound { cell: Ref<OptionType> }
+  | UndoSetBound { cell: Ref<OptionType>, prior: OptionType }
+  | UndoSetLevel { cell: Ref<int>, prior: int }
+  | UndoSetLacks { cell: Ref<List<string>>, prior: List<string> }
+  | UndoForget { vars: Map<string, VarSlot>, name: string }
 
 type VarCell =
   | MkVar {
       name: string,
       row: bool,
-      level: Ref[int],
-      bound: Ref[OptionType],
-      lacks: Ref[List[string]]
+      level: Ref<int>,
+      bound: Ref<OptionType>,
+      lacks: Ref<List<string>>
     }
 
 -- A variable table slot. Map has no delete, so rewinding a new name writes NoVar.
@@ -67,19 +63,19 @@ type VarSlot =
 
 type Unifier =
   | MkUnifier {
-      vars: Map[string, VarSlot],
-      trail: Ref[List[Undo]],
-      pos: Ref[List[string]],
-      supply: Ref[int],
-      level: Ref[int],
-      seen: Ref[Map[SeenPair, bool]],
-      outer: Ref[Pair]
+      vars: Map<string, VarSlot>,
+      trail: Ref<List<Undo>>,
+      pos: Ref<List<string>>,
+      supply: Ref<int>,
+      level: Ref<int>,
+      seen: Ref<Map<SeenPair, bool>>,
+      outer: Ref<Pair>
     }
 
 type NodeKey =
   | NoKey
-  | KeyPair { parts: Ref[Pair], kind: int, label: string, variance: Variance }
-  | KeyApply { args: Ref[List[Type]], con: Con }
+  | KeyPair { parts: Ref<Pair>, kind: int, label: string, variance: Variance }
+  | KeyApply { args: Ref<List<Type>>, con: Con }
 
 type SeenPair =
   | MkSeenPair { left: NodeKey, right: NodeKey }
@@ -91,7 +87,7 @@ type RowNotation =
   | UnionNotation
 
 type MaybeRow =
-  | RowOk { entries: List[Entry], rest: Type, notation: RowNotation }
+  | RowOk { entries: List<Entry>, rest: Type, notation: RowNotation }
   | RowBad { reason: string }
 
 tyInt = TyPrim { name: "int" }
@@ -117,11 +113,7 @@ effectCon = MkCon {
 yes = 0 == 0
 no = 0 == 1
 
-let rec listLen = xs ->
-  match xs {
-    Nil -> 0,
-    Cons { head: h, tail: t } -> 1 + listLen(t)
-  }
+listLen = xs -> List.fold(n -> h -> n + 1, 0, xs)
 
 let rec listAppend = xs -> ys ->
   match xs {
@@ -229,11 +221,7 @@ effect = a -> e -> r ->
     tail: Cons { head: e, tail: Cons { head: r, tail: Nil } }
   })
 
-let rec reverseEntries = xs -> acc ->
-  match xs {
-    Nil -> acc,
-    Cons { head: h, tail: t } -> reverseEntries(t)(Cons { head: h, tail: acc })
-  }
+reverseEntries = xs -> acc -> List.fold(rest -> h -> Cons { head: h, tail: rest }, acc, xs)
 
 let rec recordFrom = members ->
   match members {
@@ -245,11 +233,7 @@ let rec recordFrom = members ->
 
 record = members -> recordFrom(reverseEntries(members)(Nil))
 
-let rec reverseStrings = xs -> acc ->
-  match xs {
-    Nil -> acc,
-    Cons { head: h, tail: t } -> reverseStrings(t)(Cons { head: h, tail: acc })
-  }
+reverseStrings = xs -> acc -> List.fold(rest -> h -> Cons { head: h, tail: rest }, acc, xs)
 
 let rec unionFrom = cases ->
   match cases {
@@ -1482,7 +1466,7 @@ splitNext = t -> lab -> variance -> parts -> form -> entries -> seen ->
   )(seen)
 
 type MergeResult =
-  | Merged { onlyLeft: List[Entry], onlyRight: List[Entry] }
+  | Merged { onlyLeft: List<Entry>, onlyRight: List<Entry> }
   | MergeBad { failure: UnifyErr }
 
 let rec findEntry = entries -> label -> match entries {

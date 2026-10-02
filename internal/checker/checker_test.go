@@ -66,14 +66,14 @@ func TestStaticRules(t *testing.T) {
 		{"S9 accepts one capability", "foreign run : { network: { send: string -> int } }", "S9", false},
 		{"S9 rejects multiple capabilities", "foreign run : { network: { send: string -> int }, disk: { read: string -> bytes } }", "S9", true},
 		{"S9 rejects duplicate capability labels", "foreign send : { network: { send: string -> int } }\nforeign receive : { network: { receive: bytes -> int } }", "S9", true},
-		{"S11 accepts declared application", "type Box[a] = | Wrap { value: a }\nx : Box[int] = Wrap { value: 1 }", "S11", false},
-		{"S11 rejects undeclared application", "x : Missing[int] = 1", "S11", true},
-		{"S11 rejects wrong arity", "type Box[a] = | Wrap { value: a }\nx : Box[int,string] = Wrap { value: 1 }", "S11", true},
+		{"S11 accepts declared application", "type Box<a> = | Wrap { value: a }\nx : Box<int> = Wrap { value: 1 }", "S11", false},
+		{"S11 rejects undeclared application", "x : Missing<int> = 1", "S11", true},
+		{"S11 rejects wrong arity", "type Box<a> = | Wrap { value: a }\nx : Box<int,string> = Wrap { value: 1 }", "S11", true},
 		{"S12 accepts distinct labels", "type T = | Pair { left: int, right: string }", "S12", false},
 		{"S12 rejects duplicate labels", "x : { value: int, value: string } = 1", "S12", true},
 		{"S12 rejects duplicate union labels", "error A {}\nerror B {}\nx : (A | A) -> int", "S12", true},
-		{"S12 accepts distinct parameters", "type Pair[a,b] = | MkPair { left: a, right: b }", "S12", false},
-		{"S12 rejects duplicate parameters", "type Pair[a,a] = | MkPair { left: a }", "S12", true},
+		{"S12 accepts distinct parameters", "type Pair<a,b> = | MkPair { left: a, right: b }", "S12", false},
+		{"S12 rejects duplicate parameters", "type Pair<a,a> = | MkPair { left: a }", "S12", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,7 +95,7 @@ func TestStaticRules(t *testing.T) {
 }
 
 func TestGenericConstructorSubstitution(t *testing.T) {
-	source := "type List[a] = | Nil | Cons { head: a, tail: List[a] }\nfirst : List[int] -> int\nfirst = xs -> match xs { Nil -> 0, Cons { head: h } -> h }\nvalue : List[int] = Cons { head: 7, tail: Nil }"
+	source := "type Chain<a> = | End | Link { head: a, tail: Chain<a> }\nfirst : Chain<int> -> int\nfirst = xs -> match xs { End -> 0, Link { head: h } -> h }\nvalue : Chain<int> = Link { head: 7, tail: End }"
 	_, diagnostics := checkSource(t, source)
 	if len(diagnostics) > 0 {
 		t.Fatalf("generic constructor parameters were not specialized: %v", diagnostics)
@@ -107,7 +107,7 @@ func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 foreign readFile : string -> { file: readFile: string -> string }
-load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load : string -> Effect<string, (ParseError | NoSuchFile), { file: readFile: string -> string }>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -147,7 +147,7 @@ partial = match load("in.txt") {
 
 func TestRefOperationsUseDeclaredTypes(t *testing.T) {
 	program, diagnostics := checkSource(t, `
-cell : Ref[int] = Ref.new(1)
+cell : Ref<int> = Ref.new(1)
 read : int = Ref.get(cell)
 write : unit = Ref.set(cell, 2)
 same : bool = Ref.eq(cell, cell)
@@ -162,8 +162,8 @@ same : bool = Ref.eq(cell, cell)
 
 func TestRefIntAndStringDoNotUnify(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-intCell : Ref[int] = Ref.new(1)
-stringCell : Ref[string] = Ref.new("value")
+intCell : Ref<int> = Ref.new(1)
+stringCell : Ref<string> = Ref.new("value")
 wrong = Ref.eq(intCell, stringCell)
 `)
 	for _, diagnostic := range diagnostics {
@@ -171,26 +171,26 @@ wrong = Ref.eq(intCell, stringCell)
 			return
 		}
 	}
-	t.Fatalf("Ref.eq accepted Ref[int] and Ref[string], or failed for an unrelated reason: %v", diagnostics)
+	t.Fatalf("Ref.eq accepted Ref<int> and Ref<string>, or failed for an unrelated reason: %v", diagnostics)
 }
 
 func TestMapOperationsUseDeclaredTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-table : Map[int,string] = Map.new(())
+table : Map<int,string> = Map.new(())
 write : unit = Map.set(table, 1, "found")
 read : string = Map.get(table)(1)("absent")
 present : bool = Map.has(table, 1)
-held : Ref[Map[int,string]] = Ref.new(table)
+held : Ref<Map<int,string>> = Ref.new(table)
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("map operations did not type-check: %v", diagnostics)
 	}
 	for _, source := range []string{
-		`table : Map[int,string] = Map.new(())
+		`table : Map<int,string> = Map.new(())
 wrong = Map.set(table, "key", "value")`,
-		`table : Map[int,string] = Map.new(())
+		`table : Map<int,string> = Map.new(())
 wrong = Map.set(table, 1, 2)`,
-		`table : Map[int,string] = Map.new(())
+		`table : Map<int,string> = Map.new(())
 wrong = Map.get(table, 1, 2)`,
 	} {
 		_, diagnostics := checkSource(t, source)

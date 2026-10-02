@@ -3,6 +3,6 @@
 -- outcome: ACCEPTED
 -- feature: parametric-types
 -- role: must-compile
--- note: FIX of P24 coherence (D38) — List[int] carries declared arity
-type List[a] = | Nil | Cons { head: a, tail: List[a] }
-x : List[int] = Nil
+-- note: FIX of P24 coherence (D38) — Chain<int> carries declared arity. Written with a user type named Chain because List is reserved by the prelude.
+type Chain<a> = | End | Link { head: a, tail: Chain<a> }
+x : Chain<int> = End

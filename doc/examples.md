@@ -80,13 +80,13 @@ literal. This distinction matters when checking production coverage.
 foreign readFile : string -> { file: readFile: string -> bytes }
 foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
 
-size : Effect[int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int }]
+size : Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int }>
 size = do {
   raw <- readFile("in.txt"),
   sizeOf(raw)
 }
 
-measure : string -> Effect[int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }]
+measure : string -> Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }>
 measure = path -> do {
   raw <- readFile(path),
   sizeOf(raw)
@@ -188,7 +188,7 @@ error NoSuchFile { path: string }
 
 foreign readFile : string -> { file: readFile: string -> string }
 
-load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load : string -> Effect<string, (ParseError | NoSuchFile), { file: readFile: string -> string }>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -207,7 +207,7 @@ makes P26's union syntax visible and checks the inferred type. The foreign
 returns text. It does not manufacture a typed failure merely by returning an
 error-shaped value; `fail` introduces the typed-error channel.
 
-`partial` infers `Effect[string, NoSuchFile, { file: readFile: string -> string }]`.
+`partial` infers `Effect<string, NoSuchFile, { file: readFile: string -> string }>`.
 The success path and the recovery arm both produce strings. Handling `ParseError`
 removes that tag; `NoSuchFile` remains under S2. Ignoring `line` is allowed by S6.
 There is no `main`, so S4 does not reject this fragment.
@@ -247,7 +247,7 @@ main = do {
 }
 ```
 
-`parse` infers `string -> Effect[Text, (ParseError | NoSuchFile), never]` from
+`parse` infers `string -> Effect<Text, (ParseError | NoSuchFile), never>` from
 its success and failure branches. No annotation adds imaginary failure tags.
 The foreign returns a string, matching `parse`'s input.
 
@@ -417,11 +417,11 @@ error Stop { message: string }
 foreign printLine : string -> { out: printLine: string -> unit }
 ```
 
-`work` infers `Effect[unit, Stop, { out: printLine: string -> unit }]`.
+`work` infers `Effect<unit, Stop, { out: printLine: string -> unit }>`.
 The failure bypasses its remaining continuation, so the final `printLine` is
 not evaluated. The handler is outside the block and receives the `Stop` value,
 including its message. It removes the only tag, leaving
-`main : Effect[unit, never, { out: printLine: string -> unit }]`.
+`main : Effect<unit, never, { out: printLine: string -> unit }>`.
 
 The output trace specified by these operations is:
 
@@ -450,7 +450,7 @@ were then derived through their enclosing productions, as described below.
 | P5 | FloatLit | d:18, `2.0` |
 | P6 | StringLit | c:9, `"in.txt"` |
 | P7 | UnitLit | b:10, `()` inside `getName(())` |
-| P8 | Punct | c:7, brackets in `Effect[...]` |
+| P8 | Punct | c:7, brackets in `Effect<...>` |
 | P9 | Op | i:7, `+` |
 | P10 | Escape | i:43, `\n` |
 | P11 | File | a:6, value declaration |
@@ -460,7 +460,7 @@ were then derived through their enclosing productions, as described below.
 | P15 | Constructor | d:5, `Circle` declaration |
 | P16 | ErrorDecl | e:4, `error ParseError` |
 | P17 | ValueDecl | ci:8, `size = do` |
-| P17a | TypeSig | c:7, `size : Effect[...]` |
+| P17a | TypeSig | c:7, `size : Effect<...>` |
 | P17b | MainDecl | f:21, `main = do` |
 | P18 | BracedFields | d:5, declared `radius: float` |
 | P19 | Field | d:7, declared `width: float` |
@@ -469,7 +469,7 @@ were then derived through their enclosing productions, as described below.
 | P21 | LabelType | c:4, `file: readFile: string -> bytes` |
 | P22 | ArrowType | a:5, `int -> int -> int` |
 | P23 | SimpleType | a:8, `string` |
-| P24 | AppType | c:7, `Effect[...]` |
+| P24 | AppType | c:7, `Effect<...>` |
 | P25 | BracedType | c:4, `{ file: ... }` |
 | P26 | UnionType | e:9, `(ParseError \| NoSuchFile)` |
 | P27 | VarName | c:13, open-row tail `r` |

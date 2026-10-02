@@ -23,12 +23,12 @@ name = shape -> match shape {
   Round { tag: t } -> "round"
 }
 
-table : Map[Shape,int] = Map.new(())
+table : Map<Shape,int> = Map.new(())
 stored = Map.set(table)(round)(5)
 reader = Map.get(table)
 
 -- The failing Clash carries tag "Other": catching Clash must still find it.
-work : int -> Effect[string, (Clash | Other), never]
+work : int -> Effect<string, (Clash | Other), never>
 work = n -> match n == 0 {
   true -> fail(Clash { tag: "Other", fields: "Other" }),
   false -> match n == 1 {

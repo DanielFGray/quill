@@ -4,5 +4,5 @@
 -- phase: check
 -- feature: hash-maps
 -- role: must-compile
--- note: geometry D8. Map[k,v] is a reserved builtin; this source must compile.
-x : Map[string, int]
+-- note: geometry D8. Map<k,v> is a reserved builtin; this source must compile.
+x : Map<string, int>

@@ -220,6 +220,13 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "get", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, value)))},
 		types.Entry{Label: "set", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, types.Unit)))},
 	)
+	// List's constructors come from the prelude; the left fold is the one
+	// operation a program cannot write for itself without recursing.
+	element, accumulator := c.freshType(), c.freshType()
+	list := types.Apply{Con: types.NewCon("List", types.Param{Name: "a"}), Args: []types.Type{element}}
+	c.env["List"] = types.Record(
+		types.Entry{Label: "fold", Type: types.Arrow(types.Arrow(accumulator, types.Arrow(element, accumulator)), types.Arrow(accumulator, types.Arrow(list, accumulator)))},
+	)
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
 		var result types.Type
@@ -235,6 +242,11 @@ func (c *Checker) installBuiltins() {
 	}
 }
 func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
+	// The prelude's declarations come first, so a file that declares a prelude
+	// name is a duplicate of it (S7).
+	withPrelude := *file
+	withPrelude.Declarations = append(slices.Clone(syntax.Prelude()), file.Declarations...)
+	file = &withPrelude
 	// First pass installs names and constructor shapes, allowing forward references.
 	for _, d := range file.Declarations {
 		switch d := d.(type) {

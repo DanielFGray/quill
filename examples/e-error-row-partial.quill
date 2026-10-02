@@ -6,7 +6,7 @@ error NoSuchFile { path: string }
 
 foreign readFile : string -> { file: readFile: string -> string }
 
-load : string -> Effect[string, (ParseError | NoSuchFile), { file: readFile: string -> string }]
+load : string -> Effect<string, (ParseError | NoSuchFile), { file: readFile: string -> string }>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {

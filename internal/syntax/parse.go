@@ -12,9 +12,20 @@ import (
 // semantic errors still parse: exhaustiveness, the main boundary and S13 belong
 // to the checker. A declaration with a syntax error is not returned as valid.
 func Parse(name, source string) (*File, []Diagnostic) {
+	return parse(name, source, reservedConstructors())
+}
+
+// parse reads a file given the constructors already in scope before it.
+func parse(name, source string, reserved map[string][]types.Param) (*File, []Diagnostic) {
 	tokens, diagnostics := Lex(name, source)
+	constructors := declaredConstructors(tokens)
+	for name, params := range reserved {
+		if _, declared := constructors[name]; !declared {
+			constructors[name] = params
+		}
+	}
 	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics,
-		stops: map[int]bool{}, constructors: declaredConstructors(tokens)}
+		stops: map[int]bool{}, constructors: constructors}
 	file := &File{Name: name}
 	for p.token().Kind != EOF {
 		start := p.mark()
@@ -47,6 +58,7 @@ type parser struct {
 	stops                   map[int]bool
 	unions                  []Union
 	annotations             []annotation
+	splits                  []split
 	constructors            map[string][]types.Param
 	diagnostics             []Diagnostic
 }
@@ -56,7 +68,13 @@ type annotation struct {
 	token  Token
 	inline bool
 }
-type checkpoint struct{ pos, next, unions int }
+type checkpoint struct{ pos, next, unions, splits int }
+
+// split remembers a `>=` token that closeAngle rewrote, so a restore can put it back.
+type split struct {
+	pos   int
+	token Token
+}
 
 func (p *parser) readDecl() (Decl, *Diagnostic) {
 	pubTok := p.token()
@@ -286,9 +304,9 @@ func declaredConstructors(tokens []Token) map[string][]types.Param {
 		name, params, next := tokens[i+1].Text, []types.Param(nil), i+2
 		switch tokens[next].Kind {
 		case Assign:
-		case LBracket:
+		case Less:
 			closed := next + 1
-			for closed < len(tokens) && tokens[closed].Kind != RBracket {
+			for closed < len(tokens) && tokens[closed].Kind != Greater && tokens[closed].Kind != GreaterEqual {
 				closed++
 			}
 			// A parameter list holds only names, so counting them is enough; the
@@ -302,10 +320,12 @@ func declaredConstructors(tokens []Token) map[string][]types.Param {
 		default:
 			continue
 		}
-		if next+1 < len(tokens) && tokens[next].Kind == RBracket {
+		// A closing `>=` is the angle and the equals sign of the declaration.
+		closer := next < len(tokens) && tokens[next].Kind == GreaterEqual
+		if next+1 < len(tokens) && tokens[next].Kind == Greater {
 			next++
 		}
-		if next < len(tokens) && tokens[next].Kind == Assign {
+		if closer || next < len(tokens) && tokens[next].Kind == Assign {
 			declared[name] = params
 		}
 		i = next
@@ -361,11 +381,11 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 // declares no parameters, which is the same thing: a constructor of no
 // arguments.
 func (p *parser) readTypeParams() ([]types.Param, *Diagnostic) {
-	if !p.match(LBracket) {
+	if !p.match(Less) {
 		return nil, nil
 	}
 	var params []types.Param
-	if p.match(RBracket) {
+	if p.closeAngle() {
 		return params, nil
 	}
 	for {
@@ -374,12 +394,12 @@ func (p *parser) readTypeParams() ([]types.Param, *Diagnostic) {
 			return nil, err
 		}
 		params = append(params, types.Param{Name: name.Text})
-		if !p.match(Comma) || p.token().Kind == RBracket {
+		if !p.match(Comma) || p.atAngle() {
 			break
 		}
 	}
-	if _, err := p.expect(RBracket, "P14a TypeParams"); err != nil {
-		return nil, err
+	if !p.closeAngle() {
+		return nil, p.fail("P14a TypeParams", "use > here")
 	}
 	return params, nil
 }
@@ -483,7 +503,7 @@ func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
 			resolved = true
 		}
 	}
-	if !p.match(LBracket) {
+	if !p.match(Less) {
 		switch token.Kind {
 		case Int:
 			return types.Int, nil
@@ -518,7 +538,7 @@ func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
 
 func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
 	var args []types.Type
-	if p.match(RBracket) {
+	if p.closeAngle() {
 		return args, nil
 	}
 	for {
@@ -528,12 +548,12 @@ func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
 			return nil, err
 		}
 		args = append(args, arg)
-		if !p.match(Comma) || p.token().Kind == RBracket {
+		if !p.match(Comma) || p.atAngle() {
 			break
 		}
 	}
-	if _, err := p.expect(RBracket, "P24 AppType"); err != nil {
-		return nil, err
+	if !p.closeAngle() {
+		return nil, p.fail("P24 AppType", "use > here")
 	}
 	return args, nil
 }
@@ -989,11 +1009,48 @@ func (p *parser) info(start, end Position) ExprInfo {
 	return ExprInfo{Span: Span{start, end}, Type: p.fresh()}
 }
 func (p *parser) span(start Token) Span { return Span{start.Span.Start, p.previous().Span.End} }
-func (p *parser) mark() checkpoint      { return checkpoint{p.pos, p.next, len(p.unions)} }
+func (p *parser) mark() checkpoint      { return checkpoint{p.pos, p.next, len(p.unions), len(p.splits)} }
 func (p *parser) restore(mark checkpoint) {
 	p.pos = mark.pos
 	p.next = mark.next
 	p.unions = p.unions[:mark.unions]
+	for len(p.splits) > mark.splits {
+		last := p.splits[len(p.splits)-1]
+		p.tokens[last.pos] = last.token
+		p.splits = p.splits[:len(p.splits)-1]
+	}
+}
+
+// atAngle reports whether the next token closes an angle list. The lexer reads
+// a longest match, so `>=` closes one when the equals sign follows at once, as in
+// `type T<a>= | Nil`.
+func (p *parser) atAngle() bool {
+	kind := p.token().Kind
+	return kind == Greater || kind == GreaterEqual
+}
+
+// closeAngle consumes the closing angle of P14a or P24. A `>=` token is split in
+// place: its first character closes the list and the token becomes the `=` the
+// declaration needs. Types and expressions are separate nonterminals, so no
+// expression is ever read through a split token. A restore undoes the split.
+//
+// Prior art: rustc splits `>>`, `>=` and `>>=` when it expects a closing `>` of
+// generic arguments, and javac splits `>>` and `>>>` the same way. Here only
+// `>=` can arise, because the language has no shift operator.
+func (p *parser) closeAngle() bool {
+	switch token := p.token(); token.Kind {
+	case Greater:
+		p.pos++
+		return true
+	case GreaterEqual:
+		p.splits = append(p.splits, split{p.pos, token})
+		start := token.Span.Start
+		start.Offset++
+		start.Column++
+		p.tokens[p.pos] = Token{Kind: Assign, Text: "=", Span: Span{start, token.Span.End}}
+		return true
+	}
+	return false
 }
 func (p *parser) token() Token            { return p.tokens[p.pos] }
 func (p *parser) peek(distance int) Token { return p.tokens[min(p.pos+distance, len(p.tokens)-1)] }

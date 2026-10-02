@@ -61,6 +61,11 @@ Lexer rules a parser needs:
 - `-` is one token. Whether it prefixes or infixes is decided by position, not by
   the lexer (P38, P37).
 - There is no `!` token, so `!=` can never be split.
+- There is no shift operator, so `>>` is never a token: `Effect<Ref<int>, never, {}>`
+  closes its two angles as two `>` tokens with no space between them.
+- `>=` is one token, and a type's closing `>` may be its first character. `type T<a>= | Nil`
+  and `x: Ref<int>= Ref.new(1)` read the `>` as the angle and the `=` as the declaration's.
+  Only P14a and P24 split it; in an expression `a >= b` is always the comparison.
 
 ## 2. Types
 
@@ -69,14 +74,14 @@ P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
 P22  ArrowType   ::= SimpleType "->" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
-P24  AppType     ::= TypeName "[" [ Type { "," Type } [ "," ] ] "]"
+P24  AppType     ::= TypeName "<" [ Type { "," Type } [ "," ] ] ">"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ]
                              [ "|" VarName ] ] "}"
 P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
-                    | "unit" | "bytes" | "Ref" | "Map"
+                    | "unit" | "bytes" | "Ref" | "Map" | "List"
 ```
 
 S13 requires a union's members to be named cases and at most one row variable.
@@ -93,7 +98,7 @@ Type precedence, tightest first:
 
 | rank | form | assoc |
 |---|---|---|
-| 1 | `Effect[...]`, `{...}`, `(...)` — P24, P25, P26 | atomic |
+| 1 | `Effect<...>`, `{...}`, `(...)` — P24, P25, P26 | atomic |
 | 2 | `->` — P22 | right |
 | 3 | `:` labelled type — P21 | right |
 
@@ -182,7 +187,7 @@ P12  Decl          ::= ImportDecl | ForeignDecl | TypeDecl | ErrorDecl | TypeSig
 P13  ForeignDecl   ::= [ "pub" ] "foreign" LowerName ":" Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
                     { "|" Constructor }
-P14a TypeParams    ::= "[" [ VarName { "," VarName } [ "," ] ] "]"
+P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= [ "pub" ] "error" UpperName BracedFields
 P17  ValueDecl     ::= [ "pub" ] LowerName [ ":" Type ] "=" Expr
@@ -254,11 +259,11 @@ error names, so a new error tag is a new declaration and no type is edited.
 ### A type declaration may take type parameters (D38)
 
 ```
-type List[a] = | Nil | Cons { head: a, tail: List[a] }
-type Pair[a, b] = | Both { left: a, right: b }
+type List<a> = | Nil | Cons { head: a, tail: List<a> }
+type Pair<a, b> = | Both { left: a, right: b }
 ```
 
-`type List[a] = ...` IS THE FORM. Before this, a type declaration named a bare
+`type List<a> = ...` IS THE FORM. Before this, a type declaration named a bare
 `UpperName`, so nothing a user declared could be applied to an argument and the
 language had no reusable container at all - a fixed structure could be written
 with one hand-written ADT per level, but nothing could be written "over any
@@ -277,7 +282,7 @@ not generalised, and an inferred one is not declared.
 
 **Every parameter is INVARIANT, because the programmer wrote no variance.** There
 is no annotation for it here, so the grammar claims nothing and the conservative
-reading stands. If a program needs `List[int]` to widen to a list of a supertype,
+reading stands. If a program needs `List<int>` to widen to a list of a supertype,
 the answer is a variance annotation on P14a, which is a separate amendment and
 not this one. Nothing in the target program needs it: every list in it is used at
 one concrete element type.
@@ -286,17 +291,17 @@ one concrete element type.
 no syntax for declaring a row parameter, and a kind system is deliberately not
 inferred - see the epic's "A CAPABILITY CANNOT BE ABSTRACTED OVER" for why, which
 is a decision about non-duplication and not about error messages. So a user who
-writes `List[{ io: Io }]` gets no early kind error. The mistake surfaces when the
+writes `List<{ io: Io }>` gets no early kind error. The mistake surfaces when the
 two types are unified, as "argument kind does not match the constructor's row
 declaration". That cost is named in advance and accepted rather than papered over.
 
 **An applied type constructor carries its DECLARED parameters, not a bare name.**
 This is the part of D38 that is not a new production, and it is load-bearing.
-`List[int]` is P24 and P24 always was, but a parser that reads an applied name
+`List<int>` is P24 and P24 always was, but a parser that reads an applied name
 without consulting the declarations builds a constructor of ZERO arguments and
 applies it to one, which the unifier rejects:
 
-    unify List[int] with List[string]  ->  "List expects 0 arguments, found 1"
+    unify List<int> with List<string>  ->  "List expects 0 arguments, found 1"
 
 So a type application is resolved against the file's type declarations as the
 token stream is read, before the first declaration is parsed. P11 puts no order
@@ -304,7 +309,7 @@ on declarations, so a use may precede its declaration and the resolution must no
 depend on which comes first.
 
 **NO PRODUCTION CHANGED FOR THE APPLICATION.** P24 already reads
-`TypeName "[" ... "]"` and already builds an application. What changed is which
+`TypeName "<" ... ">"` and already builds an application. What changed is which
 constructor it builds. The arity and the row-versus-plain claim come from the
 declaration, so the checker receives a constructor that agrees with its own
 arguments. That is forced by two settled decisions rather than chosen: D16 leaves
@@ -530,7 +535,7 @@ partial = match load("in.txt") {
 }
 ```
 
-`partial : Effect[string, NoSuchFile, ...]`. The handled tag is gone from the row
+`partial : Effect<string, NoSuchFile, ...>`. The handled tag is gone from the row
 and the other is still there, visible in the type, waiting to be handled further
 up. This is the per-tag handler that Effect v4 calls `catchTag`, written as a
 `match` instead of a call with a mapped-type argument list.
@@ -577,8 +582,8 @@ main = do {
 }
 ```
 
-Now `main : Effect[unit, never, { file: { readFile: string -> bytes },
-out: { printLine: string -> unit } }]`. The requirements row is not the host's
+Now `main : Effect<unit, never, { file: { readFile: string -> bytes },
+out: { printLine: string -> unit } }>`. The requirements row is not the host's
 business; the host provides it. The error row is the programmer's, and in this
 grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
@@ -622,8 +627,8 @@ P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
 
 | name | type | note |
 |---|---|---|
-| `succeed` | `a -> Effect[a, never, never]` | lifts a value |
-| `fail` | `e -> Effect[never, e, never]` | lifts a typed failure |
+| `succeed` | `a -> Effect<a, never, never>` | lifts a value |
+| `fail` | `e -> Effect<never, e, never>` | lifts a typed failure |
 | `+` `-` `*` | `int -> int -> int` and `float -> float -> float` | |
 | `/` | `float -> float -> float` | no integer division; `div` is not in this grammar |
 | `++` | `string -> string -> string` | |
@@ -636,23 +641,23 @@ a `match` on `true` and `false`, and the exhaustiveness rule applies unchanged.
 
 ### Data maps
 
-`Map[k,v]` is a mutable table with a typed key and value. `Map` uses the same
+`Map<k,v>` is a mutable table with a typed key and value. `Map` uses the same
 reserved-upper-name parsing as `Ref`. It adds no expression production.
 
 | Operation | Type |
 |---|---|
-| `Map.new` | `unit -> Map[k,v]` |
-| `Map.has` | `Map[k,v] -> k -> bool` |
-| `Map.get` | `Map[k,v] -> k -> v -> v` |
-| `Map.set` | `Map[k,v] -> k -> v -> unit` |
+| `Map.new` | `unit -> Map<k,v>` |
+| `Map.has` | `Map<k,v> -> k -> bool` |
+| `Map.get` | `Map<k,v> -> k -> v -> v` |
+| `Map.set` | `Map<k,v> -> k -> v -> unit` |
 
 The last argument of `Map.get` is the fallback for an absent key. A stored zero,
 false, or unit value is present. `Map.set` replaces an equal key's value.
 Calls can use one argument list or curried application. Operations can be passed
-as values. A `Ref[Map[k,v]]` can hold a map.
+as values. A `Ref<Map<k,v>>` can hold a map.
 
 ```quill
-table : Map[int,string] = Map.new(())
+table : Map<int,string> = Map.new(())
 write = Map.set(table, 7, "found")
 answer = Map.get(table)(7)("absent")
 ```
@@ -719,6 +724,13 @@ pathological oracle case (depth 20000 plus 2000 bindings) no longer stack-
 overflows, but exceeds the harness's 60-second Node deadline under per-call
 trampoline cost when occurs-check walks repeat on the deep type. Effect order
 around trampolined pure calls is preserved (interleave test in `internal/emit`).
+
+### `List`
+
+`List<a>` is a prelude type: `type List<a> = | Nil | Cons { head: a, tail: List<a> }` is in scope in every
+module, so a file that declares `List`, `Nil` or `Cons` reports S7. `List.fold(f, init, xs)` is the
+left fold, of type `(b -> a -> b) -> b -> List<a> -> b`. It compiles to a JavaScript loop over the
+`Cons` chain, so its stack use does not grow with the list.
 
 ## 11. Static rules
 
@@ -925,29 +937,29 @@ parses. What P17 and P17c distinguish is the FORM, and that is the fact a checke
 needs in order to apply the monomorphic rule to one binding and not the other.
 The two nodes say so, and the checker decides what a self-reference means.
 
-### D38, `type List[a] = ...`
+### D38, `type List<a> = ...`
 
 **The blocker is confirmed, and it fails at one token.** Checked against the
-shipped parser before the amendment: `type List[a] = | Nil` was REJECTED with "use
-= here" at the `[`. The same rejection, at the same place, for two parameters, an
+shipped parser before the amendment: `type List<a> = | Nil` was REJECTED with "use
+= here" at the `[` (the square form, now removed). The same rejection, at the same place, for two parameters, an
 empty list, a trailing comma, an UpperName in the list, and a parameter used in a
 field. That is what a missing optional production looks like from the outside.
 
 **THE REAL FINDING: P24 was already broken, and D38 is what made it visible.**
-`x: List[int]` parsed before the amendment and always did - P24 reads
-`TypeName "[" ... "]"` and needed nothing. But the value it produced was
+`x: List<int>` parsed before the amendment and always did - P24 reads
+`TypeName "<" ... ">"` and needed nothing. But the value it produced was
 
     Con{Name:"List", Params:[]} Args:1
 
 which claims zero arguments and is applied to one. Called rather than read:
 
-    unify List[int] with List[string]  ->  "List expects 0 arguments, found 1"
+    unify List<int> with List<string>  ->  "List expects 0 arguments, found 1"
     Equal(that, List applied to int)   ->  false
 
 So the moment a parametric type could be declared, every legal application of it
 would be a checker error and two applications of one constructor would not be
 equal. Nothing caught it because no user type could be declared, so no test
-reached it. Adding P14a alone would have produced a language where `List[int]`
+reached it. Adding P14a alone would have produced a language where `List<int>`
 does not typecheck.
 
 The fix is forced rather than chosen, by two settled decisions: D16 leaves no
@@ -957,14 +969,14 @@ application carries its declaration's parameters, resolved from the token stream
 before the first declaration is parsed.
 
 **Resolution over tokens is safe from the two things that imitate a declaration.**
-Checked by lexing: `-- type Ghost[a] = | Nil` produces NO tokens, and
-`x: "type Ghost[b] = | Nil"` produces `LowerName Colon StringLit`. Neither can be
+Checked by lexing: `-- type Ghost<a> = | Nil` produces NO tokens, and
+`x: "type Ghost<b> = | Nil"` produces `LowerName Colon StringLit`. Neither can be
 a `type` keyword to a pass over tokens. P11 imposes no order on declarations, so
 the resolution must not depend on which declaration comes first, and a use before
 its declaration parses.
 
 **P14a cannot be confused with a type application.** P27 is `LowerName`, so
-`[a]` derives and `[A]` does not - rejected as "P27 VarName: use LowerName here".
+`<a>` derives and `<A>` does not - rejected as "P27 VarName: use LowerName here".
 P14a sits immediately after the UpperName of a type declaration and the `=` that
 follows separates it from P24's bracket. One token of context decides, which is
 the rule P12 and P20 already use.
@@ -976,7 +988,7 @@ type APPLICATION does nest, through P24 into P20, and 5000 levels parse while
 10000 give one `P20 Type` diagnostic. So the nesting case this amendment adds is
 the nested application, not the parameter list.
 
-**A repeated parameter name is retained, not rejected.** `type Pair[x,x]` parses.
+**A repeated parameter name is retained, not rejected.** `type Pair<x,x>` parses.
 The same reasoning as a repeated row label applies: P14a denotes a scope of
 distinct names, S12 says so, and a parser that enforced it would be a parser
 enforcing a static rule.
@@ -1073,24 +1085,33 @@ constraint).
 
 ## 16. Derivation record: `Ref` as a reserved type
 
-Witness: `x:Ref[int]`
+Witness: `x:Ref<int>`
 
 1. P11 File → P12 Decl → P17a TypeSig.
 2. P17a reads LowerName `x`, then `:`, then P20 Type.
 3. P20 chooses P23 SimpleType; P23 chooses P24 AppType.
 4. P24 reads TypeName `Ref`, derived as P28 TypeName → P29 ReservedType →
-   `Ref`, then `[`, P20 Type → P23 SimpleType → P28 TypeName → P29
-   ReservedType → `int`, and `]`.
+   `Ref`, then `<`, P20 Type → P23 SimpleType → P28 TypeName → P29
+   ReservedType → `int`, and `>`.
 
 This is reachable because P24 is an alternative of P23 and P29 is an
 alternative of P28; `Ref` is named directly by P29. The application nests only
 through the existing P24-to-P20 path. P20's parser depth guard bounds that
 recursion; the reserved name adds no recursive production and cannot create a
 nonterminating derivation. Reachability and termination are checked
-independently: the checker test parses and checks the witness `Ref[int]` through
+independently: the checker test parses and checks the witness `Ref<int>` through
 the shipped parser, while the existing nested-application depth test checks
 that type recursion stops at its guard.
 
 `Ref` is a type constructor and is useful applied to one type argument. The
 grammar deliberately leaves arity to the checker, as it does for every type
 application; this amendment adds no parser-side arity rule.
+
+## 17. Derivation record: angle brackets for type application
+
+P24 and P14a use `<` and `>`; `[` and `]` stay punctuation (P8) with no production, so `m[0]` is
+still rejected at P12. Types and expressions are separate nonterminals: no production reaches both
+`Type` and `BinOp`, so `<` is never read two ways. There is no shift operator, so `>>` is not a
+token and nested applications need no space. `>=` is one token; P14a and P24 accept it as `>`
+followed by `=`, which `type T<a>= | Nil` needs. Witnesses are asserted in
+`internal/syntax/angle_test.go`.

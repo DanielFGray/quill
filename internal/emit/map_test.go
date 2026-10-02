@@ -11,14 +11,14 @@ import (
 
 func TestMapDataEqualityUnderNode(t *testing.T) {
 	program := checkSource(t, "map.quill", `
-type Key = | KeyValue { label: string, cell: Ref[int] }
+type Key = | KeyValue { label: string, cell: Ref<int> }
 type Names = | DataEqual | MapNew | MapOps
 type Out = | Result { before: int, after: int, absent: int, equal: bool, distinct: bool, present: bool, missing: bool, different: bool, ctorEqual: bool }
 cell = Ref.new(1)
 left = KeyValue { label: "a", cell: cell }
 equal = KeyValue { cell: cell, label: "a" }
 distinct = KeyValue { label: "a", cell: Ref.new(1) }
-table : Map[Key,int] = Map.new(())
+table : Map<Key,int> = Map.new(())
 held = Ref.new(table)
 write = Map.set(Ref.get(held), left, 7)
 before = Map.get(table)(equal)(-1)
