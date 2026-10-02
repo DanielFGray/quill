@@ -19,6 +19,8 @@ type Con =
   | MkCon { name: string, params: List[Param] }
 
 type Pair =
+  | EmptyPair
+  | SinglePair { left: Type }
   | MkPair { left: Type, right: Type }
 
 type Type =
@@ -170,6 +172,22 @@ let rec stones = n ->
   }
 
 mkPair = left -> right -> MkPair { left: left, right: right }
+missingPairType = TyPrim { name: "<missing>" }
+pairLen = parts -> match Ref.get(parts) {
+  EmptyPair -> 0,
+  SinglePair { left: left } -> 1,
+  MkPair { left: left, right: right } -> 2
+}
+pairLeft = pair -> match pair {
+  EmptyPair -> missingPairType,
+  SinglePair { left: left } -> left,
+  MkPair { left: left, right: right } -> left
+}
+pairRight = pair -> match pair {
+  EmptyPair -> missingPairType,
+  SinglePair { left: left } -> missingPairType,
+  MkPair { left: left, right: right } -> right
+}
 
 member = label -> value -> tail ->
   TyRowExtend {
@@ -237,24 +255,16 @@ let rec unionFrom = cases ->
 union = cases -> unionFrom(reverseStrings(cases)(Nil))
 
 rowValue = parts ->
-  match Ref.get(parts) {
-    MkPair { left: left, right: right } -> left
-  }
+  pairLeft(Ref.get(parts))
 
 rowTail = parts ->
-  match Ref.get(parts) {
-    MkPair { left: left, right: right } -> right
-  }
+  pairRight(Ref.get(parts))
 
 funcDomain = parts ->
-  match Ref.get(parts) {
-    MkPair { left: left, right: right } -> left
-  }
+  pairLeft(Ref.get(parts))
 
 funcCodomain = parts ->
-  match Ref.get(parts) {
-    MkPair { left: left, right: right } -> right
-  }
+  pairRight(Ref.get(parts))
 
 isRow = t ->
   match t {
@@ -748,21 +758,30 @@ let rec printTypeSeen = t -> need -> visiting ->
     TyVar { name: n, level: lv } -> "?" ++ n,
     TyRowEmpty -> parenthesise("never")(2)(need),
     TyRowVar { name: n, level: lv, lacks: lacks } -> parenthesise(n)(2)(need),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> match enterKey(nodeKey(t))(visiting) {
-      true -> printRowBody(t)("{ ")(" }")(", ")(" | ")(yes)(need)(Cons { head: nodeKey(t), tail: visiting }),
-      false -> cycleMarker
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> match pairLen(parts) == 2 {
+      false -> "<incomplete row>",
+      true -> match enterKey(nodeKey(t))(visiting) {
+        true -> printRowBody(t)("{ ")(" }")(", ")(" | ")(yes)(need)(Cons { head: nodeKey(t), tail: visiting }),
+        false -> cycleMarker
+      }
     },
-    TyRowCase { label: lab, variance: variance, parts: parts } -> match enterKey(nodeKey(t))(visiting) {
-      true -> printRowBody(t)("(")(")")(" | ")(" | ")(no)(need)(Cons { head: nodeKey(t), tail: visiting }),
-      false -> cycleMarker
+    TyRowCase { label: lab, variance: variance, parts: parts } -> match pairLen(parts) == 2 {
+      false -> "<incomplete row>",
+      true -> match enterKey(nodeKey(t))(visiting) {
+        true -> printRowBody(t)("(")(")")(" | ")(" | ")(no)(need)(Cons { head: nodeKey(t), tail: visiting }),
+        false -> cycleMarker
+      }
     },
-    TyFunc { parts: parts } -> match enterKey(nodeKey(t))(visiting) {
-      true -> parenthesise(
-        printTypeSeen(funcDomain(parts))(1)(Cons { head: nodeKey(t), tail: visiting })
-        ++ " -> "
-        ++ printTypeSeen(funcCodomain(parts))(0)(Cons { head: nodeKey(t), tail: visiting })
-      )(0)(need),
-      false -> cycleMarker
+    TyFunc { parts: parts } -> match pairLen(parts) == 2 {
+      false -> "<incomplete function>",
+      true -> match enterKey(nodeKey(t))(visiting) {
+        true -> parenthesise(
+          printTypeSeen(funcDomain(parts))(1)(Cons { head: nodeKey(t), tail: visiting })
+          ++ " -> "
+          ++ printTypeSeen(funcCodomain(parts))(0)(Cons { head: nodeKey(t), tail: visiting })
+        )(0)(need),
+        false -> cycleMarker
+      }
     },
     TyApply { con: con, args: args } -> printApply(t)(need)(visiting)
   }
@@ -1004,6 +1023,8 @@ pub errorText = u -> result -> match result {
   Ok -> "",
   Mismatch { reason: reason, path: path } -> match u {
     MkUnifier { outer: outer } -> match Ref.get(outer) {
+      EmptyPair -> "<missing> and <missing> do not unify" ++ pathText(path) ++ ": " ++ reason,
+      SinglePair { left: left } -> printType(left) ++ " and <missing> do not unify" ++ pathText(path) ++ ": " ++ reason,
       MkPair { left: left, right: right } -> printType(left) ++ " and " ++ printType(right)
         ++ " do not unify" ++ pathText(path) ++ ": " ++ reason
     }
@@ -1108,9 +1129,12 @@ registerNode = u -> t -> nodes ->
   }
 
 registerPair = u -> t -> parts -> nodes ->
-  match registerType(u)(rowValue(parts))(nodes) {
-    Ok -> registerType(u)(rowTail(parts))(nodes),
-    Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
+  match pairLen(parts) == 2 {
+    false -> mismatch("incomplete function or row node"),
+    true -> match registerType(u)(rowValue(parts))(nodes) {
+      Ok -> registerType(u)(rowTail(parts))(nodes),
+      Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
+    }
   }
 
 let rec registerArgs = u -> args -> nodes ->
@@ -1233,9 +1257,13 @@ checkNode = u -> t -> match t {
   TyVar { name: n, level: lv } -> Ok,
   TyRowVar { name: n, level: lv, lacks: lacks } -> Ok,
   TyRowEmpty -> Ok,
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> Ok,
-  TyRowCase { label: lab, variance: variance, parts: parts } -> Ok,
-  TyFunc { parts: parts } -> Ok
+  TyRowExtend { label: lab, variance: variance, parts: parts } -> checkPairContract(parts),
+  TyRowCase { label: lab, variance: variance, parts: parts } -> checkPairContract(parts),
+  TyFunc { parts: parts } -> checkPairContract(parts)
+}
+checkPairContract = parts -> match pairLen(parts) == 2 {
+  true -> Ok,
+  false -> mismatch("incomplete function or row node")
 }
 
 let rec checkKinds = u -> params -> args -> match params {
@@ -1637,10 +1665,15 @@ resolveNode = u -> t -> memo -> match t {
   TyRowVar { name: n, level: lv, lacks: lacks } -> resolveCell(u)(ensureVar(u)(n)(yes)(lv)(lacks))(memo),
   TyPrim { name: n } -> t,
   TyRowEmpty -> t,
-  TyFunc { parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(mkPair(tyInt)(tyInt))),
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(mkPair(tyInt)(tyInt))),
-  TyRowCase { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(mkPair(tyInt)(tyInt))),
+  TyFunc { parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
+  TyRowExtend { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
+  TyRowCase { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
   TyApply { con: con, args: args } -> resolveApplication(u)(t)(con)(args)(memo)(Ref.new(Nil))
+}
+pairShape = pair -> match pair {
+  EmptyPair -> EmptyPair,
+  SinglePair { left: left } -> SinglePair { left: left },
+  MkPair { left: left, right: right } -> MkPair { left: left, right: right }
 }
 resolveCell = u -> cell -> memo -> match cell {
   MkVar { bound: bound } -> match Ref.get(bound) {
@@ -1666,8 +1699,16 @@ copyPairNode = t -> parts -> match t {
 }
 resolvePairResult = u -> t -> source -> memo -> parts -> result ->
   seq(Ref.set(memo, Cons { head: Resolved { key: nodeKey(t), typ: result }, tail: Ref.get(memo) }))(
-    seq(Ref.set(parts, mkPair(resolveSeen(u)(rowValue(source))(memo))(resolveSeen(u)(rowTail(source))(memo))))(result)
+    seq(Ref.set(parts, resolvePairParts(u)(Ref.get(source))(memo)))(result)
   )
+let rec resolvePairParts = u -> pair -> memo -> match pair {
+  EmptyPair -> EmptyPair,
+  SinglePair { left: left } -> SinglePair { left: resolveSeen(u)(left)(memo) },
+  MkPair { left: left, right: right } -> MkPair {
+    left: resolveSeen(u)(left)(memo),
+    right: resolveSeen(u)(right)(memo)
+  }
+}
 resolveApplication = u -> t -> con -> source -> memo -> args ->
   resolveApplicationResult(u)(t)(source)(memo)(args)(TyApply { con: con, args: args })
 resolveApplicationResult = u -> t -> source -> memo -> args -> result ->
@@ -1731,12 +1772,20 @@ let rec instantiateType = u -> t -> freshMap ->
     TyPrim { name: n } -> t,
     TyRowEmpty -> t,
     TyRowExtend { label: lab, variance: variance, parts: parts } ->
-      memberVar(lab)(variance)(instantiateType(u)(rowValue(parts))(freshMap))(instantiateType(u)(rowTail(parts))(freshMap)),
+      TyRowExtend { label: lab, variance: variance, parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
     TyRowCase { label: lab, variance: variance, parts: parts } ->
-      caseOf(lab)(instantiateType(u)(rowValue(parts))(freshMap))(instantiateType(u)(rowTail(parts))(freshMap)),
+      TyRowCase { label: lab, variance: variance, parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
     TyFunc { parts: parts } ->
-      arrow(instantiateType(u)(funcDomain(parts))(freshMap))(instantiateType(u)(funcCodomain(parts))(freshMap)),
+      TyFunc { parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
     TyApply { con: con, args: args } -> applyOf(con)(instantiateArgs(u)(Ref.get(args))(freshMap))
   }
+let rec instantiatePair = u -> pair -> freshMap -> match pair {
+  EmptyPair -> EmptyPair,
+  SinglePair { left: left } -> SinglePair { left: instantiateType(u)(left)(freshMap) },
+  MkPair { left: left, right: right } -> MkPair {
+    left: instantiateType(u)(left)(freshMap),
+    right: instantiateType(u)(right)(freshMap)
+  }
+}
 
 pub instantiate = u -> t -> instantiateType(u)(t)(Ref.new(FreshNil))

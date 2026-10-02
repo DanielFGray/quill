@@ -506,24 +506,98 @@ main = succeed(TestResult { pass: both(refused(failed))(both(ok(freshReuse))(bot
 	}
 }
 
-// Go's missing-child zero values cannot be built with Ref[Pair]. These are the
-// three representable inputs from TestUnifyChecksConstructorContract, in both
-// operand forms. This is partial coverage, not a port of that whole function.
 func TestCompilerTypesApplicationContracts(t *testing.T) {
 	library := string(compilerTypesSource(t, "compiler/types/types.quill"))
-	got := runCompilerTypesSource(t, "contracts.quill", library+"\n"+unifierCasePrelude+`
-badArity = applyOf(boxCon)(two(tyInt)(tyBool))
-badRowKind = effect(tyInt)(tyInt)(TyRowEmpty)
-badTypeKind = effect(TyRowEmpty)(TyRowEmpty)(TyRowEmpty)
-main = succeed(TestResult { pass: pairsPass(Cons { head: testPair(badArity)(badArity)(no), tail: Cons {
- head: testPair(v("a"))(badArity)(no), tail: Cons {
- head: testPair(badRowKind)(badRowKind)(no), tail: Cons {
- head: testPair(v("a"))(badRowKind)(no), tail: Cons {
- head: testPair(badTypeKind)(badTypeKind)(no), tail: Cons {
- head: testPair(v("a"))(badTypeKind)(no), tail: Nil }}}}}}), message: "" })
+	badFunc := "TyFunc { parts: Ref.new(EmptyPair) }"
+	badExtend := "TyRowExtend { label: \"x\", variance: Invariant, parts: Ref.new(EmptyPair) }"
+	badCase := "TyRowCase { label: \"X\", variance: Invariant, parts: Ref.new(EmptyPair) }"
+	badBox := "applyOf(boxCon)(two(tyInt)(tyBool))"
+	badEffectRow := "effect(tyInt)(tyInt)(TyRowEmpty)"
+	badEffectType := "effect(TyRowEmpty)(TyRowEmpty)(TyRowEmpty)"
+	cases := []struct{ name, typ, left, reason string }{
+		{"func_left", badFunc, "typ", "incomplete function or row node"},
+		{"func_right", badFunc, "v(\"a\")", "incomplete function or row node"},
+		{"row_extend_left", badExtend, "typ", "incomplete function or row node"},
+		{"row_extend_right", badExtend, "v(\"a\")", "incomplete function or row node"},
+		{"row_case_left", badCase, "typ", "incomplete function or row node"},
+		{"row_case_right", badCase, "v(\"a\")", "incomplete function or row node"},
+		{"box_arity_left", badBox, "typ", "Box has invalid arity"},
+		{"box_arity_right", badBox, "v(\"a\")", "Box has invalid arity"},
+		{"effect_row_kind_left", badEffectRow, "typ", "argument kind does not match constructor"},
+		{"effect_row_kind_right", badEffectRow, "v(\"a\")", "argument kind does not match constructor"},
+		{"effect_type_kind_left", badEffectType, "typ", "argument kind does not match constructor"},
+		{"effect_type_kind_right", badEffectType, "v(\"a\")", "argument kind does not match constructor"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := runCompilerTypesSource(t, c.name+".quill", library+"\n"+unifierCasePrelude+`
+typ = `+c.typ+`
+left = `+c.left+`
+result = unifyAll(makeUnifier(0))(left)(typ)
+main = succeed(TestResult { pass: refused(result), message: errorText(makeUnifier(0))(result) })
 `)
-	if got["pass"] != true {
-		t.Fatalf("accepted an application with invalid arity or kind: %s", mustJSON(t, got))
+			if got["pass"] != true {
+				t.Fatalf("%s was accepted: %s", c.name, mustJSON(t, got))
+			}
+			if message, _ := got["message"].(string); !strings.Contains(message, c.reason) {
+				t.Fatalf("diagnostic %q does not name %q", message, c.reason)
+			}
+		})
+	}
+	t.Run("valid_application_negative_control", func(t *testing.T) {
+		got := runCompilerTypesSource(t, "valid-application.quill", library+"\n"+unifierCasePrelude+`
+validCon = MkCon { name: "Box", params: one(MkParam { name: "T", variance: Invariant, row: no }) }
+valid = applyOf(validCon)(one(tyInt))
+main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(valid)(valid)), message: "" })
+`)
+		if got["pass"] != true {
+			t.Fatalf("well-formed application rejected: %s", mustJSON(t, got))
+		}
+	})
+}
+
+func TestCompilerTypesPairReadersMapperAndPrinterAreTotal(t *testing.T) {
+	library := string(compilerTypesSource(t, "compiler/types/types.quill"))
+	for _, nodeKind := range []string{"TyFunc", "TyRowExtend", "TyRowCase"} {
+		for _, shape := range []struct {
+			name, pair, left, right string
+		}{
+			{"zero", "EmptyPair", "missingPairType", "missingPairType"},
+			{"one", "SinglePair { left: tyInt }", "tyInt", "missingPairType"},
+			{"two", "MkPair { left: tyInt, right: tyBool }", "tyInt", "tyBool"},
+		} {
+			t.Run(nodeKind+"_"+shape.name, func(t *testing.T) {
+				var node string
+				switch nodeKind {
+				case "TyFunc":
+					node = "TyFunc { parts: parts }"
+				case "TyRowExtend":
+					node = "TyRowExtend { label: \"x\", variance: Invariant, parts: parts }"
+				case "TyRowCase":
+					node = "TyRowCase { label: \"X\", variance: Invariant, parts: parts }"
+				}
+				source := library + `
+type PairCheckResult = | PairCheck { pass: bool, message: string }
+parts = Ref.new(` + shape.pair + `)
+node = ` + node + `
+readerText = printType(rowValue(parts)) ++ "|" ++ printType(rowTail(parts)) ++ "|" ++ printType(funcDomain(parts)) ++ "|" ++ printType(funcCodomain(parts))
+mappedText = printType(resolve(makeUnifier(0))(node))
+instantiatedText = printType(instantiate(makeUnifier(0))(node))
+printerText = printType(node)
+				readerExpected = "` + strings.Join(map[string][]string{
+					"zero": {"<missing>", "<missing>", "<missing>", "<missing>"},
+					"one":  {"int", "<missing>", "int", "<missing>"},
+					"two":  {"int", "bool", "int", "bool"},
+				}[shape.name], "|") + `"
+both = a -> b -> match a { true -> b, false -> no }
+main = succeed(PairCheck { pass: both(readerText == readerExpected)(both(mappedText == printerText)(both(instantiatedText == printerText)(printerText != ""))), message: readerText ++ "|" ++ mappedText ++ "|" ++ instantiatedText ++ "|" ++ printerText })
+`
+				got := runCompilerTypesSource(t, nodeKind+"-"+shape.name+".quill", source)
+				if got["pass"] != true {
+					t.Fatalf("reader, mapper, or printer failed on %s/%s: %s", nodeKind, shape.name, mustJSON(t, got))
+				}
+			})
+		}
 	}
 }
 
