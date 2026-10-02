@@ -56,45 +56,45 @@ func (e *emitter) file(program *checker.Program) string {
 		}
 	}
 	fmt.Fprintf(&b, "import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
-	b.WriteString(`function $force(eff) {
-  const exit = Run(eff);
-  const [value, ok] = exit.value();
-  if (!ok) throw new Error("pure evaluation failed");
-  return value;
+	b.WriteString(`function $force($eff) {
+  const $exit = Run($eff);
+  const [$value, $ok] = $exit.value();
+  if (!$ok) throw new Error("pure evaluation failed");
+  return $value;
 }
-function $app(fn, arg) {
-  const r = fn(arg);
-  return r != null && typeof r === "object" && Object.prototype.hasOwnProperty.call(r, "program") ? r : Succeed(r);
+function $app($fn, $arg) {
+  const $result = $fn($arg);
+  return $result != null && typeof $result === "object" && Object.prototype.hasOwnProperty.call($result, "program") ? $result : Succeed($result);
 }
 `)
-	b.WriteString("const $map = { new: (unit) => $mapNew(unit), has: (map) => (key) => $mapHas(map, key), get: (map) => (key) => (fallback) => $mapGet(map, key, fallback), set: (map) => (key) => (value) => $mapSet(map, key, value) };\n\n")
+	b.WriteString("const $map = { new: ($unit) => $mapNew($unit), has: ($mapValue) => ($key) => $mapHas($mapValue, $key), get: ($mapValue) => ($key) => ($fallback) => $mapGet($mapValue, $key, $fallback), set: ($mapValue) => ($key) => ($value) => $mapSet($mapValue, $key, $value) };\n\n")
 	// A left fold is a loop over the Cons chain, so a long list costs no stack. The
 	// folded function is Quill code, so each step runs to a value as $force does.
-	b.WriteString("const $list = { fold: (f) => (init) => (list) => {\n")
-	b.WriteString("  let acc = init;\n")
-	b.WriteString("  for (let cell = list; cell.tag === \"Cons\"; cell = cell.fields.tail) {\n")
-	b.WriteString("    acc = $force($app($force($app(f, acc)), cell.fields.head));\n")
+	b.WriteString("const $list = { fold: ($f) => ($init) => ($listValue) => {\n")
+	b.WriteString("  let $acc = $init;\n")
+	b.WriteString("  for (let $cell = $listValue; $cell.tag === \"Cons\"; $cell = $cell.fields.tail) {\n")
+	b.WriteString("    $acc = $force($app($force($app($f, $acc)), $cell.fields.head));\n")
 	b.WriteString("  }\n")
-	b.WriteString("  return acc;\n")
+	b.WriteString("  return $acc;\n")
 	b.WriteString("} };\n\n")
-	b.WriteString("function tagged(tag, fields = {}) {\n")
-	b.WriteString("  return { tag, fields, Tag() { return tag; } };\n")
+	b.WriteString("function $tagged($tag, $fields = {}) {\n")
+	b.WriteString("  return { tag: $tag, fields: $fields, Tag() { return $tag; } };\n")
 	b.WriteString("}\n")
 	// Option methods are a tag check each, not a loop. They sit after tagged so
 	// map can build None / Some the same way a constructor expression does.
 	b.WriteString("const $option = {\n")
-	b.WriteString("  getOrElse: (opt) => (fallback) => opt.tag === \"Some\" ? opt.fields.value : fallback,\n")
-	b.WriteString("  map: (f) => (opt) => opt.tag === \"Some\" ? tagged(\"Some\", { value: $force($app(f, opt.fields.value)) }) : tagged(\"None\"),\n")
-	b.WriteString("  andThen: (f) => (opt) => opt.tag === \"Some\" ? $force($app(f, opt.fields.value)) : tagged(\"None\")\n")
+	b.WriteString("  getOrElse: ($opt) => ($fallback) => $opt.tag === \"Some\" ? $opt.fields.value : $fallback,\n")
+	b.WriteString("  map: ($f) => ($opt) => $opt.tag === \"Some\" ? $tagged(\"Some\", { value: $force($app($f, $opt.fields.value)) }) : $tagged(\"None\"),\n")
+	b.WriteString("  andThen: ($f) => ($opt) => $opt.tag === \"Some\" ? $force($app($f, $opt.fields.value)) : $tagged(\"None\")\n")
 	b.WriteString("};\n")
-	b.WriteString("function adapt(arity, fn) {\n")
-	b.WriteString("  return (...args) => {\n")
-	b.WriteString("    let cur = fn;\n")
-	b.WriteString("    for (const a of args) {\n")
-	b.WriteString("      cur = cur(a);\n")
-	b.WriteString("      if (cur != null && typeof cur === \"object\" && Object.prototype.hasOwnProperty.call(cur, \"program\")) cur = $force(cur);\n")
+	b.WriteString("function $adapt($arity, $fn) {\n")
+	b.WriteString("  return (...$args) => {\n")
+	b.WriteString("    let $cur = $fn;\n")
+	b.WriteString("    for (const $arg of $args) {\n")
+	b.WriteString("      $cur = $cur($arg);\n")
+	b.WriteString("      if ($cur != null && typeof $cur === \"object\" && Object.prototype.hasOwnProperty.call($cur, \"program\")) $cur = $force($cur);\n")
 	b.WriteString("    }\n")
-	b.WriteString("    return cur;\n")
+	b.WriteString("    return $cur;\n")
 	b.WriteString("  };\n")
 	b.WriteString("}\n\n")
 
@@ -132,8 +132,8 @@ function $app(fn, arg) {
 	}
 	if program.Main != nil {
 		b.WriteString(e.binding(*program.Main))
-		b.WriteString("export function run(host = new Map()) {\n")
-		b.WriteString("  return Run(main, host);\n")
+		b.WriteString("export function run($host = new Map()) {\n")
+		b.WriteString("  return Run(main, $host);\n")
 		b.WriteString("}\n")
 		b.WriteString("export { main };\n")
 	}
@@ -181,24 +181,24 @@ func (e *emitter) foreign(bind checker.Binding) string {
 	params := make([]string, arity)
 	args := make([]string, arity)
 	for i := 0; i < arity; i++ {
-		params[i] = fmt.Sprintf("a%d", i)
+		params[i] = fmt.Sprintf("$a%d", i)
 		args[i] = e.hostArg(domains[i], params[i])
 	}
-	call := fmt.Sprintf("cap[%s](%s)", strconv.Quote(hostFn), strings.Join(args, ", "))
-	inner := fmt.Sprintf("FlatMap(Service(%s), (cap) => Sync(() => Ok(%s)))", strconv.Quote(capLabel), call)
+	call := fmt.Sprintf("$cap[%s](%s)", strconv.Quote(hostFn), strings.Join(args, ", "))
+	inner := fmt.Sprintf("FlatMap(Service(%s), ($cap) => Sync(() => Ok(%s)))", strconv.Quote(capLabel), call)
 	// Curried Quill wrapper around the single uncurried host call.
 	for i := arity - 1; i >= 0; i-- {
 		inner = fmt.Sprintf("(%s) => %s", params[i], inner)
 	}
 	if arity == 0 {
-		inner = fmt.Sprintf("() => %s", fmt.Sprintf("FlatMap(Service(%s), (cap) => Sync(() => Ok(cap[%s]())))", strconv.Quote(capLabel), strconv.Quote(hostFn)))
+		inner = fmt.Sprintf("() => %s", fmt.Sprintf("FlatMap(Service(%s), ($cap) => Sync(() => Ok($cap[%s]())))", strconv.Quote(capLabel), strconv.Quote(hostFn)))
 	}
 	return inner
 }
 
 func (e *emitter) hostArg(domain types.Type, name string) string {
 	if _, ok := domain.(types.Func); ok {
-		return fmt.Sprintf("adapt(%d, %s)", arrowArity(domain), name)
+		return fmt.Sprintf("$adapt(%d, %s)", arrowArity(domain), name)
 	}
 	return name
 }
@@ -251,12 +251,12 @@ func (e *emitter) pureEffect(x checker.Expr) string {
 		if e.isEager(n.Value) {
 			return fmt.Sprintf("Succeed(%s)", e.eager(n))
 		}
-		return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v%s))", e.effect(n.Value), memberPath(n))
+		return fmt.Sprintf("FlatMap(%s, ($v) => Succeed($v%s))", e.effect(n.Value), memberPath(n))
 	case *checker.Unary:
 		if e.isEager(n.Operand) {
 			return fmt.Sprintf("Succeed((- %s))", e.eager(n.Operand))
 		}
-		return fmt.Sprintf("FlatMap(%s, (v) => Succeed((-v)))", e.effect(n.Operand))
+		return fmt.Sprintf("FlatMap(%s, ($v) => Succeed((-$v)))", e.effect(n.Operand))
 	case *checker.Binary:
 		return e.binaryEffect(n)
 	case *checker.Match:
@@ -347,14 +347,14 @@ func (e *emitter) eagerBinary(n *checker.Binary) string {
 
 func (e *emitter) eagerConstruct(n *checker.Construct) string {
 	if len(n.Fields) == 0 {
-		return fmt.Sprintf("tagged(%s)", strconv.Quote(n.Constructor))
+		return fmt.Sprintf("$tagged(%s)", strconv.Quote(n.Constructor))
 	}
 	keys := sortedKeys(n.Fields)
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
 		parts = append(parts, fmt.Sprintf("%s: %s", k, e.eager(n.Fields[k])))
 	}
-	return fmt.Sprintf("tagged(%s, { %s })", strconv.Quote(n.Constructor), strings.Join(parts, ", "))
+	return fmt.Sprintf("$tagged(%s, { %s })", strconv.Quote(n.Constructor), strings.Join(parts, ", "))
 }
 
 func sortedKeys(fields map[string]checker.Expr) []string {
@@ -413,17 +413,17 @@ func (e *emitter) name(n *checker.Name) string {
 		return n.Text
 	}
 	if n.Text == "succeed" {
-		return "(v) => Succeed(v)"
+		return "($v) => Succeed($v)"
 	}
 	if n.Text == "fail" {
-		return "(v) => Fail(v)"
+		return "($v) => Fail($v)"
 	}
 	if e.locals[n.Text] {
 		return n.Text
 	}
 	if isConstructorName(n.Text) {
 		if _, isFunc := n.Info().Type.(types.Func); !isFunc {
-			return fmt.Sprintf("tagged(%s)", strconv.Quote(n.Text))
+			return fmt.Sprintf("$tagged(%s)", strconv.Quote(n.Text))
 		}
 	}
 	return n.Text
@@ -465,16 +465,16 @@ func (e *emitter) callEffect(n *checker.Call) string {
 	if named, ok := n.Function.(*checker.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 		arg := e.effect(n.Arguments[0])
 		if named.Text == "succeed" {
-			return fmt.Sprintf("FlatMap(%s, (v) => Succeed(v))", arg)
+			return fmt.Sprintf("FlatMap(%s, ($v) => Succeed($v))", arg)
 		}
-		return fmt.Sprintf("FlatMap(%s, (v) => Fail(v))", arg)
+		return fmt.Sprintf("FlatMap(%s, ($v) => Fail($v))", arg)
 	}
 	out := e.effect(n.Function)
 	for _, arg := range n.Arguments {
 		if e.isEager(arg) {
-			out = fmt.Sprintf("FlatMap(%s, (fn) => $app(fn, %s))", out, e.eager(arg))
+			out = fmt.Sprintf("FlatMap(%s, ($fn) => $app($fn, %s))", out, e.eager(arg))
 		} else {
-			out = fmt.Sprintf("FlatMap(%s, (fn) => FlatMap(%s, (arg) => $app(fn, arg)))", out, e.effect(arg))
+			out = fmt.Sprintf("FlatMap(%s, ($fn) => FlatMap(%s, ($arg) => $app($fn, $arg)))", out, e.effect(arg))
 		}
 	}
 	return out
@@ -488,7 +488,7 @@ func (e *emitter) refCallEffectAt(runtimeFunction string, args []checker.Expr, i
 	if i == len(args) {
 		return fmt.Sprintf("Succeed(%s(%s))", runtimeFunction, strings.Join(bound, ", "))
 	}
-	name := fmt.Sprintf("a%d", i)
+	name := fmt.Sprintf("$a%d", i)
 	rest := e.refCallEffectAt(runtimeFunction, args, i+1, append(append([]string{}, bound...), name))
 	return fmt.Sprintf("FlatMap(%s, (%s) => %s)", e.effect(args[i]), name, rest)
 }
@@ -507,9 +507,9 @@ func (e *emitter) constructFields(ctor string, keys []string, fields map[string]
 		for j, k := range keys {
 			parts[j] = fmt.Sprintf("%s: %s", k, bound[j])
 		}
-		return fmt.Sprintf("Succeed(tagged(%s, { %s }))", strconv.Quote(ctor), strings.Join(parts, ", "))
+		return fmt.Sprintf("Succeed($tagged(%s, { %s }))", strconv.Quote(ctor), strings.Join(parts, ", "))
 	}
-	name := fmt.Sprintf("f%d", i)
+	name := fmt.Sprintf("$f%d", i)
 	rest := e.constructFields(ctor, keys, fields, i+1, append(append([]string{}, bound...), name))
 	return fmt.Sprintf("FlatMap(%s, (%s) => %s)", e.effect(fields[keys[i]]), name, rest)
 }
@@ -547,12 +547,12 @@ func (e *emitter) binaryEffect(n *checker.Binary) string {
 		return fmt.Sprintf("Succeed(%s)", e.eagerBinary(n))
 	}
 	if e.isEager(n.Right) {
-		return fmt.Sprintf("FlatMap(%s, (l) => Succeed(%s))", e.effect(n.Left), op("l", e.eager(n.Right)))
+		return fmt.Sprintf("FlatMap(%s, ($l) => Succeed(%s))", e.effect(n.Left), op("$l", e.eager(n.Right)))
 	}
 	if e.isEager(n.Left) {
-		return fmt.Sprintf("FlatMap(%s, (r) => Succeed(%s))", e.effect(n.Right), op(e.eager(n.Left), "r"))
+		return fmt.Sprintf("FlatMap(%s, ($r) => Succeed(%s))", e.effect(n.Right), op(e.eager(n.Left), "$r"))
 	}
-	return fmt.Sprintf("FlatMap(%s, (l) => FlatMap(%s, (r) => Succeed(%s)))", e.effect(n.Left), e.effect(n.Right), op("l", "r"))
+	return fmt.Sprintf("FlatMap(%s, ($l) => FlatMap(%s, ($r) => Succeed(%s)))", e.effect(n.Left), e.effect(n.Right), op("$l", "$r"))
 }
 
 func (e *emitter) matchEffectful(n *checker.Match) string {
@@ -577,8 +577,8 @@ func (e *emitter) effectMatch(scrut string, arms []checker.Arm) string {
 	out := scrut
 	for i := len(arms) - 1; i >= 0; i-- {
 		arm := arms[i]
-		binds, restore := e.bindPattern(arm, "err")
-		handler := fmt.Sprintf("(err) => { %sreturn %s; }", binds, e.effect(arm.Body))
+		binds, restore := e.bindPattern(arm, "$err")
+		handler := fmt.Sprintf("($err) => { %sreturn %s; }", binds, e.effect(arm.Body))
 		restore()
 		out = fmt.Sprintf("CatchTag(%s, %s, %s)", out, strconv.Quote(arm.Pattern.Name), handler)
 	}
@@ -601,17 +601,17 @@ func (e *emitter) boolMatchEffect(n *checker.Match) string {
 	if whenFalse == "" {
 		whenFalse = "Succeed(null)"
 	}
-	return fmt.Sprintf("FlatMap(%s, (c) => ((c) ? (%s) : (%s)))", e.effect(n.Value), whenTrue, whenFalse)
+	return fmt.Sprintf("FlatMap(%s, ($c) => (($c) ? (%s) : (%s)))", e.effect(n.Value), whenTrue, whenFalse)
 }
 
 func (e *emitter) valueMatchEffect(n *checker.Match) string {
 	var b strings.Builder
 	b.WriteString("FlatMap(")
 	b.WriteString(e.effect(n.Value))
-	b.WriteString(", (v) => {\n")
+	b.WriteString(", ($v) => {\n")
 	for _, arm := range n.Arms {
-		binds, restore := e.bindPattern(arm, "v")
-		fmt.Fprintf(&b, "  if (v.tag === %s) { %sreturn %s; }\n", strconv.Quote(arm.Pattern.Name), binds, e.effect(arm.Body))
+		binds, restore := e.bindPattern(arm, "$v")
+		fmt.Fprintf(&b, "  if ($v.tag === %s) { %sreturn %s; }\n", strconv.Quote(arm.Pattern.Name), binds, e.effect(arm.Body))
 		restore()
 	}
 	b.WriteString("  throw new Error(\"non-exhaustive match\");\n")
@@ -668,7 +668,7 @@ func (e *emitter) doSteps(steps []checker.Step, i int) string {
 		}
 		return fmt.Sprintf("FlatMap(%s, (%s) => %s)", val, step.Name, rest)
 	}
-	return fmt.Sprintf("FlatMap(%s, (_) => %s)", val, rest)
+	return fmt.Sprintf("FlatMap(%s, ($unused) => %s)", val, rest)
 }
 
 func isEffectType(t types.Type) bool {
