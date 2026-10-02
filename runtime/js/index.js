@@ -52,6 +52,10 @@ export {
   Service,
 } from './effect.js';
 
+// The observer a host installs, before the program is built, to hear raised,
+// caught, passed and lookup events. See observe.js.
+export { Observe } from './observe.js';
+
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';

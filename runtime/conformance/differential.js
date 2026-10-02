@@ -325,10 +325,24 @@ function leafOf(how) {
 class eventLog {
   constructor() {
     this.entries = [];
+    // heard is what the observer reported, in the shape a result carries it.
+    this.heard = [];
   }
 
   note(name) {
     this.entries.push(name);
+  }
+
+  // observe is the runtime's observer for a case. The site is left null: the
+  // runtimes do not share a notion of a place in a program, so the sites are not
+  // what the corpus compares, and runtime/js/observe.test.js is where they are
+  // checked.
+  observe() {
+    this.heard = [];
+    return rt.Observe({
+      site: () => null,
+      report: (event) => this.heard.push(reportedEvent(event)),
+    });
   }
 
   count(name) {
@@ -346,6 +360,23 @@ class eventLog {
   order() {
     return this.entries.slice();
   }
+}
+
+// reportedEvent is an event in the shape run.go reports too.
+function reportedEvent(event) {
+  switch (event.kind) {
+    case 'raised':
+      return event.defect
+        ? { kind: 'raised', value: renderValue(event.value), defect: true }
+        : { kind: 'raised', value: renderValue(event.value) };
+    case 'caught':
+      return { kind: 'caught', tag: event.tag };
+    case 'passed':
+      return { kind: 'passed', tag: event.tag, handles: event.handles };
+    case 'lookup':
+      return { kind: 'lookup', label: event.label };
+  }
+  throw new Error(`the runtime reported an event of kind ${JSON.stringify(event.kind)}, which is not one of the four`);
 }
 
 // counts is the count of each named event, and an event nobody named is not
@@ -410,6 +441,9 @@ function render(spec, log, exit, snapshots) {
   if (want.order) {
     out.order = log.order();
   }
+  if (spec.observed) {
+    out.events = log.heard;
+  }
   return out;
 }
 
@@ -440,6 +474,17 @@ function kindOf(exit) {
 // that is already running.
 function runCase(spec) {
   const ctx = { log: new eventLog(), parked: [] };
+  // Held for the whole case and not only the build, because a continuation builds
+  // the nodes of its own program when it runs.
+  const restore = spec.observed ? ctx.log.observe() : () => {};
+  try {
+    return runObserved(spec, ctx);
+  } finally {
+    restore();
+  }
+}
+
+function runObserved(spec, ctx) {
   const program = build(ctx, spec.program, null);
   const host = new Map((spec.services || []).map((entry) => [entry.key, buildValue(entry.value)]));
   const script = spec.script || [];

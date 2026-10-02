@@ -143,6 +143,7 @@ func Run(corpus []byte) ([]Outcome, error) {
 type Spec struct {
 	Name     string
 	Why      string
+	Observed bool
 	Services []Service
 	Script   []Step
 	Program  Node
@@ -181,6 +182,44 @@ type Expect struct {
 	Releases             map[string]int
 	ReleasesAfterEachRun map[string][]int
 	Order                *[]string
+	Events               []EventExpect
+}
+
+// EventExpect is one event an observed case's program reports, as the corpus
+// states it and as both runtimes report it, without its site: a site is whatever
+// the host made of a place in its program, and the two hosts do not share one. Only
+// the fields the kind uses are set. A raised event carries the value raised and
+// whether it was a defect, a caught event the tag it handled, a passed event the
+// failure's tag and the tag the catchTag was waiting for, and a lookup event the
+// label of what it read, which is stated per runtime for the reason a service is.
+type EventExpect struct {
+	Kind    string          `json:"kind"`
+	Value   json.RawMessage `json:"value,omitempty"`
+	Defect  bool            `json:"defect,omitempty"`
+	Tag     string          `json:"tag,omitempty"`
+	Handles string          `json:"handles,omitempty"`
+	Label   *Message        `json:"label,omitempty"`
+}
+
+// reported is the event in the shape a result carries it, for the runtime named.
+func (e EventExpect) reported(runtime string) map[string]any {
+	out := map[string]any{"kind": e.Kind}
+	if e.Value != nil {
+		out["value"] = e.Value
+	}
+	if e.Defect {
+		out["defect"] = true
+	}
+	if e.Tag != "" {
+		out["tag"] = e.Tag
+	}
+	if e.Handles != "" {
+		out["handles"] = e.Handles
+	}
+	if e.Label != nil {
+		out["label"] = e.Label.For(runtime)
+	}
+	return out
 }
 
 // Message is a defect the runtime raised, in the words each runtime raises it in.
@@ -227,6 +266,13 @@ func (s Spec) ExpectedFor(runtime string) Result {
 	}
 	if s.Expected.Order != nil {
 		want["order"] = s.Expected.Order
+	}
+	if s.Observed {
+		events := make([]map[string]any, len(s.Expected.Events))
+		for i, e := range s.Expected.Events {
+			events[i] = e.reported(runtime)
+		}
+		want["events"] = events
 	}
 	return want
 }
@@ -276,6 +322,7 @@ type corpusFile struct {
 type caseSpec struct {
 	Name     string          `json:"name"`
 	Why      string          `json:"why"`
+	Observed bool            `json:"observed,omitempty"`
 	Services []serviceSpec   `json:"services,omitempty"`
 	Script   []stepSpec      `json:"script,omitempty"`
 	Program  Node            `json:"program"`
@@ -306,6 +353,7 @@ type jsonExpectation struct {
 	Releases             map[string]int   `json:"releases,omitempty"`
 	ReleasesAfterEachRun map[string][]int `json:"releasesAfterEachRun,omitempty"`
 	Order                *[]string        `json:"order,omitempty"`
+	Events               []EventExpect    `json:"events,omitempty"`
 }
 
 // parse reads the corpus and checks the parts that hold whichever runtime runs it,
@@ -347,7 +395,10 @@ func check(c caseSpec) (Spec, error) {
 	if c.Why == "" {
 		return Spec{}, fmt.Errorf("case %q has no why, and a case that does not say what it settles settles nothing", c.Name)
 	}
-	spec := Spec{Name: c.Name, Why: c.Why, Program: c.Program, Expected: Expect(c.Expected)}
+	spec := Spec{Name: c.Name, Why: c.Why, Observed: c.Observed, Program: c.Program, Expected: Expect(c.Expected)}
+	if err := checkEvents(c); err != nil {
+		return Spec{}, err
+	}
 	switch want := c.Expected; want.Kind {
 	case "success", "typed-failure":
 		if want.Value == nil {
@@ -420,6 +471,45 @@ func check(c caseSpec) (Spec, error) {
 	return spec, nil
 }
 
+// checkEvents is an observed case's account of its own events. A case that is
+// observed states them, even when the statement is that there are none, which is a
+// list with nothing in it and not a list that is missing; and a case that is not
+// observed has no events to state, because the observer is what hears them.
+func checkEvents(c caseSpec) error {
+	if !c.Observed {
+		if c.Expected.Events != nil {
+			return fmt.Errorf("case %q states events and is not observed, so nothing would report them", c.Name)
+		}
+		return nil
+	}
+	if c.Expected.Events == nil {
+		return fmt.Errorf("case %q is observed, so it states the events it reports", c.Name)
+	}
+	for i, e := range c.Expected.Events {
+		switch e.Kind {
+		case "raised":
+			if e.Value == nil {
+				return fmt.Errorf("case %q event %d is raised, so it states the value raised", c.Name, i)
+			}
+		case "caught":
+			if e.Tag == "" {
+				return fmt.Errorf("case %q event %d is caught, so it states the tag it handled", c.Name, i)
+			}
+		case "passed":
+			if e.Tag == "" || e.Handles == "" {
+				return fmt.Errorf("case %q event %d is passed, so it states the failure's tag and the tag the catchTag handles", c.Name, i)
+			}
+		case "lookup":
+			if e.Label == nil || e.Label.Go == "" || e.Label.JS == "" {
+				return fmt.Errorf("case %q event %d is a lookup, so it states the label each runtime reads it under", c.Name, i)
+			}
+		default:
+			return fmt.Errorf("case %q event %d is %q, which is not an event: raised, caught, passed or lookup", c.Name, i, e.Kind)
+		}
+	}
+	return nil
+}
+
 // checkWake is the outcome a wake reports. It is a value or a typed failure and
 // never both, because a host operation that reports two things has reported once
 // and then reported again, and that is a case's own subject rather than a shape
@@ -446,6 +536,11 @@ func strictUnmarshal(raw []byte, into any) error {
 // that is already running.
 func runCase(spec Spec) (Result, error) {
 	b := &builder{log: &eventLog{}}
+	if spec.Observed {
+		// Held for the whole case and not only the build, because a continuation
+		// builds the nodes of its own program when it runs.
+		defer b.log.observe()()
+	}
 	program := b.build(spec.Program, nil)
 	host, err := hostRow(spec)
 	if err != nil {
@@ -540,6 +635,9 @@ func render(spec Spec, log *eventLog, exit runtime.Exit[any, corpusError], snaps
 	if spec.Expected.Order != nil {
 		out["order"] = log.order()
 	}
+	if spec.Observed {
+		out["events"] = log.heard
+	}
 	return out
 }
 
@@ -564,9 +662,45 @@ func kindOf(exit runtime.Exit[any, corpusError]) string {
 
 // eventLog records the order things happened in. A case asserts the order and the
 // counts from it, so nothing in the corpus depends on time passing.
-type eventLog struct{ entries []string }
+type eventLog struct {
+	entries []string
+	// heard is what the observer reported, in the shape a result carries it.
+	heard []map[string]any
+}
 
 func (l *eventLog) note(name string) { l.entries = append(l.entries, name) }
+
+// observe is the runtime's observer for a case, installed while the program is
+// built because the constructors are what read it. The site is left nil: the
+// runtimes do not share a notion of a place in a program, so the sites are not what
+// the corpus compares, and runtime/observe_test.go is where they are checked.
+func (l *eventLog) observe() (restore func()) {
+	l.heard = []map[string]any{}
+	return runtime.Observe(runtime.Observer{Report: func(e runtime.Event) {
+		l.heard = append(l.heard, reportedEvent(e))
+	}})
+}
+
+// reportedEvent is an event in the shape the JavaScript side reports too.
+func reportedEvent(e runtime.Event) map[string]any {
+	switch e.Kind {
+	case runtime.Raised:
+		rendered, err := renderValue(e.Value)
+		if err != nil {
+			rendered = err.Error()
+		}
+		out := map[string]any{"kind": "raised", "value": rendered}
+		if e.Defect {
+			out["defect"] = true
+		}
+		return out
+	case runtime.Caught:
+		return map[string]any{"kind": "caught", "tag": e.Tag}
+	case runtime.Passed:
+		return map[string]any{"kind": "passed", "tag": e.Tag, "handles": e.Handles}
+	}
+	return map[string]any{"kind": "lookup", "label": e.Label}
+}
 
 func (l *eventLog) count(name string) int {
 	total := 0

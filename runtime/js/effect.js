@@ -1,4 +1,5 @@
 import { FailCause, DieCause, InterruptCause } from './cause.js';
+import { watching, emit } from './observe.js';
 
 // Effect is a description of a computation, not a running one. Nothing in an
 // Effect happens until Run or a scheduler runs it, so an Effect is a value: it
@@ -48,7 +49,7 @@ function Succeed(value) {
 // lands in the typed channel of a cause, which is the channel a handler looks for
 // and the only one it can find.
 function Fail(error) {
-  return fromProgram(failureProgram(FailCause(error)));
+  return fromProgram(raising(FailCause(error)));
 }
 
 // Die is a computation that has already failed with a defect: a bug, carrying any
@@ -56,7 +57,24 @@ function Fail(error) {
 // see it. It is how a program says that something is wrong with the program
 // rather than with its input.
 function Die(defect) {
-  return fromProgram(failureProgram(DieCause(defect)));
+  return fromProgram(raising(DieCause(defect)));
+}
+
+// raising is the program a Fail or Die builds. Observed, it is a step that reports
+// the raise and then continues with the failure, so the failure travels exactly as
+// it would have.
+function raising(cause) {
+  const watch = watching();
+  if (watch === null) {
+    return failureProgram(cause);
+  }
+  return stepProgram(() => {
+    const [error, isFailure] = cause.typed();
+    emit(watch, isFailure
+      ? { kind: 'raised', value: error }
+      : { kind: 'raised', value: cause.defect()[0], defect: true });
+    return failureProgram(cause);
+  });
 }
 
 // Map transforms the value of a successful computation and leaves every kind of
@@ -109,6 +127,7 @@ function Catch(self, handle) {
 // error carries no tag, or a different tag, is raised again untouched, so a
 // catchTag never loses a failure the program has not handled.
 function CatchTag(self, tag, handle) {
+  const watch = watching();
   return fromProgram(
     bind(
       self.program,
@@ -121,11 +140,15 @@ function CatchTag(self, tag, handle) {
         // A value that carries no Tag method is not a tagged error, and Go reads
         // that as a failed type assertion. Nothing in JavaScript fails: reading a
         // method off null throws, so the same test is written out.
-        if (error === null || error === undefined || typeof error.Tag !== 'function') {
+        const hasTag = error !== null && error !== undefined && typeof error.Tag === 'function';
+        if (!hasTag || error.Tag() !== tag) {
+          if (watch !== null) {
+            emit(watch, { kind: 'passed', tag: hasTag ? error.Tag() : '', handles: tag });
+          }
           return failureProgram(cause);
         }
-        if (error.Tag() !== tag) {
-          return failureProgram(cause);
+        if (watch !== null) {
+          emit(watch, { kind: 'caught', tag, handles: tag });
         }
         // Go then asserts the value is the case the tag names, and a value that
         // disagrees becomes a defect, because the compiler knows the tag and the
@@ -234,8 +257,12 @@ function OnInterrupt(self, finalizer) {
 // corpus carries both halves of it on every case that touches a service: the Go
 // type and the key.
 function Service(key) {
+  const watch = watching();
   return fromProgram(
     stepProgram((fiber) => {
+      if (watch !== null) {
+        emit(watch, { kind: 'lookup', label: key });
+      }
       for (let i = fiber.provided.length - 1; i >= 0; i--) {
         const entry = fiber.provided[i];
         if (entry.key === key) {

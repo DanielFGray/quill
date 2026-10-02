@@ -51,6 +51,12 @@ func TestTheGoRuntimeAndTheJavaScriptRuntimeAgreeOnEveryCase(t *testing.T) {
 		if spec.Expected.Message != nil {
 			goShared, jsShared = withoutPayload(goShared), withoutPayload(jsShared)
 		}
+		// A lookup event's label is the same kind of value: a Go type on one side
+		// and a key on the other. Each is held to the corpus above, and the rest of
+		// the event sequence is held to the other runtime here.
+		if spec.Observed {
+			goShared, jsShared = withoutLabels(goShared), withoutLabels(jsShared)
+		}
 		same(t, "the JavaScript runtime does not do what the Go runtime does", spec, "go", goShared, "js", jsShared)
 	}
 }
@@ -206,6 +212,32 @@ func withoutPayload(tree any) any {
 		}
 		less[key] = value
 	}
+	return less
+}
+
+// withoutLabels is a report with the label of every event left out.
+func withoutLabels(tree any) any {
+	report, ok := tree.(map[string]any)
+	if !ok {
+		return tree
+	}
+	events, _ := report["events"].([]any)
+	less := make(map[string]any, len(report))
+	for key, value := range report {
+		less[key] = value
+	}
+	unlabelled := make([]any, len(events))
+	for i, event := range events {
+		fields, _ := event.(map[string]any)
+		kept := make(map[string]any, len(fields))
+		for key, value := range fields {
+			if key != "label" {
+				kept[key] = value
+			}
+		}
+		unlabelled[i] = kept
+	}
+	less["events"] = unlabelled
 	return less
 }
 

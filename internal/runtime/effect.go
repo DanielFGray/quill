@@ -1,6 +1,9 @@
 package runtime
 
-import "fmt"
+import (
+	"fmt"
+	"reflect"
+)
 
 // Effect is a description of a computation, not a running one. Nothing in an
 // Effect happens until Run or a scheduler runs it, so an Effect is a value: it
@@ -24,7 +27,7 @@ func Succeed[A, E any](a A) Effect[A, E] { return fromProgram[A, E](valueProgram
 // lands in the typed channel of a cause, which is the channel a handler looks for
 // and the only one it can find.
 func Fail[A, E any](e E) Effect[A, E] {
-	return fromProgram[A, E](failureProgram{cause: FailCause[any](e)})
+	return fromProgram[A, E](raising(FailCause[any](e)))
 }
 
 // Die is a computation that has already failed with a defect: a bug, carrying any
@@ -32,7 +35,7 @@ func Fail[A, E any](e E) Effect[A, E] {
 // see it. It is how a program says that something is wrong with the program
 // rather than with its input.
 func Die[A, E any](defect any) Effect[A, E] {
-	return fromProgram[A, E](failureProgram{cause: DieCause[any](defect)})
+	return fromProgram[A, E](raising(DieCause[any](defect)))
 }
 
 // Map transforms the value of a successful computation and leaves every kind of
@@ -85,6 +88,7 @@ type Tagged interface {
 // error carries no tag, or a different tag, is raised again untouched, so a
 // catchTag never loses a failure the program has not handled.
 func CatchTag[A any, E Tagged, T any, B any](self Effect[A, E], tag string, handle func(T) Effect[B, E]) Effect[B, E] {
+	w := watching()
 	return fromProgram[B, E](bind(self.program,
 		func(v any) program { return valueProgram{value: v} },
 		func(c Cause[any]) program {
@@ -95,6 +99,13 @@ func CatchTag[A any, E Tagged, T any, B any](self Effect[A, E], tag string, hand
 			var boxed any = e
 			tagged, hasTag := boxed.(Tagged)
 			if !hasTag || tagged.Tag() != tag {
+				if w != nil {
+					seen := ""
+					if hasTag {
+						seen = tagged.Tag()
+					}
+					w.report(Event{Kind: Passed, Tag: seen, Handles: tag})
+				}
 				return failureProgram{cause: c}
 			}
 			narrowed, isCase := boxed.(T)
@@ -103,6 +114,9 @@ func CatchTag[A any, E Tagged, T any, B any](self Effect[A, E], tag string, hand
 				// declaration and the value disagree, which is a bug, and a bug is
 				// a defect rather than a failure the program asked for.
 				return failureProgram{cause: DieCause[any](fmt.Errorf("a failure tagged %q carried %T, which is not the case the tag names", tag, e))}
+			}
+			if w != nil {
+				w.report(Event{Kind: Caught, Tag: tag, Handles: tag})
 			}
 			return handle(narrowed).program
 		},
@@ -195,7 +209,11 @@ type Services any
 // host rather than a failure a program should handle, so the read dies: a program
 // cannot recover from a host that did not supply what it declared.
 func Service[T any]() Effect[T, any] {
+	w := watching()
 	return fromProgram[T, any](stepProgram(func(f *fiber) program {
+		if w != nil {
+			w.report(Event{Kind: Lookup, Label: reflect.TypeFor[T]().String()})
+		}
 		for i := len(f.provided) - 1; i >= 0; i-- {
 			if v, isEntry := f.provided[i].(T); isEntry {
 				return valueProgram{value: v}

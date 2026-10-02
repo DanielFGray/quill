@@ -1,5 +1,5 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels.",
 
   "cases": [
     {
@@ -735,6 +735,116 @@
       "why": "Structural equality would return true here; the cell operation must compare identity.",
       "program": { "tag": "ref", "name": "eq-distinct", "value": 7, "by": 9 },
       "expected": { "kind": "success", "value": false }
+    },
+    {
+      "name": "observed: a failure the second of two catchTags handles reports raised, passed, caught",
+      "why": "The first catchTag sees a failure of another tag and lets it through, and the second handles it. A port that reported only the handler, or reported the first as a catch, or reported the pass with the wrong tag, settles it here.",
+      "observed": true,
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "catchTag",
+          "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
+          "on": "Invalid",
+          "then": { "return": { "tag": "succeed", "value": "wrong" } }
+        },
+        "on": "NotFound",
+        "then": { "return": { "tag": "succeed", "value": "recovered" } }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "recovered",
+        "events": [
+          { "kind": "raised", "value": { "tag": "NotFound", "key": "quill" } },
+          { "kind": "passed", "tag": "NotFound", "handles": "Invalid" },
+          { "kind": "caught", "tag": "NotFound" }
+        ]
+      }
+    },
+    {
+      "name": "observed: a failure that passes every catchTag ends the run after each pass",
+      "why": "Every catchTag the failure meets reports a pass, in the order the failure meets them, and the run ends in the failure. A port that stopped reporting after the first, or reported the outer catchTag first, settles it here.",
+      "observed": true,
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "catchTag",
+          "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "empty" } },
+          "on": "NotFound",
+          "then": { "return": { "tag": "succeed", "value": "wrong" } }
+        },
+        "on": "Timeout",
+        "then": { "return": { "tag": "succeed", "value": "wrong" } }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "empty" },
+        "events": [
+          { "kind": "raised", "value": { "tag": "Invalid", "why": "empty" } },
+          { "kind": "passed", "tag": "Invalid", "handles": "NotFound" },
+          { "kind": "passed", "tag": "Invalid", "handles": "Timeout" }
+        ]
+      }
+    },
+    {
+      "name": "observed: a defect is raised as a defect and no catchTag reports seeing it",
+      "why": "A defect is not a typed failure, so a catchTag neither catches it nor passes it. A port that reported a pass for a defect, or reported the raise as a typed failure, settles it here.",
+      "observed": true,
+      "program": {
+        "tag": "catchTag",
+        "of": { "tag": "die", "defect": "a bug" },
+        "on": "NotFound",
+        "then": { "return": { "tag": "succeed", "value": "wrong" } }
+      },
+      "expected": {
+        "kind": "defect",
+        "value": "a bug",
+        "events": [{ "kind": "raised", "value": "a bug", "defect": true }]
+      }
+    },
+    {
+      "name": "observed: a service read reports a lookup labelled with what it reads",
+      "why": "The label is the Go type on one side and the key on the other, stated per runtime for the reason a service is. A port that reported no lookup, or reported it only on a miss, settles it here.",
+      "observed": true,
+      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "program": {
+        "tag": "map",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 9,
+        "events": [{ "kind": "lookup", "label": { "go": "conformance.Clock", "js": "clock" } }]
+      }
+    },
+    {
+      "name": "observed: unwinding a failure through flatMaps reports nothing between raised and caught",
+      "why": "The frames a failure skips are the interpreter's own business, not a decision of the program. A port that reported each flatMap it unwound through settles it here, and the notes show that no continuation ran.",
+      "observed": true,
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "flatMap",
+            "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
+            "then": { "note": "first", "return": { "tag": "succeed", "value": 1 } }
+          },
+          "then": { "note": "second", "return": { "tag": "succeed", "value": 2 } }
+        },
+        "on": "NotFound",
+        "then": { "return": { "tag": "succeed", "value": "recovered" } }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "recovered",
+        "order": [],
+        "events": [
+          { "kind": "raised", "value": { "tag": "NotFound", "key": "quill" } },
+          { "kind": "caught", "tag": "NotFound" }
+        ]
+      }
     }
   ]
 }
