@@ -1,0 +1,4 @@
+quill.dfg.rocks {
+	root /srv/quill/current
+	file_server
+}

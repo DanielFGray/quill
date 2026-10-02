@@ -1,0 +1,77 @@
+#!/bin/sh
+# Git ignores post-receive's exit status after it updates the ref. A failed deploy
+# therefore leaves the push successful; every failure below prints a loud reason.
+set -eu
+PATH="${HOME:-}/.bun/bin:/usr/local/go/bin:$PATH"
+export PATH
+
+bare_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [ -z "${DEPLOY_DIR:-}" ] && [ -f "$bare_dir/deploy.conf" ]; then
+	# shellcheck source=/dev/null
+	. "$bare_dir/deploy.conf"
+fi
+
+if [ -z "${DEPLOY_DIR:-}" ]; then
+	printf '%s\n' 'DEPLOY FAILED: DEPLOY_DIR is unset and deploy.conf is missing or has no DEPLOY_DIR.' >&2
+	exit 1
+fi
+
+deploy_dir=$(mkdir -p -- "$DEPLOY_DIR" && CDPATH='' cd -- "$DEPLOY_DIR" && pwd -P)
+if [ "$deploy_dir" = / ]; then
+	printf '%s\n' 'DEPLOY FAILED: DEPLOY_DIR cannot be the filesystem root.' >&2
+	exit 1
+fi
+case "$deploy_dir/" in
+	"$bare_dir/"*)
+		printf 'DEPLOY FAILED: DEPLOY_DIR %s is inside the bare repository %s.\n' "$deploy_dir" "$bare_dir" >&2
+		exit 1
+		;;
+esac
+if [ "$deploy_dir" = "$bare_dir" ]; then
+	printf 'DEPLOY FAILED: DEPLOY_DIR points at the bare repository %s.\n' "$bare_dir" >&2
+	exit 1
+fi
+
+deploy_main=
+while IFS=' ' read -r _ new_rev ref_name; do
+	if [ "$ref_name" = refs/heads/main ]; then
+		deploy_main=$new_rev
+	fi
+done
+
+if [ -z "$deploy_main" ]; then
+	printf '%s\n' 'No deploy: this push did not update refs/heads/main.'
+	exit 0
+fi
+case "$deploy_main" in
+	*[!0-9a-f]*|'')
+		printf 'DEPLOY FAILED: main update has an invalid revision: %s\n' "$deploy_main" >&2
+		exit 1
+		;;
+esac
+
+checkout="$deploy_dir/checkout"
+if [ ! -d "$checkout/.git" ]; then
+	if ! git clone --quiet --branch main "$bare_dir" "$checkout"; then
+		printf 'DEPLOY FAILED: could not create checkout at %s.\n' "$checkout" >&2
+		exit 1
+	fi
+fi
+if ! git -C "$checkout" fetch --quiet origin refs/heads/main; then
+	printf 'DEPLOY FAILED: could not fetch main into %s.\n' "$checkout" >&2
+	exit 1
+fi
+if ! git -C "$checkout" checkout --quiet --force FETCH_HEAD; then
+	printf 'DEPLOY FAILED: could not update checkout to %s.\n' "$deploy_main" >&2
+	exit 1
+fi
+actual_rev=$(git -C "$checkout" rev-parse HEAD)
+if [ "$actual_rev" != "$deploy_main" ]; then
+	printf 'DEPLOY FAILED: checkout resolved to %s, expected pushed revision %s.\n' "$actual_rev" "$deploy_main" >&2
+	exit 1
+fi
+
+if ! DEPLOY_DIR="$deploy_dir" "$checkout/deploy/deploy.sh"; then
+	printf 'DEPLOY FAILED: build or activation failed for %s. The push itself may still report success.\n' "$deploy_main" >&2
+	exit 1
+fi

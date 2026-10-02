@@ -1,0 +1,22 @@
+pre-push:
+  commands:
+    verify:
+      run: |
+        set -eu
+        unformatted=$(gofmt -l internal program)
+        if [ -n "$unformatted" ]; then
+          printf '%s\n' "$unformatted" >&2
+          exit 1
+        fi
+        go_cache=$(go env GOCACHE)
+        if [ ! -d "$go_cache" ] || [ ! -w "$go_cache" ]; then
+          mkdir -p /tmp/quill-go-cache
+          export GOCACHE=/tmp/quill-go-cache
+        fi
+        go vet ./...
+        ./script/safe-go-test.sh ./...
+        cd playground
+        bun run typecheck
+        bun run lint
+        bun run test
+        bun run build
