@@ -6,7 +6,7 @@ already looks. No docker.
 
 One difference from the game engine, forced by this host. The checkout lives in
 `~/build/quill`, in a home directory that is `drwx------`, so the web server cannot traverse
-it and could never serve from there. The built site is therefore copied into `/srv/quill`,
+it and could never serve from there. The built site is therefore copied into `/srv/www/quill`,
 where every other site on this box already lives. `DEPLOY_DIR` is the checkout,
 `PUBLISH_DIR` is what Caddy reads.
 
@@ -33,13 +33,14 @@ Run in the account that will receive the push:
 mkdir -p ~/build
 git init --bare ~/build/quill.git
 git --git-dir=~/build/quill.git symbolic-ref HEAD refs/heads/main
-printf 'DEPLOY_DIR=/home/dan/build/quill\nPUBLISH_DIR=/srv/quill\n' > ~/build/quill.git/deploy.conf
+printf 'DEPLOY_DIR=/home/dan/build/quill\nPUBLISH_DIR=/srv/www/quill\n' > ~/build/quill.git/deploy.conf
 cp deploy/post-receive ~/build/quill.git/hooks/post-receive
 chmod +x ~/build/quill.git/hooks/post-receive
 ```
 
-The hook clones itself into `DEPLOY_DIR` on the first push. `/srv/quill` is created by the
-deploy, which sets it mode 755 so the web server's user can read it.
+The hook clones itself into `DEPLOY_DIR` on the first push. `/srv/www/quill` sits beside the
+five other static sites there, and the deploy sets the directories it creates to mode 755 so
+the web server's user can read them.
 
 ## Add the site to Caddy
 
@@ -49,7 +50,7 @@ gains one `import` line and nothing else.
 ```sh
 sudo tee /etc/caddy/quill.dfg.rocks.caddy >/dev/null <<'EOF'
 quill.dfg.rocks {
-	root /srv/quill/current
+	root /srv/www/quill/current
 	file_server
 }
 EOF
@@ -97,16 +98,16 @@ asset names are what make "this is the new build" decidable.
 A failed build changes nothing: the build runs before anything is swapped. A health check
 that fails three times restores the previous symlink and prints why.
 
-Releases are kept under `/srv/quill/releases/<sha>`, the newest five.
+Releases are kept under `/srv/www/quill/releases/<sha>`, the newest five.
 
 ## Running it by hand
 
 From a checkout on the VPS:
 
 ```sh
-DEPLOY_DIR=/home/dan/build/quill PUBLISH_DIR=/srv/quill ./deploy/deploy.sh
+DEPLOY_DIR=/home/dan/build/quill PUBLISH_DIR=/srv/www/quill ./deploy/deploy.sh
 ```
 
 To exercise the build and the swap without a live site, point the health check at a local
-file: `DEPLOY_HEALTH_URL=file:///srv/quill/current/index.html`. `DEPLOY_DRY_RUN=1` prints what
+file: `DEPLOY_HEALTH_URL=file:///srv/www/quill/current/index.html`. `DEPLOY_DRY_RUN=1` prints what
 it would do and stops.
