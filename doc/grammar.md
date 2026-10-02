@@ -193,17 +193,28 @@ Two consequences, and both shrink the grammar instead of growing it:
 ```
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | TypeDecl | ErrorDecl | TypeSig
-                    | MainDecl | ValueDecl | RecDecl
-P13  ForeignDecl   ::= [ "pub" ] "foreign" LowerName ":" Type
+                    | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl | RecDecl
+P13  ForeignDecl   ::= [ "pub" ] "foreign" LowerName Annotation
+P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
                     { "|" Constructor }
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
+P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
+                    [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
+P14c ImplementDecl ::= "implement" ProtocolConstraint "{" [ ImplementMethod
+                    { "," ImplementMethod } [ "," ] ] "}"
+P14d ProtocolConstraint ::= UpperName "<" [ Type { "," Type } [ "," ] ] ">"
+P14e ConstraintPrefix ::= ProtocolConstraint "=>"
+                        | "(" ProtocolConstraint { "," ProtocolConstraint } ")" "=>"
+P14f ImplementMethod ::= LowerName "=" Expr
+P14g ProtocolMethods ::= "{" [ ProtocolMethod { "," ProtocolMethod } [ "," ] ] "}"
+P14h ProtocolMethod ::= LowerName Annotation
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= [ "pub" ] "error" UpperName BracedFields
-P17  ValueDecl     ::= [ "pub" ] LowerName [ ":" Type ] "=" Expr
-P17a TypeSig       ::= [ "pub" ] LowerName ":" Type
-P17b MainDecl      ::= "main" [ ":" Type ] "=" Expr
-P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ ":" Type ] "=" Expr
+P17  ValueDecl     ::= [ "pub" ] LowerName [ Annotation ] "=" Expr
+P17a TypeSig       ::= [ "pub" ] LowerName Annotation
+P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
+P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
@@ -804,6 +815,7 @@ language can satisfy it by erasing `E`.
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
 | `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b) | by the token that opened the declaration or expression; P19b follows a StringLit after `import`, which no other Decl does |
+| `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (D25/D27). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 
 Two of these are worth a second line. A record entry and a labelled type are the
 same production (P21), which is why `{ file: { readFile: string -> bytes } }`
@@ -1125,3 +1137,22 @@ still rejected at P12. Types and expressions are separate nonterminals: no produ
 token and nested applications need no space. `>=` is one token; P14a and P24 accept it as `>`
 followed by `=`, which `type T<a>= | Nil` needs. Witnesses are asserted in
 `internal/syntax/angle_test.go`.
+
+## 18. Protocol syntax (D39/D39b)
+
+Protocol and implementation declarations are syntax only. The parser retains names,
+parameters, requirements, method signatures (including method-local constraints),
+target type arguments and method bodies;
+name resolution, kinds, coherence, completeness and dictionary elaboration belong to
+the checker. A type argument is a full type, so a partially applied constructor such
+as `Map<string>` is accepted as an argument to `Functor`.
+
+`=>` separates constraints from signature types and is distinct from the function
+arrow `->`. One constraint may appear unparenthesized; multiple constraints require
+parentheses. The shared `Annotation` production places the prefix before its `Type`
+on foreign declarations, value/type signatures, `main`, `let rec`, and protocol methods.
+Record fields and constructor fields still contain plain `Type`. `(Foldable<f>) =>` is a constraint prefix because and only because its
+closing `)` is immediately followed by `=>`. `(Foldable<f>) -> x` and
+`(Foldable<f>)` remain ordinary grouped types. Qualified method calls such as
+`Functor.map(xs)` need no new production: P43 already parses an uppercase atom
+followed by field access.

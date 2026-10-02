@@ -35,6 +35,9 @@ const (
 	Rec
 	Import
 	Pub
+	Protocol
+	Implement
+	Requires
 	Do
 	Match
 	True
@@ -60,6 +63,7 @@ const (
 	Assign
 	Bind
 	Arrow
+	FatArrow
 	Star
 	Slash
 	Plus
@@ -101,12 +105,13 @@ func (k Kind) String() string {
 var vocabulary = map[string]Kind{
 	"foreign": Foreign, "type": Type, "error": Error, "main": Main,
 	"let": Let, "rec": Rec, "import": Import, "pub": Pub,
+	"protocol": Protocol, "implement": Implement, "requires": Requires,
 	"do": Do, "match": Match, "true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,
 	"[": LBracket, "]": RBracket, ",": Comma, ".": Dot, ":": Colon, "|": Pipe,
-	"=": Assign, "<-": Bind, "->": Arrow, "*": Star, "/": Slash,
+	"=": Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
 	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
 	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual,
 }

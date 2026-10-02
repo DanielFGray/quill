@@ -90,24 +90,31 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 			return nil, p.fail("P19b ImportDecl", "import cannot be marked pub")
 		}
 		return p.readImportDecl()
+	case Protocol:
+		return p.readProtocolDecl(public, pubTok)
+	case Implement:
+		if public {
+			return nil, p.fail("P14c ImplementDecl", "implement cannot be marked pub")
+		}
+		return p.readImplementDecl()
 	case Foreign:
 		p.pos++
 		name, err := p.expect(LowerName, "P13 ForeignDecl")
 		if err != nil {
 			return nil, err
 		}
-		if _, err = p.expect(Colon, "P13 ForeignDecl"); err != nil {
-			return nil, err
-		}
-		typ, err := p.readType(false)
+		typ, constraints, written, err := p.readAnnotation(name)
 		if err != nil {
 			return nil, err
+		}
+		if !written {
+			return nil, p.fail("P13 ForeignDecl", "use : here")
 		}
 		span := p.span(start)
 		if public {
 			span.Start = pubTok.Span.Start
 		}
-		return &ForeignDecl{Span: span, Public: public, Name: name.Text, Type: typ}, nil
+		return &ForeignDecl{Span: span, Public: public, Name: name.Text, Type: typ, Constraints: constraints}, nil
 	case Type:
 		return p.readTypeDecl(public, pubTok)
 	case Error:
@@ -189,7 +196,7 @@ func (p *parser) readImportName() (ImportedName, *Diagnostic) {
 // binding's annotation is one concept that three productions spell.
 func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
-	typ, written, err := p.readAnnotation(start)
+	typ, constraints, written, err := p.readAnnotation(start)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +206,7 @@ func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		if public {
 			span.Start = pubTok.Span.Start
 		}
-		return &TypeSig{Span: span, Public: public, Name: start.Text, Type: typ}, nil
+		return &TypeSig{Span: span, Public: public, Name: start.Text, Type: typ, Constraints: constraints}, nil
 	}
 	production := "P17 ValueDecl"
 	if start.Kind == Main {
@@ -220,9 +227,9 @@ func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		span.Start = pubTok.Span.Start
 	}
 	if start.Kind == Main {
-		return &MainDecl{Span: span, Type: typ, Body: body}, nil
+		return &MainDecl{Span: span, Type: typ, Constraints: constraints, Body: body}, nil
 	}
-	return &ValueDecl{Span: span, Public: public, Name: start.Text, Type: typ, Body: body}, nil
+	return &ValueDecl{Span: span, Public: public, Name: start.Text, Type: typ, Constraints: constraints, Body: body}, nil
 }
 
 // P17c. `let` and `rec` are two reserved words rather than one token, so a file
@@ -241,7 +248,7 @@ func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	typ, written, err := p.readAnnotation(name)
+	typ, constraints, written, err := p.readAnnotation(name)
 	if err != nil {
 		return nil, err
 	}
@@ -259,22 +266,173 @@ func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if public {
 		span.Start = pubTok.Span.Start
 	}
-	return &RecDecl{Span: span, Public: public, Name: name.Text, Type: typ, Body: body}, nil
+	return &RecDecl{Span: span, Public: public, Name: name.Text, Type: typ, Constraints: constraints, Body: body}, nil
+}
+
+// P14b ProtocolDecl and P14c ImplementDecl retain declarations as syntax. Their
+// names, arities, coherence and method types remain checker questions.
+func (p *parser) readProtocolDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(UpperName, "P14b ProtocolDecl")
+	if err != nil {
+		return nil, err
+	}
+	if p.token().Kind != Less {
+		return nil, p.fail("P14b ProtocolDecl", "protocol parameters must be written here")
+	}
+	params, err := p.readTypeParams()
+	if err != nil {
+		return nil, err
+	}
+	var requires []ProtocolConstraint
+	if p.match(Requires) {
+		for {
+			constraint, err := p.readProtocolConstraint()
+			if err != nil {
+				return nil, err
+			}
+			requires = append(requires, constraint)
+			if !p.match(Comma) {
+				break
+			}
+		}
+	}
+	methods, err := p.readProtocolMethods()
+	if err != nil {
+		return nil, err
+	}
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	paramVars := make([]types.Var, len(params))
+	for i, param := range params {
+		paramVars[i] = p.annotationVar(param.Name)
+	}
+	return &ProtocolDecl{Span: span, Public: public, Name: name.Text, Params: paramVars, Requires: requires, Methods: methods}, nil
+}
+
+func (p *parser) readProtocolMethods() ([]ProtocolMethod, *Diagnostic) {
+	if _, err := p.expect(LBrace, "P14g ProtocolMethods"); err != nil {
+		return nil, err
+	}
+	return readItems(p, RBrace, "P14g ProtocolMethods", p.readProtocolMethod)
+}
+
+func (p *parser) readProtocolMethod() (ProtocolMethod, *Diagnostic) {
+	name, err := p.expect(LowerName, "P14h ProtocolMethod")
+	if err != nil {
+		return ProtocolMethod{}, err
+	}
+	typ, constraints, written, err := p.readAnnotation(name)
+	if err != nil {
+		return ProtocolMethod{}, err
+	}
+	if !written {
+		return ProtocolMethod{}, p.fail("P14h ProtocolMethod", "use : here")
+	}
+	return ProtocolMethod{Span: p.span(name), Name: name.Text, Type: typ, Constraints: constraints}, nil
+}
+
+func (p *parser) readImplementDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	constraint, err := p.readProtocolConstraint()
+	if err != nil {
+		return nil, err
+	}
+	methods, err := p.readImplementMethods()
+	if err != nil {
+		return nil, err
+	}
+	return &ImplementDecl{Span: p.span(start), Protocol: constraint.Protocol, Args: constraint.Args, Methods: methods}, nil
+}
+
+func (p *parser) readImplementMethods() ([]ImplementationMethod, *Diagnostic) {
+	if _, err := p.expect(LBrace, "P14c ImplementDecl"); err != nil {
+		return nil, err
+	}
+	return readItems(p, RBrace, "P14c ImplementDecl", p.readImplementMethod)
+}
+
+func (p *parser) readImplementMethod() (ImplementationMethod, *Diagnostic) {
+	name, err := p.expect(LowerName, "P14f ImplementMethod")
+	if err != nil {
+		return ImplementationMethod{}, err
+	}
+	if _, err = p.expect(Assign, "P14f ImplementMethod"); err != nil {
+		return ImplementationMethod{}, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return ImplementationMethod{}, err
+	}
+	return ImplementationMethod{Span: p.span(name), Name: name.Text, Body: body}, nil
+}
+
+func (p *parser) readProtocolConstraint() (ProtocolConstraint, *Diagnostic) {
+	start := p.token()
+	name, err := p.expect(UpperName, "P14d ProtocolConstraint")
+	if err != nil {
+		return ProtocolConstraint{}, err
+	}
+	if _, err = p.expect(Less, "P14d ProtocolConstraint"); err != nil {
+		return ProtocolConstraint{}, err
+	}
+	args, err := p.readTypeArguments(types.Con{})
+	if err != nil {
+		return ProtocolConstraint{}, err
+	}
+	return ProtocolConstraint{Span: p.span(start), Protocol: name.Text, Args: args}, nil
+}
+
+// A leading constraint is distinguished by the token after its closing
+// parenthesis (or type application), preserving one-member parentheses as type
+// grouping everywhere else, including `(Foldable<f>) -> ...`.
+func (p *parser) readConstrainedType() ([]ProtocolConstraint, types.Type, *Diagnostic) {
+	mark := p.mark()
+	var constraints []ProtocolConstraint
+	if p.match(LParen) {
+		for {
+			constraint, err := p.readProtocolConstraint()
+			if err != nil {
+				p.restore(mark)
+				break
+			}
+			constraints = append(constraints, constraint)
+			if !p.match(Comma) {
+				break
+			}
+		}
+		if len(constraints) > 0 && p.match(RParen) && p.match(FatArrow) {
+			typ, err := p.readType(false)
+			return constraints, typ, err
+		}
+		p.restore(mark)
+	} else if p.token().Kind == UpperName && p.peek(1).Kind == Less {
+		constraint, err := p.readProtocolConstraint()
+		if err == nil && p.match(FatArrow) {
+			typ, err := p.readType(false)
+			return []ProtocolConstraint{constraint}, typ, err
+		}
+		p.restore(mark)
+	}
+	typ, err := p.readType(false)
+	return nil, typ, err
 }
 
 // The optional annotation of a binding. Its type is a variable from the start
 // when the annotation is absent, so there is nothing here to fill in later
 // (D16). The second result says whether a type was written at all.
-func (p *parser) readAnnotation(name Token) (types.Type, bool, *Diagnostic) {
+func (p *parser) readAnnotation(name Token) (types.Type, []ProtocolConstraint, bool, *Diagnostic) {
 	var typ types.Type = p.fresh()
 	if !p.match(Colon) {
-		return typ, false, nil
+		return typ, nil, false, nil
 	}
-	typ, err := p.readType(false)
+	constraints, typ, err := p.readConstrainedType()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	return typ, true, nil
+	return typ, constraints, true, nil
 }
 
 // recordAnnotation notes that a name's type was written. A standalone signature
@@ -472,7 +630,7 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 		return p.readUnionType(row)
 	case LowerName:
 		p.pos++
-		v := types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + token.Text, Level: 1}
+		v := p.annotationVar(token.Text)
 		if p.match(Less) {
 			args, err := p.readTypeArguments(types.Con{})
 			if err != nil {
@@ -1015,6 +1173,10 @@ func (p *parser) declarationHead() bool {
 func (p *parser) fresh() types.Var {
 	p.next++
 	return types.Var{Name: p.name + "/term/" + strconv.Itoa(p.next), Level: 1}
+}
+
+func (p *parser) annotationVar(name string) types.Var {
+	return types.Var{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + name, Level: 1}
 }
 func (p *parser) binding(token Token) Binding {
 	return Binding{Span: token.Span, Name: token.Text, Type: p.fresh()}

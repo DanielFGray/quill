@@ -84,12 +84,20 @@ var productionCases = []productionCase{
 	{"P13", "foreign readFile:{file:{readFile:string->bytes}}", "foreign readFile={file:{readFile:(string -> bytes)|never}|never}"},
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
 	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
+	{"P14b", "protocol Functor<f>{map:int}", "protocol Functor<f>{map:int}"},
+	{"P14c", "implement Functor<List>{map=x->x}", "implement Functor<List>{map=lambda(x,name(x))}"},
+	{"P14d", "x:Foldable<f> => int", "signature x=[Foldable<var(f)>]=>int"},
+	{"P14e", "x:(Functor<f>,Foldable<f>) => int", "signature x=[Functor<var(f)>,Foldable<var(f)>]=>int"},
+	{"P14f", "implement Functor<List>{map=x->x}", "implement Functor<List>{map=lambda(x,name(x))}"},
+	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
+	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
+	{"P13a", "foreign fold:Foldable<f> => int", "foreign fold=[Foldable<var(f)>]=>int"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
 	{"P17", "size=1", "value size=int(1)"},
 	{"P17a", "size:int", "signature size=int"},
-	{"P17b", "main=do{succeed(())}", "main=do[call(name(succeed),unit)]"},
-	{"P17c", "let rec go=x->go(x)", "rec go=lambda(x,call(name(go),name(x)))"},
+	{"P17b", "main:Foldable<f> => f<int>=xs->1", "main=[Foldable<var(f)>]=>lambda(xs,int(1))"},
+	{"P17c", "let rec go:Foldable<f> => f<int>=x->go(x)", "rec go=[Foldable<var(f)>]=>lambda(x,call(name(go),name(x)))"},
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
 	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
@@ -131,8 +139,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 59 {
-		t.Fatalf("have %d cases, want 59", len(productionCases))
+	if len(productionCases) != 67 {
+		t.Fatalf("have %d cases, want 67", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -938,27 +946,27 @@ func describeFile(file *syntax.File) string {
 			if d.Public {
 				prefix = "pub value "
 			}
-			parts = append(parts, prefix+d.Name+"="+describeExpr(d.Body))
+			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeExpr(d.Body))
 		case *syntax.RecDecl:
 			prefix := "rec "
 			if d.Public {
 				prefix = "pub rec "
 			}
-			parts = append(parts, prefix+d.Name+"="+describeExpr(d.Body))
+			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeExpr(d.Body))
 		case *syntax.MainDecl:
-			parts = append(parts, "main="+describeExpr(d.Body))
+			parts = append(parts, "main="+describeConstraintPrefix(d.Constraints, file)+describeExpr(d.Body))
 		case *syntax.TypeSig:
 			prefix := "signature "
 			if d.Public {
 				prefix = "pub signature "
 			}
-			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file))
+			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
 		case *syntax.ForeignDecl:
 			prefix := "foreign "
 			if d.Public {
 				prefix = "pub foreign "
 			}
-			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file))
+			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
 		case *syntax.ErrorDecl:
 			prefix := "error "
 			if d.Public {
@@ -975,9 +983,52 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub adt "
 			}
 			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
+		case *syntax.ProtocolDecl:
+			var params []string
+			for _, param := range d.Params {
+				params = append(params, param.Name[strings.LastIndexByte(param.Name, '/')+1:])
+			}
+			prefix := "protocol "
+			if d.Public {
+				prefix = "pub protocol "
+			}
+			var methods []string
+			for _, method := range d.Methods {
+				methods = append(methods, method.Name+":"+describeConstraintPrefix(method.Constraints, file)+describeType(method.Type, file))
+			}
+			parts = append(parts, prefix+d.Name+"<"+strings.Join(params, ",")+">{"+strings.Join(methods, ",")+"}")
+		case *syntax.ImplementDecl:
+			var methods []string
+			for _, method := range d.Methods {
+				methods = append(methods, method.Name+"="+describeExpr(method.Body))
+			}
+			args := make([]string, len(d.Args))
+			for i, arg := range d.Args {
+				args[i] = describeType(arg, file)
+			}
+			parts = append(parts, "implement "+d.Protocol+"<"+strings.Join(args, ",")+">{"+strings.Join(methods, ",")+"}")
 		}
 	}
 	return strings.Join(parts, ";")
+}
+
+func describeConstraints(constraints []syntax.ProtocolConstraint, file *syntax.File) string {
+	parts := make([]string, len(constraints))
+	for i, constraint := range constraints {
+		args := make([]string, len(constraint.Args))
+		for j, arg := range constraint.Args {
+			args[j] = describeType(arg, file)
+		}
+		parts[i] = constraint.Protocol + "<" + strings.Join(args, ",") + ">"
+	}
+	return strings.Join(parts, ",")
+}
+
+func describeConstraintPrefix(constraints []syntax.ProtocolConstraint, file *syntax.File) string {
+	if len(constraints) == 0 {
+		return ""
+	}
+	return "[" + describeConstraints(constraints, file) + "]=>"
 }
 
 func describeFields(fields []syntax.TypeField, file *syntax.File) string {

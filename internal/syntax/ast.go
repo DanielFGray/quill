@@ -20,11 +20,12 @@ type Union struct {
 type Decl interface{ declaration() }
 
 type ValueDecl struct {
-	Span   Span
-	Public bool
-	Name   string
-	Type   types.Type
-	Body   Expr
+	Span        Span
+	Public      bool
+	Name        string
+	Type        types.Type
+	Constraints []ProtocolConstraint
+	Body        Expr
 }
 
 // RecDecl is P17c, the recursive binding of D35. It is a distinct node and not
@@ -37,28 +38,73 @@ type ValueDecl struct {
 // stated and not implemented here: assume Name : Type, infer Body, then unify
 // with Type. The binding is monomorphic, so it is never generalised.
 type RecDecl struct {
-	Span   Span
-	Public bool
-	Name   string
-	Type   types.Type
-	Body   Expr
+	Span        Span
+	Public      bool
+	Name        string
+	Type        types.Type
+	Constraints []ProtocolConstraint
+	Body        Expr
 }
 type MainDecl struct {
-	Span Span
-	Type types.Type
-	Body Expr
+	Span        Span
+	Type        types.Type
+	Constraints []ProtocolConstraint
+	Body        Expr
 }
 type TypeSig struct {
-	Span   Span
-	Public bool
-	Name   string
-	Type   types.Type
+	Span        Span
+	Public      bool
+	Name        string
+	Type        types.Type
+	Constraints []ProtocolConstraint
 }
 type ForeignDecl struct {
+	Span        Span
+	Public      bool
+	Name        string
+	Type        types.Type
+	Constraints []ProtocolConstraint
+}
+
+// ProtocolConstraint is syntax retained for the checker; parsing does not
+// resolve protocol names, check arity, or establish an instance.
+type ProtocolConstraint struct {
+	Span     Span
+	Protocol string
+	Args     []types.Type
+}
+
+type ProtocolDecl struct {
 	Span   Span
 	Public bool
 	Name   string
-	Type   types.Type
+	// Params and every occurrence of a declared parameter share the same Var
+	// identity. Method-local variables with the same spelling also share a Var
+	// across methods; the checker generalizes each method scheme separately and
+	// instantiation renames them independently.
+	Params   []types.Var
+	Requires []ProtocolConstraint
+	Methods  []ProtocolMethod
+}
+
+type ProtocolMethod struct {
+	Span        Span
+	Name        string
+	Type        types.Type
+	Constraints []ProtocolConstraint
+}
+
+type ImplementDecl struct {
+	Span     Span
+	Protocol string
+	Args     []types.Type
+	Methods  []ImplementationMethod
+}
+
+type ImplementationMethod struct {
+	Span Span
+	Name string
+	Body Expr
 }
 
 // ImportDecl is P19b. Path is the StringLit contents (no quotes). Names are the
@@ -111,14 +157,16 @@ type TypeField struct {
 	Type types.Type
 }
 
-func (*ValueDecl) declaration()   {}
-func (*RecDecl) declaration()     {}
-func (*MainDecl) declaration()    {}
-func (*TypeSig) declaration()     {}
-func (*ForeignDecl) declaration() {}
-func (*TypeDecl) declaration()    {}
-func (*ErrorDecl) declaration()   {}
-func (*ImportDecl) declaration()  {}
+func (*ValueDecl) declaration()     {}
+func (*RecDecl) declaration()       {}
+func (*MainDecl) declaration()      {}
+func (*TypeSig) declaration()       {}
+func (*ForeignDecl) declaration()   {}
+func (*TypeDecl) declaration()      {}
+func (*ErrorDecl) declaration()     {}
+func (*ImportDecl) declaration()    {}
+func (*ProtocolDecl) declaration()  {}
+func (*ImplementDecl) declaration() {}
 
 // ExprInfo always has a type. Computed terms start with a variable for inference;
 // literals have their known primitive type and lambdas have a function type.

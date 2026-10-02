@@ -165,7 +165,7 @@ func mutateSource(source string) ([]stringMutant, error) {
 	}
 	insertDerivation := ""
 	if first.Kind == syntax.LowerName && len(tokens) > 1 && tokens[1].Kind == syntax.Colon {
-		insertDerivation = "the inserted foreign plus the existing name and type form P13 ForeignDecl"
+		insertDerivation = "the inserted foreign plus the existing name and annotation form P13 ForeignDecl"
 	}
 	deleteDerivation := ""
 	if first.Kind == syntax.Foreign && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {

@@ -1,0 +1,122 @@
+package syntax_test
+
+import (
+	"testing"
+
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+func TestProtocolSyntaxRetainsDeclarationsAndConstraints(t *testing.T) {
+	source := `protocol Functor<f> requires Witness<f> { map: (a -> b) -> f<a> -> f<b>, fold: (a -> b) -> f<a> -> b }
+protocol Traversable<t> { traverse: Applicative<g> => (a -> g<b>) -> t<a> -> g<t<b>> }
+protocol Monad<m> requires Functor<m> { pure: a -> m<a>, flatMap: (a -> m<b>) -> m<a> -> m<b> }
+protocol Foldable<f> { fold: (b -> a -> b) -> b -> f<a> -> b }
+implement Functor<List> { map = f -> xs -> xs }
+implement Functor<Option> { map = f -> xs -> xs }
+implement Functor<Map<string>> { map = f -> xs -> xs }
+implement Functor<Map<k, k>> { map = f -> xs -> xs }
+implement Monad<List> { pure = x -> x, flatMap = f -> xs -> xs }
+implement Foldable<List> { fold = f -> z -> xs -> z }
+single : Foldable<f> => f<int> -> int
+multiple : (Functor<f>, Foldable<f>) => f<int> -> int
+inline: Foldable<f> => f<int> = xs -> xs
+grouped : (a -> b) -> int
+qualified = Functor.map(f, xs)`
+	file, diagnostics := syntax.Parse("protocol.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", diagnostics)
+	}
+	if len(file.Declarations) != 15 {
+		t.Fatalf("got %d declarations, want 15", len(file.Declarations))
+	}
+	protocol, ok := file.Declarations[0].(*syntax.ProtocolDecl)
+	if !ok || protocol.Name != "Functor" || len(protocol.Params) != 1 || protocol.Params[0].Name == "" || len(protocol.Methods) != 2 || protocol.Span.End.Offset <= protocol.Span.Start.Offset {
+		t.Fatalf("protocol declaration = %#v", file.Declarations[0])
+	}
+	parameter := protocol.Params[0]
+	required, ok := protocol.Requires[0].Args[0].(types.Var)
+	if !ok || required != parameter {
+		t.Fatalf("requirement parameter = %#v, want declaration variable %#v", protocol.Requires[0].Args[0], parameter)
+	}
+	for _, methodIndex := range []int{0, 1} {
+		methodType := protocol.Methods[methodIndex].Type.(types.Func)
+		methodArgument := methodType.Codomain().(types.Func).Domain().(types.ApplyVar)
+		if methodArgument.Head != parameter {
+			t.Errorf("method %s uses %#v, want declaration variable %#v", protocol.Methods[methodIndex].Name, methodArgument.Head, parameter)
+		}
+	}
+	traversable, ok := file.Declarations[1].(*syntax.ProtocolDecl)
+	if !ok || traversable.Name != "Traversable" || len(traversable.Methods) != 1 || len(traversable.Methods[0].Constraints) != 1 || traversable.Methods[0].Constraints[0].Protocol != "Applicative" {
+		t.Fatalf("constrained protocol method = %#v", file.Declarations[1])
+	}
+	monad, ok := file.Declarations[2].(*syntax.ProtocolDecl)
+	if !ok || monad.Name != "Monad" || len(monad.Requires) != 1 || monad.Requires[0].Protocol != "Functor" || len(monad.Methods) != 2 {
+		t.Fatalf("required protocol declaration = %#v", file.Declarations[2])
+	}
+	foldable, ok := file.Declarations[3].(*syntax.ProtocolDecl)
+	if !ok || foldable.Name != "Foldable" || len(foldable.Methods) != 1 {
+		t.Fatalf("Foldable protocol declaration = %#v", file.Declarations[3])
+	}
+	impl, ok := file.Declarations[4].(*syntax.ImplementDecl)
+	if !ok || impl.Protocol != "Functor" || len(impl.Args) != 1 || len(impl.Methods) != 1 || impl.Span.End.Offset <= impl.Span.Start.Offset {
+		t.Fatalf("implementation declaration = %#v", file.Declarations[1])
+	}
+	if got, ok := impl.Args[0].(types.Apply); !ok || got.Con.Name != "List" {
+		t.Fatalf("List implementation argument = %#v", impl.Args[0])
+	}
+	mapImpl, ok := file.Declarations[6].(*syntax.ImplementDecl)
+	if !ok || mapImpl.Protocol != "Functor" || len(mapImpl.Args) != 1 {
+		t.Fatalf("partially applied Map implementation = %#v", file.Declarations[6])
+	}
+	if got, ok := mapImpl.Args[0].(types.Apply); !ok || got.Con.Name != "Map" || len(got.Args) != 1 {
+		t.Fatalf("partially applied constructor argument = %#v", mapImpl.Args[0])
+	}
+	variableImpl := file.Declarations[7].(*syntax.ImplementDecl)
+	mapType := variableImpl.Args[0].(types.Apply)
+	first, firstOK := mapType.Args[0].(types.Var)
+	second, secondOK := mapType.Args[1].(types.Var)
+	if !firstOK || !secondOK || first != second {
+		t.Fatalf("implementation type argument did not reuse its variable: %#v", mapType.Args)
+	}
+	single := file.Declarations[10].(*syntax.TypeSig)
+	if len(single.Constraints) != 1 || single.Constraints[0].Protocol != "Foldable" || single.Constraints[0].Span.End.Offset <= single.Constraints[0].Span.Start.Offset {
+		t.Fatalf("single constraint = %#v", single.Constraints)
+	}
+	multiple := file.Declarations[11].(*syntax.TypeSig)
+	if len(multiple.Constraints) != 2 || multiple.Constraints[0].Protocol != "Functor" || multiple.Constraints[1].Protocol != "Foldable" {
+		t.Fatalf("multiple constraints = %#v", multiple.Constraints)
+	}
+	inline := file.Declarations[12].(*syntax.ValueDecl)
+	if len(inline.Constraints) != 1 || inline.Constraints[0].Protocol != "Foldable" {
+		t.Fatalf("inline annotation constraints = %#v", inline.Constraints)
+	}
+	grouped := file.Declarations[13].(*syntax.TypeSig)
+	if len(grouped.Constraints) != 0 {
+		t.Fatalf("grouped function type became a constraint: %#v", grouped.Constraints)
+	}
+	qualified := file.Declarations[14].(*syntax.ValueDecl)
+	callExpr, ok := qualified.Body.(*syntax.Call)
+	if !ok {
+		t.Fatalf("qualified method call = %#v", qualified.Body)
+	}
+	if selectExpr, ok := callExpr.Function.(*syntax.Select); !ok || selectExpr.Field != "map" {
+		t.Fatalf("qualified method access = %#v", qualified.Body)
+	}
+	for _, sample := range []struct {
+		source string
+		valid  func(*syntax.File) bool
+	}{
+		{`foreign fetch: Foldable<f> => int`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.ForeignDecl).Constraints) == 1 }},
+		{`main: Foldable<f> => int = 1`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.MainDecl).Constraints) == 1 }},
+		{`let rec value: Foldable<f> => int = 1`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.RecDecl).Constraints) == 1 }},
+	} {
+		parsed, diagnostics := syntax.Parse("annotation.quill", sample.source)
+		if len(diagnostics) != 0 || !sample.valid(parsed) {
+			t.Errorf("annotation did not retain constraints for %q: %v", sample.source, diagnostics)
+		}
+	}
+	if _, diagnostics := syntax.Parse("field.quill", `type Box = | Box{value: Foldable<f> => int}`); len(diagnostics) == 0 {
+		t.Fatal("record field parsed a signature-only constraint prefix")
+	}
+}

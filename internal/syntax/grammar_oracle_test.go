@@ -559,7 +559,7 @@ func tokensOf(fragment string) []string {
 
 func TestGrammarReaderReadsEveryProduction(t *testing.T) {
 	doc := loadGrammar(t)
-	if got := doc.rules["MainDecl"].String(); got != `"main" [ ":" Type ] "=" Expr` {
+	if got := doc.rules["MainDecl"].String(); got != `"main" [ Annotation ] "=" Expr` {
 		t.Fatalf("MainDecl read as %s", got)
 	}
 	// Every production with a case is read, except the prose ones.
