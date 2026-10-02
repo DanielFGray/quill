@@ -125,7 +125,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		reqs := []types.Type{publicRow}
 		reqs = append(reqs, importedRows...)
 		if program.Main != nil {
-			if _, _, r, ok := effectArgs(c.u.Resolve(program.Main.Type)); ok {
+			if r, _, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok {
 				reqs = append(reqs, r)
 			}
 		}
@@ -257,7 +257,7 @@ func requirementOf(t types.Type) (types.Type, bool) {
 		}
 		t = f.Codomain()
 	}
-	_, _, r, ok := effectArgs(t)
+	r, _, _, ok := types.EffectParts(t)
 	return r, ok
 }
 

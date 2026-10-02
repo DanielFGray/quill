@@ -54,17 +54,13 @@ func TestPrint(t *testing.T) {
 
 		{
 			"effect over a row",
-			Apply{Con: Effect, Args: []Type{
-				Int,
-				RowEmpty{},
-				Record(Entry{Label: "io", Type: named("Io")}),
-			}},
-			"Effect<int, never, { io: Io }>",
+			EffectOf(Record(Entry{Label: "io", Type: named("Io")}), RowEmpty{}, Int),
+			"Effect<{ io: Io }, never, int>",
 		},
 		{
 			"effect with every argument empty",
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
-			"Effect<int, never, never>",
+			EffectOf(RowEmpty{}, RowEmpty{}, Int),
+			"Effect<never, never, int>",
 		},
 
 		// The arrow is right-associative, so the codomain takes the rest.
@@ -72,8 +68,8 @@ func TestPrint(t *testing.T) {
 		{"arrow in the domain is parenthesised", Arrow(Arrow(Int, String), Bool), "(int -> string) -> bool"},
 		{
 			"arrow argument is parenthesised",
-			Apply{Con: Effect, Args: []Type{Arrow(Int, String), RowEmpty{}, RowEmpty{}}},
-			"Effect<(int -> string), never, never>",
+			EffectOf(RowEmpty{}, RowEmpty{}, Arrow(Int, String)),
+			"Effect<never, never, (int -> string)>",
 		},
 
 		{
@@ -83,12 +79,8 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"row entry that is an effect with a row argument",
-			Record(Entry{Label: "run", Type: Apply{Con: Effect, Args: []Type{
-				Int,
-				RowEmpty{},
-				Record(Entry{Label: "io", Type: named("Io")}),
-			}}}),
-			"{ run: Effect<int, never, { io: Io }> }",
+			Record(Entry{Label: "run", Type: EffectOf(Record(Entry{Label: "io", Type: named("Io")}), RowEmpty{}, Int)}),
+			"{ run: Effect<{ io: Io }, never, int> }",
 		},
 		{
 			"arrow in a row entry is parenthesised",
@@ -192,12 +184,12 @@ func TestPrintCycle(t *testing.T) {
 func TestPrintRepeatsSharedArguments(t *testing.T) {
 	// The same arguments under two applications is a type that appears twice,
 	// not a loop, and the printer must show it twice.
-	args := []Type{Int}
+	args := []Type{RowEmpty{}, RowEmpty{}, Int}
 	typ := Arrow(
 		Apply{Con: Effect, Args: args},
 		Apply{Con: Effect, Args: args},
 	)
-	if got, want := Print(typ), "Effect<int> -> Effect<int>"; got != want {
+	if got, want := Print(typ), "Effect<never, never, int> -> Effect<never, never, int>"; got != want {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}
 }

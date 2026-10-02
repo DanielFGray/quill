@@ -20,7 +20,7 @@ type Binding struct {
 	Effect   *Effect `json:"effect,omitempty"`
 }
 
-// Effect is an Effect<A, E, R> type split into its parts. Arity is the number of
+// Effect is an Effect<R, E, A> type split into its parts. Arity is the number of
 // arguments the binding takes before it yields the Effect.
 type Effect struct {
 	Arity int           `json:"arity"`
@@ -107,15 +107,15 @@ func effectOf(t types.Type) *Effect {
 		t = f.Codomain()
 		arity++
 	}
-	a, ok := t.(types.Apply)
-	if !ok || a.Con.Name != "Effect" || len(a.Args) != 3 {
+	r, e, a, ok := types.EffectParts(t)
+	if !ok {
 		return nil
 	}
 	return &Effect{
 		Arity: arity,
-		A:     types.Print(a.Args[0]),
-		E:     *errorRow(a.Args[1]),
-		R:     *capabilityRow(a.Args[2]),
+		A:     types.Print(a),
+		E:     *errorRow(e),
+		R:     *capabilityRow(r),
 	}
 }
 

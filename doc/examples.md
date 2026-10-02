@@ -80,13 +80,13 @@ literal. This distinction matters when checking production coverage.
 foreign readFile : string -> { file: readFile: string -> bytes }
 foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
 
-size : Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int }>
+size : Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int }, never, int>
 size = do {
   raw <- readFile("in.txt"),
   sizeOf(raw)
 }
 
-measure : string -> Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }>
+measure : string -> Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }, never, int>
 measure = path -> do {
   raw <- readFile(path),
   sizeOf(raw)
@@ -188,7 +188,7 @@ error NoSuchFile { path: string }
 
 foreign readFile : string -> { file: readFile: string -> string }
 
-load : string -> Effect<string, (ParseError | NoSuchFile), { file: readFile: string -> string }>
+load : string -> Effect<{ file: readFile: string -> string }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -207,7 +207,7 @@ makes P26's union syntax visible and checks the inferred type. The foreign
 returns text. It does not manufacture a typed failure merely by returning an
 error-shaped value; `fail` introduces the typed-error channel.
 
-`partial` infers `Effect<string, NoSuchFile, { file: readFile: string -> string }>`.
+`partial` infers `Effect<{ file: readFile: string -> string }, NoSuchFile, string>`.
 The success path and the recovery arm both produce strings. Handling `ParseError`
 removes that tag; `NoSuchFile` remains under S2. Ignoring `line` is allowed by S6.
 There is no `main`, so S4 does not reject this fragment.
@@ -247,7 +247,7 @@ main = do {
 }
 ```
 
-`parse` infers `string -> Effect<Text, (ParseError | NoSuchFile), never>` from
+`parse` infers `string -> Effect<never, (ParseError | NoSuchFile), Text>` from
 its success and failure branches. No annotation adds imaginary failure tags.
 The foreign returns a string, matching `parse`'s input.
 
@@ -417,11 +417,11 @@ error Stop { message: string }
 foreign printLine : string -> { out: printLine: string -> unit }
 ```
 
-`work` infers `Effect<unit, Stop, { out: printLine: string -> unit }>`.
+`work` infers `Effect<{ out: printLine: string -> unit }, Stop, unit>`.
 The failure bypasses its remaining continuation, so the final `printLine` is
 not evaluated. The handler is outside the block and receives the `Stop` value,
 including its message. It removes the only tag, leaving
-`main : Effect<unit, never, { out: printLine: string -> unit }>`.
+`main : Effect<{ out: printLine: string -> unit }, never, unit>`.
 
 The output trace specified by these operations is:
 

@@ -28,7 +28,7 @@ stored = Map.set(table)(round)(5)
 reader = Map.get(table)
 
 -- The failing Clash carries tag "Other": catching Clash must still find it.
-work : int -> Effect<string, (Clash | Other), never>
+work : int -> Effect<never, (Clash | Other), string>
 work = n -> match n == 0 {
   true -> fail(Clash { tag: "Other", fields: "Other" }),
   false -> match n == 1 {

@@ -22,16 +22,16 @@ sharedRight = TyApply { con: effectCon, args: sharedArgs }
 sharedFn = arrow(sharedLeft)(sharedRight)
 
 controlU = makeUnifier(0)
-controlErr = unifyAll(controlU)(effect(tyInt)(TyRowVar { name: "e", level: 0, lacks: Nil })(TyRowEmpty))(
-  effect(tyInt)(union(Cons { head: "ParseError", tail: Nil }))(TyRowEmpty)
+controlErr = unifyAll(controlU)(effect(TyRowEmpty)(TyRowVar { name: "e", level: 0, lacks: Nil })(tyInt))(
+  effect(TyRowEmpty)(union(Cons { head: "ParseError", tail: Nil }))(tyInt)
 )
 controlBound = match controlErr {
   Ok -> equal(resolve(controlU)(TyRowVar { name: "e", level: 0, lacks: Nil }))(union(Cons { head: "ParseError", tail: Nil })),
   Mismatch { reason: reason, path: path } -> no
 }
 failU = makeUnifier(0)
-failLeft = effect(TyVar { name: "a", level: 0 })(TyRowVar { name: "e", level: 0, lacks: Nil })(member("io")(named("Io"))(TyRowEmpty))
-failRight = effect(tyInt)(union(Cons { head: "ParseError", tail: Nil }))(member("net")(named("Net"))(TyRowEmpty))
+failLeft = effect(member("io")(named("Io"))(TyRowEmpty))(TyRowVar { name: "e", level: 0, lacks: Nil })(TyVar { name: "a", level: 0 })
+failRight = effect(member("net")(named("Net"))(TyRowEmpty))(union(Cons { head: "ParseError", tail: Nil }))(tyInt)
 failErr = unifyAll(failU)(failLeft)(failRight)
 rollbackCleared = match failErr {
   Ok -> no,

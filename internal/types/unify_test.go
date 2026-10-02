@@ -15,7 +15,7 @@ var box = NewCon("Box", Param{Name: "T"})
 
 // effect builds the central type from its three arguments.
 func effect(a, e, r Type) Type {
-	return Apply{Con: Effect, Args: []Type{a, e, r}}
+	return EffectOf(r, e, a)
 }
 
 // member is one labelled member of a row.
@@ -178,7 +178,7 @@ func TestUnifyConcreteTypes(t *testing.T) {
 		},
 		{
 			"different arity",
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}}},
+			Apply{Con: Effect, Args: []Type{RowEmpty{}, RowEmpty{}}},
 			effect(Int, RowEmpty{}, RowEmpty{}),
 			false,
 		},
@@ -534,7 +534,7 @@ func TestRowInsideABoundApplication(t *testing.T) {
 	whole := Var{Name: "t"}
 
 	if err := u.Unify(whole, effect(Int, Union("ParseError"), RowVar{Name: "r"})); err != nil {
-		t.Fatalf("Unify(?t, Effect<int, (ParseError), r>) = %v", err)
+		t.Fatalf("Unify(?t, Effect<r, (ParseError), int>) = %v", err)
 	}
 
 	// Forcing the row inside the application must work, and must reach the

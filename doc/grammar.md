@@ -61,7 +61,7 @@ Lexer rules a parser needs:
 - `-` is one token. Whether it prefixes or infixes is decided by position, not by
   the lexer (P38, P37).
 - There is no `!` token, so `!=` can never be split.
-- There is no shift operator, so `>>` is never a token: `Effect<Ref<int>, never, {}>`
+- There is no shift operator, so `>>` is never a token: `Effect<{}, never, Ref<int>>`
   closes its two angles as two `>` tokens with no space between them.
 - `>=` is one token, and a type's closing `>` may be its first character. `type T<a>= | Nil`
   and `x: Ref<int>= Ref.new(1)` read the `>` as the angle and the `=` as the declaration's.
@@ -538,7 +538,7 @@ partial = match load("in.txt") {
 }
 ```
 
-`partial : Effect<string, NoSuchFile, ...>`. The handled tag is gone from the row
+`partial : Effect<..., NoSuchFile, string>`. The handled tag is gone from the row
 and the other is still there, visible in the type, waiting to be handled further
 up. This is the per-tag handler that Effect v4 calls `catchTag`, written as a
 `match` instead of a call with a mapped-type argument list.
@@ -585,8 +585,8 @@ main = do {
 }
 ```
 
-Now `main : Effect<unit, never, { file: { readFile: string -> bytes },
-out: { printLine: string -> unit } }>`. The requirements row is not the host's
+Now `main : Effect<{ file: { readFile: string -> bytes },
+out: { printLine: string -> unit } }, never, unit>`. The requirements row is not the host's
 business; the host provides it. The error row is the programmer's, and in this
 grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
@@ -630,7 +630,7 @@ P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
 
 | name | type | note |
 |---|---|---|
-| `succeed` | `a -> Effect<a, never, never>` | lifts a value |
+| `succeed` | `a -> Effect<never, never, a>` | lifts a value |
 | `fail` | `e -> Effect<never, e, never>` | lifts a typed failure |
 | `+` `-` `*` | `int -> int -> int` and `float -> float -> float` | |
 | `/` | `float -> float -> float` | no integer division; `div` is not in this grammar |
@@ -841,7 +841,7 @@ one; a parser must not expect one.
 - **No import alias / qualified import.** P19b binds imported names bare. An
   alias form would be a separate amendment.
 - **No moving a typed error to the defect channel.** Effect v4 has it, as
-  `Effect<A, E, R> => Effect<A, never, R>` (Effect.ts:3688). It would satisfy S4
+  `Effect<R, E, A> => Effect<R, never, A>` (Effect.ts:3688). It would satisfy S4
   rather than defeat it, because the result still has an empty error row, so it is
   not a hole in the boundary rule. It is a builtin and not syntax, so it is not
   this grammar's to add; a later slice that wants it adds one line to P51.

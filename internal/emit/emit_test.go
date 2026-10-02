@@ -167,7 +167,7 @@ func TestForeignCallbackAdapter(t *testing.T) {
 	hostFn := types.Arrow(callback, types.Arrow(types.Int, types.Int))
 	surface := types.Member("apply", hostFn, types.RowEmpty{})
 	cap := types.Member("fn", surface, types.RowEmpty{})
-	effect := types.Apply{Con: types.Effect, Args: []types.Type{types.Int, types.RowEmpty{}, cap}}
+	effect := types.EffectOf(cap, types.RowEmpty{}, types.Int)
 	declared := types.Arrow(callback, types.Arrow(types.Int, effect))
 	program := &checker.Program{
 		Bindings: []checker.Binding{{Name: "apply", Type: declared}},

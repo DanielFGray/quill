@@ -4,13 +4,13 @@
 foreign readFile : string -> { file: readFile: string -> bytes }
 foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
 
-size : Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int }>
+size : Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int }, never, int>
 size = do {
   raw <- readFile("in.txt"),
   sizeOf(raw)
 }
 
-measure : string -> Effect<int, never, { file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }>
+measure : string -> Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }, never, int>
 measure = path -> do {
   raw <- readFile(path),
   sizeOf(raw)

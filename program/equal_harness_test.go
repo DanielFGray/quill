@@ -24,7 +24,7 @@ func TestQuillEqualAgreesWithGoEqual(t *testing.T) {
 		types.Entry{Label: "io", Type: named("Io")},
 		types.Entry{Label: "log", Type: named("Log")},
 	)
-	sharedArgs := []types.Type{types.Int}
+	sharedArgs := []types.Type{types.RowEmpty{}, types.RowEmpty{}, types.Int}
 	sharedFn := types.Arrow(
 		types.Apply{Con: types.Effect, Args: sharedArgs},
 		types.Apply{Con: types.Effect, Args: sharedArgs},

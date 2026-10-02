@@ -241,9 +241,9 @@ func (c *Checker) installBuiltins() {
 		a := c.freshType()
 		var result types.Type
 		if n == "succeed" {
-			result = types.Apply{Con: types.Effect, Args: []types.Type{a, types.RowEmpty{}, types.RowEmpty{}}}
+			result = types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, a)
 		} else {
-			result = types.Apply{Con: types.Effect, Args: []types.Type{c.freshType(), a, types.RowEmpty{}}}
+			result = types.EffectOf(types.RowEmpty{}, a, c.freshType())
 		}
 		c.env[n] = types.Arrow(a, result)
 	}
@@ -530,9 +530,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		e := c.inferExpected(m.Body, nil, m.Type)
 		c.unify(m.Span, "main", m.Type, e.Info().Type)
 		t := c.u.Resolve(m.Type)
-		if a, ok := t.(types.Apply); ok && a.Con.Name == "Effect" && len(a.Args) == 3 {
-			if !types.Equal(c.u.Resolve(a.Args[1]), types.RowEmpty{}) {
-				c.report(m.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(a.Args[1]), types.RowEmpty{})
+		if _, errRow, _, ok := types.EffectParts(t); ok {
+			if !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
+				c.report(m.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
 			}
 		} else {
 			c.report(m.Span, "main", "S4: main must have an Effect type", t, nil)
@@ -625,7 +625,7 @@ func foreignType(name string, declared types.Type) types.Type {
 	for {
 		if surface.Label == name {
 			if f, ok := surface.Value().(types.Func); ok {
-				var result types.Type = types.Apply{Con: types.Effect, Args: []types.Type{f.Codomain(), types.RowEmpty{}, capRow}}
+				var result types.Type = types.EffectOf(capRow, types.RowEmpty{}, f.Codomain())
 				for i := len(domains) - 1; i >= 0; i-- {
 					result = types.Arrow(domains[i], result)
 				}
@@ -910,7 +910,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		if named, ok := n.Function.(*syntax.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			if named.Text == "succeed" {
-				return &Call{ExprInfo: info(effect(arg.Info().Type, types.RowEmpty{}, types.RowEmpty{})), Function: fn, Arguments: []Expr{arg}}
+				return &Call{ExprInfo: info(types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, arg.Info().Type)), Function: fn, Arguments: []Expr{arg}}
 			}
 			label := "unknown"
 			if cn, ok := n.Arguments[0].(*syntax.Construct); ok {
@@ -918,7 +918,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					label = nn.Text
 				}
 			}
-			return &Call{ExprInfo: info(effect(c.freshType(), types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), types.RowEmpty{})), Function: fn, Arguments: []Expr{arg}}
+			return &Call{ExprInfo: info(types.EffectOf(types.RowEmpty{}, types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		result := fn.Info().Type
@@ -1067,7 +1067,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		var requirements []types.Type
 		for _, s := range n.Steps {
 			v := c.infer(s.Value, child)
-			a, e, r, ok := effectArgs(c.u.Resolve(v.Info().Type))
+			r, e, a, ok := types.EffectParts(c.u.Resolve(v.Info().Type))
 			if !ok {
 				c.report(s.Span, "do", "S10: each do step must be Effect", nil, v.Info().Type)
 				continue
@@ -1082,7 +1082,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 			steps = append(steps, Step{Name: name, Value: v})
 		}
-		return &Do{ExprInfo: info(effect(last, unionRows(effects, false), unionRows(requirements, true))), Steps: steps}
+		return &Do{ExprInfo: info(types.EffectOf(unionRows(requirements, true), unionRows(effects, false), last)), Steps: steps}
 	case *syntax.MatchExpr:
 		return c.inferMatch(n, local)
 	}
@@ -1159,16 +1159,6 @@ func copyEnv(src map[string]types.Type) map[string]types.Type {
 	return dst
 }
 func fieldType(fields map[string]types.Type, name string) types.Type { return fields[name] }
-func effect(a, e, r types.Type) types.Type {
-	return types.Apply{Con: types.Effect, Args: []types.Type{a, e, r}}
-}
-func effectArgs(t types.Type) (types.Type, types.Type, types.Type, bool) {
-	a, ok := t.(types.Apply)
-	if !ok || a.Con.Name != "Effect" || len(a.Args) != 3 {
-		return nil, nil, nil, false
-	}
-	return a.Args[0], a.Args[1], a.Args[2], true
-}
 func unionRows(rows []types.Type, requirements bool) types.Type {
 	_ = requirements
 	entries := map[string]types.Entry{}
@@ -1217,7 +1207,7 @@ func unionRows(rows []types.Type, requirements bool) types.Type {
 func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) Expr {
 	scrut := c.infer(n.Value, local)
 	st := c.u.Resolve(scrut.Info().Type)
-	a, e, r, isEffect := effectArgs(st)
+	r, e, a, isEffect := types.EffectParts(st)
 	if !isEffect {
 		a = st
 		e = types.RowEmpty{}
@@ -1295,7 +1285,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		seen[arm.Pattern.Name] = true
 		body := c.infer(arm.Body, child)
 		if isEffect {
-			ba, be, br, ok := effectArgs(c.u.Resolve(body.Info().Type))
+			br, be, ba, ok := types.EffectParts(c.u.Resolve(body.Info().Type))
 			if !ok {
 				c.report(arm.Span, arm.Pattern.Name, "Effect match arms must return Effect", nil, body.Info().Type)
 			} else {
@@ -1311,11 +1301,11 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 			if result == nil {
 				result = body.Info().Type
 			} else {
-				la, le, lr, leftEffect := effectArgs(c.u.Resolve(result))
-				ra, re, rr, rightEffect := effectArgs(c.u.Resolve(body.Info().Type))
+				lr, le, la, leftEffect := types.EffectParts(c.u.Resolve(result))
+				rr, re, ra, rightEffect := types.EffectParts(c.u.Resolve(body.Info().Type))
 				if leftEffect && rightEffect {
 					c.unify(arm.Span, "match result", la, ra)
-					result = effect(la, unionRows([]types.Type{le, re}, false), unionRows([]types.Type{lr, rr}, true))
+					result = types.EffectOf(unionRows([]types.Type{lr, rr}, true), unionRows([]types.Type{le, re}, false), la)
 				} else {
 					c.unify(arm.Span, "match result", result, body.Info().Type)
 				}
@@ -1364,7 +1354,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	if isEffect {
 		residual := filterRow(e, seen)
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
-		result = effect(result, unionRows(append(errRows, residual), false), unionRows(append(reqRows, r), true))
+		result = types.EffectOf(unionRows(append(reqRows, r), true), unionRows(append(errRows, residual), false), result)
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }

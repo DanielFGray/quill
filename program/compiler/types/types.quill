@@ -99,11 +99,11 @@ tyUnit = TyPrim { name: "unit" }
 effectCon = MkCon {
   name: "Effect",
   params: Cons {
-    head: MkParam { name: "A", variance: Covariant, row: 0 == 1 },
+    head: MkParam { name: "R", variance: Contravariant, row: 0 == 0 },
     tail: Cons {
       head: MkParam { name: "E", variance: Covariant, row: 0 == 0 },
       tail: Cons {
-        head: MkParam { name: "R", variance: Contravariant, row: 0 == 0 },
+        head: MkParam { name: "A", variance: Covariant, row: 0 == 1 },
         tail: Nil
       }
     }
@@ -215,10 +215,10 @@ named = name ->
 
 applyOf = con -> args -> TyApply { con: con, args: Ref.new(args) }
 
-effect = a -> e -> r ->
+effect = r -> e -> a ->
   applyOf(effectCon)(Cons {
-    head: a,
-    tail: Cons { head: e, tail: Cons { head: r, tail: Nil } }
+    head: r,
+    tail: Cons { head: e, tail: Cons { head: a, tail: Nil } }
   })
 
 reverseEntries = xs -> acc -> List.fold(rest -> h -> Cons { head: h, tail: rest }, acc, xs)

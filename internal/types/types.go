@@ -1,6 +1,6 @@
 // Package types represents the types of Quill and prints them readably.
 //
-// Effect<A, E, R> is the central type, and both E and R are rows, so a row is a
+// Effect<R, E, A> is the central type, and both E and R are rows, so a row is a
 // form of its own here rather than a shape hidden inside an application. A
 // constructor says what each of its arguments is - a plain type or a row - and
 // which way each may be specialised, so Effect can say that R is an input.
@@ -268,10 +268,22 @@ type Con struct {
 var Effect = Con{
 	Name: "Effect",
 	Params: []Param{
-		{Name: "A", Variance: Covariant},
-		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "R", Variance: Contravariant, Row: true},
+		{Name: "E", Variance: Covariant, Row: true},
+		{Name: "A", Variance: Covariant},
 	},
+}
+
+// EffectOf builds Effect<R, E, A>.
+func EffectOf(r, e, a Type) Type { return Apply{Con: Effect, Args: []Type{r, e, a}} }
+
+// EffectParts splits Effect<R, E, A> into its requirement row, error row, and value type.
+func EffectParts(t Type) (r, e, a Type, ok bool) {
+	x, ok := t.(Apply)
+	if !ok || x.Con.Name != "Effect" || len(x.Args) != 3 {
+		return nil, nil, nil, false
+	}
+	return x.Args[0], x.Args[1], x.Args[2], true
 }
 
 // NewCon makes a type constructor of any name and arity. A constructor with no

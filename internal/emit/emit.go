@@ -763,8 +763,8 @@ func (e *emitter) doSteps(steps []checker.Step, i int) {
 }
 
 func isEffectType(t types.Type) bool {
-	a, ok := t.(types.Apply)
-	return ok && a.Con.Name == "Effect" && len(a.Args) == 3
+	_, _, _, ok := types.EffectParts(t)
+	return ok
 }
 
 func isBoolMatch(arms []checker.Arm) bool {
@@ -793,11 +793,11 @@ func foreignSurface(name string, declared types.Type) (capLabel, hostFn string, 
 		}
 		cur = f.Codomain()
 	}
-	eff, isApply := cur.(types.Apply)
-	if !isApply || eff.Con.Name != "Effect" || len(eff.Args) != 3 {
+	requirements, _, _, isEffect := types.EffectParts(cur)
+	if !isEffect {
 		return "", "", nil, false
 	}
-	row, isRow := eff.Args[2].(types.RowExtend)
+	row, isRow := requirements.(types.RowExtend)
 	if !isRow {
 		return "", "", nil, false
 	}

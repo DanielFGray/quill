@@ -7,7 +7,7 @@
 error Clash { why: string }
 error Other { why: string }
 
-work : int -> Effect<string, (Clash | Other), never>
+work : int -> Effect<never, (Clash | Other), string>
 work = n -> match n == 0 {
   true -> fail(Clash { why: "clash" }),
   false -> match n == 1 {

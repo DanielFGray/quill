@@ -76,7 +76,7 @@ var productionCases = []productionCase{
 	{"P5", "x=2.0", "value x=float(2.0)"},
 	{"P6", `x="quill"`, `value x=string("quill")`},
 	{"P7", "x=()", "value x=unit"},
-	{"P8", "x:Effect<int,never,{}>", "signature x=Effect(int,never,never)"},
+	{"P8", "x:Effect<{}, never, int>", "signature x=Effect(never,never,int)"},
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
@@ -99,7 +99,7 @@ var productionCases = []productionCase{
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
 	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
 	{"P23", "x:string", "signature x=string"},
-	{"P24", "x:Effect<int,never,never>", "signature x=Effect(int,never,never)"},
+	{"P24", "x:Effect<never, never, int>", "signature x=Effect(never,never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
@@ -219,7 +219,7 @@ func isProductionID(id string) bool {
 }
 
 func TestTypeValuesAndInferenceHoles(t *testing.T) {
-	file, diagnostics := syntax.Parse("types.quill", "id:a->a\nid=x->x\nother:a->a\nrow:{io:Io,log:Log|r}\nx:Effect<a,e,r>")
+	file, diagnostics := syntax.Parse("types.quill", "id:a->a\nid=x->x\nother:a->a\nrow:{io:Io,log:Log|r}\nx:Effect<r, e, a>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -248,13 +248,13 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 		t.Fatalf("lacks = %v, want io,log", tail.Lacks)
 	}
 	app := file.Declarations[4].(*syntax.TypeSig).Type.(types.Apply)
-	if app.Con.Name != "Effect" || app.Con.Params[2].Variance != types.Contravariant {
+	if app.Con.Name != "Effect" || app.Con.Params[0].Variance != types.Contravariant {
 		t.Fatal("constructor metadata was not preserved")
 	}
-	if _, ok := app.Args[0].(types.Var); !ok {
+	if _, ok := app.Args[2].(types.Var); !ok {
 		t.Fatal("A is not a type variable")
 	}
-	for _, arg := range app.Args[1:] {
+	for _, arg := range app.Args[:2] {
 		if _, ok := arg.(types.RowVar); !ok {
 			t.Fatal("E/R is not a row variable")
 		}
@@ -316,12 +316,12 @@ func TestD28aAndReservedNames(t *testing.T) {
 	if got := describeFile(file); got != "value x=lambda(y,call(name(f),name(x)))" {
 		t.Fatalf("lambda call = %s", got)
 	}
-	file, diagnostics = syntax.Parse("main.quill", "main:Effect<unit,never,{}>=succeed(())")
+	file, diagnostics = syntax.Parse("main.quill", "main:Effect<{}, never, unit>=succeed(())")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
 	main, ok := file.Declarations[0].(*syntax.MainDecl)
-	if !ok || !types.Equal(main.Type, types.Apply{Con: types.Effect, Args: []types.Type{types.Unit, types.RowEmpty{}, types.RowEmpty{}}}) {
+	if !ok || !types.Equal(main.Type, types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, types.Unit)) {
 		t.Fatal("annotated main did not retain its type value")
 	}
 }
@@ -749,7 +749,7 @@ func TestDelimitedLists(t *testing.T) {
 		{"x=Point{x:1,y:2,}", "value x=construct(name(Point),x:int(1),y:int(2))"},
 		{"x=match a{Point{x:n,}->n,}", "value x=match(name(a),Point{x:n}:name(n))"},
 		{"error Stop{message:string,}", "error Stop{message:string}"},
-		{"x:Effect<int,never,{},>", "signature x=Effect(int,never,never)"},
+		{"x:Effect<{},never,int,>", "signature x=Effect(never,never,int)"},
 		{"x:{file:bytes,|r}", "signature x={file:bytes|row(r)}"},
 	} {
 		file, diagnostics := syntax.Parse("list.quill", c.source)

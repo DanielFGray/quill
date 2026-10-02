@@ -75,20 +75,20 @@ func TestEqual(t *testing.T) {
 		{"different named types", named("Io"), named("Log"), false},
 		{
 			"same application",
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
+			EffectOf(RowEmpty{}, RowEmpty{}, Int),
+			EffectOf(RowEmpty{}, RowEmpty{}, Int),
 			true,
 		},
 		{
 			"different argument",
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
-			Apply{Con: Effect, Args: []Type{String, RowEmpty{}, RowEmpty{}}},
+			EffectOf(RowEmpty{}, RowEmpty{}, Int),
+			EffectOf(RowEmpty{}, RowEmpty{}, String),
 			false,
 		},
 		{
 			"different arity",
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}}},
-			Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}},
+			Apply{Con: Effect, Args: []Type{RowEmpty{}, RowEmpty{}}},
+			EffectOf(RowEmpty{}, RowEmpty{}, Int),
 			false,
 		},
 
@@ -163,9 +163,9 @@ func TestRepresentableRowsRemainReadable(t *testing.T) {
 // than a comment a reader trusts.
 func TestEffectParams(t *testing.T) {
 	want := []Param{
-		{Name: "A", Variance: Covariant, Row: false},
-		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "R", Variance: Contravariant, Row: true},
+		{Name: "E", Variance: Covariant, Row: true},
+		{Name: "A", Variance: Covariant, Row: false},
 	}
 	if len(Effect.Params) != len(want) {
 		t.Fatalf("Effect has %d params, want %d", len(Effect.Params), len(want))
@@ -189,7 +189,7 @@ func TestIsRow(t *testing.T) {
 		{"union row", Union("ParseError"), true},
 		{"primitive", Int, false},
 		{"type variable", Var{Name: "a"}, false},
-		{"application", Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, RowEmpty{}}}, false},
+		{"application", EffectOf(RowEmpty{}, RowEmpty{}, Int), false},
 		{"function", Arrow(Int, String), false},
 	}
 

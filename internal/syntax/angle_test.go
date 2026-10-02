@@ -25,15 +25,15 @@ func TestAngleBracketDerivations(t *testing.T) {
 	}
 
 	t.Run("an application derives with angles and not with squares", func(t *testing.T) {
-		if got := types.Print(annotation(t, "x : Effect<int, string, {}>")); got != "Effect<int, string, never>" {
+		if got := types.Print(annotation(t, "x : Effect<{}, string, int>")); got != "Effect<never, string, int>" {
 			t.Fatalf("got %s", got)
 		}
 		rejected(t, "x : Effect[int, string, {}]")
 	})
 	t.Run("nested applications close with no space between the angles", func(t *testing.T) {
-		got := annotation(t, "x : Effect<Ref<int>, never, {}>").(types.Apply)
-		if inner, ok := got.Args[0].(types.Apply); !ok || inner.Con.Name != "Ref" {
-			t.Fatalf("first argument is %T, want Ref applied", got.Args[0])
+		got := annotation(t, "x : Effect<{}, never, Ref<int>>").(types.Apply)
+		if inner, ok := got.Args[2].(types.Apply); !ok || inner.Con.Name != "Ref" {
+			t.Fatalf("value argument is %T, want Ref applied", got.Args[2])
 		}
 		deep := annotation(t, "x : List<List<List<int>>>")
 		if got := types.Print(deep); got != "List<List<List<int>>>" {
@@ -70,7 +70,7 @@ func TestAngleBracketDerivations(t *testing.T) {
 			"type T<a>= | Nil",
 			"x : Ref<int>= Ref.new(1)",
 			"x : Ref<Ref<int>>= Ref.new(Ref.new(1))",
-			"let rec f : Effect<int, never, {}>= succeed(1)",
+			"let rec f : Effect<{}, never, int>= succeed(1)",
 		} {
 			file, diagnostics := syntax.Parse("angle.quill", source)
 			if len(diagnostics) != 0 {

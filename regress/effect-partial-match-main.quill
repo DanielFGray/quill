@@ -10,7 +10,7 @@ error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 foreign printLine : string -> { out: printLine: string -> unit }
 
-load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {

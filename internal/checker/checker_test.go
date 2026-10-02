@@ -123,7 +123,7 @@ main = fail(Oops { why: "x" })
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -141,7 +141,7 @@ main = load("missing")
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 foreign printLine : string -> { out: printLine: string -> unit }
-load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -161,7 +161,7 @@ main = match load("missing") {
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 foreign printLine : string -> { out: printLine: string -> unit }
-load : string -> Effect<string, (ParseError | NoSuchFile), {}>
+load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -203,7 +203,7 @@ func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 foreign readFile : string -> { file: readFile: string -> string }
-load : string -> Effect<string, (ParseError | NoSuchFile), { file: readFile: string -> string }>
+load : string -> Effect<{ file: readFile: string -> string }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -222,7 +222,7 @@ partial = match load("in.txt") {
 		if b.Name != "partial" {
 			continue
 		}
-		a, e, r, ok := effectArgs(b.Type)
+		r, e, _, ok := types.EffectParts(b.Type)
 		if !ok {
 			t.Fatalf("partial is not an Effect: %s", types.Print(b.Type))
 		}
@@ -235,7 +235,6 @@ partial = match load("in.txt") {
 		if strings.Contains(types.Print(r), "NoSuchFile") || !strings.Contains(types.Print(r), "file") {
 			t.Errorf("R must hold only the file capability: %s", types.Print(b.Type))
 		}
-		_ = a
 		return
 	}
 	t.Fatal("partial binding missing")
@@ -350,7 +349,7 @@ work = do {
 		t.Fatalf("unexpected diagnostics: %v", diagnostics)
 	}
 	scrutinee := program.Main.Value.(*Match).Value.Info().Type
-	if _, _, _, ok := effectArgs(scrutinee); !ok {
+	if _, _, _, ok := types.EffectParts(scrutinee); !ok {
 		t.Fatalf("scrutinee type is %s, want an Effect", types.Print(scrutinee))
 	}
 }

@@ -307,11 +307,11 @@ func TestCompilerTypesUnifierOracle(t *testing.T) {
 	}{
 		{"TestUnifyEffectMismatchRollsBackEveryBinding", `
 u = makeUnifier(0)
-left = effect(v("a"))(union(one("ParseError")))(row("io") )
-e = unifyAll(u)(left)(effect(tyInt)(union(one("IOError")))(row("io")))
+left = effect(row("io"))(union(one("ParseError")))(v("a"))
+e = unifyAll(u)(left)(effect(row("io"))(union(one("IOError")))(tyInt))
 ePass = both(refusedAt(e)(one("E")))(equal(resolve(u)(v("a")))(v("a")))
 eText = errorText(u)(e)
-rerr = unifyAll(u)(left)(effect(tyInt)(union(one("ParseError")))(row("net")))
+rerr = unifyAll(u)(left)(effect(row("net"))(union(one("ParseError")))(tyInt))
 main = succeed(TestResult { pass: both(ePass)(both(refusedAt(rerr)(one("R")))(equal(resolve(u)(v("a")))(v("a")))), message: eText ++ errorText(u)(rerr) })`, []string{", at E:", ", at R:"}},
 		{"TestUnifyConcreteTypes", `
 cases = Cons { head: testPair(tyInt)(tyInt)(yes), tail: Cons {
@@ -321,20 +321,20 @@ cases = Cons { head: testPair(tyInt)(tyInt)(yes), tail: Cons {
  head: testPair(arrow(tyInt)(tyString))(arrow(tyInt)(tyString))(yes), tail: Cons {
  head: testPair(arrow(tyInt)(tyString))(arrow(tyString)(tyInt))(no), tail: Cons {
  head: testPair(arrow(tyInt)(tyString))(named("Io"))(no), tail: Cons {
- head: testPair(effect(tyInt)(TyRowEmpty)(TyRowEmpty))(effect(tyInt)(TyRowEmpty)(TyRowEmpty))(yes), tail: Cons {
- head: testPair(effect(tyInt)(TyRowEmpty)(TyRowEmpty))(applyOf(MkCon { name: "Other", params: Nil })(three(tyInt)(TyRowEmpty)(TyRowEmpty)))(no), tail: Cons {
- head: testPair(applyOf(effectCon)(two(tyInt)(TyRowEmpty)))(effect(tyInt)(TyRowEmpty)(TyRowEmpty))(no), tail: Nil }}}}}}}}}}
-main = succeed(TestResult { pass: pairsPass(cases), message: pairsMessages(cases) })`, []string{"int", "string", "Io", "Log", "int -> string", "string -> int", "Effect<int, never, never>", "Effect<int, never>", "Other<int, never, never>"}},
+ head: testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(yes), tail: Cons {
+ head: testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(applyOf(MkCon { name: "Other", params: Nil })(three(tyInt)(TyRowEmpty)(TyRowEmpty)))(no), tail: Cons {
+ head: testPair(applyOf(effectCon)(two(TyRowEmpty)(TyRowEmpty)))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(no), tail: Nil }}}}}}}}}}
+main = succeed(TestResult { pass: pairsPass(cases), message: pairsMessages(cases) })`, []string{"int", "string", "Io", "Log", "int -> string", "string -> int", "Effect<never, never, int>", "Effect<never, never>", "Other<int, never, never>"}},
 		{"TestUnifyEffectsThatAgree", `
-left = effect(tyInt)(union(two("ParseError")("NoSuchFile")))(member("io")(named("Io"))(row("log")))
-right = effect(tyInt)(union(two("NoSuchFile")("ParseError")))(member("log")(named("Log"))(row("io")))
+left = effect(member("io")(named("Io"))(row("log")))(union(two("ParseError")("NoSuchFile")))(tyInt)
+right = effect(member("log")(named("Log"))(row("io")))(union(two("NoSuchFile")("ParseError")))(tyInt)
 main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(left)(right)), message: "" })`, nil},
 		{"TestUnifyInsideFunctionTypes", `
 u = makeUnifier(0)
 same = ok(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyInt)(tyString)))
 domain = refusedAt(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyBool)(tyString)))(Nil)
-opened = ok(unifyAll(u)(arrow(effect(tyInt)(TyRowEmpty)(r("r")))(tyBool))(arrow(effect(tyInt)(TyRowEmpty)(row("io")))(tyBool)))
-closed = refusedAt(unifyAll(u)(arrow(effect(tyInt)(TyRowEmpty)(row("io")))(tyBool))(arrow(effect(tyInt)(TyRowEmpty)(row("net")))(tyBool)))(one("R"))
+opened = ok(unifyAll(u)(arrow(effect(r("r"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool)))
+closed = refusedAt(unifyAll(u)(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("net"))(TyRowEmpty)(tyInt))(tyBool)))(one("R"))
 main = succeed(TestResult { pass: both(same)(both(domain)(both(opened)(closed))), message: "" })`, nil},
 		{"TestOccursCheckOnTypeVariable", `
 u = makeUnifier(0)
@@ -374,11 +374,11 @@ result = unifyAll(u)(TyRowVar { name: "r", level: 0, lacks: one("io") })(member(
 main = succeed(TestResult { pass: both(ok(result))(rowHasLacks(resolve(u)(r("t")))("t")(0)(two("io")("log"))), message: "" })`, nil},
 		{"TestRowInsideABoundApplication", `
 u = makeUnifier(0)
-a = unifyAll(u)(v("t"))(effect(tyInt)(union(one("ParseError")))(r("r")))
-b = unifyAll(u)(v("t"))(effect(tyInt)(union(one("ParseError")))(row("io")))
-want = effect(tyInt)(union(one("ParseError")))(row("io"))
+a = unifyAll(u)(v("t"))(effect(r("r"))(union(one("ParseError")))(tyInt))
+b = unifyAll(u)(v("t"))(effect(row("io"))(union(one("ParseError")))(tyInt))
+want = effect(row("io"))(union(one("ParseError")))(tyInt)
 before = equal(resolve(u)(v("t")))(want)
-c = unifyAll(u)(v("t"))(effect(tyInt)(union(one("ParseError")))(row("net")))
+c = unifyAll(u)(v("t"))(effect(row("net"))(union(one("ParseError")))(tyInt))
 main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(before)(both(refused(c))(equal(resolve(u)(v("t")))(want))))), message: "" })`, nil},
 		{"TestSharedSubtermsUnifyIsLinear", `
 main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(sharedChain(500)(tyInt))))(both(refused(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(plainChain(500)(tyInt)(tyBool))))(refused(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(plainChain(500)(tyInt)(tyString))))), message: "" })`, nil},
@@ -431,7 +431,7 @@ main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(ok(c))(both(refus
 u = makeUnifier(0)
 deep = TyVar { name: "deep", level: 3 }
 registered = resolve(u)(deep)
-result = unifyAll(u)(effect(v("outer"))(TyRowEmpty)(row("io")))(effect(arrow(deep)(tyInt))(TyRowEmpty)(row("log")))
+result = unifyAll(u)(effect(row("io"))(TyRowEmpty)(v("outer")))(effect(row("log"))(TyRowEmpty)(arrow(deep)(tyInt)))
 main = succeed(TestResult { pass: both(equal(registered)(deep))(both(refused(result))(equal(resolve(u)(deep))(deep))), message: "" })`, nil},
 		{"TestRowTailLacksItsPrefix", `
 u = makeUnifier(0)
@@ -440,7 +440,7 @@ b = unifyAll(u)(r("r"))(row("io"))
 main = succeed(TestResult { pass: both(ok(a))(refused(b)), message: "" })`, nil},
 		{"TestLacksRollbackWithTwoRows", `
 u = makeUnifier(0)
-a = unifyAll(u)(effect(v("a"))(caseOf("ParseError")(named("ParseError"))(r("errors")))(row("io")))(effect(tyInt)(caseOf("ParseError")(named("ParseError"))(r("other")))(row("log")))
+a = unifyAll(u)(effect(row("io"))(caseOf("ParseError")(named("ParseError"))(r("errors")))(v("a")))(effect(row("log"))(caseOf("ParseError")(named("ParseError"))(r("other")))(tyInt))
 b = unifyAll(u)(r("errors"))(union(one("ParseError")))
 main = succeed(TestResult { pass: both(refused(a))(ok(b)), message: "" })`, nil},
 		{"TestSharedArgumentsDoNotHideConstructorMismatch", `
@@ -451,7 +451,7 @@ right = arrow(TyApply { con: boxCon, args: other })(TyApply { con: boxCon, args:
 main = succeed(TestResult { pass: refused(unifyAll(makeUnifier(0))(left)(right)), message: "" })`, nil},
 		{"TestFreshRowTailsCannotCaptureTheOtherEffectArgument", `
 u = makeUnifier(0)
-a = unifyAll(u)(effect(tyInt)(caseOf("ParseError")(named("ParseError"))(r("errors")))(member("io")(named("Io"))(r("rx"))))(effect(tyInt)(caseOf("Other")(named("Other"))(r("otherErrors")))(row("io")))
+a = unifyAll(u)(effect(member("io")(named("Io"))(r("rx")))(caseOf("ParseError")(named("ParseError"))(r("errors")))(tyInt))(effect(row("io"))(caseOf("Other")(named("Other"))(r("otherErrors")))(tyInt))
 b = unifyAll(u)(r("errors"))(union(two("Other")("Third")))
 main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(equal(resolve(u)(r("rx")))(TyRowEmpty))(equal(resolve(u)(r("errors")))(union(two("Other")("Third")))))), message: "" })`, nil},
 		{"TestOccursCheckOnSharedSubterms", `
@@ -496,7 +496,7 @@ func TestCompilerTypesRollbackForgetsInventedVariables(t *testing.T) {
 	got := runCompilerTypesSource(t, "forget.quill", library+"\n"+unifierCasePrelude+`
 u = makeUnifier(0)
 existing = resolve(u)(TyVar { name: "existing", level: 3 })
-failed = unifyAll(u)(effect(tyInt)(caseOf("ParseError")(named("ParseError"))(r("errors")))(row("io")))(effect(tyInt)(caseOf("Other")(named("Other"))(r("otherErrors")))(row("net")))
+failed = unifyAll(u)(effect(row("io"))(caseOf("ParseError")(named("ParseError"))(r("errors")))(tyInt))(effect(row("net"))(caseOf("Other")(named("Other"))(r("otherErrors")))(tyInt))
 freshReuse = unifyAll(u)(v("rx"))(tyInt)
 inputReuse = unifyAll(u)(v("errors"))(tyInt)
 main = succeed(TestResult { pass: both(refused(failed))(both(ok(freshReuse))(both(ok(inputReuse))(both(equal(resolve(u)(v("rx")))(tyInt))(both(equal(resolve(u)(v("errors")))(tyInt))(equal(resolve(u)(TyVar { name: "existing", level: 3 }))(existing)))))), message: "" })
@@ -512,7 +512,7 @@ func TestCompilerTypesApplicationContracts(t *testing.T) {
 	badExtend := "TyRowExtend { label: \"x\", variance: Invariant, parts: Ref.new(EmptyPair) }"
 	badCase := "TyRowCase { label: \"X\", variance: Invariant, parts: Ref.new(EmptyPair) }"
 	badBox := "applyOf(boxCon)(two(tyInt)(tyBool))"
-	badEffectRow := "effect(tyInt)(tyInt)(TyRowEmpty)"
+	badEffectRow := "effect(TyRowEmpty)(tyInt)(tyInt)"
 	badEffectType := "effect(TyRowEmpty)(TyRowEmpty)(TyRowEmpty)"
 	cases := []struct{ name, typ, left, reason string }{
 		{"func_left", badFunc, "typ", "incomplete function or row node"},
