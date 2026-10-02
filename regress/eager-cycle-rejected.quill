@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: eager-cycle-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S17: eager value cycle
+-- feature: eager-value-cycle
+-- role: must-reject
+-- note: eager initializers cannot read each other before either value exists.
+a = b + 1
+b = a + 1

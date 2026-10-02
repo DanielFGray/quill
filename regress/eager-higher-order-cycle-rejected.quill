@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: eager-higher-order-cycle-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a -> f -> a
+-- feature: eager-value-cycle
+-- role: must-reject
+-- note: apply calls the function passed to it during eager initialization.
+apply = f -> f(1)
+a = apply(f)
+f = x -> a + 1

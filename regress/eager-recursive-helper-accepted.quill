@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: eager-recursive-helper-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: eager-value-cycle
+-- role: must-compile
+-- note: count is a function initialized before x calls it; its recursive cycle contains functions only.
+x = count(5)
+let rec count = n -> match n == 0 { true -> 0, false -> count(n - 1) }

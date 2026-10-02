@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: mutual-functions-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: eager-value-cycle
+-- role: must-compile
+-- note: mutually recursive references inside function bodies are deferred.
+foreign printLine : string -> { out: printLine: string -> unit }
+f = x -> g(x)
+g = x -> f(x)
+main = printLine("ok")

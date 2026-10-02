@@ -6,9 +6,14 @@ import (
 	"quill/internal/syntax"
 )
 
-// valueOrders returns the typing order and the stricter evaluation order over
-// one reference graph. Signatures remove edges only from the typing view.
-func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string) {
+type reference struct {
+	name     string
+	deferred bool
+}
+
+// valueOrders derives typing, evaluation, and initialization-hazard graphs from
+// one reference walk. Signatures remove edges only from the typing view.
+func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]string) {
 	names := map[string]int{}
 	var nodes []int
 	for i, d := range decls {
@@ -21,18 +26,26 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string) {
 	}
 	evaluationEdges := map[int][]int{}
 	typingEdges := map[int][]int{}
+	hazardEdges := map[int][]int{}
 	for _, i := range nodes {
 		_, body, _ := valueDeclName(decls[i])
-		seen := map[int]bool{}
+		function := isFunctionDecl(decls[i])
+		seen, seenHazard := map[int]bool{}, map[int]bool{}
 		for _, ref := range references(body, nil) {
-			j, ok := names[ref]
-			if !ok || seen[j] {
+			j, ok := names[ref.name]
+			if !ok {
 				continue
 			}
-			seen[j] = true
-			evaluationEdges[i] = append(evaluationEdges[i], j)
-			if _, signed := c.signatures[ref]; !signed {
-				typingEdges[i] = append(typingEdges[i], j)
+			if !seen[j] {
+				seen[j] = true
+				evaluationEdges[i] = append(evaluationEdges[i], j)
+				if _, signed := c.signatures[ref.name]; !signed {
+					typingEdges[i] = append(typingEdges[i], j)
+				}
+			}
+			if (function || !ref.deferred) && !seenHazard[j] {
+				hazardEdges[i] = append(hazardEdges[i], j)
+				seenHazard[j] = true
 			}
 		}
 		slices.Sort(evaluationEdges[i])
@@ -40,6 +53,7 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string) {
 	}
 	typing := stronglyConnected(nodes, typingEdges)
 	evaluation := stronglyConnected(nodes, evaluationEdges)
+	hazard := stronglyConnected(nodes, hazardEdges)
 	nameGroups := make([][]string, len(evaluation))
 	for i, group := range evaluation {
 		for _, declIndex := range group {
@@ -47,7 +61,85 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string) {
 			nameGroups[i] = append(nameGroups[i], name)
 		}
 	}
-	return typing, nameGroups
+	return typing, nameGroups, hazardCycles(decls, hazardEdges, hazard)
+}
+
+func isFunctionDecl(d syntax.Decl) bool {
+	_, body, ok := valueDeclName(d)
+	if !ok {
+		return false
+	}
+	_, ok = body.(*syntax.Lambda)
+	return ok
+}
+
+func hazardCycles(decls []syntax.Decl, edges map[int][]int, groups [][]int) [][]string {
+	var cycles [][]string
+	for _, group := range groups {
+		cyclic := len(group) > 1
+		if len(group) == 1 {
+			for _, j := range edges[group[0]] {
+				if j == group[0] {
+					cyclic = true
+				}
+			}
+		}
+		if !cyclic {
+			continue
+		}
+		start := -1
+		for _, i := range group {
+			if !isFunctionDecl(decls[i]) {
+				start = i
+				break
+			}
+		}
+		if start < 0 {
+			continue
+		}
+		path := eagerCyclePath(group, edges, start)
+		cycle := make([]string, len(path))
+		for i, j := range path {
+			cycle[i], _, _ = valueDeclName(decls[j])
+		}
+		cycle = append(cycle, cycle[0])
+		cycles = append(cycles, cycle)
+	}
+	return cycles
+}
+
+func eagerCyclePath(group []int, edges map[int][]int, start int) []int {
+	allowed := map[int]bool{}
+	for _, i := range group {
+		allowed[i] = true
+	}
+	path, active := []int{start}, map[int]bool{start: true}
+	var find func(int) bool
+	find = func(v int) bool {
+		for _, w := range edges[v] {
+			if !allowed[w] {
+				continue
+			}
+			if w == start {
+				return true
+			}
+			if active[w] {
+				continue
+			}
+			active[w] = true
+			path = append(path, w)
+			if find(w) {
+				return true
+			}
+			path = path[:len(path)-1]
+			delete(active, w)
+		}
+		return false
+	}
+	if find(start) {
+		return path
+	}
+	return []int{start}
 }
 
 // stronglyConnected emits each SCC after every component it refers to.
@@ -111,10 +203,15 @@ func valueDeclName(d syntax.Decl) (string, syntax.Expr, bool) {
 	return "", nil, false
 }
 
-// references lists the names an expression uses that its own binders do not
-// bind. Over-reporting would only merge components; under-reporting would let a
-// use run before its definition, so every binder form is handled.
-func references(x syntax.Expr, bound map[string]bool) []string {
+// references lists unbound references and whether module initialization defers
+// them. Lambda bodies and later do steps are emitted inside callbacks that are
+// not called while the module initializes. Match and call callbacks can run
+// under the emitter's force path, so their references stay eager conservatively.
+func references(x syntax.Expr, bound map[string]bool) []reference {
+	return referencesAt(x, bound, false)
+}
+
+func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []reference {
 	with := func(names ...string) map[string]bool {
 		out := make(map[string]bool, len(bound)+len(names))
 		for k := range bound {
@@ -130,42 +227,42 @@ func references(x syntax.Expr, bound map[string]bool) []string {
 		if bound[n.Text] {
 			return nil
 		}
-		return []string{n.Text}
+		return []reference{{name: n.Text, deferred: deferred}}
 	case *syntax.Lambda:
-		return references(n.Body, with(n.Parameter.Name))
+		return referencesAt(n.Body, with(n.Parameter.Name), true)
 	case *syntax.Call:
-		out := references(n.Function, bound)
+		out := referencesAt(n.Function, bound, deferred)
 		for _, a := range n.Arguments {
-			out = append(out, references(a, bound)...)
+			out = append(out, referencesAt(a, bound, deferred)...)
 		}
 		return out
 	case *syntax.Construct:
-		out := references(n.Constructor, bound)
+		out := referencesAt(n.Constructor, bound, deferred)
 		for _, f := range n.Fields {
-			out = append(out, references(f.Value, bound)...)
+			out = append(out, referencesAt(f.Value, bound, deferred)...)
 		}
 		return out
 	case *syntax.Select:
-		return references(n.Value, bound)
+		return referencesAt(n.Value, bound, deferred)
 	case *syntax.Unary:
-		return references(n.Operand, bound)
+		return referencesAt(n.Operand, bound, deferred)
 	case *syntax.Binary:
-		return append(references(n.Left, bound), references(n.Right, bound)...)
+		return append(referencesAt(n.Left, bound, deferred), referencesAt(n.Right, bound, deferred)...)
 	case *syntax.MatchExpr:
-		out := references(n.Value, bound)
+		out := referencesAt(n.Value, bound, deferred)
 		for _, arm := range n.Arms {
 			var binders []string
 			for _, f := range arm.Pattern.Fields {
 				binders = append(binders, f.Binding.Name)
 			}
-			out = append(out, references(arm.Body, with(binders...))...)
+			out = append(out, referencesAt(arm.Body, with(binders...), deferred)...)
 		}
 		return out
 	case *syntax.DoExpr:
-		var out []string
+		var out []reference
 		scope := bound
-		for _, s := range n.Steps {
-			out = append(out, references(s.Value, scope)...)
+		for i, s := range n.Steps {
+			out = append(out, referencesAt(s.Value, scope, deferred || i > 0)...)
 			if s.Binding != nil {
 				next := make(map[string]bool, len(scope)+1)
 				for k := range scope {

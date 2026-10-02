@@ -4,6 +4,7 @@ package checker
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -357,21 +358,25 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// the eventual binding's type variables too.
 	c.markMutableCandidates(file)
 	// Bind every value before inference so declarations can refer forward.
+	declarationSpans := map[string]syntax.Span{}
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.ValueDecl:
+			declarationSpans[d.Name] = d.Span
 			t := d.Type
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
 			c.env[d.Name] = t
 		case *syntax.RecDecl:
+			declarationSpans[d.Name] = d.Span
 			t := d.Type
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
 			c.env[d.Name] = t
 		case *syntax.MainDecl:
+			declarationSpans["main"] = d.Span
 			c.env["main"] = d.Type
 		case *syntax.ForeignDecl:
 			c.env[d.Name] = foreignType(d.Name, d.Type)
@@ -489,8 +494,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
-	typingOrder, evaluationOrder := c.valueOrders(file.Declarations)
+	typingOrder, evaluationOrder, hazardCycles := c.valueOrders(file.Declarations)
 	program.Order = evaluationOrder
+	for _, cycle := range hazardCycles {
+		c.report(declarationSpans[cycle[0]], cycle[0], "S17: eager value cycle: "+strings.Join(cycle, " -> "), nil, nil)
+	}
 	for _, group := range typingOrder {
 		// Inside a group a member without a signature is still being inferred, so a
 		// use must share its type rather than instantiate a copy of a free variable.
