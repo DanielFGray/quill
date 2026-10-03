@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-extra-method
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: extra implementation method
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { get: a -> int }
+type Box<a> = | MkBox { value: a }
+implement P<Box<a>> { get = x -> 1, extra = x -> 2 }

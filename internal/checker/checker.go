@@ -14,9 +14,26 @@ import (
 // never writes into the parser's tree.
 type Expr interface{ Info() *ExprInfo }
 type ExprInfo struct {
-	Span syntax.Span
-	Type types.Type
+	Span         syntax.Span
+	Type         types.Type
+	Dictionaries []DictionaryArgument
+	Predicates   []types.Predicate
 }
+
+// DictionaryArgument is a resolved source for one dictionary at a use site.
+// Exactly one of Implementation, Parameter, or Projection is populated.
+type DictionaryArgument interface{ dictionaryArgument() }
+
+type ImplementationDictionary struct{ Key string }
+type ParameterDictionary struct{ Index int }
+type ProjectionDictionary struct {
+	Index int
+	Path  []string
+}
+
+func (ImplementationDictionary) dictionaryArgument() {}
+func (ParameterDictionary) dictionaryArgument()      {}
+func (ProjectionDictionary) dictionaryArgument()     {}
 
 func (e *ExprInfo) Info() *ExprInfo { return e }
 
@@ -45,8 +62,9 @@ type Construct struct {
 }
 type Select struct {
 	ExprInfo
-	Value Expr
-	Field string
+	Value    Expr
+	Field    string
+	Protocol string
 }
 type Unary struct {
 	ExprInfo
@@ -77,11 +95,12 @@ type Step struct {
 }
 
 type Binding struct {
-	Name     string
-	Type     types.Type
-	Value    Expr
-	Public   bool
-	Imported bool // bound from another module; emitter must not redefine it
+	Name         string
+	Type         types.Type
+	Value        Expr
+	Public       bool
+	Imported     bool // bound from another module; emitter must not redefine it
+	Dictionaries []types.Predicate
 }
 
 // ImportRef records one P19b for the emitter.
@@ -91,12 +110,27 @@ type ImportRef struct {
 }
 
 type Program struct {
-	Bindings     []Binding
-	Main         *Binding
-	Order        [][]string
-	PublicRow    types.Type // inferred capabilities of this module's pub surface
-	Requirements types.Type // PublicRow plus imported modules' PublicRows (and main's R)
-	Imports      []ImportRef
+	Bindings        []Binding
+	Implementations []CheckedImplementation
+	Main            *Binding
+	Order           [][]string
+	PublicRow       types.Type // inferred capabilities of this module's pub surface
+	Requirements    types.Type // PublicRow plus imported modules' PublicRows (and main's R)
+	Imports         []ImportRef
+}
+
+// CheckedImplementation contains method bodies after type checking and
+// dictionary selection, ready for lowering without another inference pass.
+type CheckedImplementation struct {
+	Protocol string
+	Head     types.Type
+	Methods  []CheckedMethod
+}
+
+type CheckedMethod struct {
+	Name  string
+	Type  types.Type
+	Value Expr
 }
 type Diagnostic struct {
 	File        string
@@ -120,22 +154,30 @@ type constructor struct {
 	parent string
 }
 type Checker struct {
-	file          string
-	u             *types.Unifier
-	fresh         int
-	env           map[string]types.Type
-	monomorphic   map[string]bool
-	open          map[string]bool // group members still being inferred; uses share their type
-	constructors  map[string]constructor
-	typeParams    map[string][]types.Param
-	names         map[string]bool
-	signatures    map[string]types.Type
-	publicSigs    map[string]bool
-	unionMembers  map[string][]string
-	diagnostics   []Diagnostic
-	foreignLabels map[string]bool
-	adtNames      map[string]bool
-	seededImports map[string]bool
+	file                    string
+	u                       *types.Unifier
+	fresh                   int
+	env                     map[string]types.Type
+	monomorphic             map[string]bool
+	open                    map[string]bool // group members still being inferred; uses share their type
+	constructors            map[string]constructor
+	typeParams              map[string][]types.Param
+	typeOwners              map[string]string
+	names                   map[string]bool
+	signatures              map[string]types.Type
+	signaturePredicates     map[string][]types.Predicate
+	publicSigs              map[string]bool
+	unionMembers            map[string][]string
+	diagnostics             []Diagnostic
+	foreignLabels           map[string]bool
+	adtNames                map[string]bool
+	seededImports           map[string]bool
+	protocols               map[string]protocolInfo
+	implementations         map[string]implementationInfo
+	externalImplementations map[string]implementationInfo
+	currentDeclarations     []syntax.Decl
+	schemes                 map[string]types.Qualified
+	activePredicates        []types.Predicate
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
@@ -158,9 +200,10 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[string][]types.Param{}, names: map[string]bool{}, signatures: map[string]types.Type{},
-		publicSigs: map[string]bool{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
+		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
+		publicSigs: map[string]bool{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
+		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 	}
 }
 func (c *Checker) freshType() types.Var {
@@ -259,12 +302,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	withPrelude := *file
 	withPrelude.Declarations = append(slices.Clone(syntax.Prelude()), file.Declarations...)
 	file = &withPrelude
+	c.currentDeclarations = file.Declarations
 	// First pass installs names and constructor shapes, allowing forward references.
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
 			c.declare(d.Name, d.Span)
 			c.typeParams[d.Name] = d.Params
+			c.typeOwners[d.Name] = c.file
 			c.adtNames[d.Name] = true
 			seenParams := map[string]bool{}
 			for _, p := range d.Params {
@@ -303,6 +348,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.declare(d.Name, d.Span)
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
+			c.signaturePredicates[d.Name] = syntaxPredicates(d.Constraints)
 			if d.Public {
 				c.publicSigs[d.Name] = true
 			}
@@ -314,8 +360,15 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					c.report(n.Span, n.Text, "S16: import could not be resolved", nil, nil)
 				}
 			}
+		case *syntax.ProtocolDecl:
+			c.declare(d.Name, d.Span)
+			c.protocols[d.Name] = protocolInfo{declaration: d, owner: c.file}
+		case *syntax.ImplementDecl:
+			// Implementations do not introduce value names. Their semantic
+			// validation runs after protocol and type declarations are collected.
 		}
 	}
+	c.validateProtocols(file.Declarations)
 	// S11 and the row portion of S12 are checked while their source declaration
 	// still identifies the scope in which type parameters are bound.
 	for _, d := range file.Declarations {
@@ -342,6 +395,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Type, d.Span)
 		}
 	}
+	c.validateProtocolConstraintKinds(file.Declarations)
 	for _, u := range file.Unions {
 		seen := map[string]bool{}
 		for _, member := range u.Members {
@@ -434,7 +488,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			_ = row
 		}
 	}
-	program := &Program{}
+	implementations := c.checkImplementationMethods(file.Declarations)
+	program := &Program{Implementations: implementations}
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		members := []string{}
@@ -524,11 +579,22 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			program.Main = &b
 		}
 	}
-	for _, b := range program.Bindings {
+	for i := range program.Bindings {
+		b := &program.Bindings[i]
+		b.Dictionaries = normalizePredicates(c.u, b.Dictionaries)
 		c.resolveTypes(b.Value)
+		c.elaborateDictionaries(b.Value, b.Dictionaries)
+	}
+	for i := range program.Implementations {
+		for j := range program.Implementations[i].Methods {
+			method := &program.Implementations[i].Methods[j]
+			c.resolveTypes(method.Value)
+			c.elaborateDictionaries(method.Value, nil)
+		}
 	}
 	if program.Main != nil {
 		c.resolveTypes(program.Main.Value)
+		c.elaborateDictionaries(program.Main.Value, nil)
 	}
 	return program, c.diagnostics
 }
@@ -536,11 +602,15 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 // checkValue infers one value, let rec or main declaration against its
 // signature when it has one.
 func (c *Checker) checkValue(decl syntax.Decl) Binding {
+	c.activePredicates = nil
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		c.env["main"] = m.Type
 		e := c.inferExpected(m.Body, nil, m.Type)
 		c.unify(m.Span, "main", m.Type, e.Info().Type)
 		t := c.u.Resolve(m.Type)
+		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
+			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
+		}
 		if _, errRow, _, ok := types.EffectParts(t); ok {
 			if !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
 				c.report(m.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
@@ -569,9 +639,59 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	e := c.inferExpected(body, nil, t)
 	c.unify(span, name, t, e.Info().Type)
 	t = c.u.Resolve(t)
+	declared := c.signaturePredicates[name]
+	if len(declared) == 0 {
+		switch declaration := decl.(type) {
+		case *syntax.ValueDecl:
+			declared = syntaxPredicates(declaration.Constraints)
+		case *syntax.RecDecl:
+			declared = syntaxPredicates(declaration.Constraints)
+		}
+	}
+	declared = normalizePredicates(c.u, declared)
+	resolved := c.resolvePredicates(c.activePredicates, span)
+	constraints := resolved
+	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
+	if hasSignature {
+		for _, predicate := range resolved {
+			if !c.predicateEntailed(declared, predicate) {
+				c.report(span, name, "protocol: missing constraint "+constraintKey(predicate), nil, nil)
+			}
+		}
+		for _, predicate := range declared {
+			if c.predicateHasAmbiguousVariable(predicate, t) {
+				c.report(span, name, "protocol: ambiguous constraint "+constraintKey(predicate), nil, nil)
+			}
+		}
+		constraints = declared
+	} else if len(resolved) > 0 {
+		if _, function := body.(*syntax.Lambda); !function {
+			c.report(span, name, "protocol: value binding has unresolved constraint "+constraintKey(resolved[0])+"; add a signature or parameter", nil, nil)
+		}
+		for _, predicate := range resolved {
+			if c.predicateHasAmbiguousVariable(predicate, t) {
+				c.report(span, name, "protocol: ambiguous constraint "+constraintKey(predicate), nil, nil)
+			}
+		}
+	}
 	c.env[name] = t
 	c.monomorphic[name] = types.ContainsConstructor(t, "Ref", "Map")
-	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name]}
+	c.schemes[name] = types.Qualified{Type: t, Predicates: constraints}
+	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints}
+}
+
+func hasExplicitBindingType(declaration syntax.Decl) bool {
+	var typ types.Type
+	switch declaration := declaration.(type) {
+	case *syntax.ValueDecl:
+		typ = declaration.Type
+	case *syntax.RecDecl:
+		typ = declaration.Type
+	default:
+		return false
+	}
+	variable, ok := typ.(types.Var)
+	return !ok || !strings.Contains(variable.Name, "/term/")
 }
 
 // resolveTypes replaces every node's type with its final form. Inference leaves
@@ -611,6 +731,9 @@ func (c *Checker) resolveTypes(x Expr) {
 	}
 	if info := x.Info(); info != nil && info.Type != nil {
 		info.Type = c.u.Resolve(info.Type)
+		for i, predicate := range info.Predicates {
+			info.Predicates[i] = resolvePredicate(c.u, predicate)
+		}
 	}
 }
 
@@ -667,6 +790,18 @@ func (c *Checker) validateType(t types.Type, span syntax.Span) {
 }
 
 func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
+	c.validateTypeStructureWithArity(t, span, false)
+}
+
+func (c *Checker) validateImplementationType(t types.Type, span syntax.Span) {
+	if err := c.u.DefaultKinds(t); err != nil {
+		c.report(span, "type", "S11: "+err.Error(), t, nil)
+		return
+	}
+	c.validateTypeStructureWithArity(t, span, true)
+}
+
+func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span, allowPartial bool) {
 	switch x := t.(type) {
 	case types.Apply:
 		name := x.Con.Name
@@ -683,20 +818,20 @@ func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
 		if !known {
 			c.report(span, name, "S11: type application head is undeclared", nil, nil)
 		} else {
-			if len(x.Args) != len(params) {
+			if (!allowPartial && len(x.Args) != len(params)) || (allowPartial && len(x.Args) > len(params)) {
 				c.report(span, name, "S11: type application has wrong arity", nil, nil)
 			}
 		}
 		for _, arg := range x.Args {
-			c.validateTypeStructure(arg, span)
+			c.validateTypeStructureWithArity(arg, span, allowPartial)
 		}
 	case types.ApplyVar:
 		for _, arg := range x.Args {
-			c.validateTypeStructure(arg, span)
+			c.validateTypeStructureWithArity(arg, span, allowPartial)
 		}
 	case types.Func:
-		c.validateTypeStructure(x.Domain(), span)
-		c.validateTypeStructure(x.Codomain(), span)
+		c.validateTypeStructureWithArity(x.Domain(), span, allowPartial)
+		c.validateTypeStructureWithArity(x.Codomain(), span, allowPartial)
 	case types.RowExtend:
 		entries, _ := flattenRecordType(x)
 		seen := map[string]bool{}
@@ -705,7 +840,7 @@ func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
 				c.report(span, entry.Label, "S12: duplicate row label", nil, nil)
 			}
 			seen[entry.Label] = true
-			c.validateTypeStructure(entry.Type, span)
+			c.validateTypeStructureWithArity(entry.Type, span, allowPartial)
 		}
 	case types.RowCase:
 		seen := map[string]bool{}
@@ -718,7 +853,7 @@ func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
 				c.report(span, member.Label, "S12: duplicate union label", nil, nil)
 			}
 			seen[member.Label] = true
-			c.validateTypeStructure(member.Value(), span)
+			c.validateTypeStructureWithArity(member.Value(), span, allowPartial)
 			row = member.Tail()
 		}
 	}
@@ -909,6 +1044,11 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 		}
 		if t, ok := c.env[n.Text]; ok {
+			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
+				instance := c.u.InstantiateQualified(scheme)
+				c.activePredicates = append(c.activePredicates, instance.Predicates...)
+				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text}
+			}
 			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] && !c.open[n.Text] {
 				t = c.u.Instantiate(t)
 			}
@@ -991,6 +1131,30 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		}
 		return &Construct{ExprInfo: info(result), Constructor: name.Text, Fields: fields}
 	case *syntax.Select:
+		if qualifier, ok := n.Value.(*syntax.Name); ok {
+			if protocol, found := c.protocols[qualifier.Text]; found {
+				for _, method := range protocol.declaration.Methods {
+					if method.Name != n.Field {
+						continue
+					}
+					replacements := map[string]types.Type{}
+					arguments := make([]types.Type, len(protocol.declaration.Params))
+					for i, parameter := range protocol.declaration.Params {
+						target := c.freshType()
+						replacements[parameter.Name] = target
+						arguments[i] = target
+					}
+					predicates := []types.Predicate{{Protocol: protocol.declaration.Name, Args: arguments}}
+					predicates = append(predicates, syntaxPredicates(method.Constraints)...)
+					qualified := types.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
+					instance := c.u.InstantiateQualified(qualified)
+					c.activePredicates = append(c.activePredicates, instance.Predicates...)
+					return &Select{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Field: method.Name, Protocol: protocol.declaration.Name}
+				}
+				c.report(n.Span, n.Field, "protocol: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
+				return &Select{ExprInfo: info(c.freshType()), Field: n.Field, Protocol: qualifier.Text}
+			}
+		}
 		v := c.infer(n.Value, local)
 		var out types.Type = c.freshType()
 		resolved := c.u.Resolve(v.Info().Type)

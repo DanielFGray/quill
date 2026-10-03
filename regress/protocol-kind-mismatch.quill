@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-kind-mismatch
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: implementation head kind mismatch
+-- feature: protocols
+-- role: must-reject
+protocol P<f> { use: f<int> -> int }
+implement P<int> { use = x -> 1 }

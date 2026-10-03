@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-orphan
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: orphan implementation
+-- feature: protocols
+-- role: must-reject
+import "./protocol-orphan-base.quill" { P }
+implement P<int> { get = x -> x }

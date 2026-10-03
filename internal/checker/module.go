@@ -16,6 +16,25 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		byPath[normalizePath(f.Name)] = f
 	}
 	var diagnostics []Diagnostic
+	globalImplementations := map[string]implementationInfo{}
+	for path, file := range byPath {
+		for _, declaration := range file.Declarations {
+			implementation, ok := declaration.(*syntax.ImplementDecl)
+			if !ok || len(implementation.Args) != 1 {
+				continue
+			}
+			_, head, valid := implementationHead(implementation.Args)
+			if !valid {
+				continue
+			}
+			key := implementation.Protocol + "/" + head
+			if prior, duplicate := globalImplementations[key]; duplicate {
+				diagnostics = append(diagnostics, Diagnostic{File: path, Span: implementation.Span, Name: implementation.Protocol, Message: "protocol: duplicate implementation for " + prior.head})
+				continue
+			}
+			globalImplementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: path}
+		}
+	}
 	color := map[string]int{} // 0 white, 1 gray, 2 black
 	var order []string
 	var visit func(string, syntax.Span) bool
@@ -72,6 +91,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		}
 		c := newChecker(path)
 		c.installBuiltins()
+		c.externalImplementations = globalImplementations
 		var importedRows []types.Type
 		var importRefs []ImportRef
 		for _, d := range file.Declarations {
@@ -94,6 +114,12 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			for _, n := range imp.Names {
 				names = append(names, n.Text)
 				ex, found := dep.exports[n.Text]
+				if found && ex.protocol != nil {
+					c.protocols[n.Text] = *ex.protocol
+					c.names[n.Text] = true
+					c.seededImports[n.Text] = true
+					continue
+				}
 				if !found || !ex.public {
 					diagnostics = append(diagnostics, Diagnostic{
 						File: path, Span: n.Span, Name: n.Text,
@@ -107,10 +133,12 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				c.monomorphic[n.Text] = types.ContainsConstructor(ex.typ, "Ref", "Map")
 				if ex.ctor != nil {
 					c.constructors[n.Text] = *ex.ctor
+					c.typeOwners[ex.ctor.parent] = ex.owner
 				}
 				if ex.typeParams != nil {
 					c.typeParams[n.Text] = ex.typeParams
 					c.adtNames[n.Text] = true
+					c.typeOwners[n.Text] = ex.owner
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -162,6 +190,19 @@ type export struct {
 	unionMembers []string
 	unionKey     string
 	public       bool
+	protocol     *protocolInfo
+	owner        string
+}
+
+func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolInfo {
+	protocols := map[string]protocolInfo{}
+	for _, declaration := range file.Declarations {
+		protocol, ok := declaration.(*syntax.ProtocolDecl)
+		if ok && protocol.Public {
+			protocols[protocol.Name] = c.protocols[protocol.Name]
+		}
+	}
+	return protocols
 }
 
 func collectExports(file *syntax.File, program *Program, c *Checker) map[string]export {
@@ -205,11 +246,14 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		}
 		out[b.Name] = export{typ: b.Type, public: true}
 	}
+	for name, protocol := range collectProtocolExports(file, c) {
+		out[name] = export{public: true, protocol: &protocol}
+	}
 	for name, ctor := range c.constructors {
 		if !public[name] {
 			continue
 		}
-		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, parent: ctor.parent}, public: true}
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, parent: ctor.parent}, public: true, owner: c.file}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
 		}
@@ -227,7 +271,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if _, ok := out[name]; ok {
 			continue
 		}
-		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true}
+		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file}
 	}
 	return out
 }

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-unknown-head-type
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: type application head is undeclared
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { get: a -> int }
+implement P<Nope> { get = x -> 1 }

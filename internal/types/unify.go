@@ -198,6 +198,9 @@ func (u *Unifier) unify(left, right Type) error {
 // first-order rule from Jones, "A system of constructor classes" (1995):
 // matching f<a> with C<x,y> binds f to C<x> and then compares a with y.
 func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
+	if variable, ok := right.(Var); ok {
+		return u.unifyVar(variable, left)
+	}
 	if app, ok := right.(Apply); ok {
 		if len(app.Args) < len(left.Args) {
 			return u.mismatch("constructor has fewer arguments than the applied type variable")

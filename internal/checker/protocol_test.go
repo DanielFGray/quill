@@ -1,0 +1,354 @@
+package checker
+
+import (
+	"strings"
+	"testing"
+
+	"quill/internal/syntax"
+)
+
+func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
+	tests := []struct {
+		name, source, diagnostic string
+	}{
+		{
+			name:       "duplicate method",
+			source:     `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b>, map: a -> f<a> }`,
+			diagnostic: "duplicate method",
+		},
+		{
+			name:       "method omits parameter",
+			source:     `protocol Identity<f> { id: a -> a }`,
+			diagnostic: "does not mention parameter",
+		},
+		{
+			name:       "unknown superclass",
+			source:     `protocol Monad<m> requires Missing<m> { pure: a -> m<a> }`,
+			diagnostic: "unknown protocol",
+		},
+		{
+			name:       "superclass cycle",
+			source:     "protocol A<f> requires B<f> { a: f<x> -> f<x> }\nprotocol B<f> requires A<f> { b: f<x> -> f<x> }",
+			diagnostic: "cyclic requires",
+		},
+		{
+			name:       "missing implementation method",
+			source:     "protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }\nimplement Functor<Option> {}",
+			diagnostic: "missing implementation method",
+		},
+		{
+			name:       "extra implementation method",
+			source:     "protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
+			diagnostic: "extra implementation method",
+		},
+		{
+			name: "duplicate implementation",
+			source: `protocol Eq<a> { eq: a -> a -> bool }
+implement Eq<int> { eq = x -> y -> x == y }
+implement Eq<int> { eq = x -> y -> x == y }`,
+			diagnostic: "duplicate implementation",
+		},
+		{
+			name: "implementation kind mismatch",
+			source: `protocol Eq<a> { eq: a -> a -> bool }
+implement Eq<Option> { eq = x -> y -> x == y }`,
+			diagnostic: "implementation head kind mismatch",
+		},
+		{
+			name: "capability implementation rejected",
+			source: `protocol P<f> { use: f<a> -> f<a> }
+implement P<{ read: int }> { use = x -> x }`,
+			diagnostic: "implementation over a capability or row is forbidden",
+		},
+		{
+			name: "missing superclass implementation",
+			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+type Box<a> = | MkBox{ value: a }
+implement Monad<Box> { flatMap = f -> xs -> xs }`,
+			diagnostic: "missing superclass implementation Functor",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, parseDiagnostics := syntax.Parse("protocol-test.quill", test.source)
+			if len(parseDiagnostics) != 0 {
+				t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+			}
+			_, diagnostics := Check(file)
+			for _, diagnostic := range diagnostics {
+				if strings.Contains(diagnostic.Message, test.diagnostic) {
+					return
+				}
+			}
+			t.Fatalf("missing diagnostic %q in %v", test.diagnostic, diagnostics)
+		})
+	}
+}
+
+func TestQualifiedMethodInfersConstraintOnFunctionBinding(t *testing.T) {
+	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+implement Functor<Option> { map = f -> xs -> xs }
+id = x -> x
+mapped = x -> Functor.map(id, x)
+forwarded = xs -> mapped(xs)`
+	file, parseDiagnostics := syntax.Parse("protocol-inference.quill", source)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+	}
+	program, diagnostics := Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check diagnostics: %v", diagnostics)
+	}
+	found := map[string]bool{}
+	for _, binding := range program.Bindings {
+		if binding.Name == "mapped" || binding.Name == "forwarded" {
+			if len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Functor" {
+				t.Fatalf("mapped constraints = %#v", binding.Dictionaries)
+			}
+			found[binding.Name] = true
+			if binding.Name == "mapped" {
+				use := findProtocolUse(binding.Value, true)
+				if use == nil || len(use.Info().Dictionaries) != 1 {
+					t.Fatalf("mapped method elaboration = %#v", use)
+				}
+				source, ok := use.Info().Dictionaries[0].(ParameterDictionary)
+				if !ok || source.Index != 0 {
+					t.Fatalf("mapped method dictionary = %#v, want parameter 0", use.Info().Dictionaries[0])
+				}
+			}
+			if binding.Name == "forwarded" {
+				use := findProtocolUse(binding.Value, false)
+				if use == nil || len(use.Info().Dictionaries) != 1 {
+					t.Fatalf("forwarded name elaboration = %#v", use)
+				}
+				if source, ok := use.Info().Dictionaries[0].(ParameterDictionary); !ok || source.Index != 0 {
+					t.Fatalf("forwarded name dictionary = %#v, want parameter 0", use.Info().Dictionaries[0])
+				}
+			}
+		}
+	}
+	if !found["mapped"] || !found["forwarded"] {
+		t.Fatalf("missing checked constrained bindings: %#v", found)
+	}
+}
+
+func TestProtocolConstraintRules(t *testing.T) {
+	tests := []struct {
+		name, source, diagnostic string
+	}{
+		{
+			name: "superclass entails method requirement",
+			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+id = x -> x
+mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`,
+		},
+		{
+			name: "signature missing inferred constraint",
+			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+id = x -> x
+bad : f<int> -> f<int> = xs -> Functor.map(id, xs)`,
+			diagnostic: "missing constraint Functor",
+		},
+		{
+			name: "unresolved value binding",
+			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+value = Functor.map`,
+			diagnostic: "value binding has unresolved constraint",
+		},
+		{
+			name:       "unknown written protocol",
+			source:     `value : Missing<a> => a -> a = x -> x`,
+			diagnostic: "unknown protocol",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, parseDiagnostics := syntax.Parse("protocol-rules.quill", test.source)
+			if len(parseDiagnostics) != 0 {
+				t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+			}
+			_, diagnostics := Check(file)
+			if test.diagnostic == "" {
+				if len(diagnostics) != 0 {
+					t.Fatalf("unexpected diagnostics: %v", diagnostics)
+				}
+				return
+			}
+			for _, diagnostic := range diagnostics {
+				if strings.Contains(diagnostic.Message, test.diagnostic) {
+					return
+				}
+			}
+			t.Fatalf("missing diagnostic %q in %v", test.diagnostic, diagnostics)
+		})
+	}
+}
+
+func TestProtocolFaultsReportOnceAndSkipInvalidImplementationBodies(t *testing.T) {
+	tests := []struct {
+		name, source, diagnostic string
+	}{
+		{
+			name: "missing concrete implementation",
+			source: `protocol Eq<a> { eq: a -> a -> bool }
+implement Eq<int> { eq = x -> y -> x == y }
+same = x -> Eq.eq(x, x)
+n = same("s")`,
+			diagnostic: "no implementation for Eq<string>",
+		},
+		{
+			name: "wrong implementation kind",
+			source: `protocol P<f> { use: f<int> -> int }
+implement P<int> { use = x -> 1 }`,
+			diagnostic: "implementation head kind mismatch",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, parseDiagnostics := syntax.Parse("protocol-single-fault.quill", test.source)
+			if len(parseDiagnostics) != 0 {
+				t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+			}
+			_, diagnostics := Check(file)
+			matches := 0
+			for _, diagnostic := range diagnostics {
+				if strings.Contains(diagnostic.Message, test.diagnostic) {
+					matches++
+				}
+				if strings.Contains(diagnostic.Message, "no dictionary source") {
+					t.Fatalf("elaboration repeated a resolver failure: %v", diagnostics)
+				}
+				if test.name == "wrong implementation kind" && strings.Contains(diagnostic.Message, "do not unify") {
+					t.Fatalf("invalid implementation body was checked: %v", diagnostics)
+				}
+			}
+			if matches != 1 || len(diagnostics) != 1 {
+				t.Fatalf("want exactly one %q diagnostic, got %v", test.diagnostic, diagnostics)
+			}
+		})
+	}
+}
+
+func TestSuperclassElaboratesToProjectionOfConstraintParameter(t *testing.T) {
+	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+id = x -> x
+mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
+	file, parseDiagnostics := syntax.Parse("protocol-projection.quill", source)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+	}
+	program, diagnostics := Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check diagnostics: %v", diagnostics)
+	}
+	for _, binding := range program.Bindings {
+		if binding.Name != "mapped" {
+			continue
+		}
+		use := findProtocolUse(binding.Value, true)
+		if use == nil || len(use.Info().Dictionaries) != 1 {
+			t.Fatalf("superclass use elaboration = %#v", use)
+		}
+		projection, ok := use.Info().Dictionaries[0].(ProjectionDictionary)
+		if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != "Functor" {
+			t.Fatalf("superclass dictionary = %#v", use.Info().Dictionaries[0])
+		}
+		return
+	}
+	t.Fatal("mapped binding not checked")
+}
+
+func TestConcreteQualifiedUseResolvesItsImplementation(t *testing.T) {
+	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+type Box<a> = | MkBox{ value: a }
+implement Functor<Box> { map = f -> xs -> xs }
+id = x -> x
+result = Functor.map(id, MkBox{value: 1})`
+	file, parseDiagnostics := syntax.Parse("protocol-concrete.quill", source)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+	}
+	program, diagnostics := Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check diagnostics: %v", diagnostics)
+	}
+	for _, binding := range program.Bindings {
+		if binding.Name == "result" {
+			if len(binding.Dictionaries) != 0 {
+				t.Fatalf("concrete use retained constraints: %#v", binding.Dictionaries)
+			}
+			use := findProtocolUse(binding.Value, true)
+			if use == nil || len(use.Info().Dictionaries) != 1 {
+				t.Fatalf("concrete method elaboration = %#v", use)
+			}
+			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != "Functor/Box" {
+				t.Fatalf("concrete method dictionary = %#v", use.Info().Dictionaries[0])
+			}
+			return
+		}
+	}
+	t.Fatal("result binding not checked")
+}
+
+func findProtocolUse(expression Expr, method bool) Expr {
+	if expression == nil {
+		return nil
+	}
+	if _, ok := expression.(*Select); ok == method {
+		if use, ok := expression.(*Select); ok && use.Protocol == "Functor" {
+			return use
+		}
+	}
+	if _, ok := expression.(*Name); ok && !method {
+		if len(expression.Info().Predicates) > 0 {
+			return expression
+		}
+	}
+	switch expression := expression.(type) {
+	case *Lambda:
+		return findProtocolUse(expression.Body, method)
+	case *Call:
+		if found := findProtocolUse(expression.Function, method); found != nil {
+			return found
+		}
+		for _, argument := range expression.Arguments {
+			if found := findProtocolUse(argument, method); found != nil {
+				return found
+			}
+		}
+	case *Construct:
+		for _, field := range expression.Fields {
+			if found := findProtocolUse(field, method); found != nil {
+				return found
+			}
+		}
+	case *Select:
+		return findProtocolUse(expression.Value, method)
+	case *Unary:
+		return findProtocolUse(expression.Operand, method)
+	case *Binary:
+		if found := findProtocolUse(expression.Left, method); found != nil {
+			return found
+		}
+		return findProtocolUse(expression.Right, method)
+	case *Match:
+		if found := findProtocolUse(expression.Value, method); found != nil {
+			return found
+		}
+		for _, arm := range expression.Arms {
+			if found := findProtocolUse(arm.Body, method); found != nil {
+				return found
+			}
+		}
+	case *Do:
+		for _, step := range expression.Steps {
+			if found := findProtocolUse(step.Value, method); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}

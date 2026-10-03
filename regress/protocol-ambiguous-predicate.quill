@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-ambiguous-predicate
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: ambiguous constraint
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { use: a -> int }
+ambiguous : P<a> => int
+ambiguous = 1

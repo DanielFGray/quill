@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: protocol-unknown-protocol
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unknown protocol
+-- feature: protocols
+-- role: must-reject
+implement Missing<Option> { get = x -> 1 }

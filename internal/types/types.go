@@ -20,6 +20,22 @@ type Type interface {
 	isType()
 }
 
+// Predicate is a protocol requirement over one or more type arguments.
+// Protocol names are resolved by the checker; this value stays independent of
+// any particular registry so qualified schemes can cross module boundaries.
+type Predicate struct {
+	Protocol string
+	Args     []Type
+}
+
+// Qualified pairs a value type with the protocol dictionaries required to use
+// it. It is a scheme-level value, not a unifiable Type: the unifier solves Type
+// and the checker proves Predicates separately.
+type Qualified struct {
+	Predicates []Predicate
+	Type       Type
+}
+
 // Primitive is one of the built-in types. The name is unexported because the
 // five values below are the only primitives there are.
 type Primitive struct {

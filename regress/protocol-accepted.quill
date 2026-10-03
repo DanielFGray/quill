@@ -1,0 +1,6 @@
+-- quill-regress
+-- id: protocol-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+protocol Mapper<f> { map: (a -> b) -> f<a> -> f<b> }

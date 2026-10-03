@@ -107,6 +107,56 @@ func (u *Unifier) Instantiate(t Type) Type {
 	return m.mapType(t)
 }
 
+// Substitute replaces variables by identity in a type graph while preserving
+// shared subterms. Replacement values are not recursively rewritten.
+func Substitute(t Type, replacements map[string]Type) Type {
+	m := typeMapper{nodes: map[any]Type{}}
+	m.variable = func(v Type) Type {
+		name, _, _, _, ok := variableName(v)
+		if ok {
+			if replacement, found := replacements[name]; found {
+				return replacement
+			}
+		}
+		return v
+	}
+	return m.mapType(t)
+}
+
+// SubstituteQualified applies one substitution to the value and every
+// predicate, preserving the relationship between their shared variables.
+func SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualified {
+	out := Qualified{Type: Substitute(scheme.Type, replacements), Predicates: make([]Predicate, len(scheme.Predicates))}
+	for i, predicate := range scheme.Predicates {
+		args := make([]Type, len(predicate.Args))
+		for j, argument := range predicate.Args {
+			args[j] = Substitute(argument, replacements)
+		}
+		out.Predicates[i] = Predicate{Protocol: predicate.Protocol, Args: args}
+	}
+	return out
+}
+
+// InstantiateQualified freshens a qualified scheme with one shared mapping, so
+// variables that occur in both predicates and the value type remain linked.
+func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
+	fresh := map[string]Type{}
+	m := typeMapper{nodes: map[any]Type{}}
+	m.variable = func(v Type) Type {
+		name, row, _, lacks, _ := variableName(v)
+		return u.freshCopy(name, row, lacks, fresh)
+	}
+	out := Qualified{Type: m.mapType(u.Resolve(scheme.Type)), Predicates: make([]Predicate, len(scheme.Predicates))}
+	for i, predicate := range scheme.Predicates {
+		args := make([]Type, len(predicate.Args))
+		for j, argument := range predicate.Args {
+			args[j] = m.mapType(u.Resolve(argument))
+		}
+		out.Predicates[i] = Predicate{Protocol: predicate.Protocol, Args: args}
+	}
+	return out
+}
+
 // lookup returns the state of the variable called name, making it if the unifier
 // has not seen it. It reports false when the name is already in use for the other
 // kind, because one name stands for one thing and a variable cannot be a type and
@@ -284,6 +334,9 @@ func (m *typeMapper) mapType(t Type) Type {
 				args[len(app.Args)+i] = m.mapType(arg)
 			}
 			return result
+		}
+		if variable, ok := head.(Var); ok {
+			node.Head = variable
 		}
 		source = node.Args
 		node.Args = make([]Type, len(source))

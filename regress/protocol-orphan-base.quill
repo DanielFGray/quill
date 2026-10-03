@@ -1,0 +1,6 @@
+-- quill-regress
+-- id: protocol-orphan-base
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+pub protocol P<a> { get: a -> int }

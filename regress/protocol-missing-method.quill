@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-missing-method
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing implementation method
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { get: a -> int }
+type Box<a> = | MkBox { value: a }
+implement P<Box<a>> { }

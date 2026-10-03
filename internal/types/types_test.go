@@ -1,6 +1,65 @@
 package types
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestQualifiedTypeKeepsPredicatesSeparateFromUnificationType(t *testing.T) {
+	argument := Var{Name: "a", Level: 1}
+	qualified := Qualified{
+		Predicates: []Predicate{{Protocol: "Functor", Args: []Type{Apply{Con: NewCon("Option"), Args: []Type{argument}}}}},
+		Type:       Arrow(argument, argument),
+	}
+	if got := Print(qualified.Type); got != "?a -> ?a" {
+		t.Fatalf("qualified type = %q", got)
+	}
+	if len(qualified.Predicates) != 1 || qualified.Predicates[0].Protocol != "Functor" {
+		t.Fatalf("qualified predicates = %#v", qualified.Predicates)
+	}
+}
+
+func TestSubstituteQualifiedKeepsPredicateAndTypeVariableLinked(t *testing.T) {
+	parameter := Var{Name: "f", Level: 1}
+	argument := Var{Name: "a", Level: 1}
+	scheme := Qualified{
+		Predicates: []Predicate{{Protocol: "Functor", Args: []Type{ApplyVar{Head: parameter, Args: []Type{argument}}}}},
+		Type:       Arrow(argument, ApplyVar{Head: parameter, Args: []Type{argument}}),
+	}
+	array := Apply{Con: NewCon("Array")}
+	got := SubstituteQualified(scheme, map[string]Type{"f": array})
+	if printed := Print(got.Type); printed != "?a -> Array<?a>" {
+		t.Fatalf("substituted type = %q", printed)
+	}
+	if printed := Print(got.Predicates[0].Args[0]); printed != "Array<?a>" {
+		t.Fatalf("substituted predicate = %q", printed)
+	}
+}
+
+func TestInstantiateQualifiedSharesFreshVariablesAcrossPredicateAndType(t *testing.T) {
+	parameter := Var{Name: "a", Level: 1}
+	scheme := Qualified{
+		Predicates: []Predicate{{Protocol: "Eq", Args: []Type{parameter}}},
+		Type:       Arrow(parameter, parameter),
+	}
+	instance := New().InstantiateQualified(scheme)
+	function := instance.Type.(Func)
+	if !Equal(function.Domain(), instance.Predicates[0].Args[0]) || !Equal(function.Domain(), function.Codomain()) {
+		t.Fatalf("qualified instantiation split shared variable: %#v", instance)
+	}
+}
+
+func TestKindOfRetainsHigherKindFromTypeApplication(t *testing.T) {
+	unifier := New()
+	constructor := Var{Name: "f", Level: 1}
+	argument := Var{Name: "a", Level: 1}
+	if _, err := unifier.KindOf(ApplyVar{Head: constructor, Args: []Type{argument}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := unifier.KindOfVariable(constructor); !strings.Contains(got, " -> ") {
+		t.Fatalf("kind of applied constructor = %q, want a constructor kind", got)
+	}
+}
 
 func TestEqual(t *testing.T) {
 	rows := Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-missing-signature-constraint
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing constraint
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { use: a -> int }
+value : a -> int
+value = x -> P.use(x)

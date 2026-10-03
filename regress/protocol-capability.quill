@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-capability
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: implementation over a capability or row
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { get: a -> int }
+implement P<{ io: Io | r }> { get = x -> 1 }

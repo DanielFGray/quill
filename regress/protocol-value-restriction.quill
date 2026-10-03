@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-value-restriction
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: add a signature or parameter
+-- feature: protocols
+-- role: must-reject
+protocol P<a> { use: a -> int }
+value = P.use

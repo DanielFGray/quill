@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-cyclic-requires
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cyclic requires
+-- feature: protocols
+-- role: must-reject
+protocol P<a> requires Q<a> { get: a -> int }
+protocol Q<a> requires P<a> { get: a -> int }

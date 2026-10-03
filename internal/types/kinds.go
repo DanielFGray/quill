@@ -157,6 +157,26 @@ func (u *Unifier) typeKind(t Type) (*kindTerm, error) {
 	return u.typeKindSeen(t, map[any]*kindTerm{})
 }
 
+// KindOf reports the kind inferred for a type expression. It shares the
+// unifier's kind variables so comparisons across protocol declarations and
+// implementation heads use the same constraints.
+func (u *Unifier) KindOf(t Type) (string, error) {
+	if err := u.register(t, map[any]uint8{}); err != nil {
+		return "", err
+	}
+	kind, err := u.typeKind(t)
+	if err != nil {
+		return "", err
+	}
+	return u.kinds.show(kind), nil
+}
+
+// KindOfVariable reports the inferred kind of a type variable, including a
+// higher-kinded protocol parameter.
+func (u *Unifier) KindOfVariable(variable Var) string {
+	return u.kinds.show(u.kinds.variable(variable.Name))
+}
+
 func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error) {
 	key := nodeKey(t)
 	if key != nil {
@@ -354,12 +374,6 @@ func (u *Unifier) DefaultKinds(t Type) error {
 				return u.kinds.defaultStar(u.kinds.variable(t.Name))
 			}
 		case ApplyVar:
-			if !seenVars[t.Head.Name] {
-				seenVars[t.Head.Name] = true
-				if err := u.kinds.defaultStar(u.kinds.variable(t.Head.Name)); err != nil {
-					return err
-				}
-			}
 			for _, a := range t.Args {
 				if err := walk(a); err != nil {
 					return err
