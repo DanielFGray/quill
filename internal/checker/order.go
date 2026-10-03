@@ -11,8 +11,11 @@ type reference struct {
 	deferred bool
 }
 
-// valueOrders derives typing, evaluation, and initialization-hazard graphs from
-// one reference walk. Signatures remove edges only from the typing view.
+// valueOrders derives typing and initialization-hazard graphs from one reference
+// walk. Signatures remove edges only from the typing view. The emission order is
+// the hazard view (D40a): an accepted program's hazard graph is acyclic except
+// for function-only cycles, and a function's definition reads nothing while the
+// module initializes, so that order never reads a const before its line.
 func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]string) {
 	names := map[string]int{}
 	var nodes []int
@@ -24,7 +27,6 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 			nodes = append(nodes, i)
 		}
 	}
-	evaluationEdges := map[int][]int{}
 	typingEdges := map[int][]int{}
 	hazardEdges := map[int][]int{}
 	for _, i := range nodes {
@@ -38,7 +40,6 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 			}
 			if !seen[j] {
 				seen[j] = true
-				evaluationEdges[i] = append(evaluationEdges[i], j)
 				if _, signed := c.signatures[ref.name]; !signed {
 					typingEdges[i] = append(typingEdges[i], j)
 				}
@@ -48,14 +49,12 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 				seenHazard[j] = true
 			}
 		}
-		slices.Sort(evaluationEdges[i])
 		slices.Sort(typingEdges[i])
 	}
 	typing := stronglyConnected(nodes, typingEdges)
-	evaluation := stronglyConnected(nodes, evaluationEdges)
 	hazard := stronglyConnected(nodes, hazardEdges)
-	nameGroups := make([][]string, len(evaluation))
-	for i, group := range evaluation {
+	nameGroups := make([][]string, len(hazard))
+	for i, group := range hazard {
 		for _, declIndex := range group {
 			name, _, _ := valueDeclName(decls[declIndex])
 			nameGroups[i] = append(nameGroups[i], name)

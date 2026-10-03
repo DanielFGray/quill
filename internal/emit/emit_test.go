@@ -47,11 +47,17 @@ func TestCleanExamplesEmit(t *testing.T) {
 func TestEmittedModuleIsESMWithPurity(t *testing.T) {
 	program := checkSource(t, "pure.quill", `
 add = x -> y -> x + y
-total = add(1)(2)
+total = add(1, 2)
+literal = 42
+described = succeed(literal)
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "} from \""+absRuntime(t)+"\";") {
-		t.Fatal("want one named import of the runtime")
+		t.Fatalf("want one named import of the runtime:\n%s", src)
+	}
+	// A module imports only the names it uses (D40, item 4).
+	if !strings.Contains(src, "import { Succeed } from \""+absRuntime(t)+"\";") {
+		t.Fatalf("want only the used runtime name imported:\n%s", src)
 	}
 	for _, banned := range []string{"require", "createRequire", "node:"} {
 		if strings.Contains(src, banned) {
@@ -61,31 +67,64 @@ total = add(1)(2)
 	if !strings.Contains(src, "export const add =") {
 		t.Fatal("want export")
 	}
-	if !strings.Contains(src, "/* @__PURE__ */") {
-		t.Fatal("want purity annotations")
+	// Purity annotates a call initializer only: a literal or a lambda needs no
+	// annotation (golden convention).
+	if !strings.Contains(src, "export const total = /* @__PURE__ */ add(1, 2);") {
+		t.Fatalf("want the purity annotation on the call initializer:\n%s", src)
 	}
-	if strings.Count(src, "/* @__PURE__ */") < 2 {
-		t.Fatalf("want purity on each top-level binding, got:\n%s", src)
+	if strings.Contains(src, "export const literal = /* @__PURE__ */") {
+		t.Fatalf("a literal initializer must not be annotated:\n%s", src)
 	}
 }
 
-func TestLetAndIfEmissionShapes(t *testing.T) {
-	program := checkSource(t, "let-if-emission.quill", `
+// A pure module imports nothing: the runtime is named only where a module uses
+// it (D40, item 4).
+func TestPureModuleImportsNoRuntime(t *testing.T) {
+	program := checkSource(t, "pure.quill", `
+add = x -> y -> x + y
+total = add(1, 2)
+`)
+	src := Emit(program, absRuntime(t))
+	if strings.Contains(src, "import") {
+		t.Fatalf("a module with no runtime use must import nothing:\n%s", src)
+	}
+}
+
+// A let in expression position lifts to consts of the enclosing body where
+// evaluation order allows, and never out of a conditional branch.
+func TestLetLiftsToConstsInTheEnclosingBody(t *testing.T) {
+	program := checkSource(t, "let-lift.quill", `
 identity = x -> x
 functionBody = x -> let y = x + 1 in y * 2
 nestedArg = identity (let first = 4, second = first + 1 in second)
+inBranch = c -> if c then let a = 1 in a + 1 else 0
+`)
+	src := Emit(program, absRuntime(t))
+	for _, want := range []string{
+		"export const functionBody = (x) => {\n  const y = x + 1;\n  return y * 2;\n};",
+		"const first = 4;\nconst second = first + 1;\nexport const nestedArg = /* @__PURE__ */ identity(second);",
+		// Inside a branch the let keeps its own scope: it may not run, so it
+		// cannot hoist above the condition.
+		"export const inBranch = (c) => c ? (() => { const a = 1; return a + 1; })() : 0;",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("emitted module does not contain %q:\n%s", want, src)
+		}
+	}
+}
+
+func TestIfEmissionIsATernary(t *testing.T) {
+	program := checkSource(t, "if-emission.quill", `
 ifChain = x -> if x > 0 then if x > 1 then x else 1 else 0
 effectfulIf = if 1 == 1 then succeed(2) else succeed(3)
 `)
 	src := Emit(program, absRuntime(t))
 	for _, want := range []string{
-		`functionBody = /* @__PURE__ */ (() => { let functionBody; functionBody = $force(Succeed((x) => { const y = (x + 1); return Succeed((y * 2)); })); return functionBody; })();`,
-		`nestedArg = /* @__PURE__ */ (() => { let nestedArg; nestedArg = $force(FlatMap(Succeed(identity), ($fn) => $app($fn, (() => { const first = 4; const second = (first + 1); return second })()))); return nestedArg; })();`,
-		`ifChain = /* @__PURE__ */ (() => { let ifChain; ifChain = $force(Succeed((x) => Succeed(((x > 0) ? ((x > 1) ? x : 1) : 0)))); return ifChain; })();`,
-		`effectfulIf = /* @__PURE__ */ (() => { let effectfulIf; effectfulIf = ($dataEqual(1, 1) ? FlatMap(Succeed(2), ($v) => Succeed($v)) : FlatMap(Succeed(3), ($v) => Succeed($v))); return effectfulIf; })();`,
+		"export const ifChain = (x) => x > 0 ? x > 1 ? x : 1 : 0;",
+		"export const effectfulIf = 1 === 1 ? Succeed(2) : Succeed(3);",
 	} {
 		if !strings.Contains(src, want) {
-			t.Errorf("emitted module does not contain expected let/if shape:\n%s\nmodule:\n%s", want, src)
+			t.Errorf("emitted module does not contain %q:\n%s", want, src)
 		}
 	}
 }
@@ -96,7 +135,7 @@ base = { y: 2, x: 1 }
 updated = { ...base, x: "changed" }
 `)
 	src := Emit(program, absRuntime(t))
-	for _, want := range []string{`({ x: 1, y: 2})`, `({ x: "changed", y: base.y})`} {
+	for _, want := range []string{`export const base = { x: 1, y: 2};`, `export const updated = { x: "changed", y: base.y};`} {
 		if !strings.Contains(src, want) {
 			t.Errorf("emitted module does not contain %q:\n%s", want, src)
 		}
@@ -106,6 +145,9 @@ updated = { ...base, x: "changed" }
 	}
 }
 
+// Fields of one record type share one canonical order, so the literal reads
+// them in that order; the values themselves are still evaluated in source
+// order, which the temporaries here prove.
 func TestRecordFieldsKeepSourceEvaluationOrder(t *testing.T) {
 	program := checkSource(t, "record-order.quill", `
 first = ignored -> succeed(1)
@@ -113,10 +155,13 @@ second = ignored -> succeed(2)
 value = { b: first(()), a: second(()) }
 `)
 	src := Emit(program, absRuntime(t))
-	first := strings.Index(src, "FlatMap(Succeed(first)")
-	second := strings.Index(src, "FlatMap(Succeed(second)")
+	first := strings.Index(src, "= second(null);")
+	second := strings.Index(src, "= first(null);")
 	if first < 0 || second < 0 || first >= second {
-		t.Fatalf("record effects must run in source order b then a:\n%s", src)
+		t.Fatalf("record fields must be evaluated in source order b then a:\n%s", src)
+	}
+	if !strings.Contains(src, "{ a: $field0, b: $field1}") {
+		t.Fatalf("the literal itself must use the canonical field order:\n%s", src)
 	}
 }
 
@@ -128,15 +173,15 @@ eager = { ...{ a: 11, b: 12, x: 13 }, x: 14 }
 nested = { ...{ ...{ a: 21, b: 22, x: 23 }, x: 24 }, x: 25 }
 `)
 	src := Emit(program, absRuntime(t))
-	if strings.Count(src, "Succeed(mk)") != 1 {
+	if strings.Count(src, "mk(null)") != 1 {
 		t.Fatalf("call base must be evaluated once:\n%s", src)
 	}
-	for _, base := range []string{`({ a: 11, b: 12, x: 13})`, `({ a: 21, b: 22, x: 23})`} {
+	for _, base := range []string{`{ a: 11, b: 12, x: 13}`, `{ a: 21, b: 22, x: 23}`} {
 		if strings.Count(src, base) != 1 {
 			t.Fatalf("expression base %q must be evaluated once:\n%s", base, src)
 		}
 	}
-	if !strings.Contains(src, "const $qRecordBase") {
+	if !strings.Contains(src, "const $recordBase0 = mk(null);") {
 		t.Fatalf("eager expression base must be bound once:\n%s", src)
 	}
 }
@@ -159,21 +204,64 @@ shouted = shout(greeting)
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `"quill"`)
-	assertContains(t, src, `(s) =>`)
-	assertContains(t, src, `$app`)
-	assertContains(t, src, `shout`)
-	assertContains(t, src, `greeting`)
+	assertContains(t, src, `export const shout = (s) => s + "!";`)
+	assertContains(t, src, `export const shouted = /* @__PURE__ */ shout(greeting);`)
 }
 
-func TestLambdasCurried(t *testing.T) {
-	program := checkSource(t, "curry.quill", `
+// Functions emit at their definition arity (D40.2): `add = x -> y -> body` is
+// `(x, y) => body`, and a saturated call is direct.
+func TestFunctionsEmitAtDefinitionArity(t *testing.T) {
+	program := checkSource(t, "arity.quill", `
 add = x -> y -> x + y
-total = add(1)(2)
+total = add(1, 2)
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `(x) => (y) =>`)
-	assertContains(t, src, `$app`)
-	assertContains(t, src, `FlatMap`)
+	assertContains(t, src, `export const add = (x, y) => x + y;`)
+	assertContains(t, src, `export const total = /* @__PURE__ */ add(1, 2);`)
+	for _, banned := range []string{"$app", "$force", "FlatMap"} {
+		if strings.Contains(src, banned) {
+			t.Errorf("pure code mentions %q: it must be plain JavaScript:\n%s", banned, src)
+		}
+	}
+}
+
+// A call through an unknown function value tests arity at run time (D40b.2),
+// through the fixed-arity helper for its argument count so the fast path
+// allocates nothing.
+func TestUnknownCallUsesTheArityHelper(t *testing.T) {
+	program := checkSource(t, "unknown-call.quill", `
+apply = f -> x -> f(x)
+applyThree = f -> x -> y -> z -> f(x, y, z)
+main = succeed(apply)
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, "apply1(f, x)")
+	assertContains(t, src, "apply3(f, x, y, z)")
+	assertContains(t, src, `import { apply1, apply3 } from "`)
+	if strings.Contains(src, "applyN") {
+		t.Errorf("a call of arity 1 or 3 must not go through the general fallback:\n%s", src)
+	}
+}
+
+// A self tail call becomes a loop (D40b.1); a non-tail recursive call keeps the
+// JavaScript stack.
+func TestSelfTailCallBecomesALoop(t *testing.T) {
+	program := checkSource(t, "tail-loop.quill", `
+let rec down = n -> match n == 0 { true -> 0, false -> down(n - 1) }
+let rec sum = n -> match n == 0 { true -> 0, false -> n + sum(n - 1) }
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, "while (true) {") {
+		t.Fatalf("a self tail call must become a loop:\n%s", src)
+	}
+	if !strings.Contains(src, "continue;") {
+		t.Fatalf("the loop must continue at the reassigned parameters:\n%s", src)
+	}
+	sumStart := strings.Index(src, "export const sum")
+	sumBody := src[sumStart:]
+	if strings.Contains(sumBody, "while (true) {") {
+		t.Fatalf("a non-tail recursive call must not become a loop:\n%s", src)
+	}
 }
 
 func TestConstructorsTagged(t *testing.T) {
@@ -188,6 +276,8 @@ box = Rect { width: 2.0, height: 3.0 }
 	assertContains(t, src, `{ _tag: "Rect", width: 2.0, height: 3.0 }`)
 }
 
+// A pure value match in statement position is a switch on `_tag`, and its arms
+// read pattern fields through the scrutinee (the golden convention).
 func TestMatchDispatchesOnTag(t *testing.T) {
 	program := checkSource(t, "match.quill", `
 type Shape =
@@ -200,9 +290,10 @@ area = shape -> match shape {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `switch ($v._tag)`)
-	assertContains(t, src, `case "Circle"`)
-	assertContains(t, src, `case "Square"`)
+	assertContains(t, src, "export const area = (shape) => {")
+	assertContains(t, src, "switch (shape._tag) {")
+	assertContains(t, src, `case "Circle": return shape.radius;`)
+	assertContains(t, src, `case "Square": return shape.side;`)
 	if strings.Contains(src, "default") {
 		t.Fatal("match must not emit a default arm")
 	}
@@ -288,19 +379,56 @@ process.stdout.write(JSON.stringify([value.head, value.tail._tag]));
 	}
 }
 
+// Operators emit as plain JavaScript with JS precedence, and equality on the
+// primitive scalars is === while data equality goes through DataEqual.
 func TestOperators(t *testing.T) {
 	program := checkSource(t, "ops.quill", `
+type Shape = | Round { radius: float }
 sum = 1 + 2
 name = "a" ++ "b"
 neg = -5
 eq = sum == 3
+nested = 1 + 2 * 3
+parenthesised = (1 + 2) * 3
+dataEq = Round { radius: 1.0 } == Round { radius: 1.0 }
+round = Round { radius: 1.0 }
+twin = Round { radius: 1.0 }
+flat = Round { radius: 2.0 }
+greeting = "a"
+dataNotEq = round != twin
+dataDiff = round != flat
+scalarNotEq = greeting != "b"
+scalarDiff = "a" != "b"
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `(1 + 2)`)
-	assertContains(t, src, `("a" + "b")`)
-	assertContains(t, src, `(-5)`)
-	assertContains(t, src, `$dataEqual(sum, 3)`)
-	assertContains(t, src, `$force`)
+	assertContains(t, src, `export const sum = 1 + 2;`)
+	assertContains(t, src, `export const name = "a" + "b";`)
+	assertContains(t, src, `export const neg = (-5);`)
+	assertContains(t, src, `export const eq = sum === 3;`)
+	assertContains(t, src, `export const nested = 1 + 2 * 3;`)
+	assertContains(t, src, `export const parenthesised = (1 + 2) * 3;`)
+	assertContains(t, src, `DataEqual({ _tag: "Round", radius: 1.0 }, { _tag: "Round", radius: 1.0 })`)
+	assertContains(t, src, `export const dataNotEq = !DataEqual(round, twin);`)
+	assertContains(t, src, `export const scalarNotEq = greeting !== "b";`)
+	assertContains(t, src, `export const scalarDiff = "a" !== "b";`)
+	if strings.Contains(src, "!round ===") {
+		t.Fatalf("a negated scalar equality must not parenthesise as !a === b:\n%s", src)
+	}
+}
+
+// The pattern is not a checker, but this emitter's dispatch is type-directed,
+// so a call whose head is a prelude namespace emits at that namespace's
+// definition arity rather than through the arity helper.
+func TestPreludeNamespaceCallsAreKnownDefinitions(t *testing.T) {
+	program := checkSource(t, "prelude-arity.quill", `
+doubled = Option.map(x -> x + x, Some { value: 3 })
+total = List.fold(a -> x -> a + x, 0, Nil)
+reader = Map.get(Map.new(()))
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `Option.map((x) => x + x, { _tag: "Some", value: 3 })`)
+	assertContains(t, src, `List.fold((a, x) => a + x, 0, { _tag: "Nil" })`)
+	assertContains(t, src, `($p0, $p1) => MapGet(MapNew(), $p0, $p1)`)
 }
 
 func TestMainRunsUnderNode(t *testing.T) {

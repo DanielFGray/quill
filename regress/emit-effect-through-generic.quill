@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: emit-effect-through-generic
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: An unannotated generic carries an Effect description through unchanged under D40's type-directed lowering. Before, the emitter's pure convention lifted the result and ran it one level early, so a description reached a do step already run.
+type CarriedBox = | Carried { got: int }
+service console : { log: string -> unit } host
+service reader : { read: unit -> int } host
+passThrough = value -> value
+main = let
+  task = succeed(7),
+  carried = passThrough(task),
+  fromReader = passThrough(reader.read(()))
+in do {
+  console.log("start"),
+  carried,
+  fromReader,
+  carried,
+  succeed(Carried { got: 0 })
+}

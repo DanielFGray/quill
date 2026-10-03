@@ -84,6 +84,9 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		"emit-call-conventions.js",
 		"effect-mutual-recursion.js",
 		"emit-hazard-order.js",
+		"list-prelude-fold.js",
+		"option-doubled.js",
+		"option-map.js",
 		"consumer.js",
 	}
 	for _, name := range files {
@@ -106,6 +109,9 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.partial(5),m.overSaturated]));`, `[5,15,15]`},
 		{"effect-mutual-recursion.js", `import * as m from "./effect-mutual-recursion.js"; console.log(JSON.stringify([m.down(4),m.up(3)]));`, `[0,0]`},
 		{"emit-hazard-order.js", `import * as m from "./emit-hazard-order.js"; console.log(JSON.stringify([m.v._tag,m.v.h(0)===m.v]));`, `["CellNode",true]`},
+		{"list-prelude-fold.js", `import * as m from "./list-prelude-fold.js"; console.log(JSON.stringify([m.total]));`, `[3]`},
+		{"option-doubled.js", `import * as m from "./option-doubled.js"; console.log(JSON.stringify([m.doubled]));`, `[{"_tag":"Some","value":6}]`},
+		{"option-map.js", `import * as m from "./option-map.js"; console.log(JSON.stringify([m.doubled,m.empty]));`, `[{"_tag":"Some","value":6},{"_tag":"None"}]`},
 	}
 	for i, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
@@ -165,10 +171,13 @@ func measureJS(js string) metricCounts {
 	// Count actual helper identifier occurrences in generated JS, including imports.
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
-		"$force", "$app", "$map", "$list", "$option", "$adapt",
+		// runtime/js/emitter.js
+		"applyN", "List", "Option",
+		// runtime/js/index.js
 		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
 		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",
-		"MapHas", "MapGet", "MapSet",
+		"MapHas", "MapGet", "MapSet", "Scoped", "Provide", "AcquireRelease",
+		"AddFinalizer",
 	} {
 		helperNames[helper] = true
 	}

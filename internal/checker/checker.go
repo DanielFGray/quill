@@ -657,8 +657,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
-	typingOrder, evaluationOrder, hazardCycles := c.valueOrders(file.Declarations)
-	program.Order = evaluationOrder
+	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)
+	program.Order = hazardOrder
 	for _, cycle := range hazardCycles {
 		c.report(declarationSpans[cycle[0]], cycle[0], "S17: eager value cycle: "+strings.Join(cycle, " -> "), nil, nil)
 	}

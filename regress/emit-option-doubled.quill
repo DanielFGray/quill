@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: emit-option-doubled
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: D40 acceptance example. Type-directed lowering emits the pure Option.map call as plain JS with no runtime wrapper.
+doubled : Option<int> = Option.map(x -> x + x, Some { value: 3 })

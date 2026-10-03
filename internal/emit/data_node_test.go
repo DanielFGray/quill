@@ -23,8 +23,7 @@ func TestDataProgramsRunUnderNode(t *testing.T) {
 			name:   "d-adt-match",
 			source: "../../examples/d-adt-match.quill",
 			driver: `import * as m from './program.mjs';
-import { force } from '$EMITTER';
-console.log(JSON.stringify([force(m.area({ _tag: 'Square', side: 4 })), force(m.area({ _tag: 'Circle', radius: 1 })), m.total]));`,
+console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 'Circle', radius: 1 }), m.total]));`,
 			want: `[16,3.141592653589793,6]`,
 		},
 		{

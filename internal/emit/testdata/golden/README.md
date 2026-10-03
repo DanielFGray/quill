@@ -10,15 +10,47 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
   order. This matches JS discriminated unions and keeps the values inspectable across the
   boundary. Errors remain data objects here; no example needs a captured stack. A type
   whose constructors are all nullary is a string-literal union instead (D45.1): `Red` is
-  the JS string `"Red"` and its match is `switch (x)`. Errors are always objects. The
-  emitter implements these data shapes; the calling convention is a later slice.
+  the JS string `"Red"` and its match is `switch (x)`. Errors are always objects.
+- Lowering is TYPE-DIRECTED (D40.1). An expression whose type is not Effect emits as
+  plain JavaScript; only Effect-typed expressions build runtime nodes. An Effect value is
+  a plain JS value and is never run because of where it sits, so a generic function
+  carries a description through unchanged. A pure binding therefore has no `program`
+  property, which is what a JavaScript consumer can see.
+- Top-level bindings are plain `export const name = <expr>;` in the hazard order
+  (D40a): no IIFE, not even for a recursive group. A call initializer carries
+  `/* @__PURE__ */`; a literal, lambda or constructor value does not.
+- Functions emit at their DEFINITION arity (D40.2). `f = a -> b -> body` is
+  `(a, b) => body`, a saturated call is `f(a, b)`, a partial application is a closure at
+  its site that keeps the callee's source parameter names, and an over-saturated call
+  applies the definition arity and then the remaining arguments one at a time.
+- A call through a function value whose definition the emitter cannot see (a parameter, a
+  record field, a call's result) goes through a runtime arity helper (D40b.2): `apply1` ..
+  `apply4` take their arguments directly, and `applyN` is the fallback above them. Each
+  tests `f.length === n` and calls directly, else applies one argument group at a time,
+  recording the awaited arity on the partial it builds. Prior art: OCaml's caml_call1 ..
+  caml_callN and js_of_ocaml's caml_call_gen. They appear only at such calls: one call
+  across the whole source corpus at the time of writing.
+- A self tail call becomes a `while (true)` loop with parameter reassignment, so pure
+  tail recursion is not bounded by the JavaScript stack (D40b.1). The rewrite finds a
+  self call in every tail position — its own shape, a match arm, a branch, a let body —
+  and the walk that decides is the walk that rewrites, so a body with no self call in
+  tail position never gets a loop. Every other pure recursion, mutual and non-tail alike,
+  uses the JavaScript stack; Effect-typed recursion stays on the runtime's trampoline.
+- A match in STATEMENT position is a switch or an if/else chain: a function body, a
+  switch arm, a let body that is the function's result, a branch. The corpus emits no
+  IIFE over a switch (`TestNoIIFEOverASwitchInTheCorpus`). An IIFE remains only where a
+  match is a true sub-expression that cannot be lifted: an argument of `seq(...)`, whose
+  scrutinee must not be hoisted above the effects sequenced to its left. The type
+  checker's own sources have three such sites and no others
+  (`TestTypeCheckerSourcesKeepOnlyArgumentPositionIIFEs`).
+- A local `let` lifts to `const`s of the enclosing body where evaluation order allows,
+  and never out of a conditional branch (ts-423958).
 - Data matches use `switch` on `_tag`, the direct exhaustive JS form.
 - A single-tag match on an Effect value uses `CatchTag`. A match with multiple error
   constructors uses one `Catch`: its handler receives the error value once, switches on
   `_tag`, and returns a re-failure unchanged if the source match is partial. This avoids a
-  second handler catching an error raised from the first handler. The two matches in
-  `f-finalized.js` and `emit-constructor-field-collision.js` are exhaustive, so they need no
-  default branch.
+  second handler catching an error raised from the first handler. The match in
+  `emit-constructor-field-collision.js` is exhaustive, so it needs no default branch.
 - Functions emit at their definition arity. A partial call creates a closure at the call
   site. An over-saturated call first applies the defined arity, then applies remaining
   arguments to the returned function.
@@ -67,42 +99,96 @@ All imports below come from the two named modules; every import in a golden is l
 | `MapGet` | `runtime/js/index.js` | `(table, key, fallback) => value` | Exists today |
 | `DataEqual` | `runtime/js/index.js` | `(left, right) => boolean` | Exists today |
 | `gen` | `runtime/js/emitter.js` | `(generatorFactory) => Effect` | New in D40.4; drives a single-shot generator through Effect nodes |
-| `list as List` | `runtime/js/emitter.js` | `List.fold(f, initial, list) => value` | Exists today; D40 changes it from curried to definition arity and reads flat list cells |
-| `option as Option` | `runtime/js/emitter.js` | `Option.map(f, option) => option` | Exists today; D40 changes it from curried to definition arity and reads flat option values |
+| `apply1` .. `apply4`, `applyN` | `runtime/js/emitter.js` | `applyK(fn, a, b, ...) => value` | New in D40.2; the arity helpers for calls through an unknown function value. `applyN(fn, args)` is the fallback above arity 4 |
+| `list as List` | `runtime/js/emitter.js` | `List.fold(f, initial, list) => value` | Definition arity over flat list cells |
+| `option as Option` | `runtime/js/emitter.js` | `Option.map(f, option) => option` | Definition arity over flat option values |
 
 The current runtime's `Catch` passes the typed error value to the handler, not a Cause; the
-multi-tag switch uses that contract. The current `CatchTag`, Map keys, `DataEqual`, `list`,
-and `option` implementations use the previous tagged representation or calling convention.
-Their D40 contracts accept flat `_tag` data and the listed definition-arity calls. Those
-runtime updates belong to the runtime/emitter slices; this slice records the intended API.
+multi-tag switch uses that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`
+data. `list` and `option` take definition arity and read flat values. `Map` and `Ref`
+members are the runtime functions themselves (`MapNew`, `MapGet`, `RefGet`, ...), reached
+directly: an alias would shadow the JavaScript `Map` the run boundary uses.
 
 ## Files and rules exercised
 
+A golden here is HAND-WRITTEN output the emitter must reproduce (D40.7). It is not a
+recording of what the emitter currently does: a golden generated from the emitter checks
+nothing. So:
+
+- The PURE files are the acceptance test. `TestPureGoldensMatchByteForByte` compares the
+  emitter's output with each one, byte for byte, and `TestD40PureGoldensRunUnderNode` runs
+  each one under node.
+- The EFFECT files (`b-do-block`, `f-finalized`, `j-do-failure`, `service-callback`) are
+  GONE, deliberately. Their do blocks become `gen(function* () { ... })` in D40.4, so any
+  file written today would record the wrong target and the refresh would keep passing. The
+  generator slice writes them by hand, against its own output, and adds them back with
+  their byte gate. Their sources stay in `examples/` and `regress/`, so the runtime tests
+  that run them still cover the behaviour.
+- `consumer.js` imports `area` from `d-adt-match.js` and prints 20. Hand-written, with no
+  Quill source, so it is only run, never compared.
+- `effect-mutual-recursion.js` and `emit-constructor-field-collision.js` are the targets
+  for code that is pure or Effect-shaped but lands in D40.4 (`gen`). Hand-written, and not
+  compared, for the same reason: their byte gate arrives with the slice that emits them.
+
 - `d-adt-match.js`: `examples/d-adt-match.quill`; ADT, exhaustive switch, `pi`, and pure
   top-level call. This source sets `total` to `area(Rect { width: 2.0, height: 3.0 })`,
-  which evaluates to `6.0`.
-- `b-do-block.js`: `examples/b-do-block.quill`; three service capabilities in a do block.
-- `j-do-failure.js`: `examples/j-do-failure.quill`; failure short-circuits and an Effect
-  match handles the typed error.
-- `f-finalized.js`: `examples/f-finalized.quill`; one Effect match handles both error tags.
-- `list-prelude-fold.js`, `option-map.js`: their corresponding regressions and imported
-  pure prelude helper calls.
-- `effect-mutual-recursion.js`: `regress/effect-mutual-recursion.quill`; function-only
-  mutual recursion without an IIFE.
+  which evaluates to `6.0`. PURE.
 - `emit-call-conventions.js`: `regress/emit-call-conventions.quill`; partial and
-  over-saturated calls.
-- `service-callback.js`: `regress/emit-service-callback.quill`; D37 callback passed to a
-  service host function.
+  over-saturated calls. PURE.
+- `emit-hazard-order.js`: `regress/emit-hazard-order.quill`; value hazard ordering from
+  D40a, with no IIFE. PURE.
+- `list-prelude-fold.js`, `option-map.js`, `option-doubled.js`: their corresponding
+  regressions and imported pure prelude helper calls. PURE. `option-doubled` is the brief's
+  acceptance example, written out in full.
+- `effect-mutual-recursion.js`: `regress/effect-mutual-recursion.quill`; function-only
+  mutual recursion without an IIFE. Its name says effect, its body is pure recursion; it is
+  the counterexample to "recursion needs an Effect".
 - `emit-constructor-field-collision.js`: `regress/emit-constructor-field-collision.quill`;
   `_tag` stays distinct from `tag` and `fields` through matches, errors, and map keys.
-- `emit-hazard-order.js`: `regress/emit-hazard-order.quill`; value hazard ordering from
-  D40a.
-- `consumer.js`: imports `area` from `d-adt-match.js` and prints 20.
+  Its `main` uses `gen`, so it belongs to D40.4.
 
 ## Metrics baseline
 
 `go test -v ./internal/emit -run TestEmitCorpusMetrics` prints, per accepted source module
 in `examples/` and `regress/`, runtime-helper reference count, maximum delimiter nesting,
 and emitted byte size, followed by totals (helper references and bytes summed; maximum
-depth is the maximum across modules). These numbers measure today's emitter. Files that
-do not parse or check are counted as skipped because they have no emitted module today.
+depth is the maximum across modules). Files that do not parse or check are counted as
+skipped because they have no emitted module today.
+
+Measured over the same 83 modules before and after D40's type-directed lowering:
+
+| | helper references | bytes | max nesting |
+| --- | ---: | ---: | ---: |
+| before (trampoline, `$force`/`$app`/`$adapt`) | 3461 | 102,020 | 29 |
+| after (type-directed, statements in statement position) | 541 | 31,723 | 29 |
+
+The deepest nesting is unchanged because it belongs to a let-binding chain in
+`effect-value-positions.quill`, which is straight-line code rather than recursion. The
+statement-position rule costs bytes rather than saving them: a match in a function body or
+a switch arm is a switch statement, and a switch statement is longer than the IIFE it
+replaced.
+Over all 85 checked modules the total is 560 helper references and 32,884 bytes.
+`TestArityHelpersAreRareInTheCorpus` counts the arity helpers: one call across 85 modules,
+so D40b.2's runtime helpers are not a hot path. Their per-call cost when used, measured
+against a direct call that V8 inlines: a direct arity-2 call runs at 646M/s, the fixed-arity
+`apply2` fast path at 50M/s, and the array-taking `applyN` at 35M/s. The fixed-arity form is
+what the emitter emits, for the fast path's allocation and for V8's ability to see through
+it.
+
+### What the statement-position rule costs on the stack
+
+The type unifier's recursion cycle is six Quill functions calling each other: `unifyNodes`
+→ `unify` → `unifyPrepared` → `unifyMemo` → `unifyRightVariable` → `unifyRemember` →
+`unifyNodes`. Measured by running the oracle's deep-chain case to its overflow and counting
+the frames of the RangeError (node v26.3.0, 984 KB stack):
+
+| | frames per level | bytes per level | depth before the overflow |
+| --- | ---: | ---: | ---: |
+| with an IIFE per nested match | 9 (6 calls + 3 IIFEs) | 1520 | 631 |
+| statements in statement position | 6 (6 calls) | 1768 | 543 |
+
+Removing the three IIFE frames made the six remaining frames about 74% larger each, because
+an inlined arm body puts its whole nested match in the enclosing function's frame. Three
+frames fewer cost 14% of the depth. The trade is deliberate: the frames were frames the
+source never asked for, and the boundary is recorded by `program/stack_boundary_test.go`
+rather than hidden.

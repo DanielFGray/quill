@@ -2,6 +2,7 @@ package emit
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -87,11 +88,9 @@ func (w *writer) str(s string) {
 	}
 }
 
-// at maps the text written next to the start of span. A mapping at the same
-// generated position as the previous one replaces it: the later call names the
-// finer node, because a parent marks its position before its child writes text
-// there.
-func (w *writer) at(span syntax.Span) {
+// atColumn maps span to a generated column on the current line, for text
+// assembled ahead of the writer's position.
+func (w *writer) atColumn(span syntax.Span, col int) {
 	if w.origin == nil || span.Start.Line < 1 {
 		return
 	}
@@ -99,7 +98,48 @@ func (w *writer) at(span syntax.Span) {
 	if !ok {
 		return
 	}
-	m := mark{line: w.line, col: w.col, srcLine: srcLine, srcCol: srcCol}
+	w.append(mark{line: w.line, col: col, srcLine: srcLine, srcCol: srcCol})
+}
+
+// originInput returns the origin the writer records against, so a scratch
+// writer can inherit it.
+func (w *writer) originInput() *Origin {
+	if w.origin == nil {
+		return nil
+	}
+	return &Origin{Name: w.origin.name, Source: w.origin.source, Declarations: w.origin.declarations}
+}
+
+// appendMarksFrom takes over another writer's marks, shifted down by
+// lineOffset generated lines. Emission writes a module's body into a scratch
+// writer first, because the import block above it is only known afterwards;
+// this is how those marks reach the module's own map.
+func (w *writer) appendMarksFrom(other *writer, lineOffset int) {
+	if other == nil || len(other.marks) == 0 {
+		return
+	}
+	for _, m := range other.marks {
+		m.line += lineOffset
+		w.marks = append(w.marks, m)
+	}
+	sort.SliceStable(w.marks, func(i, j int) bool {
+		if w.marks[i].line != w.marks[j].line {
+			return w.marks[i].line < w.marks[j].line
+		}
+		return w.marks[i].col < w.marks[j].col
+	})
+}
+
+// at maps span to the writer's current position, which is where the text
+// written next begins.
+func (w *writer) at(span syntax.Span) {
+	w.atColumn(span, w.col)
+}
+
+// append adds a mark, replacing an earlier one at the same generated position:
+// the later call names the finer node, because a parent marks its position
+// before its child writes text there.
+func (w *writer) append(m mark) {
 	if n := len(w.marks); n > 0 && w.marks[n-1].line == m.line && w.marks[n-1].col == m.col {
 		w.marks[n-1] = m
 		return
