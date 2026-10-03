@@ -1,24 +1,15 @@
+/*
+ * No colours live in this file. Every rule names a role -- `var(--panel)`, `var(--muted)` --
+ * and `theme.ts` fills those roles from the active theme, so swapping or adding a theme is an
+ * edit there and nowhere else.
+ *
+ * `color-scheme` stays here as the value in force before the theme module runs, which is what
+ * keeps native controls from flashing the wrong brightness on first paint; `theme.ts` then
+ * narrows it to the theme that is actually active.
+ */
 :root {
-  --bg: #f7f7f5;
-  --panel: #ffffff;
-  --ink: #1d1f23;
-  --muted: #6b7078;
-  --line: #dcdcd6;
-  --accent: #2b5fd9;
-  --error: #c0392b;
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17181b;
-    --panel: #1f2125;
-    --ink: #e6e6e3;
-    --muted: #9a9ea6;
-    --line: #34373d;
-    --accent: #7ea2ff;
-    --error: #ff7a6b;
-  }
 }
 
 * {
@@ -137,8 +128,6 @@ main {
 }
 .editor .cm-editor {
   height: 100%;
-  background: var(--panel);
-  color: var(--ink);
 }
 .editor .cm-scroller {
   overflow: auto;
@@ -361,13 +350,13 @@ select:disabled {
   font-weight: 600;
 }
 .outcome.ok {
-  color: #2e8b57;
+  color: var(--ok);
 }
 .outcome.error {
   color: var(--error);
 }
 .outcome.cut {
-  color: #c77d00;
+  color: var(--cut);
 }
 .calls {
   list-style: none;
@@ -472,12 +461,10 @@ select:disabled {
   min-height: 12rem;
 }
 
-/* Hover types */
+/* Hover types. The background, border and text colour come from the editor theme: the tooltip
+   is drawn inside the editor, so it wears the editor's colours. */
 .cm-tooltip .hover-type {
   padding: 0.15rem 0.4rem;
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
 }

@@ -18,6 +18,7 @@ import type { TraceEvent } from "../runner/protocol";
 import type { AppRuntime } from "./workspace";
 import { createWorkspace } from "./workspace";
 import type { Session } from "./session";
+import { useTheme } from "./theme";
 import "./app.css";
 
 const panes = [
@@ -29,6 +30,7 @@ const panes = [
 type PaneId = (typeof panes)[number]["id"];
 
 export function App(props: { initial: Session; runtime: AppRuntime }) {
+  useTheme();
   // The workspace is built once, from the session the page opened with.
   const workspace = createWorkspace(props.initial, props.runtime);
   const runner = createRunner(props.runtime, workspace);

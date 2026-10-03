@@ -12,6 +12,8 @@
     "prepare": "effect-tsgo patch --typescript --oxlint"
   },
   "dependencies": {
+    "@catppuccin/codemirror": "^1.0.3",
+    "@catppuccin/palette": "^1.8.0",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/language": "^6.12.4",
     "@codemirror/lint": "^6.9.7",

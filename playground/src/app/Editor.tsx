@@ -1,10 +1,18 @@
-import { Annotation, EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  RangeSet,
+  StateEffect,
+  type Extension,
+} from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, hoverTooltip } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic as LintDiagnostic } from "@codemirror/lint";
 import { basicSetup } from "codemirror";
 import { createEffect, onSettled, untrack } from "solid-js";
 import type { Hover } from "./hover";
 import type { IndexRange } from "./spans";
+import { activeTheme } from "./theme";
 
 /** Marks a change that came from the props, so it is not reported back through `onInput` or `onCursor`. */
 const fromProps = Annotation.define<boolean>();
@@ -59,16 +67,22 @@ class TraceMarker extends GutterMarker {
  */
 export function Editor(props: EditorProps) {
   let view: EditorView | undefined;
+  // The theme is a compartment, because a flavour swap replaces the extension rather than
+  // reconfiguring around it.
+  const theme = new Compartment();
+  let themed: Extension | undefined;
 
   const mount = (parent: HTMLElement) => {
     // The mount runs once, outside a tracking scope; later changes arrive through the effects below.
     const editable = untrack(() => props.onInput !== undefined);
+    themed = untrack(activeTheme).editor;
     view = new EditorView({
       parent,
       state: EditorState.create({
         doc: untrack(() => props.value),
         extensions: [
           basicSetup,
+          theme.of(themed),
           gutter({
             class: "trace-gutter-lane",
             markers: (editor) => {
@@ -148,6 +162,14 @@ export function Editor(props: EditorProps) {
   createEffect(
     () => props.traceMarkers ?? [],
     () => view?.dispatch({ effects: refreshTraceGutter.of(undefined) }),
+  );
+  createEffect(
+    () => activeTheme().editor,
+    (editor) => {
+      if (editor === themed) return;
+      themed = editor;
+      view?.dispatch({ effects: theme.reconfigure(editor) });
+    },
   );
   onSettled(() => () => view?.destroy());
 
