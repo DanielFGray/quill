@@ -1219,8 +1219,12 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 	case *syntax.Unary:
 		v := c.infer(n.Operand, local)
-		c.unify(n.Span, "unary", v.Info().Type, types.Int)
-		return &Unary{ExprInfo: info(types.Int), Operator: n.Operator, Operand: v}
+		out := c.u.Resolve(v.Info().Type)
+		if !types.Equal(out, types.Float) {
+			c.unify(n.Span, "unary", out, types.Int)
+			out = types.Int
+		}
+		return &Unary{ExprInfo: info(out), Operator: n.Operator, Operand: v}
 	case *syntax.Binary:
 		l := c.infer(n.Left, local)
 		r := c.infer(n.Right, local)

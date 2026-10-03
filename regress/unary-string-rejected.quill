@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: unary-string-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: unary-operator
+-- role: must-reject
+negative = -"text"

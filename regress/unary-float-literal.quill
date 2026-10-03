@@ -1,0 +1,6 @@
+-- quill-regress
+-- id: unary-float-literal
+-- outcome: ACCEPTED
+-- feature: unary-operator
+-- role: must-compile
+negative = -1.5
