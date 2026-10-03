@@ -1,13 +1,23 @@
 package types
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Print renders a type on one line. The result can be read back without
 // guessing where one type ends and the next begins, and nothing is cut short: a
 // type that needs a long line gets a long line, because a shortened type says
 // something false about the type.
 func Print(t Type) string {
-	p := printer{visiting: map[any]bool{}}
+	p := printer{visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{}}
+	walkType(t, func(node Type) {
+		name, _, _, _, variable := variableName(node)
+		if variable && !strings.Contains(name, "/") {
+			p.aliases[name] = name
+			p.usedAliases[name] = true
+		}
+	})
 	return p.typeString(t, precArrow)
 }
 
@@ -53,7 +63,9 @@ var (
 // printer holds what one call needs: the argument slices it is walking right now,
 // keyed by the address of the slice's first element.
 type printer struct {
-	visiting map[any]bool
+	visiting    map[any]bool
+	aliases     map[string]string
+	usedAliases map[string]bool
 }
 
 // typeString renders t. need is the precedence the surrounding position demands,
@@ -63,12 +75,12 @@ func (p *printer) typeString(t Type, need int) string {
 	case Primitive:
 		return t.name
 	case Var:
-		// `?` marks a metavariable, so a variable never reads as a type name.
-		return "?" + t.Name
+		// Lowercase variables use the source spelling, including in open rows.
+		return p.variableName(t.Name)
 	case RowEmpty:
 		return parenthesise("never", precAtomic, need)
 	case RowVar:
-		return parenthesise(t.Name, precAtomic, need)
+		return parenthesise(p.variableName(t.Name), precAtomic, need)
 	case RowExtend:
 		return p.rowString(t, recordLayout, need)
 	case RowCase:
@@ -158,6 +170,9 @@ func (p *printer) rowString(t Type, layout rowLayout, need int) string {
 	}
 
 	parts := make([]string, 0, len(members))
+	if !layout.values {
+		members = slices.CompactFunc(members, func(a, b Entry) bool { return a.Label == b.Label })
+	}
 	for _, m := range members {
 		if layout.values {
 			parts = append(parts, m.Label+": "+p.typeString(m.Type, precApply))
@@ -200,4 +215,23 @@ func (p *printer) leave(key any) {
 	if key != nil {
 		delete(p.visiting, key)
 	}
+}
+
+func (p *printer) variableName(name string) string {
+	if alias, ok := p.aliases[name]; ok {
+		return alias
+	}
+	alias := name
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		alias = name[i+1:]
+	}
+	if len(alias) > 0 && alias[0] >= '0' && alias[0] <= '9' {
+		alias = "a" + alias
+	}
+	for p.usedAliases[alias] {
+		alias += "_"
+	}
+	p.aliases[name] = alias
+	p.usedAliases[alias] = true
+	return alias
 }

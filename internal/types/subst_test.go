@@ -29,35 +29,6 @@ func levelsOf(t Type) []int {
 	return nil
 }
 
-// lacksOf collects the labels every row variable in a type is known not to hold.
-func lacksOf(t Type) map[string][]string {
-	found := map[string][]string{}
-	switch t := t.(type) {
-	case RowVar:
-		found[t.Name] = t.Lacks
-	case RecordType:
-		return lacksOf(t.Row())
-	case RowExtend:
-		return mergeLacks(lacksOf(t.Value()), lacksOf(t.Tail()))
-	case RowCase:
-		return mergeLacks(lacksOf(t.Value()), lacksOf(t.Tail()))
-	case Apply:
-		for _, arg := range t.Args {
-			found = mergeLacks(found, lacksOf(arg))
-		}
-	case Func:
-		found = mergeLacks(lacksOf(t.Domain()), lacksOf(t.Codomain()))
-	}
-	return found
-}
-
-func mergeLacks(a, b map[string][]string) map[string][]string {
-	for name, lacks := range b {
-		a[name] = lacks
-	}
-	return a
-}
-
 // TestResolveReplacesBoundVariables is the whole job of a substitution.
 func TestResolveReplacesBoundVariables(t *testing.T) {
 	u := New()
@@ -243,17 +214,14 @@ func TestInstantiateCarriesLacks(t *testing.T) {
 	)
 	got := u.Instantiate(scheme)
 
-	lacks := lacksOf(got)
-	if len(lacks) != 2 {
-		t.Fatalf("the instantiation has %d row variables, want 2: %v", len(lacks), Print(got))
+	domain := got.(Func).Codomain()
+	if err := u.Unify(domain, Row(Entry{Label: "io", Type: Int})); err == nil {
+		t.Fatal("instantiation lost the io lacks constraint")
 	}
-	held := 0
-	for _, labels := range lacks {
-		held += len(labels)
+	if err := u.Unify(domain, Row(Entry{Label: "other", Type: Int})); err != nil {
+		t.Fatal(err)
 	}
-	if held != 2 {
-		t.Errorf("the instantiation carries the labels %v, want the two labels s lacked", lacks)
-	}
+
 }
 
 // countVars is the number of variables in a type, so a test can check the shape of

@@ -675,3 +675,30 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatalf("got %s, want \"caught clash\"", out)
 	}
 }
+
+func TestAcquireReleasePassesExitThroughFirstClassBuiltin(t *testing.T) {
+	program := checkFile(t, "../../regress/effect-acquire-release-exit.quill")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import { run } from "./program.mjs";
+const events = [];
+const exit = run(new Map([["observer", { released(resource, exit) {
+ const [value, ok] = exit.value();
+ events.push([resource, value, ok]); return null;
+} }]]));
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause()); process.exit(1); }
+console.log(JSON.stringify([value,events]));`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if got, want := strings.TrimSpace(string(output)), `[7,[[7,7,true]]]`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}

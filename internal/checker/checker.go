@@ -360,6 +360,14 @@ func (c *Checker) installBuiltins() {
 		}
 		c.env[n] = types.Arrow(a, result)
 	}
+	resource := c.freshType()
+	r, e := c.freshRow(), c.freshRow()
+	exit := types.Apply{Con: types.NewCon("Exit", types.Param{}), Args: []types.Type{c.freshType()}}
+	c.typeParams["Exit"] = []types.Param{{}}
+	c.names["Exit"] = true
+	acquire := types.EffectOf(types.Record(r), e, resource)
+	release := types.Arrow(resource, types.Arrow(exit, types.EffectOf(types.Record(r), e, types.Unit)))
+	c.env["acquireRelease"] = types.Arrow(acquire, types.Arrow(release, acquire))
 	for _, n := range []string{"true", "false"} {
 		c.env[n] = types.Apply{Con: types.NewCon("bool")}
 	}
@@ -695,6 +703,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		c.env["main"] = m.Type
 		e := c.inferExpected(m.Body, nil, m.Type)
 		c.unify(m.Span, "main", m.Type, e.Info().Type)
+		c.closeEffects(m.Span, "main", m.Type)
 		t := c.u.Resolve(m.Type)
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
@@ -729,6 +738,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	}
 	e := c.inferExpected(body, nil, t)
 	c.unify(span, name, t, e.Info().Type)
+	c.simplifyEffects(span, name, t)
 	t = c.u.Resolve(t)
 	declared := c.signaturePredicates[name]
 	if len(declared) == 0 {
@@ -824,6 +834,7 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots
 	sortedSpecs := append([]layerSpec(nil), specs...)
 	sort.Slice(sortedSpecs, func(i, j int) bool { return sortedSpecs[i].name < sortedSpecs[j].name })
 	for _, spec := range sortedSpecs {
+		c.closeEffects(spec.span, spec.name, spec.typ)
 		definition := &layerDefinition{name: spec.name, typ: spec.typ, value: spec.value, needs: map[string]types.Type{}, errors: types.RowEmpty{}}
 		graph.definitions[spec.name] = definition
 		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
@@ -1037,6 +1048,15 @@ func (c *Checker) resolveTypes(x Expr) {
 	case *Binary:
 		c.resolveTypes(n.Left)
 		c.resolveTypes(n.Right)
+	case *Let:
+		for _, binding := range n.Bindings {
+			c.resolveTypes(binding.Value)
+		}
+		c.resolveTypes(n.Body)
+	case *If:
+		c.resolveTypes(n.Condition)
+		c.resolveTypes(n.Then)
+		c.resolveTypes(n.Else)
 	case *Match:
 		c.resolveTypes(n.Value)
 		for _, arm := range n.Arms {
@@ -1328,9 +1348,6 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	case *syntax.Literal:
 		return &Literal{ExprInfo: info(n.Type), Value: n.Value}
 	case *syntax.Name:
-		if n.Text == "acquireRelease" {
-			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
-		}
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
 				typ, _ := c.instantiateConstructor(con)
@@ -1363,36 +1380,15 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &Lambda{ExprInfo: info(types.Arrow(t, body.Info().Type)), Parameter: n.Parameter.Name, Body: body}
 	case *syntax.Call:
 		fn := c.infer(n.Function, local)
-		if named, ok := n.Function.(*syntax.Name); ok && named.Text == "acquireRelease" && len(n.Arguments) == 2 {
-			acquire := c.infer(n.Arguments[0], local)
-			release := c.infer(n.Arguments[1], local)
-			requirements, errors, resource, isEffect := c.effectRows(acquire.Info().Type)
-			if !isEffect {
-				c.report(n.Arguments[0].Info().Span, "acquireRelease", "acquireRelease: acquisition must be an Effect", acquire.Info().Type, nil)
-				requirements, errors, resource = types.Record(types.RowEmpty{}), types.RowEmpty{}, c.freshType()
-			}
-			releaseRequirements, releaseErrors, releaseIsEffect := types.Type(types.RowEmpty{}), types.Type(types.RowEmpty{}), false
-			c.unify(n.Arguments[1].Info().Span, "acquireRelease", release.Info().Type, types.Arrow(resource, c.freshType()))
-			if function, ok := c.u.Resolve(release.Info().Type).(types.Func); ok {
-				releaseRequirements, releaseErrors, _, releaseIsEffect = c.effectRows(function.Codomain())
-			}
-			if !releaseIsEffect {
-				c.report(n.Arguments[1].Info().Span, "acquireRelease", "acquireRelease: release must return an Effect", release.Info().Type, nil)
-			}
-			return &Call{ExprInfo: info(types.EffectOf(types.Record(unionRows([]types.Type{requirements, releaseRequirements}, true)), unionRows([]types.Type{errors, releaseErrors}, false), resource)), Function: fn, Arguments: []Expr{acquire, release}}
-		}
-		if named, ok := n.Function.(*syntax.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
+		if named, ok := n.Function.(*syntax.Name); ok && named.Text == "fail" && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
-			if named.Text == "succeed" {
-				return &Call{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, arg.Info().Type)), Function: fn, Arguments: []Expr{arg}}
-			}
 			label := "unknown"
 			if cn, ok := n.Arguments[0].(*syntax.Construct); ok {
 				if nn, ok := cn.Constructor.(*syntax.Name); ok {
 					label = nn.Text
 				}
 			}
-			return &Call{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), c.freshType())), Function: fn, Arguments: []Expr{arg}}
+			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, types.Apply{Con: types.NewCon(label)}, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		result := fn.Info().Type
@@ -1524,7 +1520,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					methods, _ := serviceSurface(service.typ)
 					for _, method := range methods {
 						if method.Label == n.Field {
-							return &Select{ExprInfo: info(serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods))), Field: n.Field, ServiceLabel: qualifier.Text}
+							return &Select{ExprInfo: info(c.u.Instantiate(serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods)))), Field: n.Field, ServiceLabel: qualifier.Text}
 						}
 					}
 					c.report(n.Span, n.Field, "service: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
@@ -1647,7 +1643,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 			steps = append(steps, Step{Name: name, Value: v})
 		}
-		return &Do{ExprInfo: info(types.EffectOf(types.Record(unionRows(requirements, true)), unionRows(effects, false), last)), Steps: steps}
+		return &Do{ExprInfo: info(types.EffectOf(types.Record(c.composeRows(n.Span, requirements)), c.composeRows(n.Span, effects), last)), Steps: steps}
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
@@ -1749,12 +1745,12 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]types.Typ
 			}
 		}
 	}
-	combined := types.Record(unionRows(append(layerRequirements, bodyReq), true))
+	combined := types.Record(c.composeRows(n.Span, append(layerRequirements, bodyReq)))
 	remaining := c.subtractProvided(n.Body.Info().Span, combined, graph.providers, graph.definitions)
-	result := types.EffectOf(types.Record(remaining), unionRows(allErrors, false), bodyValue)
+	result := types.EffectOf(types.Record(remaining), c.composeRows(n.Span, allErrors), bodyValue)
 	if !layersAreRecord {
 		// recordShape emitted the source diagnostic; keep inference total.
-		result = types.EffectOf(types.Record(types.RowEmpty{}), unionRows(allErrors, false), bodyValue)
+		result = types.EffectOf(types.Record(types.RowEmpty{}), c.composeRows(n.Span, allErrors), bodyValue)
 	}
 	return &Provide{ExprInfo: info(result), LayersExpr: layersExpr, Layers: graph.layers, Body: body}
 }
@@ -2021,49 +2017,15 @@ func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {
 	return record.Row(), e, a, true
 }
 
-func unionRows(rows []types.Type, requirements bool) types.Type {
-	_ = requirements
-	entries := map[string]types.Entry{}
-	var tail types.Type = types.RowEmpty{}
-	notation := 0
+func (c *Checker) composeRows(span syntax.Span, rows []types.Type) types.Type {
+	result := types.Type(c.freshRow())
 	for _, row := range rows {
-		for {
-			switch r := row.(type) {
-			case types.RowExtend:
-				notation = 1
-				entries[r.Label] = types.Entry{Label: r.Label, Type: r.Value()}
-				row = r.Tail()
-			case types.RowCase:
-				notation = 2
-				entries[r.Label] = types.Entry{Label: r.Label, Type: r.Value()}
-				row = r.Tail()
-			case types.RowVar:
-				tail = r
-				row = types.RowEmpty{}
-			case types.RowEmpty:
-				row = nil
-			default:
-				row = nil
-			}
-			if row == nil {
-				break
-			}
-		}
+		// Synthetic closed rows (layer dependencies and handler residuals) need
+		// the same extension that ordinary effect instances receive.
+		row = c.u.OpenEffectRow(c.u.Resolve(row))
+		c.unify(span, "effect composition", result, row)
 	}
-	labels := make([]string, 0, len(entries))
-	for k := range entries {
-		labels = append(labels, k)
-	}
-	slices.Sort(labels)
-	for i := len(labels) - 1; i >= 0; i-- {
-		e := entries[labels[i]]
-		if notation == 2 {
-			tail = types.Case(e.Label, e.Type, tail)
-		} else {
-			tail = types.Member(e.Label, e.Type, tail)
-		}
-	}
-	return tail
+	return result
 }
 
 func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) Expr {
@@ -2167,7 +2129,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 				rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
 				if leftEffect && rightEffect {
 					c.unify(arm.Span, "match result", la, ra)
-					result = types.EffectOf(types.Record(unionRows([]types.Type{lr, rr}, true)), unionRows([]types.Type{le, re}, false), la)
+					result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), la)
 				} else {
 					c.unify(arm.Span, "match result", result, body.Info().Type)
 				}
@@ -2216,18 +2178,21 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	if isEffect {
 		residual := filterRow(e, seen)
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
-		result = types.EffectOf(types.Record(unionRows(append(reqRows, r), true)), unionRows(append(errRows, residual), false), result)
+		result = types.EffectOf(types.Record(c.composeRows(n.Span, append(reqRows, r))), c.composeRows(n.Span, append(errRows, residual)), result)
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }
 
 func filterRow(row types.Type, handled map[string]bool) types.Type {
 	entries := []types.Entry{}
+	removed := map[string]bool{}
 	var tail types.Type = types.RowEmpty{}
 	for {
 		switch x := row.(type) {
 		case types.RowCase:
-			if !handled[x.Label] {
+			if handled[x.Label] && !removed[x.Label] {
+				removed[x.Label] = true
+			} else {
 				entries = append(entries, types.Entry{Label: x.Label, Type: x.Value()})
 			}
 			row = x.Tail()
@@ -2247,4 +2212,16 @@ func filterRow(row types.Type, handled map[string]bool) types.Type {
 		tail = types.Case(entries[i].Label, entries[i].Type, tail)
 	}
 	return tail
+}
+
+func (c *Checker) closeEffects(span syntax.Span, name string, t types.Type) {
+	if err := c.u.CloseEffectRows(t); err != nil {
+		c.report(span, name, err.Error(), t, nil)
+	}
+}
+
+func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type) {
+	if err := c.u.SimplifyEffectRows(t); err != nil {
+		c.report(span, name, err.Error(), t, nil)
+	}
 }

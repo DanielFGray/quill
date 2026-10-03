@@ -310,7 +310,7 @@ func TestOccursCheckOnTypeVariable(t *testing.T) {
 		if got := u.Resolve(a); !Equal(got, a) {
 			t.Errorf("Resolve(?a) = %s after the failure, so its binding was not rolled back", Print(got))
 		}
-		if !strings.Contains(err.Error(), "?a") {
+		if !strings.Contains(err.Error(), "a occurs") {
 			t.Errorf("the message does not name the variable: %v", err)
 		}
 	}
@@ -1146,5 +1146,23 @@ func TestKindConstraintsRollBackWithFailedUnification(t *testing.T) {
 	}
 	if err := u.Unify(f, Int); err != nil {
 		t.Fatalf("failed unification left a kind binding behind: %v", err)
+	}
+}
+
+func TestScopedErrorsMatchFirstOccurrence(t *testing.T) {
+	u := New()
+	tail := RowVar{Name: "tail"}
+	left := Case("Stop", Int, Case("Stop", String, RowEmpty{}))
+	if err := u.Unify(left, Case("Stop", Int, tail)); err != nil {
+		t.Fatal(err)
+	}
+	if !Equal(u.Resolve(tail), Case("Stop", String, RowEmpty{})) {
+		t.Fatalf("residual = %s", Print(u.Resolve(tail)))
+	}
+	if got := Print(left); got != "(Stop)" {
+		t.Fatalf("display = %s", got)
+	}
+	if err := New().Unify(left, Case("Stop", String, RowVar{Name: "other"})); err == nil {
+		t.Fatal("matched a later occurrence instead of the first")
 	}
 }

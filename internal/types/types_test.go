@@ -11,7 +11,7 @@ func TestQualifiedTypeKeepsPredicatesSeparateFromUnificationType(t *testing.T) {
 		Predicates: []Predicate{{Protocol: "Functor", Args: []Type{Apply{Con: NewCon("Option"), Args: []Type{argument}}}}},
 		Type:       Arrow(argument, argument),
 	}
-	if got := Print(qualified.Type); got != "?a -> ?a" {
+	if got := Print(qualified.Type); got != "a -> a" {
 		t.Fatalf("qualified type = %q", got)
 	}
 	if len(qualified.Predicates) != 1 || qualified.Predicates[0].Protocol != "Functor" {
@@ -28,10 +28,10 @@ func TestSubstituteQualifiedKeepsPredicateAndTypeVariableLinked(t *testing.T) {
 	}
 	array := Apply{Con: NewCon("Array")}
 	got := SubstituteQualified(scheme, map[string]Type{"f": array})
-	if printed := Print(got.Type); printed != "?a -> Array<?a>" {
+	if printed := Print(got.Type); printed != "a -> Array<a>" {
 		t.Fatalf("substituted type = %q", printed)
 	}
-	if printed := Print(got.Predicates[0].Args[0]); printed != "Array<?a>" {
+	if printed := Print(got.Predicates[0].Args[0]); printed != "Array<a>" {
 		t.Fatalf("substituted predicate = %q", printed)
 	}
 }

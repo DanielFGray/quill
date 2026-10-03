@@ -16,6 +16,7 @@ func TestPrintedTypesParseBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	files = append(files, "../../regress/effect-open-row-combinator.quill")
 	seen := map[string]bool{}
 	for _, path := range files {
 		base := filepath.Base(path)

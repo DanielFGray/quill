@@ -415,10 +415,10 @@ those layers, and leaves other requirements in R. Explicitly provided services
 take precedence over declaration defaults.
 
 Inside a scoped `provide` or program `main`, `acquireRelease(acquire, release)`
-registers `release(resource)` with the current Scope. A layer can use it while
+registers `release(resource)(exit)` with the current Scope. A layer can use it while
 building its output; the release runs when the enclosing scope ends, in reverse
-registration order. The emitter passes the runtime Exit to the scope finalizer
-and adapts the Quill release callback, which does not need to accept that Exit.
+registration order. The release callback accepts both the resource and the runtime Exit.
+`acquireRelease` is an ordinary curried builtin and may be passed as a value.
 
 The chosen suffixes follow D61.5's `host` and `default name` sketch, and omission
 means no declared default. The `default` keyword separates the layer name from

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: effect-open-row-combinator
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a user-defined two-effect combinator accepts different capabilities
+service left : { find: unit -> int } host
+service right : { find: unit -> int } host
+both : Effect<r, e, a> -> Effect<r, e, b> -> Effect<r, e, b>
+both = first -> second -> do { ignored <- first, second }
+main = both(left.find(()), right.find(()))

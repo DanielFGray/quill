@@ -1,0 +1,35 @@
+-- quill-regress
+-- id: effect-value-positions
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: Value positions keep Effect descriptions; selecting and reusing them runs each time.
+service left : { find: unit -> int } host
+service observer : { snapshot: string -> unit } host
+type JobBox = | Job { job: Effect<{ left: { find: unit -> int } }, never, int> }
+extract = wrapper -> match wrapper { Job { job: task } -> task }
+identity : Effect<r, e, a> -> Effect<r, e, a>
+identity = value -> value
+main = let
+  record = { job: left.find(()) },
+  wrapper = Job { job: left.find(()) },
+  updated = { ...record, job: if 1 == 1 then left.find(()) else left.find(()) },
+  nested = succeed(left.find(())),
+  cell = Ref.new(left.find(())),
+  passed = identity(left.find(())),
+  chosen = if 1 == 1 then record.job else updated.job
+in do {
+  observer.snapshot("ready"),
+  record.job,
+  record.job,
+  extract(wrapper),
+  extract(wrapper),
+  updated.job,
+  updated.job,
+  task <- nested,
+  task,
+  Ref.get(cell),
+  passed,
+  chosen,
+  observer.snapshot("done")
+}

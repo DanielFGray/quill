@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: effect-handler-rethrow-same-tag
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a CatchTag handler may rethrow the tag it handles
+error ParseError { message: string }
+
+work = match fail(ParseError { message: "first" }) {
+  ParseError { message: m } -> fail(ParseError { message: m })
+}

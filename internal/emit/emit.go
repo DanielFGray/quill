@@ -347,6 +347,18 @@ func (e *emitter) effect(x checker.Expr) {
 	e.pureEffect(x)
 }
 
+// valueEffect evaluates a value position without running an Effect description.
+// The checked expression type is available in calls and every stored field.
+func (e *emitter) valueEffect(x checker.Expr) {
+	if isEffectType(x.Info().Type) {
+		e.str("Succeed(")
+		e.effect(x)
+		e.str(")")
+		return
+	}
+	e.effect(x)
+}
+
 func (e *emitter) effectful(x checker.Expr) {
 	switch n := x.(type) {
 	case *checker.Name:
@@ -355,6 +367,14 @@ func (e *emitter) effectful(x checker.Expr) {
 		e.lambdaEffect(n)
 	case *checker.Call:
 		e.callEffect(n)
+	case *checker.Select:
+		if e.isEager(n.Value) {
+			e.eager(n)
+		} else {
+			e.str("FlatMap(")
+			e.valueEffect(n.Value)
+			e.f(", ($v) => $v%s)", memberPath(n))
+		}
 	case *checker.Match:
 		e.matchEffectful(n)
 	case *checker.Do:
@@ -564,6 +584,10 @@ func (e *emitter) letBindings(bindings []checker.LetBinding, index int, body che
 
 func (e *emitter) ifEffect(n *checker.If) {
 	if e.isEager(n.Condition) && e.isEager(n.Then) && e.isEager(n.Else) {
+		if isEffectType(n.Info().Type) {
+			e.eager(n)
+			return
+		}
 		e.str("Succeed(")
 		e.eager(n)
 		e.str(")")
@@ -754,12 +778,14 @@ func (e *emitter) updateEffect(n *checker.Update) {
 
 func (e *emitter) recordEffectFields(fields []checker.RecordField, index int, bound map[string]string, finish func(map[string]string)) {
 	if index == len(fields) {
+		e.str("Succeed(")
 		finish(bound)
+		e.str(")")
 		return
 	}
 	name := fmt.Sprintf("$record%d", index)
 	e.str("FlatMap(")
-	e.effect(fields[index].Value)
+	e.valueEffect(fields[index].Value)
 	e.f(", (%s) => ", name)
 	next := make(map[string]string, len(bound)+1)
 	for label, value := range bound {
@@ -821,6 +847,9 @@ func (e *emitter) literal(n *checker.Literal) {
 // value keeps its user fields under `fields`; the builtin Map namespace is not a
 // constructor value, so its members sit on the object itself.
 func memberPath(n *checker.Select) string {
+	if _, record := n.Value.Info().Type.(types.RecordType); record {
+		return "." + n.Field
+	}
 	if base, isName := n.Value.(*checker.Name); isName && (base.Text == "Map" || base.Text == "List" || base.Text == "Option") {
 		return "." + n.Field
 	}
@@ -837,6 +866,8 @@ func (e *emitter) name(n *checker.Name) {
 		e.str("$option")
 	case n.Text == "true" || n.Text == "false":
 		e.str(n.Text)
+	case n.Text == "acquireRelease":
+		e.str("($acquire) => ($release) => AcquireRelease($acquire, ($resource, $exit) => FlatMap($app($release, $resource), ($finish) => $app($finish, $exit)))")
 	case n.Text == "succeed":
 		e.str("($v) => Succeed($v)")
 	case n.Text == "fail":
@@ -937,22 +968,14 @@ func (e *emitter) callEffect(n *checker.Call) {
 		if base, isName := selected.Value.(*checker.Name); isName && base.Text == "Ref" {
 			functions := map[string]string{"new": "RefNew", "get": "RefGet", "set": "RefSet", "eq": "RefEq"}
 			if runtimeFunction, known := functions[selected.Field]; known {
-				e.refCallEffectAt(runtimeFunction, n.Arguments, 0, nil)
+				e.refCallEffectAt(runtimeFunction, n.Arguments, 0, nil, n.Info().Type)
 				return
 			}
 		}
 	}
-	if named, ok := n.Function.(*checker.Name); ok && named.Text == "acquireRelease" && len(n.Arguments) == 2 {
-		e.str("AcquireRelease(")
-		e.effect(n.Arguments[0])
-		e.str(", ($resource, _exit) => $app(")
-		e.eager(n.Arguments[1])
-		e.str(", $resource))")
-		return
-	}
 	if named, ok := n.Function.(*checker.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 		e.str("FlatMap(")
-		e.effect(n.Arguments[0])
+		e.valueEffect(n.Arguments[0])
 		if named.Text == "succeed" {
 			e.str(", ($v) => Succeed($v))")
 		} else {
@@ -975,22 +998,26 @@ func (e *emitter) callEffect(n *checker.Call) {
 			e.str("))")
 		} else {
 			e.str(", ($fn) => FlatMap(")
-			e.effect(arg)
+			e.valueEffect(arg)
 			e.str(", ($arg) => $app($fn, $arg)))")
 		}
 	}
 }
 
-func (e *emitter) refCallEffectAt(runtimeFunction string, args []checker.Expr, i int, bound []string) {
+func (e *emitter) refCallEffectAt(runtimeFunction string, args []checker.Expr, i int, bound []string, result types.Type) {
 	if i == len(args) {
-		e.f("Succeed(%s(%s))", runtimeFunction, strings.Join(bound, ", "))
+		if isEffectType(result) {
+			e.f("%s(%s)", runtimeFunction, strings.Join(bound, ", "))
+		} else {
+			e.f("Succeed(%s(%s))", runtimeFunction, strings.Join(bound, ", "))
+		}
 		return
 	}
 	name := fmt.Sprintf("$a%d", i)
 	e.str("FlatMap(")
-	e.effect(args[i])
+	e.valueEffect(args[i])
 	e.f(", (%s) => ", name)
-	e.refCallEffectAt(runtimeFunction, args, i+1, append(append([]string{}, bound...), name))
+	e.refCallEffectAt(runtimeFunction, args, i+1, append(append([]string{}, bound...), name), result)
 	e.str(")")
 }
 
@@ -1016,7 +1043,7 @@ func (e *emitter) constructFields(ctor string, keys []string, fields map[string]
 	}
 	name := fmt.Sprintf("$f%d", i)
 	e.str("FlatMap(")
-	e.effect(fields[keys[i]])
+	e.valueEffect(fields[keys[i]])
 	e.f(", (%s) => ", name)
 	e.constructFields(ctor, keys, fields, i+1, append(append([]string{}, bound...), name))
 	e.str(")")

@@ -23,7 +23,8 @@ func TestPrint(t *testing.T) {
 		{"primitive float", Float, "float"},
 		{"primitive unit", Unit, "unit"},
 
-		{"type variable", Var{Name: "a"}, "?a"},
+		{"type variable", Var{Name: "a"}, "a"},
+		{"variable aliases reserve existing names", Arrow(Var{Name: "a"}, Arrow(Var{Name: "first/a"}, Var{Name: "second/a"})), "a -> a_ -> a__"},
 		{"named type", named("Io"), "Io"},
 
 		{"empty row is never", RowEmpty{}, "never"},

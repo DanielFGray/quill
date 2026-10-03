@@ -104,6 +104,7 @@ func (u *Unifier) Instantiate(t Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
 	}
+	m.effect = u.extendEffect
 	return m.mapType(t)
 }
 
@@ -146,6 +147,7 @@ func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
 	}
+	m.effect = u.extendEffect
 	out := Qualified{Type: m.mapType(u.Resolve(scheme.Type)), Predicates: make([]Predicate, len(scheme.Predicates))}
 	for i, predicate := range scheme.Predicates {
 		args := make([]Type, len(predicate.Args))
@@ -305,6 +307,7 @@ func (u *Unifier) resolve(t Type, mapBound func(Type) Type) Type {
 type typeMapper struct {
 	nodes    map[any]Type
 	variable func(Type) Type
+	effect   func(Apply) Apply
 }
 
 func (m *typeMapper) mapType(t Type) Type {
@@ -366,6 +369,12 @@ func (m *typeMapper) mapType(t Type) Type {
 	for i, child := range source {
 		parts[i] = m.mapType(child)
 	}
+	if app, ok := result.(Apply); ok && m.effect != nil {
+		result = m.effect(app)
+		if key != nil {
+			m.nodes[key] = result
+		}
+	}
 	return result
 }
 
@@ -419,8 +428,8 @@ type rowView struct {
 //   - a closed row in tail position is spliced in, because { a: A | { b: B } }
 //     and { a: A, b: B } are one row and refusing the first would push the same
 //     decision onto every other component;
-//   - a label that appears twice is refused, because a row is a set and two
-//     entries under one label have no meaning to choose between;
+//   - repeated record labels are refused; union labels are scoped and retain
+//     their first-occurrence order;
 //   - a chain that changes from record notation to union notation partway is
 //     refused, because the head cell says how the whole row prints and a chain
 //     with two answers has none.
@@ -472,13 +481,12 @@ func splitRow(t Type) (rowView, error) {
 	}
 }
 
-// done puts the members a walk collected in label order and refuses a label that
-// appears twice. A row is a set, so a row read in spine order is not in label
-// order and two entries under one label have no meaning to choose between.
+// done sorts labels stably, so scoped occurrences remain in spine order.
+// Records retain the unique-label discipline.
 func (v rowView) done() (rowView, error) {
 	slices.SortStableFunc(v.entries, byLabel)
 	for i := 1; i < len(v.entries); i++ {
-		if v.entries[i].Label == v.entries[i-1].Label {
+		if v.notation == recordNotation && v.entries[i].Label == v.entries[i-1].Label {
 			return rowView{}, fmt.Errorf("row label %s appears twice, and a row is a set", v.entries[i].Label)
 		}
 	}
@@ -532,4 +540,115 @@ func labelsOf(entries []Entry) []string {
 	}
 	slices.Sort(labels)
 	return labels
+}
+
+// extendEffect follows Koka Type/Operations.hs extend: closed effects become
+// extensible at each use. Record fields and ADT unions are unchanged.
+func (u *Unifier) extendEffect(t Apply) Apply {
+	r, e, a, ok := EffectParts(t)
+	if !ok {
+		return t
+	}
+	record, ok := r.(RecordType)
+	if !ok {
+		return t
+	}
+	return EffectOf(Record(u.OpenEffectRow(record.Row())), u.OpenEffectRow(e), a).(Apply)
+}
+
+// OpenEffectRow extends a closed effect row, preserving its label discipline.
+func (u *Unifier) OpenEffectRow(row Type) Type {
+	view, err := splitRow(row)
+	if err != nil {
+		return row
+	}
+	if _, closed := view.rest.(RowEmpty); !closed {
+		return row
+	}
+	var lacks []string
+	if view.notation == recordNotation {
+		lacks = labelsOf(view.entries)
+	}
+	return joinRow(view.notation, view.entries, u.fresh(true, lacks).typ())
+}
+
+// SimplifyEffectRows closes unconstrained tails at generalisation, preserving
+// rows reachable from function inputs.
+func (u *Unifier) SimplifyEffectRows(t Type) error {
+	t = u.Resolve(t)
+	protected := map[string]bool{}
+	walkType(t, func(node Type) {
+		if f, ok := node.(Func); ok {
+			walkType(f.Domain(), func(input Type) {
+				if v, ok := input.(RowVar); ok {
+					protected[v.Name] = true
+				}
+			})
+		}
+	})
+	return u.closeEffectTails(t, protected)
+}
+
+// CloseEffectRows closes all remaining tails at an effect boundary.
+func (u *Unifier) CloseEffectRows(t Type) error {
+	return u.closeEffectTails(u.Resolve(t), nil)
+}
+
+func (u *Unifier) closeEffectTails(t Type, protected map[string]bool) error {
+	var failure error
+	walkType(t, func(node Type) {
+		r, e, _, ok := EffectParts(node)
+		if !ok || failure != nil {
+			return
+		}
+		record, ok := r.(RecordType)
+		if !ok {
+			return
+		}
+		for _, row := range []Type{record.Row(), e} {
+			_, tail := collectRow(row)
+			if v, ok := tail.(RowVar); ok && !protected[v.Name] {
+				if err := u.Unify(v, RowEmpty{}); err != nil {
+					failure = err
+					return
+				}
+			}
+		}
+	})
+	return failure
+}
+
+// walkType visits each node once, including graph sharing and cycles.
+func walkType(t Type, visit func(Type)) {
+	seen := map[any]bool{}
+	var walk func(Type)
+	walk = func(t Type) {
+		key := nodeKey(t)
+		if key != nil && seen[key] {
+			return
+		}
+		if key != nil {
+			seen[key] = true
+		}
+		visit(t)
+		var children []Type
+		switch node := t.(type) {
+		case Apply:
+			children = node.Args
+		case ApplyVar:
+			children = append([]Type{node.Head}, node.Args...)
+		case Func:
+			children = node.parts
+		case RecordType:
+			children = node.parts
+		case RowExtend:
+			children = node.parts
+		case RowCase:
+			children = node.parts
+		}
+		for _, child := range children {
+			walk(child)
+		}
+	}
+	walk(t)
 }

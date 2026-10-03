@@ -152,8 +152,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			importedRows = append(importedRows, dep.publicRow)
 			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
 		}
-		program, diags := c.check(file)
-		diagnostics = append(diagnostics, diags...)
+		program, _ := c.check(file)
 		publicRow := modulePublicRow(file, program, c)
 		reqs := []types.Type{publicRow}
 		reqs = append(reqs, importedRows...)
@@ -163,7 +162,10 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			}
 		}
 		program.PublicRow = publicRow
-		program.Requirements = unionRows(reqs, true)
+		program.Requirements = c.composeRows(syntax.Span{}, reqs)
+		c.closeEffects(syntax.Span{}, "module requirements", types.EffectOf(types.Record(program.Requirements), types.RowEmpty{}, types.Unit))
+		program.Requirements = c.u.Resolve(program.Requirements)
+		diagnostics = append(diagnostics, c.diagnostics...)
 		program.Imports = importRefs
 		// Mark imported bindings so the emitter does not redefine them.
 		imported := map[string]bool{}
@@ -290,7 +292,9 @@ func modulePublicRow(file *syntax.File, program *Program, c *Checker) types.Type
 	if len(rows) == 0 {
 		return types.RowEmpty{}
 	}
-	return unionRows(rows, true)
+	row := c.composeRows(syntax.Span{}, rows)
+	c.closeEffects(syntax.Span{}, "public requirements", types.EffectOf(types.Record(row), types.RowEmpty{}, types.Unit))
+	return c.u.Resolve(row)
 }
 
 // requirementOf peels arrows to find an Effect's requirements row.

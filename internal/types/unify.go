@@ -485,10 +485,10 @@ func (u *Unifier) unifyRows(left, right Type) error {
 	if len(a.entries) > 0 && len(b.entries) > 0 && a.notation != b.notation {
 		return u.mismatch("one row is a record and the other is a union of cases")
 	}
-	if err := u.constrain(a.rest, labelsOf(a.entries)); err != nil {
+	if err := u.constrain(a.rest, rowLacks(a)); err != nil {
 		return err
 	}
-	if err := u.constrain(b.rest, labelsOf(b.entries)); err != nil {
+	if err := u.constrain(b.rest, rowLacks(b)); err != nil {
 		return err
 	}
 
@@ -576,9 +576,12 @@ func (u *Unifier) grow(rest Type, entries []Entry, notation rowNotation) (Type, 
 		return nil, fmt.Errorf("%s is a type variable and cannot stand for a row", rv.Name)
 	}
 
-	// The variable that stands for the rest afterwards must lack every label just
-	// put in, or a later unification would put one of them in a second time.
-	fresh := u.fresh(true, unionLabels(target.lacks, labelsOf(entries)))
+	// Record tails lack the labels just inserted; scoped error tails may repeat.
+	lacks := target.lacks
+	if notation == recordNotation {
+		lacks = unionLabels(lacks, labelsOf(entries))
+	}
+	fresh := u.fresh(true, lacks)
 	if err := u.bindRow(target, joinRow(notation, entries, fresh.typ())); err != nil {
 		return nil, err
 	}
@@ -627,7 +630,7 @@ func (u *Unifier) bindRow(target *variable, row Type) error {
 				"row variable " + target.name + " cannot hold " + entry.Label + ", which the row already has elsewhere")
 		}
 	}
-	if err := u.constrain(view.rest, unionLabels(target.lacks, labelsOf(view.entries))); err != nil {
+	if err := u.constrain(view.rest, unionLabels(target.lacks, rowLacks(view))); err != nil {
 		return err
 	}
 	u.record(func() { target.bound = nil })
@@ -789,7 +792,7 @@ func (u *Unifier) adjustRow(target *variable, row Type, seen map[any]bool) error
 	if err != nil {
 		return u.mismatch(err.Error())
 	}
-	if err := u.constrain(view.rest, labelsOf(view.entries)); err != nil {
+	if err := u.constrain(view.rest, rowLacks(view)); err != nil {
 		return err
 	}
 	if err := u.adjustSeen(target, view.rest, seen); err != nil {
@@ -887,4 +890,14 @@ func positionName(con Con, i int) string {
 		return con.Params[i].Name
 	}
 	return "argument " + strconv.Itoa(i+1)
+}
+
+// Case rows represent only Effect's E position and S13 error unions today.
+// That invariant lets notation select E's scoped labels versus R/record lacks.
+// A future general union type must choose its label discipline explicitly.
+func rowLacks(view rowView) []string {
+	if view.notation == unionNotation {
+		return nil
+	}
+	return labelsOf(view.entries)
 }

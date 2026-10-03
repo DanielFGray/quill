@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: effect-acquire-release-exit
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a first-class acquireRelease callback receives its resource and exit
+service observer : { released: int -> Exit<a> -> unit } host
+bracket = acquireRelease
+main = bracket(succeed(7), resource -> exit -> observer.released(resource, exit))
