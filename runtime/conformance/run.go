@@ -46,10 +46,12 @@ type Log struct{ Level int }
 // runtime finds it by, the key the JavaScript runtime finds it by, a read of it
 // into the corpus's error channel, and the two ways a case hands one over.
 type primitive struct {
-	key     string
-	read    func() runtime.Effect[any, corpusError]
-	build   func(json.RawMessage) (any, error)
-	provide func(runtime.Effect[any, corpusError], json.RawMessage) runtime.Effect[any, corpusError]
+	key            string
+	read           func() runtime.Effect[any, corpusError]
+	build          func(json.RawMessage) (any, error)
+	provide        func(runtime.Effect[any, corpusError], json.RawMessage) runtime.Effect[any, corpusError]
+	setDefault     func(*runtime.Defaults, runtime.Effect[any, corpusError])
+	setDefaultFrom func(*runtime.Defaults, *runtime.DefaultLayer, string)
 }
 
 // primitiveOf describes one host primitive, with the type the Go runtime finds it
@@ -83,6 +85,36 @@ func primitiveOf[T any](goType, key string) primitive {
 			}
 			return runtime.Provide(self, held)
 		},
+		setDefault: func(defaults *runtime.Defaults, build runtime.Effect[any, corpusError]) {
+			typed := runtime.FlatMap(build, func(v any) runtime.Effect[T, corpusError] {
+				held, ok := v.(T)
+				if !ok {
+					return runtime.Die[T, corpusError](fmt.Sprintf("a default for %s produced %T", goType, v))
+				}
+				return runtime.Succeed[T, corpusError](held)
+			})
+			runtime.SetDefault(defaults, runtime.Catch(typed, func(err corpusError) runtime.Effect[T, any] {
+				return runtime.Fail[T, any](err)
+			}))
+		},
+		setDefaultFrom: func(defaults *runtime.Defaults, layer *runtime.DefaultLayer, key string) {
+			runtime.SetDefaultFrom(defaults, layer, func(value any) (T, error) {
+				var zero T
+				record, ok := value.(map[string]any)
+				if !ok {
+					return zero, fmt.Errorf("a default for %s expected a record containing %q, found %T (%#v)", goType, key, value, value)
+				}
+				picked, found := record[key]
+				if !found {
+					return zero, fmt.Errorf("a default for %s expected a record containing %q, found %T (%#v)", goType, key, record, record)
+				}
+				result, ok := picked.(T)
+				if !ok {
+					return zero, fmt.Errorf("a default for %s expected field %q to have type %s, found %T (%#v)", goType, key, goType, picked, picked)
+				}
+				return result, nil
+			})
+		},
 	}
 }
 
@@ -103,8 +135,11 @@ var primitives = map[string]primitive{
 // of what this call is doing.
 func serviceEffect[T any](s runtime.Effect[T, any]) runtime.Effect[any, corpusError] {
 	widened := runtime.Map(s, func(v T) any { return v })
-	return runtime.Catch(widened, func(any) runtime.Effect[any, corpusError] {
-		return runtime.Succeed[any, corpusError](nil)
+	return runtime.Catch(widened, func(e any) runtime.Effect[any, corpusError] {
+		if err, ok := e.(corpusError); ok {
+			return runtime.Fail[any, corpusError](err)
+		}
+		return runtime.Die[any, corpusError](e)
 	})
 }
 
@@ -145,9 +180,19 @@ type Spec struct {
 	Why      string
 	Observed bool
 	Services []Service
+	Defaults []Default
 	Script   []Step
 	Program  Node
 	Expected Expect
+}
+
+// Default is one entry of the run's default table. GoType and Key match a
+// Service; Program is the layer that produces that value on first read.
+type Default struct {
+	GoType  string
+	Key     string
+	Layer   string
+	Program Node
 }
 
 // Service is one entry the host's row carries. GoType is the Go type the Go
@@ -330,6 +375,7 @@ type caseSpec struct {
 	Why      string          `json:"why"`
 	Observed bool            `json:"observed,omitempty"`
 	Services []serviceSpec   `json:"services,omitempty"`
+	Defaults []defaultSpec   `json:"defaults,omitempty"`
 	Script   []stepSpec      `json:"script,omitempty"`
 	Program  Node            `json:"program"`
 	Expected jsonExpectation `json:"expected"`
@@ -339,6 +385,13 @@ type serviceSpec struct {
 	GoType string          `json:"goType"`
 	Key    string          `json:"key"`
 	Value  json.RawMessage `json:"value"`
+}
+
+type defaultSpec struct {
+	GoType  string `json:"goType"`
+	Key     string `json:"key"`
+	Layer   string `json:"layer,omitempty"`
+	Program Node   `json:"program"`
 }
 
 type stepSpec struct {
@@ -457,6 +510,19 @@ func check(c caseSpec) (Spec, error) {
 		}
 		spec.Services = append(spec.Services, Service{GoType: entry.GoType, Key: entry.Key, Value: entry.Value})
 	}
+	for _, entry := range c.Defaults {
+		known, ok := primitives[entry.GoType]
+		if !ok {
+			return Spec{}, fmt.Errorf("case %q defaults the primitive %q, and this harness has no Go type for it", c.Name, entry.GoType)
+		}
+		if known.key != entry.Key {
+			return Spec{}, fmt.Errorf("case %q defaults the Go type %s under the key %q, and the Go type %s is read under the key %q", c.Name, entry.GoType, entry.Key, entry.GoType, known.key)
+		}
+		if entry.Program.Tag == "" {
+			return Spec{}, fmt.Errorf("case %q defaults %s with no program", c.Name, entry.Key)
+		}
+		spec.Defaults = append(spec.Defaults, Default{GoType: entry.GoType, Key: entry.Key, Layer: entry.Layer, Program: entry.Program})
+	}
 	for i, step := range c.Script {
 		switch {
 		case step.Cancel != nil:
@@ -559,14 +625,36 @@ func runCase(spec Spec) (Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	defaults := runtime.NewDefaults()
+	layers := map[string]*runtime.DefaultLayer{}
+	for _, entry := range spec.Defaults {
+		service := primitives[entry.GoType]
+		if entry.Layer == "" {
+			service.setDefault(defaults, b.build(entry.Program, nil))
+			continue
+		}
+		layer := layers[entry.Layer]
+		if layer == nil {
+			layer = runtime.NewDefaultLayer(b.build(entry.Program, nil))
+			layers[entry.Layer] = layer
+		}
+		service.setDefaultFrom(defaults, layer, entry.Key)
+	}
 
 	if len(spec.Script) == 0 {
-		result := render(spec, b.log, runtime.Run(program, host), nil)
+		scheduler := runtime.NewScheduler(host, defaults)
+		fiber := scheduler.ForkMain(program)
+		scheduler.Run()
+		exit, finished := fiber.Exit()
+		if !finished {
+			exit = runtime.Failed[any, corpusError](runtime.DieCause[corpusError](errors.New("the computation parked and nothing woke it")))
+		}
+		result := render(spec, b.log, exit, nil)
 		return result, b.problem
 	}
 
-	scheduler := runtime.NewScheduler(host)
-	fiber := scheduler.Fork(program)
+	scheduler := runtime.NewScheduler(host, defaults)
+	fiber := scheduler.ForkMain(program)
 	watched := watchList(spec.Expected.ReleasesAfterEachRun)
 	snapshots := make([]map[string]int, 0, len(spec.Script)+1)
 	scheduler.Run()
@@ -1158,6 +1246,20 @@ func (b *builder) value(n Node, arg any) (any, error) {
 			return nil, err
 		}
 		return text + word, nil
+	case "clock":
+		of, err := needNode(n.Of, n.Tag, "of")
+		if err != nil {
+			return nil, err
+		}
+		held, err := b.value(of, arg)
+		if err != nil {
+			return nil, err
+		}
+		hour, err := asInt(held, n.Tag)
+		if err != nil {
+			return nil, err
+		}
+		return Clock{Hour: hour}, nil
 	}
 	return nil, fmt.Errorf("%q is not a value, so it cannot be read as one", n.Tag)
 }
@@ -1332,15 +1434,37 @@ func buildError(raw json.RawMessage, tag, field string) (corpusError, error) {
 // valueShape is every shape a corpus value can be, in one place, so a value with a
 // field no shape has is refused where it is read rather than quietly dropped.
 type valueShape struct {
-	Tag   string `json:"tag"`
-	Hour  int    `json:"hour,omitempty"`
-	Level int    `json:"level,omitempty"`
-	Key   string `json:"key,omitempty"`
-	Why   string `json:"why,omitempty"`
+	Tag   string          `json:"tag"`
+	Hour  int             `json:"hour,omitempty"`
+	Level int             `json:"level,omitempty"`
+	Key   string          `json:"key,omitempty"`
+	Why   string          `json:"why,omitempty"`
+	Clock json.RawMessage `json:"clock,omitempty"`
+	Log   json.RawMessage `json:"log,omitempty"`
 }
 
 func (s valueShape) value() (any, error) {
 	switch s.Tag {
+	case "":
+		record := map[string]any{}
+		if len(s.Clock) > 0 {
+			value, err := decodeValue(s.Clock)
+			if err != nil {
+				return nil, err
+			}
+			record["clock"] = value
+		}
+		if len(s.Log) > 0 {
+			value, err := decodeValue(s.Log)
+			if err != nil {
+				return nil, err
+			}
+			record["log"] = value
+		}
+		if len(record) == 0 {
+			return nil, errors.New("the corpus object has no supported fields")
+		}
+		return record, nil
 	case "Clock":
 		return Clock{Hour: s.Hour}, nil
 	case "Log":

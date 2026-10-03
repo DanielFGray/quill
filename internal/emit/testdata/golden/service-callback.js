@@ -15,5 +15,5 @@ export function run($host = new Map()) {
   const $services = new Map($host);
   const $host0 = $services.get("array");
   if ($host0 !== undefined) $services.set("array", { "map": ($a0) => ($a1) => (() => { const $value = $host0["map"]($adapt(2, $a0), $a1); return $value && $value.program ? $value : Sync(() => Ok($value)); })() });
-  return Run(Scoped(main), $services);
+  return Run(main, $services);
 }

@@ -9,10 +9,12 @@ import (
 // host's row of primitives and returns the exit. Nothing in an Effect happens
 // before this. A computation that parks and is never woken is a bug, and this
 // runtime waits for nothing, so Run reports it as a defect instead of blocking
-// forever on an operation that will not come.
-func Run[A, E any](self Effect[A, E], host Services) Exit[A, E] {
-	scheduler := NewScheduler(host)
-	f := scheduler.Fork(self)
+// forever on an operation that will not come. Run owns the scheduler's root
+// Scope, which it closes after self exits so default resources release after the
+// body, in reverse acquisition order.
+func Run[A, E any](self Effect[A, E], host Services, defaults *Defaults) Exit[A, E] {
+	scheduler := NewScheduler(host, defaults)
+	f := scheduler.ForkMain(self)
 	scheduler.Run()
 	exit, finished := f.Exit()
 	if !finished {
@@ -29,15 +31,19 @@ func Run[A, E any](self Effect[A, E], host Services) Exit[A, E] {
 // is ready runs, and a fiber that is not, does not. Being single-threaded is also
 // what lets a test assert the order of things without waiting for anything.
 type Scheduler struct {
-	host   Services
-	queue  []*fiber
-	head   int
-	nextID FiberID
+	host      Services
+	queue     []*fiber
+	head      int
+	nextID    FiberID
+	defaults  *Defaults
+	rootScope *Scope
 }
 
-// NewScheduler returns a scheduler with no fibers. The host's row of primitives is
-// what a Service read finds when no provide has supplied a value of that type.
-func NewScheduler(host Services) *Scheduler { return &Scheduler{host: host} }
+// NewScheduler returns a scheduler with no fibers. The defaults table belongs to
+// this scheduler for its life.
+func NewScheduler(host Services, defaults *Defaults) *Scheduler {
+	return &Scheduler{host: host, defaults: defaults, rootScope: NewScope()}
+}
 
 // Fork starts a fiber for self. The fiber runs when the scheduler runs, not now,
 // and it is scheduled in the order it was forked.
@@ -46,6 +52,12 @@ func (s *Scheduler) Fork[A, E any](self Effect[A, E]) *Fiber[A, E] {
 	f := &fiber{id: s.nextID, current: self.program, host: s.host, scheduler: s}
 	s.enqueue(f)
 	return &Fiber[A, E]{fiber: f}
+}
+
+// ForkMain starts self as this run's main fiber. Its root Scope is installed
+// before the body and closed after the body exits.
+func (s *Scheduler) ForkMain[A, E any](self Effect[A, E]) *Fiber[A, E] {
+	return s.Fork(withScope(self, s.rootScope))
 }
 
 // Run runs fibers until none of them can make progress. It returns with parked

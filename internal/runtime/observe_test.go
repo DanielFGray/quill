@@ -17,7 +17,7 @@ func observed(build func() Effect[int, appError]) ([]Event, Exit[int, appError])
 	})
 	program := build()
 	restore()
-	return heard, Run(program, "host")
+	return heard, Run(program, "host", NewDefaults())
 }
 
 func failWith(e appError) Effect[int, appError] { return Fail[int, appError](e) }
@@ -78,7 +78,7 @@ func TestAServiceReadReportsALookupLabelledWithItsType(t *testing.T) {
 	restore := Observe(Observer{Report: func(e Event) { heard = append(heard, e) }})
 	program := Service[string]()
 	restore()
-	Run(program, "host")
+	Run(program, "host", NewDefaults())
 	want := []Event{{Kind: Lookup, Label: "string"}}
 	if !reflect.DeepEqual(heard, want) {
 		t.Errorf("want %+v, got %+v", want, heard)
@@ -107,7 +107,7 @@ func TestANodeBuiltWithNoObserverReportsNothingEvenIfOneIsInstalledWhenItRuns(t 
 	var heard []Event
 	restore := Observe(Observer{Report: func(e Event) { heard = append(heard, e) }})
 	defer restore()
-	Run(program, nil)
+	Run(program, nil, NewDefaults())
 	if len(heard) != 0 {
 		t.Errorf("want no events from nodes built before the observer, got %+v", heard)
 	}
@@ -117,11 +117,11 @@ func TestRestoreGivesTheNextProgramTheObserverBeforeIt(t *testing.T) {
 	var outer, inner []Event
 	restoreOuter := Observe(Observer{Report: func(e Event) { outer = append(outer, e) }})
 	restoreInner := Observe(Observer{Report: func(e Event) { inner = append(inner, e) }})
-	Run(failWith(notFound{"a"}), nil)
+	Run(failWith(notFound{"a"}), nil, NewDefaults())
 	restoreInner()
-	Run(failWith(notFound{"b"}), nil)
+	Run(failWith(notFound{"b"}), nil, NewDefaults())
 	restoreOuter()
-	Run(failWith(notFound{"c"}), nil)
+	Run(failWith(notFound{"c"}), nil, NewDefaults())
 	if len(inner) != 1 || len(outer) != 1 || observer != nil {
 		t.Errorf("want one event each and no observer left, got inner %d, outer %d, installed %v", len(inner), len(outer), observer != nil)
 	}

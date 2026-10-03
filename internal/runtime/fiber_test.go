@@ -5,7 +5,7 @@ import "testing"
 // Nothing in an Effect runs before the scheduler runs, and a ready fiber runs all
 // the way to its result.
 func TestASchedulerRunsAReadyFiberToCompletion(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(FlatMap(pure(1), func(n int) Effect[int, testErr] { return pure(n + 1) }))
 
 	if _, finished := f.Exit(); finished {
@@ -30,7 +30,7 @@ func TestASchedulerRunsFibersInTheOrderTheyWereForked(t *testing.T) {
 		return Sync(func() Result[any, testErr] { log.note(name); return Ok[any, testErr](nil) })
 	}
 
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	first := scheduler.Fork(note("first"))
 	second := scheduler.Fork(note("second"))
 	third := scheduler.Fork(note("third"))
@@ -49,7 +49,7 @@ func TestASchedulerRunsFibersInTheOrderTheyWereForked(t *testing.T) {
 // A fiber parked on a host operation does not hold up the others: a parked fiber
 // is not progress, and the queue moves on.
 func TestAParkedFiberDoesNotHoldUpTheOthers(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	parked := scheduler.Fork(Callback(func(Done[int, testErr]) Effect[any, testErr] {
 		return Effect[any, testErr]{}
 	}))
@@ -68,7 +68,7 @@ func TestAParkedFiberDoesNotHoldUpTheOthers(t *testing.T) {
 // An interruption is a cause, not a typed failure, and it names the fiber it
 // stopped.
 func TestInterruptionIsACauseAndNotAFailure(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(Interrupt[any, testErr]())
 	scheduler.Run()
 
@@ -91,7 +91,7 @@ func TestInterruptionIsACauseAndNotAFailure(t *testing.T) {
 // Cancelling a fiber that has already finished changes nothing. The operation it
 // was waiting on, if it had one, cannot be used to reopen it either.
 func TestCancellingAFinishedFiberChangesNothing(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(pure("done"))
 	scheduler.Run()
 	before := mustExit(t, f)
@@ -111,7 +111,7 @@ func TestCancellingAFinishedFiberChangesNothing(t *testing.T) {
 // Fibers on one scheduler have distinct ids, so an interruption says which fiber
 // it stopped.
 func TestFibersOnOneSchedulerHaveDistinctIDs(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	first := scheduler.Fork(pure(1))
 	second := scheduler.Fork(pure(2))
 	if first.ID() == second.ID() {
@@ -124,7 +124,7 @@ func TestFibersOnOneSchedulerHaveDistinctIDs(t *testing.T) {
 func TestRunReportsAComputationThatNeverFinishesAsADefect(t *testing.T) {
 	c := causeOf[any, testErr](t, Run(Callback(func(Done[any, testErr]) Effect[any, testErr] {
 		return Effect[any, testErr]{}
-	}), nil))
+	}), nil, NewDefaults()))
 	if !c.IsDefect() {
 		t.Fatalf("want a defect for a computation that never finishes, got %v", c)
 	}

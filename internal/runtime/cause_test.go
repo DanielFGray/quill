@@ -3,7 +3,7 @@ package runtime
 import "testing"
 
 func TestDieIsADefectAndNotATypedFailure(t *testing.T) {
-	exit := Run(Die[any, testErr]("index out of range"), nil)
+	exit := Run(Die[any, testErr]("index out of range"), nil, NewDefaults())
 	if exit.IsSuccess() {
 		t.Fatal("a defect reported a value")
 	}
@@ -27,7 +27,7 @@ func TestDieIsADefectAndNotATypedFailure(t *testing.T) {
 }
 
 func TestFailIsATypedFailureAndNotADefect(t *testing.T) {
-	exit := Run(Fail[any, testErr](testErr{"no such key"}), nil)
+	exit := Run(Fail[any, testErr](testErr{"no such key"}), nil, NewDefaults())
 	if exit.IsSuccess() {
 		t.Fatal("a typed failure reported a value")
 	}
@@ -62,7 +62,7 @@ func TestAnUnhandledTypedFailureStaysATypedFailure(t *testing.T) {
 	exit := Run(CatchTag(inner, "NotFound", func(appError) Effect[any, appError] {
 		t.Error("a catchTag for another tag handled this failure")
 		return tagged[any](nil)
-	}), nil)
+	}), nil, NewDefaults())
 
 	c := causeOf[any, appError](t, exit)
 	if !c.IsFailure() {

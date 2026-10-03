@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: service-default-tag-error-unhandled
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: service logger default layer defaultLogger has errors (DefaultError | OtherDefaultError); the default must handle its errors or the service must be supplied with provide
+-- feature: service-declarations
+-- role: must-reject
+error DefaultError { why: string }
+error OtherDefaultError { why: string }
+service logger : { writeLog: string -> unit } default defaultLogger
+defaultLogger : Effect<{}, (DefaultError | OtherDefaultError), { logger: { writeLog: string -> unit } }>
+defaultLogger = fail(DefaultError { why: "default failed" })
+main = logger.writeLog("use default")

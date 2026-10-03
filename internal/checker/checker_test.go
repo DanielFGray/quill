@@ -406,11 +406,13 @@ service out : { printLine: string -> unit } host
 main = match work {
   Stop { message: m } -> out.printLine(m)
 }
+
 work = do {
   out.printLine("before"),
   fail(Stop { message: "x" }),
   out.printLine("after")
 }
+
 `)
 	if len(diagnostics) > 0 {
 		t.Fatalf("unexpected diagnostics: %v", diagnostics)
@@ -419,4 +421,20 @@ work = do {
 	if _, _, _, ok := types.EffectParts(scrutinee); !ok {
 		t.Fatalf("scrutinee type is %s, want an Effect", types.Print(scrutinee))
 	}
+}
+
+func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
+	source, err := os.ReadFile("../../regress/service-default-tag-error-unhandled.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, diagnostics := checkSource(t, string(source))
+	for _, diagnostic := range diagnostics {
+		if strings.Contains(diagnostic.Message, "S18: service logger default layer defaultLogger has errors") &&
+			strings.Contains(diagnostic.Message, "DefaultError") &&
+			strings.Contains(diagnostic.Message, "the default must handle its errors or the service must be supplied with provide") {
+			return
+		}
+	}
+	t.Fatalf("missing S18 default error diagnostic: %v", diagnostics)
 }

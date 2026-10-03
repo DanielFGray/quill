@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: service-quill-default-release
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: A default's acquireRelease resource is released after main's body, in reverse acquisition order.
+service observer : { record: string -> unit } host
+service logger : { writeLog: string -> unit } default defaultLogger
+defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
+defaultLogger = do {
+  acquireRelease(succeed(1), ignored -> exit -> observer.record("release logger")),
+  succeed({ logger: { writeLog: message -> () } })
+}
+main = do {
+  logger.writeLog("use"),
+  observer.record("body")
+}

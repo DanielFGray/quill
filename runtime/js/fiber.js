@@ -2,6 +2,7 @@ import { DieCause, InterruptCause, CombineCause, Succeeded, Failed } from './cau
 import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram } from './effect.js';
 import { masked } from './mask.js';
 import { awaitFibers } from './fork.js';
+import { NewScope, withScope } from './scope.js';
 
 // The two defects the machine raises about itself. Only a step that returned
 // nothing, or a function that returned a zero Effect, can produce the first, and
@@ -13,10 +14,12 @@ const PARKED_FOREVER = 'the computation parked and nothing woke it';
 // host's row of primitives and returns the exit. Nothing in an Effect happens
 // before this. A computation that parks and is never woken is a bug, and this
 // runtime waits for nothing, so Run reports it as a defect instead of blocking
-// forever on an operation that will not come.
-function Run(self, host = new Map()) {
-  const scheduler = new Scheduler(host);
-  const fiber = scheduler.Fork(self);
+// forever on an operation that will not come. The run owns its root Scope: open
+// before self, closed after, so default acquireRelease resources release after
+// main's body.
+function Run(self, host = new Map(), defaults = new Map()) {
+  const scheduler = new Scheduler(host, defaults);
+  const fiber = scheduler.ForkMain(self);
   scheduler.Run();
   const [exit, finished] = fiber.exit();
   if (!finished) {
@@ -38,8 +41,11 @@ function Run(self, host = new Map()) {
 // class cannot keep one class's private field from another. The public surface is
 // index.js, which exports the class and nothing else.
 class Scheduler {
-  constructor(host = new Map()) {
+  constructor(host = new Map(), defaults = new Map()) {
     this.host = host;
+    this.defaults = defaults;
+    this.memo = new Map();
+    this.rootScope = NewScope();
     this.queue = [];
     this.head = 0;
     this.nextID = 0;
@@ -52,6 +58,12 @@ class Scheduler {
     const fiber = new Fiber(this.nextID, self.program, this.host, this);
     this.enqueue(fiber);
     return fiber;
+  }
+
+  // ForkMain starts self as this run's main fiber. Its root Scope is installed
+  // before the body and closed after the body exits.
+  ForkMain(self) {
+    return this.Fork(withScope(self, this.rootScope));
   }
 
   // Run runs fibers until none of them can make progress. It returns with parked

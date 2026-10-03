@@ -38,8 +38,11 @@ func AcquireRelease[A, E any](acquire Effect[A, E], release func(A, Exit[any, an
 // Scoped installs a fresh scope and restores the preceding services before close,
 // as Effect 4 internal/effect.ts scoped does. Finalizers capture their own context.
 func Scoped[A, E any](self Effect[A, E]) Effect[A, E] {
+	return withScope(self, NewScope())
+}
+
+func withScope[A, E any](self Effect[A, E], scope *Scope) Effect[A, E] {
 	return fromProgram[A, E](stepProgram(func(f *fiber) program {
-		scope := NewScope()
 		previous := f.provided
 		f.provided = append(append([]any(nil), previous...), scope)
 		f.onLeave(func(outcome program) program {

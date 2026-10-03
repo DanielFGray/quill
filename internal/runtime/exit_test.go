@@ -11,7 +11,7 @@ func TestNoGoroutineSurvivesARun(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		Run(Callback(func(Done[int, testErr]) Effect[any, testErr] {
 			return Effect[any, testErr]{}
-		}), nil)
+		}), nil, NewDefaults())
 	}
 	after := runtime.NumGoroutine()
 	if after > before+1 {
@@ -25,7 +25,7 @@ func TestNoGoroutineSurvivesARun(t *testing.T) {
 // and report success.
 func TestALateResultAfterACancelCannotReportSuccess(t *testing.T) {
 	var wake Done[int, testErr]
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[int, testErr] {
 			return FlatMap(Callback(func(done Done[int, testErr]) Effect[any, testErr] {
@@ -64,7 +64,7 @@ func TestALateResultAfterACancelCannotReportSuccess(t *testing.T) {
 // the cause names: an interruption names the fiber it stopped, and a caller has to
 // be able to tell which fiber was cancelled.
 func TestAnInterruptionNamesTheFiberItStopped(t *testing.T) {
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	first := scheduler.Fork(Interrupt[any, testErr]())
 	second := scheduler.Fork(Interrupt[any, testErr]())
 	scheduler.Run()
@@ -96,7 +96,7 @@ func TestBothReleasesRunWhenCancelledWhileTheInnerScopeIsParked(t *testing.T) {
 		},
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("inner"); return pure[any](nil) },
 	)
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(AcquireUseRelease(pure("outer"),
 		func(string) Effect[any, testErr] { return inner },
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("outer"); return pure[any](nil) },
@@ -184,7 +184,7 @@ func TestAnEffectIsADescriptionAndCanBeRunTwice(t *testing.T) {
 		func(string, Exit[any, any]) Effect[any, testErr] { released++; return pure[any](nil) },
 	)
 	for run := 1; run <= 2; run++ {
-		if got := value(t, Run(effect, nil)); got != 7 {
+		if got := value(t, Run(effect, nil, NewDefaults())); got != 7 {
 			t.Errorf("run %d: want 7, got %d", run, got)
 		}
 	}

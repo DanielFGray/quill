@@ -32,7 +32,7 @@ func TestNestedBracketsDoNotUseTheStack(t *testing.T) {
 			return nest(depth)
 		},
 		func(any, Exit[any, any]) Effect[any, testErr] { return pure[any](nil) },
-	), nil)
+	), nil, NewDefaults())
 
 	if got := value(t, exit); got != "leaf" {
 		t.Errorf("want the innermost value, got %v", got)

@@ -4,14 +4,14 @@ import "testing"
 
 func TestDeferredWakesEveryWaiterWithTheSameCompletion(t *testing.T) {
 	cell := NewDeferred[int, testErr]()
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	waiters := []*Fiber[int, testErr]{scheduler.Fork(cell.Await()), scheduler.Fork(cell.Await())}
 	scheduler.Run()
 	if _, done := waiters[0].Exit(); done {
 		t.Fatal("an empty Deferred completed an awaiter")
 	}
 	completion := cell.Done(Succeeded[int, testErr](42))
-	if !value(t, Run(completion, nil)) {
+	if !value(t, Run(completion, nil, NewDefaults())) {
 		t.Fatal("the first completion was rejected")
 	}
 	scheduler.Run()
@@ -20,14 +20,14 @@ func TestDeferredWakesEveryWaiterWithTheSameCompletion(t *testing.T) {
 			t.Errorf("want 42, got %d", got)
 		}
 	}
-	if value(t, Run(cell.Done(Succeeded[int, testErr](7)), nil)) {
+	if value(t, Run(cell.Done(Succeeded[int, testErr](7)), nil, NewDefaults())) {
 		t.Fatal("a second completion was accepted")
 	}
 }
 
 func TestInterruptedDeferredWaiterDoesNotCompleteOrPoisonCell(t *testing.T) {
 	cell := NewDeferred[int, testErr]()
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	interrupted := scheduler.Fork(cell.Await())
 	survivor := scheduler.Fork(cell.Await())
 	scheduler.Run()
@@ -39,7 +39,7 @@ func TestInterruptedDeferredWaiterDoesNotCompleteOrPoisonCell(t *testing.T) {
 	if _, done := survivor.Exit(); done {
 		t.Fatal("interrupting one waiter completed another")
 	}
-	if !value(t, Run(cell.Done(Succeeded[int, testErr](9)), nil)) {
+	if !value(t, Run(cell.Done(Succeeded[int, testErr](9)), nil, NewDefaults())) {
 		t.Fatal("the interrupted waiter poisoned the Deferred")
 	}
 	scheduler.Run()
@@ -61,10 +61,10 @@ func TestDeferredPropagatesFailureDefectAndInterruption(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			cell := NewDeferred[int, testErr]()
-			scheduler := NewScheduler(nil)
+			scheduler := NewScheduler(nil, NewDefaults())
 			waiter := scheduler.Fork(cell.Await())
 			scheduler.Run()
-			if !value(t, Run(cell.Done(test.exit), nil)) {
+			if !value(t, Run(cell.Done(test.exit), nil, NewDefaults())) {
 				t.Fatal("completion was rejected")
 			}
 			scheduler.Run()
@@ -78,20 +78,20 @@ func TestDeferredPropagatesFailureDefectAndInterruption(t *testing.T) {
 
 func TestDeferredCompletionMethodsAndPoll(t *testing.T) {
 	cell := NewDeferred[int, testErr]()
-	if got := value(t, Run(cell.IsDone(), nil)); got {
+	if got := value(t, Run(cell.IsDone(), nil, NewDefaults())); got {
 		t.Fatal("a new Deferred is done")
 	}
-	if got := value(t, Run(cell.Poll(), nil)); got != nil {
+	if got := value(t, Run(cell.Poll(), nil, NewDefaults())); got != nil {
 		t.Fatal("an empty Deferred has a completion")
 	}
-	if !value(t, Run(cell.Succeed(42), nil)) {
+	if !value(t, Run(cell.Succeed(42), nil, NewDefaults())) {
 		t.Fatal("succeed did not complete the Deferred")
 	}
-	completed := value(t, Run(cell.Poll(), nil))
-	if completed == nil || value(t, Run(*completed, nil)) != 42 {
+	completed := value(t, Run(cell.Poll(), nil, NewDefaults()))
+	if completed == nil || value(t, Run(*completed, nil, NewDefaults())) != 42 {
 		t.Fatal("poll did not return the stored completion")
 	}
-	if value(t, Run(cell.Fail(testErr{"late"}), nil)) {
+	if value(t, Run(cell.Fail(testErr{"late"}), nil, NewDefaults())) {
 		t.Fatal("fail replaced a completed Deferred")
 	}
 }
@@ -109,10 +109,10 @@ func TestDeferredFailDieAndInterruptMethods(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			d := NewDeferred[int, testErr]()
-			if !value(t, Run(test.complete(d), nil)) {
+			if !value(t, Run(test.complete(d), nil, NewDefaults())) {
 				t.Fatal("completion was rejected")
 			}
-			exit := Run(d.Await(), nil)
+			exit := Run(d.Await(), nil, NewDefaults())
 			cause, failed := exit.Cause()
 			if !failed || !test.check(cause) {
 				t.Fatalf("completion cause did not match: %v", cause)

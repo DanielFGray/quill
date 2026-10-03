@@ -666,7 +666,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	defaultSpecs, defaultFor, hostServices := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}
-	selectMainRequirements := program.Main != nil
 	if program.Main != nil {
 		c.resolveTypes(program.Main.Value)
 		c.elaborateDictionaries(program.Main.Value, nil)
@@ -678,9 +677,13 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 		}
 	}
-	defaultGraph := c.buildLayerGraph(defaultSpecs, mainRequirements, selectMainRequirements, hostServices, defaultFor, "service default", mainSpan)
+	program.DefaultLayers = c.checkDefaultLayers(defaultSpecs, defaultFor, hostServices, mainRequirements, mainSpan)
+	// Main's error boundary applies to effects in its body. Default layer errors
+	// are rejected separately by checkDefaultLayers.
 	if program.Main != nil {
-		program.DefaultLayers = defaultGraph.layers
+		if _, errRow, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok && !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
+			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
+		}
 	}
 	for label, service := range c.services {
 		if !service.host {
@@ -708,11 +711,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
 		}
-		if _, errRow, _, ok := types.EffectParts(t); ok {
-			if !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
-				c.report(m.Span, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
-			}
-		} else {
+		if _, _, _, ok := types.EffectParts(t); !ok {
 			c.report(m.Span, "main", "S4: main must have an Effect type", t, nil)
 		}
 		return Binding{Name: "main", Type: t, Value: e}
@@ -810,7 +809,7 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 		binding, exists := byName[service.defaultLayer]
 		if !exists {
 			if typ, imported := c.env[service.defaultLayer]; imported {
-				binding = Binding{Name: service.defaultLayer, Type: c.u.Resolve(typ), Value: &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(typ)}, Text: service.defaultLayer}, Imported: true}
+				binding = Binding{Name: service.defaultLayer, Type: c.u.Resolve(typ), Imported: true}
 				exists = true
 			}
 		}
@@ -822,14 +821,58 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 			c.report(service.span, label, "S18: service default must have an Effect type", c.u.Resolve(binding.Type), nil)
 			continue
 		}
-		specs = append(specs, layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: binding.Value, span: service.span})
+		refSpan := service.span
+		if binding.Value != nil {
+			refSpan = binding.Value.Info().Span
+		}
+		ref := &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(binding.Type), Span: refSpan}, Text: service.defaultLayer}
+		specs = append(specs, layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: ref, span: service.span})
 		byLayer[service.defaultLayer] = true
 		defaults[label] = service.defaultLayer
 	}
 	return specs, defaults, hosts
 }
 
-func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots bool, hosts map[string]bool, defaults map[string]string, context string, span syntax.Span) layerGraph {
+func (c *Checker) buildLayerGraph(specs []layerSpec, span syntax.Span) layerGraph {
+	graph := c.defineLayerGraph(specs, "provide")
+	c.unifyLayerNeeds(graph, span)
+	c.orderLayerGraph(&graph, span, "S18: provide: cyclic service ")
+	return graph
+}
+
+func (c *Checker) checkDefaultLayers(specs []layerSpec, defaultFor map[string]string, hosts map[string]bool, mainRequirements []string, mainSpan syntax.Span) []Layer {
+	graph := c.defineLayerGraph(specs, "service default")
+	serviceLabels := make([]string, 0, len(defaultFor))
+	for label := range defaultFor {
+		serviceLabels = append(serviceLabels, label)
+	}
+	sort.Strings(serviceLabels)
+	for _, label := range serviceLabels {
+		layerName := defaultFor[label]
+		definition := graph.definitions[layerName]
+		if definition == nil || serviceType(definition.provides, label) == nil {
+			service := c.services[label]
+			c.report(service.span, label, "S18: service default layer must provide service "+label, nil, nil)
+			continue
+		}
+		errors := c.u.Resolve(definition.errors)
+		if !types.Equal(errors, types.RowEmpty{}) {
+			service := c.services[label]
+			c.report(service.span, label, "S18: service "+label+" default layer "+layerName+" has errors "+types.Print(errors)+"; the default must handle its errors or the service must be supplied with provide", errors, types.RowEmpty{})
+		}
+	}
+	c.unifyLayerNeeds(graph, mainSpan)
+	c.orderLayerGraph(&graph, mainSpan, "S18: cyclic service default involving ")
+	for _, label := range mainRequirements {
+		if hosts[label] || defaultFor[label] != "" {
+			continue
+		}
+		c.report(mainSpan, label, "S18: missing service "+label+" at main", nil, nil)
+	}
+	return graph.layers
+}
+
+func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 	graph := layerGraph{definitions: map[string]*layerDefinition{}, providers: map[string]string{}}
 	sortedSpecs := append([]layerSpec(nil), specs...)
 	sort.Slice(sortedSpecs, func(i, j int) bool { return sortedSpecs[i].name < sortedSpecs[j].name })
@@ -839,31 +882,29 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots
 		graph.definitions[spec.name] = definition
 		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
 		if !isEffect {
-			if context == "provide" {
-				c.report(spec.span, spec.name, "S18: provide: layer must be an Effect", spec.typ, nil)
-			}
+			c.report(spec.span, spec.name, "S18: "+kind+": layer must be an Effect", spec.typ, nil)
 			continue
 		}
 		definition.errors = errors
 		graph.errors = append(graph.errors, errors)
-		reqEntries, reqTail, reqOK := c.recordShape(spec.span, context+" layer "+spec.name+" requirements", types.Record(requirements))
+		reqEntries, reqTail, reqOK := c.recordShape(spec.span, kind+" layer "+spec.name+" requirements", types.Record(requirements))
 		if reqOK {
 			if !types.Equal(c.u.Resolve(reqTail), types.RowEmpty{}) {
-				c.report(spec.span, spec.name, "S18: "+context+" layer requirements must be closed", reqTail, types.RowEmpty{})
+				c.report(spec.span, spec.name, "S18: "+kind+" layer requirements must be closed", reqTail, types.RowEmpty{})
 			}
 			for _, required := range reqEntries {
 				definition.needs[required.Label] = c.u.Resolve(required.Type)
 			}
 		}
-		providedEntries, outputTail, outputOK := c.recordShape(spec.span, context+" layer "+spec.name+" output", output)
+		providedEntries, outputTail, outputOK := c.recordShape(spec.span, kind+" layer "+spec.name+" output", output)
 		if !outputOK {
 			continue
 		}
 		if !types.Equal(c.u.Resolve(outputTail), types.RowEmpty{}) {
-			c.report(spec.span, spec.name, "S18: "+context+" layer output record must be closed", outputTail, types.RowEmpty{})
+			c.report(spec.span, spec.name, "S18: "+kind+" layer output record must be closed", outputTail, types.RowEmpty{})
 		}
 		if len(providedEntries) == 0 {
-			c.report(spec.span, spec.name, "S18: "+context+" layer output record must provide a service", output, nil)
+			c.report(spec.span, spec.name, "S18: "+kind+" layer output record must provide a service", output, nil)
 			continue
 		}
 		definition.provides = providedEntries
@@ -875,27 +916,16 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots
 				c.report(spec.span, provided.Label, "S18: undeclared service "+provided.Label, provided.Type, nil)
 			}
 			if previous, exists := graph.providers[provided.Label]; exists {
-				c.report(spec.span, provided.Label, "S18: "+context+": duplicate service "+provided.Label+" from layers "+previous+" and "+spec.name, nil, nil)
+				c.report(spec.span, provided.Label, "S18: "+kind+": duplicate service "+provided.Label+" from layers "+previous+" and "+spec.name, nil, nil)
 				continue
 			}
 			graph.providers[provided.Label] = spec.name
 		}
 	}
+	return graph
+}
 
-	serviceLabels := make([]string, 0, len(defaults))
-	for label := range defaults {
-		serviceLabels = append(serviceLabels, label)
-	}
-	sort.Strings(serviceLabels)
-	for _, label := range serviceLabels {
-		layerName := defaults[label]
-		definition := graph.definitions[layerName]
-		if definition == nil || serviceType(definition.provides, label) == nil {
-			service := c.services[label]
-			c.report(service.span, label, "S18: service default layer must provide service "+label, nil, nil)
-		}
-	}
-
+func (c *Checker) unifyLayerNeeds(graph layerGraph, span syntax.Span) {
 	layerNames := make([]string, 0, len(graph.definitions))
 	for name := range graph.definitions {
 		layerNames = append(layerNames, name)
@@ -918,71 +948,18 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots
 			}
 		}
 	}
+}
 
-	selected := map[string]bool{}
-	if !selectRoots {
-		for _, name := range layerNames {
-			selected[name] = true
-		}
-	} else {
-		queue := append([]string(nil), roots...)
-		sort.Strings(queue)
-		seen := map[string]bool{}
-		for len(queue) > 0 {
-			label := queue[0]
-			queue = queue[1:]
-			if seen[label] || hosts[label] {
-				continue
-			}
-			seen[label] = true
-			if provider := graph.providers[label]; provider != "" && selected[provider] {
-				continue
-			}
-			layerName := defaults[label]
-			definition := graph.definitions[layerName]
-			if layerName == "" || definition == nil || serviceType(definition.provides, label) == nil {
-				graph.missing = append(graph.missing, label)
-				continue
-			}
-			if selected[layerName] {
-				continue
-			}
-			selected[layerName] = true
-			for required := range definition.needs {
-				queue = append(queue, required)
-			}
-			sort.Strings(queue)
-		}
+func (c *Checker) orderLayerGraph(graph *layerGraph, span syntax.Span, cyclePrefix string) {
+	layerNames := make([]string, 0, len(graph.definitions))
+	for name := range graph.definitions {
+		layerNames = append(layerNames, name)
 	}
-	missing := map[string]bool{}
-	for _, label := range graph.missing {
-		if !hosts[label] {
-			if provider := graph.providers[label]; provider == "" || !selected[provider] {
-				missing[label] = true
-			}
-		}
-	}
-	graph.missing = graph.missing[:0]
-	for label := range missing {
-		graph.missing = append(graph.missing, label)
-	}
-	sort.Strings(graph.missing)
-	selectedNames := make([]string, 0, len(selected))
-	for name := range selected {
-		selectedNames = append(selectedNames, name)
-	}
-	sort.Strings(selectedNames)
-	orderedNames, cycles := orderLayers(selectedNames, graph.definitions, graph.providers)
+	sort.Strings(layerNames)
+	orderedNames, cycles := orderLayers(layerNames, graph.definitions, graph.providers)
 	graph.cycles = cycles
 	for _, label := range graph.cycles {
-		if context == "provide" {
-			c.report(span, label, "S18: provide: cyclic service "+label, nil, nil)
-		} else {
-			c.report(span, label, "S18: cyclic service default involving "+label, nil, nil)
-		}
-	}
-	for _, label := range graph.missing {
-		c.report(span, label, "S18: missing service "+label+" at main", nil, nil)
+		c.report(span, label, cyclePrefix+label, nil, nil)
 	}
 	for _, name := range orderedNames {
 		definition := graph.definitions[name]
@@ -1000,7 +977,6 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots
 		}
 		graph.layers = append(graph.layers, layer)
 	}
-	return graph
 }
 
 func hasExplicitBindingType(declaration syntax.Decl) bool {
@@ -1710,7 +1686,7 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]types.Typ
 	for _, entry := range layerEntries {
 		specs = append(specs, layerSpec{name: entry.Label, typ: c.u.Resolve(entry.Type), span: n.Layers.Info().Span})
 	}
-	graph := c.buildLayerGraph(specs, nil, false, nil, nil, "provide", n.Layers.Info().Span)
+	graph := c.buildLayerGraph(specs, n.Layers.Info().Span)
 
 	body := c.infer(n.Body, local)
 	bodyReq, bodyErr, bodyValue, bodyIsEffect := c.effectRows(body.Info().Type)

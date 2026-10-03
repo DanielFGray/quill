@@ -1,6 +1,8 @@
 import { CombineCause, Succeeded, Failed } from './cause.js';
-import { FlatMap, fromProgram, stepProgram, valueProgram, failureProgram, pushService, popService, bind, Service } from './effect.js';
+import { FlatMap, fromProgram, stepProgram, valueProgram, failureProgram, pushService, popService, bind, Service, Succeed } from './effect.js';
 import { Uninterruptible, UninterruptibleMask, masked } from './mask.js';
+import { NewDeferred } from './deferred.js';
+import { ForkIn } from './fork.js';
 
 // AcquireUseRelease acquires, uses and releases on every way out, passing the
 // resource and the use's Exit to release. Its private Scope shares the resource
@@ -29,8 +31,10 @@ function AcquireRelease(acquire, release) {
 // it on either outcome. Finalizers capture their own services, following Effect 4
 // internal/effect.ts scoped.
 function Scoped(self) {
+  return withScope(self, NewScope());
+}
+function withScope(self, scope) {
   return fromProgram(stepProgram((fiber) => {
-    const scope = NewScope();
     const previous = fiber.provided;
     fiber.provided = [...previous, { key: ScopeKey, value: scope }];
     fiber.onLeave((outcome) => {
@@ -41,6 +45,7 @@ function Scoped(self) {
     return self.program;
   }));
 }
+
 // AddFinalizer captures current services and registers cleanup for every exit.
 // Late registration runs immediately and masked, following Effect 4
 // internal/effect.ts addFinalizer and scopeAddFinalizerExit.
@@ -137,4 +142,42 @@ class Scope {
 // NewScope creates an open resource and fiber registry which must be closed to
 // run cleanup. Effect 4 internal/effect.ts scopeMakeUnsafe.
 function NewScope() { return new Scope(); }
-export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey };
+function withRootScope(self) {
+  return fromProgram(stepProgram((fiber) => {
+    const root = fiber.scheduler.rootScope;
+    const previous = fiber.provided;
+    fiber.provided = [{ key: ScopeKey, value: root }];
+    fiber.onLeave((outcome) => {
+      fiber.provided = previous;
+      return outcome;
+    });
+    return self.program;
+  }));
+}
+
+// Effect 4.0.0 Layer.ts MemoMap: the table maps a service to (layer, pick); the
+// memo maps a layer to its Deferred, so one layer that provides two services is
+// built once. A completed failure stays in the Deferred (MemoMapImpl
+// getOrElseMemoize). Effect also tracks an observer count to release an entry
+// for rebuilding across scopes; one Run never rebuilds after main ends, so this
+// port has no observer count.
+function readDefault(fiber, key) {
+  const table = fiber.scheduler.defaults;
+  if (!table.has(key)) {
+    return null;
+  }
+  const spec = table.get(key);
+  const layer = spec.build;
+  const pick = spec.pick;
+  let deferred = fiber.scheduler.memo.get(layer);
+  const picked = (record) => Succeed(pick == null ? record : record[pick]);
+  if (deferred === undefined) {
+    deferred = NewDeferred();
+    fiber.scheduler.memo.set(layer, deferred);
+    const build = OnExit(withRootScope(layer), (exit) => deferred.done(exit));
+    return FlatMap(ForkIn(build, fiber.scheduler.rootScope), () => FlatMap(deferred.await(), picked)).program;
+  }
+  return FlatMap(deferred.await(), (record) => picked(record)).program;
+}
+
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, readDefault, withScope };

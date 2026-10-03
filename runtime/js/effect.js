@@ -1,4 +1,4 @@
-import { OnExit } from './scope.js';
+import { OnExit, readDefault } from './scope.js';
 import { FailCause, DieCause, InterruptCause } from './cause.js';
 import { watching, emit } from './observe.js';
 
@@ -236,9 +236,11 @@ function OnInterrupt(self, finalizer) {
   });
 }
 
-// Service reads one entry from the row. A row with no such entry is a bug in the
-// host rather than a failure a program should handle, so the read dies: a program
-// cannot recover from a host that did not supply what it declared.
+// Service reads one entry from the row. A provided value wins, then the host,
+// then a default from the run's table. Effect 4.0.0 Context.ts get falls back to
+// a Reference's default; Layer.ts MemoMap builds that default once. A row with
+// no entry and no default is a bug in the host rather than a failure a program
+// should handle, so the read dies.
 //
 // The Go runtime finds the entry by its Go type: it asserts every value on the row
 // against the type the program asked for, and the type parameter is the only thing
@@ -262,6 +264,10 @@ function Service(key) {
       }
       if (fiber.host.has(key)) {
         return valueProgram(fiber.host.get(key));
+      }
+      const fallback = readDefault(fiber, key);
+      if (fallback !== null) {
+        return fallback;
       }
       return failureProgram(DieCause(`the row has no service named ${key}`));
     }),

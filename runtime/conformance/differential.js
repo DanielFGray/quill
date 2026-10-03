@@ -92,6 +92,9 @@ function buildValue(raw) {
     case 'Invalid':
       return new Invalid(raw.why);
   }
+  if (raw.tag === undefined) {
+    return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, buildValue(value)]));
+  }
   throw new Error(`the corpus has no value of the shape ${JSON.stringify(raw.tag)}`);
 }
 
@@ -217,6 +220,7 @@ function build(ctx, node, arg) {
     case 'add':
     case 'mul':
     case 'prefix':
+    case 'clock':
       return rt.Succeed(readValue(ctx, node, arg));
   }
   throw new Error(`the corpus has no program tagged ${JSON.stringify(node.tag)}`);
@@ -282,6 +286,8 @@ function readValue(ctx, node, arg) {
       return readValue(ctx, node.of, arg) * node.by;
     case 'prefix':
       return node.text + readValue(ctx, node.of, arg);
+    case 'clock':
+      return new Clock(readValue(ctx, node.of, arg));
   }
   throw new Error(`${JSON.stringify(node.tag)} is not a value, so it cannot be read as one`);
 }
@@ -495,13 +501,23 @@ function runCase(spec) {
 function runObserved(spec, ctx) {
   const program = build(ctx, spec.program, null);
   const host = new Map((spec.services || []).map((entry) => [entry.key, buildValue(entry.value)]));
+  const defaultLayers = new Map();
+  const defaults = new Map((spec.defaults || []).map((entry) => {
+    if (!entry.layer) return [entry.key, { build: build(ctx, entry.program, null), pick: null }];
+    let layer = defaultLayers.get(entry.layer);
+    if (layer === undefined) {
+      layer = build(ctx, entry.program, null);
+      defaultLayers.set(entry.layer, layer);
+    }
+    return [entry.key, { build: layer, pick: entry.key }];
+  }));
   const script = spec.script || [];
   if (script.length === 0) {
-    return render(spec, ctx.log, rt.Run(program, host), []);
+    return render(spec, ctx.log, rt.Run(program, host, defaults), []);
   }
 
-  const scheduler = new rt.Scheduler(host);
-  const fiber = scheduler.Fork(program);
+  const scheduler = new rt.Scheduler(host, defaults);
+  const fiber = scheduler.ForkMain(program);
   const watched = Object.keys(spec.expected.releasesAfterEachRun || {});
   const snapshots = [];
   scheduler.Run();

@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: service-default-build-root-context
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: A default first read inside provide still uses the host service from the run root, then the same memoized default is read outside provide.
+service config : { now: unit -> int } host
+service observer : { record: string -> unit } host
+service clock : { now: unit -> int } default defaultClock
+
+defaultClock : Effect<{ config: { now: unit -> int }, observer: { record: string -> unit } }, never, { clock: { now: unit -> int } }>
+defaultClock = do {
+  hour <- config.now(()),
+  if hour == 9 then observer.record("default saw host") else observer.record("default saw override"),
+  succeed({ clock: { now: ignored -> hour } })
+}
+
+configOverride : Effect<{}, never, { config: { now: unit -> int } }>
+configOverride = succeed({ config: { now: ignored -> 1 } })
+
+main = do {
+  provide { configOverride } in clock.now(()),
+  clock.now(())
+}

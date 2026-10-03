@@ -18,14 +18,14 @@ func TestCauseCombinationKeepsEveryDistinctReason(t *testing.T) {
 
 func TestThrowingFinalizerKeepsOriginalFailure8427(t *testing.T) {
 	p := OnExit(Fail[any, testErr](testErr{"original"}), func(Exit[any, testErr]) Effect[any, testErr] { panic("cleanup") })
-	c := causeOf(t, Run(p, nil))
+	c := causeOf(t, Run(p, nil, NewDefaults()))
 	if got := c.String(); got != "typed failure: original; defect: panic in a step: cleanup" {
 		t.Fatal(got)
 	}
 }
 
 func TestInterruptWaitsForUninterruptibleDisposal8512(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var body, release Done[any, testErr]
 	log := []string{}
 	target := s.Fork(AcquireUseRelease(pure("resource"), func(string) Effect[any, testErr] {
@@ -66,7 +66,7 @@ func TestInterruptWaitsForUninterruptibleDisposal8512(t *testing.T) {
 }
 
 func TestMaskedAcquireInstallsReleaseBeforeCancellation(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var acquire Done[string, testErr]
 	log := []string{}
 	target := s.Fork(AcquireUseRelease(Callback(func(d Done[string, testErr]) Effect[any, testErr] {
@@ -93,7 +93,7 @@ func TestMaskedAcquireInstallsReleaseBeforeCancellation(t *testing.T) {
 }
 
 func TestNestedMaskRestorePreservesEntryInterruptibility(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var done Done[any, testErr]
 	visited := false
 	p := UninterruptibleMask(func(outer Restore) Effect[any, testErr] {
@@ -119,7 +119,7 @@ func TestNestedMaskRestorePreservesEntryInterruptibility(t *testing.T) {
 }
 
 func TestInterruptibleRestoreDeliversPendingCancellation(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var done Done[any, testErr]
 	visited := false
 	f := s.Fork(UninterruptibleMask(func(restore Restore) Effect[any, testErr] {
@@ -140,7 +140,7 @@ func TestInterruptibleRestoreDeliversPendingCancellation(t *testing.T) {
 }
 
 func TestConcurrentInterruptionDoesNotLoseFailure8585(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var wake Done[any, testErr]
 	f := s.Fork(Uninterruptible(Callback(func(d Done[any, testErr]) Effect[any, testErr] {
 		wake = d
@@ -157,7 +157,7 @@ func TestConcurrentInterruptionDoesNotLoseFailure8585(t *testing.T) {
 }
 
 func TestSupervisionCancelsQueuedStartup8607(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	started := false
 	var child *Fiber[any, testErr]
 	parent := s.Fork(FlatMap(ForkChild(Sync(func() Result[any, testErr] { started = true; return ok[any](nil) })), func(f *Fiber[any, testErr]) Effect[any, testErr] { child = f; return pure[any]("winner") }))
@@ -176,7 +176,7 @@ func TestSupervisionCancelsQueuedStartup8607(t *testing.T) {
 func TestJoinAndAwaitObserveChildFailureWithoutFailingParent(t *testing.T) {
 	for _, join := range []bool{false, true} {
 		t.Run(map[bool]string{false: "await", true: "join"}[join], func(t *testing.T) {
-			s := NewScheduler(nil)
+			s := NewScheduler(nil, NewDefaults())
 			var child *Fiber[any, testErr]
 			p := FlatMap(ForkChild(Fail[any, testErr](testErr{"child failed"})), func(f *Fiber[any, testErr]) Effect[any, testErr] {
 				child = f
@@ -204,7 +204,7 @@ func TestJoinAndAwaitObserveChildFailureWithoutFailingParent(t *testing.T) {
 }
 
 func TestForkScopeAndDetachLifetimes(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	scope := NewScope()
 	var scoped, detached *Fiber[any, testErr]
 	var detachedWake Done[any, testErr]
@@ -240,7 +240,7 @@ func TestForkScopeAndDetachLifetimes(t *testing.T) {
 }
 
 func TestForkScopedUsesProvidedScopeAndClosedScopeStopsStartup(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	scope := NewScope()
 	var child *Fiber[any, testErr]
 	p := Provide(ForkScoped(Callback(func(Done[any, testErr]) Effect[any, testErr] {
@@ -264,7 +264,7 @@ func TestForkScopedUsesProvidedScopeAndClosedScopeStopsStartup(t *testing.T) {
 }
 
 func TestInterruptAllRequestsEveryFiberBeforeWaiting(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var wakes [2]Done[any, testErr]
 	fibers := make([]FiberHandle, 2)
 	for i := range fibers {
@@ -303,7 +303,7 @@ func TestScopeFinalizersReverseOrderAndKeepAllFailures(t *testing.T) {
 	}), func(any) Effect[any, testErr] {
 		return FlatMap(AddFinalizer(func(exit Exit[any, any]) Effect[any, testErr] { log = append(log, "second"); panic("second failed") }), func(any) Effect[any, testErr] { return Fail[any, testErr](testErr{"body failed"}) })
 	}))
-	c := causeOf(t, Run(p, nil))
+	c := causeOf(t, Run(p, nil, NewDefaults()))
 	if !reflect.DeepEqual(log, []string{"second", "first"}) {
 		t.Fatal(log)
 	}
@@ -335,7 +335,7 @@ func TestAcquireReleaseLivesUntilScopeClosesOnEveryExit(t *testing.T) {
 				}
 				return endingEffect[any](ending)
 			}))
-			exit := Run(p, nil)
+			exit := Run(p, nil, NewDefaults())
 			if !released {
 				t.Fatal("resource leaked")
 			}
@@ -353,7 +353,7 @@ func TestAcquireReleaseLivesUntilScopeClosesOnEveryExit(t *testing.T) {
 func TestScopedChildFinalizerFollowsRegistrationOrder(t *testing.T) {
 	for _, childFirst := range []bool{false, true} {
 		t.Run(map[bool]string{false: "child registered last", true: "child registered first"}[childFirst], func(t *testing.T) {
-			s := NewScheduler(nil)
+			s := NewScheduler(nil, NewDefaults())
 			var wake Done[any, testErr]
 			log := []string{}
 			child := OnInterrupt(Callback(func(Done[any, testErr]) Effect[any, testErr] {
@@ -393,7 +393,7 @@ func TestScopedChildFinalizerFollowsRegistrationOrder(t *testing.T) {
 
 func TestFinalizerAddedAfterCloseRunsImmediatelyWithStoredExit(t *testing.T) {
 	scope := NewScope()
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	closing := s.Fork(scope.Close(Failed[any, any](FailCause[any]("closed"))))
 	s.Run()
 	if !mustExit(t, closing).IsSuccess() {
@@ -417,7 +417,7 @@ func TestFinalizerKeepsRegistrationServices(t *testing.T) {
 	p := Scoped(Provide(AddFinalizer(func(Exit[any, any]) Effect[any, testErr] {
 		return fromProgram[any, testErr](bind(Service[resourceService]().program, func(v any) program { seen = v.(resourceService).value; return valueProgram{value: nil} }, nil))
 	}), resourceService{"registered"}))
-	if exit := Run(p, nil); !exit.IsSuccess() || seen != "registered" {
+	if exit := Run(p, nil, NewDefaults()); !exit.IsSuccess() || seen != "registered" {
 		t.Fatal(exit, seen)
 	}
 }
@@ -429,17 +429,17 @@ func TestFinalizerKeepsHostServicesAcrossSchedulers(t *testing.T) {
 	register := Provide(AddFinalizer(func(Exit[any, any]) Effect[any, testErr] {
 		return fromProgram[any, testErr](bind(Service[hostService]().program, func(v any) program { seen = v.(hostService).value; return valueProgram{value: nil} }, nil))
 	}), scope)
-	if e := Run(register, hostService{"registered host"}); !e.IsSuccess() {
+	if e := Run(register, hostService{"registered host"}, NewDefaults()); !e.IsSuccess() {
 		t.Fatal(e)
 	}
-	closed := Run(scope.Close(Succeeded[any, any](nil)), nil)
+	closed := Run(scope.Close(Succeeded[any, any](nil)), nil, NewDefaults())
 	if !closed.IsSuccess() || seen != "registered host" {
 		t.Fatal(closed, seen)
 	}
 }
 
 func TestSupervisionWaitsForChildDisposal(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	var parentWake, childRelease Done[any, testErr]
 	parent := s.Fork(FlatMap(ForkChild(OnInterrupt(Callback(func(Done[any, testErr]) Effect[any, testErr] {
 		return Effect[any, testErr]{}
@@ -483,7 +483,7 @@ func TestCauseUnionPreservesRefIdentityInsideData(t *testing.T) {
 }
 
 func TestInterruptibleRegionOverridesEnclosingMask(t *testing.T) {
-	s := NewScheduler(nil)
+	s := NewScheduler(nil, NewDefaults())
 	target := s.Fork(Uninterruptible(Interruptible(Callback(func(Done[any, testErr]) Effect[any, testErr] {
 		return Effect[any, testErr]{}
 	}))))

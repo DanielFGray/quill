@@ -207,9 +207,12 @@ func OnInterrupt[A, E any](self Effect[A, E], finalizer func() Effect[any, E]) E
 // the host's own row when that row is itself of the type the program asks for.
 type Services any
 
-// Service reads one entry from the row. A row with no such entry is a bug in the
-// host rather than a failure a program should handle, so the read dies: a program
-// cannot recover from a host that did not supply what it declared.
+// Service reads one entry from the row. A provided value wins, then the host,
+// then a default from the run's table. Effect 4.0.0 Context.ts get falls back to
+// a Reference's default; Layer.ts MemoMap builds that default once. A row with
+// no entry and no default is a bug in the host rather than a failure a program
+// should handle, so the read dies: a program cannot recover from a host that did
+// not supply what it declared.
 func Service[T any]() Effect[T, any] {
 	w := watching()
 	return fromProgram[T, any](stepProgram(func(f *fiber) program {
@@ -223,6 +226,10 @@ func Service[T any]() Effect[T, any] {
 		}
 		if v, isHost := f.host.(T); isHost {
 			return valueProgram{value: v}
+		}
+		typ := reflect.TypeFor[T]()
+		if binding, ok := f.scheduler.defaults.lookup(typ); ok {
+			return defaultService[T](f, binding)
 		}
 		var none T
 		return failureProgram{cause: DieCause[any](fmt.Errorf("the row has no service of type %T", none))}

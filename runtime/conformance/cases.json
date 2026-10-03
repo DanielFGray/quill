@@ -1,5 +1,5 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), dataMap name depth, and deferred completion value or failure for one-shot completion and await. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named callback nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Default entries carry goType, key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), dataMap name depth, and deferred completion value or failure for one-shot completion and await. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named callback nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
 
   "cases": [
     {
@@ -2127,6 +2127,367 @@
           "child disposed"
         ]
       }
+    },
+    {
+      "name": "a lookup miss builds a default once",
+      "why": "The first Service that finds no provided value and no host entry runs the default; a second read reuses that build.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "then": {
+          "return": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+    },
+    {
+      "name": "a default resource releases after main finishes",
+      "why": "ForkMain installs and closes the scheduler root Scope around the main body, so a default's acquired resource releases afterward.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "acquireRelease",
+              "acquire": { "tag": "succeed", "value": "resource" },
+              "release": {
+                "tag": "note",
+                "name": "default release",
+                "then": { "tag": "succeed", "value": null }
+              }
+            },
+            "then": {
+              "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 3 } }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "then": {
+          "return": {
+            "tag": "note",
+            "name": "main body",
+            "then": { "tag": "succeed", "value": 3 }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 3,
+        "releases": { "default release": 1 },
+        "order": ["main body", "default release"]
+      }
+    },
+    {
+      "name": "a default build ignores the first reader's provide context",
+      "why": "The default reads the host Log while main first requests it inside a provide that shadows Log, then main reads it again outside. The default sees host state in either fiber context and the one memoized Clock carries that observation to both reads.",
+      "services": [{ "goType": "Log", "key": "log", "value": { "tag": "Log", "level": 9 } }],
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "map",
+              "of": { "tag": "service", "goType": "Log", "key": "log" },
+              "with": { "tag": "clock", "of": { "tag": "field", "of": { "tag": "arg" }, "name": "level" } }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "provide",
+          "goType": "Log",
+          "key": "log",
+          "value": { "tag": "Log", "level": 1 },
+          "of": { "tag": "service", "goType": "Clock", "key": "clock" }
+        },
+        "then": {
+          "return": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": 9, "order": ["build"] }
+    },
+    {
+      "name": "a scripted main releases a default resource after its body",
+      "why": "The main body parks after reading an acquireRelease default. Waking it lets main finish and must close the root Scope in both runtimes.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "acquireRelease",
+              "acquire": { "tag": "succeed", "value": "resource" },
+              "release": {
+                "tag": "note",
+                "name": "default release",
+                "then": { "tag": "succeed", "value": null }
+              }
+            },
+            "then": {
+              "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 3 } }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "note",
+              "name": "main body",
+              "then": { "tag": "succeed", "value": null }
+            },
+            "then": { "return": { "tag": "callback", "name": "main" } }
+          }
+        }
+      },
+      "script": [{ "wake": { "name": "main", "value": null } }],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "releases": { "default release": 1 },
+        "releasesAfterEachRun": { "default release": [0, 1] },
+        "order": ["main body", "default release"]
+      }
+    },
+    {
+      "name": "concurrent first readers share one default build",
+      "why": "Two forked fibers that miss at once wait on one Deferred; the layer program runs once.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "flatMap",
+              "of": { "tag": "callback", "name": "layer" },
+              "then": { "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } } }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "a",
+          "of": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkChild",
+              "name": "b",
+              "of": {
+                "tag": "map",
+                "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+                "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": { "tag": "join", "name": "a" },
+                "then": { "return": { "tag": "join", "name": "b" } }
+              }
+            }
+          }
+        }
+      },
+      "script": [{ "wake": { "name": "layer", "value": null } }],
+      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+    },
+    {
+      "name": "interrupting the first reader leaves the default build available",
+      "why": "The build is a child of the run scope, while the first reader owns only its Deferred wait; a second reader receives the one completed build.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "flatMap",
+              "of": { "tag": "callback", "name": "layer" },
+              "then": { "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } } }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "first",
+          "of": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": { "tag": "callback", "name": "gate" },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": { "tag": "interruptFiber", "name": "first" },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "forkChild",
+                      "name": "second",
+                      "of": {
+                        "tag": "map",
+                        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+                        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+                      }
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "join",
+                        "name": "second"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        { "wake": { "name": "gate", "value": null } },
+        { "wake": { "name": "layer", "value": null } }
+      ],
+      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+    },
+    {
+      "name": "one default layer that provides two services builds once",
+      "why": "Both service bindings point at the same layer identity, so the MemoMap builds it once and each lookup picks its own field.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "layer": "clock-and-log",
+          "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
+        },
+        {
+          "goType": "Log",
+          "key": "log",
+          "layer": "clock-and-log",
+          "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "then": {
+          "return": {
+            "tag": "map",
+            "of": { "tag": "service", "goType": "Log", "key": "log" },
+            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": 2, "order": ["build"] }
+    },
+    {
+      "name": "an explicit provide shadows the default",
+      "why": "A provided value is found before the default table, so the default program does not run.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } }
+          }
+        }
+      ],
+      "program": {
+        "tag": "provide",
+        "goType": "Clock",
+        "key": "clock",
+        "value": { "tag": "Clock", "hour": 7 },
+        "of": {
+          "tag": "map",
+          "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+          "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+        }
+      },
+      "expected": { "kind": "success", "value": 7, "order": [] }
+    },
+    {
+      "name": "a failing default build fails later readers without retry",
+      "why": "MemoMap completes the Deferred with the build's Exit; a later reader sees that failure and does not rebuild.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": { "tag": "fail", "error": { "tag": "Invalid", "why": "no clock" } }
+          }
+        }
+      ],
+      "program": {
+        "tag": "catch",
+        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "then": {
+          "return": {
+            "tag": "catch",
+            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "then": { "return": { "tag": "succeed", "value": "same" } }
+          }
+        }
+      },
+      "expected": { "kind": "success", "value": "same", "order": ["build"] }
     }
   ]
 }

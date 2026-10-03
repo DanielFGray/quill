@@ -20,7 +20,7 @@ func TestTheReleaseIsCalledOnTheReleasePathAndNotBefore(t *testing.T) {
 	failed := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return Fail[any, testErr](testErr{"body failed"}) },
 		release,
-	), nil)
+	), nil, NewDefaults())
 	if got := log.order(); got != "release called,release ran" {
 		t.Errorf("want the release to be called then to run, got %s", got)
 	}
@@ -57,7 +57,7 @@ func TestScopeReleaseRunsExactlyOnceOnEveryExitPath(t *testing.T) {
 					log.note("release")
 					return pure[any](nil)
 				},
-			), nil)
+			), nil, NewDefaults())
 
 			if got := log.count("release"); got != 1 {
 				t.Errorf("want the release to run once, it ran %d times", got)
@@ -98,7 +98,7 @@ func TestNestedScopesReleaseInnerThenOuter(t *testing.T) {
 				func(string, Exit[any, any]) Effect[any, testErr] { log.note("outer release"); return pure[any](nil) },
 			)
 
-			Run(outer, nil)
+			Run(outer, nil, NewDefaults())
 			if got := log.order(); got != "inner release,outer release" {
 				t.Errorf("want the inner release then the outer release, got %s", got)
 			}
@@ -117,7 +117,7 @@ func TestADefectRaisedInsideTheUseDoesNotSkipTheRelease(t *testing.T) {
 				func(any) Effect[any, testErr] { return Die[any, testErr]("a bug in the use") })
 		},
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
-	), nil)
+	), nil, NewDefaults())
 
 	if got := log.count("release"); got != 1 {
 		t.Errorf("want the release to run once, it ran %d times", got)
@@ -134,7 +134,7 @@ func TestAPanicInTheUseDoesNotSkipTheRelease(t *testing.T) {
 	exit := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return Die[any, testErr]("a bug") },
 		func(string, Exit[any, any]) Effect[any, testErr] { released++; return pure[any](nil) },
-	), nil)
+	), nil, NewDefaults())
 	if released != 1 {
 		t.Errorf("want the release to run once, it ran %d times", released)
 	}
@@ -154,7 +154,7 @@ func TestASelfInterruptMidFlightRunsItsScopeRelease(t *testing.T) {
 				func(any) Effect[any, testErr] { return Interrupt[any, testErr]() })
 		},
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
-	), nil)
+	), nil, NewDefaults())
 
 	if got := log.order(); got != "use,release" {
 		t.Errorf("want the use then the release, got %s", got)
@@ -176,7 +176,7 @@ func TestAFiberInterruptedWhileParkedInAScopeStillReleases(t *testing.T) {
 	var log eventLog
 	var parked Done[any, testErr]
 
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return Callback(func(done Done[any, testErr]) Effect[any, testErr] {
@@ -220,7 +220,7 @@ func TestAFiberInterruptedWhileParkedInAScopeStillReleases(t *testing.T) {
 // to run a second time when the operation the use was waiting on finally reports.
 func TestAReleaseIsNotRerunByTheOperationItWasWaitingFor(t *testing.T) {
 	released := 0
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return Sync(func() Result[any, testErr] { return Err[any, testErr](testErr{"use failed"}) })

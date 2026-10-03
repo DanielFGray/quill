@@ -13,5 +13,5 @@ export function run($host = new Map()) {
   if ($host0 !== undefined) $services.set("file", { "readFile": ($a0) => (() => { const $value = $host0["readFile"]($a0); return $value && $value.program ? $value : Sync(() => Ok($value)); })() });
   const $host1 = $services.get("out");
   if ($host1 !== undefined) $services.set("out", { "printLine": ($a0) => (() => { const $value = $host1["printLine"]($a0); return $value && $value.program ? $value : Sync(() => Ok($value)); })() });
-  return Run(Scoped(main), $services);
+  return Run(main, $services);
 }

@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: service-default-tag-error-caught
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: the default catches its own typed error and builds a fallback service.
+error DefaultError { why: string }
+service observer : { record: string -> unit } host
+service logger : { writeLog: string -> unit } default defaultLogger
+defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
+defaultLogger = do {
+  observer.record("build attempt"),
+  match fail(DefaultError { why: "default failed" }) {
+    DefaultError { why: message } -> do {
+      observer.record("fallback"),
+      succeed({ logger: { writeLog: message -> () } })
+    }
+  }
+}
+main = logger.writeLog("hello")

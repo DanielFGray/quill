@@ -406,13 +406,21 @@ service label identifies a service read. This gives service reads an explicit
 qualifier without adding a second selection grammar.
 
 A Quill default is an Effect whose R record lists its dependencies and whose A
-record provides one or more services. If main's inferred R needs the service,
-the default is wired at main entry, even when a branch that reads it does not
-run. Its dependencies can come from host services or other defaults. A `provide`
+record provides one or more services. If main's inferred R needs the service, the checker requires a host, a
+provider, or a default (S18). The default is built the first time any fiber
+reads the service, once per run, and released when main ends. An untaken
+branch that never reads it builds nothing. Its dependencies can come from host
+services or other defaults, built on demand the same way. A `provide`
 layer has the same D60 shape, `Effect<{ needs }, e, { provides }>`; it is not a
 function. The checker wires layer requirements to matching output labels, orders
 those layers, and leaves other requirements in R. Explicitly provided services
 take precedence over declaration defaults.
+
+A default layer must have an empty error row. Handle its errors inside the layer
+before it becomes a default; otherwise S18 reports the service, layer and error
+row and asks that the default handle its errors or the service be supplied with
+`provide`. Service method types stay the same whether the service uses a default
+or is supplied explicitly.
 
 Inside a scoped `provide` or program `main`, `acquireRelease(acquire, release)`
 registers `release(resource)(exit)` with the current Scope. A layer can use it while

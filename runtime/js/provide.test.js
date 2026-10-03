@@ -16,6 +16,9 @@ import {
   Service,
   Provide,
   AcquireUseRelease,
+  AcquireRelease,
+  Scoped,
+  ForkChild,
 } from './index.js';
 import { Clock, Invalid, value, cause, mustExit } from './fixture.js';
 
@@ -139,4 +142,131 @@ test('a provided scope that ends in a cause still ends on that cause', () => {
     assert.ok(!exit.isSuccess(), 'the provided scope reported a value');
     assert.ok(cause(assert, exit)[channel](), `want the ${channel} to survive the provide`);
   }
+});
+
+test('a default is built once on a lookup miss', () => {
+  let builds = 0;
+  const build = FlatMap(Succeed(null), () => {
+    builds++;
+    return Succeed(new Clock(4));
+  });
+  const defaults = new Map([['clock', { build, pick: null }]]);
+  const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
+  const exit = Run(FlatMap(read(), () => read()), new Map(), defaults);
+  assert.equal(value(assert, exit), 4);
+  assert.equal(builds, 1);
+});
+
+test('one default layer that provides two services builds once', () => {
+  let builds = 0;
+  const layer = Sync(() => {
+    builds++;
+    return Ok({ clock: new Clock(4), logger: { writeLog() { return null; } } });
+  });
+  const defaults = new Map([
+    ['clock', { build: layer, pick: 'clock' }],
+    ['logger', { build: layer, pick: 'logger' }],
+  ]);
+  const program = FlatMap(Service('clock'), (clock) => FlatMap(Service('logger'), () => Succeed(clock.Now())));
+  assert.equal(value(assert, Run(program, new Map(), defaults)), 4);
+  assert.equal(builds, 1);
+});
+
+test('concurrent first reads share one default build', () => {
+  let builds = 0;
+  let wake = null;
+  const build = Callback((done) => {
+    builds++;
+    wake = done;
+  });
+  const defaults = new Map([['clock', { build: FlatMap(build, () => Succeed(new Clock(4))), pick: null }]]);
+  const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
+  const scheduler = new Scheduler(new Map(), defaults);
+  const fiber = scheduler.Fork(FlatMap(ForkChild(read()), (a) => FlatMap(ForkChild(read()), (b) => FlatMap(a.join(), (x) => FlatMap(b.join(), (y) => Succeed([x, y]))))));
+  scheduler.Run();
+  assert.equal(builds, 1, 'the first reader starts one build');
+  assert.ok(wake !== null, 'the default build never parked');
+  wake(Succeed(null));
+  scheduler.Run();
+  assert.deepEqual(value(assert, mustExit(assert, fiber)), [4, 4]);
+  assert.equal(builds, 1, 'concurrent readers shared the build');
+});
+
+test('interrupting the first reader leaves the run default build available', () => {
+  let builds = 0;
+  let wakeBuild = null;
+  let wakeGate = null;
+  const build = Callback((done) => {
+    builds++;
+    wakeBuild = done;
+  });
+  const defaults = new Map([['clock', { build, pick: null }]]);
+  const read = () => FlatMap(Service('clock'), (clock) => Succeed(clock.Now()));
+  let first = null;
+  const program = FlatMap(ForkChild(read()), (reader) => {
+    first = reader;
+    return FlatMap(Callback((done) => { wakeGate = done; }), () => FlatMap(
+      reader.interrupt(),
+      () => FlatMap(ForkChild(read()), (next) => FlatMap(next.join(), (value) => Succeed(value))),
+    ));
+  });
+  const scheduler = new Scheduler(new Map(), defaults);
+  const parent = scheduler.Fork(program);
+  scheduler.Run();
+  assert.equal(builds, 1, 'the first reader started one parked layer build');
+  assert.ok(wakeGate !== null, 'the main fiber did not park at the gate');
+  assert.ok(wakeBuild !== null, 'the layer build did not park');
+
+  wakeGate(Succeed(null));
+  scheduler.Run();
+  assert.ok(first !== null, 'the first reader did not start');
+  const [firstExit, firstFinished] = first.exit();
+  assert.ok(firstFinished, 'the interrupted first reader did not finish');
+  assert.ok(cause(assert, firstExit).isInterrupted(), 'the first reader was not interrupted');
+  assert.equal(builds, 1, 'interrupting the reader restarted or cancelled the layer build');
+
+  wakeBuild(Succeed(new Clock(4)));
+  scheduler.Run();
+  assert.equal(value(assert, mustExit(assert, parent)), 4, 'the second reader did not receive the built service');
+  assert.equal(builds, 1);
+});
+
+test('an explicit provide shadows the default', () => {
+  let builds = 0;
+  const build = FlatMap(Succeed(null), () => {
+    builds++;
+    return Succeed(new Clock(4));
+  });
+  const defaults = new Map([['clock', { build, pick: null }]]);
+  const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
+  const exit = Run(Provide(read(), 'clock', new Clock(7)), new Map(), defaults);
+  assert.equal(value(assert, exit), 7);
+  assert.equal(builds, 0, 'the shadowed default still built');
+});
+
+test('a failing default build fails later readers without retry', () => {
+  let builds = 0;
+  const build = FlatMap(Succeed(null), () => {
+    builds++;
+    return Fail(new Invalid('no clock'));
+  });
+  const defaults = new Map([['clock', { build, pick: null }]]);
+  const read = Catch(Service('clock'), () => Catch(Service('clock'), () => Succeed(builds)));
+  const exit = Run(read, new Map(), defaults);
+  assert.equal(value(assert, exit), 1);
+});
+
+test('a default resource is released after the root scope body', () => {
+  const events = [];
+  const build = FlatMap(AcquireRelease(Succeed('res'), (_resource, _exit) => {
+    events.push('release');
+    return Succeed(null);
+  }), () => Succeed(new Clock(1)));
+  const defaults = new Map([['clock', { build, pick: null }]]);
+  const program = Scoped(FlatMap(Service('clock'), () => {
+    events.push('body');
+    return Succeed(1);
+  }));
+  assert.equal(value(assert, Run(program, new Map(), defaults)), 1);
+  assert.deepEqual(events, ['body', 'release']);
 });

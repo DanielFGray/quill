@@ -12,7 +12,7 @@ func TestAHostOperationThatFinishesWithoutParkingDoesNotPark(t *testing.T) {
 		woken = true
 
 		return Effect[any, testErr]{}
-	}), nil)
+	}), nil, NewDefaults())
 	if !woken {
 		t.Fatal("the operation never called Done")
 	}
@@ -26,7 +26,7 @@ func TestAHostOperationThatFinishesWithoutParkingDoesNotPark(t *testing.T) {
 // call must be dropped.
 func TestASecondDoneFromTheSameOperationIsDropped(t *testing.T) {
 	var done Done[int, testErr]
-	scheduler := NewScheduler(nil)
+	scheduler := NewScheduler(nil, NewDefaults())
 	f := scheduler.Fork(FlatMap(Callback(func(d Done[int, testErr]) Effect[any, testErr] {
 		done = d
 		return Effect[any, testErr]{}

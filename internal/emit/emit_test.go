@@ -401,8 +401,12 @@ process.stdout.write(JSON.stringify(events));
 func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	program := checkFile(t, "../../regress/service-quill-default.quill")
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `Scoped(FlatMap(`)
-	assertContains(t, src, `Provide(main, "logger", $provided1.logger)`)
+	assertContains(t, src, `const $defaults = new Map([`)
+	assertContains(t, src, `pick: "logger"`)
+	assertContains(t, src, `Run(main, $services, $defaults)`)
+	if strings.Contains(src, "Provide(main,") {
+		t.Fatal("service default lowering still wires layers at main")
+	}
 	if strings.Contains(src, "$default0 !== undefined") || strings.Contains(src, "defaultProxy") {
 		t.Fatal("service default lowering still uses a lazy proxy")
 	}
@@ -432,7 +436,60 @@ process.stdout.write(JSON.stringify(events));
 	}
 }
 
-func TestQuillServiceDefaultBuildsAtMainEntryEvenWhenReadBranchDoesNotRun(t *testing.T) {
+func TestServiceDefaultBuildUsesRunContextUnderNode(t *testing.T) {
+	program := checkFile(t, "../../regress/service-default-build-root-context.quill")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import { run } from './program.mjs';
+const events = [];
+const host = new Map([
+  ['config', { now() { return 9; } }],
+  ['observer', { record(message) { events.push(message); return null; } }],
+]);
+const exit = run(host);
+const [value, ok] = exit.value();
+if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
+process.stdout.write(JSON.stringify({ value, events }));`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if got, want := strings.TrimSpace(string(out)), `{"value":9,"events":["default saw host"]}`; got != want {
+		t.Fatalf("default root context result = %s, want %s", got, want)
+	}
+}
+
+func TestServiceDefaultHandlesItsOwnErrorUnderNode(t *testing.T) {
+	program := checkFile(t, "../../regress/service-default-tag-error-caught.quill")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import { run } from './program.mjs';
+const events = [];
+const host = new Map([['observer', { record(message) { events.push(message); return null; } }]]);
+const exit = run(host);
+const [value, ok] = exit.value();
+if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
+process.stdout.write(JSON.stringify(events));`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if got, want := strings.TrimSpace(string(out)), `["build attempt","fallback"]`; got != want {
+		t.Fatalf("events = %s, want %s", got, want)
+	}
+}
+
+func TestQuillServiceDefaultDoesNotBuildOnUntakenBranch(t *testing.T) {
 	program := checkFile(t, "../../regress/service-quill-default-eager.quill")
 	src := Emit(program, absRuntime(t))
 	dir := t.TempDir()
@@ -456,8 +513,37 @@ process.stdout.write(JSON.stringify(events));
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
-	if strings.TrimSpace(string(output)) != `["build audit","build logger"]` {
-		t.Fatalf("main's unused-branch default events = %q, want the eager build", output)
+	if strings.TrimSpace(string(output)) != `[]` {
+		t.Fatalf("untaken-branch default events = %q, want no builds", output)
+	}
+}
+
+func TestQuillServiceDefaultReleasesAfterMainBody(t *testing.T) {
+	program := checkFile(t, "../../regress/service-quill-default-release.quill")
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const events = [];
+const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
+process.stdout.write(JSON.stringify(events));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
+	}
+	if strings.TrimSpace(string(output)) != `["body","release logger"]` {
+		t.Fatalf("release-order events = %q, want body then release", output)
 	}
 }
 

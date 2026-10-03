@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: A Quill default required by main is built at main entry even when its branch does not read the service.
+-- note: A Quill default required by main's type is not built until a fiber reads it; an untaken branch builds nothing.
 service logger : { writeLog: string -> unit } default defaultLogger
 service audit : { record: string -> unit } default defaultAudit
 service observer : { record: string -> unit } host

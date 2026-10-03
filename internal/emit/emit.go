@@ -132,12 +132,8 @@ func (e *emitter) file(program *checker.Program) {
 		e.str("export function run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostServices(program.HostServices)
-		e.str("  return Run(Scoped(")
-		e.wireLayers(program.DefaultLayers, 0,
-			func(layer checker.Layer, _ int) { e.effect(layer.Value) },
-			func() { e.str("main") },
-		)
-		e.str("), $services);\n}\n")
+		e.emitDefaultTable(program.DefaultLayers)
+		e.str("}\n")
 	}
 }
 
@@ -169,6 +165,39 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 		}
 		e.str(" });\n")
 	}
+}
+
+func (e *emitter) emitDefaultTable(layers []checker.Layer) {
+	type defaultEntry struct {
+		label      string
+		layerIndex int
+	}
+	entries := make([]defaultEntry, 0)
+	for i, layer := range layers {
+		for _, provided := range layer.Provides {
+			entries = append(entries, defaultEntry{label: provided.Label, layerIndex: i})
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].label < entries[j].label })
+	if len(entries) == 0 {
+		e.str("  return Run(main, $services);\n")
+		return
+	}
+	for i, layer := range layers {
+		e.f("  const $layer%d = ", i)
+		e.effect(layer.Value)
+		e.str(";\n")
+	}
+	e.str("  const $defaults = new Map([\n")
+	for i, entry := range entries {
+		e.f("    [%s, { build: $layer%d, pick: %s }]", strconv.Quote(entry.label), entry.layerIndex, strconv.Quote(entry.label))
+		if i+1 < len(entries) {
+			e.str(",")
+		}
+		e.str("\n")
+	}
+	e.str("  ]);\n")
+	e.str("  return Run(main, $services, $defaults);\n")
 }
 
 type layerEffectEmitter func(checker.Layer, int)
