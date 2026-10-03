@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: apply-lambda
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: A lambda argument is parenthesised.
+apply = f -> f 1
+result = apply (x -> x + 2)

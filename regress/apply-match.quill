@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: apply-match
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: A match argument is parenthesised.
+identity = x -> x
+result = identity (match Some { value: 1 } { Some { value: x } -> x, None -> 0 })

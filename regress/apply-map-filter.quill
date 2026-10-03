@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: apply-map-filter
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: map f (filter p xs) passes f and the filtered list as separate arguments.
+let rec filter = p -> xs -> match xs {
+  Nil -> Nil,
+  Cons { head: x, tail: rest } -> match p x {
+    true -> Cons { head: x, tail: filter p rest },
+    false -> filter p rest
+  }
+}
+let rec map = f -> xs -> match xs {
+  Nil -> Nil,
+  Cons { head: x, tail: rest } -> Cons { head: f x, tail: map f rest }
+}
+f = x -> x + 10
+p = x -> x > 1
+xs = Cons { head: 1, tail: Cons { head: 2, tail: Nil } }
+result = map f (filter p xs)

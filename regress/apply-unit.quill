@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: apply-unit
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: Empty explicit calls and unit juxtaposition mean the same argument.
+f = x -> 1
+a = f()
+b = f ()

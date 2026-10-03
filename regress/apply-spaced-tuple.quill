@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: apply-spaced-tuple
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: no tuples; write f(x, y)
+-- feature: application
+-- role: must-reject
+-- note: A spaced parenthesis cannot introduce a multi-argument call.
+r = f (x, y)

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: apply-payload
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: A constructor payload belongs to the argument.
+f = x -> x
+result = f Some { value: 1 }

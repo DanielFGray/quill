@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: apply-field
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: Field selection binds tighter than application.
+type Box = | MkBox { value: int }
+f = x -> x + 1
+x = MkBox { value: 2 }
+result = f x.value

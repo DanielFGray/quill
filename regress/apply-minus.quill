@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: apply-minus
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: Bare minus is subtraction; negative arguments require parentheses.
+f = 10
+x = 2
+subtraction = f -x
+identity = x -> x
+negative = identity (-x)

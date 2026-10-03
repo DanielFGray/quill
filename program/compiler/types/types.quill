@@ -1011,7 +1011,7 @@ pub unifyAll = u -> left -> right ->
   match u {
     MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level, seen: seen, outer: outer } ->
       seq(Ref.set(outer, mkPair(left)(right)))(seq(Ref.set(trail, Nil))(seq(Ref.set(seen, Map.new(())))(
-        finishUnify(u)(registerBoth(u)(left)(right)) (left)(right)
+        finishUnify(u)(registerBoth(u)(left)(right))(left)(right)
       )))
   }
 

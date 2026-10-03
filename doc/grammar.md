@@ -450,8 +450,9 @@ P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
 P37  OpExpr        ::= Unary { BinOp Unary }
 P37a BinOp         ::= "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<" | "<=" | ">=" | ">"
-P38  Unary         ::= "-" Unary | Postfix
+P38  Unary         ::= "-" Unary | Application
 P39  Postfix       ::= Atom { Suffix }
+P39a Application   ::= Postfix { Postfix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
@@ -471,11 +472,12 @@ Expression precedence, tightest first:
 | rank | form | assoc |
 |---|---|---|
 | 1 | suffix: `(...)`, `{...}`, `.f` — P40 | left |
-| 2 | unary `-` — P38 | right |
-| 3 | `*` `/` — P9 | left |
-| 4 | `+` `-` `++` — P9 | left |
-| 5 | `==` `!=` `<` `<=` `>` `>=` — P9 | left |
-| 6 | `->` lambda — P31 | right |
+| 2 | application: `f x` — P39a | left |
+| 3 | unary `-` — P38 | right |
+| 4 | `*` `/` — P9 | left |
+| 5 | `+` `-` `++` — P9 | left |
+| 6 | `==` `!=` `<` `<=` `>` `>=` — P9 | left |
+| 7 | `->` lambda — P31 | right |
 
 P37 is a flat operator list on purpose: it is resolved by this table, and every
 row says left or right. No form is left to a reader's guess. Comparison does not
@@ -484,6 +486,52 @@ middle is a `bool`.
 
 A suffix chains left to right, so `f(a)(b).x` is `((f(a))(b)).x`. That is the
 curried-canonical call, written by hand (D12).
+
+P39a adds juxtaposition across whitespace or a comment. Each repeated Postfix
+requires a source gap before its first token. Adjacent tokens such as `1n`
+do not form application. `f x y` is `f(x)(y)`, with the same calling meaning
+as `f(x, y)`. Each argument is a complete Postfix, so `f x.y` is `f(x.y)`
+and `f Some { value: 1 }` is `f(Some { value: 1 })`. `f x + g y` is
+`f(x) + g(y)`. `-f x` negates `f(x)`. A minus after an operand is always
+subtraction: `f -x` is `f - x`; pass a negative argument with `f (-x)`.
+
+An Args suffix in P40 requires its opening `(` to be adjacent to the preceding
+token. A space, newline or comment before `(` starts a parenthesised argument
+in P39a instead. Thus `f x(y)` means `f(x(y))`, while `f x (y)` means
+`f(x)(y)`. `map f (filter p xs)` is `map(f)(filter(p)(xs))`. `f (x)` and
+`f(x)` still mean the same call, but `f(x).y` selects from the call result
+and `f (x).y` passes `x.y` to `f`.
+
+Quill has no tuples: `f (x, y)` is a parse error with the hint
+"no tuples; write f(x, y)". For two arguments, write `f x y` or `f(x, y)`.
+Parenthesise a lambda,
+match or do argument: `f (x -> y)`, `f (match x { ... })`, `f (do { ... })`.
+Bare `f x -> y`, `f match ...`, and `f do ...` are not productions.
+
+Application can cross a newline, including inside a match arm or do step.
+A lowercase name followed by `=` or `:` cannot continue a Postfix argument,
+so it starts the next declaration. Application reuses recovery's declaration-head
+recognition; declaration keywords cannot start an argument. Thus `x = f`
+followed by `y = 2` does not apply `f` to `y`. This boundary is independent of
+indentation because P11 also permits same-line and indented declarations.
+Commas still separate arms and steps; a newline alone does not separate them.
+
+Prior art: [Haskell 2010, sections 3.3 and 3.4](https://www.haskell.org/onlinereport/haskell2010/haskellch3.html)
+supplies left association, tighter application than infix operators, and the
+negative-argument trap. Quill retains its tighter unary precedence relative
+to multiplication. [Section 2.7](https://www.haskell.org/onlinereport/haskell2010/haskellch2.html#sect2.7)
+supplies the offside model used for error recovery; Quill uses indentation
+only to find a later declaration head during recovery, without inserting
+layout braces and semicolons. Valid application uses declaration-head lookahead.
+[GHC BlockArguments](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/block_arguments.html)
+documents the extension that permits bare block arguments; Quill follows the
+base grammar's parenthesis requirement.
+[F# specification, section 15.2](https://fsharp.github.io/fslang-spec/lexical-filtering/#152-high-precedence-application)
+supplies the adjacency distinction, adopted by the user in D57. Quill permits
+an adjacent call as an argument without F#'s additional parenthesis restriction.
+The reading trap is that adding a space before `(` changes which expression
+receives the argument or a following field selection. A spaced comma list
+does not become a tuple; use an adjacent multi-argument call.
 
 P44 is a list of leaf tokens plus `Paren`, and `do` and `match` are not in it. So
 a suffix applies to a name, a literal, or a parenthesised expression, and to

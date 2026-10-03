@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: apply-offside
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: Following value declarations and signatures remain separate.
+identity = x -> x
+x = identity
+y : int
+y = 2
+result = x y
+    indented = identity y
+sameLine = identity y next = 3

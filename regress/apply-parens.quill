@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: apply-parens
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: A spaced parenthesis is an argument; an adjacent parenthesis is a call suffix.
+f = x -> x
+spaced = f (1)
+adjacent = f(1)
+g = x -> x + 1
+postfix = f g(1)
+apply = fn -> value -> fn value
+parenthesisedArgument = apply g (1)

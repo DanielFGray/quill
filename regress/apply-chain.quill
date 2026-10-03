@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: apply-chain
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: application
+-- role: must-compile
+-- note: Nested application preserves partial and saturated calls.
+add = x -> y -> x + y
+partial = add 1
+result = add 1 2 + partial 3

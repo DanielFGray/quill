@@ -124,6 +124,7 @@ var productionCases = []productionCase{
 	{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
 	{"P38", "x=-5", "value x=-(int(5))"},
 	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
+	{"P39a", "x=add 1 2", "value x=call(call(name(add),int(1)),int(2))"},
 	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
 	{"P41", "x=getName()", "value x=call(name(getName),unit)"},
 	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
@@ -139,8 +140,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 67 {
-		t.Fatalf("have %d cases, want 67", len(productionCases))
+	if len(productionCases) != 68 {
+		t.Fatalf("have %d cases, want 68", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {

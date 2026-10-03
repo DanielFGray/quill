@@ -890,7 +890,7 @@ func (p *parser) readUnary() (Expr, *Diagnostic) {
 	for p.token().Kind == Minus {
 		operators = append(operators, p.take())
 	}
-	value, err := p.readPostfix()
+	value, err := p.readApplication()
 	if err != nil {
 		return nil, err
 	}
@@ -898,6 +898,31 @@ func (p *parser) readUnary() (Expr, *Diagnostic) {
 		value = &Unary{ExprInfo: p.info(operators[i].Span.Start, value.Info().Span.End), Operator: Minus, Operand: value}
 	}
 	return value, nil
+}
+
+func (p *parser) readApplication() (Expr, *Diagnostic) {
+	value, err := p.readPostfix()
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if p.token().Span.Start.Offset == p.previous().Span.End.Offset {
+			return value, nil
+		}
+		if p.token().Kind == LowerName && p.declarationHead() {
+			return value, nil
+		}
+		switch p.token().Kind {
+		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen:
+			argument, err := p.readPostfix()
+			if err != nil {
+				return nil, err
+			}
+			value = &Call{ExprInfo: p.info(value.Info().Span.Start, argument.Info().Span.End), Function: value, Arguments: []Expr{argument}}
+		default:
+			return value, nil
+		}
+	}
 }
 
 func (p *parser) readPostfix() (Expr, *Diagnostic) {
@@ -908,6 +933,9 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 	for {
 		switch p.token().Kind {
 		case LParen:
+			if p.token().Span.Start.Offset != p.previous().Span.End.Offset {
+				return value, nil
+			}
 			args, err := p.readArguments()
 			if err != nil {
 				return nil, err
@@ -995,6 +1023,9 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		value, err := p.readExpr()
 		if err != nil {
 			return nil, err
+		}
+		if p.token().Kind == Comma {
+			return nil, p.fail("P45 Paren", "no tuples; write f(x, y)")
 		}
 		if _, err := p.expect(RParen, "P45 Paren"); err != nil {
 			return nil, err
@@ -1169,8 +1200,8 @@ func (p *parser) recover(start int) {
 		p.pos = start + 1
 	}
 	for p.token().Kind != EOF {
-		token := p.token()
-		if token.Span.Start.Line > anchor.Line && token.Span.Start.Column <= anchor.Column && p.declarationHead() {
+		start := p.token().Span.Start
+		if start.Line > anchor.Line && start.Column <= anchor.Column && p.declarationHead() {
 			return
 		}
 		p.pos++
