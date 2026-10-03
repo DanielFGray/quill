@@ -15,7 +15,7 @@ import {
   Suspend,
   Service,
   Provide,
-  AcquireRelease,
+  AcquireUseRelease,
 } from './index.js';
 import { Clock, Invalid, value, cause, mustExit } from './fixture.js';
 
@@ -71,9 +71,9 @@ test('a release that parks and is woken runs once', () => {
   let released = 0;
   let wake = null;
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+  const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
     () => Succeed('used'),
-    () => FlatMap(Suspend((done) => {
+    (_resource, _exit) => FlatMap(Suspend((done) => {
       wake = done;
     }), () => {
       released++;

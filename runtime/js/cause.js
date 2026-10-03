@@ -1,114 +1,71 @@
-// The three channels a cause travels on. Go numbers them with an int enum; the
-// names are here so a cause reads the same in a log as it does in the spec.
-const FAILURE = 'typed-failure';
-const DEFECT = 'defect';
-const INTERRUPT = 'interrupt';
+import { DataEqual, dataTokens, hashTokens } from './data.js';
 
-// Cause is why a computation did not succeed. It keeps three channels apart, and
-// the separation is the reason the type exists: a typed failure is part of a
-// program's contract, a defect is a bug, and an interruption is a cancellation.
-// A program can handle a failure without swallowing a bug, and nothing here turns
-// a defect into a typed failure or the other way round.
-//
-// The fields are closed and the three constructors below are the only way to
-// build a cause, so a cause carries a value for its own channel and nothing for
-// the other two. Go says the same with unexported fields and no exported
-// constructor from outside; the token is what keeps that promise in a language
-// whose classes take a public constructor.
-const BUILT = Symbol('a cause is built by failCause, dieCause or interruptCause');
-
+const BUILT = Symbol('cause constructors');
+// Cause keeps typed errors, bugs and cancellation in separate channels so typed
+// recovery cannot swallow a defect or interruption. Each reason owns its channel's
+// payload; the immutable list preserves every failure when cleanup also fails.
+// Effect 4 Cause.ts reasons and internal/effect.ts causeCombine use a flat union,
+// with the same ordered deduplication for sequential and concurrent composition.
 class Cause {
-  #channel;
-  #error;
-  #defect;
-  #fiber;
-
-  constructor(token, channel, error, defect, fiber) {
-    if (token !== BUILT) {
-      throw new TypeError('a cause is built by FailCause, DieCause or InterruptCause');
-    }
-    this.#channel = channel;
-    this.#error = error;
-    this.#defect = defect;
-    this.#fiber = fiber;
+  #reasons;
+  constructor(token, reasons) {
+    if (token !== BUILT) throw new TypeError('a cause is built by FailCause, DieCause or InterruptCause');
+    this.#reasons = Object.freeze(reasons);
   }
-
-  // isFailure reports whether the cause is a typed failure, the channel a
-  // program's contract lives in.
-  isFailure() {
-    return this.#channel === FAILURE;
-  }
-
-  // isDefect reports whether the cause is a defect, the channel a bug arrives in.
-  // A typed handler never sees one, which is the point of keeping them apart.
-  isDefect() {
-    return this.#channel === DEFECT;
-  }
-
-  // isInterrupted reports whether the cause is an interruption, the channel a
-  // cancellation arrives in.
-  isInterrupted() {
-    return this.#channel === INTERRUPT;
-  }
-
-  // typed reports the value a typed failure carries, and false on the other two
-  // channels. A defect read as a typed failure is a mistake this type makes
-  // visible instead of hiding.
-  //
-  // This is the one place the whole port reads anything out of a cause. Go
-  // restores the error channel here with a type assertion, and the assertion is
-  // what makes a value the program did not build a defect at the exit instead.
-  // JavaScript has no channel to restore and no type to assert, so the channel
-  // decides and the value comes with it.
-  typed() {
-    return this.isFailure() ? [this.#error, true] : [undefined, false];
-  }
-
-  // defect reports the value a defect carries, and false on the other two
-  // channels.
-  defect() {
-    return this.isDefect() ? [this.#defect, true] : [undefined, false];
-  }
-
-  // interruptedBy reports the fiber an interruption names, and false on the other
-  // two channels.
-  interruptedBy() {
-    return this.isInterrupted() ? [this.#fiber, true] : [undefined, false];
-  }
-
+  // reasons returns the immutable registry; callers cannot rewrite the cause.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  reasons() { return this.#reasons; }
+  // isFailure reports any typed failure, independently of the other channels.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  isFailure() { return this.#reasons.some((r) => r.tag === 'Fail'); }
+  // isDefect reports any bug; typed recovery must not swallow it.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  isDefect() { return this.#reasons.some((r) => r.tag === 'Die'); }
+  // isInterrupted reports any cancellation, independently of typed errors or bugs.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  isInterrupted() { return this.#reasons.some((r) => r.tag === 'Interrupt'); }
+  // typed returns the first typed error and its presence; reasons retains the rest.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  typed() { const r = this.#reasons.find((r) => r.tag === 'Fail'); return r ? [r.error, true] : [undefined, false]; }
+  // defect returns the first bug and its presence; reasons retains the rest.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  defect() { const r = this.#reasons.find((r) => r.tag === 'Die'); return r ? [r.defect, true] : [undefined, false]; }
+  // interruptedBy returns the first requesting fiber and its presence; reasons retains the rest.
+  // Effect 4 Cause.ts reasons keeps all channels independently observable.
+  interruptedBy() { const r = this.#reasons.find((r) => r.tag === 'Interrupt'); return r ? [r.by, true] : [undefined, false]; }
   toString() {
-    // The three channels are exhaustive: only the three constructors below build
-    // a cause, and each names one of them, so this switch cannot fall through.
-    switch (this.#channel) {
-      case FAILURE:
-        return `typed failure: ${this.#error}`;
-      case DEFECT:
-        return `defect: ${this.#defect}`;
-      case INTERRUPT:
-        return `interrupted: fiber ${this.#fiber}`;
-    }
+    if (this.#reasons.length === 0) return 'no cause';
+    return this.#reasons.map((r) => {
+      if (r.tag === 'Fail') return 'typed failure: ' + r.error;
+      if (r.tag === 'Die') return 'defect: ' + r.defect;
+      // Constructors admit only these three channels, so the remaining reason
+      // is interruption; a payload never silently changes its channel.
+      return 'interrupted: fiber ' + r.by;
+    }).join('; ');
   }
 }
-
-// FailCause is the expected channel: a typed failure carrying the program's own
-// error type. Returning one is how a program keeps its promise about what it can
-// fail with, and it is the only channel a handler is obliged to deal with.
-function FailCause(error) {
-  return new Cause(BUILT, FAILURE, error, undefined, undefined);
-}
-
-// DieCause is the bug channel: a defect carrying an arbitrary value. No contract
-// mentions a defect, so nothing is obliged to handle one and a typed handler
-// never sees it.
-function DieCause(defect) {
-  return new Cause(BUILT, DEFECT, undefined, defect, undefined);
-}
-
-// InterruptCause is the cancellation channel: the fiber named by the id was asked
-// to stop. Cancellation is not a failure and carries no error value, so it cannot
-// be read as a typed error.
-function InterruptCause(by) {
-  return new Cause(BUILT, INTERRUPT, undefined, undefined, by);
+// FailCause records the typed error promised by the program; only this channel reaches typed handlers. Effect 4 Cause.ts fail.
+function FailCause(error) { return new Cause(BUILT, [Object.freeze({ tag: 'Fail', error })]); }
+// DieCause records a bug outside the typed error contract. Effect 4 Cause.ts die.
+function DieCause(defect) { return new Cause(BUILT, [Object.freeze({ tag: 'Die', defect })]); }
+// InterruptCause records the requesting fiber, keeping cancellation apart from typed errors. Effect 4 Cause.ts interrupt.
+function InterruptCause(by) { return new Cause(BUILT, [Object.freeze({ tag: 'Interrupt', by })]); }
+// CombineCause unions reasons in encounter order, retaining body and cleanup failures.
+// Hash buckets narrow comparisons; DataEqual resolves collisions without a second
+// equality. Effect 4 internal/effect.ts causeCombine and dedupeReasons.
+function CombineCause(left, right) {
+  const buckets = new Map();
+  const reasons = [];
+  for (const reason of [...left.reasons(), ...right.reasons()]) {
+    const hash = hashTokens(dataTokens(reason));
+    let bucket = buckets.get(hash);
+    if (bucket === undefined) { bucket = []; buckets.set(hash, bucket); }
+    if (!bucket.some((previous) => DataEqual(previous, reason))) {
+      bucket.push(reason);
+      reasons.push(reason);
+    }
+  }
+  return new Cause(BUILT, reasons);
 }
 
 // Ok is a result with a value. Err is a result with a typed failure. A result is
@@ -180,6 +137,7 @@ export {
   FailCause,
   DieCause,
   InterruptCause,
+  CombineCause,
   Ok,
   Err,
   Succeeded,

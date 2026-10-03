@@ -72,7 +72,7 @@ test('cancelling a finished fiber changes nothing', () => {
   scheduler.Run();
   const before = mustExit(assert, fiber);
 
-  fiber.interrupt();
+  fiber.interruptUnsafe();
   scheduler.Run();
 
   const after = mustExit(assert, fiber);

@@ -1,8 +1,10 @@
+import { tagged } from './emitter.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
   Cause,
+  CombineCause,
   FailCause,
   DieCause,
   InterruptCause,
@@ -97,4 +99,13 @@ test('a successful exit and a failed one are told apart even when the value is n
   assert.ok(nothing.isSuccess(), 'a success with no value read as a failure');
   assert.equal(value(assert, nothing), null);
   assert.ok(!Failed(DieCause('a bug')).isSuccess());
+});
+
+test('cause union deduplicates emitted tagged values and array data', () => {
+  const error = () => tagged('Invalid', { why: 'same' });
+  const c = CombineCause(FailCause(error()), FailCause(error()));
+  assert.equal(c.reasons().length, 1);
+  assert.deepEqual(c.typed()[0].fields, { why: 'same' });
+  assert.equal(CombineCause(FailCause([1, 2]), FailCause([1, 2])).reasons().length, 1);
+  assert.equal(CombineCause(FailCause([1, 2]), FailCause([1, 3])).reasons().length, 2);
 });

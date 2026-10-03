@@ -41,6 +41,7 @@ func TestAProvidedValueDoesNotOutliveItsScope(t *testing.T) {
 				}
 				return
 			}
+
 			// A typed failure is catchable, so a read after the scope still runs and
 			// the row it finds is the host's.
 			recovered := Catch(provided, func(any) Effect[int, any] { return read() })
@@ -71,9 +72,9 @@ func TestAReleaseThatParksAndIsWokenRunsOnce(t *testing.T) {
 	released := 0
 	var wake Done[any, testErr]
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(AcquireRelease(pure("resource"),
+	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return pure[any]("used") },
-		func(string) Effect[any, testErr] {
+		func(string, Exit[any, any]) Effect[any, testErr] {
 			return FlatMap(Suspend(func(done Done[any, testErr]) { wake = done }),
 				func(any) Effect[any, testErr] {
 					released++

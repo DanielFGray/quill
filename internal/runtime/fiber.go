@@ -122,25 +122,56 @@ type fiber struct {
 	host      Services
 	provided  []any
 	scheduler *Scheduler
+	masked    bool
+	pending   Cause[any]
+	running   bool
+	waitID    uint64
+	parent    *fiber
+	scope     *Scope
+	children  []*fiber
+	waiters   []fiberWaiter
+}
+
+// onLeave restores dynamic state on either outcome, before propagation resumes.
+// A single frame owns both paths so interruption and defects cannot skip restore.
+func (f *fiber) onLeave(restore func(program) program) {
+	f.kont = append(f.kont, frame{
+		after:   func(value any) program { return restore(valueProgram{value: value}) },
+		onCause: func(cause Cause[any]) program { return restore(failureProgram{cause: cause}) },
+	})
 }
 
 // ID names the fiber.
 func (f *fiber) ID() FiberID { return f.id }
 
-// Interrupt asks the fiber to stop. The fiber stops at its next step boundary: the
-// exit is an interruption cause naming the fiber, and every scope it holds
-// releases on the way out, because a release is on the failure path of what it
-// wraps and an interruption is a cause like any other. A parked fiber is woken so
-// the cancel is delivered even though the work it waits on has not finished, and
-// that work's own resume is dropped when it arrives: the operation is over, and
-// its result would undo a cancel already delivered.
-func (f *fiber) Interrupt() {
+// InterruptUnsafe asks the fiber to stop without waiting for its finalizers.
+// Delivery occurs at a step boundary, or on leaving a mask. A parked fiber is
+// woken when interruptible, and its suspension generation invalidates late host
+// responses so they cannot undo cancellation or rerun cleanup. Effect 4
+// Fiber.ts interruptUnsafe and internal/effect.ts FiberImpl.interruptUnsafe.
+func (f *fiber) InterruptUnsafe() { f.requestInterrupt(f.id) }
+func (f *fiber) requestInterrupt(by FiberID) {
 	if f.done {
 		return
 	}
-	f.resume = nil
-	f.current = failureProgram{cause: InterruptCause[any](f.id)}
-	f.scheduler.enqueue(f)
+	f.pending = CombineCause(f.pending, InterruptCause[any](by))
+	if !f.masked && !f.running {
+		f.resume = nil
+		f.waitID++
+		f.current = f.deliverInterrupt(f.current)
+		f.scheduler.enqueue(f)
+	}
+}
+func (f *fiber) deliverInterrupt(next program) program {
+	if f.masked || len(f.pending.reasons) == 0 {
+		return next
+	}
+	c := f.pending
+	f.pending = Cause[any]{}
+	if original, ok := next.(failureProgram); ok {
+		c = CombineCause(original.cause, c)
+	}
+	return failureProgram{cause: c}
 }
 
 // wake hands a parked fiber the program to continue with. A resume that arrives
@@ -157,7 +188,10 @@ func (f *fiber) wake(next program) {
 
 // run advances the fiber until it parks or finishes.
 func (f *fiber) run() {
+	f.running = true
+	defer func() { f.running = false }()
 	for {
+		f.current = f.deliverInterrupt(f.current)
 		next := f.advance()
 		if next == nil {
 			return
@@ -185,14 +219,12 @@ func (f *fiber) advance() (next program) {
 	switch p := f.current.(type) {
 	case valueProgram:
 		if len(f.kont) == 0 {
-			f.finish(Succeeded[any, any](p.value))
-			return nil
+			return f.terminate(Succeeded[any, any](p.value))
 		}
 		return f.pop().after(p.value)
 	case failureProgram:
 		if len(f.kont) == 0 {
-			f.finish(Failed[any, any](p.cause))
-			return nil
+			return f.terminate(Failed[any, any](p.cause))
 		}
 		k := f.pop()
 		if k.onCause == nil {
@@ -216,6 +248,7 @@ func (f *fiber) advance() (next program) {
 func (f *fiber) pop() frame {
 	last := len(f.kont) - 1
 	k := f.kont[last]
+	f.kont[last] = frame{}
 	f.kont = f.kont[:last]
 	return k
 }
@@ -225,6 +258,25 @@ func (f *fiber) pop() frame {
 func (f *fiber) finish(exit Exit[any, any]) {
 	f.exit = exit
 	f.done = true
+	f.current = nil
+	f.kont = nil
+	f.resume = nil
+	f.provided = nil
+	f.host = nil
+	f.pending = Cause[any]{}
+	if f.parent != nil {
+		f.parent.removeChild(f)
+		f.parent = nil
+	}
+	if f.scope != nil {
+		f.scope.remove(f)
+		f.scope = nil
+	}
+	waiters := f.waiters
+	f.waiters = nil
+	for _, w := range waiters {
+		w.fiber.wake(w.next())
+	}
 }
 
 var (

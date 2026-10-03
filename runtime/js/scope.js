@@ -1,73 +1,140 @@
-import {
-  FlatMap,
-  fromProgram,
-  valueProgram,
-  failureProgram,
-  pushService,
-  popService,
-  bind,
-} from './effect.js';
+import { CombineCause, Succeeded, Failed } from './cause.js';
+import { FlatMap, fromProgram, stepProgram, valueProgram, failureProgram, pushService, popService, bind, Service } from './effect.js';
+import { Uninterruptible, UninterruptibleMask, masked } from './mask.js';
 
-// AcquireRelease is the bracket: acquire a resource, use it, and release it on
-// every way out. Release runs on success, on a typed failure, on a defect, and on
-// an interruption.
-//
-// The release sits on the failure path of the use, and is tied to no one kind of
-// failure. A typed failure, a defect, and an interruption all arrive at the same
-// place, because an interruption is a cause in the flow like the other two and
-// needs no case of its own. There is therefore no way for a cancellation to fall
-// through the release, and none to add later by accident. A resource leaked on the
-// interruption path is a bug in every program that brackets, and this is the shape
-// that does not have that bug.
-function AcquireRelease(acquire, use, release) {
-  return FlatMap(acquire, (a) => {
-    // The use and the release are both called here, where the resource is in hand,
-    // and both are called to build a description rather than to do anything: an
-    // Effect does not run until a fiber reaches it. The release is called on the
-    // release path alone, so a release that is never needed is never even built.
-    return fromProgram(bracket(use(a).program, () => release(a).program));
+// AcquireUseRelease acquires, uses and releases on every way out, passing the
+// resource and the use's Exit to release. Its private Scope shares the resource
+// and fork registry. Effect 4 internal/effect.ts acquireUseRelease/acquireRelease.
+// Release is on both success and failure paths: typed error, defect and
+// interruption unwind the same frame, so cancellation cannot skip cleanup.
+// Acquisition and registration are masked together; use restores entry state.
+function AcquireUseRelease(acquire, use, release) {
+  return Scoped(UninterruptibleMask((restore) => FlatMap(
+    AcquireRelease(acquire, release),
+    (resource) => restore.apply(fromProgram(stepProgram(() => use(resource).program))),
+  )));
+}
+// Effect 4 internal/effect.ts acquireRelease masks acquisition and registration.
+function AcquireRelease(acquire, release) {
+  return Uninterruptible(fromProgram(stepProgram((fiber) => {
+    const context = [...fiber.provided];
+    const host = fiber.host;
+    return bind(Service(ScopeKey).program, (scope) => bind(acquire.program, (resource) => {
+      const register = scope.addProgram(null, (exit) => withServices(stepProgram(() => release(resource, exit).program), context, host));
+      return bind(register, () => valueProgram(resource), null);
+    }, null), null);
+  })));
+}
+// Scoped installs a fresh Scope and restores preceding services before closing
+// it on either outcome. Finalizers capture their own services, following Effect 4
+// internal/effect.ts scoped.
+function Scoped(self) {
+  return fromProgram(stepProgram((fiber) => {
+    const scope = NewScope();
+    const previous = fiber.provided;
+    fiber.provided = [...previous, { key: ScopeKey, value: scope }];
+    fiber.onLeave((outcome) => {
+      fiber.provided = previous;
+      const exit = outcome.tag === 'failure' ? Failed(outcome.cause) : Succeeded(outcome.value);
+      return releaseThen(() => scope.closeProgram(exit), outcome);
+    });
+    return self.program;
+  }));
+}
+// AddFinalizer captures current services and registers cleanup for every exit.
+// Late registration runs immediately and masked, following Effect 4
+// internal/effect.ts addFinalizer and scopeAddFinalizerExit.
+function AddFinalizer(finalizer) {
+  return fromProgram(stepProgram((fiber) => {
+    const context = [...fiber.provided];
+    const host = fiber.host;
+    return bind(Service(ScopeKey).program, (scope) => scope.addProgram(null, (exit) => {
+      return withServices(stepProgram(() => finalizer(exit).program), context, host);
+    }), null);
+  }));
+}
+function withServices(body, services, host) {
+  return stepProgram((fiber) => {
+    const previous = fiber.provided;
+    const previousHost = fiber.host;
+    fiber.host = host;
+    fiber.provided = services;
+    const restore = (outcome) => { fiber.provided = previous; fiber.host = previousHost; return outcome; };
+    fiber.onLeave(restore);
+    return body;
   });
 }
-
-// Provide supplies value as the service of key for self. The value is visible to
-// self and to everything self runs, and to nothing outside it: the row is a stack,
-// and provide pushes and pops. It is a bracket over that stack, so a self that
-// fails, dies, or is interrupted leaves the row as it found it. It lives beside
-// AcquireRelease because that is the shape it is made of, which is also what keeps
-// this runtime's imports a straight line instead of a cycle between two modules
-// that both reach for each other.
-function Provide(self, key, value) {
-  return AcquireRelease(
-    fromProgram(pushService(key, value)),
-    () => self,
-    () => fromProgram(popService()),
-  );
+// Effect 4 OnExitImpl and combineFinalizerCause retain throwing cleanup (#8427).
+function OnExit(self, finalizer) {
+  return fromProgram(bind(self.program,
+    (value) => releaseThen(() => finalizer(Succeeded(value)).program, valueProgram(value)),
+    (cause) => releaseThen(() => finalizer(Failed(cause)).program, failureProgram(cause))));
 }
-
-// bracket runs body and then the release, whatever body does. The outcome of the
-// use carries on once the release has run: its value stays a value, and its cause
-// is raised again. The release is a thunk because calling it is building a
-// description, and a description for a step that never runs is work nobody asked
-// for.
-function bracket(body, release) {
-  return bind(
-    body,
-    (value) => releaseThen(release(), valueProgram(value)),
-    (cause) => releaseThen(release(), failureProgram(cause)),
-  );
-}
-
-// releaseThen runs the release and then carries on with the outcome the use had.
-// The release has no failure path of its own, so a release that fails is the
-// outcome instead: a failure in cleanup is not something to hide behind the outcome
-// the cleanup was for. The frame for the use has already been popped by the time the
-// release runs, so no second cause can reach it and the release cannot run twice.
+// releaseThen masks cleanup before propagating the body's outcome. Release is a
+// thunk because constructing an effect can throw and belongs on the interpreted
+// release path; a release never reached is never built. A cleanup failure replaces
+// success and combines with failure, so neither cause is hidden. The body frame
+// is already popped, preventing cleanup from running twice on a later cause.
+// Effect 4 internal/effect.ts OnExitImpl and combineFinalizerCause (#8427).
 function releaseThen(release, outcome) {
-  return bind(
-    release,
-    () => outcome,
-    null,
-  );
+  return masked(bind(stepProgram(() => release()), () => outcome, (cause) => {
+    return failureProgram(outcome.tag === 'failure' ? CombineCause(outcome.cause, cause) : cause);
+  }), false);
+}
+// Provide pushes a service for self and pops it on every outcome. A failed,
+// defective or interrupted body leaves the row as it found it; it uses the same
+// OnExit cleanup path as resources. Effect 4 internal/effect.ts provideService.
+function Provide(self, key, value) {
+  return fromProgram(bind(pushService(key, value), () => OnExit(self, () => fromProgram(popService())).program, null));
 }
 
-export { AcquireRelease, Provide };
+// Effect 4 scopeCloseFinalizers runs every finalizer in reverse registration order.
+const ScopeKey = Symbol('Scope');
+class Scope {
+  constructor() {
+    this.closed = false;
+    this.closeExit = null;
+    this.finalizers = [];
+  }
+  // addFinalizer registers the builder for close, or runs it immediately masked
+  // with the stored Exit after close. No late resource is stranded. Effect 4
+  // internal/effect.ts scopeAddFinalizerExit.
+  addFinalizer(finalizer) { return fromProgram(this.addProgram(null, (exit) => finalizer(exit).program)); }
+  addProgram(key, finalizer) {
+    return stepProgram(() => {
+      if (this.closed) return masked(stepProgram(() => finalizer(this.closeExit)), false);
+      this.finalizers.push({ key, run: finalizer });
+      return valueProgram(null);
+    });
+  }
+  // close runs all finalizers LIFO and masked, preserving every cleanup failure.
+  // The first close owns the registry; later closes do nothing. Effect 4
+  // internal/effect.ts scopeCloseUnsafe and scopeCloseFinalizers.
+  close(exit) { return fromProgram(this.closeProgram(exit)); }
+  closeProgram(exit) {
+    return masked(stepProgram(() => {
+      if (this.closed) return valueProgram(null);
+      this.closed = true;
+      this.closeExit = exit;
+      const finalizers = this.finalizers;
+      this.finalizers = [];
+      return this.runFinalizers(finalizers, finalizers.length - 1, null);
+    }), false);
+  }
+  runFinalizers(finalizers, index, cause) {
+    if (index < 0) return cause === null ? valueProgram(null) : failureProgram(cause);
+    const finalizer = finalizers[index];
+    finalizers[index] = null;
+    return bind(stepProgram(() => finalizer.run(this.closeExit)),
+      () => this.runFinalizers(finalizers, index - 1, cause),
+      (next) => this.runFinalizers(finalizers, index - 1, cause === null ? next : CombineCause(cause, next)));
+  }
+  remove(fiber) {
+    const index = this.finalizers.findIndex((f) => f.key === fiber);
+    if (index >= 0) this.finalizers.splice(index, 1);
+  }
+}
+// NewScope creates an open resource and fiber registry which must be closed to
+// run cleanup. Effect 4 internal/effect.ts scopeMakeUnsafe.
+function NewScope() { return new Scope(); }
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey };

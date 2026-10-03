@@ -19,19 +19,19 @@ func TestNestedBracketsDoNotUseTheStack(t *testing.T) {
 		if n == 0 {
 			return pure[any]("leaf")
 		}
-		return AcquireRelease(pure[any]("resource"),
+		return AcquireUseRelease(pure[any]("resource"),
 			func(any) Effect[any, testErr] { return nest(n - 1) },
-			func(any) Effect[any, testErr] { return pure[any](nil) },
+			func(any, Exit[any, any]) Effect[any, testErr] { return pure[any](nil) },
 		)
 	}
 
 	deepest := 0
-	exit := Run(AcquireRelease(pure[any]("outer"),
+	exit := Run(AcquireUseRelease(pure[any]("outer"),
 		func(any) Effect[any, testErr] {
 			deepest = stackDepth()
 			return nest(depth)
 		},
-		func(any) Effect[any, testErr] { return pure[any](nil) },
+		func(any, Exit[any, any]) Effect[any, testErr] { return pure[any](nil) },
 	), nil)
 
 	if got := value(t, exit); got != "leaf" {

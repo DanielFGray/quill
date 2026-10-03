@@ -151,3 +151,41 @@ func BenchmarkValueMapLookup(b *testing.B) {
 		})
 	}
 }
+
+type taggedFailure struct{ why string }
+type otherTaggedFailure struct{ why string }
+
+func (taggedFailure) Tag() string      { panic("equality must not call Tag") }
+func (otherTaggedFailure) Tag() string { panic("equality must not call Tag") }
+
+func TestDataEqualErrorRecordsAndOpaqueReferences(t *testing.T) {
+	if !DataEqual(taggedFailure{"same"}, taggedFailure{"same"}) || DataEqual(taggedFailure{"same"}, otherTaggedFailure{"same"}) {
+		t.Fatal("tagged constructor identity lost or equality called Tag")
+	}
+	type failure struct {
+		why  string
+		cell *Ref[int]
+	}
+	cell := RefNew(7)
+	left, right := failure{"same", cell}, failure{"same", cell}
+	if !DataEqual(left, right) || DataEqual(left, failure{"same", RefNew(7)}) || DataEqual(left, failure{"different", cell}) {
+		t.Fatal("private error fields lost structural data or Ref identity")
+	}
+	table := MapNew[any, string](struct{}{})
+	MapSet[any, string](table, taggedFailure{"same"}, "tagged")
+	if MapGet[any, string](table, taggedFailure{"same"}, "absent") != "tagged" || MapHas[any, string](table, otherTaggedFailure{"same"}) {
+		t.Fatal("tagged constructor identity differs in map keys")
+	}
+	MapSet[any, string](table, left, "record")
+	if MapGet[any, string](table, right, "absent") != "record" {
+		t.Fatal("map equality differs from DataEqual")
+	}
+	first, second := fmt.Errorf("same"), fmt.Errorf("same")
+	if !DataEqual(first, first) || DataEqual(first, second) {
+		t.Fatal("opaque errors lost reference identity")
+	}
+	MapSet[any, string](table, first, "opaque")
+	if MapGet[any, string](table, first, "absent") != "opaque" || MapHas[any, string](table, second) {
+		t.Fatal("opaque identity differs in map keys")
+	}
+}

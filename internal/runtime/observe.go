@@ -107,10 +107,11 @@ func raising(c Cause[any]) program {
 		return failureProgram{cause: c}
 	}
 	return stepProgram(func(*fiber) program {
-		if c.channel == causeTypedFailure {
-			w.report(Event{Kind: Raised, Value: c.err})
+		if e, ok := c.Typed(); ok {
+			w.report(Event{Kind: Raised, Value: e})
 		} else {
-			w.report(Event{Kind: Raised, Value: c.defect, Defect: true})
+			defect, _ := c.Defect()
+			w.report(Event{Kind: Raised, Value: defect, Defect: true})
 		}
 		return failureProgram{cause: c}
 	})

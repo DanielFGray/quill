@@ -1,3 +1,4 @@
+import { OnExit } from './scope.js';
 import { FailCause, DieCause, InterruptCause } from './cause.js';
 import { watching, emit } from './observe.js';
 
@@ -188,7 +189,11 @@ function Suspend(operation) {
       // finished and the fiber carries straight on. A done called after that goes
       // through wake, which enqueues the fiber and drops any second call.
       let doneNow = null;
+      const waitID = ++fiber.waitID;
+      let completed = false;
       operation((result) => {
+        if (completed || fiber.waitID !== waitID || fiber.done) return;
+        completed = true;
         if (fiber.resume === null) {
           doneNow = resultProgram(result);
           return;
@@ -223,26 +228,14 @@ function Interrupt() {
 // calling it builds a description, and the description of a step that never runs is
 // work nobody asked for.
 //
-// The finalizer runs before the interruption becomes the exit. A finalizer that
-// fails is the exit instead, because a failure in cleanup is not something to hide
-// behind the cancellation it was cleaning up after.
+// The finalizer runs masked before the interruption becomes the exit. A cleanup
+// failure joins the interruption's reasons: cancellation and a cleanup bug must
+// not hide each other. Effect 4 internal/effect.ts OnExitImpl/combineFinalizerCause.
 function OnInterrupt(self, finalizer) {
-  return fromProgram(
-    bind(
-      self.program,
-      (value) => valueProgram(value),
-      (cause) => {
-        if (!cause.isInterrupted()) {
-          return failureProgram(cause);
-        }
-        return bind(
-          finalizer().program,
-          () => failureProgram(cause),
-          null,
-        );
-      },
-    ),
-  );
+  return OnExit(self, (exit) => {
+    const [cause, failed] = exit.cause();
+    return failed && cause.isInterrupted() ? finalizer() : Succeed(null);
+  });
 }
 
 // Service reads one entry from the row. A row with no such entry is a bug in the
@@ -343,6 +336,7 @@ export {
   OnInterrupt,
   Service,
   fromProgram,
+  stepProgram,
   valueProgram,
   failureProgram,
   pushService,

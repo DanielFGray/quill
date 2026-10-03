@@ -169,12 +169,14 @@ type Step struct {
 // Wake is the outcome a parked operation is handed. A host operation reports a
 // value or a typed failure, and nothing else.
 type Wake struct {
+	Name  string
 	Value json.RawMessage
 	Error json.RawMessage
 }
 
 // Expect is the corpus's account of what a case ends in.
 type Expect struct {
+	Reasons              []map[string]any
 	Kind                 string
 	Value                json.RawMessage
 	Message              *Message
@@ -247,6 +249,8 @@ func (m Message) For(runtime string) string {
 func (s Spec) ExpectedFor(runtime string) Result {
 	want := Result{"name": s.Name, "kind": s.Expected.Kind}
 	switch s.Expected.Kind {
+	case "multi-cause":
+		want["reasons"] = s.Expected.Reasons
 	case "success", "typed-failure":
 		want["value"] = s.Expected.Value
 	case "defect":
@@ -289,6 +293,7 @@ func (s Spec) ExpectedFor(runtime string) Result {
 // cannot tell a field that is absent from a field that says null, and a corpus
 // value may be null. An empty field is the one that is not there.
 type Node struct {
+	Names     []string        `json:"names,omitempty"`
 	Tag       string          `json:"tag"`
 	Value     json.RawMessage `json:"value,omitempty"`
 	Error     json.RawMessage `json:"error,omitempty"`
@@ -341,11 +346,13 @@ type stepSpec struct {
 }
 
 type wakeSpec struct {
+	Name  string          `json:"name,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
 	Error json.RawMessage `json:"error,omitempty"`
 }
 
 type jsonExpectation struct {
+	Reasons              []map[string]any `json:"reasons,omitempty"`
 	Kind                 string           `json:"kind"`
 	Value                json.RawMessage  `json:"value,omitempty"`
 	Message              *Message         `json:"message,omitempty"`
@@ -400,6 +407,10 @@ func check(c caseSpec) (Spec, error) {
 		return Spec{}, err
 	}
 	switch want := c.Expected; want.Kind {
+	case "multi-cause":
+		if len(want.Reasons) < 2 {
+			return Spec{}, fmt.Errorf("case %q needs at least two reasons", c.Name)
+		}
 	case "success", "typed-failure":
 		if want.Value == nil {
 			return Spec{}, fmt.Errorf("case %q ends in a %s, so it states the value it ends in", c.Name, want.Kind)
@@ -519,7 +530,7 @@ func checkWake(caseName string, index int, w wakeSpec) (Wake, error) {
 	if hasValue == hasError {
 		return Wake{}, fmt.Errorf("case %q step %d wakes with neither a value nor an error, or with both", caseName, index)
 	}
-	return Wake{Value: w.Value, Error: w.Error}, nil
+	return Wake{Name: w.Name, Value: w.Value, Error: w.Error}, nil
 }
 
 func strictUnmarshal(raw []byte, into any) error {
@@ -537,6 +548,7 @@ func strictUnmarshal(raw []byte, into any) error {
 func runCase(spec Spec) (Result, error) {
 	b := &builder{log: &eventLog{}}
 	if spec.Observed {
+
 		// Held for the whole case and not only the build, because a continuation
 		// builds the nodes of its own program when it runs.
 		defer b.log.observe()()
@@ -594,6 +606,9 @@ func hostRow(spec Spec) (runtime.Services, error) {
 func render(spec Spec, log *eventLog, exit runtime.Exit[any, corpusError], snapshots []map[string]int) Result {
 	out := Result{"name": spec.Name, "kind": kindOf(exit)}
 	switch kind, _ := out["kind"].(string); kind {
+	case "multi-cause":
+		cause, _ := exit.Cause()
+		out["reasons"] = renderReasons(cause)
 	case "success":
 		value, _ := exit.Value()
 		rendered, err := renderValue(value)
@@ -649,6 +664,9 @@ func kindOf(exit runtime.Exit[any, corpusError]) string {
 		return "success"
 	}
 	cause, _ := exit.Cause()
+	if len(cause.Reasons()) > 1 {
+		return "multi-cause"
+	}
 	switch {
 	case cause.IsFailure():
 		return "typed-failure"
@@ -664,6 +682,7 @@ func kindOf(exit runtime.Exit[any, corpusError]) string {
 // counts from it, so nothing in the corpus depends on time passing.
 type eventLog struct {
 	entries []string
+
 	// heard is what the observer reported, in the shape a result carries it.
 	heard []map[string]any
 }
@@ -754,15 +773,22 @@ func watchList(perRun map[string][]int) []string {
 // carrying it. The case then fails against its own expectation with a payload that
 // says what was wrong, which is what a reader needs at three in the morning.
 type builder struct {
-	log     *eventLog
-	parked  []runtime.Done[any, corpusError]
-	problem error
+	namedParked map[string]runtime.Done[any, corpusError]
+	log         *eventLog
+	parked      []runtime.Done[any, corpusError]
+	problem     error
+	fibers      map[string]*runtime.Fiber[any, corpusError]
+	restore     *runtime.Restore
 }
 
 // build is one node of the corpus's vocabulary, as the program it stands for. A
 // value node becomes a computation of that value, because a continuation that
 // returns a value is a continuation that returns the computation of it.
 func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
+	restore := b.restore
+	if effect, ok := b.concurrency(n, arg); ok {
+		return effect
+	}
 	switch n.Tag {
 	case "dataMap":
 		return b.dataMap(n)
@@ -821,6 +847,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 	case "interrupt":
 		return runtime.Interrupt[any, corpusError]()
 	case "zeroEffect":
+
 		// The zero Effect of a function that returned one. A description with no
 		// program in it is a bug, and the machine has to survive it: Go reads the
 		// nil interface as no case of its type switch, so the fiber parks and Run
@@ -832,6 +859,12 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 	case "suspend":
 		return runtime.Suspend[any, corpusError](func(done runtime.Done[any, corpusError]) {
 			b.parked = append(b.parked, done)
+			if n.Name != nil {
+				if b.namedParked == nil {
+					b.namedParked = map[string]runtime.Done[any, corpusError]{}
+				}
+				b.namedParked[*n.Name] = done
+			}
 		})
 	case "note":
 		name, err := need(n.Name, n.Tag, "name")
@@ -872,7 +905,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 			return b.broken(fmt.Errorf("the %s node has no then", n.Tag))
 		}
 		return runtime.FlatMap(b.build(of, arg), func(value any) runtime.Effect[any, corpusError] {
-			return b.continuation(*n.Then, value)
+			return b.continuation(*n.Then, value, restore)
 		})
 	case "catch":
 		of, err := needNode(n.Of, n.Tag, "of")
@@ -883,7 +916,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 			return b.broken(fmt.Errorf("the %s node has no then", n.Tag))
 		}
 		return runtime.Catch(b.build(of, arg), func(caught corpusError) runtime.Effect[any, corpusError] {
-			return b.continuation(*n.Then, caught)
+			return b.continuation(*n.Then, caught, restore)
 		})
 	case "catchTag":
 		of, err := needNode(n.Of, n.Tag, "of")
@@ -898,7 +931,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 			return b.broken(fmt.Errorf("the %s node has no then", n.Tag))
 		}
 		return runtime.CatchTag(b.build(of, arg), on, func(caught any) runtime.Effect[any, corpusError] {
-			return b.continuation(*n.Then, caught)
+			return b.continuation(*n.Then, caught, restore)
 		})
 	case "bracket":
 		acquire, err := needNode(n.Acquire, n.Tag, "acquire")
@@ -913,9 +946,11 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 		if err != nil {
 			return b.broken(err)
 		}
-		return runtime.AcquireRelease(b.build(acquire, arg),
+		return runtime.AcquireUseRelease(b.build(acquire, arg),
 			func(held any) runtime.Effect[any, corpusError] { return b.build(use, held) },
-			func(held any) runtime.Effect[any, corpusError] { return b.build(release, held) },
+			func(held any, _ runtime.Exit[any, any]) runtime.Effect[any, corpusError] {
+				return b.build(release, held)
+			},
 		)
 	case "provide":
 		known, err := b.primitive(n)
@@ -929,6 +964,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 		if len(n.Value) == 0 {
 			return b.broken(fmt.Errorf("the %s node has no value", n.Tag))
 		}
+
 		// build says whether the value is the shape the Go type is, and provide
 		// pushes it as that type. Doing both is the point of the pair: the check
 		// names the case and the push keeps the type the runtime asserts on.
@@ -1032,10 +1068,13 @@ func (b *builder) primitive(n Node) (primitive, error) {
 	return known, nil
 }
 
-// continuation is what a flatMap, a catch or a catchTag does next: note a name, and
-// return a program. It is a node with no tag, because it is not a program of its
-// own: it is what a program does once one has finished.
-func (b *builder) continuation(t Node, arg any) runtime.Effect[any, corpusError] {
+// continuation is what a flatMap, a catch or a catchTag does next: note a name,
+// and return a program. It has no tag because it is not a program of its own;
+// it is what runs after a program finishes, with the active mask restore.
+func (b *builder) continuation(t Node, arg any, restore *runtime.Restore) runtime.Effect[any, corpusError] {
+	previous := b.restore
+	b.restore = restore
+	defer func() { b.restore = previous }()
 	if t.Tag != "" {
 		return b.broken(fmt.Errorf("a continuation is a note and a return, and %q is neither", t.Tag))
 	}
@@ -1146,13 +1185,19 @@ func (b *builder) arithmetic(n Node, arg any, apply func(int, int) int) (any, er
 // the same operation twice and see whether the machine drops the second.
 func (b *builder) perform(index int, step Step, fiber *runtime.Fiber[any, corpusError]) error {
 	if step.Cancel {
-		fiber.Interrupt()
+		fiber.InterruptUnsafe()
 		return nil
 	}
 	if len(b.parked) == 0 {
 		return fmt.Errorf("script step %d wakes an operation that was never parked", index)
 	}
 	done := b.parked[len(b.parked)-1]
+	if step.Wake.Name != "" {
+		done = b.namedParked[step.Wake.Name]
+		if done == nil {
+			return fmt.Errorf("unknown parked operation %q", step.Wake.Name)
+		}
+	}
 	if len(step.Wake.Value) > 0 {
 		value, err := buildValue(step.Wake.Value, "wake", "value")
 		if err != nil {
@@ -1191,10 +1236,10 @@ func nest(b *builder, depth int, leaf runtime.Effect[any, corpusError]) runtime.
 	if depth == 0 {
 		return leaf
 	}
-	return runtime.AcquireRelease(
+	return runtime.AcquireUseRelease(
 		runtime.Succeed[any, corpusError]("resource"),
 		func(any) runtime.Effect[any, corpusError] { return nest(b, depth-1, leaf) },
-		func(any) runtime.Effect[any, corpusError] {
+		func(any, runtime.Exit[any, any]) runtime.Effect[any, corpusError] {
 			return b.recorded("release", runtime.Succeed[any, corpusError](nil))
 		},
 	)

@@ -9,17 +9,19 @@ import (
 	"sort"
 )
 
-// DataEqual compares immutable data structurally, with Ref cells as identity
-// leaves. It does not inspect a cell's contents or call user methods.
+// DataEqual compares immutable records structurally, including private fields,
+// with references (including Ref cells) as identity leaves. Tagged record types
+// remain distinct without calling their methods. It never reads a cell's contents
+// or invokes user code; Map keys and Cause deduplication share this equality.
 func DataEqual(left, right any) bool {
-	return slices.Equal(dataTokens(left), dataTokens(right))
+	return equalDataTokens(dataTokens(left), dataTokens(right))
 }
 
 type dataToken struct {
-	kind byte
-	text string
-	bits uint64
-	cell any
+	kind      byte
+	text      string
+	bits      uint64
+	keepAlive reflect.Value
 }
 
 type dataWork struct {
@@ -64,12 +66,9 @@ func scalarData(v reflect.Value) (dataToken, bool) {
 	if !v.IsValid() || v.Type() == reflect.TypeOf(struct{}{}) {
 		return dataToken{kind: 'u'}, true
 	}
-	if v.CanInterface() {
-		if cell, ok := v.Interface().(interface{ refIdentity() any }); ok {
-			return dataToken{kind: 'r', cell: cell.refIdentity()}, true
-		}
-	}
 	switch v.Kind() {
+	case reflect.Pointer, reflect.Chan, reflect.UnsafePointer:
+		return dataToken{kind: 'r', text: v.Type().String(), bits: uint64(v.Pointer()), keepAlive: v}, true
 	case reflect.Bool:
 		bits := uint64(0)
 		if v.Bool() {
@@ -92,7 +91,11 @@ func scalarData(v reflect.Value) (dataToken, bool) {
 func (encoder *dataEncoder) composite(v reflect.Value) {
 	switch v.Kind() {
 	case reflect.Struct:
-		encoder.tokens = append(encoder.tokens, dataToken{kind: 'o', bits: uint64(v.NumField())})
+		token := dataToken{kind: 'o', bits: uint64(v.NumField())}
+		if v.Type().Implements(reflect.TypeFor[Tagged]()) {
+			token.text = v.Type().String()
+		}
+		encoder.tokens = append(encoder.tokens, token)
 		fields := make([]int, v.NumField())
 		for i := range fields {
 			fields[i] = i
@@ -100,9 +103,6 @@ func (encoder *dataEncoder) composite(v reflect.Value) {
 		sort.Slice(fields, func(i, j int) bool { return v.Type().Field(fields[i]).Name < v.Type().Field(fields[j]).Name })
 		for i := len(fields) - 1; i >= 0; i-- {
 			field := fields[i]
-			if !v.Type().Field(field).IsExported() {
-				panic("map key has a private field")
-			}
 			name := dataToken{kind: 'f', text: v.Type().Field(field).Name}
 			encoder.work = append(encoder.work, dataWork{value: v.Field(field)}, dataWork{token: &name})
 		}
@@ -153,17 +153,19 @@ func numberToken(value float64) dataToken {
 	return dataToken{kind: 'n', bits: bits}
 }
 
+// equalDataTokens compares the canonical fields; keepAlive retains reference
+// leaves so a map key's address cannot be recycled while its token is stored.
+func equalDataTokens(left, right []dataToken) bool {
+	return slices.EqualFunc(left, right, func(a, b dataToken) bool { return a.kind == b.kind && a.text == b.text && a.bits == b.bits })
+}
+
 func hashTokens(tokens []dataToken) uint64 {
 	hash := fnv.New64a()
 	var buffer [8]byte
 	for _, token := range tokens {
 		hash.Write([]byte{token.kind})
 		hash.Write([]byte(token.text))
-		bits := token.bits
-		if token.cell != nil {
-			bits = uint64(reflect.ValueOf(token.cell).Pointer())
-		}
-		binary.LittleEndian.PutUint64(buffer[:], bits)
+		binary.LittleEndian.PutUint64(buffer[:], token.bits)
 		hash.Write(buffer[:])
 	}
 	return hash.Sum64()

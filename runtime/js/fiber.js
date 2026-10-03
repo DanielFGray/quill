@@ -1,5 +1,7 @@
-import { DieCause, InterruptCause, Succeeded, Failed } from './cause.js';
-import { failureProgram } from './effect.js';
+import { DieCause, InterruptCause, CombineCause, Succeeded, Failed } from './cause.js';
+import { failureProgram, valueProgram, stepProgram, fromProgram, bind } from './effect.js';
+import { masked } from './mask.js';
+import { awaitFibers } from './fork.js';
 
 // The two defects the machine raises about itself. Only a step that returned
 // nothing, or a function that returned a zero Effect, can produce the first, and
@@ -95,6 +97,14 @@ class Fiber {
     this.host = host;
     this.provided = [];
     this.scheduler = scheduler;
+    this.masked = false;
+    this.pending = null;
+    this.running = false;
+    this.waitID = 0;
+    this.parent = null;
+    this.scope = null;
+    this.children = [];
+    this.waiters = [];
   }
 
   // id names the fiber.
@@ -119,20 +129,76 @@ class Fiber {
     return [this.untypedExit, true];
   }
 
-  // Interrupt asks the fiber to stop. The fiber stops at its next step boundary: the
-  // exit is an interruption cause naming the fiber, and every scope it holds
-  // releases on the way out, because a release is on the failure path of what it
-  // wraps and an interruption is a cause like any other. A parked fiber is woken so
-  // the cancel is delivered even though the work it waits on has not finished, and
-  // that work's own resume is dropped when it arrives: the operation is over, and
-  // its result would undo a cancel already delivered.
+  // Effect 4 internal/effect.ts fiberInterruptAs requests, then awaits disposal.
+  // interrupt requests cancellation and waits for the target's exit, including
+  // finalizers; acknowledgement means cleanup finished. Effect 4 fiberInterruptAs.
   interrupt() {
-    if (this.done) {
-      return;
+    return fromProgram(stepProgram((parent) => {
+      this.requestInterrupt(parent.fiberID);
+      return bind(this.awaitProgram(), () => valueProgram(null), null);
+    }));
+  }
+  // interruptUnsafe requests without waiting, delivering at a step boundary or
+  // on leaving a mask. Interruptible parked fibers wake; suspension generations
+  // invalidate late responses so they cannot undo cancellation or rerun cleanup.
+  // Effect 4 internal/effect.ts FiberImpl.interruptUnsafe.
+  interruptUnsafe() { this.requestInterrupt(this.fiberID); }
+  requestInterrupt(by) {
+    if (this.done) return;
+    const cause = InterruptCause(by);
+    this.pending = this.pending === null ? cause : CombineCause(this.pending, cause);
+    if (!this.masked && !this.running) {
+      this.resume = null;
+      this.waitID++;
+      this.current = this.deliverInterrupt(this.current);
+      this.scheduler.enqueue(this);
     }
-    this.resume = null;
-    this.current = failureProgram(InterruptCause(this.fiberID));
-    this.scheduler.enqueue(this);
+  }
+  deliverInterrupt(next) {
+    if (this.masked || this.pending === null) return next;
+    const cause = this.pending;
+    this.pending = null;
+    return failureProgram(next?.tag === 'failure' ? CombineCause(next.cause, cause) : cause);
+  }
+  // await observes an Exit without raising it; an interrupted observer leaves
+  // the target alive. Effect 4 internal/effect.ts fiberAwait.
+  await() { return fromProgram(this.awaitProgram()); }
+  // join raises the target's full Cause so no additional failure channel is
+  // discarded. Effect 4 internal/effect.ts fiberJoin.
+  join() { return fromProgram(bind(this.awaitProgram(), (exit) => exitProgram(exit), null)); }
+  // Restore dynamic state on success and failure before continuing the outcome.
+  onLeave(restore) {
+    this.kont.push({
+      after: (value) => restore(valueProgram(value)),
+      onCause: (cause) => restore(failureProgram(cause)),
+    });
+  }
+  awaitProgram() {
+    return stepProgram((waiter) => {
+      if (this.done) return valueProgram(this.untypedExit);
+      this.waiters.push({ fiber: waiter, next: () => valueProgram(this.untypedExit) });
+      const clean = (outcome) => { this.removeWaiter(waiter); return outcome; };
+      waiter.onLeave(clean);
+      return { tag: 'park', resume: (next) => waiter.wake(next) };
+    });
+  }
+  removeWaiter(waiter) {
+    const index = this.waiters.findIndex((w) => w.fiber === waiter);
+    if (index >= 0) this.waiters.splice(index, 1);
+  }
+  removeChild(child) {
+    const index = this.children.indexOf(child);
+    if (index >= 0) this.children.splice(index, 1);
+  }
+  terminate(exit) {
+    if (this.children.length > 0) {
+      const children = this.children;
+      this.children = [];
+      for (const child of children) { child.parent = null; child.requestInterrupt(this.fiberID); }
+      return masked(bind(awaitFibers(children, null), () => exitProgram(exit), null), false);
+    }
+    this.finish(exit);
+    return null;
   }
 
   // wake hands a parked fiber the program to continue with. A resume that arrives
@@ -153,13 +219,15 @@ class Fiber {
 
   // run advances the fiber until it parks or finishes.
   run() {
-    for (;;) {
-      const next = this.advance();
-      if (next === null) {
-        return;
+    this.running = true;
+    try {
+      for (;;) {
+        this.current = this.deliverInterrupt(this.current);
+        const next = this.advance();
+        if (next === null) return;
+        this.current = next;
       }
-      this.current = next;
-    }
+    } finally { this.running = false; }
   }
 
   // advance performs one step of the fiber and returns the program to continue
@@ -183,15 +251,13 @@ class Fiber {
       switch (program === null || program === undefined ? null : program.tag) {
         case 'value': {
           if (this.kont.length === 0) {
-            this.finish(Succeeded(program.value));
-            return null;
+            return this.terminate(Succeeded(program.value));
           }
           return this.pop().after(program.value);
         }
         case 'failure': {
           if (this.kont.length === 0) {
-            this.finish(Failed(program.cause));
-            return null;
+            return this.terminate(Failed(program.cause));
           }
           const frame = this.pop();
           if (frame.onCause === null) {
@@ -225,6 +291,17 @@ class Fiber {
   finish(exit) {
     this.untypedExit = exit;
     this.done = true;
+    this.current = null;
+    this.kont = [];
+    this.resume = null;
+    this.provided = [];
+    this.host = null;
+    this.pending = null;
+    if (this.parent !== null) { this.parent.removeChild(this); this.parent = null; }
+    if (this.scope !== null) { this.scope.remove(this); this.scope = null; }
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const waiter of waiters) waiter.fiber.wake(waiter.next());
   }
 }
 
@@ -244,4 +321,8 @@ function messageOf(thrown) {
   return String(thrown);
 }
 
+function exitProgram(exit) {
+  const [cause, failed] = exit.cause();
+  return failed ? failureProgram(cause) : valueProgram(exit.value()[0]);
+}
 export { Run, Scheduler, Fiber };

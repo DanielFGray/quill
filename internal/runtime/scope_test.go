@@ -11,13 +11,13 @@ import (
 // never called, and one that is reached is called and then runs.
 func TestTheReleaseIsCalledOnTheReleasePathAndNotBefore(t *testing.T) {
 	var log eventLog
-	release := func(string) Effect[any, testErr] {
+	release := func(string, Exit[any, any]) Effect[any, testErr] {
 		log.note("release called")
 		return Sync(func() Result[any, testErr] { log.note("release ran"); return ok[any](nil) })
 	}
 
 	// The body fails, so the release is called and then runs.
-	failed := Run(AcquireRelease(pure("resource"),
+	failed := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return Fail[any, testErr](testErr{"body failed"}) },
 		release,
 	), nil)
@@ -46,9 +46,14 @@ func TestScopeReleaseRunsExactlyOnceOnEveryExitPath(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var log eventLog
-			exit := Run(AcquireRelease(pure("resource"),
+			var released Exit[any, any]
+			exit := Run(AcquireUseRelease(pure("resource"),
 				func(string) Effect[any, testErr] { return c.use },
-				func(string) Effect[any, testErr] {
+				func(resource string, observed Exit[any, any]) Effect[any, testErr] {
+					if resource != "resource" {
+						t.Errorf("release resource = %q", resource)
+					}
+					released = observed
 					log.note("release")
 					return pure[any](nil)
 				},
@@ -58,12 +63,19 @@ func TestScopeReleaseRunsExactlyOnceOnEveryExitPath(t *testing.T) {
 				t.Errorf("want the release to run once, it ran %d times", got)
 			}
 			if c.name == "success" {
+				if got := value[any, any](t, released); got != "used" {
+					t.Errorf("release success = %v, want used", got)
+				}
 				if got := value[any, testErr](t, exit); got != "used" {
 					t.Errorf("want the use's value, got %v", got)
 				}
 				return
 			}
 			cause := causeOf[any, testErr](t, exit)
+			observed := causeOf[any, any](t, released)
+			if observed.String() != cause.String() {
+				t.Errorf("release cause = %v, want %v", observed, cause)
+			}
 			if got := cause.String(); !strings.Contains(got, c.want) {
 				t.Errorf("want a cause reading %q, got %q", c.want, got)
 			}
@@ -77,13 +89,13 @@ func TestNestedScopesReleaseInnerThenOuter(t *testing.T) {
 	for _, ending := range []string{"success", "typed failure", "defect", "interruption"} {
 		t.Run(ending, func(t *testing.T) {
 			var log eventLog
-			inner := AcquireRelease(pure("inner"),
+			inner := AcquireUseRelease(pure("inner"),
 				func(string) Effect[any, testErr] { return endingEffect[any](ending) },
-				func(string) Effect[any, testErr] { log.note("inner release"); return pure[any](nil) },
+				func(string, Exit[any, any]) Effect[any, testErr] { log.note("inner release"); return pure[any](nil) },
 			)
-			outer := AcquireRelease(pure("outer"),
+			outer := AcquireUseRelease(pure("outer"),
 				func(string) Effect[any, testErr] { return inner },
-				func(string) Effect[any, testErr] { log.note("outer release"); return pure[any](nil) },
+				func(string, Exit[any, any]) Effect[any, testErr] { log.note("outer release"); return pure[any](nil) },
 			)
 
 			Run(outer, nil)
@@ -99,12 +111,12 @@ func TestNestedScopesReleaseInnerThenOuter(t *testing.T) {
 // when the defect arrives.
 func TestADefectRaisedInsideTheUseDoesNotSkipTheRelease(t *testing.T) {
 	var log eventLog
-	exit := Run(AcquireRelease(pure("resource"),
+	exit := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return FlatMap(Sync(func() Result[any, testErr] { log.note("use"); return ok[any](nil) }),
 				func(any) Effect[any, testErr] { return Die[any, testErr]("a bug in the use") })
 		},
-		func(string) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
 	), nil)
 
 	if got := log.count("release"); got != 1 {
@@ -119,9 +131,9 @@ func TestADefectRaisedInsideTheUseDoesNotSkipTheRelease(t *testing.T) {
 // release is on its path.
 func TestAPanicInTheUseDoesNotSkipTheRelease(t *testing.T) {
 	released := 0
-	exit := Run(AcquireRelease(pure("resource"),
+	exit := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return Die[any, testErr]("a bug") },
-		func(string) Effect[any, testErr] { released++; return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { released++; return pure[any](nil) },
 	), nil)
 	if released != 1 {
 		t.Errorf("want the release to run once, it ran %d times", released)
@@ -136,12 +148,12 @@ func TestAPanicInTheUseDoesNotSkipTheRelease(t *testing.T) {
 // on the failure path of the use.
 func TestASelfInterruptMidFlightRunsItsScopeRelease(t *testing.T) {
 	var log eventLog
-	exit := Run(AcquireRelease(pure("resource"),
+	exit := Run(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return FlatMap(Sync(func() Result[any, testErr] { log.note("use"); return ok[any](nil) }),
 				func(any) Effect[any, testErr] { return Interrupt[any, testErr]() })
 		},
-		func(string) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
 	), nil)
 
 	if got := log.order(); got != "use,release" {
@@ -165,11 +177,11 @@ func TestAFiberInterruptedWhileSuspendedInAScopeStillReleases(t *testing.T) {
 	var parked Done[any, testErr]
 
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(AcquireRelease(pure("resource"),
+	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return Suspend(func(done Done[any, testErr]) { parked = done })
 		},
-		func(string) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
 	))
 
 	scheduler.Run()
@@ -180,7 +192,7 @@ func TestAFiberInterruptedWhileSuspendedInAScopeStillReleases(t *testing.T) {
 		t.Fatal("the use never reached the host operation")
 	}
 
-	f.Interrupt()
+	f.InterruptUnsafe()
 	scheduler.Run()
 
 	if got := log.count("release"); got != 1 {
@@ -206,18 +218,18 @@ func TestAFiberInterruptedWhileSuspendedInAScopeStillReleases(t *testing.T) {
 func TestAReleaseIsNotRerunByTheOperationItWasWaitingFor(t *testing.T) {
 	released := 0
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(AcquireRelease(pure("resource"),
+	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
 			return Sync(func() Result[any, testErr] { return Err[any, testErr](testErr{"use failed"}) })
 		},
-		func(string) Effect[any, testErr] { released++; return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { released++; return pure[any](nil) },
 	))
 	scheduler.Run()
 
 	if released != 1 {
 		t.Errorf("want the release to run once, it ran %d times", released)
 	}
-	f.Interrupt() // a cancel after the fact changes nothing
+	f.InterruptUnsafe() // a cancel after the fact changes nothing
 	scheduler.Run()
 	if released != 1 {
 		t.Errorf("the cancel after the fact ran the release again: %d times", released)

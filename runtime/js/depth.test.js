@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireRelease } from './index.js';
+import { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireUseRelease } from './index.js';
 import { value, stackDepth, MAX_STACK_DEPTH } from './fixture.js';
 
 // A chain of flatMaps must not turn into a chain of stack frames. The interpreter
@@ -42,15 +42,15 @@ test('nested brackets do not use the stack', () => {
     if (n === 0) {
       return Succeed('leaf');
     }
-    return AcquireRelease(Succeed('resource'),
+    return AcquireUseRelease(Succeed('resource'),
       () => {
         deepest = Math.max(deepest, stackDepth());
         return nest(n - 1);
       },
-      () => Succeed(null));
+      (_resource, _exit) => Succeed(null));
   };
 
-  const exit = Run(AcquireRelease(Succeed('outer'), () => nest(depth), () => Succeed(null)));
+  const exit = Run(AcquireUseRelease(Succeed('outer'), () => nest(depth), (_resource, _exit) => Succeed(null)));
   assert.equal(value(assert, exit), 'leaf', 'want the innermost value');
   assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${depth} nested brackets, so the release path is recursing`);
 });
@@ -65,7 +65,7 @@ test('a deep nest on an interruption releases every scope without using the stac
     if (n === 0) {
       return Interrupt();
     }
-    return AcquireRelease(Succeed('resource'), () => nest(n - 1), () => {
+    return AcquireUseRelease(Succeed('resource'), () => nest(n - 1), (_resource, _exit) => {
       released++;
       return Succeed(null);
     });

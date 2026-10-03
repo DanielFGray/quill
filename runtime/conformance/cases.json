@@ -1,5 +1,5 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named suspend nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
 
   "cases": [
     {
@@ -694,22 +694,51 @@
       }
     },
     {
-      "name": "a finalizer that fails is the exit instead of the interruption",
-      "why": "A failure in cleanup is not something to hide behind the cancellation it was cleaning up after, so the failure is the exit. A port that ran the finalizer after the interruption became the exit reports an interruption here.",
+      "name": "a finalizer failure preserves the original interruption",
+      "why": "Effect 4 combines cleanup failure with the original cause, so neither interruption nor failure disappears.",
       "program": {
         "tag": "onInterrupt",
-        "of": { "tag": "interrupt" },
+        "of": {
+          "tag": "interrupt"
+        },
         "finalizer": {
           "tag": "flatMap",
-          "of": { "tag": "note", "name": "finalizer" },
-          "then": { "return": { "tag": "fail", "error": { "tag": "Invalid", "why": "cleanup failed" } } }
+          "of": {
+            "tag": "note",
+            "name": "finalizer"
+          },
+          "then": {
+            "return": {
+              "tag": "fail",
+              "error": {
+                "tag": "Invalid",
+                "why": "cleanup failed"
+              }
+            }
+          }
         }
       },
       "expected": {
-        "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "cleanup failed" },
-        "releases": { "finalizer": 1 },
-        "order": ["finalizer"]
+        "kind": "multi-cause",
+        "releases": {
+          "finalizer": 1
+        },
+        "order": [
+          "finalizer"
+        ],
+        "reasons": [
+          {
+            "kind": "interruption",
+            "by": 1
+          },
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "cleanup failed"
+            }
+          }
+        ]
       }
     },
     {
@@ -843,6 +872,1229 @@
         "events": [
           { "kind": "raised", "value": { "tag": "NotFound", "key": "quill" } },
           { "kind": "caught", "tag": "NotFound" }
+        ]
+      }
+    },
+    {
+      "name": "supervision cancels a child before scheduled startup 8607",
+      "why": "The parent can complete while its child is still queued. The child must never run.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "loser",
+          "of": {
+            "tag": "note",
+            "name": "loser started",
+            "then": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "winner"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "winner",
+        "releases": {
+          "loser started": 0
+        }
+      }
+    },
+    {
+      "name": "join reports the child failure",
+      "why": "A child failure is observed by join, with its original typed error.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "child",
+          "of": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "child failed"
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "join",
+            "name": "child"
+          }
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "child failed"
+        }
+      }
+    },
+    {
+      "name": "await observes failure as a value",
+      "why": "Await observes the Exit without raising the child cause in the parent.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "child",
+          "of": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "child failed"
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "await",
+            "name": "child"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "typed-failure"
+      }
+    },
+    {
+      "name": "throwing onExit preserves original failure 8427",
+      "why": "A finalizer builder that throws combines its defect with the original failure.",
+      "program": {
+        "tag": "onExit",
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "original"
+          }
+        },
+        "finalizer": {
+          "tag": "throw",
+          "throw": "cleanup"
+        }
+      },
+      "expected": {
+        "kind": "multi-cause",
+        "reasons": [
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "original"
+            }
+          },
+          {
+            "kind": "defect",
+            "payload": "panic in a step: cleanup"
+          }
+        ]
+      }
+    },
+    {
+      "name": "interruption and queued masked failure are both preserved 8585",
+      "why": "A pending failure cannot disappear when external cancellation arrives.",
+      "program": {
+        "tag": "uninterruptible",
+        "of": {
+          "tag": "suspend",
+          "name": "operation"
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "operation",
+            "error": {
+              "tag": "Invalid",
+              "why": "operation failed"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "multi-cause",
+        "reasons": [
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "operation failed"
+            }
+          },
+          {
+            "kind": "interruption",
+            "by": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested mask restore keeps enclosing uninterruptibility",
+      "why": "Inner restore remembers masked entry, so cancellation is delivered only after the outer region exits.",
+      "program": {
+        "tag": "mask",
+        "of": {
+          "tag": "mask",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "restore",
+              "of": {
+                "tag": "suspend",
+                "name": "operation"
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "note",
+                "name": "inner completed",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "operation",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "inner completed": 1
+        }
+      }
+    },
+    {
+      "name": "restore delivers pending cancellation before running work",
+      "why": "Restore in an initially interruptible mask prevents its body from running when interruption is pending.",
+      "program": {
+        "tag": "mask",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "suspend",
+            "name": "operation"
+          },
+          "then": {
+            "return": {
+              "tag": "restore",
+              "of": {
+                "tag": "note",
+                "name": "restored body",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "operation",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "restored body": 0
+        }
+      }
+    },
+    {
+      "name": "interruptible region overrides enclosing mask",
+      "why": "An explicitly interruptible region permits cancellation inside an uninterruptible region.",
+      "program": {
+        "tag": "uninterruptible",
+        "of": {
+          "tag": "interruptible",
+          "of": {
+            "tag": "suspend",
+            "name": "operation"
+          }
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1
+      }
+    },
+    {
+      "name": "acquisition and finalizer registration are one masked region",
+      "why": "Cancellation during acquisition retains the resource until cleanup is registered, then skips use.",
+      "program": {
+        "tag": "bracket",
+        "acquire": {
+          "tag": "suspend",
+          "name": "acquire"
+        },
+        "use": {
+          "tag": "note",
+          "name": "used",
+          "then": {
+            "tag": "succeed",
+            "value": null
+          }
+        },
+        "release": {
+          "tag": "note",
+          "name": "released",
+          "then": {
+            "tag": "succeed",
+            "value": null
+          }
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "acquire",
+            "value": "resource"
+          }
+        }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "used": 0,
+          "released": 1
+        }
+      }
+    },
+    {
+      "name": "parked disposal remains uninterruptible 8512",
+      "why": "A second cancellation cannot abort a parked release, nor may late body completion wake that release.",
+      "program": {
+        "tag": "bracket",
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "suspend",
+          "name": "body"
+        },
+        "release": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "note",
+            "name": "disposing",
+            "then": {
+              "tag": "succeed",
+              "value": null
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "suspend",
+                "name": "release"
+              },
+              "then": {
+                "return": {
+                  "tag": "note",
+                  "name": "disposed",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "body",
+            "value": "late"
+          }
+        },
+        {
+          "wake": {
+            "name": "release",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "disposing": 1,
+          "disposed": 1
+        },
+        "releasesAfterEachRun": {
+          "disposed": [
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "fiber interrupt acknowledges after disposal",
+      "why": "Interrupt returns only once its target has run a parked finalizer.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkDetach",
+          "name": "target",
+          "of": {
+            "tag": "onInterrupt",
+            "of": {
+              "tag": "suspend",
+              "name": "body"
+            },
+            "finalizer": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "disposing",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "suspend",
+                    "name": "release"
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "note",
+                      "name": "disposed",
+                      "then": {
+                        "tag": "succeed",
+                        "value": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "suspend",
+              "name": "trigger"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "interruptFiber",
+                  "name": "target"
+                },
+                "then": {
+                  "return": {
+                    "tag": "note",
+                    "name": "acknowledged",
+                    "then": {
+                      "tag": "succeed",
+                      "value": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "trigger",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "release",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "releases": {
+          "disposing": 1,
+          "disposed": 1,
+          "acknowledged": 1
+        },
+        "releasesAfterEachRun": {
+          "acknowledged": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "interruptAll requests all targets before waiting",
+      "why": "Each target begins disposal before the first parked finalizer is released.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkDetach",
+          "name": "left",
+          "of": {
+            "tag": "onInterrupt",
+            "of": {
+              "tag": "suspend",
+              "name": "left body"
+            },
+            "finalizer": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "left disposing",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "suspend",
+                  "name": "left release"
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkDetach",
+              "name": "right",
+              "of": {
+                "tag": "onInterrupt",
+                "of": {
+                  "tag": "suspend",
+                  "name": "right body"
+                },
+                "finalizer": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "note",
+                    "name": "right disposing",
+                    "then": {
+                      "tag": "succeed",
+                      "value": null
+                    }
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "suspend",
+                      "name": "right release"
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "suspend",
+                  "name": "trigger"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "interruptAll",
+                      "names": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "acknowledged",
+                        "then": {
+                          "tag": "succeed",
+                          "value": null
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "trigger",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "left release",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "right release",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "releases": {
+          "left disposing": 1,
+          "right disposing": 1,
+          "acknowledged": 1
+        },
+        "releasesAfterEachRun": {
+          "left disposing": [
+            0,
+            1,
+            1,
+            1
+          ],
+          "right disposing": [
+            0,
+            1,
+            1,
+            1
+          ],
+          "acknowledged": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "scope retains resource until success",
+      "why": "The scope-registering acquisition outlives its own effect and releases on the whole scoped exit.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "succeed",
+              "value": "resource"
+            },
+            "release": {
+              "tag": "note",
+              "name": "released",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "used",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": "finished"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "finished",
+        "releases": {
+          "used": 1,
+          "released": 1
+        },
+        "order": [
+          "used",
+          "released"
+        ]
+      }
+    },
+    {
+      "name": "scope retains resource until failure",
+      "why": "The scope-registering acquisition outlives its own effect and releases on the whole scoped exit.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "succeed",
+              "value": "resource"
+            },
+            "release": {
+              "tag": "note",
+              "name": "released",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "used",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "fail",
+                  "error": {
+                    "tag": "Invalid",
+                    "why": "body failed"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "body failed"
+        },
+        "releases": {
+          "used": 1,
+          "released": 1
+        },
+        "order": [
+          "used",
+          "released"
+        ]
+      }
+    },
+    {
+      "name": "scope retains resource until defect",
+      "why": "The scope-registering acquisition outlives its own effect and releases on the whole scoped exit.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "succeed",
+              "value": "resource"
+            },
+            "release": {
+              "tag": "note",
+              "name": "released",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "used",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "die",
+                  "defect": "body defect"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "value": "body defect",
+        "releases": {
+          "used": 1,
+          "released": 1
+        },
+        "order": [
+          "used",
+          "released"
+        ]
+      }
+    },
+    {
+      "name": "scope retains resource until interruption",
+      "why": "The scope-registering acquisition outlives its own effect and releases on the whole scoped exit.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "succeed",
+              "value": "resource"
+            },
+            "release": {
+              "tag": "note",
+              "name": "released",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "used",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "interrupt"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "used": 1,
+          "released": 1
+        },
+        "order": [
+          "used",
+          "released"
+        ]
+      }
+    },
+    {
+      "name": "scope runs every finalizer and retains all failures",
+      "why": "One throwing finalizer cannot skip older finalizers, and cleanup failures cannot replace the body failure.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "addFinalizer",
+            "finalizer": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "note",
+                "name": "first",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "fail",
+                  "error": {
+                    "tag": "Invalid",
+                    "why": "first failed"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "addFinalizer",
+                "finalizer": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "note",
+                    "name": "second",
+                    "then": {
+                      "tag": "succeed",
+                      "value": null
+                    }
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "throw",
+                      "throw": "second failed"
+                    }
+                  }
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "fail",
+                  "error": {
+                    "tag": "Invalid",
+                    "why": "body failed"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "multi-cause",
+        "reasons": [
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "body failed"
+            }
+          },
+          {
+            "kind": "defect",
+            "payload": "panic in a step: second failed"
+          },
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "first failed"
+            }
+          }
+        ],
+        "order": [
+          "second",
+          "first"
+        ]
+      }
+    },
+    {
+      "name": "forkScoped interrupts child before releasing older resources",
+      "why": "Scoped fibers use the same LIFO finalizer registry as resources. A parked child is interrupted and awaited first.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "addFinalizer",
+            "finalizer": {
+              "tag": "note",
+              "name": "resource disposed",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "forkScoped",
+                "name": "child",
+                "of": {
+                  "tag": "onInterrupt",
+                  "of": {
+                    "tag": "suspend",
+                    "name": "child body"
+                  },
+                  "finalizer": {
+                    "tag": "note",
+                    "name": "child disposed",
+                    "then": {
+                      "tag": "succeed",
+                      "value": null
+                    }
+                  }
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "suspend",
+                  "name": "owner"
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "owner",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "child disposed",
+          "resource disposed"
+        ]
+      }
+    },
+    {
+      "name": "forkIn interrupts child before releasing older resources",
+      "why": "Scoped fibers use the same LIFO finalizer registry as resources. A parked child is interrupted and awaited first.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "addFinalizer",
+            "finalizer": {
+              "tag": "note",
+              "name": "resource disposed",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "forkIn",
+                "name": "child",
+                "of": {
+                  "tag": "onInterrupt",
+                  "of": {
+                    "tag": "suspend",
+                    "name": "child body"
+                  },
+                  "finalizer": {
+                    "tag": "note",
+                    "name": "child disposed",
+                    "then": {
+                      "tag": "succeed",
+                      "value": null
+                    }
+                  }
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "suspend",
+                  "name": "owner"
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "owner",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "child disposed",
+          "resource disposed"
+        ]
+      }
+    },
+    {
+      "name": "detached fiber survives explicit scope close",
+      "why": "Detached work is not registered as a scope finalizer and can be joined after that scope ends.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "scoped",
+          "of": {
+            "tag": "forkDetach",
+            "name": "detached",
+            "of": {
+              "tag": "note",
+              "name": "detached ran",
+              "then": {
+                "tag": "succeed",
+                "value": "survived"
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "join",
+            "name": "detached"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "survived",
+        "releases": {
+          "detached ran": 1
+        }
+      }
+    },
+    {
+      "name": "scope finalizers use reverse registration order around fibers",
+      "why": "A finalizer registered after a scoped child precedes its interruption. Scope does not create a separate child-priority registry.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "forkScoped",
+            "name": "child",
+            "of": {
+              "tag": "onInterrupt",
+              "of": {
+                "tag": "suspend",
+                "name": "child body"
+              },
+              "finalizer": {
+                "tag": "note",
+                "name": "child disposed",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "addFinalizer",
+                "finalizer": {
+                  "tag": "note",
+                  "name": "later resource",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "suspend",
+                  "name": "owner"
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "owner",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "later resource",
+          "child disposed"
         ]
       }
     }

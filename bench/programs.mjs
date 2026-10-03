@@ -69,7 +69,7 @@ const eServices = (n) => {
 };
 const qBracket = (n) => {
   let effect = Q.Succeed(0);
-  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.AcquireRelease(Q.Succeed(i), (x) => Q.Succeed(x), () => Q.Succeed(null)));
+  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.AcquireUseRelease(Q.Succeed(i), (x) => Q.Succeed(x), (_resource, _exit) => Q.Succeed(null)));
   return effect;
 };
 const eBracket = (n) => {

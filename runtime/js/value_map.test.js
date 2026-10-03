@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { tagged } from './emitter.js';
 import { test } from 'node:test';
 import * as rt from './index.js';
 import { dataTokens, hashTokens } from './data.js';
@@ -84,4 +85,34 @@ test('unsupported keys fail explicitly instead of using unstable identity', () =
   cycle.self = cycle;
   assert.throws(() => rt.MapSet(table, () => 1, 7), /map key must be data or a Ref/);
   assert.throws(() => rt.MapSet(table, cycle, 7), /data cycle must pass through a Ref/);
+});
+
+test('data equality and map keys support tagged class records and opaque errors', () => {
+  class Failure {
+    constructor(why, cell) { this.why = why; this.cell = cell; }
+    Tag() { throw new Error('equality must not call a constructor method'); }
+  }
+  class OtherFailure extends Failure {}
+  const emitted = () => tagged('Invalid', { why: 'same' });
+  assert.equal(rt.DataEqual(emitted(), emitted()), true);
+  assert.equal(rt.DataEqual(emitted(), tagged('Other', { why: 'same' })), false);
+  const cell = rt.RefNew(7);
+  const left = new Failure('same', cell);
+  const right = new Failure('same', cell);
+  assert.equal(rt.DataEqual(left, right), true);
+  assert.equal(rt.DataEqual(left, new OtherFailure('same', cell)), false);
+  assert.equal(rt.DataEqual(left, new Failure('different', cell)), false);
+  assert.equal(rt.DataEqual(left, new Failure('same', rt.RefNew(7))), false);
+  const table = rt.MapNew();
+  rt.MapSet(table, left, 'record');
+  assert.equal(rt.MapGet(table, right, 'absent'), 'record');
+  rt.MapSet(table, emitted(), 'emitted');
+  assert.equal(rt.MapGet(table, emitted(), 'absent'), 'emitted');
+  assert.equal(rt.MapHas(table, tagged('Other', { why: 'same' })), false);
+  const first = new Error('same'), second = new Error('same');
+  assert.equal(rt.DataEqual(first, first), true);
+  assert.equal(rt.DataEqual(first, second), false);
+  rt.MapSet(table, first, 'opaque');
+  assert.equal(rt.MapGet(table, first, 'absent'), 'opaque');
+  assert.equal(rt.MapHas(table, second), false);
 });

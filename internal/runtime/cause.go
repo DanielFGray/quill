@@ -1,123 +1,239 @@
 package runtime
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-// Cause is why a computation did not succeed. It keeps three channels apart, and
-// the separation is the reason the type exists: a typed failure is part of a
-// program's contract, a defect is a bug, and an interruption is a cancellation.
-// Effect v4 keeps the same three channels (Cause.ts: fail, die, interrupt), and a
-// program there can handle a failure without swallowing a bug. Nothing here turns
-// a defect into a typed failure or the other way round.
+// Cause is why a computation did not succeed. It keeps three channels apart:
+// a typed failure is part of a program's contract, a defect is a bug, and an
+// interruption is cancellation. A typed handler can recover from the first
+// without swallowing the other two; no reason is converted to another channel.
 //
-// The fields are unexported and the constructors are the only way to build a
-// cause, so a cause carries a value for its own channel and nothing for the
-// other two. A Cause that was never built reports every channel as false, which
-// is the honest answer for a value that is not a cause.
-type Cause[E any] struct {
+// Effect 4 Cause.ts reasons and internal/effect.ts causeCombine retain a flat
+// list rather than a sequential/parallel tree. Sequential and concurrent cleanup
+// use the same ordered, deduplicated union, so cleanup cannot erase the body's
+// failure. Each Reason owns only its channel's payload; private fields prevent
+// callers from mixing channels. An unbuilt Cause reports every channel as false.
+type Cause[E any] struct{ reasons []Reason[E] }
+
+// Reason is one failure, defect, or interruption. Its channel owns its payload.
+type Reason[E any] struct {
 	channel causeChannel
 	err     E
 	defect  any
 	by      FiberID
 }
-
 type causeChannel int
 
 const (
-	// causeNone is the channel of a Cause that no constructor built.
+	// causeNone is the channel of an unbuilt Reason.
 	causeNone causeChannel = iota
-	// causeTypedFailure carries E: a failure the program said it could have.
+	// causeTypedFailure is a failure promised by the typed contract.
 	causeTypedFailure
-	// causeDefect carries an arbitrary value: a bug in the program.
+	// causeDefect is a bug outside the typed contract.
 	causeDefect
-	// causeInterrupt carries the id of a fiber: a cancellation, not an error.
+	// causeInterrupt is cancellation with the requesting fiber identifier.
 	causeInterrupt
 )
 
-// FailCause is the expected channel: a typed failure carrying E. Returning one is
-// how a program keeps its promise about what it can fail with, and it is the only
-// channel a handler is obliged to deal with.
-func FailCause[E any](e E) Cause[E] { return Cause[E]{channel: causeTypedFailure, err: e} }
+// FailCause records the expected error channel promised by the program.
+// Only this channel reaches typed handlers, following Effect 4 Cause.ts fail.
+func FailCause[E any](e E) Cause[E] {
+	return Cause[E]{reasons: []Reason[E]{{channel: causeTypedFailure, err: e}}}
+}
 
-// DieCause is the bug channel: a defect carrying an arbitrary value. No contract
-// mentions a defect, so nothing is obliged to handle one and a typed handler never
-// sees it.
-func DieCause[E any](defect any) Cause[E] { return Cause[E]{channel: causeDefect, defect: defect} }
+// DieCause records a bug outside the typed error contract. Typed handlers
+// cannot consume it, following Effect 4 Cause.ts die.
+func DieCause[E any](defect any) Cause[E] {
+	return Cause[E]{reasons: []Reason[E]{{channel: causeDefect, defect: defect}}}
+}
 
-// InterruptCause is the cancellation channel: the fiber named by the id was asked
-// to stop. Cancellation is not a failure and carries no error value, so it cannot
-// be read as a typed error.
-func InterruptCause[E any](by FiberID) Cause[E] { return Cause[E]{channel: causeInterrupt, by: by} }
+// InterruptCause records which fiber requested cancellation, not a typed
+// error. Effect 4 Cause.ts interrupt carries the interrupting fiber identifier.
+func InterruptCause[E any](by FiberID) Cause[E] {
+	return Cause[E]{reasons: []Reason[E]{{channel: causeInterrupt, by: by}}}
+}
 
-// IsFailure reports whether the cause is a typed failure, the channel a program's
-// contract lives in.
-func (c Cause[E]) IsFailure() bool { return c.channel == causeTypedFailure }
+// Reasons returns a snapshot of all channels, following Effect 4 Cause.ts
+// reasons.
+// Copying the registry prevents callers from rewriting the computation's cause.
+func (c Cause[E]) Reasons() []Reason[E] { return append([]Reason[E](nil), c.reasons...) }
 
-// IsDefect reports whether the cause is a defect, the channel a bug arrives in. A
-// typed handler never sees one, which is the point of keeping the channels apart.
-func (c Cause[E]) IsDefect() bool { return c.channel == causeDefect }
+// IsFailure reports whether this reason is a typed error; a bug is never a typed
+// error.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) IsFailure() bool { return r.channel == causeTypedFailure }
 
-// IsInterrupted reports whether the cause is an interruption, the channel a
-// cancellation arrives in.
-func (c Cause[E]) IsInterrupted() bool { return c.channel == causeInterrupt }
+// IsDefect reports whether this reason is a bug outside the typed contract.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) IsDefect() bool { return r.channel == causeDefect }
 
-// Typed reports the value a typed failure carries, and false on the other two
-// channels. A defect read as a typed failure is a mistake this type makes visible
-// instead of hiding.
+// IsInterrupted reports whether this reason is cancellation rather than an error.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) IsInterrupted() bool { return r.channel == causeInterrupt }
+
+// Typed returns the typed payload only on the failure channel; false
+// distinguishes a missing payload from its zero value.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) Typed() (E, bool) { return r.err, r.IsFailure() }
+
+// Defect returns the defect payload only on the bug channel; false means this
+// reason belongs to another channel.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) Defect() (any, bool) { return r.defect, r.IsDefect() }
+
+// InterruptedBy returns the requesting fiber only on the cancellation channel;
+// false means this reason belongs to another channel.
+// Effect 4 Cause.ts Fail, Die and Interrupt use separate payloads for this
+// reason.
+func (r Reason[E]) InterruptedBy() (FiberID, bool) { return r.by, r.IsInterrupted() }
+
+// IsFailure reports whether any reason is a typed failure, even when other
+// channels are also present.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
+func (c Cause[E]) IsFailure() bool { _, ok := c.Typed(); return ok }
+
+// IsDefect reports whether any reason is a bug; typed recovery must not swallow
+// it.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
+func (c Cause[E]) IsDefect() bool { _, ok := c.Defect(); return ok }
+
+// IsInterrupted reports whether any reason requests cancellation, independently
+// of other channels.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
+func (c Cause[E]) IsInterrupted() bool { _, ok := c.InterruptedBy(); return ok }
+
+// Typed returns the first typed failure, or false; Reasons preserves additional
+// failures.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
 func (c Cause[E]) Typed() (E, bool) {
-	if c.channel != causeTypedFailure {
-		var zero E
-		return zero, false
-	}
-	return c.err, true
-}
-
-// Defect reports the value a defect carries, and false on the other two channels.
-func (c Cause[E]) Defect() (any, bool) {
-	if c.channel != causeDefect {
-		return nil, false
-	}
-	return c.defect, true
-}
-
-// InterruptedBy reports the fiber an interruption names, and false on the other
-// two channels.
-func (c Cause[E]) InterruptedBy() (FiberID, bool) {
-	if c.channel != causeInterrupt {
-		return 0, false
-	}
-	return c.by, true
-}
-
-func (c Cause[E]) String() string {
-	switch c.channel {
-	case causeTypedFailure:
-		return fmt.Sprintf("typed failure: %v", c.err)
-	case causeDefect:
-		return fmt.Sprintf("defect: %v", c.defect)
-	case causeInterrupt:
-		return fmt.Sprintf("interrupted: fiber %d", c.by)
-	}
-	return "no cause"
-}
-
-// typedCause restores the error channel of a cause the interpreter carried without
-// one. This is the only place the channel comes back: a finished program becomes
-// an Exit here and nowhere else. A typed failure whose value is not an E was not
-// built by the fiber's own API, which is a bug, and a bug arrives as a defect
-// rather than as a typed failure that would mean nothing to the caller.
-func typedCause[E any](c Cause[any]) Cause[E] {
-	switch c.channel {
-	case causeTypedFailure:
-		if e, ok := c.err.(E); ok {
-			return FailCause(e)
+	for _, r := range c.reasons {
+		if r.IsFailure() {
+			return r.err, true
 		}
-		return DieCause[E](fmt.Errorf("a typed failure carried %T, which is not the error channel of this computation", c.err))
-	case causeDefect:
-		return DieCause[E](c.defect)
-	case causeInterrupt:
-		return InterruptCause[E](c.by)
 	}
-	return DieCause[E](fmt.Errorf("a cause with no channel reached the exit of a computation"))
+	var zero E
+	return zero, false
+}
+
+// Defect returns the first defect, or false; Reasons preserves additional
+// defects.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
+func (c Cause[E]) Defect() (any, bool) {
+	for _, r := range c.reasons {
+		if r.IsDefect() {
+			return r.defect, true
+		}
+	}
+	return nil, false
+}
+
+// InterruptedBy returns the first requesting fiber, or false; Reasons preserves
+// additional requests.
+// Effect 4 Cause.ts reasons keeps all channels independently observable.
+func (c Cause[E]) InterruptedBy() (FiberID, bool) {
+	for _, r := range c.reasons {
+		if r.IsInterrupted() {
+			return r.by, true
+		}
+	}
+	return 0, false
+}
+func (c Cause[E]) String() string {
+	parts := make([]string, len(c.reasons))
+	for i, r := range c.reasons {
+		switch r.channel {
+		case causeTypedFailure:
+			parts[i] = fmt.Sprintf("typed failure: %v", r.err)
+		case causeDefect:
+			parts[i] = fmt.Sprintf("defect: %v", r.defect)
+		case causeInterrupt:
+			parts[i] = fmt.Sprintf("interrupted: fiber %d", r.by)
+		}
+	}
+	if len(parts) == 0 {
+		return "no cause"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// CombineCause unions reasons in encounter order without hiding either outcome.
+// Like Effect 4 internal/effect.ts causeCombine and dedupeReasons, hash buckets
+// limit comparisons and equality resolves collisions. DataEqual is the one data
+// equality, so references stay identity leaves and immutable records are
+// structural.
+func CombineCause[E any](left, right Cause[E]) Cause[E] {
+	if len(left.reasons) == 0 {
+		return right
+	}
+	if len(right.reasons) == 0 {
+		return left
+	}
+	type key struct {
+		channel causeChannel
+		hash    uint64
+	}
+	buckets := make(map[key][]Reason[E], len(left.reasons)+len(right.reasons))
+	reasons := make([]Reason[E], 0, len(left.reasons)+len(right.reasons))
+	for _, input := range [][]Reason[E]{left.reasons, right.reasons} {
+		for _, reason := range input {
+			payload := reason.payload()
+			bucketKey := key{reason.channel, hashTokens(dataTokens(payload))}
+			duplicate := false
+			for _, previous := range buckets[bucketKey] {
+				if DataEqual(previous.payload(), payload) {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				buckets[bucketKey] = append(buckets[bucketKey], reason)
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	return Cause[E]{reasons: reasons}
+}
+func (r Reason[E]) payload() any {
+	switch r.channel {
+	case causeTypedFailure:
+		return r.err
+	case causeDefect:
+		return r.defect
+	case causeInterrupt:
+		return r.by
+	}
+	return nil
+}
+
+// typedCause restores the error channel of each reason carried by the
+// interpreter. A typed payload outside E is a bug, so it becomes a defect rather
+// than a meaningless typed failure; existing defects and interruptions keep
+// their channels. Effect 4 Cause.ts reasons preserves each channel independently.
+func typedCause[E any](c Cause[any]) Cause[E] {
+	out := Cause[E]{reasons: make([]Reason[E], 0, len(c.reasons))}
+	for _, r := range c.reasons {
+		reason := Reason[E]{channel: r.channel, defect: r.defect, by: r.by}
+		if r.IsFailure() {
+			e, ok := r.err.(E)
+			if !ok && r.err != nil {
+				reason = Reason[E]{channel: causeDefect, defect: fmt.Errorf("a typed failure carried %T, which is not the error channel of this computation", r.err)}
+			} else {
+				reason.err = e
+			}
+		}
+		out.reasons = append(out.reasons, reason)
+	}
+	if len(out.reasons) == 0 {
+		return DieCause[E](fmt.Errorf("a cause with no channel reached the exit of a computation"))
+	}
+	return out
 }
 
 // Result is one of two things: a value, or a typed failure carrying E. It is what

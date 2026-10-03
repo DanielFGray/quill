@@ -94,7 +94,7 @@ func TestCancellingAFinishedFiberChangesNothing(t *testing.T) {
 	scheduler.Run()
 	before := mustExit(t, f)
 
-	f.Interrupt()
+	f.InterruptUnsafe()
 	scheduler.Run()
 
 	after := mustExit(t, f)

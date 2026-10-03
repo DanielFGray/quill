@@ -55,9 +55,9 @@ func TestFailIsATypedFailureAndNotADefect(t *testing.T) {
 // runtime may quietly promote it to a defect, because a defect is not obliged to
 // be handled by anything.
 func TestAnUnhandledTypedFailureStaysATypedFailure(t *testing.T) {
-	inner := AcquireRelease(tagged("resource"),
+	inner := AcquireUseRelease(tagged("resource"),
 		func(string) Effect[any, appError] { return Fail[any, appError](invalid{why: "boom"}) },
-		func(string) Effect[any, appError] { return tagged[any](nil) },
+		func(string, Exit[any, any]) Effect[any, appError] { return tagged[any](nil) },
 	)
 	exit := Run(CatchTag(inner, "NotFound", func(appError) Effect[any, appError] {
 		t.Error("a catchTag for another tag handled this failure")

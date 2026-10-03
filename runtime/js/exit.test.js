@@ -14,7 +14,7 @@ import {
   Scheduler,
   Suspend,
   Interrupt,
-  AcquireRelease,
+  AcquireUseRelease,
   OnInterrupt,
 } from './index.js';
 import { Invalid, eventLog, value, cause, mustExit } from './fixture.js';
@@ -29,15 +29,15 @@ import { Invalid, eventLog, value, cause, mustExit } from './fixture.js';
 test('a late result after a cancel cannot report success', () => {
   let wake = null;
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+  const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
     () => FlatMap(Suspend((done) => {
       wake = done;
     }), (n) => Succeed(n)),
-    () => Succeed(null)));
+    (_resource, _exit) => Succeed(null)));
   scheduler.Run();
   assert.ok(wake !== null, 'the use never reached the host operation');
 
-  fiber.interrupt();
+  fiber.interruptUnsafe();
   scheduler.Run();
 
   const exit = mustExit(assert, fiber);
@@ -125,18 +125,18 @@ test('an interruption names the fiber it stopped', () => {
 test('two nested scopes with the inner one parked, cancelled from outside, release inner then outer', () => {
   const log = new eventLog();
   let wake = null;
-  const inner = AcquireRelease(Succeed('inner'),
+  const inner = AcquireUseRelease(Succeed('inner'),
     () => Suspend((done) => {
       wake = done;
     }),
-    () => {
+    (_resource, _exit) => {
       log.note('inner');
       return Succeed(null);
     });
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(AcquireRelease(Succeed('outer'),
+  const fiber = scheduler.Fork(AcquireUseRelease(Succeed('outer'),
     () => inner,
-    () => {
+    (_resource, _exit) => {
       log.note('outer');
       return Succeed(null);
     }));
@@ -144,7 +144,7 @@ test('two nested scopes with the inner one parked, cancelled from outside, relea
   assert.ok(wake !== null, 'the inner scope never parked');
   assert.equal(log.count('inner'), 0, 'the inner release ran before the cancel');
 
-  fiber.interrupt();
+  fiber.interruptUnsafe();
   scheduler.Run();
 
   assert.equal(log.order(), 'inner,outer');
@@ -153,9 +153,9 @@ test('two nested scopes with the inner one parked, cancelled from outside, relea
 
 test('an effect is a description and can be run twice', () => {
   let released = 0;
-  const effect = AcquireRelease(Succeed('resource'),
+  const effect = AcquireUseRelease(Succeed('resource'),
     () => Succeed(7),
-    () => {
+    (_resource, _exit) => {
       released++;
       return Succeed(null);
     });
@@ -165,17 +165,19 @@ test('an effect is a description and can be run twice', () => {
   assert.equal(released, 2, `want the release once per run, it ran ${released} times`);
 });
 
-test('a finalizer that fails is the exit instead of the interruption', () => {
+test('a finalizer failure joins the original interruption', () => {
   const c = cause(assert, Run(OnInterrupt(Interrupt(), () => Fail(new Invalid('cleanup failed')))));
   assert.ok(c.isFailure(), `want the failure in the cleanup, got ${c}`);
-  assert.ok(!c.isInterrupted(), 'the interruption survived a finalizer that failed');
+  assert.equal(c.reasons().length, 2);
+  assert.equal(c.interruptedBy()[0], 1);
+  assert.equal(c.typed()[0].why, 'cleanup failed');
 });
 
 test('a defect in a program does not skip the release of a scope it is inside', () => {
   let released = 0;
-  const exit = Run(AcquireRelease(Succeed('resource'),
+  const exit = Run(AcquireUseRelease(Succeed('resource'),
     () => Die('a bug'),
-    () => {
+    (_resource, _exit) => {
       released++;
       return Succeed(null);
     }));

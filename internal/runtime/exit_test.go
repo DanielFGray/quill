@@ -24,15 +24,15 @@ func TestNoGoroutineSurvivesARun(t *testing.T) {
 func TestALateResultAfterACancelCannotReportSuccess(t *testing.T) {
 	var wake Done[int, testErr]
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(AcquireRelease(pure("resource"),
+	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[int, testErr] {
 			return FlatMap(Suspend(func(done Done[int, testErr]) { wake = done }),
 				func(n int) Effect[int, testErr] { return pure(n) })
 		},
-		func(string) Effect[any, testErr] { return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { return pure[any](nil) },
 	))
 	scheduler.Run()
-	f.Interrupt()
+	f.InterruptUnsafe()
 	scheduler.Run()
 
 	exit, finished := f.Exit()
@@ -82,14 +82,14 @@ func TestBothReleasesRunWhenCancelledWhileTheInnerScopeIsParked(t *testing.T) {
 	var log eventLog
 	var wake Done[any, testErr]
 
-	inner := AcquireRelease(pure("inner"),
+	inner := AcquireUseRelease(pure("inner"),
 		func(string) Effect[any, testErr] { return Suspend(func(done Done[any, testErr]) { wake = done }) },
-		func(string) Effect[any, testErr] { log.note("inner"); return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { log.note("inner"); return pure[any](nil) },
 	)
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(AcquireRelease(pure("outer"),
+	f := scheduler.Fork(AcquireUseRelease(pure("outer"),
 		func(string) Effect[any, testErr] { return inner },
-		func(string) Effect[any, testErr] { log.note("outer"); return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { log.note("outer"); return pure[any](nil) },
 	))
 	scheduler.Run()
 	if wake == nil {
@@ -99,7 +99,7 @@ func TestBothReleasesRunWhenCancelledWhileTheInnerScopeIsParked(t *testing.T) {
 		t.Errorf("the inner release ran before the cancel: %d times", got)
 	}
 
-	f.Interrupt()
+	f.InterruptUnsafe()
 	scheduler.Run()
 
 	if got := log.order(); got != "inner,outer" {
@@ -169,9 +169,9 @@ func TestAFailedExitHasNoValueToRead(t *testing.T) {
 // both times. A runtime that carried state in the description would not.
 func TestAnEffectIsADescriptionAndCanBeRunTwice(t *testing.T) {
 	released := 0
-	effect := AcquireRelease(pure("resource"),
+	effect := AcquireUseRelease(pure("resource"),
 		func(string) Effect[int, testErr] { return pure(7) },
-		func(string) Effect[any, testErr] { released++; return pure[any](nil) },
+		func(string, Exit[any, any]) Effect[any, testErr] { released++; return pure[any](nil) },
 	)
 	for run := 1; run <= 2; run++ {
 		if got := value(t, Run(effect, nil)); got != 7 {

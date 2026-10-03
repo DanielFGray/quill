@@ -12,7 +12,7 @@ The laptop is noisy, so one run is not a verdict. Between run 1 and run 2, the Q
 
 Every timed A and B variant is checked against the same literal expected value. For C, the runner generates a Quill do block with 20,000 succeed steps and compiles it with the current compiler. The emitted module is too deeply nested for Node to load at this size and raises a RangeError (stack overflow); the target A/B workload is N=100,000, so no matched C timing or result is available. The emitter source compiled successfully; this is a runtime module-load failure. C is only exercised for sequencing because no current-emitter fixtures cover the other workloads.
 
-The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime API has no join Effect, so the harness runs the scheduler until completion and collects each Fiber exit. Runtime D40 generator driver is local benchmark code because the runtime helper is not implemented yet. Both recursive effect-loop variants completed 100,000 iterations without overflowing. Async runtime timings include a setImmediate-based harness that wakes and re-runs its scheduler; Effect.runPromise owns its event loop.
+The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime now exposes join and await Effects. The existing fiber workload still runs the scheduler until completion and collects each Fiber exit, to preserve its baseline. Runtime D40 generator driver is local benchmark code because the runtime helper is not implemented yet. Both recursive effect-loop variants completed 100,000 iterations without overflowing. Async runtime timings include a setImmediate-based harness that wakes and re-runs its scheduler; Effect.runPromise owns its event loop.
 
 ## Reading the numbers
 
@@ -38,3 +38,19 @@ Source-level count for the sequencing chain: each runtime link constructs a Flat
 For the realistic shape, each iteration accounts for about 34 direct runtime objects: 4 outer-chain description objects; 20 objects constructed as the iteration continuation creates Service, FlatMap, Fail, CatchTag, and the nested FlatMap descriptions/closures; then 4 interpreter continuation frames, one service value program, one typed-cause tuple, and two Succeed program/wrapper pairs. This source count includes closures and frames; the sampled profile attributes the resulting bytes primarily to the user continuation and the runtime constructors/interpreter shown above. It is a source accounting, while the byte figures are V8 sampled estimates and vary with V8 object layout.
 
 The runner writes compiler output and the current-emitter bundle entry under a fresh `/tmp/quill-ts-f44477-*` directory and removes that directory on process exit; `bench/generated` is not used or left behind.
+
+## Fiber supervision and scope recheck
+
+The isolated fiber runner is `node --expose-gc bench/fibers.mjs`. It uses the existing 256 fibers × 256 steps workload, checks the literal sum 65,536, and keeps the original two warmups, nine timed samples and four workloads per sample. Node v26.3.0; timing includes construction and execution.
+
+| concurrency-fibers | Quill median ms | Effect median ms |
+|---|---:|---:|
+| Previously published RESULTS-run.md row | 15.91 | 17.10 |
+| Fresh baseline before concurrency changes | 10.49 (8.43–12.54) | 11.19 (9.15–14.69) |
+| Isolated run after concurrency and Scope changes | 8.45 (8.13–9.01) | 12.17 (11.55–13.52) |
+
+This run shows no fiber-row regression. The fresh Quill median fell 19.4%; the movement in Effect's unchanged workload also shows timing noise. This workload measures independent scheduler fibers, so it does not price attached supervision, masks or resource finalizers.
+
+`node bench/fiber-lifecycle.mjs` exercises a request's shared pool and 64 scoped child leases. Each child parks on host work, cancellation closes children in reverse registration order, each release parks before finishing, and delayed responses to cancelled jobs are ignored. All 64 leases dispose before the pool closes once. Scope close is sequential, as in Effect 4's `scopeCloseFinalizers`; use `InterruptAll` when every target must receive a cancellation request before awaiting any one target.
+
+Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids intermediate success Exits (#8437); Quill already builds a success Exit only at fiber completion or an explicit exit-observing boundary such as OnExit. Completed fibers now clear their program, continuation stack, host/services, observers, pending interruption and parent/scope links (#8443). Scope membership is removed directly when a forked fiber completes; no second finalizer is registered just to remove it from its owner (#8457).

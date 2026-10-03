@@ -20,15 +20,16 @@
 // A program is never handed one of the machine classes: a Fiber comes back from
 // Fork, and the programs a program builds go through the constructors below.
 
-// Cause and Exit are the two results a computation ends in, and the constructors
-// are the only way to build either, so a cause carries a value for its own
-// channel and nothing for the other two.
+// Cause holds failure, defect and interruption reasons; Exit holds a value or a
+// Cause. Constructors keep each reason's payload on its own channel, so a typed
+// error cannot become a bug or cancellation. Effect 4 Cause.ts reasons.
 export {
   Cause,
   Exit,
   FailCause,
   DieCause,
   InterruptCause,
+  CombineCause,
   Succeeded,
   Failed,
   Ok,
@@ -61,7 +62,9 @@ export { DataEqual } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
 
 // The bracket and the row it holds.
-export { AcquireRelease, Provide } from './scope.js';
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey } from './scope.js';
+export { Restore, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
+export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll } from './fork.js';
 
 // The machine.
 export { Run, Scheduler, Fiber } from './fiber.js';

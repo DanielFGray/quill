@@ -13,7 +13,7 @@ import {
   Run,
   Scheduler,
   Suspend,
-  AcquireRelease,
+  AcquireUseRelease,
 } from './index.js';
 import { Invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
 
@@ -23,7 +23,7 @@ import { Invalid, eventLog, value, cause, mustExit, endingEffect } from './fixtu
 // called, and one that is reached is called and then runs.
 test('the release is called on the release path and not before', () => {
   const log = new eventLog();
-  const release = () => {
+  const release = (_resource, _exit) => {
     log.note('release called');
     return Sync(() => {
       log.note('release ran');
@@ -31,7 +31,7 @@ test('the release is called on the release path and not before', () => {
     });
   };
 
-  const failed = Run(AcquireRelease(Succeed('resource'),
+  const failed = Run(AcquireUseRelease(Succeed('resource'),
     () => Fail(new Invalid('body failed')),
     release));
   assert.equal(log.order(), 'release called,release ran');
@@ -44,9 +44,18 @@ test('the release is called on the release path and not before', () => {
 test('a scope release runs exactly once on every exit path', () => {
   for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
     const log = new eventLog();
-    const exit = Run(AcquireRelease(Succeed('resource'),
+    const exit = Run(AcquireUseRelease(Succeed('resource'),
       () => endingEffect(assert, ending),
-      () => {
+      (resource, released) => {
+        assert.equal(resource, 'resource');
+        if (ending === 'success') assert.deepEqual(released.value(), ['used', true]);
+        else {
+          const [c, failed] = released.cause();
+          assert.equal(failed, true);
+          if (ending === 'typed failure') assert.equal(c.typed()[0].why, 'use failed');
+          else if (ending === 'defect') assert.equal(c.defect()[0], 'a bug');
+          else assert.equal(c.isInterrupted(), true);
+        }
         log.note('release');
         return Succeed(null);
       }));
@@ -67,15 +76,15 @@ test('a scope release runs exactly once on every exit path', () => {
 test('nested scopes release inner then outer on every path', () => {
   for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
     const log = new eventLog();
-    const inner = AcquireRelease(Succeed('inner'),
+    const inner = AcquireUseRelease(Succeed('inner'),
       () => endingEffect(assert, ending),
-      () => {
+      (_resource, _exit) => {
         log.note('inner release');
         return Succeed(null);
       });
-    const outer = AcquireRelease(Succeed('outer'),
+    const outer = AcquireUseRelease(Succeed('outer'),
       () => inner,
-      () => {
+      (_resource, _exit) => {
         log.note('outer release');
         return Succeed(null);
       });
@@ -92,12 +101,12 @@ test('nested scopes release inner then outer on every path', () => {
 // the defect arrives.
 test('a defect raised inside the use does not skip the release', () => {
   const log = new eventLog();
-  const exit = Run(AcquireRelease(Succeed('resource'),
+  const exit = Run(AcquireUseRelease(Succeed('resource'),
     () => FlatMap(Sync(() => {
       log.note('use');
       return Ok(null);
     }), () => Die('a bug in the use')),
-    () => {
+    (_resource, _exit) => {
       log.note('release');
       return Succeed(null);
     }));
@@ -110,12 +119,12 @@ test('a defect raised inside the use does not skip the release', () => {
 // the failure path of the use.
 test('a self-interrupt mid flight runs the scope release', () => {
   const log = new eventLog();
-  const exit = Run(AcquireRelease(Succeed('resource'),
+  const exit = Run(AcquireUseRelease(Succeed('resource'),
     () => FlatMap(Sync(() => {
       log.note('use');
       return Ok(null);
     }), () => Interrupt()),
-    () => {
+    (_resource, _exit) => {
       log.note('release');
       return Succeed(null);
     }));
@@ -133,11 +142,11 @@ test('a fiber interrupted while suspended in a scope still releases', () => {
   let parked = null;
 
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+  const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
     () => Suspend((done) => {
       parked = done;
     }),
-    () => {
+    (_resource, _exit) => {
       log.note('release');
       return Succeed(null);
     }));
@@ -147,7 +156,7 @@ test('a fiber interrupted while suspended in a scope still releases', () => {
   assert.ok(!finished, 'the fiber finished although its use was parked');
   assert.ok(parked !== null, 'the use never reached the host operation');
 
-  fiber.interrupt();
+  fiber.interruptUnsafe();
   scheduler.Run();
 
   assert.equal(log.count('release'), 1, `want the release once, it ran ${log.count('release')} times`);
@@ -166,9 +175,9 @@ test('a fiber interrupted while suspended in a scope still releases', () => {
 test('a release is not rerun by the operation it was waiting for', () => {
   let released = 0;
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(AcquireRelease(Succeed('resource'),
+  const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
     () => Sync(() => Err(new Invalid('use failed'))),
-    () => {
+    (_resource, _exit) => {
       released++;
       return Succeed(null);
     }));
@@ -176,7 +185,7 @@ test('a release is not rerun by the operation it was waiting for', () => {
   assert.equal(released, 1, `want the release once, it ran ${released} times`);
 
   // A cancel after the fact changes nothing.
-  fiber.interrupt();
+  fiber.interruptUnsafe();
   scheduler.Run();
   assert.equal(released, 1, `the cancel after the fact ran the release again: ${released} times`);
   assert.ok(cause(assert, mustExit(assert, fiber)).isFailure());
@@ -184,9 +193,9 @@ test('a release is not rerun by the operation it was waiting for', () => {
 
 test('a die inside a scope is a defect and the scope still releases', () => {
   let released = 0;
-  const exit = Run(AcquireRelease(Succeed('resource'),
+  const exit = Run(AcquireUseRelease(Succeed('resource'),
     () => Die('a bug'),
-    () => {
+    (_resource, _exit) => {
       released++;
       return Succeed(null);
     }));
@@ -196,9 +205,9 @@ test('a die inside a scope is a defect and the scope still releases', () => {
 
 test('an interrupt inside a scope is an interruption and the scope still releases', () => {
   let released = 0;
-  const exit = Run(AcquireRelease(Succeed('resource'),
+  const exit = Run(AcquireUseRelease(Succeed('resource'),
     () => Interrupt(),
-    () => {
+    (_resource, _exit) => {
       released++;
       return Succeed(null);
     }));

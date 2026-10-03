@@ -1,3 +1,4 @@
+import { concurrency, renderReasons, withRestore } from './concurrency.js';
 // differential.js runs the corpus through the JavaScript runtime and reports what
 // each case ended in, in the same shape run.go reports for the Go runtime, so the
 // two can be compared without either knowing what the other did.
@@ -143,6 +144,9 @@ function fieldOf(value, name) {
 // and raises a defect itself; the two differ in the wording of a broken corpus and
 // in nothing a case in the corpus can reach.
 function build(ctx, node, arg) {
+  const restore = ctx.restore;
+  const concurrent = concurrency(ctx, node, arg, build, kindOf);
+  if (concurrent !== null) return concurrent;
   switch (node.tag) {
     case 'dataMap': return rt.Succeed(dataMapResult(node.name, node.depth));
     case 'ref': {
@@ -176,22 +180,23 @@ function build(ctx, node, arg) {
     case 'suspend':
       return rt.Suspend((done) => {
         ctx.parked.push(done);
+        if (node.name) { ctx.namedParked ??= new Map(); ctx.namedParked.set(node.name, done); }
       });
     case 'note':
       return recorded(ctx, node.name, node.then === undefined ? rt.Succeed(null) : build(ctx, node.then, null));
     case 'map':
       return rt.Map(build(ctx, node.of, arg), (held) => readValue(ctx, node.with, held));
     case 'flatMap':
-      return rt.FlatMap(build(ctx, node.of, arg), (value) => continuation(ctx, node.then, value));
+      return rt.FlatMap(build(ctx, node.of, arg), (value) => withRestore(ctx, restore, () => continuation(ctx, node.then, value)));
     case 'catch':
-      return rt.Catch(build(ctx, node.of, arg), (caught) => continuation(ctx, node.then, caught));
+      return rt.Catch(build(ctx, node.of, arg), (caught) => withRestore(ctx, restore, () => continuation(ctx, node.then, caught)));
     case 'catchTag':
-      return rt.CatchTag(build(ctx, node.of, arg), node.on, (caught) => continuation(ctx, node.then, caught));
+      return rt.CatchTag(build(ctx, node.of, arg), node.on, (caught) => withRestore(ctx, restore, () => continuation(ctx, node.then, caught)));
     case 'bracket':
-      return rt.AcquireRelease(
+      return rt.AcquireUseRelease(
         build(ctx, node.acquire, arg),
         (held) => build(ctx, node.use, held),
-        (held) => build(ctx, node.release, held),
+        (held, _exit) => build(ctx, node.release, held),
       );
     case 'provide':
       // The key is the whole of what a provide needs here. The Go side reads the
@@ -298,10 +303,10 @@ function nest(ctx, depth, leaf) {
   if (depth === 0) {
     return leaf;
   }
-  return rt.AcquireRelease(
+  return rt.AcquireUseRelease(
     rt.Succeed('resource'),
     () => nest(ctx, depth - 1, leaf),
-    () => recorded(ctx, 'release', rt.Succeed(null)),
+    (_resource, _exit) => recorded(ctx, 'release', rt.Succeed(null)),
   );
 }
 
@@ -394,13 +399,14 @@ function counts(log, names) {
 // the same operation twice and see whether the machine drops the second.
 function perform(ctx, step, fiber) {
   if (step.cancel === true) {
-    fiber.interrupt();
+    fiber.interruptUnsafe();
     return;
   }
   if (ctx.parked.length === 0) {
     throw new Error('a script step wakes an operation that was never parked');
   }
-  const done = ctx.parked[ctx.parked.length - 1];
+  const done = step.wake.name ? ctx.namedParked?.get(step.wake.name) : ctx.parked[ctx.parked.length - 1];
+  if (!done) throw new Error('unknown parked operation ' + step.wake.name);
   if ('value' in step.wake) {
     done(rt.Ok(buildValue(step.wake.value)));
     return;
@@ -415,6 +421,7 @@ function perform(ctx, step, fiber) {
 function render(spec, log, exit, snapshots) {
   const out = { name: spec.name, kind: kindOf(exit) };
   switch (out.kind) {
+    case 'multi-cause': out.reasons = renderReasons(exit.cause()[0], renderValue); break;
     case 'success':
       out.value = renderValue(exit.value()[0]);
       break;
@@ -457,6 +464,7 @@ function kindOf(exit) {
     return 'success';
   }
   const [cause] = exit.cause();
+  if (cause.reasons().length > 1) return 'multi-cause';
   if (cause.isFailure()) {
     return 'typed-failure';
   }

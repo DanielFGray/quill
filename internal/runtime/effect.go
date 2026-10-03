@@ -150,7 +150,14 @@ func Suspend[A, E any](operation func(done Done[A, E])) Effect[A, E] {
 		// finished and the fiber carries straight on. A Done called after that goes
 		// through wake, which enqueues the fiber and drops any second call.
 		var doneNow program
+		f.waitID++
+		id := f.waitID
+		completed := false
 		operation(func(r Result[A, E]) {
+			if completed || f.waitID != id || f.done {
+				return
+			}
+			completed = true
 			if f.resume == nil {
 				doneNow = resultProgram[A, E](r)
 				return
@@ -180,22 +187,17 @@ func Interrupt[A, E any]() Effect[A, E] {
 // calling it builds a description, and the description of a step that never runs
 // is work nobody asked for.
 //
-// The finalizer runs before the interruption becomes the exit. A finalizer that
-// fails is the exit instead, because a failure in cleanup is not something to hide
-// behind the cancellation it was cleaning up after.
+// The finalizer runs masked before the interruption becomes the exit. A cleanup
+// failure joins the interruption's reasons: a bug in cleanup must not hide the
+// cancellation, and cancellation must not hide a cleanup bug. Effect 4
+// internal/effect.ts OnExitImpl and combineFinalizerCause.
 func OnInterrupt[A, E any](self Effect[A, E], finalizer func() Effect[any, E]) Effect[A, E] {
-	return fromProgram[A, E](bind(self.program,
-		func(v any) program { return valueProgram{value: v} },
-		func(c Cause[any]) program {
-			if !c.IsInterrupted() {
-				return failureProgram{cause: c}
-			}
-			return bind(finalizer().program,
-				func(any) program { return failureProgram{cause: c} },
-				nil,
-			)
-		},
-	))
+	return OnExit(self, func(exit Exit[A, E]) Effect[any, E] {
+		if c, failed := exit.Cause(); failed && c.IsInterrupted() {
+			return finalizer()
+		}
+		return Succeed[any, E](nil)
+	})
 }
 
 // Services is the row of host primitives a computation reads. The host builds the
@@ -232,11 +234,9 @@ func Service[T any]() Effect[T, any] {
 // stack, and provide pushes and pops. It is a bracket over that stack, so a self
 // that fails, dies, or is interrupted leaves the row as it found it.
 func Provide[A, E, T any](self Effect[A, E], value T) Effect[A, E] {
-	return AcquireRelease(
-		fromProgram[T, E](pushService(value)),
-		func(T) Effect[A, E] { return self },
-		func(T) Effect[any, E] { return fromProgram[any, E](popService()) },
-	)
+	return fromProgram[A, E](bind(pushService(value), func(any) program {
+		return OnExit(self, func(Exit[A, E]) Effect[any, E] { return fromProgram[any, E](popService()) }).program
+	}, nil))
 }
 
 func pushService[T any](value T) program {
@@ -313,11 +313,12 @@ func asValue[A any](v any) A {
 // carries a nil error on an interface channel, and the zero is then the value it
 // carried.
 func typedValue[E any](c Cause[any]) (E, bool) {
-	if c.channel != causeTypedFailure {
+	value, ok := c.Typed()
+	if !ok {
 		var zero E
 		return zero, false
 	}
-	e, _ := c.err.(E)
+	e, _ := value.(E)
 	return e, true
 }
 
