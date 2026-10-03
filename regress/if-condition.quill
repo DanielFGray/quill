@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: if-condition
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: if condition
+-- feature: if-expression
+-- role: must-reject
+-- note: The condition of if must be bool.
+result = if 1 then 2 else 3

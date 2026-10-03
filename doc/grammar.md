@@ -379,11 +379,10 @@ fix-point combinator needs no grammar change at all, but a user who writes
 `let rec` is a user this language is for.
 
 Two things the grammar does NOT settle, stated so a later agent does not have to
-guess. First, `P17c` is a declaration and P30 `Expr` has no declaration
-alternative, so `let rec` cannot appear inside an expression and cannot nest;
-a `do` bind (P36) remains the only local binding. Second, whether a plain
-binding that names itself resolves is a checker question, not a grammar one -
-section 14 records the derivation that settled it.
+guess. First, `let rec` is a declaration (P17c), cannot appear inside an
+expression, and cannot nest; local non-recursive bindings are P30a. Second,
+whether a plain binding that names itself resolves is a checker question, not a
+grammar one - section 14 records the derivation that settled it.
 
 ## 4. `foreign` declarations
 
@@ -441,7 +440,10 @@ a program rather than argued about.
 ## 5. Expressions
 
 ```
-P30  Expr          ::= Lambda | Match | DoBlock | OpExpr
+P30  Expr          ::= Lambda | Let | If | Match | DoBlock | OpExpr
+P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
+P30b LocalBinding  ::= LowerName "=" Expr
+P30c If            ::= "if" Expr "then" Expr "else" Expr
 P31  Lambda        ::= Param "->" Expr
 P32  Param         ::= LowerName
 P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
@@ -532,6 +534,20 @@ an adjacent call as an argument without F#'s additional parenthesis restriction.
 The reading trap is that adding a space before `(` changes which expression
 receives the argument or a following field selection. A spaced comma list
 does not become a tuple; use an adjacent multi-argument call.
+
+`let a = e, b = f a in body` evaluates bindings in order, so `b` sees `a`.
+Local bindings are monomorphic: uses share the one inferred type. The choice
+follows Kennedy and Vytiniotis et al., ["Let should not be generalised"](https://dl.acm.org/doi/10.1145/1863543.1863548)
+(TLDI 2010); it keeps local inference predictable and avoids introducing
+polymorphic schemes for every expression scope. A local value does not carry a
+protocol constraint (D46.4), just as a top-level value binding does not.
+
+`if condition then yes else no` requires a bool condition and both branches;
+the branches have one type. It is always an expression. Pure conditions emit
+as JavaScript ternaries, and effectful conditions select between effect values.
+The `in`, `if`, `then`, and `else` tokens are reserved words. Application ends
+before these tokens, so `let x = f a in g x` and `if p x then f a else g b`
+parse without parentheses around calls.
 
 P44 is a list of leaf tokens plus `Paren`, and `do` and `match` are not in it. So
 a suffix applies to a name, a literal, or a parenthesised expression, and to
@@ -876,8 +892,6 @@ language has no `-x` literal and no ambiguity about one.
 Each of these was reachable and was left out on purpose. A later slice may add
 one; a parser must not expect one.
 
-- **No `if`.** Branching is `match`, and `bool` is an ADT, so `if` would be a
-  second way to say the same thing.
 - **No `&&`, `||`, `!`.** A short-circuiting operator over Effects is a
   control-flow construct, and the language has one control-flow construct. Putting
   it in the operator table would put semantics next to precedence.
@@ -886,10 +900,6 @@ one; a parser must not expect one.
 - **No tuple types.** Two values travel as a record.
 - **No pattern that destructures a nested constructor.** A pattern binds names.
   A nested shape gets its own `match`.
-- **No local `let`.** `let rec` is a declaration (P17c), not an expression form:
-  P30 has no declaration alternative, so nothing can be bound inside a body
-  except by a `do` bind, and `let rec` cannot appear in an expression at all.
-  A `do` bind is the only local binding.
 - **No type constructors beyond a plain parameterised one.** A `type` declaration
   takes a list of type parameters and its constructors take named fields, and that
   is the whole of what a user can declare about a type. There is no user
@@ -960,9 +970,8 @@ second dialect the amendment was supposed to avoid.
 ### D35, `let rec`
 
 **`let rec` introduces no ambiguity.** P12's alternatives are separated by their
-first token, and `let` is a first token no other alternative begins with. P30
-`Expr` has no declaration alternative, so `let` cannot appear in an expression at
-all.
+first token, and `let rec` is the declaration form. In P30 expression position,
+`let` begins the distinct local binding form P30a.
 
 **Reserving the words changes four programs, which is the cost and is worth
 naming.** `let` and `rec` were ordinary lowercase names, so all four of these
@@ -982,10 +991,10 @@ rule. After, P17c requires a `LowerName` and the reserved `main` is not one. Bot
 reject; only the second rejects for the reason the grammar gives.
 
 **`let rec` cannot nest, so there is no nesting case to extend the termination
-corpus with.** P17c's body is a whole P30 and P30 has no declaration
-alternative, and P11's repetition is read by a loop rather than by recursion, so
-no number of `let rec` declarations can reach the depth guard. The nesting case
-this amendment does add is the capability record, which nests through P25.
+corpus with.** P17c's body is a whole P30 expression, not another declaration,
+and P11's repetition is read by a loop rather than by recursion, so no number
+of `let rec` declarations can reach the depth guard. Local lets are expressions
+and may nest in expression position.
 
 ### The claim that failed
 

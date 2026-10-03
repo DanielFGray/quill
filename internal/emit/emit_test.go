@@ -70,6 +70,27 @@ total = add(1)(2)
 	}
 }
 
+func TestLetAndIfEmissionShapes(t *testing.T) {
+	program := checkSource(t, "let-if-emission.quill", `
+identity = x -> x
+functionBody = x -> let y = x + 1 in y * 2
+nestedArg = identity (let first = 4, second = first + 1 in second)
+ifChain = x -> if x > 0 then if x > 1 then x else 1 else 0
+effectfulIf = if 1 == 1 then succeed(2) else succeed(3)
+`)
+	src := Emit(program, absRuntime(t))
+	for _, want := range []string{
+		`functionBody = /* @__PURE__ */ (() => { let functionBody; functionBody = $force(Succeed((x) => { const y = (x + 1); return Succeed((y * 2)); })); return functionBody; })();`,
+		`nestedArg = /* @__PURE__ */ (() => { let nestedArg; nestedArg = $force(FlatMap(Succeed(identity), ($fn) => $app($fn, (() => { const first = 4; const second = (first + 1); return second })()))); return nestedArg; })();`,
+		`ifChain = /* @__PURE__ */ (() => { let ifChain; ifChain = $force(Succeed((x) => Succeed(((x > 0) ? ((x > 1) ? x : 1) : 0)))); return ifChain; })();`,
+		`effectfulIf = /* @__PURE__ */ (() => { let effectfulIf; effectfulIf = ($dataEqual(1, 1) ? FlatMap(Succeed(2), ($v) => Succeed($v)) : FlatMap(Succeed(3), ($v) => Succeed($v))); return effectfulIf; })();`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("emitted module does not contain expected let/if shape:\n%s\nmodule:\n%s", want, src)
+		}
+	}
+}
+
 func TestLiteralsNamesBindings(t *testing.T) {
 	program := checkSource(t, "lit.quill", `
 greeting = "quill"

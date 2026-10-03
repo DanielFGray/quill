@@ -114,6 +114,9 @@ var productionCases = []productionCase{
 	{"P28", "x:Shape", "signature x=Shape"},
 	{"P29", "x:float", "signature x=float"},
 	{"P30", "x=do{succeed(1)}", "value x=do[call(name(succeed),int(1))]"},
+	{"P30a", "x=let a=1 in a", "value x=let[a=int(1)](name(a))"},
+	{"P30b", "x=let a=1,b=2 in b", "value x=let[a=int(1),b=int(2)](name(b))"},
+	{"P30c", "x=if 1==1 then 2 else 3", "value x=if(==(int(1),int(1)),int(2),int(3))"},
 	{"P31", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P32", "x=a->a", "value x=lambda(a,name(a))"},
 	{"P33", "x=match a{}", "value x=match(name(a),)"},
@@ -140,8 +143,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 68 {
-		t.Fatalf("have %d cases, want 68", len(productionCases))
+	if len(productionCases) != 71 {
+		t.Fatalf("have %d cases, want 71", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -308,9 +311,9 @@ func TestAnnotationIsWrittenOnce(t *testing.T) {
 
 func TestD28aAndReservedNames(t *testing.T) {
 	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int", "x={}",
-		// `let` and `rec` became reserved words for P17c, so three programs that
-		// used to parse no longer do. See doc/grammar.md section 14.
-		"let = 1", "rec = 1", "x = let", "x = rec", "let f = 1", "let rec main = 1"} {
+		// New expression keywords must not continue as application arguments.
+		"let = 1", "rec = 1", "x = let", "x = rec", "let f = 1", "let rec main = 1",
+		"in = 1", "x = in", "if = 1", "then = 1", "else = 1"} {
 		t.Run(source, func(t *testing.T) {
 			_, diagnostics := syntax.Parse("bad.quill", source)
 			if len(diagnostics) == 0 {
@@ -1130,6 +1133,14 @@ func describeExpr(expr syntax.Expr) string {
 			parts = append(parts, prefix+describeExpr(step.Value))
 		}
 		return "do[" + strings.Join(parts, ",") + "]"
+	case *syntax.LetExpr:
+		var parts []string
+		for _, binding := range e.Bindings {
+			parts = append(parts, binding.Name+"="+describeExpr(binding.Value))
+		}
+		return "let[" + strings.Join(parts, ",") + "](" + describeExpr(e.Body) + ")"
+	case *syntax.IfExpr:
+		return "if(" + describeExpr(e.Condition) + "," + describeExpr(e.Then) + "," + describeExpr(e.Else) + ")"
 	case *syntax.MatchExpr:
 		var parts []string
 		for _, arm := range e.Arms {

@@ -845,12 +845,69 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return &Lambda{ExprInfo: info, Parameter: parameter, Body: body}, nil
 	}
 	switch p.token().Kind {
+	case Let:
+		return p.readLetExpr()
+	case If:
+		return p.readIfExpr()
 	case Match:
 		return p.readMatch()
 	case Do:
 		return p.readDo()
 	}
 	return p.readBinary(1)
+}
+
+func (p *parser) readLetExpr() (Expr, *Diagnostic) {
+	start := p.take()
+	var bindings []LetBinding
+	for {
+		name, err := p.expect(LowerName, "P30a LetExpr")
+		if err != nil {
+			return nil, err
+		}
+		if _, err = p.expect(Assign, "P30a LetExpr"); err != nil {
+			return nil, err
+		}
+		value, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, LetBinding{Span: p.span(name), Name: name.Text, Value: value})
+		if !p.match(Comma) {
+			break
+		}
+	}
+	if _, err := p.expect(In, "P30a LetExpr"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &LetExpr{ExprInfo: p.info(start.Span.Start, body.Info().Span.End), Bindings: bindings, Body: body}, nil
+}
+
+func (p *parser) readIfExpr() (Expr, *Diagnostic) {
+	start := p.take()
+	condition, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Then, "P30c If"); err != nil {
+		return nil, err
+	}
+	thenBranch, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Else, "P30c If"); err != nil {
+		return nil, err
+	}
+	elseBranch, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &IfExpr{ExprInfo: p.info(start.Span.Start, elseBranch.Info().Span.End), Condition: condition, Then: thenBranch, Else: elseBranch}, nil
 }
 
 func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {

@@ -232,6 +232,22 @@ type DoExpr struct {
 	ExprInfo
 	Steps []Step
 }
+type LetExpr struct {
+	ExprInfo
+	Bindings []LetBinding
+	Body     Expr
+}
+type LetBinding struct {
+	Span  Span
+	Name  string
+	Value Expr
+}
+type IfExpr struct {
+	ExprInfo
+	Condition Expr
+	Then      Expr
+	Else      Expr
+}
 type Binding struct {
 	Span Span
 	Name string
@@ -276,3 +292,5 @@ func (*Unary) expression()     {}
 func (*Binary) expression()    {}
 func (*MatchExpr) expression() {}
 func (*DoExpr) expression()    {}
+func (*LetExpr) expression()   {}
+func (*IfExpr) expression()    {}

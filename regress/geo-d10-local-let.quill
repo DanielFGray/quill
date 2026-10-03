@@ -1,9 +1,8 @@
 -- quill-regress
 -- id: geo-d10-local-let
--- outcome: REJECTED
--- phase: parse
--- diagnostic: P44 Atom
+-- outcome: ACCEPTED
+-- phase: check
 -- feature: local-let
--- role: known-defect
--- note: geometry D10 — no local let; let is not an expression
+-- role: must-compile
+-- note: Local let expressions bind values and return their body.
 f = x -> let y = 1 in y

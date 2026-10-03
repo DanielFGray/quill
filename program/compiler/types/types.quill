@@ -1719,10 +1719,11 @@ let rec freshLookup = m -> name ->
   }
 
 mkFreshName = row -> supply -> lvl -> lacks ->
-  match row {
-    true -> TyRowVar { name: "r" ++ stones(supply), level: lvl, lacks: lacks },
-    false -> TyVar { name: "a" ++ stones(supply), level: lvl }
-  }
+  let suffix = stones(supply) in
+  if row then
+    TyRowVar { name: "r" ++ suffix, level: lvl, lacks: lacks }
+  else
+    TyVar { name: "a" ++ suffix, level: lvl }
 
 freshCopy = u -> name -> row -> lacks -> freshMap ->
   match freshLookup(Ref.get(freshMap))(name) {

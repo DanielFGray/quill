@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: if-missing-else
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P30c If
+-- feature: if-expression
+-- role: must-reject
+-- note: An if expression requires an else branch.
+result = if 1 == 1 then 1

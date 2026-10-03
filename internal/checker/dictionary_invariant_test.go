@@ -179,6 +179,15 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		for _, step := range expression.Steps {
 			assertExpressionDictionaries(t, step.Value)
 		}
+	case *Let:
+		for _, binding := range expression.Bindings {
+			assertExpressionDictionaries(t, binding.Value)
+		}
+		assertExpressionDictionaries(t, expression.Body)
+	case *If:
+		assertExpressionDictionaries(t, expression.Condition)
+		assertExpressionDictionaries(t, expression.Then)
+		assertExpressionDictionaries(t, expression.Else)
 	default:
 		t.Fatalf("unhandled checked expression %T", expression)
 	}

@@ -33,6 +33,10 @@ const (
 	Main
 	Let
 	Rec
+	In
+	If
+	Then
+	Else
 	Import
 	Pub
 	Protocol
@@ -104,7 +108,7 @@ func (k Kind) String() string {
 
 var vocabulary = map[string]Kind{
 	"foreign": Foreign, "type": Type, "error": Error, "main": Main,
-	"let": Let, "rec": Rec, "import": Import, "pub": Pub,
+	"let": Let, "rec": Rec, "in": In, "if": If, "then": Then, "else": Else, "import": Import, "pub": Pub,
 	"protocol": Protocol, "implement": Implement, "requires": Requires,
 	"do": Do, "match": Match, "true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,

@@ -85,13 +85,14 @@ the source construct, the closest expressible thing, and the cost. Placeholders 
 - **Cost:** This slice produces no runnable mesh. Stated so a later host-binding
   slice owns it deliberately.
 
-## D10 — No local `let`; stateful closures
+## D10 — Local `let` (resolved by ts-423958)
 
 - **Source:** Locals inside `mul`, `renormalize*`, `mulberry32`'s closed mutable `a`.
-- **Closest:** Top-level helpers and expanded expressions; `do` binds are Effects only.
-- **Cost:** Matrix code balloons (`mul` in `lorentz.quill`). Stateful PRNG cannot
-  be a closure over `var`; would need an explicit state pair record threaded by hand,
-  which still dies on D6.
+- **Quill:** `let a = e, b = f a in body` adds sequential local values; `if c then x else y`
+  provides expression branching. `mkFreshName` in `program/compiler/types/types.quill`
+  exercises both.
+- **Cost:** Local calculations can be named without expanding them or adding top-level
+  helpers. Stateful PRNG still needs state threaded explicitly and remains blocked by D6.
 
 ## D11 — No modulo operator
 

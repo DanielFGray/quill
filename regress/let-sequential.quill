@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: let-sequential
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: local-let
+-- role: must-compile
+-- note: Later local bindings see earlier bindings and if is an expression.
+add = x -> y -> x + y
+result = let first = 2, second = add first 3 in if second > 4 then second else first

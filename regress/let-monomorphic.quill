@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: let-monomorphic
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: operator
+-- feature: local-let
+-- role: must-reject
+-- note: Local let bindings are monomorphic and cannot instantiate at two types.
+result = let identity = x -> x in identity 1 ++ identity "x"

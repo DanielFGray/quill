@@ -94,6 +94,21 @@ type Do struct {
 	ExprInfo
 	Steps []Step
 }
+type Let struct {
+	ExprInfo
+	Bindings []LetBinding
+	Body     Expr
+}
+type LetBinding struct {
+	Name  string
+	Value Expr
+}
+type If struct {
+	ExprInfo
+	Condition Expr
+	Then      Expr
+	Else      Expr
+}
 type Step struct {
 	Name  string
 	Value Expr
@@ -1280,6 +1295,28 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			steps = append(steps, Step{Name: name, Value: v})
 		}
 		return &Do{ExprInfo: info(types.EffectOf(unionRows(requirements, true), unionRows(effects, false), last)), Steps: steps}
+	case *syntax.LetExpr:
+		child := copyEnv(local)
+		bindings := make([]LetBinding, 0, len(n.Bindings))
+		seen := map[string]bool{}
+		for _, binding := range n.Bindings {
+			if seen[binding.Name] {
+				c.report(binding.Span, binding.Name, "duplicate local let binding", nil, nil)
+			}
+			seen[binding.Name] = true
+			value := c.infer(binding.Value, child)
+			bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
+			child[binding.Name] = value.Info().Type
+		}
+		body := c.infer(n.Body, child)
+		return &Let{ExprInfo: info(body.Info().Type), Bindings: bindings, Body: body}
+	case *syntax.IfExpr:
+		condition := c.infer(n.Condition, local)
+		c.unify(n.Condition.Info().Span, "if condition", condition.Info().Type, types.Bool)
+		thenBranch := c.infer(n.Then, local)
+		elseBranch := c.infer(n.Else, local)
+		c.unify(n.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
+		return &If{ExprInfo: info(thenBranch.Info().Type), Condition: condition, Then: thenBranch, Else: elseBranch}
 	case *syntax.MatchExpr:
 		return c.inferMatch(n, local)
 	}
