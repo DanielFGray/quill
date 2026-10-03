@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: protocol-context-variable-not-in-head
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: context predicate must use only type variables of the head
+-- feature: implementation-contexts
+-- role: must-reject
+protocol VariableEq<a> { eq: a -> a -> bool }
+implement VariableEq<b> => VariableEq<Option<a>> { eq = x -> y -> 0 == 0 }

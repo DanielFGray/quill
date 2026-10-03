@@ -96,6 +96,7 @@ type ProtocolMethod struct {
 
 type ImplementDecl struct {
 	Span     Span
+	Context  []ProtocolConstraint
 	Protocol string
 	Args     []types.Type
 	Methods  []ImplementationMethod

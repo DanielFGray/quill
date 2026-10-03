@@ -133,3 +133,77 @@ treeMappedTotal = mapThenFold(value -> value * 2, 0, Tip { value: 23 })
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })
 effectPair = sequencePair(succeed("effect"), succeed(37))
+
+-- Contextual equality and rendering compose through nested containers.
+protocol Eq<a> { eq: a -> a -> bool }
+protocol Show<a> { show: a -> string }
+
+implement Eq<int> { eq = left -> right -> left == right }
+implement Eq<string> { eq = left -> right -> left == right }
+implement Show<string> { show = value -> value }
+
+implement Eq<a> => Eq<Option<a>> {
+  eq = left -> right -> match left {
+    None -> match right { None -> 0 == 0, Some { value: ignored } -> 0 == 1 },
+    Some { value: x } -> match right {
+      None -> 0 == 1,
+      Some { value: y } -> Eq.eq(x, y)
+    }
+  }
+}
+implement Show<a> => Show<Option<a>> {
+  show = option -> match option {
+    None -> "None",
+    Some { value: value } -> "Some(" ++ Show.show(value) ++ ")"
+  }
+}
+
+implement Eq<failure>, Eq<value> => Eq<Result<failure, value>> {
+  eq = left -> right -> match left {
+    Failure { cause: x } -> match right {
+      Failure { cause: y } -> Eq.eq(x, y),
+      Success { value: ignored } -> 0 == 1
+    },
+    Success { value: x } -> match right {
+      Failure { cause: ignored } -> 0 == 1,
+      Success { value: y } -> Eq.eq(x, y)
+    }
+  }
+}
+implement Show<failure>, Show<value> => Show<Result<failure, value>> {
+  show = result -> match result {
+    Failure { cause: cause } -> "Failure(" ++ Show.show(cause) ++ ")",
+    Success { value: value } -> "Success(" ++ Show.show(value) ++ ")"
+  }
+}
+
+implement Eq<a> => Eq<Tree<a>> {
+  eq = left -> right -> match left {
+    Tip { value: x } -> match right {
+      Tip { value: y } -> Eq.eq(x, y),
+      Fork { left: ignoredLeft, right: ignoredRight } -> 0 == 1
+    },
+    Fork { left: xl, right: xr } -> match right {
+      Tip { value: ignored } -> 0 == 1,
+      Fork { left: yl, right: yr } -> match Eq.eq(xl, yl) {
+        true -> Eq.eq(xr, yr), false -> 0 == 1
+      }
+    }
+  }
+}
+implement Show<a> => Show<Tree<a>> {
+  show = tree -> match tree {
+    Tip { value: value } -> "Tip(" ++ Show.show(value) ++ ")",
+    Fork { left: left, right: right } -> "Fork(" ++ Show.show(left) ++ ", " ++ Show.show(right) ++ ")"
+  }
+}
+
+equalOptions = left -> right -> Eq.eq(Some { value: left }, Some { value: right })
+nestedEqual = equalOptions(Tip { value: 7 }, Tip { value: 7 })
+nestedDescription = Show.show(Some { value: Fork {
+  left: Tip { value: "left" }, right: Tip { value: "right" }
+} })
+knownResult : Result<string, int> = Success { value: 11 }
+failedResult : Result<string, string> = Failure { cause: "missing" }
+resultEqual = Eq.eq(knownResult, knownResult)
+resultDescription = Show.show(failedResult)

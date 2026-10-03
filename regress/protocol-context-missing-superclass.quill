@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-context-missing-superclass
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing superclass implementation ParentEq
+-- feature: implementation-contexts
+-- role: must-reject
+protocol ParentEq<a> { eq: a -> a -> bool }
+protocol ChildOrd<a> requires ParentEq<a> { less: a -> a -> bool }
+implement ChildOrd<a> => ChildOrd<Option<a>> { less = x -> y -> 0 == 0 }

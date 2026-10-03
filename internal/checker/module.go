@@ -24,7 +24,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				continue
 			}
 			_, head, valid := implementationHead(implementation.Args)
-			if !valid {
+			if !valid || !implementationContextVariablesValid(implementation) {
 				continue
 			}
 			key := implementation.Protocol + "/" + head
@@ -32,7 +32,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				diagnostics = append(diagnostics, Diagnostic{File: path, Span: implementation.Span, Name: implementation.Protocol, Message: "protocol: duplicate implementation for " + prior.head})
 				continue
 			}
-			globalImplementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: path}
+			globalImplementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: path, context: syntaxPredicates(implementation.Context)}
 		}
 	}
 	color := map[string]int{} // 0 white, 1 gray, 2 black

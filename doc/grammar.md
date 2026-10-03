@@ -201,7 +201,8 @@ P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constru
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
-P14c ImplementDecl ::= "implement" ProtocolConstraint "{" [ ImplementMethod
+P14c ImplementDecl ::= "implement" [ ProtocolConstraint { "," ProtocolConstraint } "=>" ]
+                    ProtocolConstraint "{" [ ImplementMethod
                     { "," ImplementMethod } [ "," ] ] "}"
 P14d ProtocolConstraint ::= UpperName "<" [ Type { "," Type } [ "," ] ] ">"
 P14e ConstraintPrefix ::= ProtocolConstraint "=>"

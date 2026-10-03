@@ -120,3 +120,28 @@ qualified = Functor.map(f, xs)`
 		t.Fatal("record field parsed a signature-only constraint prefix")
 	}
 }
+
+func TestImplementationContextSyntaxSharesHeadVariablesAndDefersRules(t *testing.T) {
+	file, diagnostics := syntax.Parse("context.quill", `implement Eq<a>, Show<b> => Show<Result<a, b>> { show = value -> value }`)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	declaration := file.Declarations[0].(*syntax.ImplementDecl)
+	head := declaration.Args[0].(types.Apply)
+	if len(declaration.Context) != 2 || declaration.Context[0].Protocol != "Eq" || declaration.Context[1].Protocol != "Show" {
+		t.Fatalf("context = %#v", declaration.Context)
+	}
+	for i, predicate := range declaration.Context {
+		if !types.Equal(predicate.Args[0], head.Args[i]) || predicate.Span.End.Offset <= predicate.Span.Start.Offset {
+			t.Fatalf("context/head variables or span differ: %#v", declaration)
+		}
+	}
+	for _, source := range []string{
+		`implement Eq<Option<a>> => Eq<Option<a>> { eq = x -> y -> x }`,
+		`implement Missing<b> => Eq<Option<a>> { eq = x -> y -> x }`,
+	} {
+		if _, diagnostics := syntax.Parse("invalid-context.quill", source); len(diagnostics) != 0 {
+			t.Fatalf("checker rule was enforced by parser: %v", diagnostics)
+		}
+	}
+}

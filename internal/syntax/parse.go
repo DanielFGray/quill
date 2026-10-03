@@ -340,11 +340,28 @@ func (p *parser) readImplementDecl() (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
+	var context []ProtocolConstraint
+	for p.match(Comma) {
+		context = append(context, constraint)
+		constraint, err = p.readProtocolConstraint()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if p.match(FatArrow) {
+		context = append(context, constraint)
+		constraint, err = p.readProtocolConstraint()
+		if err != nil {
+			return nil, err
+		}
+	} else if len(context) > 0 {
+		return nil, p.fail("P14c ImplementDecl", "use => after implementation context")
+	}
 	methods, err := p.readImplementMethods()
 	if err != nil {
 		return nil, err
 	}
-	return &ImplementDecl{Span: p.span(start), Protocol: constraint.Protocol, Args: constraint.Args, Methods: methods}, nil
+	return &ImplementDecl{Span: p.span(start), Context: context, Protocol: constraint.Protocol, Args: constraint.Args, Methods: methods}, nil
 }
 
 func (p *parser) readImplementMethods() ([]ImplementationMethod, *Diagnostic) {

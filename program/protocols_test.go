@@ -54,6 +54,19 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 		t.Fatalf("Tree fold dictionary = %q", source)
 	}
 	for _, implementation := range program.Implementations {
+		if implementation.Protocol == "Show" && strings.HasPrefix(types.Print(implementation.Head), "Result<") {
+			if len(implementation.Context) != 2 {
+				t.Fatalf("Result context = %#v", implementation.Context)
+			}
+			arms := implementation.Methods[0].Value.(*checker.Lambda).Body.(*checker.Match).Arms
+			for index, arm := range arms {
+				showCall := arm.Body.(*checker.Binary).Left.(*checker.Binary).Right.(*checker.Call)
+				source := showCall.Function.Info().Dictionaries[0]
+				if parameter, ok := source.(checker.ParameterDictionary); !ok || parameter.Index != index {
+					t.Fatalf("Result method context argument %d = %#v", index, source)
+				}
+			}
+		}
 		if implementation.Protocol != "Functor" || types.Print(implementation.Head) != "Tree" {
 			continue
 		}
@@ -62,6 +75,34 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 				t.Fatalf("recursive Tree map dictionary = %q", findProtocolDictionary(method.Value, "Functor"))
 			}
 		}
+	}
+	constraint := bindings["equalOptions"].Dictionaries
+	if len(constraint) != 1 || constraint[0].Protocol != "Eq" || len(constraint[0].Args) != 1 {
+		t.Fatalf("equalOptions reduced constraints = %#v", constraint)
+	}
+	if _, ok := constraint[0].Args[0].(types.Var); !ok {
+		t.Fatalf("equalOptions should require Eq<a>, got %s", types.Print(constraint[0].Args[0]))
+	}
+	use := bindings["nestedDescription"].Value.(*checker.Call).Function
+	outer, ok := use.Info().Dictionaries[0].(checker.AppliedImplementationDictionary)
+	if !ok || outer.Key != "Show/Option" || len(outer.Arguments) != 1 {
+		t.Fatalf("nested Show dictionary = %#v", use.Info().Dictionaries)
+	}
+	tree, ok := outer.Arguments[0].(checker.AppliedImplementationDictionary)
+	if !ok || tree.Key != "Show/Tree" || len(tree.Arguments) != 1 {
+		t.Fatalf("Tree context dictionary = %#v", outer.Arguments)
+	}
+	leaf, ok := tree.Arguments[0].(checker.ImplementationDictionary)
+	if !ok || leaf.Key != "Show/string" {
+		t.Fatalf("leaf Show dictionary = %#v", tree.Arguments)
+	}
+	nestedEq := bindings["nestedEqual"].Value.(*checker.Call).Function.Info().Dictionaries[0]
+	eqTree, ok := nestedEq.(checker.AppliedImplementationDictionary)
+	if !ok || eqTree.Key != "Eq/Tree" || len(eqTree.Arguments) != 1 {
+		t.Fatalf("nested equalOptions argument dictionary = %#v", nestedEq)
+	}
+	if leaf, ok := eqTree.Arguments[0].(checker.ImplementationDictionary); !ok || leaf.Key != "Eq/int" {
+		t.Fatalf("nested equality leaf dictionary = %#v", eqTree.Arguments)
 	}
 }
 

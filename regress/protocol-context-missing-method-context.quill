@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: protocol-context-missing-method-context
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing context BodyEq<
+-- feature: implementation-contexts
+-- role: must-reject
+protocol BodyEq<a> { eq: a -> a -> bool }
+type BodyBox<a> = | MkBodyBox { value: a }
+implement BodyEq<BodyBox<a>> { eq = x -> y -> BodyEq.eq(x.value, y.value) }

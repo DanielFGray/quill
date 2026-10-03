@@ -20,20 +20,25 @@ type ExprInfo struct {
 	Predicates   []types.Predicate
 }
 
-// DictionaryArgument is a resolved source for one dictionary at a use site.
-// Exactly one of Implementation, Parameter, or Projection is populated.
+// DictionaryArgument is a resolved source for one dictionary at a use site,
+// including applications of implementations to their context dictionaries.
 type DictionaryArgument interface{ dictionaryArgument() }
 
 type ImplementationDictionary struct{ Key string }
+type AppliedImplementationDictionary struct {
+	Key       string
+	Arguments []DictionaryArgument
+}
 type ParameterDictionary struct{ Index int }
 type ProjectionDictionary struct {
 	Index int
 	Path  []string
 }
 
-func (ImplementationDictionary) dictionaryArgument() {}
-func (ParameterDictionary) dictionaryArgument()      {}
-func (ProjectionDictionary) dictionaryArgument()     {}
+func (ImplementationDictionary) dictionaryArgument()        {}
+func (AppliedImplementationDictionary) dictionaryArgument() {}
+func (ParameterDictionary) dictionaryArgument()             {}
+func (ProjectionDictionary) dictionaryArgument()            {}
 
 func (e *ExprInfo) Info() *ExprInfo { return e }
 
@@ -122,15 +127,18 @@ type Program struct {
 // CheckedImplementation contains method bodies after type checking and
 // dictionary selection, ready for lowering without another inference pass.
 type CheckedImplementation struct {
-	Protocol string
-	Head     types.Type
-	Methods  []CheckedMethod
+	Protocol     string
+	Head         types.Type
+	Context      []types.Predicate
+	Superclasses []DictionaryArgument
+	Methods      []CheckedMethod
 }
 
 type CheckedMethod struct {
-	Name  string
-	Type  types.Type
-	Value Expr
+	Name         string
+	Type         types.Type
+	Value        Expr
+	Dictionaries []types.Predicate
 }
 type Diagnostic struct {
 	File        string
@@ -589,7 +597,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
 			c.resolveTypes(method.Value)
-			c.elaborateDictionaries(method.Value, nil)
+			method.Type = c.u.Resolve(method.Type)
+			for k, predicate := range method.Dictionaries {
+				method.Dictionaries[k] = resolvePredicate(c.u, predicate)
+			}
+			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
 	}
 	if program.Main != nil {
@@ -648,7 +660,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			declared = syntaxPredicates(declaration.Constraints)
 		}
 	}
-	declared = normalizePredicates(c.u, declared)
+	declared = c.resolvePredicates(declared, span)
 	resolved := c.resolvePredicates(c.activePredicates, span)
 	constraints := resolved
 	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)

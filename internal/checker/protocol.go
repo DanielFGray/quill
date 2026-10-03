@@ -118,12 +118,24 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !validHead {
 			continue
 		}
+		diagnosticsBeforeContext := len(c.diagnostics)
+		c.validateProtocolConstraints(implementation.Context)
+		contextValid := len(c.diagnostics) == diagnosticsBeforeContext
+		for _, constraint := range implementation.Context {
+			if !implementationContextPredicateValid(implementation, constraint) {
+				c.report(constraint.Span, constraint.Protocol, "protocol: context predicate must use only type variables of the head: "+constraintKey(syntaxPredicates([]syntax.ProtocolConstraint{constraint})[0]), nil, nil)
+				contextValid = false
+			}
+		}
+		if !contextValid {
+			continue
+		}
 		key := implementation.Protocol + "/" + constructor
 		if prior, duplicate := c.implementations[key]; duplicate {
 			c.report(implementation.Span, implementation.Protocol, "protocol: duplicate implementation for "+prior.head, nil, nil)
 			continue
 		}
-		c.implementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: c.file}
+		c.implementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: c.file, context: syntaxPredicates(implementation.Context)}
 		if !c.implementationIsLocal(protocol, constructor) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: orphan implementation", nil, nil)
 		}
@@ -226,6 +238,8 @@ func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 			for _, method := range declaration.Methods {
 				validate(method.Constraints)
 			}
+		case *syntax.ImplementDecl:
+			validate(declaration.Context)
 		}
 	}
 }
@@ -291,24 +305,9 @@ func (c *Checker) validateSuperclassImplementations(declarations []syntax.Decl) 
 		if !exists {
 			continue
 		}
-		protocol := c.protocols[implementation.protocol].declaration
-		replacements := map[string]types.Type{}
-		for i, parameter := range protocol.Params {
-			if i < len(implementation.declaration.Args) {
-				replacements[parameter.Name] = implementation.declaration.Args[i]
-			}
-		}
-		for _, required := range protocol.Requires {
-			args := make([]types.Type, len(required.Args))
-			for i, argument := range required.Args {
-				args[i] = types.Substitute(argument, replacements)
-			}
-			if len(args) == 0 {
-				continue
-			}
-			head, ok := typeConstructorName(args[0])
-			if !ok || !c.hasImplementation(required.Protocol, head) {
-				c.report(implementation.declaration.Span, implementation.protocol, "protocol: missing superclass implementation "+required.Protocol, nil, nil)
+		for _, wanted := range c.implementationSuperclassPredicates(implementation) {
+			if c.dictionaryFor(implementation.context, wanted) == nil {
+				c.report(implementation.declaration.Span, implementation.protocol, "protocol: missing superclass implementation "+wanted.Protocol, nil, nil)
 			}
 		}
 	}
@@ -317,29 +316,14 @@ func (c *Checker) validateSuperclassImplementations(declarations []syntax.Decl) 
 func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Span) []types.Predicate {
 	var unresolved []types.Predicate
 	for _, predicate := range normalizePredicates(c.u, predicates) {
-		if len(predicate.Args) == 0 {
-			c.report(span, predicate.Protocol, "protocol: predicate has no arguments", nil, nil)
-			continue
-		}
-		head, concrete := typeConstructorName(c.u.Resolve(predicate.Args[0]))
-		if !concrete {
-			unresolved = append(unresolved, predicate)
-			continue
-		}
-		if !c.hasImplementation(predicate.Protocol, head) {
-			c.report(span, predicate.Protocol, "protocol: no implementation for "+constraintKey(predicate), nil, nil)
+		reduced, failed := c.reducePredicate(predicate)
+		if failed != nil {
+			c.report(span, failed.Protocol, "protocol: no implementation for "+constraintKey(*failed), nil, nil)
+		} else {
+			unresolved = append(unresolved, reduced...)
 		}
 	}
-	return unresolved
-}
-
-func (c *Checker) hasImplementation(protocol, head string) bool {
-	key := protocol + "/" + head
-	if _, ok := c.implementations[key]; ok {
-		return true
-	}
-	_, ok := c.externalImplementations[key]
-	return ok
+	return normalizePredicates(c.u, unresolved)
 }
 
 func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Predicate) DictionaryArgument {
@@ -353,10 +337,21 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 			return ProjectionDictionary{Index: index, Path: path}
 		}
 	}
-	if len(wanted.Args) > 0 {
-		if head, concrete := typeConstructorName(wanted.Args[0]); concrete && c.hasImplementation(wanted.Protocol, head) {
-			return ImplementationDictionary{Key: wanted.Protocol + "/" + head}
+	implementation, context, found := c.implementationFor(wanted)
+	if found {
+		head, _ := typeConstructorName(wanted.Args[0])
+		key := implementation.protocol + "/" + head
+		if len(context) == 0 {
+			return ImplementationDictionary{Key: key}
 		}
+		arguments := make([]DictionaryArgument, len(context))
+		for i, predicate := range context {
+			arguments[i] = c.dictionaryFor(assumptions, predicate)
+			if arguments[i] == nil {
+				return nil
+			}
+		}
+		return AppliedImplementationDictionary{Key: key, Arguments: arguments}
 	}
 	return nil
 }
@@ -399,20 +394,7 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 	if info != nil {
 		info.Dictionaries = make([]DictionaryArgument, len(info.Predicates))
 		for i, predicate := range info.Predicates {
-			argument := c.dictionaryFor(assumptions, predicate)
-			if argument == nil {
-				resolved := resolvePredicate(c.u, predicate)
-				missingImplementation := false
-				if len(resolved.Args) > 0 {
-					if head, concrete := typeConstructorName(resolved.Args[0]); concrete {
-						missingImplementation = !c.hasImplementation(resolved.Protocol, head)
-					}
-				}
-				if !missingImplementation {
-					c.report(info.Span, "dictionary", "protocol: no dictionary source for "+constraintKey(resolved), nil, nil)
-				}
-			}
-			info.Dictionaries[i] = argument
+			info.Dictionaries[i] = c.dictionaryFor(assumptions, predicate)
 		}
 	}
 	switch expression := expression.(type) {
@@ -473,43 +455,7 @@ func predicateEqual(unifier *types.Unifier, a, b types.Predicate) bool {
 }
 
 func (c *Checker) predicateEntailed(assumptions []types.Predicate, wanted types.Predicate) bool {
-	seen := map[string]bool{}
-	var entails func(types.Predicate) bool
-	entails = func(candidate types.Predicate) bool {
-		candidate = resolvePredicate(c.u, candidate)
-		key := constraintKey(candidate)
-		if seen[key] {
-			return false
-		}
-		seen[key] = true
-		if predicateEqual(c.u, candidate, wanted) {
-			return true
-		}
-		protocol, ok := c.protocols[candidate.Protocol]
-		if !ok || len(candidate.Args) != len(protocol.declaration.Params) {
-			return false
-		}
-		replacements := map[string]types.Type{}
-		for i, parameter := range protocol.declaration.Params {
-			replacements[parameter.Name] = candidate.Args[i]
-		}
-		for _, required := range protocol.declaration.Requires {
-			args := make([]types.Type, len(required.Args))
-			for i, argument := range required.Args {
-				args[i] = types.Substitute(argument, replacements)
-			}
-			if entails(types.Predicate{Protocol: required.Protocol, Args: args}) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, assumption := range assumptions {
-		if entails(assumption) {
-			return true
-		}
-	}
-	return false
+	return c.dictionaryFor(assumptions, wanted) != nil
 }
 
 func resolvePredicate(unifier *types.Unifier, predicate types.Predicate) types.Predicate {
@@ -592,35 +538,34 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !valid || !registeredHere || registered.declaration != implementation {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Head: implementation.Args[0]}
+		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Head: implementation.Args[0], Context: registered.context}
+		for _, superclass := range c.implementationSuperclassPredicates(registered) {
+			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
+		}
 		replacements := make(map[string]types.Type, len(protocol.declaration.Params))
 		for i, parameter := range protocol.declaration.Params {
 			replacements[parameter.Name] = implementation.Args[i]
 		}
-		methodTypes := map[string]types.Type{}
+		methodTypes := map[string]types.Qualified{}
 		for _, method := range protocol.declaration.Methods {
-			methodTypes[method.Name] = c.u.Instantiate(types.Substitute(method.Type, replacements))
+			methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: types.Substitute(method.Type, replacements), Predicates: registered.context})
 		}
 		for _, method := range implementation.Methods {
-			expected, found := methodTypes[method.Name]
+			scheme, found := methodTypes[method.Name]
 			if !found {
 				continue
 			}
 			c.activePredicates = nil
+			expected := scheme.Type
 			body := c.inferExpected(method.Body, nil, expected)
 			c.unify(method.Span, method.Name, expected, body.Info().Type)
-			self := types.Predicate{Protocol: implementation.Protocol, Args: implementation.Args}
 			unresolved := c.resolvePredicates(c.activePredicates, method.Span)
-			var needsContext []types.Predicate
 			for _, predicate := range unresolved {
-				if !predicateEqual(c.u, predicate, self) {
-					needsContext = append(needsContext, predicate)
+				if !c.predicateEntailed(scheme.Predicates, predicate) {
+					c.report(method.Span, method.Name, "protocol: missing context "+constraintKey(predicate), nil, nil)
 				}
 			}
-			if len(needsContext) != 0 {
-				c.report(method.Span, method.Name, "protocol: implementation method requires an instance context", nil, nil)
-			}
-			checkedImplementation.Methods = append(checkedImplementation.Methods, CheckedMethod{Name: method.Name, Type: expected, Value: body})
+			checkedImplementation.Methods = append(checkedImplementation.Methods, CheckedMethod{Name: method.Name, Type: expected, Value: body, Dictionaries: scheme.Predicates})
 		}
 		checked = append(checked, checkedImplementation)
 	}
