@@ -1,5 +1,5 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Default entries carry goType, key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), dataMap name depth, and deferred completion value or failure for one-shot completion and await. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named callback nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Default entries carry goType, key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons.",
 
   "cases": [
     {
@@ -2488,6 +2488,302 @@
         }
       },
       "expected": { "kind": "success", "value": "same", "order": ["build"] }
+    },
+    {
+      "name": "all collects bounded effects in input order",
+      "why": "Bounded execution changes when effects finish, not where their values appear.",
+      "program": {
+        "tag": "all",
+        "concurrency": "bounded",
+        "limit": 2,
+        "effects": [
+          { "tag": "succeed", "value": 1 },
+          { "tag": "succeed", "value": 2 },
+          { "tag": "succeed", "value": 3 }
+        ]
+      },
+      "expected": { "kind": "success", "value": [1, 2, 3] }
+    },
+    {
+      "name": "all failure interrupts started work and skips the remaining effects",
+      "why": "The first child failure stops further startup and interrupts its queued sibling before that child's body runs.",
+      "program": {
+        "tag": "all",
+        "concurrency": "bounded",
+        "limit": 2,
+        "effects": [
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "stop" } },
+          { "tag": "note", "name": "queued sibling started", "then": { "tag": "succeed", "value": 2 } },
+          { "tag": "note", "name": "unstarted item started", "then": { "tag": "succeed", "value": 3 } }
+        ]
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": { "tag": "Invalid", "why": "stop" },
+        "releases": { "queued sibling started": 0, "unstarted item started": 0 }
+      }
+    },
+    {
+      "name": "interrupting forEach cleans children without waking the parent's Deferred finalizer",
+      "why": "A child completion belongs to the forEach callback wait, not the interrupted parent's later finalizer wait.",
+      "program": {
+        "tag": "onExit",
+        "of": {
+          "tag": "forEach",
+          "concurrency": "bounded",
+          "limit": 2,
+          "effects": [
+            {
+              "tag": "onInterrupt",
+              "of": { "tag": "callback", "name": "left child" },
+              "finalizer": { "tag": "note", "name": "left interrupted", "then": { "tag": "succeed", "value": null } }
+            },
+            {
+              "tag": "onInterrupt",
+              "of": { "tag": "callback", "name": "right child" },
+              "finalizer": { "tag": "note", "name": "right interrupted", "then": { "tag": "succeed", "value": null } }
+            },
+            { "tag": "note", "name": "third child started", "then": { "tag": "succeed", "value": 3 } },
+            { "tag": "note", "name": "fourth child started", "then": { "tag": "succeed", "value": 4 } }
+          ]
+        },
+        "finalizer": {
+          "tag": "flatMap",
+          "of": { "tag": "deferred", "completion": "await", "name": "parent gate" },
+          "then": { "return": { "tag": "note", "name": "parent finalizer completed", "then": { "tag": "succeed", "value": null } } }
+        }
+      },
+      "script": [
+        { "cancel": true },
+        { "wake": { "name": "left child", "value": 1 } },
+        { "wake": { "name": "right child", "value": 2 } },
+        { "wake": { "name": "parent gate", "value": null } }
+      ],
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "left interrupted": 1,
+          "right interrupted": 1,
+          "third child started": 0,
+          "fourth child started": 0,
+          "parent finalizer completed": 1
+        }
+      }
+    },
+    {
+      "name": "forEach inherits a scoped concurrency limit",
+      "why": "Inherit reads the current fiber's withConcurrency setting while preserving list order.",
+      "program": {
+        "tag": "withConcurrency",
+        "concurrency": "bounded",
+        "limit": 2,
+        "of": {
+          "tag": "forEach",
+          "concurrency": "inherit",
+          "effects": [
+            { "tag": "succeed", "value": 4 },
+            { "tag": "succeed", "value": 5 },
+            { "tag": "succeed", "value": 6 }
+          ]
+        }
+      },
+      "expected": { "kind": "success", "value": [4, 5, 6] }
+    },
+    {
+      "name": "nested Inherit keeps the enclosing Bounded limit",
+      "why": "The first scheduler turn starts four callback children before any completion, so the nested Inherit policy reaches peak concurrency four.",
+      "program": {
+        "tag": "withConcurrency",
+        "concurrency": "bounded",
+        "limit": 4,
+        "of": {
+          "tag": "withConcurrency",
+          "concurrency": "inherit",
+          "of": {
+            "tag": "forEach",
+            "concurrency": "inherit",
+            "effects": [
+              {
+                "tag": "flatMap",
+                "of": { "tag": "note", "name": "started 0", "then": { "tag": "succeed", "value": null } },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": { "tag": "callback", "name": "gate 0" },
+                    "then": { "return": { "tag": "note", "name": "finished 0", "then": { "tag": "succeed", "value": 0 } } }
+                  }
+                }
+              },
+              {
+                "tag": "flatMap",
+                "of": { "tag": "note", "name": "started 1", "then": { "tag": "succeed", "value": null } },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": { "tag": "callback", "name": "gate 1" },
+                    "then": { "return": { "tag": "note", "name": "finished 1", "then": { "tag": "succeed", "value": 1 } } }
+                  }
+                }
+              },
+              {
+                "tag": "flatMap",
+                "of": { "tag": "note", "name": "started 2", "then": { "tag": "succeed", "value": null } },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": { "tag": "callback", "name": "gate 2" },
+                    "then": { "return": { "tag": "note", "name": "finished 2", "then": { "tag": "succeed", "value": 2 } } }
+                  }
+                }
+              },
+              {
+                "tag": "flatMap",
+                "of": { "tag": "note", "name": "started 3", "then": { "tag": "succeed", "value": null } },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": { "tag": "callback", "name": "gate 3" },
+                    "then": { "return": { "tag": "note", "name": "finished 3", "then": { "tag": "succeed", "value": 3 } } }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "script": [
+        { "wake": { "name": "gate 0", "value": null } },
+        { "wake": { "name": "gate 1", "value": null } },
+        { "wake": { "name": "gate 2", "value": null } },
+        { "wake": { "name": "gate 3", "value": null } }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": [0, 1, 2, 3],
+        "order": ["started 0", "started 1", "started 2", "started 3", "finished 0", "finished 1", "finished 2", "finished 3"],
+        "releases": {
+          "started 0": 1,
+          "started 1": 1,
+          "started 2": 1,
+          "started 3": 1,
+          "finished 0": 1,
+          "finished 1": 1,
+          "finished 2": 1,
+          "finished 3": 1
+        },
+        "releasesAfterEachRun": {
+          "started 0": [1, 1, 1, 1, 1],
+          "started 1": [1, 1, 1, 1, 1],
+          "started 2": [1, 1, 1, 1, 1],
+          "started 3": [1, 1, 1, 1, 1],
+          "finished 0": [0, 1, 1, 1, 1],
+          "finished 1": [0, 0, 1, 1, 1],
+          "finished 2": [0, 0, 0, 1, 1],
+          "finished 3": [0, 0, 0, 0, 1]
+        }
+      }
+    },
+    {
+      "name": "result mode collects every effect outcome",
+      "why": "Result mode keeps successes, typed failures, defects and interruptions as ordered values.",
+      "program": {
+        "tag": "allResults",
+        "concurrency": "unbounded",
+        "effects": [
+          { "tag": "succeed", "value": 7 },
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "typed" } },
+          { "tag": "die", "defect": "bug" },
+          { "tag": "interrupt" }
+        ]
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          { "kind": "success", "value": 7 },
+          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "typed" } },
+          { "kind": "defect", "value": "bug" },
+          { "kind": "interruption", "by": 5 }
+        ]
+      }
+    },
+    {
+      "name": "zipWith combines two bounded effects",
+      "why": "The two children run under the requested limit and the combiner receives both values.",
+      "program": {
+        "tag": "zipWith",
+        "concurrency": "bounded",
+        "limit": 2,
+        "effects": [
+          { "tag": "succeed", "value": 33 },
+          { "tag": "succeed", "value": 9 }
+        ]
+      },
+      "expected": { "kind": "success", "value": 42 }
+    },
+    {
+      "name": "race waits past a failure for the first success",
+      "why": "Race uses Effect 4.0.0's first-success rule, so an early failure does not beat a later success.",
+      "program": {
+        "tag": "race",
+        "concurrency": "unbounded",
+        "effects": [
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "early" } },
+          { "tag": "succeed", "value": 42 }
+        ]
+      },
+      "expected": { "kind": "success", "value": 42 }
+    },
+    {
+      "name": "raceAll retains every failure when no effect succeeds",
+      "why": "If every child fails, raceAll combines all distinct reasons rather than reporting only the last one.",
+      "program": {
+        "tag": "raceAll",
+        "concurrency": "unbounded",
+        "effects": [
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "left" } },
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "right" } }
+        ]
+      },
+      "expected": {
+        "kind": "multi-cause",
+        "reasons": [
+          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "left" } },
+          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "right" } }
+        ]
+      }
+    },
+    {
+      "name": "raceFirst returns the first completed exit",
+      "why": "raceFirst does not wait for success; a queued later child is interrupted before startup.",
+      "program": {
+        "tag": "raceFirst",
+        "concurrency": "unbounded",
+        "effects": [
+          { "tag": "fail", "error": { "tag": "Invalid", "why": "first" } },
+          { "tag": "succeed", "value": 9 }
+        ]
+      },
+      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "first" } }
+    },
+    {
+      "name": "orDie makes a failing service default a defect",
+      "why": "A default may choose explicitly to crash on its typed build failure; the service read then has no typed failure.",
+      "defaults": [
+        {
+          "goType": "Clock",
+          "key": "clock",
+          "program": {
+            "tag": "orDie",
+            "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "default build failed" } }
+          }
+        }
+      ],
+      "program": { "tag": "service", "goType": "Clock", "key": "clock" },
+      "expected": {
+        "kind": "defect",
+        "message": { "go": "{default build failed}", "js": "[object Object]" }
+      }
     }
   ]
 }

@@ -66,6 +66,22 @@ export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExi
 export { Restore, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
 export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll } from './fork.js';
 export { Deferred, NewDeferred, MakeDeferred } from './deferred.js';
+export {
+  Sequential,
+  Bounded,
+  Unbounded,
+  Inherit,
+  WithConcurrency,
+  ForEach,
+  ForEachResults,
+  All,
+  AllResults,
+  ZipWith,
+  Race,
+  RaceAll,
+  RaceFirst,
+  OrDie,
+} from './concurrency.js';
 
 // The machine.
 export { Run, Scheduler, Fiber } from './fiber.js';

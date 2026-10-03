@@ -54,3 +54,13 @@ This run shows no fiber-row regression. The fresh Quill median fell 19.4%; the m
 `node bench/fiber-lifecycle.mjs` exercises a request's shared pool and 64 scoped child leases. Each child parks on host work, cancellation closes children in reverse registration order, each release parks before finishing, and delayed responses to cancelled jobs are ignored. All 64 leases dispose before the pool closes once. Scope close is sequential, as in Effect 4's `scopeCloseFinalizers`; use `InterruptAll` when every target must receive a cancellation request before awaiting any one target.
 
 Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids intermediate success Exits (#8437); Quill already builds a success Exit only at fiber completion or an explicit exit-observing boundary such as OnExit. Completed fibers now clear their program, continuation stack, host/services, observers, pending interruption and parent/scope links (#8443). Scope membership is removed directly when a forked fiber completes; no second finalizer is registered just to remove it from its owner (#8457).
+
+## List concurrency
+
+`node --expose-gc bench/concurrency.mjs` compares `ForEach(Bounded(16), ...)` with Effect 4 `Effect.forEach(..., { concurrency: 16 })`. Both process the same 10,000 integers, build one successful effect per item, and check the sum `50,005,000`. Node v26.3.0; five warmups and 15 alternating timed samples per runtime; each row is the median and observed range.
+
+| workload | Quill median ms | Effect 4 median ms |
+|---|---:|---:|
+| forEach, 10,000 effects, Bounded 16 | 16.44 (11.55–20.89) | 1.52 (0.86–2.54) |
+
+This synthetic workload measures the cost of the new list combinator, not application latency. Quill is about 10.8× slower at the medians, and both ranges are wide. The required benchmark validates the path and exposes a substantial runtime gap; it does not establish performance parity.

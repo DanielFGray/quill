@@ -26,13 +26,7 @@ func ForkScoped[A, E any](self Effect[A, E]) Effect[*Fiber[A, E], E] {
 }
 func fork[A, E any](self Effect[A, E], scope *Scope, attached bool) Effect[*Fiber[A, E], E] {
 	return fromProgram[*Fiber[A, E], E](stepProgram(func(parent *fiber) program {
-		child := parent.scheduler.Fork(self)
-		child.host = parent.host
-		child.provided = append([]any(nil), parent.provided...)
-		if attached {
-			child.parent = parent
-			parent.children = append(parent.children, child.fiber)
-		}
+		child := startChild(parent, self, attached)
 		if scope != nil {
 			if scope.closed {
 				child.requestInterrupt(parent.id)
@@ -51,6 +45,35 @@ func fork[A, E any](self Effect[A, E], scope *Scope, attached bool) Effect[*Fibe
 		}
 		return valueProgram{value: child}
 	}))
+}
+
+func startChild[A, E any](parent *fiber, self Effect[A, E], attached bool) *Fiber[A, E] {
+	child := parent.scheduler.Fork(self)
+	child.host = parent.host
+	child.provided = append([]any(nil), parent.provided...)
+	if attached {
+		child.parent = parent
+		parent.children = append(parent.children, child.fiber)
+	}
+	return child
+}
+
+type fiberObserver struct {
+	notify func(Exit[any, any])
+}
+
+func (f *fiber) addObserver(observer func(Exit[any, any])) *fiberObserver {
+	entry := &fiberObserver{notify: observer}
+	if f.done {
+		entry.notify(f.exit)
+		return entry
+	}
+	f.observers = append(f.observers, entry)
+	return entry
+}
+
+func (f *fiber) removeObserver(observer *fiberObserver) {
+	f.observers = removeRegistration(f.observers, observer)
 }
 
 // FiberHandle permits interruption of a heterogeneous group of fibers.
@@ -98,31 +121,18 @@ func InterruptAll[E any](fibers ...FiberHandle) Effect[any, E] {
 	}))
 }
 
-type fiberWaiter struct {
-	fiber *fiber
-	next  func() program
-}
-
 func (f *fiber) awaitProgram() program {
 	return stepProgram(func(waiter *fiber) program {
 		if f.done {
 			return valueProgram{value: f.exit}
 		}
-		f.waiters = append(f.waiters, fiberWaiter{fiber: waiter, next: func() program { return valueProgram{value: f.exit} }})
-		clean := func(outcome program) program { f.removeWaiter(waiter); return outcome }
-		waiter.onLeave(clean)
+		observer := f.addObserver(func(exit Exit[any, any]) { waiter.wake(valueProgram{value: exit}) })
+		waiter.onLeave(func(outcome program) program {
+			f.removeObserver(observer)
+			return outcome
+		})
 		return parkProgram{resume: func(p program) { waiter.wake(p) }}
 	})
-}
-func (f *fiber) removeWaiter(waiter *fiber) {
-	for i, w := range f.waiters {
-		if w.fiber == waiter {
-			copy(f.waiters[i:], f.waiters[i+1:])
-			f.waiters[len(f.waiters)-1] = fiberWaiter{}
-			f.waiters = f.waiters[:len(f.waiters)-1]
-			return
-		}
-	}
 }
 func (f *fiber) removeChild(child *fiber) {
 	for i, c := range f.children {

@@ -92,12 +92,5 @@ func (d *Deferred[A, E]) completeProgram(effect Effect[A, E]) program {
 }
 
 func (d *Deferred[A, E]) remove(target *deferredResume[A, E]) {
-	for i, waiter := range d.resumes {
-		if waiter == target {
-			copy(d.resumes[i:], d.resumes[i+1:])
-			d.resumes[len(d.resumes)-1] = nil
-			d.resumes = d.resumes[:len(d.resumes)-1]
-			return
-		}
-	}
+	d.resumes = removeRegistration(d.resumes, target)
 }

@@ -64,6 +64,25 @@ test('an interruption is a cause and not a typed failure', () => {
   assert.ok(named && by === fiber.id(), `want the interruption to name fiber ${fiber.id()}, got ${by} (named=${named})`);
 });
 
+test('an interrupted awaiter detaches before its target completes', () => {
+  const scheduler = new Scheduler();
+  let completeTarget;
+  let continued = false;
+  const target = scheduler.Fork(Callback((done) => { completeTarget = done; }));
+  const waiter = scheduler.Fork(FlatMap(target.await(), () => {
+    continued = true;
+    return Succeed(true);
+  }));
+  scheduler.Run();
+  waiter.interruptUnsafe();
+  scheduler.Run();
+  completeTarget(Succeed(17));
+  scheduler.Run();
+  assert.equal(continued, false);
+  assert.equal(value(assert, mustExit(assert, target)), 17);
+  assert.ok(cause(assert, mustExit(assert, waiter)).isInterrupted());
+});
+
 // Cancelling a fiber that has already finished changes nothing, and the operation it
 // was waiting on, if it had one, cannot be used to reopen it either.
 test('cancelling a finished fiber changes nothing', () => {

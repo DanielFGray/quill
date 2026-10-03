@@ -110,6 +110,7 @@ function renderValue(value) {
   if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
     return value;
   }
+  if (Array.isArray(value)) return value.map(renderValue);
   if (value instanceof Clock) {
     return { tag: 'Clock', hour: value.hour };
   }
@@ -122,6 +123,7 @@ function renderValue(value) {
   if (value instanceof Invalid) {
     return { tag: 'Invalid', why: value.why };
   }
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renderValue(item)]));
   throw new Error(`a corpus value the harness cannot render back: ${value}`);
 }
 
@@ -406,6 +408,14 @@ function counts(log, names) {
 function perform(ctx, step, fiber) {
   if (step.cancel === true) {
     fiber.interruptUnsafe();
+    return;
+  }
+  const deferred = step.wake.name ? ctx.deferreds?.get(step.wake.name) : undefined;
+  if (deferred !== undefined) {
+    const completion = 'value' in step.wake
+      ? deferred.done(rt.Succeeded(buildValue(step.wake.value)))
+      : deferred.fail(buildError(step.wake.error));
+    fiber.scheduler.Fork(completion);
     return;
   }
   if (ctx.parked.length === 0) {

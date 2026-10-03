@@ -5,6 +5,7 @@ import {
   Succeed,
   Fail,
   Die,
+  OrDie,
   Interrupt,
   Catch,
   FlatMap,
@@ -155,6 +156,15 @@ test('a default is built once on a lookup miss', () => {
   const exit = Run(FlatMap(read(), () => read()), new Map(), defaults);
   assert.equal(value(assert, exit), 4);
   assert.equal(builds, 1);
+});
+
+test('a default that uses orDie exposes its typed build failure as a defect', () => {
+  const failure = new Invalid('default build failed');
+  const defaults = new Map([['clock', { build: OrDie(Fail(failure)), pick: null }]]);
+  const exit = Run(Service('clock'), new Map(), defaults);
+  const defect = cause(assert, exit);
+  assert.equal(defect.isFailure(), false);
+  assert.equal(defect.defect()[0], failure);
 });
 
 test('one default layer that provides two services builds once', () => {

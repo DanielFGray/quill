@@ -3,6 +3,7 @@ import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgr
 import { masked } from './mask.js';
 import { awaitFibers } from './fork.js';
 import { NewScope, withScope } from './scope.js';
+import { removeReference } from './array.js';
 
 // The two defects the machine raises about itself. Only a step that returned
 // nothing, or a function that returned a zero Effect, can produce the first, and
@@ -116,7 +117,7 @@ class Fiber {
     this.parent = null;
     this.scope = null;
     this.children = [];
-    this.waiters = [];
+    this.observers = [];
   }
 
   // id names the fiber.
@@ -185,22 +186,30 @@ class Fiber {
       onCause: (cause) => restore(failureProgram(cause)),
     });
   }
+  addObserver(observer) {
+    if (this.done) {
+      observer(this.untypedExit);
+      return observer;
+    }
+    this.observers.push(observer);
+    return observer;
+  }
+  removeObserver(observer) {
+    removeReference(this.observers, observer);
+  }
   awaitProgram() {
     return stepProgram((waiter) => {
       if (this.done) return valueProgram(this.untypedExit);
-      this.waiters.push({ fiber: waiter, next: () => valueProgram(this.untypedExit) });
-      const clean = (outcome) => { this.removeWaiter(waiter); return outcome; };
-      waiter.onLeave(clean);
+      const observer = this.addObserver((exit) => waiter.wake(valueProgram(exit)));
+      waiter.onLeave((outcome) => {
+        this.removeObserver(observer);
+        return outcome;
+      });
       return { tag: 'park', resume: (next) => waiter.wake(next) };
     });
   }
-  removeWaiter(waiter) {
-    const index = this.waiters.findIndex((w) => w.fiber === waiter);
-    if (index >= 0) this.waiters.splice(index, 1);
-  }
   removeChild(child) {
-    const index = this.children.indexOf(child);
-    if (index >= 0) this.children.splice(index, 1);
+    removeReference(this.children, child);
   }
   terminate(exit) {
     if (this.children.length > 0) {
@@ -311,9 +320,9 @@ class Fiber {
     this.pending = null;
     if (this.parent !== null) { this.parent.removeChild(this); this.parent = null; }
     if (this.scope !== null) { this.scope.remove(this); this.scope = null; }
-    const waiters = this.waiters;
-    this.waiters = [];
-    for (const waiter of waiters) waiter.fiber.wake(waiter.next());
+    const observers = this.observers;
+    this.observers = [];
+    for (const observer of observers) observer(exit);
   }
 }
 

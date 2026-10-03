@@ -338,31 +338,34 @@ func (s Spec) ExpectedFor(runtime string) Result {
 // cannot tell a field that is absent from a field that says null, and a corpus
 // value may be null. An empty field is the one that is not there.
 type Node struct {
-	Names      []string        `json:"names,omitempty"`
-	Tag        string          `json:"tag"`
-	Value      json.RawMessage `json:"value,omitempty"`
-	Error      json.RawMessage `json:"error,omitempty"`
-	Defect     *string         `json:"defect,omitempty"`
-	Throw      *string         `json:"throw,omitempty"`
-	Of         *Node           `json:"of,omitempty"`
-	With       *Node           `json:"with,omitempty"`
-	Then       *Node           `json:"then,omitempty"`
-	Return     *Node           `json:"return,omitempty"`
-	Finalizer  *Node           `json:"finalizer,omitempty"`
-	Acquire    *Node           `json:"acquire,omitempty"`
-	Use        *Node           `json:"use,omitempty"`
-	Release    *Node           `json:"release,omitempty"`
-	Note       *string         `json:"note,omitempty"`
-	Name       *string         `json:"name,omitempty"`
-	Text       *string         `json:"text,omitempty"`
-	On         *string         `json:"on,omitempty"`
-	GoType     *string         `json:"goType,omitempty"`
-	Key        *string         `json:"key,omitempty"`
-	By         *int            `json:"by,omitempty"`
-	Links      *int            `json:"links,omitempty"`
-	Depth      *int            `json:"depth,omitempty"`
-	Ending     *string         `json:"ending,omitempty"`
-	Completion *string         `json:"completion,omitempty"`
+	Names       []string        `json:"names,omitempty"`
+	Effects     []Node          `json:"effects,omitempty"`
+	Tag         string          `json:"tag"`
+	Value       json.RawMessage `json:"value,omitempty"`
+	Error       json.RawMessage `json:"error,omitempty"`
+	Defect      *string         `json:"defect,omitempty"`
+	Throw       *string         `json:"throw,omitempty"`
+	Of          *Node           `json:"of,omitempty"`
+	With        *Node           `json:"with,omitempty"`
+	Then        *Node           `json:"then,omitempty"`
+	Return      *Node           `json:"return,omitempty"`
+	Finalizer   *Node           `json:"finalizer,omitempty"`
+	Acquire     *Node           `json:"acquire,omitempty"`
+	Use         *Node           `json:"use,omitempty"`
+	Release     *Node           `json:"release,omitempty"`
+	Note        *string         `json:"note,omitempty"`
+	Name        *string         `json:"name,omitempty"`
+	Text        *string         `json:"text,omitempty"`
+	On          *string         `json:"on,omitempty"`
+	GoType      *string         `json:"goType,omitempty"`
+	Key         *string         `json:"key,omitempty"`
+	By          *int            `json:"by,omitempty"`
+	Links       *int            `json:"links,omitempty"`
+	Depth       *int            `json:"depth,omitempty"`
+	Ending      *string         `json:"ending,omitempty"`
+	Completion  *string         `json:"completion,omitempty"`
+	Concurrency *string         `json:"concurrency,omitempty"`
+	Limit       *int            `json:"limit,omitempty"`
 }
 
 type corpusFile struct {
@@ -660,7 +663,7 @@ func runCase(spec Spec) (Result, error) {
 	scheduler.Run()
 	snapshots = append(snapshots, b.log.counts(watched))
 	for i, step := range spec.Script {
-		if err := b.perform(i, step, fiber); err != nil {
+		if err := b.perform(i, step, fiber, func(effect runtime.Effect[any, corpusError]) { scheduler.Fork(effect) }); err != nil {
 			return nil, err
 		}
 		scheduler.Run()
@@ -863,6 +866,7 @@ func watchList(perRun map[string][]int) []string {
 // says what was wrong, which is what a reader needs at three in the morning.
 type builder struct {
 	namedParked map[string]runtime.Done[any, corpusError]
+	deferreds   map[string]*runtime.Deferred[any, corpusError]
 	log         *eventLog
 	parked      []runtime.Done[any, corpusError]
 	problem     error
@@ -1287,11 +1291,18 @@ func (b *builder) arithmetic(n Node, arg any, apply func(int, int) int) (any, er
 // perform is one step of the script. A wake goes to the operation the program
 // parked on most recently, and parking is not undone by a wake, so a case can wake
 // the same operation twice and see whether the machine drops the second.
-func (b *builder) perform(index int, step Step, fiber *runtime.Fiber[any, corpusError]) error {
+func (b *builder) perform(index int, step Step, fiber *runtime.Fiber[any, corpusError], schedule func(runtime.Effect[any, corpusError])) error {
 	if step.Cancel {
 		fiber.InterruptUnsafe()
 		return nil
 	}
+	if handled, err := b.performDeferred(step, schedule); handled || err != nil {
+		return err
+	}
+	return b.performCallback(index, step)
+}
+
+func (b *builder) performCallback(index int, step Step) error {
 	if len(b.parked) == 0 {
 		return fmt.Errorf("script step %d wakes an operation that was never parked", index)
 	}
@@ -1316,6 +1327,28 @@ func (b *builder) perform(index int, step Step, fiber *runtime.Fiber[any, corpus
 	}
 	done(runtime.Fail[any, corpusError](err))
 	return nil
+}
+
+func (b *builder) performDeferred(step Step, schedule func(runtime.Effect[any, corpusError])) (bool, error) {
+	if step.Wake.Name != "" {
+		if cell := b.deferreds[step.Wake.Name]; cell != nil {
+			if len(step.Wake.Value) > 0 {
+				value, err := buildValue(step.Wake.Value, "wake", "value")
+				if err != nil {
+					return true, err
+				}
+				schedule(runtime.Map(cell.Done(runtime.Succeeded[any, corpusError](value)), func(bool) any { return nil }))
+				return true, nil
+			}
+			error, err := buildError(step.Wake.Error, "wake", "error")
+			if err != nil {
+				return true, err
+			}
+			schedule(runtime.Map(cell.Fail(error), func(bool) any { return nil }))
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // deepChain builds a chain of links, every one of them a step that adds one, so the
@@ -1495,6 +1528,26 @@ func renderValue(value any) (any, error) {
 		return valueShape{Tag: "NotFound", Key: held.Key}, nil
 	case invalid:
 		return valueShape{Tag: "Invalid", Why: held.Why}, nil
+	case []any:
+		out := make([]any, len(held))
+		for i, item := range held {
+			rendered, err := renderValue(item)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = rendered
+		}
+		return out, nil
+	case map[string]any:
+		out := make(map[string]any, len(held))
+		for key, item := range held {
+			rendered, err := renderValue(item)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = rendered
+		}
+		return out, nil
 	}
 	return nil, fmt.Errorf("a corpus value the harness cannot render back: %T", value)
 }

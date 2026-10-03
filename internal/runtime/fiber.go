@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Run turns a description into a result. It runs self on a new scheduler with the
@@ -141,7 +142,7 @@ type fiber struct {
 	parent    *fiber
 	scope     *Scope
 	children  []*fiber
-	waiters   []fiberWaiter
+	observers []*fiberObserver
 }
 
 // onLeave restores dynamic state on either outcome, before propagation resumes.
@@ -151,6 +152,15 @@ func (f *fiber) onLeave(restore func(program) program) {
 		after:   func(value any) program { return restore(valueProgram{value: value}) },
 		onCause: func(cause Cause[any]) program { return restore(failureProgram{cause: cause}) },
 	})
+}
+
+// removeRegistration removes one pending notification without changing the
+// order of registrations that remain.
+func removeRegistration[T comparable](registrations []T, target T) []T {
+	if index := slices.Index(registrations, target); index >= 0 {
+		return slices.Delete(registrations, index, index+1)
+	}
+	return registrations
 }
 
 // ID names the fiber.
@@ -284,10 +294,10 @@ func (f *fiber) finish(exit Exit[any, any]) {
 		f.scope.remove(f)
 		f.scope = nil
 	}
-	waiters := f.waiters
-	f.waiters = nil
-	for _, w := range waiters {
-		w.fiber.wake(w.next())
+	observers := f.observers
+	f.observers = nil
+	for _, observer := range observers {
+		observer.notify(exit)
 	}
 }
 

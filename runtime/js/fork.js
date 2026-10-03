@@ -16,13 +16,7 @@ function ForkIn(self, scope) { return fork(self, scope, false); }
 function ForkScoped(self) { return fromProgram(bind(Service(ScopeKey).program, (scope) => ForkIn(self, scope).program, null)); }
 function fork(self, scope, attached) {
   return fromProgram(stepProgram((parent) => {
-    const child = parent.scheduler.Fork(self);
-    child.host = parent.host;
-    child.provided = [...parent.provided];
-    if (attached) {
-      child.parent = parent;
-      parent.children.push(child);
-    }
+    const child = startChild(parent, self, attached);
     if (scope !== null) {
       if (scope.closed) child.requestInterrupt(parent.fiberID);
       else { child.scope = scope;
@@ -34,6 +28,17 @@ function fork(self, scope, attached) {
     }
     return valueProgram(child);
   }));
+}
+
+function startChild(parent, self, attached = true) {
+  const child = parent.scheduler.Fork(self);
+  child.host = parent.host;
+  child.provided = [...parent.provided];
+  if (attached) {
+    child.parent = parent;
+    parent.children.push(child);
+  }
+  return child;
 }
 // InterruptAll requests all cancellations before waiting for cleanup, so a slow
 // finalizer cannot delay another request. Effect 4 internal/effect.ts fiberInterruptAll.
@@ -52,4 +57,4 @@ function awaitFibers(fibers, except) {
   }
   return wait;
 }
-export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, awaitFibers };
+export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, awaitFibers, startChild };
