@@ -206,7 +206,10 @@ func TestADeepChainOfFlatMapsDoesNotUseTheStack(t *testing.T) {
 // test controls.
 func TestAHostOperationWakesTheFiberItParked(t *testing.T) {
 	var parked Done[string, testErr]
-	effect := FlatMap(Suspend(func(done Done[string, testErr]) { parked = done }),
+	effect := FlatMap(Callback(func(done Done[string, testErr]) Effect[any, testErr] {
+		parked = done
+		return Effect[any, testErr]{}
+	}),
 		func(name string) Effect[int, testErr] { return pure(len(name)) })
 
 	scheduler := NewScheduler(nil)
@@ -219,7 +222,7 @@ func TestAHostOperationWakesTheFiberItParked(t *testing.T) {
 		t.Fatal("the host operation was never handed a Done")
 	}
 
-	parked(ok("quill"))
+	parked(Succeed[string, testErr]("quill"))
 	scheduler.Run()
 	if got := value(t, mustExit(t, f)); got != 5 {
 		t.Errorf("want 5, got %v", got)
@@ -227,7 +230,10 @@ func TestAHostOperationWakesTheFiberItParked(t *testing.T) {
 }
 
 func TestAFailingHostOperationIsATypedFailure(t *testing.T) {
-	exit := Run(Suspend(func(done Done[int, testErr]) { done(failing[int](testErr{"read failed"})) }), nil)
+	exit := Run(Callback(func(done Done[int, testErr]) Effect[any, testErr] {
+		done(Fail[int, testErr](testErr{"read failed"}))
+		return Effect[any, testErr]{}
+	}), nil)
 	c := causeOf[int, testErr](t, exit)
 	if !c.IsFailure() {
 		t.Fatalf("want a typed failure, got %v", c)

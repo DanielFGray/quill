@@ -133,41 +133,41 @@ func Sync[A, E any](thunk func() Result[A, E]) Effect[A, E] {
 	}))
 }
 
-// Done reports the outcome of a host operation, and it is what a parked fiber
-// waits for. Call it once, from whatever thread or event loop the work finished
-// on: Ok continues the computation and Err ends it with a typed failure.
-type Done[A, E any] func(Result[A, E])
+// Done resumes a callback with an Effect. Effect 4.0.0 internal/effect.ts callback.
+type Done[A, E any] func(Effect[A, E])
 
-// Suspend lifts a host operation into an Effect. The operation is handed a Done
-// and the fiber waits: it is parked until Done is called, and an interrupt while
-// it is parked is delivered even if the operation never finishes. This is how a
-// host primitive is bound, a timer or a read or an event, and a test host calls
-// Done from its own code, so no test waits for real time to pass.
-func Suspend[A, E any](operation func(done Done[A, E])) Effect[A, E] {
+// Callback parks a fiber until a host callback resumes it with an Effect. A
+// registration may return cleanup, which runs masked if the parked fiber is
+// interrupted. Inline, duplicate, and stale resumes are handled at this boundary.
+// Effect 4.0.0 internal/effect.ts callback and callbackOptions.
+func Callback[A, E any](operation func(done Done[A, E]) Effect[any, E]) Effect[A, E] {
 	return fromProgram[A, E](stepProgram(func(f *fiber) program {
-		// The fiber is not parked until this step returns a parkProgram, so a Done
-		// called before the operation returns is an operation that had already
-		// finished and the fiber carries straight on. A Done called after that goes
-		// through wake, which enqueues the fiber and drops any second call.
+		// A resume before registration returns is delivered directly; otherwise
+		// it wakes the parked fiber. The generation rejects callbacks left over
+		// from an interrupted wait.
 		var doneNow program
 		f.waitID++
 		id := f.waitID
 		completed := false
-		operation(func(r Result[A, E]) {
+		cleanup := operation(func(effect Effect[A, E]) {
 			if completed || f.waitID != id || f.done {
 				return
 			}
 			completed = true
 			if f.resume == nil {
-				doneNow = resultProgram[A, E](r)
+				doneNow = effect.program
 				return
 			}
-			f.wake(resultProgram[A, E](r))
+			f.wake(effect.program)
 		})
 		if doneNow != nil {
 			return doneNow
 		}
-		return parkProgram{resume: func(p program) { f.wake(p) }}
+		parked := fromProgram[A, E](parkProgram{resume: func(p program) { f.wake(p) }})
+		if cleanup.program == nil {
+			return parked.program
+		}
+		return OnInterrupt(parked, func() Effect[any, E] { return cleanup }).program
 	}))
 }
 

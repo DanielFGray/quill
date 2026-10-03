@@ -9,7 +9,9 @@ import (
 func TestNoGoroutineSurvivesARun(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for i := 0; i < 200; i++ {
-		Run(Suspend(func(Done[int, testErr]) {}), nil)
+		Run(Callback(func(Done[int, testErr]) Effect[any, testErr] {
+			return Effect[any, testErr]{}
+		}), nil)
 	}
 	after := runtime.NumGoroutine()
 	if after > before+1 {
@@ -26,7 +28,10 @@ func TestALateResultAfterACancelCannotReportSuccess(t *testing.T) {
 	scheduler := NewScheduler(nil)
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[int, testErr] {
-			return FlatMap(Suspend(func(done Done[int, testErr]) { wake = done }),
+			return FlatMap(Callback(func(done Done[int, testErr]) Effect[any, testErr] {
+				wake = done
+				return Effect[any, testErr]{}
+			}),
 				func(n int) Effect[int, testErr] { return pure(n) })
 		},
 		func(string, Exit[any, any]) Effect[any, testErr] { return pure[any](nil) },
@@ -47,7 +52,7 @@ func TestALateResultAfterACancelCannotReportSuccess(t *testing.T) {
 		t.Errorf("want an interruption, got %v", c)
 	}
 
-	wake(ok(99))
+	wake(Succeed[int, testErr](99))
 	scheduler.Run()
 	after := mustExit(t, f)
 	if after.IsSuccess() {
@@ -83,7 +88,12 @@ func TestBothReleasesRunWhenCancelledWhileTheInnerScopeIsParked(t *testing.T) {
 	var wake Done[any, testErr]
 
 	inner := AcquireUseRelease(pure("inner"),
-		func(string) Effect[any, testErr] { return Suspend(func(done Done[any, testErr]) { wake = done }) },
+		func(string) Effect[any, testErr] {
+			return Callback(func(done Done[any, testErr]) Effect[any, testErr] {
+				wake = done
+				return Effect[any, testErr]{}
+			})
+		},
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("inner"); return pure[any](nil) },
 	)
 	scheduler := NewScheduler(nil)

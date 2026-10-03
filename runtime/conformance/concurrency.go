@@ -28,6 +28,38 @@ func renderReasons[E any](cause runtime.Cause[E]) []map[string]any {
 }
 func (b *builder) concurrency(n Node, arg any) (runtime.Effect[any, corpusError], bool) {
 	switch n.Tag {
+	case "deferred":
+		cell := runtime.NewDeferred[any, corpusError]()
+		completion := deref(n.Completion)
+		var complete runtime.Effect[bool, corpusError]
+		switch completion {
+		case "fail", "failCause":
+			error, err := buildError(n.Error, n.Tag, "error")
+			if err != nil {
+				return b.broken(err), true
+			}
+			if completion == "fail" {
+				complete = cell.Fail(error)
+			} else {
+				complete = cell.FailCause(runtime.FailCause[corpusError](error))
+			}
+		case "die":
+			if n.Defect == nil {
+				return b.broken(fmt.Errorf("the deferred node has no defect")), true
+			}
+			complete = cell.Die(*n.Defect)
+		case "interrupt":
+			complete = cell.Interrupt()
+		default:
+			value, err := buildValue(n.Value, n.Tag, "value")
+			if err != nil {
+				return b.broken(err), true
+			}
+			complete = cell.Done(runtime.Succeeded[any, corpusError](value))
+		}
+		return runtime.FlatMap(complete, func(bool) runtime.Effect[any, corpusError] {
+			return cell.Await()
+		}), true
 	case "throw":
 		panic(deref(n.Throw))
 	case "scoped":

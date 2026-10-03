@@ -86,7 +86,7 @@ const qConcurrent = () => {
 const eConcurrent = () => Effect.runPromise(Effect.all(Array.from({ length: M }, () => eChain(K)), { concurrency: "unbounded" }).pipe(Effect.map((xs) => xs.reduce((a, b) => a + b, 0))));
 const qAsync = (n) => {
   let effect = Q.Succeed(0);
-  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Suspend((resume) => Promise.resolve().then(() => resume(Q.Ok(i + 1)))));
+  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Callback((resume) => Promise.resolve().then(() => resume(Q.Succeed(i + 1)))));
   return effect;
 };
 const eAsync = (n) => {

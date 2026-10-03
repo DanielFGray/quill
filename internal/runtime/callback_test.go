@@ -7,9 +7,11 @@ import "testing"
 // fiber would wait for a Done that had already been given.
 func TestAHostOperationThatFinishesWithoutParkingDoesNotPark(t *testing.T) {
 	var woken bool
-	exit := Run(Suspend(func(done Done[int, testErr]) {
-		done(ok(7))
+	exit := Run(Callback(func(done Done[int, testErr]) Effect[any, testErr] {
+		done(Succeed[int, testErr](7))
 		woken = true
+
+		return Effect[any, testErr]{}
 	}), nil)
 	if !woken {
 		t.Fatal("the operation never called Done")
@@ -25,20 +27,23 @@ func TestAHostOperationThatFinishesWithoutParkingDoesNotPark(t *testing.T) {
 func TestASecondDoneFromTheSameOperationIsDropped(t *testing.T) {
 	var done Done[int, testErr]
 	scheduler := NewScheduler(nil)
-	f := scheduler.Fork(FlatMap(Suspend(func(d Done[int, testErr]) { done = d }),
+	f := scheduler.Fork(FlatMap(Callback(func(d Done[int, testErr]) Effect[any, testErr] {
+		done = d
+		return Effect[any, testErr]{}
+	}),
 		func(n int) Effect[int, testErr] { return pure(n * 2) }))
 	scheduler.Run()
 
 	if _, finished := f.Exit(); finished {
 		t.Fatal("the fiber finished although the host operation had not called Done")
 	}
-	done(ok(21))
+	done(Succeed[int, testErr](21))
 	scheduler.Run()
 	if got := value(t, mustExit(t, f)); got != 42 {
 		t.Fatalf("want 42, got %d", got)
 	}
 
-	done(ok(1000))
+	done(Succeed[int, testErr](1000))
 	scheduler.Run()
 	if got := value(t, mustExit(t, f)); got != 42 {
 		t.Errorf("the second Done changed a finished fiber's result to %d", got)

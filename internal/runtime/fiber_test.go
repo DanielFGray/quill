@@ -50,7 +50,9 @@ func TestASchedulerRunsFibersInTheOrderTheyWereForked(t *testing.T) {
 // is not progress, and the queue moves on.
 func TestAParkedFiberDoesNotHoldUpTheOthers(t *testing.T) {
 	scheduler := NewScheduler(nil)
-	parked := scheduler.Fork(Suspend(func(Done[int, testErr]) {}))
+	parked := scheduler.Fork(Callback(func(Done[int, testErr]) Effect[any, testErr] {
+		return Effect[any, testErr]{}
+	}))
 	ready := scheduler.Fork(pure(7))
 
 	scheduler.Run()
@@ -120,7 +122,9 @@ func TestFibersOnOneSchedulerHaveDistinctIDs(t *testing.T) {
 // Run reports a computation that parks and is never woken as a defect rather than
 // waiting for something this runtime will not wait for.
 func TestRunReportsAComputationThatNeverFinishesAsADefect(t *testing.T) {
-	c := causeOf[any, testErr](t, Run(Suspend(func(Done[any, testErr]) {}), nil))
+	c := causeOf[any, testErr](t, Run(Callback(func(Done[any, testErr]) Effect[any, testErr] {
+		return Effect[any, testErr]{}
+	}), nil))
 	if !c.IsDefect() {
 		t.Fatalf("want a defect for a computation that never finishes, got %v", c)
 	}

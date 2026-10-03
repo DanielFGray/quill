@@ -176,36 +176,34 @@ function Sync(thunk) {
   );
 }
 
-// Suspend lifts a host operation into an Effect. The operation is handed a done
-// and the fiber waits: it is parked until done is called, and an interrupt while it
-// is parked is delivered even if the operation never finishes. This is how a host
-// primitive is bound, a timer or a read or an event, and a test host calls done
-// from its own code, so no test waits for real time to pass.
-function Suspend(operation) {
+// Callback parks on a host operation. Resume receives an Effect; registration
+// may return cleanup that runs masked if the parked fiber is interrupted. Effect
+// 4.0.0 internal/effect.ts callback and callbackOptions.
+function Callback(operation) {
   return fromProgram(
     stepProgram((fiber) => {
-      // The fiber is not parked until this step returns a parkProgram, so a done
-      // called before the operation returns is an operation that had already
-      // finished and the fiber carries straight on. A done called after that goes
-      // through wake, which enqueues the fiber and drops any second call.
+      // Inline completion continues directly. The generation rejects callbacks
+      // left over from a wait that has already been interrupted.
       let doneNow = null;
       const waitID = ++fiber.waitID;
       let completed = false;
-      operation((result) => {
+      const cleanup = operation((effect) => {
         if (completed || fiber.waitID !== waitID || fiber.done) return;
         completed = true;
         if (fiber.resume === null) {
-          doneNow = resultProgram(result);
+          doneNow = effect.program;
           return;
         }
-        fiber.wake(resultProgram(result));
+        fiber.wake(effect.program);
       });
       if (doneNow !== null) {
         return doneNow;
       }
-      return parkProgram((next) => {
+      const parked = fromProgram(parkProgram((next) => {
         fiber.wake(next);
-      });
+      }));
+      if (!cleanup?.program) return parked.program;
+      return OnInterrupt(parked, () => cleanup).program;
     }),
   );
 }
@@ -322,6 +320,13 @@ function resultProgram(result) {
     : failureProgram(FailCause(result.error));
 }
 
+// exitProgram restores an Exit to the program the interpreter runs. Fiber join
+// and Deferred done share this conversion so a failure cause keeps every reason.
+function exitProgram(exit) {
+  const [cause, failed] = exit.cause();
+  return failed ? failureProgram(cause) : valueProgram(exit.value()[0]);
+}
+
 export {
   Succeed,
   Fail,
@@ -331,7 +336,7 @@ export {
   Catch,
   CatchTag,
   Sync,
-  Suspend,
+  Callback,
   Interrupt,
   OnInterrupt,
   Service,
@@ -339,6 +344,7 @@ export {
   stepProgram,
   valueProgram,
   failureProgram,
+  exitProgram,
   pushService,
   popService,
   bind,

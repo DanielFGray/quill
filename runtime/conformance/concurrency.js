@@ -7,8 +7,20 @@ function renderReasons(cause, renderValue) {
     return { kind: 'interruption', by: r.by };
   });
 }
-function concurrency(ctx, node, arg, build, kindOf) {
+function concurrency(ctx, node, arg, build, kindOf, buildError) {
   switch (node.tag) {
+    case 'deferred': {
+      const cell = rt.NewDeferred();
+      let complete;
+      switch (node.completion) {
+        case 'fail': complete = cell.fail(buildError(node.error)); break;
+        case 'failCause': complete = cell.failCause(rt.FailCause(buildError(node.error))); break;
+        case 'die': complete = cell.die(node.defect); break;
+        case 'interrupt': complete = cell.interrupt(); break;
+        default: complete = cell.done(rt.Succeeded(node.value));
+      }
+      return rt.FlatMap(complete, () => cell.await());
+    }
     case 'throw': throw new Error(node.throw);
     case 'scoped': return rt.Scoped(build(ctx, node.of, arg));
     case 'uninterruptible': return rt.Uninterruptible(build(ctx, node.of, arg));

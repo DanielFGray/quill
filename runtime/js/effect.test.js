@@ -13,7 +13,7 @@ import {
   Err,
   Run,
   Scheduler,
-  Suspend,
+  Callback,
   Interrupt,
   OnInterrupt,
   Service,
@@ -151,7 +151,7 @@ test('a finalizer runs on an interruption and on nothing else', () => {
 
 test('a host operation wakes the fiber it parked', () => {
   let parked = null;
-  const effect = FlatMap(Suspend((done) => {
+  const effect = FlatMap(Callback((done) => {
     parked = done;
   }), (name) => Succeed(name.length));
 
@@ -162,13 +162,13 @@ test('a host operation wakes the fiber it parked', () => {
   assert.ok(!finished, 'the fiber finished although the host operation had not called done');
   assert.ok(parked !== null, 'the host operation was never handed a done');
 
-  parked(Ok('quill'));
+  parked(Succeed('quill'));
   scheduler.Run();
   assert.equal(value(assert, mustExit(assert, fiber)), 5);
 });
 
 test('a failing host operation is a typed failure', () => {
-  const c = cause(assert, Run(Suspend((done) => done(Err(new Invalid('read failed'))))));
+  const c = cause(assert, Run(Callback((done) => done(Fail(new Invalid('read failed'))))));
   assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
   const [held] = c.typed();
   assert.equal(held.why, 'read failed');

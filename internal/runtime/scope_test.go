@@ -172,14 +172,17 @@ func TestASelfInterruptMidFlightRunsItsScopeRelease(t *testing.T) {
 // not finish, the fiber is cancelled from outside, and the release must still run.
 // The operation's own resume arrives afterwards and must be dropped, or it would
 // undo the cancel and run the release a second time.
-func TestAFiberInterruptedWhileSuspendedInAScopeStillReleases(t *testing.T) {
+func TestAFiberInterruptedWhileParkedInAScopeStillReleases(t *testing.T) {
 	var log eventLog
 	var parked Done[any, testErr]
 
 	scheduler := NewScheduler(nil)
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] {
-			return Suspend(func(done Done[any, testErr]) { parked = done })
+			return Callback(func(done Done[any, testErr]) Effect[any, testErr] {
+				parked = done
+				return Effect[any, testErr]{}
+			})
 		},
 		func(string, Exit[any, any]) Effect[any, testErr] { log.note("release"); return pure[any](nil) },
 	))
@@ -206,7 +209,7 @@ func TestAFiberInterruptedWhileSuspendedInAScopeStillReleases(t *testing.T) {
 		t.Errorf("want the interruption to name fiber %d, got %d", f.ID(), by)
 	}
 
-	parked(Ok[any, testErr](nil))
+	parked(Succeed[any, testErr](nil))
 	scheduler.Run()
 	if got := log.count("release"); got != 1 {
 		t.Errorf("the late resume ran the release again: %d times", got)

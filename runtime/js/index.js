@@ -47,7 +47,7 @@ export {
   Catch,
   CatchTag,
   Sync,
-  Suspend,
+  Callback,
   Interrupt,
   OnInterrupt,
   Service,
@@ -65,6 +65,7 @@ export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey } from './scope.js';
 export { Restore, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
 export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll } from './fork.js';
+export { Deferred, NewDeferred, MakeDeferred } from './deferred.js';
 
 // The machine.
 export { Run, Scheduler, Fiber } from './fiber.js';

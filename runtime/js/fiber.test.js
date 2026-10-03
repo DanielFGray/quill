@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Succeed, FlatMap, Sync, Ok, Run, Scheduler, Suspend, Interrupt } from './index.js';
+import { Succeed, FlatMap, Sync, Ok, Run, Scheduler, Callback, Interrupt } from './index.js';
 import { eventLog, value, cause, mustExit } from './fixture.js';
 
 test('a scheduler runs a ready fiber to completion', () => {
@@ -41,7 +41,7 @@ test('a scheduler runs fibers in the order they were forked', () => {
 // not progress, and the queue moves on.
 test('a parked fiber does not hold up the others', () => {
   const scheduler = new Scheduler();
-  const parked = scheduler.Fork(Suspend(() => {}));
+  const parked = scheduler.Fork(Callback(() => {}));
   const ready = scheduler.Fork(Succeed(7));
 
   scheduler.Run();
@@ -89,7 +89,7 @@ test('fibers on one scheduler have distinct ids', () => {
 });
 
 test('run reports a computation that never finishes as a defect', () => {
-  const c = cause(assert, Run(Suspend(() => {})));
+  const c = cause(assert, Run(Callback(() => {})));
   assert.ok(c.isDefect(), `want a defect for a computation that never finishes, got ${c}`);
   const [payload] = c.defect();
   assert.equal(payload, 'the computation parked and nothing woke it');

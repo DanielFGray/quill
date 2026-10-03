@@ -293,30 +293,31 @@ func (s Spec) ExpectedFor(runtime string) Result {
 // cannot tell a field that is absent from a field that says null, and a corpus
 // value may be null. An empty field is the one that is not there.
 type Node struct {
-	Names     []string        `json:"names,omitempty"`
-	Tag       string          `json:"tag"`
-	Value     json.RawMessage `json:"value,omitempty"`
-	Error     json.RawMessage `json:"error,omitempty"`
-	Defect    *string         `json:"defect,omitempty"`
-	Throw     *string         `json:"throw,omitempty"`
-	Of        *Node           `json:"of,omitempty"`
-	With      *Node           `json:"with,omitempty"`
-	Then      *Node           `json:"then,omitempty"`
-	Return    *Node           `json:"return,omitempty"`
-	Finalizer *Node           `json:"finalizer,omitempty"`
-	Acquire   *Node           `json:"acquire,omitempty"`
-	Use       *Node           `json:"use,omitempty"`
-	Release   *Node           `json:"release,omitempty"`
-	Note      *string         `json:"note,omitempty"`
-	Name      *string         `json:"name,omitempty"`
-	Text      *string         `json:"text,omitempty"`
-	On        *string         `json:"on,omitempty"`
-	GoType    *string         `json:"goType,omitempty"`
-	Key       *string         `json:"key,omitempty"`
-	By        *int            `json:"by,omitempty"`
-	Links     *int            `json:"links,omitempty"`
-	Depth     *int            `json:"depth,omitempty"`
-	Ending    *string         `json:"ending,omitempty"`
+	Names      []string        `json:"names,omitempty"`
+	Tag        string          `json:"tag"`
+	Value      json.RawMessage `json:"value,omitempty"`
+	Error      json.RawMessage `json:"error,omitempty"`
+	Defect     *string         `json:"defect,omitempty"`
+	Throw      *string         `json:"throw,omitempty"`
+	Of         *Node           `json:"of,omitempty"`
+	With       *Node           `json:"with,omitempty"`
+	Then       *Node           `json:"then,omitempty"`
+	Return     *Node           `json:"return,omitempty"`
+	Finalizer  *Node           `json:"finalizer,omitempty"`
+	Acquire    *Node           `json:"acquire,omitempty"`
+	Use        *Node           `json:"use,omitempty"`
+	Release    *Node           `json:"release,omitempty"`
+	Note       *string         `json:"note,omitempty"`
+	Name       *string         `json:"name,omitempty"`
+	Text       *string         `json:"text,omitempty"`
+	On         *string         `json:"on,omitempty"`
+	GoType     *string         `json:"goType,omitempty"`
+	Key        *string         `json:"key,omitempty"`
+	By         *int            `json:"by,omitempty"`
+	Links      *int            `json:"links,omitempty"`
+	Depth      *int            `json:"depth,omitempty"`
+	Ending     *string         `json:"ending,omitempty"`
+	Completion *string         `json:"completion,omitempty"`
 }
 
 type corpusFile struct {
@@ -856,8 +857,8 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 		return runtime.Effect[any, corpusError]{}
 	case "step":
 		return b.buildStep(n)
-	case "suspend":
-		return runtime.Suspend[any, corpusError](func(done runtime.Done[any, corpusError]) {
+	case "callback":
+		return runtime.Callback[any, corpusError](func(done runtime.Done[any, corpusError]) runtime.Effect[any, corpusError] {
 			b.parked = append(b.parked, done)
 			if n.Name != nil {
 				if b.namedParked == nil {
@@ -865,6 +866,7 @@ func (b *builder) build(n Node, arg any) runtime.Effect[any, corpusError] {
 				}
 				b.namedParked[*n.Name] = done
 			}
+			return runtime.Effect[any, corpusError]{}
 		})
 	case "note":
 		name, err := need(n.Name, n.Tag, "name")
@@ -1203,14 +1205,14 @@ func (b *builder) perform(index int, step Step, fiber *runtime.Fiber[any, corpus
 		if err != nil {
 			return err
 		}
-		done(runtime.Ok[any, corpusError](value))
+		done(runtime.Succeed[any, corpusError](value))
 		return nil
 	}
 	err, buildErr := buildError(step.Wake.Error, "wake", "error")
 	if buildErr != nil {
 		return buildErr
 	}
-	done(runtime.Err[any, corpusError](err))
+	done(runtime.Fail[any, corpusError](err))
 	return nil
 }
 

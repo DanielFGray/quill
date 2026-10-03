@@ -17,13 +17,13 @@ function job(id) {
   return Q.Scoped(Q.FlatMap(Q.Service(poolKey), (pool) => Q.FlatMap(
     Q.AcquireRelease(Q.Succeed(id), (lease, exit) => {
       if (!exit.cause()[0].isInterrupted()) throw new Error('lease was not cancelled');
-      return Q.FlatMap(Q.Suspend((done) => disposal.push(() => done(Q.Ok(null)))), () => Q.Sync(() => {
+      return Q.FlatMap(Q.Callback((done) => { disposal.push(() => done(Q.Succeed(null))); }), () => Q.Sync(() => {
         if (!pool.open) throw new Error('pool closed before its lease');
         released.push(lease);
         return Q.Ok(null);
       }));
     }),
-    () => Q.FlatMap(Q.Suspend((done) => responses.push(() => done(Q.Ok(id)))), () => Q.Sync(() => {
+    () => Q.FlatMap(Q.Callback((done) => { responses.push(() => done(Q.Succeed(id))); }), () => Q.Sync(() => {
       completed++;
       return Q.Ok(id);
     })),
@@ -39,7 +39,7 @@ const request = Q.Scoped(Q.Provide(Q.FlatMap(
     poolClosed++;
     return Q.Ok(null);
   })),
-  () => Q.FlatMap(startJobs, () => Q.Suspend(() => {})),
+  () => Q.FlatMap(startJobs, () => Q.Callback(() => {})),
 ), poolKey, pool));
 const owner = scheduler.Fork(request);
 scheduler.Run();

@@ -1,5 +1,5 @@
 import { DieCause, InterruptCause, CombineCause, Succeeded, Failed } from './cause.js';
-import { failureProgram, valueProgram, stepProgram, fromProgram, bind } from './effect.js';
+import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram } from './effect.js';
 import { masked } from './mask.js';
 import { awaitFibers } from './fork.js';
 
@@ -321,8 +321,4 @@ function messageOf(thrown) {
   return String(thrown);
 }
 
-function exitProgram(exit) {
-  const [cause, failed] = exit.cause();
-  return failed ? failureProgram(cause) : valueProgram(exit.value()[0]);
-}
 export { Run, Scheduler, Fiber };

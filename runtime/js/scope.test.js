@@ -12,7 +12,7 @@ import {
   Err,
   Run,
   Scheduler,
-  Suspend,
+  Callback,
   AcquireUseRelease,
 } from './index.js';
 import { Invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
@@ -137,13 +137,13 @@ test('a self-interrupt mid flight runs the scope release', () => {
 // finish, the fiber is cancelled from outside, and the release must still run. The
 // operation's own resume arrives afterwards and must be dropped, or it would undo
 // the cancel and run the release a second time.
-test('a fiber interrupted while suspended in a scope still releases', () => {
+test('a fiber interrupted while parked in a scope still releases', () => {
   const log = new eventLog();
   let parked = null;
 
   const scheduler = new Scheduler();
   const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
-    () => Suspend((done) => {
+    () => Callback((done) => {
       parked = done;
     }),
     (_resource, _exit) => {
@@ -165,7 +165,7 @@ test('a fiber interrupted while suspended in a scope still releases', () => {
   const [by, named] = c.interruptedBy();
   assert.ok(named && by === fiber.id(), `want the interruption to name fiber ${fiber.id()}, got ${by}`);
 
-  parked(Ok(null));
+  parked(Succeed(null));
   scheduler.Run();
   assert.equal(log.count('release'), 1, 'the late resume ran the release again');
 });

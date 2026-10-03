@@ -158,10 +158,18 @@ func (f *fiber) terminate(exit Exit[any, any]) program {
 	f.finish(exit)
 	return nil
 }
-func exitProgram(exit Exit[any, any]) program {
+func exitProgram[A, E any](exit Exit[A, E]) program {
 	if c, failed := exit.Cause(); failed {
-		return failureProgram{cause: c}
+		return failureProgram{cause: Cause[any]{reasons: eraseReasons(c.Reasons())}}
 	}
 	v, _ := exit.Value()
 	return valueProgram{value: v}
+}
+
+func eraseReasons[E any](reasons []Reason[E]) []Reason[any] {
+	out := make([]Reason[any], len(reasons))
+	for i, reason := range reasons {
+		out[i] = Reason[any]{channel: reason.channel, err: reason.err, defect: reason.defect, by: reason.by}
+	}
+	return out
 }

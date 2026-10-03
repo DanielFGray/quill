@@ -12,7 +12,7 @@ import {
   Err,
   Run,
   Scheduler,
-  Suspend,
+  Callback,
   Interrupt,
   AcquireUseRelease,
   OnInterrupt,
@@ -30,7 +30,7 @@ test('a late result after a cancel cannot report success', () => {
   let wake = null;
   const scheduler = new Scheduler();
   const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
-    () => FlatMap(Suspend((done) => {
+    () => FlatMap(Callback((done) => {
       wake = done;
     }), (n) => Succeed(n)),
     (_resource, _exit) => Succeed(null)));
@@ -46,7 +46,7 @@ test('a late result after a cancel cannot report success', () => {
 
   // The work the fiber was waiting on finishes afterwards, and the cancel is final:
   // the operation is over and its result would undo a cancel already delivered.
-  wake(Ok(99));
+  wake(Succeed(99));
   scheduler.Run();
   assert.ok(!mustExit(assert, fiber).isSuccess(), 'the late result reopened a cancelled fiber');
 });
@@ -126,7 +126,7 @@ test('two nested scopes with the inner one parked, cancelled from outside, relea
   const log = new eventLog();
   let wake = null;
   const inner = AcquireUseRelease(Succeed('inner'),
-    () => Suspend((done) => {
+    () => Callback((done) => {
       wake = done;
     }),
     (_resource, _exit) => {

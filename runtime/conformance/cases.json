@@ -1,7 +1,37 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, suspend, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), and dataMap name depth. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a suspended operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named suspend nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
+  "about": "Both runtimes execute this corpus. A case contains a program, host services, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name (get, set, eq-same or eq-distinct), dataMap name depth, and deferred completion value or failure for one-shot completion and await. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, and prefix of text. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect and interruption, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw throw for a throwing finalizer builder. Named callback nodes can be woken by script wake.name. Multi-cause exits list every reason in reasons.",
 
   "cases": [
+    {
+      "name": "Deferred completion is observed by its awaiter",
+      "why": "A one-shot completion resumes an awaiter with the exact value in both runtimes.",
+      "program": { "tag": "deferred", "value": 42 },
+      "expected": { "kind": "success", "value": 42 }
+    },
+    {
+      "name": "Deferred fail preserves its typed error",
+      "why": "Completing a cell with a typed error fails every awaiter on the typed channel.",
+      "program": { "tag": "deferred", "completion": "fail", "error": { "tag": "Invalid", "why": "deferred failure" } },
+      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "deferred failure" } }
+    },
+    {
+      "name": "Deferred failCause preserves its cause",
+      "why": "Completing from a full cause propagates the same typed failure through callback resume.",
+      "program": { "tag": "deferred", "completion": "failCause", "error": { "tag": "Invalid", "why": "deferred cause" } },
+      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "deferred cause" } }
+    },
+    {
+      "name": "Deferred die preserves its defect",
+      "why": "A defect stored in a cell stays outside the typed failure channel.",
+      "program": { "tag": "deferred", "completion": "die", "defect": "deferred defect" },
+      "expected": { "kind": "defect", "value": "deferred defect" }
+    },
+    {
+      "name": "Deferred interrupt preserves the completing fiber",
+      "why": "Interrupting a cell resumes its awaiter with the completing fiber's interruption cause.",
+      "program": { "tag": "deferred", "completion": "interrupt" },
+      "expected": { "kind": "interruption", "by": 1 }
+    },
     {
       "name": "data maps use structural keys rather than printing or object identity",
       "why": "Insert, absent lookup, equal-key overwrite and unequal-key negative controls must agree with DataEqual.",
@@ -424,7 +454,7 @@
         "use": { "tag": "succeed", "value": "used" },
         "release": {
           "tag": "flatMap",
-          "of": { "tag": "suspend" },
+          "of": { "tag": "callback" },
           "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
         }
       },
@@ -445,7 +475,7 @@
         "use": { "tag": "succeed", "value": "used" },
         "release": {
           "tag": "flatMap",
-          "of": { "tag": "suspend" },
+          "of": { "tag": "callback" },
           "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
         }
       },
@@ -462,7 +492,7 @@
       "why": "A parked fiber is not progress, so the scheduler leaves it parked and moves on, and the operation's own result is what continues it. A port that ran the use's continuation before the wake, or that dropped the value, settles here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "suspend" },
+        "of": { "tag": "callback" },
         "then": {
           "note": "use",
           "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
@@ -476,7 +506,7 @@
       "why": "A host operation reports a typed failure, not a defect, and the continuation the program attached to it does not run. A port that treated a failed operation as a value reports the note in the order here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "suspend" },
+        "of": { "tag": "callback" },
         "then": {
           "note": "use",
           "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
@@ -495,7 +525,7 @@
       "program": {
         "tag": "bracket",
         "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "suspend" },
+        "use": { "tag": "callback" },
         "release": { "tag": "note", "name": "release" }
       },
       "script": [{ "cancel": true }, { "wake": { "value": null } }],
@@ -537,7 +567,7 @@
     {
       "name": "a computation that parks and is never woken is a defect",
       "why": "This runtime waits for nothing, so a computation that will never finish is reported rather than waited on. A port that looped until the operation reported would hang here, which is what this case is there to catch.",
-      "program": { "tag": "suspend" },
+      "program": { "tag": "callback" },
       "expected": {
         "kind": "defect",
         "message": {
@@ -1006,7 +1036,7 @@
       "program": {
         "tag": "uninterruptible",
         "of": {
-          "tag": "suspend",
+          "tag": "callback",
           "name": "operation"
         }
       },
@@ -1053,7 +1083,7 @@
             "of": {
               "tag": "restore",
               "of": {
-                "tag": "suspend",
+                "tag": "callback",
                 "name": "operation"
               }
             },
@@ -1097,7 +1127,7 @@
         "of": {
           "tag": "flatMap",
           "of": {
-            "tag": "suspend",
+            "tag": "callback",
             "name": "operation"
           },
           "then": {
@@ -1142,7 +1172,7 @@
         "of": {
           "tag": "interruptible",
           "of": {
-            "tag": "suspend",
+            "tag": "callback",
             "name": "operation"
           }
         }
@@ -1163,7 +1193,7 @@
       "program": {
         "tag": "bracket",
         "acquire": {
-          "tag": "suspend",
+          "tag": "callback",
           "name": "acquire"
         },
         "use": {
@@ -1213,7 +1243,7 @@
           "value": "resource"
         },
         "use": {
-          "tag": "suspend",
+          "tag": "callback",
           "name": "body"
         },
         "release": {
@@ -1230,7 +1260,7 @@
             "return": {
               "tag": "flatMap",
               "of": {
-                "tag": "suspend",
+                "tag": "callback",
                 "name": "release"
               },
               "then": {
@@ -1296,7 +1326,7 @@
           "of": {
             "tag": "onInterrupt",
             "of": {
-              "tag": "suspend",
+              "tag": "callback",
               "name": "body"
             },
             "finalizer": {
@@ -1313,7 +1343,7 @@
                 "return": {
                   "tag": "flatMap",
                   "of": {
-                    "tag": "suspend",
+                    "tag": "callback",
                     "name": "release"
                   },
                   "then": {
@@ -1335,7 +1365,7 @@
           "return": {
             "tag": "flatMap",
             "of": {
-              "tag": "suspend",
+              "tag": "callback",
               "name": "trigger"
             },
             "then": {
@@ -1402,7 +1432,7 @@
           "of": {
             "tag": "onInterrupt",
             "of": {
-              "tag": "suspend",
+              "tag": "callback",
               "name": "left body"
             },
             "finalizer": {
@@ -1417,7 +1447,7 @@
               },
               "then": {
                 "return": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "left release"
                 }
               }
@@ -1433,7 +1463,7 @@
               "of": {
                 "tag": "onInterrupt",
                 "of": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "right body"
                 },
                 "finalizer": {
@@ -1448,7 +1478,7 @@
                   },
                   "then": {
                     "return": {
-                      "tag": "suspend",
+                      "tag": "callback",
                       "name": "right release"
                     }
                   }
@@ -1459,7 +1489,7 @@
               "return": {
                 "tag": "flatMap",
                 "of": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "trigger"
                 },
                 "then": {
@@ -1889,7 +1919,7 @@
                 "of": {
                   "tag": "onInterrupt",
                   "of": {
-                    "tag": "suspend",
+                    "tag": "callback",
                     "name": "child body"
                   },
                   "finalizer": {
@@ -1904,7 +1934,7 @@
               },
               "then": {
                 "return": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "owner"
                 }
               }
@@ -1956,7 +1986,7 @@
                 "of": {
                   "tag": "onInterrupt",
                   "of": {
-                    "tag": "suspend",
+                    "tag": "callback",
                     "name": "child body"
                   },
                   "finalizer": {
@@ -1971,7 +2001,7 @@
               },
               "then": {
                 "return": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "owner"
                 }
               }
@@ -2044,7 +2074,7 @@
             "of": {
               "tag": "onInterrupt",
               "of": {
-                "tag": "suspend",
+                "tag": "callback",
                 "name": "child body"
               },
               "finalizer": {
@@ -2073,7 +2103,7 @@
               },
               "then": {
                 "return": {
-                  "tag": "suspend",
+                  "tag": "callback",
                   "name": "owner"
                 }
               }

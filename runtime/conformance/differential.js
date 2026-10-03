@@ -145,7 +145,7 @@ function fieldOf(value, name) {
 // in nothing a case in the corpus can reach.
 function build(ctx, node, arg) {
   const restore = ctx.restore;
-  const concurrent = concurrency(ctx, node, arg, build, kindOf);
+  const concurrent = concurrency(ctx, node, arg, build, kindOf, buildError);
   if (concurrent !== null) return concurrent;
   switch (node.tag) {
     case 'dataMap': return rt.Succeed(dataMapResult(node.name, node.depth));
@@ -177,8 +177,8 @@ function build(ctx, node, arg) {
       return ZERO_EFFECT;
     case 'step':
       return buildStep(node);
-    case 'suspend':
-      return rt.Suspend((done) => {
+    case 'callback':
+      return rt.Callback((done) => {
         ctx.parked.push(done);
         if (node.name) { ctx.namedParked ??= new Map(); ctx.namedParked.set(node.name, done); }
       });
@@ -408,10 +408,10 @@ function perform(ctx, step, fiber) {
   const done = step.wake.name ? ctx.namedParked?.get(step.wake.name) : ctx.parked[ctx.parked.length - 1];
   if (!done) throw new Error('unknown parked operation ' + step.wake.name);
   if ('value' in step.wake) {
-    done(rt.Ok(buildValue(step.wake.value)));
+    done(rt.Succeed(buildValue(step.wake.value)));
     return;
   }
-  done(rt.Err(buildError(step.wake.error)));
+  done(rt.Fail(buildError(step.wake.error)));
 }
 
 // render is what one case ended in, in the shape the Go side reports too. The

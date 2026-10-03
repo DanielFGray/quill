@@ -75,7 +75,10 @@ func TestAReleaseThatParksAndIsWokenRunsOnce(t *testing.T) {
 	f := scheduler.Fork(AcquireUseRelease(pure("resource"),
 		func(string) Effect[any, testErr] { return pure[any]("used") },
 		func(string, Exit[any, any]) Effect[any, testErr] {
-			return FlatMap(Suspend(func(done Done[any, testErr]) { wake = done }),
+			return FlatMap(Callback(func(done Done[any, testErr]) Effect[any, testErr] {
+				wake = done
+				return Effect[any, testErr]{}
+			}),
 				func(any) Effect[any, testErr] {
 					released++
 					return pure[any](nil)
@@ -90,14 +93,14 @@ func TestAReleaseThatParksAndIsWokenRunsOnce(t *testing.T) {
 		t.Fatal("the release never parked on its host operation")
 	}
 
-	wake(ok[any](nil))
+	wake(Succeed[any, testErr](nil))
 	scheduler.Run()
 	if released != 1 {
 		t.Errorf("want the release to run once, it ran %d times", released)
 	}
 
 	// A second Done from the same operation must not run the release again.
-	wake(ok[any](nil))
+	wake(Succeed[any, testErr](nil))
 	scheduler.Run()
 	if released != 1 {
 		t.Errorf("the second Done ran the release again: %d times", released)

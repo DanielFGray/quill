@@ -12,7 +12,7 @@ import {
   Ok,
   Run,
   Scheduler,
-  Suspend,
+  Callback,
   Service,
   Provide,
   AcquireUseRelease,
@@ -73,7 +73,7 @@ test('a release that parks and is woken runs once', () => {
   const scheduler = new Scheduler();
   const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
     () => Succeed('used'),
-    (_resource, _exit) => FlatMap(Suspend((done) => {
+    (_resource, _exit) => FlatMap(Callback((done) => {
       wake = done;
     }), () => {
       released++;
@@ -83,12 +83,12 @@ test('a release that parks and is woken runs once', () => {
   assert.equal(released, 0, 'the release ran before the use finished');
   assert.ok(wake !== null, 'the release never parked on its host operation');
 
-  wake(Ok(null));
+  wake(Succeed(null));
   scheduler.Run();
   assert.equal(released, 1, `want the release once, it ran ${released} times`);
 
   // A second done from the same operation must not run the release again.
-  wake(Ok(null));
+  wake(Succeed(null));
   scheduler.Run();
   assert.equal(released, 1, `the second done ran the release again: ${released} times`);
   assert.equal(value(assert, mustExit(assert, fiber)), 'used');
@@ -99,8 +99,8 @@ test('a release that parks and is woken runs once', () => {
 // fiber would wait for a done that had already been given.
 test('a host operation that finishes without parking does not park', () => {
   let woken = false;
-  const exit = Run(Suspend((done) => {
-    done(Ok(7));
+  const exit = Run(Callback((done) => {
+    done(Succeed(7));
     woken = true;
   }));
   assert.ok(woken, 'the operation never called done');
@@ -113,18 +113,18 @@ test('a host operation that finishes without parking does not park', () => {
 test('a second done from the same operation is dropped', () => {
   let done = null;
   const scheduler = new Scheduler();
-  const fiber = scheduler.Fork(FlatMap(Suspend((d) => {
+  const fiber = scheduler.Fork(FlatMap(Callback((d) => {
     done = d;
   }), (n) => Succeed(n * 2)));
   scheduler.Run();
 
   const [, finished] = fiber.exit();
   assert.ok(!finished, 'the fiber finished although the host operation had not called done');
-  done(Ok(21));
+  done(Succeed(21));
   scheduler.Run();
   assert.equal(value(assert, mustExit(assert, fiber)), 42);
 
-  done(Ok(1000));
+  done(Succeed(1000));
   scheduler.Run();
   assert.equal(value(assert, mustExit(assert, fiber)), 42, "the second done changed a finished fiber's result");
 });
