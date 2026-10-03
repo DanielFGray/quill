@@ -28,7 +28,7 @@ func TestExampleCorpus(t *testing.T) {
 			if len(parseErrors) > 0 {
 				t.Fatalf("parse errors: %v", parseErrors)
 			}
-			_, diagnostics := Check(parsed)
+			program, diagnostics := Check(parsed)
 			base := filepath.Base(path)
 			if base == "g-rejected.quill" {
 				if !hasDiagnostic(diagnostics, "main", "S4") {
@@ -44,6 +44,26 @@ func TestExampleCorpus(t *testing.T) {
 			}
 			if len(diagnostics) > 0 {
 				t.Fatalf("unexpected diagnostics: %v", diagnostics)
+			}
+			if base == "c-foreign-call.quill" {
+				for _, binding := range program.Bindings {
+					if binding.Name != "measure" {
+						continue
+					}
+					function := binding.Type.(types.Func)
+					requirements, errors, value, ok := types.EffectParts(function.Codomain())
+					if !ok || !types.Equal(errors, types.RowEmpty{}) || !types.Equal(value, types.Int) {
+						t.Fatalf("measure must still return an infallible int effect: %s", types.Print(binding.Type))
+					}
+					record, ok := requirements.(types.RecordType)
+					if !ok || !RowHasLabel(record, "file") || !RowHasLabel(record, "stat") {
+						t.Fatalf("measure lost its file/stat requirement record: %s", types.Print(requirements))
+					}
+					members, _ := flattenRecordType(record.Row().(types.RowExtend))
+					if len(members) != 2 {
+						t.Fatalf("measure requires %d capabilities, want file and stat", len(members))
+					}
+				}
 			}
 		})
 	}

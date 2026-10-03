@@ -17,6 +17,7 @@ func TestLexOperatorsAndComments(t *testing.T) {
 		{"-> * / + - ++ == != < <= > >=", []syntax.Kind{syntax.Arrow, syntax.Star, syntax.Slash, syntax.Plus, syntax.Minus, syntax.Concat, syntax.Equal, syntax.NotEqual, syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual, syntax.EOF}, []string{"->", "*", "/", "+", "-", "++", "==", "!=", "<", "<=", ">", ">=", ""}},
 		{"a--b\nc - -d", []syntax.Kind{syntax.LowerName, syntax.LowerName, syntax.Minus, syntax.Minus, syntax.LowerName, syntax.EOF}, []string{"a", "c", "-", "-", "d", ""}},
 		{"1 2.0 3.x", []syntax.Kind{syntax.IntLit, syntax.FloatLit, syntax.IntLit, syntax.Dot, syntax.LowerName, syntax.EOF}, []string{"1", "2.0", "3", ".", "x", ""}},
+		{"... . . .", []syntax.Kind{syntax.Ellipsis, syntax.Dot, syntax.Dot, syntax.Dot, syntax.EOF}, []string{"...", ".", ".", ".", ""}},
 	} {
 		tokens, diagnostics := syntax.Lex("lex.quill", c.source)
 		if len(diagnostics) != 0 {

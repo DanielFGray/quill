@@ -23,9 +23,6 @@ type Tree<value> =
   | Tip { value: value }
   | Fork { left: Tree<value>, right: Tree<value> }
 
-type Pair<left, right> =
-  | MkPair { left: left, right: right }
-
 implement Functor<Option> {
   map = f -> option -> match option {
     None -> None,
@@ -115,7 +112,7 @@ mapThenFold = f -> seed -> values -> Foldable.fold(
 )
 
 sequencePair = first -> second -> Monad.flatMap(
-  left -> Monad.flatMap(right -> Monad.pure(MkPair { left: left, right: right }), second),
+  left -> Monad.flatMap(right -> Monad.pure({ left: left, right: right }), second),
   first
 )
 
@@ -133,6 +130,7 @@ treeMappedTotal = mapThenFold(value -> value * 2, 0, Tip { value: 23 })
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })
 effectPair = sequencePair(succeed("effect"), succeed(37))
+updatedRecordPair = let pair = { left: "before", right: 41 } in { ...pair, left: "after" }
 
 -- Contextual equality and rendering compose through nested containers.
 protocol Eq<a> { eq: a -> a -> bool }

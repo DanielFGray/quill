@@ -345,6 +345,10 @@ func (m *typeMapper) mapType(t Type) Type {
 		source = node.parts
 		node.parts = make([]Type, len(source))
 		parts, result = node.parts, node
+	case RecordType:
+		source = node.parts
+		node.parts = make([]Type, len(source))
+		parts, result = node.parts, node
 	case RowExtend:
 		source = node.parts
 		node.parts = make([]Type, len(source))

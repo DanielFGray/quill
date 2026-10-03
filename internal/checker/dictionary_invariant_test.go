@@ -163,6 +163,15 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		for _, field := range expression.Fields {
 			assertExpressionDictionaries(t, field)
 		}
+	case *Record:
+		for _, field := range expression.Fields {
+			assertExpressionDictionaries(t, field.Value)
+		}
+	case *Update:
+		assertExpressionDictionaries(t, expression.Base)
+		for _, field := range expression.Fields {
+			assertExpressionDictionaries(t, field.Value)
+		}
 	case *Select:
 		assertExpressionDictionaries(t, expression.Value)
 	case *Unary:

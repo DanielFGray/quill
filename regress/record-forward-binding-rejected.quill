@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: record-forward-binding-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: record-values-and-update
+-- role: must-reject
+-- note: A mutually recursive declaration retains constraints from an earlier reference.
+first : unit -> int = ignored -> second(())
+second = ignored -> { x: first(()) }

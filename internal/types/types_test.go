@@ -61,9 +61,32 @@ func TestKindOfRetainsHigherKindFromTypeApplication(t *testing.T) {
 	}
 }
 
+func TestRecordTypeHasValueKindWhileItsShapeHasRowKind(t *testing.T) {
+	row := Row(Entry{Label: "x", Type: Int})
+	value := Record(row)
+	rowKind, err := New().KindOf(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valueKind, err := New().KindOf(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rowKind != "Row" || valueKind != "*" {
+		t.Fatalf("shape kind = %q and record kind = %q, want Row and *", rowKind, valueKind)
+	}
+	if Equal(row, value) || Print(row) != Print(value) {
+		t.Fatalf("record value must be distinct internally but retain brace printing: row=%s value=%s", Print(row), Print(value))
+	}
+	other := Record(Row(Entry{Label: "y", Type: String}, Entry{Label: "x", Type: Int}))
+	if err := New().Unify(value, other); err == nil {
+		t.Fatal("records with different fields unified")
+	}
+}
+
 func TestEqual(t *testing.T) {
-	rows := Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
-	rowsOtherOrder := Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
+	rows := Row(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
+	rowsOtherOrder := Row(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
 	rowsReorderedByHand := Member("log", named("Log"), Member("io", named("Io"), RowEmpty{}))
 
 	cases := []struct {
@@ -83,26 +106,26 @@ func TestEqual(t *testing.T) {
 		{"never is not a row variable", RowEmpty{}, RowVar{Name: "r"}, false},
 		{"row variable is not a type variable", RowVar{Name: "a"}, Var{Name: "a"}, false},
 		{"empty union is never", Union(), RowEmpty{}, true},
-		{"empty record is never", Record(), RowEmpty{}, true},
+		{"empty record is never", Row(), RowEmpty{}, true},
 
 		{"row ignores member order", rows, rowsOtherOrder, true},
 		{"row ignores how it was built", rows, rowsReorderedByHand, true},
 		{
 			"row with a different label",
 			rows,
-			Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "net", Type: named("Log")}),
+			Row(Entry{Label: "io", Type: named("Io")}, Entry{Label: "net", Type: named("Log")}),
 			false,
 		},
 		{
 			"row with a different member type",
 			rows,
-			Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Trace")}),
+			Row(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Trace")}),
 			false,
 		},
 		{
 			"row with an extra member",
 			rows,
-			Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")}, Entry{Label: "net", Type: named("Net")}),
+			Row(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")}, Entry{Label: "net", Type: named("Net")}),
 			false,
 		},
 		{
@@ -126,7 +149,7 @@ func TestEqual(t *testing.T) {
 		{
 			"union row is not a record row",
 			Union("io"),
-			Record(Entry{Label: "io", Type: named("io")}),
+			Row(Entry{Label: "io", Type: named("io")}),
 			false,
 		},
 
@@ -134,20 +157,20 @@ func TestEqual(t *testing.T) {
 		{"different named types", named("Io"), named("Log"), false},
 		{
 			"same application",
-			EffectOf(RowEmpty{}, RowEmpty{}, Int),
-			EffectOf(RowEmpty{}, RowEmpty{}, Int),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
 			true,
 		},
 		{
 			"different argument",
-			EffectOf(RowEmpty{}, RowEmpty{}, Int),
-			EffectOf(RowEmpty{}, RowEmpty{}, String),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, String),
 			false,
 		},
 		{
 			"different arity",
 			Apply{Con: Effect, Args: []Type{RowEmpty{}, RowEmpty{}}},
-			EffectOf(RowEmpty{}, RowEmpty{}, Int),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
 			false,
 		},
 
@@ -222,7 +245,7 @@ func TestRepresentableRowsRemainReadable(t *testing.T) {
 // than a comment a reader trusts.
 func TestEffectParams(t *testing.T) {
 	want := []Param{
-		{Name: "R", Variance: Contravariant, Row: true},
+		{Name: "R", Variance: Contravariant, Row: false},
 		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "A", Variance: Covariant, Row: false},
 	}
@@ -244,11 +267,11 @@ func TestIsRow(t *testing.T) {
 	}{
 		{"empty row", RowEmpty{}, true},
 		{"row variable", RowVar{Name: "r"}, true},
-		{"record row", Record(Entry{Label: "io", Type: named("Io")}), true},
+		{"record row", Row(Entry{Label: "io", Type: named("Io")}), true},
 		{"union row", Union("ParseError"), true},
 		{"primitive", Int, false},
 		{"type variable", Var{Name: "a"}, false},
-		{"application", EffectOf(RowEmpty{}, RowEmpty{}, Int), false},
+		{"application", EffectOf(Record(RowEmpty{}), RowEmpty{}, Int), false},
 		{"function", Arrow(Int, String), false},
 	}
 

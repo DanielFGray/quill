@@ -35,6 +35,8 @@ func lacksOf(t Type) map[string][]string {
 	switch t := t.(type) {
 	case RowVar:
 		found[t.Name] = t.Lacks
+	case RecordType:
+		return lacksOf(t.Row())
 	case RowExtend:
 		return mergeLacks(lacksOf(t.Value()), lacksOf(t.Tail()))
 	case RowCase:
@@ -290,23 +292,23 @@ func TestResolveRowMemberVariables(t *testing.T) {
 	if err := u.Unify(a, Int); err != nil {
 		t.Fatal(err)
 	}
-	if got := u.Resolve(Record(Entry{Label: "value", Type: a})); !Equal(got, Record(Entry{Label: "value", Type: Int})) {
+	if got := u.Resolve(Row(Entry{Label: "value", Type: a})); !Equal(got, Row(Entry{Label: "value", Type: Int})) {
 		t.Fatalf("Resolve left a bound member variable: %s", Print(got))
 	}
 }
 
 func TestRowMemberVarianceSurvivesSubstitution(t *testing.T) {
 	u := New()
-	row := Record(Entry{Label: "consume", Type: Var{Name: "a"}, Variance: Contravariant})
+	row := Row(Entry{Label: "consume", Type: Var{Name: "a"}, Variance: Contravariant})
 	instance := u.Instantiate(row)
-	if err := u.Unify(instance, Record(Entry{Label: "consume", Type: Int, Variance: Contravariant})); err != nil {
+	if err := u.Unify(instance, Row(Entry{Label: "consume", Type: Int, Variance: Contravariant})); err != nil {
 		t.Fatal(err)
 	}
-	want := Record(Entry{Label: "consume", Type: Int, Variance: Contravariant})
+	want := Row(Entry{Label: "consume", Type: Int, Variance: Contravariant})
 	if !Equal(u.Resolve(instance), want) {
 		t.Fatal("instantiation or resolution lost a row member's variance")
 	}
-	if err := u.Unify(instance, Record(Entry{Label: "consume", Type: Int, Variance: Covariant})); err == nil {
+	if err := u.Unify(instance, Row(Entry{Label: "consume", Type: Int, Variance: Covariant})); err == nil {
 		t.Fatal("different row variance declarations unified")
 	}
 }

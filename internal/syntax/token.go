@@ -62,6 +62,7 @@ const (
 	RBracket
 	Comma
 	Dot
+	Ellipsis
 	Colon
 	Pipe
 	Assign
@@ -114,7 +115,7 @@ var vocabulary = map[string]Kind{
 	"Effect": Effect, "never": Never, "int": Int, "string": String,
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,
-	"[": LBracket, "]": RBracket, ",": Comma, ".": Dot, ":": Colon, "|": Pipe,
+	"[": LBracket, "]": RBracket, ",": Comma, ".": Dot, "...": Ellipsis, ":": Colon, "|": Pipe,
 	"=": Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
 	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
 	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual,

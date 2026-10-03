@@ -96,6 +96,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		parts = node.Args
 	case Func:
 		parts = node.parts
+	case RecordType:
+		parts = node.parts
 	case RowExtend:
 		parts = node.parts
 	case RowCase:
@@ -107,7 +109,11 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	}
 	_, namedApp := t.(Apply)
 	_, variableApp := t.(ApplyVar)
-	if !namedApp && !variableApp && len(parts) != 2 {
+	expectedParts := 2
+	if _, ok := t.(RecordType); ok {
+		expectedParts = 1
+	}
+	if !namedApp && !variableApp && len(parts) != expectedParts {
 		return u.mismatch("incomplete function or row node")
 	}
 	for _, part := range parts {
@@ -284,6 +290,12 @@ func (u *Unifier) seenPair(left, right Type) bool {
 // one set of bindings says nothing about another.
 func (u *Unifier) unifyNodes(left, right Type) error {
 	switch left := left.(type) {
+	case RecordType:
+		other, ok := right.(RecordType)
+		if !ok {
+			return u.mismatch("record value types do not unify")
+		}
+		return u.unifyRows(left.Row(), other.Row())
 	case Apply:
 		o, ok := right.(Apply)
 		if !ok {
@@ -736,6 +748,8 @@ func (u *Unifier) adjustSeen(target *variable, t Type, seen map[any]bool) error 
 		return u.adjustVar(target, t, seen)
 	case RowVar:
 		return u.adjustVar(target, t, seen)
+	case RecordType:
+		return u.adjustSeen(target, t.Row(), seen)
 	case RowExtend:
 		return u.adjustRow(target, t, seen)
 	case RowCase:

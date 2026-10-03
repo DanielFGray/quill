@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: record-forward-values
+-- outcome: ACCEPTED
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: Record field and update base references participate in declaration ordering.
+updated = { ...base, x: "changed" }
+base = { x: 1, y: later }
+later = 2
+main = succeed(updated.y)

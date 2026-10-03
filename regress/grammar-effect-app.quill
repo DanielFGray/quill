@@ -4,4 +4,4 @@
 -- feature: effect-types
 -- role: must-compile
 -- note: FIX of Effect overwrite by D38 pre-pass — reserved Effect keeps its params
-x : Effect<never, never, int>
+x : Effect<{}, never, int>

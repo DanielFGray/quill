@@ -153,7 +153,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		reqs := []types.Type{publicRow}
 		reqs = append(reqs, importedRows...)
 		if program.Main != nil {
-			if r, _, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok {
+			if r, _, _, ok := c.effectRows(program.Main.Type); ok {
 				reqs = append(reqs, r)
 			}
 		}
@@ -302,7 +302,14 @@ func requirementOf(t types.Type) (types.Type, bool) {
 		t = f.Codomain()
 	}
 	r, _, _, ok := types.EffectParts(t)
-	return r, ok
+	if !ok {
+		return nil, false
+	}
+	record, ok := r.(types.RecordType)
+	if !ok {
+		return nil, false
+	}
+	return record.Row(), true
 }
 
 func normalizePath(path string) string {
@@ -327,6 +334,8 @@ func resolveImport(importerPath, importPath string) string {
 func RowHasLabel(row types.Type, label string) bool {
 	for {
 		switch r := row.(type) {
+		case types.RecordType:
+			row = r.Row()
 		case types.RowExtend:
 			if r.Label == label {
 				return true

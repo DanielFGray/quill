@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: record-update-add-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: record update
+-- feature: record-update
+-- role: must-reject
+-- note: Updates replace existing fields; they do not extend a closed row.
+base = { x: 1 }
+updated = { ...base, y: 2 }

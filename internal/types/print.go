@@ -73,6 +73,8 @@ func (p *printer) typeString(t Type, need int) string {
 		return p.rowString(t, recordLayout, need)
 	case RowCase:
 		return p.rowString(t, unionLayout, need)
+	case RecordType:
+		return p.rowString(t.Row(), recordLayout, need)
 	case Apply:
 		return p.applyString(t, need)
 	case ApplyVar:
@@ -141,6 +143,12 @@ func (p *printer) rowString(t Type, layout rowLayout, need int) string {
 	defer p.leave(key)
 	members, tail := flattenRow(t)
 	if len(members) == 0 {
+		if layout.values {
+			if tail == nil {
+				return "{}"
+			}
+			return parenthesise(layout.left+"| "+p.typeString(tail, precAtomic)+layout.right, precAtomic, need)
+		}
 		// A row with no members is whatever stands behind them: the tail, or
 		// `never` when nothing does.
 		if tail == nil {

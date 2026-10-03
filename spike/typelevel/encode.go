@@ -68,7 +68,7 @@ func ListKnot() types.Type {
 	args := make([]types.Type, 1)
 	list := types.Apply{Con: types.NewCon("List", types.Param{Name: "body", Variance: types.Covariant}), Args: args}
 	nilCase := types.Case("Nil", types.Apply{Con: types.NewCon("Nil")}, types.RowEmpty{})
-	consFields := types.Record(
+	consFields := types.Row(
 		types.Entry{Label: "head", Type: types.Int},
 		types.Entry{Label: "tail", Type: list},
 	)

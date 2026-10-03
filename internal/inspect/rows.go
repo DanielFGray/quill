@@ -136,7 +136,7 @@ func capabilityRow(t types.Type) *CapabilityRow {
 	out := &CapabilityRow{Capabilities: []Capability{}, Tail: tail}
 	for _, m := range members {
 		c := Capability{Label: m.Label, Type: types.Print(m.Type), Fields: []Field{}}
-		if _, ok := m.Type.(types.RowExtend); ok {
+		if _, ok := m.Type.(types.RecordType); ok {
 			fields, _ := rowMembers(m.Type)
 			for _, f := range fields {
 				c.Fields = append(c.Fields, fieldOf(f.Label, f.Type))
@@ -152,6 +152,8 @@ func capabilityRow(t types.Type) *CapabilityRow {
 func rowMembers(t types.Type) (members []types.Entry, tail string) {
 	for {
 		switch r := t.(type) {
+		case types.RecordType:
+			t = r.Row()
 		case types.RowExtend:
 			members = append(members, types.Entry{Label: r.Label, Type: r.Value()})
 			t = r.Tail()

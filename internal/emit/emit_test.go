@@ -91,6 +91,67 @@ effectfulIf = if 1 == 1 then succeed(2) else succeed(3)
 	}
 }
 
+func TestClosedRecordUpdateEmitsCanonicalLiteral(t *testing.T) {
+	program := checkSource(t, "record-update.quill", `
+base = { y: 2, x: 1 }
+updated = { ...base, x: "changed" }
+`)
+	src := Emit(program, absRuntime(t))
+	for _, want := range []string{`({ x: 1, y: 2})`, `({ x: "changed", y: base.y})`} {
+		if !strings.Contains(src, want) {
+			t.Errorf("emitted module does not contain %q:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, "...base") {
+		t.Fatalf("closed update emitted a spread:\n%s", src)
+	}
+}
+
+func TestRecordFieldsKeepSourceEvaluationOrder(t *testing.T) {
+	program := checkSource(t, "record-order.quill", `
+first = ignored -> succeed(1)
+second = ignored -> succeed(2)
+value = { b: first(()), a: second(()) }
+`)
+	src := Emit(program, absRuntime(t))
+	first := strings.Index(src, "FlatMap(Succeed(first)")
+	second := strings.Index(src, "FlatMap(Succeed(second)")
+	if first < 0 || second < 0 || first >= second {
+		t.Fatalf("record effects must run in source order b then a:\n%s", src)
+	}
+}
+
+func TestClosedRecordUpdateEvaluatesExpressionBaseOnce(t *testing.T) {
+	program := checkSource(t, "record-update-base.quill", `
+mk = ignored -> { a: 1, b: 2, x: 3 }
+called = { ...mk(()), x: 4 }
+eager = { ...{ a: 11, b: 12, x: 13 }, x: 14 }
+nested = { ...{ ...{ a: 21, b: 22, x: 23 }, x: 24 }, x: 25 }
+`)
+	src := Emit(program, absRuntime(t))
+	if strings.Count(src, "Succeed(mk)") != 1 {
+		t.Fatalf("call base must be evaluated once:\n%s", src)
+	}
+	for _, base := range []string{`({ a: 11, b: 12, x: 13})`, `({ a: 21, b: 22, x: 23})`} {
+		if strings.Count(src, base) != 1 {
+			t.Fatalf("expression base %q must be evaluated once:\n%s", base, src)
+		}
+	}
+	if !strings.Contains(src, "const $qRecordBase") {
+		t.Fatalf("eager expression base must be bound once:\n%s", src)
+	}
+}
+
+func TestOpenRecordUpdateCopiesTheUnknownTail(t *testing.T) {
+	program := checkSource(t, "open-record-update.quill", `
+updateX = base -> { ...base, x: "changed" }
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, `({ ...base, x: "changed" })`) {
+		t.Fatalf("open-row update must copy the unknown fields before replacing x:\n%s", src)
+	}
+}
+
 func TestLiteralsNamesBindings(t *testing.T) {
 	program := checkSource(t, "lit.quill", `
 greeting = "quill"
@@ -187,7 +248,7 @@ func TestForeignCallbackAdapter(t *testing.T) {
 	callback := types.Arrow(types.Int, types.Int)
 	hostFn := types.Arrow(callback, types.Arrow(types.Int, types.Int))
 	surface := types.Member("apply", hostFn, types.RowEmpty{})
-	cap := types.Member("fn", surface, types.RowEmpty{})
+	cap := types.Record(types.Member("fn", types.Record(surface), types.RowEmpty{}))
 	effect := types.EffectOf(cap, types.RowEmpty{}, types.Int)
 	declared := types.Arrow(callback, types.Arrow(types.Int, effect))
 	program := &checker.Program{

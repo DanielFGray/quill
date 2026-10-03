@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: record-update-open-row
+-- outcome: ACCEPTED
+-- feature: record-update
+-- role: must-compile
+-- note: Updating a lambda parameter infers an open row with a type-changing x field.
+updateX = base -> { ...base, x: "changed" }

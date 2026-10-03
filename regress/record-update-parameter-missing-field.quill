@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: record-update-parameter-missing-field
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: record-values-and-update
+-- role: must-reject
+-- note: An inferred open record update still requires the replaced field to exist.
+updateX = base -> { ...base, x: "changed" }
+missing = updateX({ y: 1 })

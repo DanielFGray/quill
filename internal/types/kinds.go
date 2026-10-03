@@ -25,23 +25,12 @@ type kindSolver struct {
 	next   int
 	slots  map[int]*kindSlot
 	names  map[string]*kindTerm
-	nodes  map[any]*kindTerm
 	record func(func())
 	fail   func(string) error
 }
 
 func newKindSolver(record func(func()), fail func(string) error) kindSolver {
-	return kindSolver{slots: map[int]*kindSlot{}, names: map[string]*kindTerm{}, nodes: map[any]*kindTerm{}, record: record, fail: fail}
-}
-
-func (s *kindSolver) node(key any) *kindTerm {
-	if k, ok := s.nodes[key]; ok {
-		return k
-	}
-	k := s.fresh()
-	s.nodes[key] = k
-	s.record(func() { delete(s.nodes, key) })
-	return k
+	return kindSolver{slots: map[int]*kindSlot{}, names: map[string]*kindTerm{}, record: record, fail: fail}
 }
 
 func starKind() *kindTerm                    { return &kindTerm{tag: kindStar} }
@@ -197,9 +186,16 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 	case RowVar, RowEmpty:
 		result = rowKind()
 	case RowExtend:
-		result, err = u.recordKindSeen(key, t.Value(), t.Tail(), seen)
+		result, err = u.rowKindSeen(t.Value(), t.Tail(), seen)
 	case RowCase:
 		result, err = u.rowKindSeen(t.Value(), t.Tail(), seen)
+	case RecordType:
+		row, e := u.typeKindSeen(t.Row(), seen)
+		if e == nil {
+			e = u.kinds.unify(row, rowKind())
+		}
+		err = e
+		result = starKind()
 	case Func:
 		var d *kindTerm
 		d, err = u.typeKindSeen(t.Domain(), seen)
@@ -277,24 +273,6 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 		seen[key] = result
 	}
 	return result, nil
-}
-
-func (u *Unifier) recordKindSeen(key any, value, tail Type, seen map[any]*kindTerm) (*kindTerm, error) {
-	v, err := u.typeKindSeen(value, seen)
-	if err != nil {
-		return nil, err
-	}
-	if err = u.kinds.unify(v, starKind()); err != nil {
-		return nil, err
-	}
-	t, err := u.typeKindSeen(tail, seen)
-	if err != nil {
-		return nil, err
-	}
-	if err = u.kinds.unify(t, rowKind()); err != nil {
-		return nil, err
-	}
-	return u.kinds.node(key), nil
 }
 
 func (u *Unifier) rowKindSeen(value, tail Type, seen map[any]*kindTerm) (*kindTerm, error) {
@@ -390,6 +368,8 @@ func (u *Unifier) DefaultKinds(t Type) error {
 				return err
 			}
 			return walk(t.Codomain())
+		case RecordType:
+			return walk(t.Row())
 		case RowExtend:
 			if err := walk(t.Value()); err != nil {
 				return err

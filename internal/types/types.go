@@ -1,6 +1,6 @@
 // Package types represents the types of Quill and prints them readably.
 //
-// Effect<R, E, A> is the central type, and both E and R are rows, so a row is a
+// Effect<R, E, A> is the central type. E is a row and R is a record over a row, so a row is a
 // form of its own here rather than a shape hidden inside an application. A
 // constructor says what each of its arguments is - a plain type or a row - and
 // which way each may be specialised, so Effect can say that R is an input.
@@ -136,6 +136,14 @@ type RowCase struct {
 
 func (RowCase) isType() {}
 
+// RecordType gives a record row value kind. An Effect's requirements and a
+// record value have this same type; its tail alone has row kind.
+type RecordType struct{ parts []Type }
+
+func (RecordType) isType()       {}
+func Record(row Type) RecordType { return RecordType{parts: []Type{row}} }
+func (r RecordType) Row() Type   { return typePart(r.parts, 0) }
+
 // Case builds a union row member: a label, the type the case stands for, and the
 // rest of the row.
 func Case(label string, value, tail Type) RowCase {
@@ -204,13 +212,13 @@ func Union(cases ...string) Type {
 	return row
 }
 
-// Record builds a closed row of labelled members. No members is the empty row,
+// Row builds a closed row of labelled members. No members is the empty row,
 // which is `never`.
 //
 // The members are consed in the order given, and that order is not part of the
 // row: Equal ignores it and Print sorts by label, so a row built here is the
 // same row whichever way round the members were listed.
-func Record(members ...Entry) Type {
+func Row(members ...Entry) Type {
 	row := Type(RowEmpty{})
 	for i := len(members) - 1; i >= 0; i-- {
 		cell := Member(members[i].Label, members[i].Type, row)
@@ -278,13 +286,13 @@ type Con struct {
 // E, and needs the capabilities in R.
 //
 // A and E are outputs, so they are covariant. R is an input, so it is
-// contravariant. E and R are both rows and they are independent: nothing in the
+// contravariant. E is a union row and R is a record type. They are independent: nothing in the
 // representation lets a label from R satisfy E, or the other way round, so the
 // two cannot be quietly merged into one effect.
 var Effect = Con{
 	Name: "Effect",
 	Params: []Param{
-		{Name: "R", Variance: Contravariant, Row: true},
+		{Name: "R", Variance: Contravariant},
 		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "A", Variance: Covariant},
 	},
@@ -293,7 +301,8 @@ var Effect = Con{
 // EffectOf builds Effect<R, E, A>.
 func EffectOf(r, e, a Type) Type { return Apply{Con: Effect, Args: []Type{r, e, a}} }
 
-// EffectParts splits Effect<R, E, A> into its requirement row, error row, and value type.
+// EffectParts splits Effect<R, E, A> into its requirement record type, error row,
+// and value type.
 func EffectParts(t Type) (r, e, a Type, ok bool) {
 	x, ok := t.(Apply)
 	if !ok || x.Con.Name != "Effect" || len(x.Args) != 3 {
@@ -364,6 +373,8 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 		}
 	case Func:
 		return containsConstructor(t.Domain(), wanted, seen) || containsConstructor(t.Codomain(), wanted, seen)
+	case RecordType:
+		return containsConstructor(t.Row(), wanted, seen)
 	case RowExtend:
 		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
 	case RowCase:
@@ -413,6 +424,9 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 	case RowCase:
 		o, ok := b.(RowCase)
 		return ok && sameRow(a, o, seen)
+	case RecordType:
+		o, ok := b.(RecordType)
+		return ok && equal(a.Row(), o.Row(), seen)
 	case Apply:
 		o, ok := b.(Apply)
 		return ok && sameArgs(a.Args, o.Args, seen)
@@ -535,6 +549,8 @@ func nodeKey(t Type) any {
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 2, label: t.Label, variance: t.Variance, length: len(t.parts)}
 	case Func:
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts)}
+	case RecordType:
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}
 	case Apply:
 		if len(t.Args) != 0 {
 			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}

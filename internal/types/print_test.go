@@ -27,13 +27,15 @@ func TestPrint(t *testing.T) {
 		{"named type", named("Io"), "Io"},
 
 		{"empty row is never", RowEmpty{}, "never"},
-		{"empty record is never", Record(), "never"},
+		{"empty record row is never", Row(), "never"},
+		{"empty record type", Record(Row()), "{}"},
+		{"open record without explicit fields", Record(rowVar("r")), "{ | r }"},
 		{"empty union is never", Union(), "never"},
 		{"row variable", rowVar("r"), "r"},
 
 		{
 			"row members print in label order",
-			Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")}),
+			Row(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")}),
 			"{ io: Io, log: Log }",
 		},
 		{
@@ -54,13 +56,13 @@ func TestPrint(t *testing.T) {
 
 		{
 			"effect over a row",
-			EffectOf(Record(Entry{Label: "io", Type: named("Io")}), RowEmpty{}, Int),
+			EffectOf(Record(Row(Entry{Label: "io", Type: named("Io")})), RowEmpty{}, Int),
 			"Effect<{ io: Io }, never, int>",
 		},
 		{
 			"effect with every argument empty",
-			EffectOf(RowEmpty{}, RowEmpty{}, Int),
-			"Effect<never, never, int>",
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
+			"Effect<{}, never, int>",
 		},
 
 		// The arrow is right-associative, so the codomain takes the rest.
@@ -68,23 +70,23 @@ func TestPrint(t *testing.T) {
 		{"arrow in the domain is parenthesised", Arrow(Arrow(Int, String), Bool), "(int -> string) -> bool"},
 		{
 			"arrow argument is parenthesised",
-			EffectOf(RowEmpty{}, RowEmpty{}, Arrow(Int, String)),
-			"Effect<never, never, (int -> string)>",
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Arrow(Int, String)),
+			"Effect<{}, never, (int -> string)>",
 		},
 
 		{
 			"nested rows",
-			Record(Entry{Label: "io", Type: Record(Entry{Label: "log", Type: named("Log")})}),
+			Row(Entry{Label: "io", Type: Row(Entry{Label: "log", Type: named("Log")})}),
 			"{ io: { log: Log } }",
 		},
 		{
 			"row entry that is an effect with a row argument",
-			Record(Entry{Label: "run", Type: EffectOf(Record(Entry{Label: "io", Type: named("Io")}), RowEmpty{}, Int)}),
+			Row(Entry{Label: "run", Type: EffectOf(Record(Row(Entry{Label: "io", Type: named("Io")})), RowEmpty{}, Int)}),
 			"{ run: Effect<{ io: Io }, never, int> }",
 		},
 		{
 			"arrow in a row entry is parenthesised",
-			Record(Entry{Label: "f", Type: Arrow(Int, String)}),
+			Row(Entry{Label: "f", Type: Arrow(Int, String)}),
 			"{ f: (int -> string) }",
 		},
 	}
@@ -108,8 +110,8 @@ func TestPrint(t *testing.T) {
 func TestPrintIgnoresMemberOrder(t *testing.T) {
 	// Two rows that are the same row must print the same way, or the reader
 	// cannot tell whether a difference in the output means anything.
-	a := Record(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
-	b := Record(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
+	a := Row(Entry{Label: "log", Type: named("Log")}, Entry{Label: "io", Type: named("Io")})
+	b := Row(Entry{Label: "io", Type: named("Io")}, Entry{Label: "log", Type: named("Log")})
 	if !Equal(a, b) {
 		t.Fatalf("rows with the same members are not equal, so their printed forms cannot be compared")
 	}
@@ -184,12 +186,12 @@ func TestPrintCycle(t *testing.T) {
 func TestPrintRepeatsSharedArguments(t *testing.T) {
 	// The same arguments under two applications is a type that appears twice,
 	// not a loop, and the printer must show it twice.
-	args := []Type{RowEmpty{}, RowEmpty{}, Int}
+	args := []Type{Record(RowEmpty{}), RowEmpty{}, Int}
 	typ := Arrow(
 		Apply{Con: Effect, Args: args},
 		Apply{Con: Effect, Args: args},
 	)
-	if got, want := Print(typ), "Effect<never, never, int> -> Effect<never, never, int>"; got != want {
+	if got, want := Print(typ), "Effect<{}, never, int> -> Effect<{}, never, int>"; got != want {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}
 }

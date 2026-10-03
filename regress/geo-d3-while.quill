@@ -1,9 +1,9 @@
 -- quill-regress
 -- id: geo-d3-while
 -- outcome: REJECTED
--- phase: parse
--- diagnostic: P19a PayloadField
+-- phase: check
+-- diagnostic: unbound name
 -- feature: mutation-loops
 -- role: known-defect
--- note: geometry D3 — no while / for
+-- note: geometry D3 — while is unbound after the body braces parse as a punned record argument.
 f = x -> while (x) { x }

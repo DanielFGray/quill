@@ -16,11 +16,11 @@ import (
 // alone cannot import internal/types.
 func TestQuillEqualAgreesWithGoEqual(t *testing.T) {
 	named := func(name string) types.Type { return types.Apply{Con: types.NewCon(name)} }
-	rowsA := types.Record(
+	rowsA := types.Row(
 		types.Entry{Label: "log", Type: named("Log")},
 		types.Entry{Label: "io", Type: named("Io")},
 	)
-	rowsB := types.Record(
+	rowsB := types.Row(
 		types.Entry{Label: "io", Type: named("Io")},
 		types.Entry{Label: "log", Type: named("Log")},
 	)

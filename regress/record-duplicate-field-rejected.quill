@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: record-duplicate-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S12: duplicate record field
+-- feature: record-values
+-- role: must-reject
+-- note: S12 rejects repeated record labels in the checker.
+value = { x: 1, x: 2 }

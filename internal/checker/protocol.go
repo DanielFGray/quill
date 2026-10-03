@@ -84,7 +84,8 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		}
 		head, constructor, valid := implementationHead(implementation.Args)
 		if !valid {
-			if len(implementation.Args) == 1 && types.IsRow(implementation.Args[0]) {
+			_, record := implementation.Args[0].(types.RecordType)
+			if len(implementation.Args) == 1 && (types.IsRow(implementation.Args[0]) || record) {
 				c.report(implementation.Span, implementation.Protocol, "protocol: implementation over a capability or row is forbidden", nil, nil)
 				continue
 			}
@@ -179,6 +180,8 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 		return t
 	case types.Func:
 		return types.Arrow(c.completeTypeConstructors(t.Domain()), c.completeTypeConstructors(t.Codomain()))
+	case types.RecordType:
+		return types.Record(c.completeTypeConstructors(t.Row()))
 	case types.RowExtend:
 		return types.Member(t.Label, c.completeTypeConstructors(t.Value()), c.completeTypeConstructors(t.Tail()))
 	case types.RowCase:
@@ -409,6 +412,15 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		for _, field := range expression.Fields {
 			c.elaborateDictionaries(field, assumptions)
 		}
+	case *Record:
+		for _, field := range expression.Fields {
+			c.elaborateDictionaries(field.Value, assumptions)
+		}
+	case *Update:
+		c.elaborateDictionaries(expression.Base, assumptions)
+		for _, field := range expression.Fields {
+			c.elaborateDictionaries(field.Value, assumptions)
+		}
 	case *Select:
 		c.elaborateDictionaries(expression.Value, assumptions)
 	case *Unary:
@@ -503,6 +515,8 @@ func typeVariableNames(t types.Type) []string {
 		case types.Func:
 			walk(t.Domain())
 			walk(t.Codomain())
+		case types.RecordType:
+			walk(t.Row())
 		case types.RowExtend:
 			walk(t.Value())
 			walk(t.Tail())
@@ -638,6 +652,8 @@ func typeMentionsVar(t types.Type, name string) bool {
 		}
 	case types.Func:
 		return typeMentionsVar(t.Domain(), name) || typeMentionsVar(t.Codomain(), name)
+	case types.RecordType:
+		return typeMentionsVar(t.Row(), name)
 	case types.RowExtend:
 		return typeMentionsVar(t.Value(), name) || typeMentionsVar(t.Tail(), name)
 	case types.RowCase:

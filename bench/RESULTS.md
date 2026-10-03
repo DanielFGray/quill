@@ -1,5 +1,7 @@
 # Runtime benchmark results
 
+Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.01 ms, plain JS spread 66.20 ms (1.79×); [benchmark](./record-update.mjs).
+
 ## Generated measurements
 
 The timing and bundle size tables in [RESULTS-run.md](./RESULTS-run.md) came from the run dated **2026-10-02 23:53:14 UTC**. Re-run with `node --expose-gc bench/run.mjs`; the runner writes its generated measurements and run metadata to `RESULTS-run.md` and stdout. This file keeps the interpretation and profile analysis.

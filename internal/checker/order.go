@@ -242,6 +242,12 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 			out = append(out, referencesAt(f.Value, bound, deferred)...)
 		}
 		return out
+	case *syntax.RecordExpr:
+		out := referencesAt(n.Base, bound, deferred)
+		for _, field := range n.Fields {
+			out = append(out, referencesAt(field.Value, bound, deferred)...)
+		}
+		return out
 	case *syntax.Select:
 		return referencesAt(n.Value, bound, deferred)
 	case *syntax.Unary:

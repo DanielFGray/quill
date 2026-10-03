@@ -25,7 +25,7 @@ func TestAngleBracketDerivations(t *testing.T) {
 	}
 
 	t.Run("an application derives with angles and not with squares", func(t *testing.T) {
-		if got := types.Print(annotation(t, "x : Effect<{}, string, int>")); got != "Effect<never, string, int>" {
+		if got := types.Print(annotation(t, "x : Effect<{}, string, int>")); got != "Effect<{}, string, int>" {
 			t.Fatalf("got %s", got)
 		}
 		rejected(t, "x : Effect[int, string, {}]")

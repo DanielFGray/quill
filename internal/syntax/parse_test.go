@@ -76,7 +76,7 @@ var productionCases = []productionCase{
 	{"P5", "x=2.0", "value x=float(2.0)"},
 	{"P6", `x="quill"`, `value x=string("quill")`},
 	{"P7", "x=()", "value x=unit"},
-	{"P8", "x:Effect<{}, never, int>", "signature x=Effect(never,never,int)"},
+	{"P8", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
@@ -107,7 +107,7 @@ var productionCases = []productionCase{
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
 	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
 	{"P23", "x:string", "signature x=string"},
-	{"P24", "x:Effect<never, never, int>", "signature x=Effect(never,never,int)"},
+	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
@@ -133,6 +133,8 @@ var productionCases = []productionCase{
 	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
 	{"P43", "x=line.text", "value x=select(name(line),text)"},
 	{"P44", "x=1", "value x=int(1)"},
+	{"P44a", "x={a:1,b}", "value x=record(a:int(1),b:name(b))"},
+	{"P44b", "x={a}", "value x=record(a:name(a))"},
 	{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
 	{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
 	{"P47", "x=match a{Circle{radius:r}->r}", "value x=match(name(a),Circle{radius:r}:name(r))"},
@@ -143,8 +145,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 71 {
-		t.Fatalf("have %d cases, want 71", len(productionCases))
+	if len(productionCases) != 73 {
+		t.Fatalf("have %d cases, want 73", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -254,7 +256,7 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 	if lambda.Parameter.Type.Name == lambda.Body.Info().Type.(types.Var).Name {
 		t.Fatal("a name reference was resolved before inference")
 	}
-	row := file.Declarations[3].(*syntax.TypeSig).Type.(types.RowExtend)
+	row := file.Declarations[3].(*syntax.TypeSig).Type.(types.RecordType).Row().(types.RowExtend)
 	tail := row.Tail().(types.RowExtend).Tail().(types.RowVar)
 	if strings.Join(tail.Lacks, ",") != "io,log" {
 		t.Fatalf("lacks = %v, want io,log", tail.Lacks)
@@ -266,10 +268,11 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 	if _, ok := app.Args[2].(types.Var); !ok {
 		t.Fatal("A is not a type variable")
 	}
-	for _, arg := range app.Args[:2] {
-		if _, ok := arg.(types.RowVar); !ok {
-			t.Fatal("E/R is not a row variable")
-		}
+	if _, ok := app.Args[0].(types.Var); !ok {
+		t.Fatal("R is not a value type variable")
+	}
+	if _, ok := app.Args[1].(types.RowVar); !ok {
+		t.Fatal("E is not a row variable")
 	}
 }
 
@@ -310,7 +313,7 @@ func TestAnnotationIsWrittenOnce(t *testing.T) {
 }
 
 func TestD28aAndReservedNames(t *testing.T) {
-	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int", "x={}",
+	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int",
 		// New expression keywords must not continue as application arguments.
 		"let = 1", "rec = 1", "x = let", "x = rec", "let f = 1", "let rec main = 1",
 		"in = 1", "x = in", "if = 1", "then = 1", "else = 1"} {
@@ -333,7 +336,7 @@ func TestD28aAndReservedNames(t *testing.T) {
 		t.Fatal(diagnostics)
 	}
 	main, ok := file.Declarations[0].(*syntax.MainDecl)
-	if !ok || !types.Equal(main.Type, types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, types.Unit)) {
+	if !ok || !types.Equal(main.Type, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, types.Unit)) {
 		t.Fatal("annotated main did not retain its type value")
 	}
 }
@@ -350,8 +353,8 @@ func TestCapabilityHoldsARecord(t *testing.T) {
 	if _, isFunc := capability.Value().(types.Func); isFunc {
 		t.Fatal("the row entry's value is an arrow: this is the D5 shape D34 replaced")
 	}
-	if !types.IsRow(capability.Value()) {
-		t.Fatalf("the capability's value is %s, not a row", types.Print(capability.Value()))
+	if _, ok := capability.Value().(types.RecordType); !ok {
+		t.Fatalf("the capability's value is %s, not a record type", types.Print(capability.Value()))
 	}
 	surface := closedRow(t, capability.Value(), "the capability's surface")
 	if got := labels(surface); got != "readFile,sizeOf" {
@@ -383,7 +386,11 @@ func oneCapability(t *testing.T, source string) types.RowExtend {
 	if !ok {
 		t.Fatalf("%s parsed as %T, want a foreign declaration", source, file.Declarations[0])
 	}
-	entry, ok := declaration.Type.(types.RowExtend)
+	record, ok := declaration.Type.(types.RecordType)
+	if !ok {
+		t.Fatalf("%s parsed as %T, want a record type", source, declaration.Type)
+	}
+	entry, ok := record.Row().(types.RowExtend)
 	if !ok {
 		t.Fatalf("%s did not parse as one row entry, it is %s", source, types.Print(declaration.Type))
 	}
@@ -402,6 +409,7 @@ func labels(members []types.Entry) string {
 // member and the exact open tail instead of printing a whole nested type.
 func closedRow(t *testing.T, typ types.Type, what string) []types.Entry {
 	t.Helper()
+	typ = typ.(types.RecordType).Row()
 	var members []types.Entry
 	for node, ok := typ.(types.RowExtend); ok; {
 		members = append(members, types.Entry{Label: node.Label, Type: node.Value()})
@@ -759,7 +767,7 @@ func TestDelimitedLists(t *testing.T) {
 		{"x=Point{x:1,y:2,}", "value x=construct(name(Point),x:int(1),y:int(2))"},
 		{"x=match a{Point{x:n,}->n,}", "value x=match(name(a),Point{x:n}:name(n))"},
 		{"error Stop{message:string,}", "error Stop{message:string}"},
-		{"x:Effect<{},never,int,>", "signature x=Effect(never,never,int)"},
+		{"x:Effect<{},never,int,>", "signature x=Effect({},never,int)"},
 		{"x:{file:bytes,|r}", "signature x={file:bytes|row(r)}"},
 	} {
 		file, diagnostics := syntax.Parse("list.quill", c.source)
@@ -823,10 +831,11 @@ func TestNestingTypes(t *testing.T) {
 	// 5000-deep row is a failure message nobody can read.
 	innermost, depth := file.Declarations[0].(*syntax.ForeignDecl).Type, 0
 	for {
-		row, ok := innermost.(types.RowExtend)
+		record, ok := innermost.(types.RecordType)
 		if !ok {
 			break
 		}
+		row := record.Row().(types.RowExtend)
 		innermost = row.Value()
 		depth++
 	}
@@ -1071,6 +1080,11 @@ func describeType(typ types.Type, file *syntax.File) string {
 		return "var(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"
 	case types.Func:
 		return "(" + describeType(node.Domain(), file) + " -> " + describeType(node.Codomain(), file) + ")"
+	case types.RecordType:
+		if _, empty := node.Row().(types.RowEmpty); empty {
+			return "{}"
+		}
+		return describeType(node.Row(), file)
 	case types.RowExtend:
 		return "{" + node.Label + ":" + describeType(node.Value(), file) + "|" + describeType(node.Tail(), file) + "}"
 	case types.Apply:
@@ -1115,6 +1129,15 @@ func describeExpr(expr syntax.Expr) string {
 			parts = append(parts, field.Name+":"+describeExpr(field.Value))
 		}
 		return "construct(" + describeExpr(e.Constructor) + "," + strings.Join(parts, ",") + ")"
+	case *syntax.RecordExpr:
+		var parts []string
+		if e.Base != nil {
+			parts = append(parts, "..."+describeExpr(e.Base))
+		}
+		for _, field := range e.Fields {
+			parts = append(parts, field.Name+":"+describeExpr(field.Value))
+		}
+		return "record(" + strings.Join(parts, ",") + ")"
 	case *syntax.Select:
 		return "select(" + describeExpr(e.Value) + "," + e.Field + ")"
 	case *syntax.Unary:

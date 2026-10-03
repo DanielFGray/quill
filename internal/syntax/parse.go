@@ -622,7 +622,7 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		return types.Member(label.Text, value, types.RowEmpty{}), nil
+		return types.Record(types.Member(label.Text, value, types.RowEmpty{})), nil
 	}
 	domain, err := p.readSimpleType(row)
 	if err != nil {
@@ -751,9 +751,9 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 	var entries []types.Entry
 	var tail types.Type = types.RowEmpty{}
 	if p.match(RBrace) {
-		return tail, nil
+		return types.Record(tail), nil
 	}
-	for {
+	for p.token().Kind != Pipe {
 		label, err := p.expect(LowerName, "P21 LabelType")
 		if err != nil {
 			return nil, err
@@ -785,7 +785,7 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 	for i := len(entries) - 1; i >= 0; i-- {
 		tail = types.Member(entries[i].Label, entries[i].Type, tail)
 	}
-	return tail, nil
+	return types.Record(tail), nil
 }
 
 func (p *parser) readRowTail(entries []types.Entry) (types.Type, *Diagnostic) {
@@ -975,7 +975,10 @@ func (p *parser) readApplication() (Expr, *Diagnostic) {
 			return value, nil
 		}
 		switch p.token().Kind {
-		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen:
+		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen, LBrace:
+			if p.token().Kind == LBrace && p.stops[p.pos] {
+				return value, nil
+			}
 			argument, err := p.readPostfix()
 			if err != nil {
 				return nil, err
@@ -1004,6 +1007,10 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 			}
 			value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
 		case LBrace:
+			name, isName := value.(*Name)
+			if p.token().Span.Start.Offset != p.previous().Span.End.Offset && (!isName || name.Kind != UpperName) {
+				return value, nil
+			}
 			if p.stops[p.pos] || (p.peek(1).Kind != LowerName && p.peek(1).Kind != RBrace) {
 				return value, nil
 			}
@@ -1059,6 +1066,25 @@ func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
 	return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
 }
 
+func (p *parser) readRecordField() (PayloadField, *Diagnostic) {
+	name, err := p.expect(LowerName, "P45b RecordField")
+	if err != nil {
+		return PayloadField{}, err
+	}
+	if p.match(Colon) {
+		value, err := p.readExpr()
+		if err != nil {
+			return PayloadField{}, err
+		}
+		return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
+	}
+	if p.token().Kind != Comma && p.token().Kind != RBrace {
+		return PayloadField{}, p.fail("P19a PayloadField", "write a record field as name: value or a pun as name")
+	}
+	value := &Name{ExprInfo: p.info(name.Span.Start, name.Span.End), Text: name.Text, Kind: LowerName}
+	return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
+}
+
 func (p *parser) readAtom() (Expr, *Diagnostic) {
 	token := p.token()
 	switch token.Kind {
@@ -1077,6 +1103,28 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			value = escapes.Replace(token.Text[1 : len(token.Text)-1])
 		}
 		return &Literal{ExprInfo: ExprInfo{Span: token.Span, Type: typ}, Kind: token.Kind, Value: value}, nil
+	case LBrace:
+		p.pos++
+		var base Expr
+		if p.token().Kind == Ellipsis {
+			p.pos++
+			var err *Diagnostic
+			base, err = p.readExpr()
+			if err != nil {
+				return nil, err
+			}
+			if _, err = p.expect(Comma, "P45a Record"); err != nil {
+				return nil, err
+			}
+		}
+		fields, err := readItems(p, RBrace, "P45a Record", p.readRecordField)
+		if err != nil {
+			return nil, err
+		}
+		if base != nil && len(fields) == 0 {
+			return nil, p.fail("P45a Record", "an update needs at least one field")
+		}
+		return &RecordExpr{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Base: base, Fields: fields}, nil
 	case LParen:
 		p.pos++
 		if p.match(RParen) {

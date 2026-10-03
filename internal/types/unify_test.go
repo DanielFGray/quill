@@ -15,14 +15,14 @@ var box = NewCon("Box", Param{Name: "T"})
 
 // effect builds the central type from its three arguments.
 func effect(a, e, r Type) Type {
-	return EffectOf(r, e, a)
+	return EffectOf(Record(r), e, a)
 }
 
 // member is one labelled member of a row.
 func member(label string, typ Type) Entry { return Entry{Label: label, Type: typ} }
 
 // rec builds a closed record row from its members.
-func rec(entries ...Entry) Type { return Record(entries...) }
+func rec(entries ...Entry) Type { return Row(entries...) }
 
 // within runs f and fails the test if it has not finished inside the bound. A
 // unifier that loops must be a failure and not a wedged suite, so the bound
@@ -297,19 +297,22 @@ func TestUnifyInsideFunctionTypes(t *testing.T) {
 // TestOccursCheckOnTypeVariable refuses a binding that would make a type contain
 // itself. A unifier without that check builds an infinite type and then loops.
 func TestOccursCheckOnTypeVariable(t *testing.T) {
-	u := New()
 	a := Var{Name: "a"}
-	list := Apply{Con: box, Args: []Type{a}}
-
-	err := u.Unify(a, list)
-	if err == nil {
-		t.Fatal("unifying ?a with Box<?a> succeeded, so the binding would be a type inside itself")
-	}
-	if got := u.Resolve(a); !Equal(got, a) {
-		t.Errorf("Resolve(?a) = %s after the failure, so the binding was not rolled back", Print(got))
-	}
-	if !strings.Contains(err.Error(), "?a") {
-		t.Errorf("the message does not name the variable: %v", err)
+	for _, recursive := range []Type{
+		Apply{Con: box, Args: []Type{a}},
+		Record(Row(Entry{Label: "self", Type: a})),
+	} {
+		u := New()
+		err := u.Unify(a, recursive)
+		if err == nil {
+			t.Fatalf("unifying ?a with %s succeeded, so the type would contain itself", Print(recursive))
+		}
+		if got := u.Resolve(a); !Equal(got, a) {
+			t.Errorf("Resolve(?a) = %s after the failure, so its binding was not rolled back", Print(got))
+		}
+		if !strings.Contains(err.Error(), "?a") {
+			t.Errorf("the message does not name the variable: %v", err)
+		}
 	}
 }
 
@@ -692,6 +695,17 @@ func TestSharedSubtermsUnifyIsLinear(t *testing.T) {
 			equal: true,
 		},
 		{
+			name: "the same shared record type on both sides",
+			build: func(shared bool) Type {
+				var record Type = Int
+				for range 60 {
+					record = Record(Row(member("left", record), member("right", record)))
+				}
+				return record
+			},
+			equal: true,
+		},
+		{
 			name: "one shared and one plain chain",
 			// These types differ in their codomains. Sharing cannot hide that mismatch.
 			build: func(shared bool) Type {
@@ -1038,7 +1052,7 @@ func TestApplyVariableUnifiesWithListAndEffect(t *testing.T) {
 		want string
 	}{
 		{name: "List", con: NewCon("List", Param{Name: "A"}), args: []Type{Int}, want: "List"},
-		{name: "Effect", con: Effect, args: []Type{RowEmpty{}, RowEmpty{}, Int}, want: "Effect<never, never>"},
+		{name: "Effect", con: Effect, args: []Type{Record(RowEmpty{}), RowEmpty{}, Int}, want: "Effect<{}, never>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1108,7 +1122,7 @@ func TestApplyVariableUsesPreviouslyBoundHeadAndChecksKinds(t *testing.T) {
 		want    []string
 	}{
 		{invalid: Apply{Con: NewCon("List", Param{}), Args: []Type{Int, Int}}, want: []string{"*", "->"}},
-		{invalid: Apply{Con: Effect, Args: []Type{Int, RowEmpty{}, Int}}, want: []string{"found *", "expected Row"}},
+		{invalid: Apply{Con: Effect, Args: []Type{Record(RowEmpty{}), Int, Int}}, want: []string{"found *", "expected Row"}},
 	} {
 		err := New().DefaultKinds(test.invalid)
 		if err == nil || !strings.Contains(err.Error(), "kind mismatch") {

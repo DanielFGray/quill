@@ -2,8 +2,8 @@
 -- id: higher-kinded-kind-mismatch
 -- outcome: REJECTED
 -- phase: check
+-- diagnostic: kind mismatch
 -- feature: kind-diagnostic
 -- role: must-reject
--- diagnostic: kind mismatch
--- note: A row cannot be supplied where a value type is required.
-wrong : List<{}>
+-- note: The empty error row cannot be supplied as List's value type.
+wrong : Effect<{}, never, List<never>>

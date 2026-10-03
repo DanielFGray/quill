@@ -4,6 +4,7 @@ package emit
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -57,10 +58,11 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Mod
 }
 
 type emitter struct {
-	runtime string
-	locals  map[string]bool
-	groupID int
-	w       *writer
+	runtime  string
+	locals   map[string]bool
+	groupID  int
+	recordID int
+	w        *writer
 }
 
 func (e *emitter) str(s string) { e.w.str(s) }
@@ -305,6 +307,10 @@ func (e *emitter) pureEffect(x checker.Expr) {
 		e.callEffect(n)
 	case *checker.Construct:
 		e.constructEffect(n)
+	case *checker.Record:
+		e.recordEffect(n)
+	case *checker.Update:
+		e.updateEffect(n)
 	case *checker.Select:
 		e.str("FlatMap(")
 		e.effect(n.Value)
@@ -348,6 +354,23 @@ func (e *emitter) isEager(x checker.Expr) bool {
 			}
 		}
 		return true
+	case *checker.Record:
+		for _, f := range n.Fields {
+			if !e.isEager(f.Value) {
+				return false
+			}
+		}
+		return true
+	case *checker.Update:
+		if !e.isEager(n.Base) {
+			return false
+		}
+		for _, f := range n.Fields {
+			if !e.isEager(f.Value) {
+				return false
+			}
+		}
+		return true
 	case *checker.Let:
 		for _, binding := range n.Bindings {
 			if !e.isEager(binding.Value) {
@@ -384,6 +407,10 @@ func (e *emitter) eager(x checker.Expr) {
 		e.eagerBinary(n)
 	case *checker.Construct:
 		e.eagerConstruct(n)
+	case *checker.Record:
+		e.eagerRecord(n)
+	case *checker.Update:
+		e.eagerUpdate(n)
 	case *checker.Let:
 		e.str("(() => { ")
 		e.eagerLetBindings(n.Bindings, 0, n.Body)
@@ -531,18 +558,162 @@ func (e *emitter) eagerConstruct(n *checker.Construct) {
 	e.str(" })")
 }
 
-func sortedKeys(fields map[string]checker.Expr) []string {
-	keys := make([]string, 0, len(fields))
-	for k := range fields {
-		keys = append(keys, k)
+func (e *emitter) eagerRecord(n *checker.Record) {
+	labels, _ := recordShape(n.Info().Type)
+	e.recordLiteral(labels, func(label string) { e.eager(recordField(n.Fields, label).Value) })
+}
+
+func (e *emitter) eagerUpdate(n *checker.Update) {
+	labels, open := recordShape(n.Info().Type)
+	if open {
+		e.str("({ ...")
+		e.eager(n.Base)
+		for _, field := range n.Fields {
+			e.f(", %s: ", field.Label)
+			e.eager(field.Value)
+		}
+		e.str(" })")
+		return
 	}
-	for i := 0; i < len(keys); i++ {
-		for j := i + 1; j < len(keys); j++ {
-			if keys[j] < keys[i] {
-				keys[i], keys[j] = keys[j], keys[i]
+	emitLiteral := func(emitBase func()) {
+		e.recordLiteral(labels, func(label string) {
+			for _, field := range n.Fields {
+				if field.Label == label {
+					e.eager(field.Value)
+					return
+				}
 			}
+			emitBase()
+			e.f(".%s", label)
+		})
+	}
+	if _, ok := n.Base.(*checker.Name); ok {
+		emitLiteral(func() { e.eager(n.Base) })
+		return
+	}
+	name := fmt.Sprintf("$qRecordBase%d", e.recordID)
+	e.recordID++
+	e.f("(() => { const %s = ", name)
+	e.eager(n.Base)
+	e.str("; ")
+	e.withLocals([]string{name}, func() {
+		e.str("return ")
+		emitLiteral(func() { e.str(name) })
+	})
+	e.str("; })()")
+}
+
+func (e *emitter) recordLiteral(order []string, emitValue func(string)) {
+	e.str("({ ")
+	for i, label := range order {
+		if i > 0 {
+			e.str(", ")
+		}
+		e.f("%s: ", label)
+		emitValue(label)
+	}
+	if len(order) == 0 {
+		e.str(" ")
+	}
+	e.str("})")
+}
+
+func (e *emitter) recordEffect(n *checker.Record) {
+	if e.isEager(n) {
+		e.str("Succeed(")
+		e.eagerRecord(n)
+		e.str(")")
+		return
+	}
+	e.recordEffectFields(n.Fields, 0, nil, func(names map[string]string) {
+		labels, _ := recordShape(n.Info().Type)
+		e.recordLiteral(labels, func(label string) { e.str(names[label]) })
+	})
+}
+
+func (e *emitter) updateEffect(n *checker.Update) {
+	if e.isEager(n) {
+		e.str("Succeed(")
+		e.eagerUpdate(n)
+		e.str(")")
+		return
+	}
+	e.str("FlatMap(")
+	e.effect(n.Base)
+	e.str(", ($recordBase) => ")
+	e.recordEffectFields(n.Fields, 0, nil, func(names map[string]string) {
+		labels, open := recordShape(n.Info().Type)
+		if open {
+			e.str("({ ...$recordBase, ")
+			for i, field := range n.Fields {
+				if i > 0 {
+					e.str(", ")
+				}
+				e.f("%s: %s", field.Label, names[field.Label])
+			}
+			e.str(" })")
+		} else {
+			e.recordLiteral(labels, func(label string) {
+				if name, ok := names[label]; ok {
+					e.str(name)
+					return
+				}
+				e.str("$recordBase")
+				e.f(".%s", label)
+			})
+		}
+	})
+	e.str(")")
+}
+
+func (e *emitter) recordEffectFields(fields []checker.RecordField, index int, bound map[string]string, finish func(map[string]string)) {
+	if index == len(fields) {
+		finish(bound)
+		return
+	}
+	name := fmt.Sprintf("$record%d", index)
+	e.str("FlatMap(")
+	e.effect(fields[index].Value)
+	e.f(", (%s) => ", name)
+	next := make(map[string]string, len(bound)+1)
+	for label, value := range bound {
+		next[label] = value
+	}
+	next[fields[index].Label] = name
+	e.recordEffectFields(fields, index+1, next, finish)
+	e.str(")")
+}
+
+func recordField(fields []checker.RecordField, label string) checker.RecordField {
+	for _, field := range fields {
+		if field.Label == label {
+			return field
 		}
 	}
+	panic("checked record field missing")
+}
+
+func recordShape(t types.Type) ([]string, bool) {
+	t = t.(types.RecordType).Row()
+	var labels []string
+	for {
+		row, ok := t.(types.RowExtend)
+		if !ok {
+			_, open := t.(types.RowVar)
+			sort.Strings(labels)
+			return labels, open
+		}
+		labels = append(labels, row.Label)
+		t = row.Tail()
+	}
+}
+
+func sortedKeys(fields map[string]checker.Expr) []string {
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	return keys
 }
 
@@ -948,12 +1119,20 @@ func foreignSurface(name string, declared types.Type) (capLabel, hostFn string, 
 	if !isEffect {
 		return "", "", nil, false
 	}
-	row, isRow := requirements.(types.RowExtend)
+	record, isRecord := requirements.(types.RecordType)
+	if !isRecord {
+		return "", "", nil, false
+	}
+	row, isRow := record.Row().(types.RowExtend)
 	if !isRow {
 		return "", "", nil, false
 	}
 	capLabel = row.Label
-	surface, isSurface := row.Value().(types.RowExtend)
+	surfaceRecord, isRecord := row.Value().(types.RecordType)
+	if !isRecord {
+		return "", "", nil, false
+	}
+	surface, isSurface := surfaceRecord.Row().(types.RowExtend)
 	if !isSurface {
 		return "", "", nil, false
 	}

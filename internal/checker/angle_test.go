@@ -69,7 +69,7 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 	cases := []string{
 		"{ file: { readFile: (string -> bytes) } }",
 		"(int -> int) -> int",
-		"Effect<never, (Stop), unit>",
+		"Effect<{}, (Stop), unit>",
 	}
 	for _, source := range cases {
 		parsed, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nx : "+source)
@@ -86,16 +86,18 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 		}
 		switch source {
 		case cases[0]:
-			outer, ok := checker.u.Resolve(signature.Type).(types.RowExtend)
+			record, ok := checker.u.Resolve(signature.Type).(types.RecordType)
 			if !ok {
 				t.Errorf("record type parsed as %T", checker.u.Resolve(signature.Type))
 				continue
 			}
-			inner, ok := outer.Value().(types.RowExtend)
+			outer := record.Row().(types.RowExtend)
+			surface, ok := outer.Value().(types.RecordType)
 			if !ok {
 				t.Errorf("file field parsed as %T", outer.Value())
 				continue
 			}
+			inner := surface.Row().(types.RowExtend)
 			if _, ok := inner.Value().(types.Func); !ok {
 				t.Errorf("readFile field parsed as %T, want a function", inner.Value())
 			}

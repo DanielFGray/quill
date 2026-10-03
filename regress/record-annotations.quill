@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: record-annotations
+-- outcome: ACCEPTED
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: Written record parameter and return types unify with record literals.
+getX : { x: int } -> int = record -> record.x
+makeX : int -> { x: int } = x -> { x }
+emptyRecords : List<{}> = Cons { head: {}, tail: Nil }
+main = succeed(getX(makeX(42)))

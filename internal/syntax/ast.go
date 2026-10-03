@@ -208,6 +208,11 @@ type Construct struct {
 	Constructor Expr
 	Fields      []PayloadField
 }
+type RecordExpr struct {
+	ExprInfo
+	Base   Expr
+	Fields []PayloadField
+}
 type Select struct {
 	ExprInfo
 	Value Expr
@@ -282,15 +287,16 @@ type Step struct {
 	Value   Expr
 }
 
-func (*Name) expression()      {}
-func (*Literal) expression()   {}
-func (*Lambda) expression()    {}
-func (*Call) expression()      {}
-func (*Construct) expression() {}
-func (*Select) expression()    {}
-func (*Unary) expression()     {}
-func (*Binary) expression()    {}
-func (*MatchExpr) expression() {}
-func (*DoExpr) expression()    {}
-func (*LetExpr) expression()   {}
-func (*IfExpr) expression()    {}
+func (*Name) expression()       {}
+func (*Literal) expression()    {}
+func (*Lambda) expression()     {}
+func (*Call) expression()       {}
+func (*Construct) expression()  {}
+func (*RecordExpr) expression() {}
+func (*Select) expression()     {}
+func (*Unary) expression()      {}
+func (*Binary) expression()     {}
+func (*MatchExpr) expression()  {}
+func (*DoExpr) expression()     {}
+func (*LetExpr) expression()    {}
+func (*IfExpr) expression()     {}

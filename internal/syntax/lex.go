@@ -74,7 +74,7 @@ func (l *lexer) word(start Position) {
 }
 
 func (l *lexer) punctuation(start Position) bool {
-	for _, width := range []int{2, 1} {
+	for _, width := range []int{3, 2, 1} {
 		end := start.Offset + width
 		if end > len(l.source) {
 			continue

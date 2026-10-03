@@ -65,6 +65,19 @@ type Construct struct {
 	Constructor string
 	Fields      map[string]Expr
 }
+type Record struct {
+	ExprInfo
+	Fields []RecordField
+}
+type Update struct {
+	ExprInfo
+	Base   Expr
+	Fields []RecordField
+}
+type RecordField struct {
+	Label string
+	Value Expr
+}
 type Select struct {
 	ExprInfo
 	Value    Expr
@@ -271,47 +284,47 @@ func (c *Checker) installBuiltins() {
 	}
 	cell := c.freshType()
 	cellRef := refType(cell)
-	c.env["Ref"] = types.Record(
+	c.env["Ref"] = types.Record(types.Row(
 		types.Entry{Label: "new", Type: types.Arrow(cell, cellRef)},
 		types.Entry{Label: "get", Type: types.Arrow(cellRef, cell)},
 		types.Entry{Label: "set", Type: types.Arrow(cellRef, types.Arrow(cell, types.Unit))},
 		types.Entry{Label: "eq", Type: types.Arrow(cellRef, types.Arrow(cellRef, types.Bool))},
-	)
+	))
 	keyParameter, valueParameter := types.Param{}, types.Param{}
 	c.typeParams["Map"] = []types.Param{keyParameter, valueParameter}
 	c.names["Map"] = true
 	key, value := c.freshType(), c.freshType()
 	table := types.Apply{Con: types.NewCon("Map", keyParameter, valueParameter), Args: []types.Type{key, value}}
-	c.env["Map"] = types.Record(
+	c.env["Map"] = types.Record(types.Row(
 		types.Entry{Label: "new", Type: types.Arrow(types.Unit, table)},
 		types.Entry{Label: "has", Type: types.Arrow(table, types.Arrow(key, types.Bool))},
 		types.Entry{Label: "get", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, value)))},
 		types.Entry{Label: "set", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, types.Unit)))},
-	)
+	))
 	// List's constructors come from the prelude; the left fold is the one
 	// operation a program cannot write for itself without recursing.
 	element, accumulator := c.freshType(), c.freshType()
 	list := types.Apply{Con: types.NewCon("List", types.Param{Name: "a"}), Args: []types.Type{element}}
-	c.env["List"] = types.Record(
+	c.env["List"] = types.Record(types.Row(
 		types.Entry{Label: "fold", Type: types.Arrow(types.Arrow(accumulator, types.Arrow(element, accumulator)), types.Arrow(accumulator, types.Arrow(list, accumulator)))},
-	)
+	))
 	// Option's constructors come from the prelude; getOrElse, map and andThen
 	// are the operations the engine's null sites ask for, data-last like List.fold.
 	absent, present := c.freshType(), c.freshType()
 	optionA := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{absent}}
 	optionB := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{present}}
-	c.env["Option"] = types.Record(
+	c.env["Option"] = types.Record(types.Row(
 		types.Entry{Label: "getOrElse", Type: types.Arrow(optionA, types.Arrow(absent, absent))},
 		types.Entry{Label: "map", Type: types.Arrow(types.Arrow(absent, present), types.Arrow(optionA, optionB))},
 		types.Entry{Label: "andThen", Type: types.Arrow(types.Arrow(absent, optionB), types.Arrow(optionA, optionB))},
-	)
+	))
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
 		var result types.Type
 		if n == "succeed" {
-			result = types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, a)
+			result = types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a)
 		} else {
-			result = types.EffectOf(types.RowEmpty{}, a, c.freshType())
+			result = types.EffectOf(types.Record(types.RowEmpty{}), a, c.freshType())
 		}
 		c.env[n] = types.Arrow(a, result)
 	}
@@ -492,7 +505,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					for _, f := range ctor.Fields {
 						entries = append(entries, types.Entry{Label: f.Name, Type: fields[f.Name]})
 					}
-					ct = types.Arrow(types.Record(entries...), ct)
+					ct = types.Arrow(types.Record(types.Row(entries...)), ct)
 				}
 				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, parent: d.Name}
 				c.env[ctor.Name] = ct
@@ -513,7 +526,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				for _, f := range d.Fields {
 					entries = append(entries, types.Entry{Label: f.Name, Type: f.Type})
 				}
-				errType = types.Arrow(types.Record(entries...), errType)
+				errType = types.Arrow(types.Record(types.Row(entries...)), errType)
 			}
 			c.constructors[d.Name] = constructor{typ: errType, fields: fields, parent: d.Name}
 			c.env[d.Name] = errType
@@ -749,6 +762,15 @@ func (c *Checker) resolveTypes(x Expr) {
 		for _, f := range n.Fields {
 			c.resolveTypes(f)
 		}
+	case *Record:
+		for _, f := range n.Fields {
+			c.resolveTypes(f.Value)
+		}
+	case *Update:
+		c.resolveTypes(n.Base)
+		for _, f := range n.Fields {
+			c.resolveTypes(f.Value)
+		}
 	case *Select:
 		c.resolveTypes(n.Value)
 	case *Unary:
@@ -785,18 +807,26 @@ func foreignType(name string, declared types.Type) types.Type {
 		domains = append(domains, f.Domain())
 		cur = f.Codomain()
 	}
-	capRow, ok := cur.(types.RowExtend)
+	capRecord, ok := cur.(types.RecordType)
 	if !ok {
 		return declared
 	}
-	surface, ok := capRow.Value().(types.RowExtend)
+	capRow, ok := capRecord.Row().(types.RowExtend)
+	if !ok {
+		return declared
+	}
+	surfaceRecord, ok := capRow.Value().(types.RecordType)
+	if !ok {
+		return declared
+	}
+	surface, ok := surfaceRecord.Row().(types.RowExtend)
 	if !ok {
 		return declared
 	}
 	for {
 		if surface.Label == name {
 			if f, ok := surface.Value().(types.Func); ok {
-				var result types.Type = types.EffectOf(capRow, types.RowEmpty{}, f.Codomain())
+				var result types.Type = types.EffectOf(capRecord, types.RowEmpty{}, f.Codomain())
 				for i := len(domains) - 1; i >= 0; i-- {
 					result = types.Arrow(domains[i], result)
 				}
@@ -845,6 +875,13 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		params, known := c.typeParams[name]
 		if name == "Effect" {
 			params, known = types.Effect.Params, true
+			if len(x.Args) > 0 {
+				switch c.u.Resolve(x.Args[0]).(type) {
+				case types.RecordType, types.Var:
+				default:
+					c.report(span, name, "S11: Effect requirements must be a record type", x.Args[0], nil)
+				}
+			}
 		}
 		if c.adtNames[name] {
 			known = true
@@ -869,6 +906,8 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 	case types.Func:
 		c.validateTypeStructureWithArity(x.Domain(), span, allowPartial)
 		c.validateTypeStructureWithArity(x.Codomain(), span, allowPartial)
+	case types.RecordType:
+		c.validateTypeStructureWithArity(x.Row(), span, allowPartial)
 	case types.RowExtend:
 		entries, _ := flattenRecordType(x)
 		seen := map[string]bool{}
@@ -936,6 +975,8 @@ func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Typ
 		return x
 	case types.Func:
 		return types.Arrow(replaceTypeVars(x.Domain(), replacements), replaceTypeVars(x.Codomain(), replacements))
+	case types.RecordType:
+		return types.Record(replaceTypeVars(x.Row(), replacements))
 	case types.RowExtend:
 		return types.Member(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
 	case types.RowCase:
@@ -959,6 +1000,8 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 		return x
 	case types.Func:
 		return types.Arrow(c.rigid(x.Domain(), owner, params), c.rigid(x.Codomain(), owner, params))
+	case types.RecordType:
+		return types.Record(c.rigid(x.Row(), owner, params))
 	case types.RowExtend:
 		return types.Member(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
 	case types.RowCase:
@@ -1000,7 +1043,11 @@ func foreignLabel(t types.Type) string {
 		}
 		t = f.Codomain()
 	}
-	outer, ok := t.(types.RowExtend)
+	record, ok := t.(types.RecordType)
+	if !ok {
+		return ""
+	}
+	outer, ok := record.Row().(types.RowExtend)
 	if !ok {
 		return ""
 	}
@@ -1023,14 +1070,22 @@ func (c *Checker) validForeign(t types.Type) bool {
 		}
 		cur = f.Codomain()
 	}
-	row, ok := cur.(types.RowExtend)
+	record, ok := cur.(types.RecordType)
+	if !ok {
+		return false
+	}
+	row, ok := record.Row().(types.RowExtend)
 	if !ok {
 		return false
 	}
 	if _, ok := row.Tail().(types.RowEmpty); !ok {
 		return false
 	}
-	inner, ok := row.Value().(types.RowExtend)
+	surface, ok := row.Value().(types.RecordType)
+	if !ok {
+		return false
+	}
+	inner, ok := surface.Row().(types.RowExtend)
 	if !ok {
 		return false
 	}
@@ -1094,7 +1149,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		c.report(n.Span, n.Text, "unbound name", nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 	case *syntax.Lambda:
-		t := n.Parameter.Type
+		var t types.Type = n.Parameter.Type
 		child := copyEnv(local)
 		child[n.Parameter.Name] = t
 		body := c.infer(n.Body, child)
@@ -1104,7 +1159,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		if named, ok := n.Function.(*syntax.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			if named.Text == "succeed" {
-				return &Call{ExprInfo: info(types.EffectOf(types.RowEmpty{}, types.RowEmpty{}, arg.Info().Type)), Function: fn, Arguments: []Expr{arg}}
+				return &Call{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, arg.Info().Type)), Function: fn, Arguments: []Expr{arg}}
 			}
 			label := "unknown"
 			if cn, ok := n.Arguments[0].(*syntax.Construct); ok {
@@ -1112,7 +1167,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					label = nn.Text
 				}
 			}
-			return &Call{ExprInfo: info(types.EffectOf(types.RowEmpty{}, types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), c.freshType())), Function: fn, Arguments: []Expr{arg}}
+			return &Call{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.Case(label, types.Apply{Con: types.NewCon(label)}, types.RowEmpty{}), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		result := fn.Info().Type
@@ -1151,9 +1206,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				for _, pf := range n.Fields {
 					entries = append(entries, types.Entry{Label: pf.Name, Type: ctorFields[pf.Name]})
 				}
-				payload = types.Record(entries...)
+				payload = types.Row(entries...)
 			}
-			c.unify(n.Span, name.Text, f.Domain(), payload)
+			c.unify(n.Span, name.Text, f.Domain(), types.Record(payload))
 			result = f.Codomain()
 		}
 		for _, f := range n.Fields {
@@ -1167,6 +1222,53 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 		}
 		return &Construct{ExprInfo: info(result), Constructor: name.Text, Fields: fields}
+	case *syntax.RecordExpr:
+		inferFields := func() ([]RecordField, []types.Entry) {
+			fields := make([]RecordField, 0, len(n.Fields))
+			entries := make([]types.Entry, 0, len(n.Fields))
+			seen := map[string]bool{}
+			for _, field := range n.Fields {
+				if seen[field.Name] {
+					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
+				}
+				seen[field.Name] = true
+				value := c.infer(field.Value, local)
+				fields = append(fields, RecordField{Label: field.Name, Value: value})
+				entries = append(entries, types.Entry{Label: field.Name, Type: value.Info().Type})
+			}
+			return fields, entries
+		}
+		if n.Base == nil {
+			fields, entries := inferFields()
+			return &Record{ExprInfo: info(types.Record(types.Row(entries...))), Fields: fields}
+		}
+		labels := make([]string, 0, len(n.Fields))
+		for _, field := range n.Fields {
+			if !slices.Contains(labels, field.Name) {
+				labels = append(labels, field.Name)
+			}
+		}
+		slices.Sort(labels)
+		tail := c.freshRow()
+		tail.Lacks = labels
+		inputRow := types.Type(tail)
+		for _, label := range labels {
+			inputRow = types.Member(label, c.freshType(), inputRow)
+		}
+		input := types.Type(types.Record(inputRow))
+		base := c.infer(n.Base, local)
+		c.unify(n.Span, "record update", base.Info().Type, input)
+		fields, _ := inferFields()
+		output := types.Type(tail)
+		for _, label := range labels {
+			for _, field := range fields {
+				if field.Label == label {
+					output = types.Member(label, field.Value.Info().Type, output)
+					break
+				}
+			}
+		}
+		return &Update{ExprInfo: info(types.Record(output)), Base: base, Fields: fields}
 	case *syntax.Select:
 		if qualifier, ok := n.Value.(*syntax.Name); ok {
 			if protocol, found := c.protocols[qualifier.Text]; found {
@@ -1195,6 +1297,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		v := c.infer(n.Value, local)
 		var out types.Type = c.freshType()
 		resolved := c.u.Resolve(v.Info().Type)
+		if record, ok := resolved.(types.RecordType); ok {
+			resolved = c.u.Resolve(record.Row())
+		}
 		if app, ok := resolved.(types.Apply); ok {
 			var found *constructor
 			count := 0
@@ -1289,7 +1394,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		var requirements []types.Type
 		for _, s := range n.Steps {
 			v := c.infer(s.Value, child)
-			r, e, a, ok := types.EffectParts(c.u.Resolve(v.Info().Type))
+			r, e, a, ok := c.effectRows(v.Info().Type)
 			if !ok {
 				c.report(s.Span, "do", "S10: each do step must be Effect", nil, v.Info().Type)
 				continue
@@ -1304,7 +1409,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 			steps = append(steps, Step{Name: name, Value: v})
 		}
-		return &Do{ExprInfo: info(types.EffectOf(unionRows(requirements, true), unionRows(effects, false), last)), Steps: steps}
+		return &Do{ExprInfo: info(types.EffectOf(types.Record(unionRows(requirements, true)), unionRows(effects, false), last)), Steps: steps}
 	case *syntax.LetExpr:
 		child := copyEnv(local)
 		bindings := make([]LetBinding, 0, len(n.Bindings))
@@ -1379,6 +1484,15 @@ func mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bo
 				return true
 			}
 		}
+	case *syntax.RecordExpr:
+		if mutableCandidateExpr(expression.Base, candidates) {
+			return true
+		}
+		for _, field := range expression.Fields {
+			if mutableCandidateExpr(field.Value, candidates) {
+				return true
+			}
+		}
 	case *syntax.Select:
 		return mutableCandidateExpr(expression.Value, candidates)
 	case *syntax.MatchExpr:
@@ -1403,6 +1517,25 @@ func copyEnv(src map[string]types.Type) map[string]types.Type {
 	return dst
 }
 func fieldType(fields map[string]types.Type, name string) types.Type { return fields[name] }
+func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {
+	requirements, e, a, ok := types.EffectParts(c.u.Resolve(t))
+	if !ok {
+		return nil, nil, nil, false
+	}
+	if _, variable := requirements.(types.Var); variable {
+		record := types.Record(c.freshRow())
+		if err := c.u.Unify(requirements, record); err != nil {
+			return nil, nil, nil, false
+		}
+		requirements = c.u.Resolve(record)
+	}
+	record, ok := requirements.(types.RecordType)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	return record.Row(), e, a, true
+}
+
 func unionRows(rows []types.Type, requirements bool) types.Type {
 	_ = requirements
 	entries := map[string]types.Entry{}
@@ -1451,7 +1584,7 @@ func unionRows(rows []types.Type, requirements bool) types.Type {
 func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) Expr {
 	scrut := c.infer(n.Value, local)
 	st := c.u.Resolve(scrut.Info().Type)
-	r, e, a, isEffect := types.EffectParts(st)
+	r, e, a, isEffect := c.effectRows(st)
 	if !isEffect {
 		a = st
 		e = types.RowEmpty{}
@@ -1529,7 +1662,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		seen[arm.Pattern.Name] = true
 		body := c.infer(arm.Body, child)
 		if isEffect {
-			br, be, ba, ok := types.EffectParts(c.u.Resolve(body.Info().Type))
+			br, be, ba, ok := c.effectRows(body.Info().Type)
 			if !ok {
 				c.report(arm.Span, arm.Pattern.Name, "Effect match arms must return Effect", nil, body.Info().Type)
 			} else {
@@ -1545,11 +1678,11 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 			if result == nil {
 				result = body.Info().Type
 			} else {
-				lr, le, la, leftEffect := types.EffectParts(c.u.Resolve(result))
-				rr, re, ra, rightEffect := types.EffectParts(c.u.Resolve(body.Info().Type))
+				lr, le, la, leftEffect := c.effectRows(result)
+				rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
 				if leftEffect && rightEffect {
 					c.unify(arm.Span, "match result", la, ra)
-					result = types.EffectOf(unionRows([]types.Type{lr, rr}, true), unionRows([]types.Type{le, re}, false), la)
+					result = types.EffectOf(types.Record(unionRows([]types.Type{lr, rr}, true)), unionRows([]types.Type{le, re}, false), la)
 				} else {
 					c.unify(arm.Span, "match result", result, body.Info().Type)
 				}
@@ -1598,7 +1731,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	if isEffect {
 		residual := filterRow(e, seen)
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
-		result = types.EffectOf(unionRows(append(reqRows, r), true), unionRows(append(errRows, residual), false), result)
+		result = types.EffectOf(types.Record(unionRows(append(reqRows, r), true)), unionRows(append(errRows, residual), false), result)
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }

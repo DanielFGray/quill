@@ -75,8 +75,8 @@ P21  LabelType   ::= LowerName ":" Type
 P22  ArrowType   ::= SimpleType "->" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
-P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ]
-                             [ "|" VarName ] ] "}"
+P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
+                             [ "|" VarName ] "}"
 P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
@@ -132,9 +132,10 @@ shared and the binding is the checker's.
 
 ### Rows by hand
 
-A row is a braced set. The same production serves a record, a requirements row,
-and a constructor payload, and the checker tells them apart by the slot it
-expected. One syntax beats three.
+Braces in a type always denote a record type (D58). Its fields form a row; the
+tail after `|` has row kind. Effect's first parameter is the same record type
+as a record value, so the capability requirements describe the record supplied
+by `provide`.
 
 ```
 { io: Io, log: Log }                     -- closed
@@ -460,8 +461,11 @@ P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit
-                      | UnitLit | Paren
+                      | UnitLit | Paren | Record
 P45  Paren         ::= "(" Expr ")"
+P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
+                             | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
+P44b RecordField   ::= LowerName ":" Expr | LowerName
 P46  Pattern       ::= CtorPattern
 P47  CtorPattern   ::= PatternName [ BracedPattern ]
 P48  PatternName   ::= UpperName | "true" | "false"
@@ -549,13 +553,25 @@ The `in`, `if`, `then`, and `else` tokens are reserved words. Application ends
 before these tokens, so `let x = f a in g x` and `if p x then f a else g b`
 parse without parentheses around calls.
 
-P44 is a list of leaf tokens plus `Paren`, and `do` and `match` are not in it. So
-a suffix applies to a name, a literal, or a parenthesised expression, and to
-nothing else: a `lambda`, a `do` block, and a `match` all need parentheses before
-a suffix. `f(match x { ... })` is fine, because P41 takes a whole `Expr`. So is
+P44 includes record literals and otherwise consists of leaf tokens plus `Paren`;
+`do` and `match` are not in it. So a suffix applies to a name, a literal, or a
+parenthesised expression, and to nothing else: a `lambda`, a `do` block, and a
+`match` all need parentheses before a suffix. `f(match x { ... })` is fine, because P41 takes a whole `Expr`. So is
 `(match x { ... }).y`, and `match x { ... }.y` is not. The same is why a `match`
 cannot be an operand of a binary operator without parentheses, which is the price
 of not having to decide what `1 + match x { ... }` means.
+
+Records are structural values: `{ x: 1, y }` is a plain object and `{}` is the
+empty record. Braces in type position always denote a record type of value kind,
+with its shape as a row. Only the tail after `|` has row kind. Effect's first
+parameter is this same record type: the requirements are the record supplied
+by `provide` (D58).
+Field expressions run in source order. Their object keys emit in sorted label
+order. An update `{ ...base, x: "new" }` requires every updated label to exist;
+it may change that field's type and leaves the row tail intact. Closed updates
+emit an explicit literal in sorted order, reading preserved fields from `base`;
+an open row emits `{ ...base, ...updates }` because its full field set is not
+known at the call site.
 
 `f()` and `f(())` are the same call. There is no zero-argument function; a
 `unit` argument may be left out, and `getName : unit -> string` is called
@@ -713,8 +729,8 @@ P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
 
 | name | type | note |
 |---|---|---|
-| `succeed` | `a -> Effect<never, never, a>` | lifts a value |
-| `fail` | `e -> Effect<never, e, never>` | lifts a typed failure |
+| `succeed` | `a -> Effect<{}, never, a>` | lifts a value |
+| `fail` | `e -> Effect<{}, e, never>` | lifts a typed failure |
 | `+` `-` `*` | `int -> int -> int` and `float -> float -> float` | |
 | `/` | `float -> float -> float` | no integer division; `div` is not in this grammar |
 | `++` | `string -> string -> string` | |
