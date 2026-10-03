@@ -4,6 +4,7 @@ package checker
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"quill/internal/syntax"
@@ -80,9 +81,10 @@ type RecordField struct {
 }
 type Select struct {
 	ExprInfo
-	Value    Expr
-	Field    string
-	Protocol string
+	Value        Expr
+	Field        string
+	Protocol     string
+	ServiceLabel string
 }
 type Unary struct {
 	ExprInfo
@@ -106,6 +108,27 @@ type Arm struct {
 type Do struct {
 	ExprInfo
 	Steps []Step
+}
+type LayerService struct {
+	Label string
+	Type  types.Type
+}
+type Layer struct {
+	Name     string
+	Type     types.Type
+	Value    Expr
+	Needs    []LayerService
+	Provides []LayerService
+}
+type HostService struct {
+	Label   string
+	Methods []types.Entry
+}
+type Provide struct {
+	ExprInfo
+	LayersExpr Expr
+	Layers     []Layer
+	Body       Expr
 }
 type Let struct {
 	ExprInfo
@@ -150,6 +173,8 @@ type Program struct {
 	PublicRow       types.Type // inferred capabilities of this module's pub surface
 	Requirements    types.Type // PublicRow plus imported modules' PublicRows (and main's R)
 	Imports         []ImportRef
+	DefaultLayers   []Layer
+	HostServices    []HostService
 }
 
 // CheckedImplementation contains method bodies after type checking and
@@ -205,7 +230,7 @@ type Checker struct {
 	publicSigs              map[string]bool
 	unionMembers            map[string][]string
 	diagnostics             []Diagnostic
-	foreignLabels           map[string]bool
+	services                map[string]serviceInfo
 	adtNames                map[string]bool
 	seededImports           map[string]bool
 	protocols               map[string]protocolInfo
@@ -214,6 +239,13 @@ type Checker struct {
 	currentDeclarations     []syntax.Decl
 	schemes                 map[string]types.Qualified
 	activePredicates        []types.Predicate
+}
+
+type serviceInfo struct {
+	host         bool
+	defaultLayer string
+	typ          types.Type
+	span         syntax.Span
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
@@ -237,7 +269,7 @@ func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
-		publicSigs: map[string]bool{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, foreignLabels: map[string]bool{},
+		publicSigs: map[string]bool{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 	}
@@ -380,8 +412,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.declare(d.Name, d.Span)
 		case *syntax.MainDecl:
 			c.declare("main", d.Span)
-		case *syntax.ForeignDecl:
+		case *syntax.ServiceDecl:
 			c.declare(d.Name, d.Span)
+			_, valid := serviceSurface(d.Type)
+			if !valid {
+				c.report(d.Span, d.Name, "S9: service surface must be a record of function methods", nil, nil)
+				continue
+			}
+			c.services[d.Name] = serviceInfo{host: d.Host, defaultLayer: d.Default, typ: d.Type, span: d.Span}
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
 			c.signaturePredicates[d.Name] = syntaxPredicates(d.Constraints)
@@ -431,7 +469,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Type, d.Span)
 		case *syntax.TypeSig:
 			c.validateType(d.Type, d.Span)
-		case *syntax.ForeignDecl:
+		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
 		}
 	}
@@ -478,8 +516,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.MainDecl:
 			declarationSpans["main"] = d.Span
 			c.env["main"] = d.Type
-		case *syntax.ForeignDecl:
-			c.env[d.Name] = foreignType(d.Name, d.Type)
 		}
 	}
 	for _, d := range file.Declarations {
@@ -571,28 +607,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
 	}
-	foreign := map[int]Binding{}
-	for i, d := range file.Declarations {
-		switch d := d.(type) {
-		case *syntax.TypeSig:
-			continue
-		case *syntax.TypeDecl, *syntax.ErrorDecl:
-			continue
-		case *syntax.ForeignDecl:
-			if !c.validForeign(d.Type) {
-				c.report(d.Span, d.Name, "S9: foreign type must contain exactly one capability entry with function members", nil, nil)
-			} else if label := foreignLabel(d.Type); c.foreignLabels[label] {
-				c.report(d.Span, d.Name, "S9: duplicate foreign capability label", nil, nil)
-			} else {
-				c.foreignLabels[label] = true
-			}
-			t := foreignType(d.Name, d.Type)
-			c.env[d.Name] = t
-			foreign[i] = Binding{Name: d.Name, Type: t, Public: d.Public || c.publicSigs[d.Name]}
-		case *syntax.ImportDecl:
-			continue
-		}
-	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
 	typingOrder, evaluationOrder, hazardCycles := c.valueOrders(file.Declarations)
@@ -616,8 +630,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	program.Bindings = nil
 	for i, d := range file.Declarations {
 		switch d.(type) {
-		case *syntax.ForeignDecl:
-			program.Bindings = append(program.Bindings, foreign[i])
+		case *syntax.ServiceDecl:
 		case *syntax.ValueDecl, *syntax.RecDecl:
 			program.Bindings = append(program.Bindings, checked[i])
 		case *syntax.MainDecl:
@@ -642,10 +655,35 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
 	}
+	defaultSpecs, defaultFor, hostServices := c.serviceLayerSpecs(program.Bindings)
+	mainRequirements := []string{}
+	mainSpan := syntax.Span{}
+	selectMainRequirements := program.Main != nil
 	if program.Main != nil {
 		c.resolveTypes(program.Main.Value)
 		c.elaborateDictionaries(program.Main.Value, nil)
+		mainSpan = program.Main.Value.Info().Span
+		if requirements, _, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok {
+			entries, _, _ := c.recordShape(mainSpan, "main services", requirements)
+			for _, entry := range entries {
+				mainRequirements = append(mainRequirements, entry.Label)
+			}
+		}
 	}
+	defaultGraph := c.buildLayerGraph(defaultSpecs, mainRequirements, selectMainRequirements, hostServices, defaultFor, "service default", mainSpan)
+	if program.Main != nil {
+		program.DefaultLayers = defaultGraph.layers
+	}
+	for label, service := range c.services {
+		if !service.host {
+			continue
+		}
+		methods, valid := serviceSurface(service.typ)
+		if valid {
+			program.HostServices = append(program.HostServices, HostService{Label: label, Methods: methods})
+		}
+	}
+	sort.Slice(program.HostServices, func(i, j int) bool { return program.HostServices[i].Label < program.HostServices[j].Label })
 	return program, c.diagnostics
 }
 
@@ -733,6 +771,227 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints}
 }
 
+func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string]string, map[string]bool) {
+	byName := make(map[string]Binding, len(bindings))
+	for _, binding := range bindings {
+		byName[binding.Name] = binding
+	}
+	labels := make([]string, 0, len(c.services))
+	for label := range c.services {
+		labels = append(labels, label)
+	}
+	sort.Strings(labels)
+	specs := []layerSpec{}
+	byLayer := map[string]bool{}
+	defaults := map[string]string{}
+	hosts := map[string]bool{}
+	for _, label := range labels {
+		service := c.services[label]
+		if service.host {
+			hosts[label] = true
+		}
+		if service.defaultLayer == "" {
+			continue
+		}
+		if byLayer[service.defaultLayer] {
+			defaults[label] = service.defaultLayer
+			continue
+		}
+		binding, exists := byName[service.defaultLayer]
+		if !exists {
+			if typ, imported := c.env[service.defaultLayer]; imported {
+				binding = Binding{Name: service.defaultLayer, Type: c.u.Resolve(typ), Value: &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(typ)}, Text: service.defaultLayer}, Imported: true}
+				exists = true
+			}
+		}
+		if !exists {
+			c.report(service.span, label, "S18: service "+label+" default layer "+service.defaultLayer+" is not declared", nil, nil)
+			continue
+		}
+		if _, _, _, ok := c.effectRows(c.u.Resolve(binding.Type)); !ok {
+			c.report(service.span, label, "S18: service default must have an Effect type", c.u.Resolve(binding.Type), nil)
+			continue
+		}
+		specs = append(specs, layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: binding.Value, span: service.span})
+		byLayer[service.defaultLayer] = true
+		defaults[label] = service.defaultLayer
+	}
+	return specs, defaults, hosts
+}
+
+func (c *Checker) buildLayerGraph(specs []layerSpec, roots []string, selectRoots bool, hosts map[string]bool, defaults map[string]string, context string, span syntax.Span) layerGraph {
+	graph := layerGraph{definitions: map[string]*layerDefinition{}, providers: map[string]string{}}
+	sortedSpecs := append([]layerSpec(nil), specs...)
+	sort.Slice(sortedSpecs, func(i, j int) bool { return sortedSpecs[i].name < sortedSpecs[j].name })
+	for _, spec := range sortedSpecs {
+		definition := &layerDefinition{name: spec.name, typ: spec.typ, value: spec.value, needs: map[string]types.Type{}, errors: types.RowEmpty{}}
+		graph.definitions[spec.name] = definition
+		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
+		if !isEffect {
+			if context == "provide" {
+				c.report(spec.span, spec.name, "S18: provide: layer must be an Effect", spec.typ, nil)
+			}
+			continue
+		}
+		definition.errors = errors
+		graph.errors = append(graph.errors, errors)
+		reqEntries, reqTail, reqOK := c.recordShape(spec.span, context+" layer "+spec.name+" requirements", types.Record(requirements))
+		if reqOK {
+			if !types.Equal(c.u.Resolve(reqTail), types.RowEmpty{}) {
+				c.report(spec.span, spec.name, "S18: "+context+" layer requirements must be closed", reqTail, types.RowEmpty{})
+			}
+			for _, required := range reqEntries {
+				definition.needs[required.Label] = c.u.Resolve(required.Type)
+			}
+		}
+		providedEntries, outputTail, outputOK := c.recordShape(spec.span, context+" layer "+spec.name+" output", output)
+		if !outputOK {
+			continue
+		}
+		if !types.Equal(c.u.Resolve(outputTail), types.RowEmpty{}) {
+			c.report(spec.span, spec.name, "S18: "+context+" layer output record must be closed", outputTail, types.RowEmpty{})
+		}
+		if len(providedEntries) == 0 {
+			c.report(spec.span, spec.name, "S18: "+context+" layer output record must provide a service", output, nil)
+			continue
+		}
+		definition.provides = providedEntries
+		for _, provided := range providedEntries {
+			if service, declared := c.services[provided.Label]; declared {
+				methods, _ := serviceSurface(service.typ)
+				c.unify(spec.span, provided.Label, provided.Type, serviceSurfaceType(methods))
+			} else {
+				c.report(spec.span, provided.Label, "S18: undeclared service "+provided.Label, provided.Type, nil)
+			}
+			if previous, exists := graph.providers[provided.Label]; exists {
+				c.report(spec.span, provided.Label, "S18: "+context+": duplicate service "+provided.Label+" from layers "+previous+" and "+spec.name, nil, nil)
+				continue
+			}
+			graph.providers[provided.Label] = spec.name
+		}
+	}
+
+	serviceLabels := make([]string, 0, len(defaults))
+	for label := range defaults {
+		serviceLabels = append(serviceLabels, label)
+	}
+	sort.Strings(serviceLabels)
+	for _, label := range serviceLabels {
+		layerName := defaults[label]
+		definition := graph.definitions[layerName]
+		if definition == nil || serviceType(definition.provides, label) == nil {
+			service := c.services[label]
+			c.report(service.span, label, "S18: service default layer must provide service "+label, nil, nil)
+		}
+	}
+
+	layerNames := make([]string, 0, len(graph.definitions))
+	for name := range graph.definitions {
+		layerNames = append(layerNames, name)
+	}
+	sort.Strings(layerNames)
+	for _, name := range layerNames {
+		definition := graph.definitions[name]
+		needs := make([]string, 0, len(definition.needs))
+		for label := range definition.needs {
+			needs = append(needs, label)
+		}
+		sort.Strings(needs)
+		for _, label := range needs {
+			provider := graph.providers[label]
+			if provider == "" || provider == name {
+				continue
+			}
+			if provided := serviceType(graph.definitions[provider].provides, label); provided != nil {
+				c.unify(span, label, definition.needs[label], provided)
+			}
+		}
+	}
+
+	selected := map[string]bool{}
+	if !selectRoots {
+		for _, name := range layerNames {
+			selected[name] = true
+		}
+	} else {
+		queue := append([]string(nil), roots...)
+		sort.Strings(queue)
+		seen := map[string]bool{}
+		for len(queue) > 0 {
+			label := queue[0]
+			queue = queue[1:]
+			if seen[label] || hosts[label] {
+				continue
+			}
+			seen[label] = true
+			if provider := graph.providers[label]; provider != "" && selected[provider] {
+				continue
+			}
+			layerName := defaults[label]
+			definition := graph.definitions[layerName]
+			if layerName == "" || definition == nil || serviceType(definition.provides, label) == nil {
+				graph.missing = append(graph.missing, label)
+				continue
+			}
+			if selected[layerName] {
+				continue
+			}
+			selected[layerName] = true
+			for required := range definition.needs {
+				queue = append(queue, required)
+			}
+			sort.Strings(queue)
+		}
+	}
+	missing := map[string]bool{}
+	for _, label := range graph.missing {
+		if !hosts[label] {
+			if provider := graph.providers[label]; provider == "" || !selected[provider] {
+				missing[label] = true
+			}
+		}
+	}
+	graph.missing = graph.missing[:0]
+	for label := range missing {
+		graph.missing = append(graph.missing, label)
+	}
+	sort.Strings(graph.missing)
+	selectedNames := make([]string, 0, len(selected))
+	for name := range selected {
+		selectedNames = append(selectedNames, name)
+	}
+	sort.Strings(selectedNames)
+	orderedNames, cycles := orderLayers(selectedNames, graph.definitions, graph.providers)
+	graph.cycles = cycles
+	for _, label := range graph.cycles {
+		if context == "provide" {
+			c.report(span, label, "S18: provide: cyclic service "+label, nil, nil)
+		} else {
+			c.report(span, label, "S18: cyclic service default involving "+label, nil, nil)
+		}
+	}
+	for _, label := range graph.missing {
+		c.report(span, label, "S18: missing service "+label+" at main", nil, nil)
+	}
+	for _, name := range orderedNames {
+		definition := graph.definitions[name]
+		layer := Layer{Name: name, Type: definition.typ, Value: definition.value}
+		needs := make([]string, 0, len(definition.needs))
+		for label := range definition.needs {
+			needs = append(needs, label)
+		}
+		sort.Strings(needs)
+		for _, label := range needs {
+			layer.Needs = append(layer.Needs, LayerService{Label: label, Type: definition.needs[label]})
+		}
+		for _, provided := range definition.provides {
+			layer.Provides = append(layer.Provides, LayerService{Label: provided.Label, Type: provided.Type})
+		}
+		graph.layers = append(graph.layers, layer)
+	}
+	return graph
+}
+
 func hasExplicitBindingType(declaration syntax.Decl) bool {
 	switch declaration := declaration.(type) {
 	case *syntax.ValueDecl:
@@ -787,6 +1046,18 @@ func (c *Checker) resolveTypes(x Expr) {
 		for _, s := range n.Steps {
 			c.resolveTypes(s.Value)
 		}
+	case *Provide:
+		c.resolveTypes(n.LayersExpr)
+		c.resolveTypes(n.Body)
+		for i := range n.Layers {
+			n.Layers[i].Type = c.u.Resolve(n.Layers[i].Type)
+			for j := range n.Layers[i].Needs {
+				n.Layers[i].Needs[j].Type = c.u.Resolve(n.Layers[i].Needs[j].Type)
+			}
+			for j := range n.Layers[i].Provides {
+				n.Layers[i].Provides[j].Type = c.u.Resolve(n.Layers[i].Provides[j].Type)
+			}
+		}
 	}
 	if info := x.Info(); info != nil && info.Type != nil {
 		info.Type = c.u.Resolve(info.Type)
@@ -796,50 +1067,42 @@ func (c *Checker) resolveTypes(x Expr) {
 	}
 }
 
-func foreignType(name string, declared types.Type) types.Type {
-	var domains []types.Type
-	cur := declared
+func serviceSurface(declared types.Type) ([]types.Entry, bool) {
+	surface, ok := declared.(types.RecordType)
+	if !ok {
+		return nil, false
+	}
+	row := surface.Row()
+	methods := []types.Entry{}
 	for {
-		f, ok := cur.(types.Func)
-		if !ok {
-			break
-		}
-		domains = append(domains, f.Domain())
-		cur = f.Codomain()
-	}
-	capRecord, ok := cur.(types.RecordType)
-	if !ok {
-		return declared
-	}
-	capRow, ok := capRecord.Row().(types.RowExtend)
-	if !ok {
-		return declared
-	}
-	surfaceRecord, ok := capRow.Value().(types.RecordType)
-	if !ok {
-		return declared
-	}
-	surface, ok := surfaceRecord.Row().(types.RowExtend)
-	if !ok {
-		return declared
-	}
-	for {
-		if surface.Label == name {
-			if f, ok := surface.Value().(types.Func); ok {
-				var result types.Type = types.EffectOf(capRecord, types.RowEmpty{}, f.Codomain())
-				for i := len(domains) - 1; i >= 0; i-- {
-					result = types.Arrow(domains[i], result)
-				}
-				return result
+		switch member := row.(type) {
+		case types.RowExtend:
+			if _, function := member.Value().(types.Func); !function {
+				return nil, false
 			}
+			methods = append(methods, types.Entry{Label: member.Label, Type: member.Value()})
+			row = member.Tail()
+		case types.RowEmpty:
+			return methods, len(methods) > 0
+		default:
+			return nil, false
 		}
-		tail, ok := surface.Tail().(types.RowExtend)
-		if !ok {
-			break
-		}
-		surface = tail
 	}
-	return declared
+}
+
+func serviceMethodType(label string, method, surface types.Type) types.Type {
+	if function, ok := method.(types.Func); ok {
+		return types.Arrow(function.Domain(), serviceMethodType(label, function.Codomain(), surface))
+	}
+	return types.EffectOf(types.Record(types.Member(label, surface, types.RowEmpty{})), types.RowEmpty{}, method)
+}
+
+func serviceSurfaceType(methods []types.Entry) types.Type {
+	var row types.Type = types.RowEmpty{}
+	for i := len(methods) - 1; i >= 0; i-- {
+		row = types.Member(methods[i].Label, methods[i].Type, row)
+	}
+	return types.Record(row)
 }
 func (c *Checker) declare(name string, span syntax.Span) {
 	if c.names[name] {
@@ -1035,24 +1298,6 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	return ok && c.adtNames[app.Con.Name]
 }
 
-func foreignLabel(t types.Type) string {
-	for {
-		f, ok := t.(types.Func)
-		if !ok {
-			break
-		}
-		t = f.Codomain()
-	}
-	record, ok := t.(types.RecordType)
-	if !ok {
-		return ""
-	}
-	outer, ok := record.Row().(types.RowExtend)
-	if !ok {
-		return ""
-	}
-	return outer.Label
-}
 func makeUnion(names []string, tail types.Type) types.Type {
 	row := tail
 	for i := len(names) - 1; i >= 0; i-- {
@@ -1061,47 +1306,6 @@ func makeUnion(names []string, tail types.Type) types.Type {
 	}
 	return row
 }
-func (c *Checker) validForeign(t types.Type) bool {
-	cur := t
-	for {
-		f, ok := cur.(types.Func)
-		if !ok {
-			break
-		}
-		cur = f.Codomain()
-	}
-	record, ok := cur.(types.RecordType)
-	if !ok {
-		return false
-	}
-	row, ok := record.Row().(types.RowExtend)
-	if !ok {
-		return false
-	}
-	if _, ok := row.Tail().(types.RowEmpty); !ok {
-		return false
-	}
-	surface, ok := row.Value().(types.RecordType)
-	if !ok {
-		return false
-	}
-	inner, ok := surface.Row().(types.RowExtend)
-	if !ok {
-		return false
-	}
-	for {
-		if _, ok := inner.Value().(types.Func); !ok {
-			return false
-		}
-		tail, ok := inner.Tail().(types.RowExtend)
-		if !ok {
-			_, end := inner.Tail().(types.RowEmpty)
-			return end
-		}
-		inner = tail
-	}
-}
-
 func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expected types.Type) Expr {
 	if lambda, ok := x.(*syntax.Lambda); ok {
 		parameterType := types.Type(lambda.Parameter.Type)
@@ -1124,6 +1328,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	case *syntax.Literal:
 		return &Literal{ExprInfo: info(n.Type), Value: n.Value}
 	case *syntax.Name:
+		if n.Text == "acquireRelease" {
+			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
+		}
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
 				typ, _ := c.instantiateConstructor(con)
@@ -1156,6 +1363,24 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &Lambda{ExprInfo: info(types.Arrow(t, body.Info().Type)), Parameter: n.Parameter.Name, Body: body}
 	case *syntax.Call:
 		fn := c.infer(n.Function, local)
+		if named, ok := n.Function.(*syntax.Name); ok && named.Text == "acquireRelease" && len(n.Arguments) == 2 {
+			acquire := c.infer(n.Arguments[0], local)
+			release := c.infer(n.Arguments[1], local)
+			requirements, errors, resource, isEffect := c.effectRows(acquire.Info().Type)
+			if !isEffect {
+				c.report(n.Arguments[0].Info().Span, "acquireRelease", "acquireRelease: acquisition must be an Effect", acquire.Info().Type, nil)
+				requirements, errors, resource = types.Record(types.RowEmpty{}), types.RowEmpty{}, c.freshType()
+			}
+			releaseRequirements, releaseErrors, releaseIsEffect := types.Type(types.RowEmpty{}), types.Type(types.RowEmpty{}), false
+			c.unify(n.Arguments[1].Info().Span, "acquireRelease", release.Info().Type, types.Arrow(resource, c.freshType()))
+			if function, ok := c.u.Resolve(release.Info().Type).(types.Func); ok {
+				releaseRequirements, releaseErrors, _, releaseIsEffect = c.effectRows(function.Codomain())
+			}
+			if !releaseIsEffect {
+				c.report(n.Arguments[1].Info().Span, "acquireRelease", "acquireRelease: release must return an Effect", release.Info().Type, nil)
+			}
+			return &Call{ExprInfo: info(types.EffectOf(types.Record(unionRows([]types.Type{requirements, releaseRequirements}, true)), unionRows([]types.Type{errors, releaseErrors}, false), resource)), Function: fn, Arguments: []Expr{acquire, release}}
+		}
 		if named, ok := n.Function.(*syntax.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			if named.Text == "succeed" {
@@ -1293,6 +1518,19 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				c.report(n.Span, n.Field, "protocol: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
 				return &Select{ExprInfo: info(c.freshType()), Field: n.Field, Protocol: qualifier.Text}
 			}
+			_, shadowed := local[qualifier.Text]
+			if !shadowed {
+				if service, found := c.services[qualifier.Text]; found {
+					methods, _ := serviceSurface(service.typ)
+					for _, method := range methods {
+						if method.Label == n.Field {
+							return &Select{ExprInfo: info(serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods))), Field: n.Field, ServiceLabel: qualifier.Text}
+						}
+					}
+					c.report(n.Span, n.Field, "service: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
+					return &Select{ExprInfo: info(c.freshType()), Field: n.Field, ServiceLabel: qualifier.Text}
+				}
+			}
 		}
 		v := c.infer(n.Value, local)
 		var out types.Type = c.freshType()
@@ -1410,6 +1648,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			steps = append(steps, Step{Name: name, Value: v})
 		}
 		return &Do{ExprInfo: info(types.EffectOf(types.Record(unionRows(requirements, true)), unionRows(effects, false), last)), Steps: steps}
+	case *syntax.ProvideExpr:
+		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
 		child := copyEnv(local)
 		bindings := make([]LetBinding, 0, len(n.Bindings))
@@ -1437,6 +1677,251 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}
+}
+
+type layerDefinition struct {
+	name     string
+	typ      types.Type
+	value    Expr
+	needs    map[string]types.Type
+	provides []types.Entry
+	errors   types.Type
+}
+
+type layerSpec struct {
+	name  string
+	typ   types.Type
+	value Expr
+	span  syntax.Span
+}
+
+type layerGraph struct {
+	layers      []Layer
+	definitions map[string]*layerDefinition
+	providers   map[string]string
+	errors      []types.Type
+	missing     []string
+	cycles      []string
+}
+
+func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]types.Type, info func(types.Type) ExprInfo) Expr {
+	layersExpr := c.infer(n.Layers, local)
+	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
+	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
+		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
+	}
+	specs := make([]layerSpec, 0, len(layerEntries))
+	for _, entry := range layerEntries {
+		specs = append(specs, layerSpec{name: entry.Label, typ: c.u.Resolve(entry.Type), span: n.Layers.Info().Span})
+	}
+	graph := c.buildLayerGraph(specs, nil, false, nil, nil, "provide", n.Layers.Info().Span)
+
+	body := c.infer(n.Body, local)
+	bodyReq, bodyErr, bodyValue, bodyIsEffect := c.effectRows(body.Info().Type)
+	if !bodyIsEffect {
+		c.report(n.Body.Info().Span, "provide", "S18: provide: body must be an Effect", body.Info().Type, nil)
+		return &Provide{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, c.freshType())), LayersExpr: layersExpr, Layers: graph.layers, Body: body}
+	}
+	allErrors := append(graph.errors, bodyErr)
+	layerRequirements := []types.Type{}
+	layerNeedTypes := map[string]types.Type{}
+	layerNames := make([]string, 0, len(graph.definitions))
+	for name := range graph.definitions {
+		layerNames = append(layerNames, name)
+	}
+	sort.Strings(layerNames)
+	for _, name := range layerNames {
+		definition := graph.definitions[name]
+		needs := make([]string, 0, len(definition.needs))
+		for label := range definition.needs {
+			needs = append(needs, label)
+		}
+		sort.Strings(needs)
+		for _, label := range needs {
+			need := definition.needs[label]
+			if prior, exists := layerNeedTypes[label]; exists {
+				c.unify(n.Layers.Info().Span, label, prior, need)
+			} else {
+				layerNeedTypes[label] = need
+			}
+			if _, supplied := graph.providers[label]; !supplied {
+				layerRequirements = append(layerRequirements, types.Member(label, need, types.RowEmpty{}))
+			}
+		}
+	}
+	combined := types.Record(unionRows(append(layerRequirements, bodyReq), true))
+	remaining := c.subtractProvided(n.Body.Info().Span, combined, graph.providers, graph.definitions)
+	result := types.EffectOf(types.Record(remaining), unionRows(allErrors, false), bodyValue)
+	if !layersAreRecord {
+		// recordShape emitted the source diagnostic; keep inference total.
+		result = types.EffectOf(types.Record(types.RowEmpty{}), unionRows(allErrors, false), bodyValue)
+	}
+	return &Provide{ExprInfo: info(result), LayersExpr: layersExpr, Layers: graph.layers, Body: body}
+}
+
+func (c *Checker) recordShape(span syntax.Span, name string, typ types.Type) ([]types.Entry, types.Type, bool) {
+	typ = c.u.Resolve(typ)
+	if _, variable := typ.(types.Var); variable {
+		record := types.Record(c.freshRow())
+		if !c.unify(span, name, typ, record) {
+			return nil, nil, false
+		}
+		typ = c.u.Resolve(record)
+	}
+	record, ok := typ.(types.RecordType)
+	if !ok {
+		c.report(span, name, "S18: provide: expected a record type", typ, nil)
+		return nil, nil, false
+	}
+	row := c.u.Resolve(record.Row())
+	entries := []types.Entry{}
+	for {
+		member, ok := row.(types.RowExtend)
+		if !ok {
+			return entries, row, true
+		}
+		entries = append(entries, types.Entry{Label: member.Label, Type: member.Value(), Variance: member.Variance})
+		row = c.u.Resolve(member.Tail())
+	}
+}
+
+func serviceType(entries []types.Entry, label string) types.Type {
+	for _, entry := range entries {
+		if entry.Label == label {
+			return entry.Type
+		}
+	}
+	return nil
+}
+
+func orderLayers(names []string, definitions map[string]*layerDefinition, providers map[string]string) ([]string, []string) {
+	remaining := map[string]bool{}
+	for _, name := range names {
+		remaining[name] = true
+	}
+	ordered := make([]string, 0, len(names))
+	for len(remaining) > 0 {
+		ready := []string{}
+		for name := range remaining {
+			definition := definitions[name]
+			blocked := false
+			if definition != nil {
+				for service := range definition.needs {
+					if provider := providers[service]; provider != "" && remaining[provider] {
+						blocked = true
+						break
+					}
+				}
+			}
+			if !blocked {
+				ready = append(ready, name)
+			}
+		}
+		if len(ready) == 0 {
+			return ordered, layerCycleLabels(remaining, definitions, providers)
+		}
+		sort.Strings(ready)
+		name := ready[0]
+		ordered = append(ordered, name)
+		delete(remaining, name)
+	}
+	return ordered, nil
+}
+
+func layerCycleLabels(remaining map[string]bool, definitions map[string]*layerDefinition, providers map[string]string) []string {
+	names := make([]string, 0, len(remaining))
+	for name := range remaining {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	state := map[string]uint8{}
+	stack := []string{}
+	pathLabels := []string{}
+	cycles := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		state[name] = 1
+		stack = append(stack, name)
+		definition := definitions[name]
+		services := make([]string, 0, len(definition.needs))
+		for service := range definition.needs {
+			provider := providers[service]
+			if provider != "" && remaining[provider] {
+				services = append(services, service)
+			}
+		}
+		sort.Strings(services)
+		for _, service := range services {
+			provider := providers[service]
+			if state[provider] == 0 {
+				pathLabels = append(pathLabels, service)
+				visit(provider)
+				pathLabels = pathLabels[:len(pathLabels)-1]
+				continue
+			}
+			if state[provider] != 1 {
+				continue
+			}
+			cycleStart := 0
+			for i, layer := range stack {
+				if layer == provider {
+					cycleStart = i
+					break
+				}
+			}
+			for i := cycleStart; i < len(pathLabels); i++ {
+				cycles[pathLabels[i]] = true
+			}
+			cycles[service] = true
+		}
+		stack = stack[:len(stack)-1]
+		state[name] = 2
+	}
+	for _, name := range names {
+		if state[name] == 0 {
+			visit(name)
+		}
+	}
+	labels := make([]string, 0, len(cycles))
+	for service := range cycles {
+		labels = append(labels, service)
+	}
+	sort.Strings(labels)
+	return labels
+}
+
+func (c *Checker) subtractProvided(span syntax.Span, requirements types.Type, providers map[string]string, definitions map[string]*layerDefinition) types.Type {
+	entries := []types.Entry{}
+	row := c.u.Resolve(requirements)
+	if record, ok := row.(types.RecordType); ok {
+		row = c.u.Resolve(record.Row())
+	}
+	for {
+		member, ok := row.(types.RowExtend)
+		if !ok {
+			break
+		}
+		if provider, supplied := providers[member.Label]; supplied {
+			provided := serviceType(definitions[provider].provides, member.Label)
+			if provided != nil {
+				c.unify(span, member.Label, member.Value(), provided)
+			}
+		} else {
+			entries = append(entries, types.Entry{Label: member.Label, Type: member.Value(), Variance: member.Variance})
+		}
+		row = c.u.Resolve(member.Tail())
+	}
+	return rowWithTail(entries, row)
+}
+
+func rowWithTail(entries []types.Entry, tail types.Type) types.Type {
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := entries[i]
+		member := types.Member(entry.Label, entry.Type, tail)
+		member.Variance = entry.Variance
+		tail = member
+	}
+	return tail
 }
 
 // markMutableCandidates identifies bindings that must stay monomorphic even

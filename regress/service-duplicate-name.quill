@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: service-duplicate-name
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S7: duplicate declaration
+-- feature: service-declarations
+-- role: must-reject
+service network : { send: string -> int } host
+service network : { receive: bytes -> int } host
+main = succeed(())

@@ -188,6 +188,9 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		for _, step := range expression.Steps {
 			assertExpressionDictionaries(t, step.Value)
 		}
+	case *Provide:
+		assertExpressionDictionaries(t, expression.LayersExpr)
+		assertExpressionDictionaries(t, expression.Body)
 	case *Let:
 		for _, binding := range expression.Bindings {
 			assertExpressionDictionaries(t, binding.Value)

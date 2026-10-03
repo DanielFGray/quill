@@ -125,7 +125,7 @@ func TestParseErrorIsReportedAndStopsChecking(t *testing.T) {
 
 func TestModuleRowsAcrossImports(t *testing.T) {
 	r := Compile(Input{Runtime: "./rt.js", Files: []SourceFile{
-		{Name: "lib.quill", Source: "foreign readFile : string -> { file: { readFile: string -> bytes } }\npub load = path -> readFile(path)\n"},
+		{Name: "lib.quill", Source: "service file : { readFile: string -> bytes } host\npub load = path -> file.readFile(path)\n"},
 		{Name: "app.quill", Source: "import \"lib.quill\" { load }\nmain = do {\n  load(\"in.txt\")\n}\n"},
 	}})
 	if len(r.Diagnostics) != 0 {
@@ -147,7 +147,7 @@ func TestModuleRowsAcrossImports(t *testing.T) {
 func TestBindingSpanIsTheDeclarationSpan(t *testing.T) {
 	r := Compile(Input{Runtime: "./rt.js", Files: []SourceFile{
 		{Name: "lib.quill", Source: "pub greeting = \"hi\"\n"},
-		{Name: "app.quill", Source: "import \"lib.quill\" { greeting }\nanswer = 40 + 2\nmain = do {\n  printLine(greeting)\n}\nforeign printLine : string -> { out: printLine: string -> unit }\n"},
+		{Name: "app.quill", Source: "import \"lib.quill\" { greeting }\nanswer = 40 + 2\nmain = do {\n  out.printLine(greeting)\n}\nservice out : { printLine: string -> unit } host\n"},
 	}})
 	if len(r.Diagnostics) != 0 {
 		t.Fatalf("diagnostics: %+v", r.Diagnostics)

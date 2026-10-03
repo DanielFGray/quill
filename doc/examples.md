@@ -6,7 +6,7 @@ rules; it is not a claim that a compiler has run. Examples g and h deliberately
 violate static rules. The source blocks below are byte-identical to their files.
 
 Production numbers refer to [the grammar](grammar.md). Value annotations are
-optional checks under D9/D16. Foreign signatures state host promises and remain
+optional checks under D9/D16. Host service declarations state host promises and remain
 explicit. None of these examples introduces a Layer or Context type constructor.
 D19 defines a Layer as a function and a Context as a row value.
 
@@ -49,47 +49,47 @@ in the type. F1 derives the uncurried emitted call without another source form.
 -- Accepted fragment. All three steps are total; compare j-do-failure.quill.
 -- The value of the block is the value of its last step.
 
-foreign getName : unit -> { io: getName: unit -> string }
-foreign countChars : string -> { count: countChars: string -> int }
-foreign describe : string -> int -> { render: describe: string -> int -> string }
+service io : { getName: unit -> string } host
+service count : { countChars: string -> int } host
+service render : { describe: string -> int -> string } host
 
 title = do {
-  name <- getName(()),
-  n <- countChars(name),
-  describe(name, n)
+  name <- io.getName(()),
+  n <- count.countChars(name),
+  render.describe(name, n)
 }
 ```
 
-`title` infers `Effect[string, never, { count: countChars: string -> int,
-io: getName: unit -> string, render: describe: string -> int -> string }]`.
+`title` infers `Effect[string, never, { count: { countChars: string -> int },
+io: { getName: unit -> string }, render: { describe: string -> int -> string } }]`.
 Each step contributes its requirement; none contributes a typed error.
 The final step supplies the result, with no `return` or unwrapping operation.
 
-`getName(())` contains a P7 unit literal inside P41 arguments. The shorter
-`getName()` is the same call, but its empty argument list is P41, not a P7
+`io.getName(())` contains a P7 unit literal inside P41 arguments. The shorter
+`io.getName()` is the same call, but its empty argument list is P41, not a P7
 literal. This distinction matters when checking production coverage.
 
-## c. Foreign calls with annotations
+## c. Service calls with annotations
 
-`examples/c-foreign-call.quill`
+`examples/c-service-call.quill`
 
 ```quill
--- (c) a foreign declaration, a call to it, and a row written closed and open.
--- Accepted fragment. Compare c-foreign-call-inferred.quill without annotations.
+-- (c) a service declaration, a call to it, and a row written closed and open.
+-- Accepted fragment. Compare c-service-call-inferred.quill without annotations.
 
-foreign readFile : string -> { file: readFile: string -> bytes }
-foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
+service file : { readFile: string -> bytes } host
+service stat : { sizeOf: bytes -> int } host
 
-size : Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int }, never, int>
+size : Effect<{ file: { readFile: string -> bytes }, stat: { sizeOf: bytes -> int } }, never, int>
 size = do {
-  raw <- readFile("in.txt"),
-  sizeOf(raw)
+  raw <- file.readFile("in.txt"),
+  stat.sizeOf(raw)
 }
 
-measure : string -> Effect<{ file: readFile: string -> bytes, stat: sizeOf: bytes -> int | r }, never, int>
+measure : string -> Effect<{ file: { readFile: string -> bytes }, stat: { sizeOf: bytes -> int } | r }, never, int>
 measure = path -> do {
-  raw <- readFile(path),
-  sizeOf(raw)
+  raw <- file.readFile(path),
+  stat.sizeOf(raw)
 }
 ```
 
@@ -101,38 +101,38 @@ shows row syntax, not a proof of subtyping or generalization.
 
 The tail's implicit lacks-set contains `file` and `stat` under D17. Neither the
 source nor the signature writes that set. The nested label `readFile` identifies
-the primitive inside the `file` requirement, as S9 requires.
+the method inside the `file` service requirement.
 
 ## c inferred. The same calls without value annotations
 
-`examples/c-foreign-call-inferred.quill`
+`examples/c-service-call-inferred.quill`
 
 ```quill
--- (c inferred) the same foreign calls without value annotations.
+-- (c inferred) the same service calls without value annotations.
 -- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
--- Foreign signatures remain: they are the promises supplied by the host.
+-- Host service declarations remain: they are the promises supplied by the host.
 
-foreign readFile : string -> { file: readFile: string -> bytes }
-foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
+service file : { readFile: string -> bytes } host
+service stat : { sizeOf: bytes -> int } host
 
 size = do {
-  raw <- readFile("in.txt"),
-  sizeOf(raw)
+  raw <- file.readFile("in.txt"),
+  stat.sizeOf(raw)
 }
 
 measure = path -> do {
-  raw <- readFile(path),
-  sizeOf(raw)
+  raw <- file.readFile(path),
+  stat.sizeOf(raw)
 }
 ```
 
 The declarations and bodies are unchanged. Only the two value signatures are
-absent. `size` still infers `Effect[int, never, { file: readFile: string -> bytes,
-stat: sizeOf: bytes -> int }]`. `measure` infers a string parameter followed by
+absent. `size` still infers `Effect[int, never, { file: { readFile: string -> bytes },
+stat: { sizeOf: bytes -> int } }]`. `measure` infers a string parameter followed by
 that same closed Effect type.
 
 This pair supports D9's promise at the source level: ordinary composition writes
-no Effect parameters. Foreign declarations still write rows because those types
+no Effect parameters. Service declarations still write rows because those types
 specify the host interface. Removing them would remove the promise, not infer it.
 The pair does not prove that an eventual checker implements inference correctly.
 
@@ -186,14 +186,14 @@ alike, but these positions do not share a member production.
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-foreign readFile : string -> { file: readFile: string -> string }
+service file : { readFile: string -> string } host
 
-load : string -> Effect<{ file: readFile: string -> string }, (ParseError | NoSuchFile), string>
+load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
     true -> fail(ParseError { message: "empty path", line: 0 }),
-    false -> readFile(path)
+    false -> file.readFile(path)
   }
 }
 
@@ -203,11 +203,11 @@ partial = match load("in.txt") {
 ```
 
 `load` can succeed with a string or fail with either declared tag. Its signature
-makes P26's union syntax visible and checks the inferred type. The foreign
+makes P26's union syntax visible and checks the inferred type. The service
 returns text. It does not manufacture a typed failure merely by returning an
 error-shaped value; `fail` introduces the typed-error channel.
 
-`partial` infers `Effect<{ file: readFile: string -> string }, NoSuchFile, string>`.
+`partial` infers `Effect<{ file: { readFile: string -> string } }, NoSuchFile, string>`.
 The success path and the recovery arm both produce strings. Handling `ParseError`
 removes that tag; `NoSuchFile` remains under S2. Ignoring `line` is allowed by S6.
 There is no `main`, so S4 does not reject this fragment.
@@ -226,8 +226,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-foreign readFile : string -> { file: readFile: string -> string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service file : { readFile: string -> string } host
+service out : { printLine: string -> unit } host
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),
@@ -238,21 +238,21 @@ parse = text -> match text == "" {
 }
 
 main = do {
-  raw <- readFile("in.txt"),
+  raw <- file.readFile("in.txt"),
   line <- match parse(raw) {
     ParseError { message: m } -> succeed(Line { number: 0, text: m }),
     NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
   },
-  printLine(line.text)
+  out.printLine(line.text)
 }
 ```
 
 `parse` infers `string -> Effect<never, (ParseError | NoSuchFile), Text>` from
 its success and failure branches. No annotation adds imaginary failure tags.
-The foreign returns a string, matching `parse`'s input.
+The service returns a string, matching `parse`'s input.
 
-`main` infers `Effect[unit, never, { file: readFile: string -> string,
-out: printLine: string -> unit }]`. The two recovery arms produce `Text` and
+`main` infers `Effect[unit, never, { file: { readFile: string -> string },
+out: { printLine: string -> unit } }]`. The two recovery arms produce `Text` and
 name both tags. D8/D24 makes S4 a static obligation of P17b `MainDecl`, not an
 annotation on a value. The inferred empty error row satisfies it. The host still
 supplies the requirements. Field access is permitted because `Text` has one
@@ -272,8 +272,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-foreign readFile : string -> { file: readFile: string -> string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service file : { readFile: string -> string } host
+service out : { printLine: string -> unit } host
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),
@@ -284,14 +284,14 @@ parse = text -> match text == "" {
 }
 
 main = do {
-  raw <- readFile("in.txt"),
+  raw <- file.readFile("in.txt"),
   line <- parse(raw),
-  printLine(line.text)
+  out.printLine(line.text)
 }
 ```
 
 `main` infers `Effect[unit, (ParseError | NoSuchFile),
-{ file: readFile: string -> string, out: printLine: string -> unit }]`.
+{ file: { readFile: string -> string }, out: { printLine: string -> unit } }]`.
 That non-empty error row violates S4. The file is rejected before execution,
 even when a particular host result might select `parse`'s successful branch.
 
@@ -403,25 +403,25 @@ names, with no separate conditional construct.
 -- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
 
 main = match work {
-  Stop { message: m } -> printLine("stopped: " ++ m)
+  Stop { message: m } -> out.printLine("stopped: " ++ m)
 }
 
 work = do {
-  printLine("before"),
+  out.printLine("before"),
   fail(Stop { message: "middle step" }),
-  printLine("after")
+  out.printLine("after")
 }
 
 error Stop { message: string }
 
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 ```
 
-`work` infers `Effect<{ out: printLine: string -> unit }, Stop, unit>`.
+`work` infers `Effect<{ out: { printLine: string -> unit } }, Stop, unit>`.
 The failure bypasses its remaining continuation, so the final `printLine` is
 not evaluated. The handler is outside the block and receives the `Stop` value,
 including its message. It removes the only tag, leaving
-`main : Effect<{ out: printLine: string -> unit }, never, unit>`.
+`main : Effect<{ out: { printLine: string -> unit } }, never, unit>`.
 
 The output trace specified by these operations is:
 
@@ -449,13 +449,13 @@ were then derived through their enclosing productions, as described below.
 | P4 | IntLit | a:18, `1` in `add(1)(2)` |
 | P5 | FloatLit | d:18, `2.0` |
 | P6 | StringLit | c:9, `"in.txt"` |
-| P7 | UnitLit | b:10, `()` inside `getName(())` |
+| P7 | UnitLit | b:10, `()` inside `io.getName(())` |
 | P8 | Punct | c:7, brackets in `Effect<...>` |
 | P9 | Op | i:7, `+` |
 | P10 | Escape | i:43, `\n` |
 | P11 | File | a:6, value declaration |
-| P12 | Decl | b:5, foreign declaration |
-| P13 | ForeignDecl | c:4, `foreign readFile` |
+| P12 | Decl | b:5, service declaration |
+| P13 | ServiceDecl | c:4, `service file` |
 | P14 | TypeDecl | d:4, `type Shape` |
 | P15 | Constructor | d:5, `Circle` declaration |
 | P16 | ErrorDecl | e:4, `error ParseError` |
@@ -466,7 +466,7 @@ were then derived through their enclosing productions, as described below.
 | P19 | Field | d:7, declared `width: float` |
 | P19a | PayloadField | d:18, constructed `width: 2.0` |
 | P20 | Type | a:5, `int -> int -> int` |
-| P21 | LabelType | c:4, `file: readFile: string -> bytes` |
+| P21 | LabelType | c:4, `file: { readFile: string -> bytes }` |
 | P22 | ArrowType | a:5, `int -> int -> int` |
 | P23 | SimpleType | a:8, `string` |
 | P24 | AppType | c:7, `Effect<...>` |
@@ -481,7 +481,7 @@ were then derived through their enclosing productions, as described below.
 | P33 | Match | e:18, `match load(...)` |
 | P34 | Arm | e:19, `ParseError ... -> succeed(m)` |
 | P35 | DoBlock | j:10, `work = do` |
-| P36 | Step | c:9, `raw <- readFile(...)` |
+| P36 | Step | c:9, `raw <- file.readFile(...)` |
 | P37 | OpExpr | i:7, `1 + 2` |
 | P38 | Unary | i:19, `-5` |
 | P39 | Postfix | a:18, `add(1)(2)` |
@@ -513,11 +513,11 @@ rejected files are syntactically derivable; rejection is a static-rule result.
 | Files | Declarations and expression derivations |
 |---|---|
 | a | P11/P12 select P17a signatures and P17 bindings. Lambdas use P30/P31/P32; calls use P37/P38/P39/P40/P41; strings, integers, and names use P44. |
-| b | P13 signatures use P20/P22/P25/P21. P17's body selects P35; binds and the final bare step use P36. `getName(())` derives a P7 atom inside P41. |
-| c, ci | Foreigns use P13. c alone has P17a, whose Effect application is P24 and whose requirements are P25; the tail `r` is P27. Both bodies use P31/P35/P36/P41. |
+| b | P13 signatures use P20/P22/P25/P21. P17's body selects P35; binds and the final bare step use P36. `io.getName(())` derives a P7 atom inside P41. |
+| c, ci | Service declarations use P13. c alone has P17a, whose Effect application is P24 and whose requirements are P25; the tail `r` is P27. Both bodies use P31/P35/P36/P41. |
 | d, h | P14/P15 declare constructors through P18/P19. Signatures use P17a and P22. Matching uses P33/P34 with P46/P47/P48/P49/P50. Multiplication uses P37. d's construction uses P39/P40/P42/P19a; its floats use P44/P5. |
 | e | Errors use P16/P18/P19. The signature uses P17a/P24/P26/P25. Lambdas and nested matches use P31/P33/P34. Boolean pattern names use P48. `fail` and `succeed` are P51 names called through P41. Error payloads use P42/P19a. |
-| f, g | Errors, the ADT, foreigns, lambdas, matches, and payloads use the same paths as d/e. P17b declares `main`. Its block uses P35/P36; `.text` uses P43. f's recovery is a P33 expression inside a step. |
+| f, g | Errors, the ADT, services, lambdas, matches, and payloads use the same paths as d/e. P17b declares `main`. Its block uses P35/P36; `.text` uses P43. f's recovery is a P33 expression inside a step. |
 | i | P17a/P17 generate signatures and bindings. P37 contains every binary operator. P38 generates unary minus; P45 generates the grouped subtraction. P6/P10 generate the escaped string. The boolean match uses P33/P34/P48. |
 | j | P17b's body selects P33 and P17's body selects P35. Bare calls are P36 steps. The error uses P16/P18/P19; construction uses P42/P19a. The handler uses P49/P50 and concatenation uses P37. |
 
@@ -553,7 +553,7 @@ Static review also checks the intended outcomes:
   violation because it is a fragment. f and j remove all their program tags.
 - Recovery arms preserve their scrutinee's success type: strings in e, `Text`
   in f, and unit in j. All do steps are Effects under S10.
-- Foreign labels are unique per file, and each entry names its declared
+- Service labels are unique per file, and each entry names its declared
   primitive under S9. Value annotations are checks, not required input to
   inference. Only Effect heads a written type application under S11.
 

@@ -7,8 +7,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-foreign readFile : string -> { file: readFile: string -> string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service file : { readFile: string -> string } host
+service out : { printLine: string -> unit } host
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),
@@ -19,10 +19,10 @@ parse = text -> match text == "" {
 }
 
 main = do {
-  raw <- readFile("in.txt"),
+  raw <- file.readFile("in.txt"),
   line <- match parse(raw) {
     ParseError { message: m } -> succeed(Line { number: 0, text: m }),
     NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
   },
-  printLine(line.text)
+  out.printLine(line.text)
 }

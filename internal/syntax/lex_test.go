@@ -36,12 +36,12 @@ func TestLexOperatorsAndComments(t *testing.T) {
 }
 
 func TestLexVocabularyAndLocations(t *testing.T) {
-	source := "foreign type error main do match true false Effect never int string bool float unit bytes\nλ = 1"
+	source := "service type error main do provide match true false Effect never int string bool float unit bytes foreign\nλ = 1"
 	tokens, diagnostics := syntax.Lex("names.quill", source)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
-	want := []syntax.Kind{syntax.Foreign, syntax.Type, syntax.Error, syntax.Main, syntax.Do, syntax.Match, syntax.True, syntax.False, syntax.Effect, syntax.Never, syntax.Int, syntax.String, syntax.Bool, syntax.Float, syntax.Unit, syntax.Bytes, syntax.LowerName, syntax.Assign, syntax.IntLit, syntax.EOF}
+	want := []syntax.Kind{syntax.Service, syntax.Type, syntax.Error, syntax.Main, syntax.Do, syntax.Provide, syntax.Match, syntax.True, syntax.False, syntax.Effect, syntax.Never, syntax.Int, syntax.String, syntax.Bool, syntax.Float, syntax.Unit, syntax.Bytes, syntax.LowerName, syntax.LowerName, syntax.Assign, syntax.IntLit, syntax.EOF}
 	var got []syntax.Kind
 	for _, token := range tokens {
 		got = append(got, token.Kind)
@@ -49,8 +49,8 @@ func TestLexVocabularyAndLocations(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("kinds=%v", got)
 	}
-	if tokens[17].Span.Start.Line != 2 || tokens[17].Span.Start.Column != 3 || tokens[17].Text != "=" {
-		t.Fatalf("rune column=%+v", tokens[17])
+	if tokens[19].Span.Start.Line != 2 || tokens[19].Span.Start.Column != 3 || tokens[19].Text != "=" {
+		t.Fatalf("rune column=%+v", tokens[19])
 	}
 }
 

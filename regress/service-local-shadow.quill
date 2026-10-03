@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: service-local-shadow
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: A local parameter with a service's top-level name shadows the service during field selection.
+service users : { count: unit -> int } host
+count : { count: int } -> int
+count = users -> users.count
+main = succeed(count({ count: 7 }))

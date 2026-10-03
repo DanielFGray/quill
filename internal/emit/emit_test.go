@@ -11,7 +11,6 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
-	"quill/internal/types"
 )
 
 func TestCleanExamplesEmit(t *testing.T) {
@@ -38,8 +37,8 @@ func TestCleanExamplesEmit(t *testing.T) {
 			if src == "" {
 				t.Fatal("empty emission")
 			}
-			if strings.Contains(src, "throw new Error(\"foreign") {
-				t.Fatalf("foreign surface failed:\n%s", src)
+			if strings.Contains(src, "throw new Error(\"service") {
+				t.Fatalf("service surface failed:\n%s", src)
 			}
 		})
 	}
@@ -212,18 +211,82 @@ area = shape -> match shape {
 
 func TestDoBlockUsesFlatMap(t *testing.T) {
 	program := checkSource(t, "doblock.quill", `
-foreign getName : unit -> { io: getName: unit -> string }
-foreign countChars : string -> { count: countChars: string -> int }
+service io : { getName: unit -> string } host
+service count : { countChars: string -> int } host
 
 title = do {
-  name <- getName(()),
-  countChars(name)
+  name <- io.getName(()),
+  count.countChars(name)
 }
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, "FlatMap")
 	assertContains(t, src, "Service(\"io\")")
 	assertContains(t, src, "Service(\"count\")")
+}
+
+func TestQualifiedServicesKeepMethodNamesOutOfTheGlobalScope(t *testing.T) {
+	program := checkFile(t, "../../regress/service-qualified-reads.quill")
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const exit = run(new Map([
+  ["left", { find() { return 20; } }],
+  ["right", { find() { return 22; } }],
+]));
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
+process.stdout.write(String(value));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if strings.TrimSpace(string(output)) != "42" {
+		t.Fatalf("qualified service result = %q, want 42", output)
+	}
+}
+
+func TestHostServiceAdaptsQuillCallbackAtNodeBoundary(t *testing.T) {
+	program := checkFile(t, "../../regress/emit-service-callback.quill")
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const host = new Map([["array", {
+  map(callback, _values) {
+    return { _tag: "Cons", head: callback(4, 6), tail: { _tag: "Nil" } };
+  },
+}]]);
+const exit = run(host);
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
+process.stdout.write(JSON.stringify([value.head, value.tail._tag]));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
+	}
+	if strings.TrimSpace(string(output)) != `[10,"Nil"]` {
+		t.Fatalf("host callback result = %q, want [10,\"Nil\"]", output)
+	}
 }
 
 func TestOperators(t *testing.T) {
@@ -239,24 +302,6 @@ eq = sum == 3
 	assertContains(t, src, `(-5)`)
 	assertContains(t, src, `$dataEqual(sum, 3)`)
 	assertContains(t, src, `$force`)
-}
-
-func TestForeignCallbackAdapter(t *testing.T) {
-	// Parentheses are union syntax in Quill, so a function-typed domain cannot be
-	// written in source. Build the foreign binding's type directly: the host
-	// apply takes a curried Quill callback and one int.
-	callback := types.Arrow(types.Int, types.Int)
-	hostFn := types.Arrow(callback, types.Arrow(types.Int, types.Int))
-	surface := types.Member("apply", hostFn, types.RowEmpty{})
-	cap := types.Record(types.Member("fn", types.Record(surface), types.RowEmpty{}))
-	effect := types.EffectOf(cap, types.RowEmpty{}, types.Int)
-	declared := types.Arrow(callback, types.Arrow(types.Int, effect))
-	program := &checker.Program{
-		Bindings: []checker.Binding{{Name: "apply", Type: declared}},
-	}
-	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "$adapt(")
-	assertContains(t, src, `Service("fn")`)
 }
 
 func TestMainRunsUnderNode(t *testing.T) {
@@ -282,7 +327,7 @@ const exit = run(host);
 const [value, ok] = exit.value();
 if (!ok) {
   const [cause] = exit.cause();
-  console.error("failed", cause);
+  console.error("failed", cause.toString());
   process.exit(1);
 }
 process.stdout.write(JSON.stringify(lines));
@@ -307,6 +352,112 @@ process.stdout.write(JSON.stringify(lines));
 		if lines[i] != want[i] {
 			t.Fatalf("lines = %#v, want %#v", lines, want)
 		}
+	}
+}
+
+func TestProvideLayersRunUnderNodeAndReleaseInReverseOrder(t *testing.T) {
+	program := checkFile(t, "../../regress/provide-layers.quill")
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, "Scoped(FlatMap(")
+	assertContains(t, src, `"db", $provided0.db)`)
+	assertContains(t, src, `"users", $provided1.users)`)
+	assertContains(t, src, `"orders", $provided2.orders)`)
+	assertContains(t, src, "AcquireRelease(")
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const events = [];
+const logger = {
+  writeLog(message) { events.push(message); return null; },
+  writeDb(id) { events.push("db:" + id); return null; },
+};
+const exit = run(new Map([["logger", logger]]));
+const [value, ok] = exit.value();
+if (!ok) {
+  const [cause] = exit.cause();
+  console.error("failed", cause.toString());
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(events));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
+	}
+	want := `["db:7","release orders","release users","release db"]`
+	if strings.TrimSpace(string(output)) != want {
+		t.Fatalf("events = %s, want %s", output, want)
+	}
+}
+
+func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
+	program := checkFile(t, "../../regress/service-quill-default.quill")
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `Scoped(FlatMap(`)
+	assertContains(t, src, `Provide(main, "logger", $provided1.logger)`)
+	if strings.Contains(src, "$default0 !== undefined") || strings.Contains(src, "defaultProxy") {
+		t.Fatal("service default lowering still uses a lazy proxy")
+	}
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const events = [];
+const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause()); process.exit(1); }
+process.stdout.write(JSON.stringify(events));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if strings.TrimSpace(string(output)) != `["build audit","build logger"]` {
+		t.Fatalf("default build events = %q, want dependency order", output)
+	}
+}
+
+func TestQuillServiceDefaultBuildsAtMainEntryEvenWhenReadBranchDoesNotRun(t *testing.T) {
+	program := checkFile(t, "../../regress/service-quill-default-eager.quill")
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "program.mjs")
+	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	runnerSrc := `
+import { run } from "./program.mjs";
+const events = [];
+const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const [value, ok] = exit.value();
+if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
+process.stdout.write(JSON.stringify(events));
+`
+	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if strings.TrimSpace(string(output)) != `["build audit","build logger"]` {
+		t.Fatalf("main's unused-branch default events = %q, want the eager build", output)
 	}
 }
 

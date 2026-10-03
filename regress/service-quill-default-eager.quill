@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: service-quill-default-eager
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: A Quill default required by main is built at main entry even when its branch does not read the service.
+service logger : { writeLog: string -> unit } default defaultLogger
+service audit : { record: string -> unit } default defaultAudit
+service observer : { record: string -> unit } host
+defaultAudit : Effect<{ observer: { record: string -> unit } }, never, { audit: { record: string -> unit } }>
+defaultAudit = do {
+  observer.record("build audit"),
+  succeed({ audit: { record: message -> () } })
+}
+defaultLogger : Effect<{ audit: { record: string -> unit }, observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
+defaultLogger = do {
+  audit.record("default built"),
+  observer.record("build logger"),
+  succeed({ logger: { writeLog: message -> () } })
+}
+main = match (1 == 2) {
+  true -> logger.writeLog("unreachable read"),
+  false -> succeed(())
+}

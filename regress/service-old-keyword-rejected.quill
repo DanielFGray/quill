@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: service-old-keyword-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P17 ValueDecl
+-- feature: service-declarations
+-- role: must-reject
+foreign logger : { logger: { writeLog: string -> unit } } host

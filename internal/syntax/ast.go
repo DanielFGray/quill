@@ -58,12 +58,13 @@ type TypeSig struct {
 	Type        types.Type
 	Constraints []ProtocolConstraint
 }
-type ForeignDecl struct {
-	Span        Span
-	Public      bool
-	Name        string
-	Type        types.Type
-	Constraints []ProtocolConstraint
+type ServiceDecl struct {
+	Span    Span
+	Public  bool
+	Name    string
+	Type    types.Type
+	Host    bool
+	Default string
 }
 
 // ProtocolConstraint is syntax retained for the checker; parsing does not
@@ -162,7 +163,7 @@ func (*ValueDecl) declaration()     {}
 func (*RecDecl) declaration()       {}
 func (*MainDecl) declaration()      {}
 func (*TypeSig) declaration()       {}
-func (*ForeignDecl) declaration()   {}
+func (*ServiceDecl) declaration()   {}
 func (*TypeDecl) declaration()      {}
 func (*ErrorDecl) declaration()     {}
 func (*ImportDecl) declaration()    {}
@@ -237,6 +238,11 @@ type DoExpr struct {
 	ExprInfo
 	Steps []Step
 }
+type ProvideExpr struct {
+	ExprInfo
+	Layers Expr
+	Body   Expr
+}
 type LetExpr struct {
 	ExprInfo
 	Bindings []LetBinding
@@ -287,16 +293,17 @@ type Step struct {
 	Value   Expr
 }
 
-func (*Name) expression()       {}
-func (*Literal) expression()    {}
-func (*Lambda) expression()     {}
-func (*Call) expression()       {}
-func (*Construct) expression()  {}
-func (*RecordExpr) expression() {}
-func (*Select) expression()     {}
-func (*Unary) expression()      {}
-func (*Binary) expression()     {}
-func (*MatchExpr) expression()  {}
-func (*DoExpr) expression()     {}
-func (*LetExpr) expression()    {}
-func (*IfExpr) expression()     {}
+func (*Name) expression()        {}
+func (*Literal) expression()     {}
+func (*Lambda) expression()      {}
+func (*Call) expression()        {}
+func (*Construct) expression()   {}
+func (*RecordExpr) expression()  {}
+func (*Select) expression()      {}
+func (*Unary) expression()       {}
+func (*Binary) expression()      {}
+func (*MatchExpr) expression()   {}
+func (*DoExpr) expression()      {}
+func (*ProvideExpr) expression() {}
+func (*LetExpr) expression()     {}
+func (*IfExpr) expression()      {}

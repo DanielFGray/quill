@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 func TestVLQKnownValues(t *testing.T) {
@@ -74,9 +75,9 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	lines := strings.Split(source, "\n")
 	atSource := func(line, col int) string { return lines[line][col:] }
 
-	want := map[string]string{"Fail": "fail(", "CatchTag": "ParseError {", "Service": "foreign readFile", "Sync": "foreign readFile"}
+	want := map[string]string{"Fail": "fail(", "CatchTag": "ParseError {", "Service": "file.readFile"}
 	found := map[string]int{}
-	for _, m := range regexp.MustCompile(`\b(Fail|CatchTag|Service|Sync)\(`).FindAllStringSubmatchIndex(js, -1) {
+	for _, m := range regexp.MustCompile(`\b(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
 		name := js[m[2]:m[3]]
 		pos := base + m[0]
 		line := strings.Count(module.JS[:pos], "\n")
@@ -109,8 +110,16 @@ func declarations(t *testing.T, source string) map[string]syntax.Span {
 		switch d := d.(type) {
 		case *syntax.ValueDecl:
 			spans[d.Name] = d.Span
-		case *syntax.ForeignDecl:
-			spans[d.Name] = d.Span
+		case *syntax.ServiceDecl:
+			record := d.Type.(types.RecordType)
+			for row := record.Row(); ; {
+				method, ok := row.(types.RowExtend)
+				if !ok {
+					break
+				}
+				spans[method.Label] = d.Span
+				row = method.Tail()
+			}
 		}
 	}
 	return spans

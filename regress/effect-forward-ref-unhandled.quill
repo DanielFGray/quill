@@ -9,14 +9,14 @@
 error Stop { message: string }
 error Halt { code: int }
 
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 
 main = match work {
-  Stop { message: m } -> printLine(m)
+  Stop { message: m } -> out.printLine(m)
 }
 
 work = do {
-  printLine("before"),
+  out.printLine("before"),
   match 1 == 1 {
     true -> fail(Stop { message: "stop" }),
     false -> fail(Halt { code: 1 })

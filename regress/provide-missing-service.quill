@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: provide-missing-service
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing service db at main
+-- feature: service-declarations
+-- role: must-reject
+service db : { getDb: unit -> int }
+main = db.getDb(())

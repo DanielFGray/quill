@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: grammar-p13-service-upper
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P13 ServiceDecl
+-- feature: service-declarations
+-- role: must-reject
+-- note: FIX of P13 — UpperName service stays refused
+service ReadFile : { readFile: string -> bytes } host

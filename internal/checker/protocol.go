@@ -33,8 +33,6 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			c.validateProtocolConstraints(declaration.Constraints)
 		case *syntax.TypeSig:
 			c.validateProtocolConstraints(declaration.Constraints)
-		case *syntax.ForeignDecl:
-			c.validateProtocolConstraints(declaration.Constraints)
 		}
 	}
 	for _, declaration := range declarations {
@@ -233,8 +231,6 @@ func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 		case *syntax.MainDecl:
 			validate(declaration.Constraints)
 		case *syntax.TypeSig:
-			validate(declaration.Constraints)
-		case *syntax.ForeignDecl:
 			validate(declaration.Constraints)
 		case *syntax.ProtocolDecl:
 			validate(declaration.Requires)
@@ -437,6 +433,9 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		for _, step := range expression.Steps {
 			c.elaborateDictionaries(step.Value, assumptions)
 		}
+	case *Provide:
+		c.elaborateDictionaries(expression.LayersExpr, assumptions)
+		c.elaborateDictionaries(expression.Body, assumptions)
 	}
 }
 

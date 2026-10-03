@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: service-provide-overrides-defaults
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+service logger : { writeLog: string -> unit } host
+service clock : { now: unit -> int } default defaultClock
+defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
+defaultClock = succeed({ clock: { now: ignored -> 0 } })
+loggerOverride : Effect<{}, never, { logger: { writeLog: string -> unit } }>
+loggerOverride = succeed({ logger: { writeLog: message -> () } })
+clockOverride : Effect<{}, never, { clock: { now: unit -> int } }>
+clockOverride = succeed({ clock: { now: ignored -> 1 } })
+main = provide { loggerOverride, clockOverride } in do { logger.writeLog("override"), clock.now(()) }

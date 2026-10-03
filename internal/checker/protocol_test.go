@@ -349,6 +349,11 @@ func findProtocolUse(expression Expr, method bool) Expr {
 				return found
 			}
 		}
+	case *Provide:
+		if found := findProtocolUse(expression.LayersExpr, method); found != nil {
+			return found
+		}
+		return findProtocolUse(expression.Body, method)
 	}
 	return nil
 }

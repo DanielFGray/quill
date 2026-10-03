@@ -279,6 +279,9 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 			}
 		}
 		return out
+	case *syntax.ProvideExpr:
+		out := referencesAt(n.Layers, bound, deferred)
+		return append(out, referencesAt(n.Body, bound, deferred)...)
 	}
 	return nil
 }

@@ -4,14 +4,14 @@
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-foreign readFile : string -> { file: readFile: string -> string }
+service file : { readFile: string -> string } host
 
-load : string -> Effect<{ file: readFile: string -> string }, (ParseError | NoSuchFile), string>
+load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
     true -> fail(ParseError { message: "empty path", line: 0 }),
-    false -> readFile(path)
+    false -> file.readFile(path)
   }
 }
 

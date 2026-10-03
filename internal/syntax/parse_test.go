@@ -80,8 +80,8 @@ var productionCases = []productionCase{
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
-	{"P12", "foreign getName:{io:{getName:unit->string}}", "foreign getName={io:{getName:(unit -> string)|never}|never}"},
-	{"P13", "foreign readFile:{file:{readFile:string->bytes}}", "foreign readFile={file:{readFile:(string -> bytes)|never}|never}"},
+	{"P12", "service io:{getName:unit->string} host", "service io={getName:(unit -> string)|never}host"},
+	{"P13", "service file:{readFile:string->bytes} host", "service file={readFile:(string -> bytes)|never}host"},
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
 	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
 	{"P14b", "protocol Functor<f>{map:int}", "protocol Functor<f>{map:int}"},
@@ -91,7 +91,7 @@ var productionCases = []productionCase{
 	{"P14f", "implement Functor<List>{map=x->x}", "implement Functor<List>{map=lambda(x,name(x))}"},
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
-	{"P13a", "foreign fold:Foldable<f> => int", "foreign fold=[Foldable<var(f)>]=>int"},
+	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
 	{"P17", "size=1", "value size=int(1)"},
@@ -117,6 +117,7 @@ var productionCases = []productionCase{
 	{"P30a", "x=let a=1 in a", "value x=let[a=int(1)](name(a))"},
 	{"P30b", "x=let a=1,b=2 in b", "value x=let[a=int(1),b=int(2)](name(b))"},
 	{"P30c", "x=if 1==1 then 2 else 3", "value x=if(==(int(1),int(1)),int(2),int(3))"},
+	{"P30d", "x=provide layers in effect", "value x=provide(name(layers),name(effect))"},
 	{"P31", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P32", "x=a->a", "value x=lambda(a,name(a))"},
 	{"P33", "x=match a{}", "value x=match(name(a),)"},
@@ -145,8 +146,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 73 {
-		t.Fatalf("have %d cases, want 73", len(productionCases))
+	if len(productionCases) != 74 {
+		t.Fatalf("have %d cases, want 74", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -313,7 +314,7 @@ func TestAnnotationIsWrittenOnce(t *testing.T) {
 }
 
 func TestD28aAndReservedNames(t *testing.T) {
-	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "foreign main:int",
+	for _, source := range []string{"x=+", "x=1->2", "x=f(x)->y", "x=main", "service main:int",
 		// New expression keywords must not continue as application arguments.
 		"let = 1", "rec = 1", "x = let", "x = rec", "let f = 1", "let rec main = 1",
 		"in = 1", "x = in", "if = 1", "then = 1", "else = 1"} {
@@ -341,22 +342,18 @@ func TestD28aAndReservedNames(t *testing.T) {
 	}
 }
 
-// A `foreign` declaration's row entry holds a RECORD, not a function (D34). The
-// parser produced this shape before D34, so what is asserted here is that the
-// value under the capability label is a row chain ending in the empty row rather
-// than an arrow, which is the fact D34 turns on.
-func TestCapabilityHoldsARecord(t *testing.T) {
-	capability := oneCapability(t, "foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }")
-	if capability.Label != "file" {
-		t.Fatalf("the capability is labelled %q, want file", capability.Label)
+// The declaration names the service label, while its type contains only the
+// record surface that label provides.
+func TestServiceDeclNamesItsRecordSurface(t *testing.T) {
+	file, diagnostics := syntax.Parse("service.quill", "service fileOps : { readFile: string -> bytes, sizeOf: bytes -> int }")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
 	}
-	if _, isFunc := capability.Value().(types.Func); isFunc {
-		t.Fatal("the row entry's value is an arrow: this is the D5 shape D34 replaced")
+	service := file.Declarations[0].(*syntax.ServiceDecl)
+	if service.Name != "fileOps" {
+		t.Fatalf("service name = %q, want fileOps", service.Name)
 	}
-	if _, ok := capability.Value().(types.RecordType); !ok {
-		t.Fatalf("the capability's value is %s, not a record type", types.Print(capability.Value()))
-	}
-	surface := closedRow(t, capability.Value(), "the capability's surface")
+	surface := closedRow(t, service.Type, "service surface")
 	if got := labels(surface); got != "readFile,sizeOf" {
 		t.Fatalf("the surface has members %s, want readFile,sizeOf", got)
 	}
@@ -365,36 +362,6 @@ func TestCapabilityHoldsARecord(t *testing.T) {
 			t.Fatalf("%s is %s, want a function", member.Label, types.Print(member.Type))
 		}
 	}
-	// One capability carries both functions, so a program needing the file
-	// surface declares one entry rather than one entry per function.
-	one := oneCapability(t, "foreign f : { file: { read: string -> bytes } }")
-	if surface := closedRow(t, one.Value(), "a one-function surface"); labels(surface) != "read" {
-		t.Fatalf("a one-function surface has members %s, want read", labels(surface))
-	}
-}
-
-// oneCapability parses a foreign declaration that introduces a single row entry
-// and returns that entry, so a test can read the capability label and then the
-// value standing under it.
-func oneCapability(t *testing.T, source string) types.RowExtend {
-	t.Helper()
-	file, diagnostics := syntax.Parse("capability.quill", source)
-	if len(diagnostics) != 0 {
-		t.Fatal(diagnostics)
-	}
-	declaration, ok := file.Declarations[0].(*syntax.ForeignDecl)
-	if !ok {
-		t.Fatalf("%s parsed as %T, want a foreign declaration", source, file.Declarations[0])
-	}
-	record, ok := declaration.Type.(types.RecordType)
-	if !ok {
-		t.Fatalf("%s parsed as %T, want a record type", source, declaration.Type)
-	}
-	entry, ok := record.Row().(types.RowExtend)
-	if !ok {
-		t.Fatalf("%s did not parse as one row entry, it is %s", source, types.Print(declaration.Type))
-	}
-	return entry
 }
 
 func labels(members []types.Entry) string {
@@ -527,6 +494,8 @@ func children(expr syntax.Expr) []syntax.Expr {
 			out = append(out, step.Value)
 		}
 		return out
+	case *syntax.ProvideExpr:
+		return []syntax.Expr{e.Layers, e.Body}
 	case *syntax.MatchExpr:
 		out := []syntax.Expr{e.Value}
 		for _, arm := range e.Arms {
@@ -822,14 +791,14 @@ func TestNesting5000(t *testing.T) {
 // pair: 5000 levels parse, and excess is a located diagnostic rather than a
 // stack overflow.
 func TestNestingTypes(t *testing.T) {
-	record := "foreign f : " + strings.Repeat("{ a: ", 5000) + "int" + strings.Repeat(" }", 5000)
+	record := "service f : " + strings.Repeat("{ a: ", 5000) + "int" + strings.Repeat(" }", 5000)
 	file, diagnostics := syntax.Parse("record.quill", record)
 	if len(diagnostics) != 0 {
 		t.Fatalf("5000 nested rows: %v", diagnostics)
 	}
 	// Walk to the innermost value rather than printing the type: printing a
 	// 5000-deep row is a failure message nobody can read.
-	innermost, depth := file.Declarations[0].(*syntax.ForeignDecl).Type, 0
+	innermost, depth := file.Declarations[0].(*syntax.ServiceDecl).Type, 0
 	for {
 		record, ok := innermost.(types.RecordType)
 		if !ok {
@@ -845,7 +814,7 @@ func TestNestingTypes(t *testing.T) {
 	if got := types.Print(innermost); got != "int" {
 		t.Fatalf("5000 levels of nesting changed the innermost type to %s", got)
 	}
-	excess := "foreign f : " + strings.Repeat("{ a: ", 10000) + "int" + strings.Repeat(" }", 10000)
+	excess := "service f : " + strings.Repeat("{ a: ", 10000) + "int" + strings.Repeat(" }", 10000)
 	_, diagnostics = syntax.Parse("excess.quill", excess)
 	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
 		t.Fatalf("excess type nesting did not report a normal diagnostic: count=%d", len(diagnostics))
@@ -972,12 +941,18 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub signature "
 			}
 			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
-		case *syntax.ForeignDecl:
-			prefix := "foreign "
+		case *syntax.ServiceDecl:
+			prefix := "service "
 			if d.Public {
-				prefix = "pub foreign "
+				prefix = "pub service "
 			}
-			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
+			suffix := ""
+			if d.Host {
+				suffix = "host"
+			} else if d.Default != "" {
+				suffix = "default " + d.Default
+			}
+			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file)+suffix)
 		case *syntax.ErrorDecl:
 			prefix := "error "
 			if d.Public {
@@ -1154,6 +1129,8 @@ func describeExpr(expr syntax.Expr) string {
 			parts = append(parts, prefix+describeExpr(step.Value))
 		}
 		return "do[" + strings.Join(parts, ",") + "]"
+	case *syntax.ProvideExpr:
+		return "provide(" + describeExpr(e.Layers) + "," + describeExpr(e.Body) + ")"
 	case *syntax.LetExpr:
 		var parts []string
 		for _, binding := range e.Bindings {

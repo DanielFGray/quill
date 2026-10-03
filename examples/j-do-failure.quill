@@ -4,15 +4,15 @@
 -- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
 
 main = match work {
-  Stop { message: m } -> printLine("stopped: " ++ m)
+  Stop { message: m } -> out.printLine("stopped: " ++ m)
 }
 
 work = do {
-  printLine("before"),
+  out.printLine("before"),
   fail(Stop { message: "middle step" }),
-  printLine("after")
+  out.printLine("after")
 }
 
 error Stop { message: string }
 
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host

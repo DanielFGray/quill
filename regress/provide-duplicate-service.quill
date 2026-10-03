@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: provide-duplicate-service
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: duplicate service db
+-- feature: effect-provide-layers
+-- role: must-reject
+service db : { getDb: unit -> int }
+firstDb : Effect<{}, never, { db: { getDb: unit -> int } }>
+firstDb = succeed({ db: { getDb: ignored -> 1 } })
+secondDb : Effect<{}, never, { db: { getDb: unit -> int } }>
+secondDb = succeed({ db: { getDb: ignored -> 2 } })
+bad = provide { firstDb, secondDb } in succeed(1)

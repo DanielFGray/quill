@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-p13-service-lower
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: FIX of P13 — service names a value (LowerName), not a type
+service file : { readFile: string -> bytes } host

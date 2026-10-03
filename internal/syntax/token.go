@@ -27,7 +27,9 @@ const (
 	IntLit
 	FloatLit
 	StringLit
-	Foreign
+	Service
+	Host
+	Default
 	Type
 	Error
 	Main
@@ -43,6 +45,7 @@ const (
 	Implement
 	Requires
 	Do
+	Provide
 	Match
 	True
 	False
@@ -108,10 +111,10 @@ func (k Kind) String() string {
 }
 
 var vocabulary = map[string]Kind{
-	"foreign": Foreign, "type": Type, "error": Error, "main": Main,
+	"service": Service, "host": Host, "default": Default, "type": Type, "error": Error, "main": Main,
 	"let": Let, "rec": Rec, "in": In, "if": If, "then": Then, "else": Else, "import": Import, "pub": Pub,
 	"protocol": Protocol, "implement": Implement, "requires": Requires,
-	"do": Do, "match": Match, "true": True, "false": False,
+	"do": Do, "provide": Provide, "match": Match, "true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,

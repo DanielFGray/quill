@@ -19,16 +19,17 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - Functions emit at their definition arity. A partial call creates a closure at the call
   site. An over-saturated call first applies the defined arity, then applies remaining
   arguments to the returned function.
-- Foreign wrappers all sequence `Service(label)` with `FlatMap`, then lift the host call
-  through `Sync(() => Ok(...))`. `Service(label)` itself is an Effect that yields the
-  capability; it is never treated as the capability object. The host Map is installed by
-  `Run` at the external boundary; no module refers to a `host` global.
+- Service methods are read at qualified call sites. `Service(label)` yields the
+  capability, and the method is applied in Quill's curried convention. `run` wraps
+  declared host methods in the same convention and lifts their plain results through
+  `Sync(() => Ok(...))`; Quill-provided methods already return Effects. The host Map is
+  installed at the external boundary; no module refers to a `host` global.
 - The generator helper is named `gen`, matching the D40 generator form and keeping the
   sequencing code close to ordinary generator syntax. Runtime imports retain the public
   names already used by the JS runtime instead of introducing golden-only aliases.
 - Unit is represented as JS `null` when it crosses a declared function boundary. Thus
-  source `getName(())` emits `getName(null)`: the foreign declaration has a real unit
-  parameter, and the host receives that value. `Map.new(())` emits `MapNew()` because
+  source `io.getName(())` passes `null` to the host method: the service declaration has a
+  real unit parameter. `Map.new(())` emits `MapNew()` because
   `Map.new` is a nullary intrinsic and uses unit only as the source-level call token; its
   runtime constructor declares no value parameter. This is the boundary rule: preserve
   values for declared parameters and erase the unit token for nullary intrinsics.
@@ -77,7 +78,7 @@ runtime updates belong to the runtime/emitter slices; this slice records the int
 - `d-adt-match.js`: `examples/d-adt-match.quill`; ADT, exhaustive switch, `pi`, and pure
   top-level call. This source sets `total` to `area(Rect { width: 2.0, height: 3.0 })`,
   which evaluates to `6.0`.
-- `b-do-block.js`: `examples/b-do-block.quill`; three foreign capabilities in a do block.
+- `b-do-block.js`: `examples/b-do-block.quill`; three service capabilities in a do block.
 - `j-do-failure.js`: `examples/j-do-failure.quill`; failure short-circuits and an Effect
   match handles the typed error.
 - `f-finalized.js`: `examples/f-finalized.quill`; one Effect match handles both error tags.
@@ -87,8 +88,8 @@ runtime updates belong to the runtime/emitter slices; this slice records the int
   mutual recursion without an IIFE.
 - `emit-call-conventions.js`: `regress/emit-call-conventions.quill`; partial and
   over-saturated calls.
-- `foreign-callback.js`: `regress/emit-foreign-callback.quill`; D37 callback passed to a
-  foreign host function.
+- `service-callback.js`: `regress/emit-service-callback.quill`; D37 callback passed to a
+  service host function.
 - `emit-constructor-field-collision.js`: `regress/emit-constructor-field-collision.quill`;
   `_tag` stays distinct from `tag` and `fields` through matches, errors, and map keys.
 - `emit-hazard-order.js`: `regress/emit-hazard-order.quill`; value hazard ordering from

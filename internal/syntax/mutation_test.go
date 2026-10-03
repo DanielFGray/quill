@@ -165,15 +165,36 @@ func mutateSource(source string) ([]stringMutant, error) {
 	}
 	insertDerivation := ""
 	if first.Kind == syntax.LowerName && len(tokens) > 1 && tokens[1].Kind == syntax.Colon {
-		insertDerivation = "the inserted foreign plus the existing name and annotation form P13 ForeignDecl"
+		constrained := false
+		for _, token := range tokens[2:] {
+			if token.Kind == syntax.FatArrow {
+				constrained = true
+				break
+			}
+		}
+		if !constrained {
+			insertDerivation = "the inserted service plus the existing name and annotation form P13 ServiceDecl"
+		}
 	}
 	deleteDerivation := ""
-	if first.Kind == syntax.Foreign && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
-		deleteDerivation = "the remaining name, colon and type form P17a TypeSig"
+	deleteSource := source[:start] + source[end:]
+	if first.Kind == syntax.Service && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
+		deleteDerivation = "removing the service keyword and optional supply clause leaves P17a TypeSig"
+		for i, token := range tokens {
+			if i <= 2 || (token.Kind != syntax.Host && token.Kind != syntax.Default) {
+				continue
+			}
+			clauseEnd := token.Span.End.Offset
+			if token.Kind == syntax.Default && i+1 < len(tokens) {
+				clauseEnd = tokens[i+1].Span.End.Offset
+			}
+			deleteSource = source[:start] + source[end:token.Span.Start.Offset] + source[clauseEnd:]
+			break
+		}
 	}
 	return []stringMutant{
-		{name: "insert-reserved", source: source[:start] + "foreign " + source[start:], derivation: insertDerivation},
-		{name: "delete-token", source: source[:start] + source[end:], derivation: deleteDerivation},
+		{name: "insert-reserved", source: source[:start] + "service " + source[start:], derivation: insertDerivation},
+		{name: "delete-token", source: deleteSource, derivation: deleteDerivation},
 		{name: "duplicate-first-line", source: duplicateLine, derivation: duplicateDerivation},
 		{name: "truncate-mid-token", source: source[:start+1]},
 	}, nil

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: service-default-unbound-layer
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: service logger default layer missingLogger is not declared
+-- feature: service-declarations
+-- role: must-reject
+service logger : { writeLog: string -> unit } default missingLogger
+main = succeed(())

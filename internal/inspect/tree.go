@@ -47,8 +47,8 @@ func declNode(d syntax.Decl) *Node {
 		return valueNode("main", d.Span, false, "main", d.Type, d.Body)
 	case *syntax.TypeSig:
 		return &Node{Kind: "signature", Span: spanOf(d.Span), Public: d.Public, Text: d.Name, Type: types.Print(d.Type)}
-	case *syntax.ForeignDecl:
-		return &Node{Kind: "foreign", Span: spanOf(d.Span), Public: d.Public, Text: d.Name, Type: types.Print(d.Type)}
+	case *syntax.ServiceDecl:
+		return &Node{Kind: "service", Span: spanOf(d.Span), Public: d.Public, Text: d.Name, Type: types.Print(d.Type)}
 	case *syntax.ImportDecl:
 		n := &Node{Kind: "import", Span: spanOf(d.Span), Text: d.Path}
 		for _, name := range d.Names {
@@ -174,7 +174,7 @@ func declarationSpans(file *syntax.File) map[string]syntax.Span {
 			spans[d.Name] = d.Span
 		case *syntax.MainDecl:
 			spans["main"] = d.Span
-		case *syntax.ForeignDecl:
+		case *syntax.ServiceDecl:
 			spans[d.Name] = d.Span
 		}
 	}
@@ -238,8 +238,12 @@ func checkedExpr(e checker.Expr, role string) *Node {
 			n.Children = append(n.Children, &Node{Kind: "field", Span: value.Span, Text: name, Children: []*Node{value}})
 		}
 	case *checker.Select:
-		n.Kind, n.Text = "select", e.Field
-		n.Children = []*Node{checkedExpr(e.Value, "value")}
+		if e.ServiceLabel != "" {
+			n.Kind, n.Text = "service-read", e.ServiceLabel+"."+e.Field
+		} else {
+			n.Kind, n.Text = "select", e.Field
+			n.Children = []*Node{checkedExpr(e.Value, "value")}
+		}
 	case *checker.Unary:
 		n.Kind, n.Text = "unary", e.Operator.String()
 		n.Children = []*Node{checkedExpr(e.Operand, "operand")}

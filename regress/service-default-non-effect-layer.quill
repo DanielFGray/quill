@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: service-default-non-effect-layer
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: service default must have an Effect type
+-- feature: service-declarations
+-- role: must-reject
+service logger : { writeLog: string -> unit } default invalidLogger
+invalidLogger = 1
+main = succeed(())

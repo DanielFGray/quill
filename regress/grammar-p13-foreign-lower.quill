@@ -1,7 +1,0 @@
--- quill-regress
--- id: grammar-p13-foreign-lower
--- outcome: ACCEPTED
--- feature: foreign-declarations
--- role: must-compile
--- note: FIX of P13 — foreign names a value (LowerName), not a type
-foreign readFile : { file: { readFile: string -> bytes } }

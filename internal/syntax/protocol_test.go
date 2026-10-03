@@ -107,7 +107,7 @@ qualified = Functor.map(f, xs)`
 		source string
 		valid  func(*syntax.File) bool
 	}{
-		{`foreign fetch: Foldable<f> => int`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.ForeignDecl).Constraints) == 1 }},
+		{`service io: { fetch: unit -> int } host`, func(f *syntax.File) bool { return f.Declarations[0].(*syntax.ServiceDecl).Host }},
 		{`main: Foldable<f> => int = 1`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.MainDecl).Constraints) == 1 }},
 		{`let rec value: Foldable<f> => int = 1`, func(f *syntax.File) bool { return len(f.Declarations[0].(*syntax.RecDecl).Constraints) == 1 }},
 	} {

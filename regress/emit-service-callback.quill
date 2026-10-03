@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: emit-service-callback
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: ffi
+-- role: must-compile
+-- note: The service host callback receives both arguments in its positional convention.
+service array : { map: (int -> int -> int) -> List<int> -> List<int> } host
+addIndex = value -> index -> value + index
+xs : List<int> = Cons { head: 4, tail: Cons { head: 6, tail: Nil } }
+mapped = array.map(addIndex, xs)
+main = array.map(addIndex, xs)

@@ -45,7 +45,7 @@ func TestExampleCorpus(t *testing.T) {
 			if len(diagnostics) > 0 {
 				t.Fatalf("unexpected diagnostics: %v", diagnostics)
 			}
-			if base == "c-foreign-call.quill" {
+			if base == "c-service-call.quill" {
 				for _, binding := range program.Bindings {
 					if binding.Name != "measure" {
 						continue
@@ -83,9 +83,10 @@ func TestStaticRules(t *testing.T) {
 		{"S8 accepts single constructor field", "type BoxType = | Box { value: int }\nbox = Box { value: 3 }\nvalue = box.value", "S8", false},
 		{"S8 accepts record argument field", "get : { value: int } -> int\nget = record -> record.value", "S8", false},
 		{"S8 rejects multi constructor field", "type T = | A { value: int } | B\nget = t -> t.value", "S8", true},
-		{"S9 accepts one capability", "foreign run : { network: { send: string -> int } }", "S9", false},
-		{"S9 rejects multiple capabilities", "foreign run : { network: { send: string -> int }, disk: { read: string -> bytes } }", "S9", true},
-		{"S9 rejects duplicate capability labels", "foreign send : { network: { send: string -> int } }\nforeign receive : { network: { receive: bytes -> int } }", "S9", true},
+		{"S9 accepts one service", "service network : { send: string -> int } host", "S9", false},
+		{"S9 accepts multiple methods in a surface", "service network : { send: string -> int, receive: bytes -> int } host", "S9", false},
+		{"S7 rejects duplicate service names", "service network : { send: string -> int } host\nservice network : { receive: bytes -> int } host", "S7", true},
+		{"S7 rejects a value with a service name", "service network : { send: string -> int } host\nnetwork = 1", "S7", true},
 		{"S11 accepts declared application", "type Box<a> = | Wrap { value: a }\nx : Box<int> = Wrap { value: 1 }", "S11", false},
 		{"S11 rejects undeclared application", "x : Missing<int> = 1", "S11", true},
 		{"S11 rejects wrong arity", "type Box<a> = | Wrap { value: a }\nx : Box<int,string> = Wrap { value: 1 }", "S11", true},
@@ -111,6 +112,52 @@ func TestStaticRules(t *testing.T) {
 				t.Fatalf("unexpected diagnostics: %v", diagnostics)
 			}
 		})
+	}
+}
+
+func TestLocalValueShadowsServiceLabelInSelection(t *testing.T) {
+	program, diagnostics := checkSource(t, `service users : { count: unit -> int } host
+count : { count: int } -> int
+count = users -> users.count
+main = succeed(count({ count: 7 }))`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
+	}
+	if program.Main == nil {
+		t.Fatal("main was not checked")
+	}
+	if requirements, _, _, ok := types.EffectParts(program.Main.Type); ok {
+		if record, ok := requirements.(types.RecordType); ok && RowHasLabel(record, "users") {
+			t.Fatalf("local selection unexpectedly reads service users: %s", types.Print(requirements))
+		}
+	}
+}
+
+func TestDuplicateServiceNameUsesS7Diagnostic(t *testing.T) {
+	_, diagnostics := checkSource(t, `service network : { send: string -> int } host
+service network : { receive: bytes -> int } host`)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Message == "S7: duplicate declaration" {
+			return
+		}
+	}
+	t.Fatalf("diagnostics = %v, want exact S7 duplicate declaration message", diagnostics)
+}
+
+func TestOrderLayersPreservesAcyclicPrefixAndNamesCycleLabels(t *testing.T) {
+	definitions := map[string]*layerDefinition{
+		"zLayer":   {name: "zLayer", needs: map[string]types.Type{}, provides: []types.Entry{{Label: "ready", Type: types.Int}}},
+		"aLayer":   {name: "aLayer", needs: map[string]types.Type{"ready": types.Int}, provides: []types.Entry{{Label: "later", Type: types.Int}}},
+		"cycleOne": {name: "cycleOne", needs: map[string]types.Type{"cycleTwo": types.Int}, provides: []types.Entry{{Label: "cycleOne", Type: types.Int}}},
+		"cycleTwo": {name: "cycleTwo", needs: map[string]types.Type{"cycleOne": types.Int}, provides: []types.Entry{{Label: "cycleTwo", Type: types.Int}}},
+	}
+	providers := map[string]string{"ready": "zLayer", "later": "aLayer", "cycleOne": "cycleOne", "cycleTwo": "cycleTwo"}
+	ordered, cycles := orderLayers([]string{"zLayer", "aLayer", "cycleOne", "cycleTwo"}, definitions, providers)
+	if got := strings.Join(ordered, ","); got != "zLayer,aLayer" {
+		t.Fatalf("acyclic prefix = %s, want build order zLayer,aLayer", got)
+	}
+	if got := strings.Join(cycles, ","); got != "cycleOne,cycleTwo" {
+		t.Fatalf("cycle labels = %s, want cycleOne,cycleTwo", got)
 	}
 }
 
@@ -160,7 +207,7 @@ main = load("missing")
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
@@ -170,7 +217,7 @@ load = path -> match path == "missing" {
   }
 }
 main = match load("missing") {
-  ParseError { message: m } -> printLine(m)
+  ParseError { message: m } -> out.printLine(m)
 }
 `,
 			wantReject: true,
@@ -180,7 +227,7 @@ main = match load("missing") {
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
@@ -190,8 +237,8 @@ load = path -> match path == "missing" {
   }
 }
 main = match load("missing") {
-  ParseError { message: m } -> printLine(m),
-  NoSuchFile { path: p } -> printLine(p)
+  ParseError { message: m } -> out.printLine(m),
+  NoSuchFile { path: p } -> out.printLine(p)
 }
 `,
 			wantReject: false,
@@ -222,13 +269,13 @@ func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-foreign readFile : string -> { file: readFile: string -> string }
-load : string -> Effect<{ file: readFile: string -> string }, (ParseError | NoSuchFile), string>
+service file : { readFile: string -> string } host
+load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
   false -> match path == "" {
     true -> fail(ParseError { message: "empty", line: 0 }),
-    false -> readFile(path)
+    false -> file.readFile(path)
   }
 }
 partial = match load("in.txt") {
@@ -355,14 +402,14 @@ up = n -> match n == 0 {
 func TestForwardReferenceKeepsEffectType(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 error Stop { message: string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 main = match work {
-  Stop { message: m } -> printLine(m)
+  Stop { message: m } -> out.printLine(m)
 }
 work = do {
-  printLine("before"),
+  out.printLine("before"),
   fail(Stop { message: "x" }),
-  printLine("after")
+  out.printLine("after")
 }
 `)
 	if len(diagnostics) > 0 {

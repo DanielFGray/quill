@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: service-qualified-reads
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: Two services can expose the same method name without creating a global collision.
+service left : { find: unit -> int } host
+service right : { find: unit -> int } host
+main = do {
+  l <- left.find(()),
+  r <- right.find(()),
+  succeed(l + r)
+}

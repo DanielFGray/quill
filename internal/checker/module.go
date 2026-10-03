@@ -110,6 +110,11 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				}
 				continue
 			}
+			for label, service := range dep.checker.services {
+				if RowHasLabel(dep.publicRow, label) {
+					c.services[label] = service
+				}
+			}
 			names := make([]string, 0, len(imp.Names))
 			for _, n := range imp.Names {
 				names = append(names, n.Text)
@@ -215,10 +220,6 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 				public[d.Name] = true
 			}
 		case *syntax.RecDecl:
-			if d.Public || c.publicSigs[d.Name] {
-				public[d.Name] = true
-			}
-		case *syntax.ForeignDecl:
 			if d.Public || c.publicSigs[d.Name] {
 				public[d.Name] = true
 			}

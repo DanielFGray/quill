@@ -8,7 +8,7 @@
 -- note: a match that handles only some error tags leaves the others in E; they must not move into R, where the boundary cannot see them.
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
@@ -20,5 +20,5 @@ load = path -> match path == "missing" {
 }
 
 main = match load("missing") {
-  ParseError { message: m } -> printLine(m)
+  ParseError { message: m } -> out.printLine(m)
 }

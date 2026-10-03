@@ -1,9 +1,0 @@
--- quill-regress
--- id: grammar-p13-foreign-upper
--- outcome: REJECTED
--- phase: parse
--- diagnostic: P13 ForeignDecl
--- feature: foreign-declarations
--- role: must-reject
--- note: FIX of P13 — UpperName foreign stays refused
-foreign ReadFile : { file: { readFile: string -> bytes } }

@@ -19,8 +19,8 @@ func parseModule(t *testing.T, name, source string) *syntax.File {
 
 func TestImportComposesPublicRow(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-foreign readFile : string -> { file: { readFile: string -> bytes } }
-pub load = path -> readFile(path)
+service file : { readFile: string -> bytes } host
+pub load = path -> file.readFile(path)
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { load }
@@ -47,10 +47,10 @@ main = do {
 
 func TestPrivateCapabilityDoesNotReachImporter(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-foreign readFile : string -> { file: { readFile: string -> bytes } }
-foreign writeLog : string -> { log: { writeLog: string -> unit } }
-pub load = path -> readFile(path)
-secret = msg -> writeLog(msg)
+service file : { readFile: string -> bytes } host
+service log : { writeLog: string -> unit } host
+pub load = path -> file.readFile(path)
+secret = msg -> log.writeLog(msg)
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { load }

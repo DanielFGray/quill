@@ -2,12 +2,12 @@
 -- Accepted fragment. All three steps are total; compare j-do-failure.quill.
 -- The value of the block is the value of its last step.
 
-foreign getName : unit -> { io: getName: unit -> string }
-foreign countChars : string -> { count: countChars: string -> int }
-foreign describe : string -> int -> { render: describe: string -> int -> string }
+service io : { getName: unit -> string } host
+service count : { countChars: string -> int } host
+service render : { describe: string -> int -> string } host
 
 title = do {
-  name <- getName(()),
-  n <- countChars(name),
-  describe(name, n)
+  name <- io.getName(()),
+  n <- count.countChars(name),
+  render.describe(name, n)
 }

@@ -46,8 +46,8 @@ position. The only exception is `main` as the head of P17b `MainDecl`.
 This exception does not permit `main` in an expression, a type, or a field.
 
 ```
-do        match     true      false
-type      error     foreign   main
+do        provide   match     true      false
+type      error     service   host     default  main
 let       rec       import    pub
 Effect    never     int       string   bool   float   unit   bytes
 ```
@@ -170,8 +170,8 @@ already known.
 
 ### Types are values, not syntax waiting to be converted (D16)
 
-A `Type` in this grammar is a type value. `foreign fileOps : { file: { readFile:
-string -> bytes } }` parses to a type, not to a syntax node that a later pass
+A `Type` in this grammar is a type value. `service fileOps : { readFile:
+string -> bytes }` parses to a type, not to a syntax node that a later pass
 turns into one. So the grammar has no separate category for a written type:
 P20 is the only type nonterminal, and P13, P17, P17c and P19 all hand a P20 to
 the same consumer. An annotation is not a distinct syntactic thing that gets
@@ -193,9 +193,9 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ImportDecl | ForeignDecl | TypeDecl | ErrorDecl | TypeSig
+P12  Decl          ::= ImportDecl | ServiceDecl | TypeDecl | ErrorDecl | TypeSig
                     | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl | RecDecl
-P13  ForeignDecl   ::= [ "pub" ] "foreign" LowerName Annotation
+P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "host" | "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
                     { "|" Constructor }
@@ -341,7 +341,7 @@ already works is true only when the constructor is the declared one.
 
 A type annotation is optional on a value binding and is a check, not a
 requirement (D9). When it is absent the binding's type is a variable from the
-start, so "optional" does not mean "filled in later" (D16). With `foreign` and
+start, so "optional" does not mean "filled in later" (D16). With `service` and
 the fields of a constructor or an error, it is the only place a type is written
 by hand.
 
@@ -385,66 +385,53 @@ expression, and cannot nest; local non-recursive bindings are P30a. Second,
 whether a plain binding that names itself resolves is a checker question, not a
 grammar one - section 14 records the derivation that settled it.
 
-## 4. `foreign` declarations
+## 4. Services and layers
 
-A `foreign` declaration introduces ONE ROW ENTRY PER CAPABILITY, and that
-entry's value is a BRACED RECORD OF FUNCTIONS (D34, which amends D5).
+A service declaration names a label and its record surface. An optional suffix
+sets the default supply: `host` promises that the host provides the service;
+`default name` names a Quill layer. With no suffix, the service must be supplied
+by an enclosing `provide`. For example:
 
 ```
-foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }
+service file : { readFile: string -> bytes, sizeOf: bytes -> int } host
+service logger : { writeLog: string -> unit } default consoleLogger
 ```
 
-`file` is the capability and its value is the whole surface the host provides
-for that one capability. Adding a function to the surface adds a member of the
-record; it does not add a capability. So a program needing two functions from
-one filesystem declares one capability rather than two, and never has to merge
-two rows to combine them.
+The declaration name is the service label; the record type contains only the
+surface, so the label is not written twice. A surface method is read through its
+service label, such as `file.readFile(path)`, and the read puts `file` in Effect
+R. P43 already parses this as a field selection. During checking, a local value
+shadows a service label as it shadows any top-level name; otherwise a declared
+service label identifies a service read. This gives service reads an explicit
+qualifier without adding a second selection grammar.
 
-**NO PRODUCTION CHANGED.** P21 is `LowerName ":" Type` and takes any type as a
-label's value, and P25 nests, so a record-valued row entry already derived
-before D34. What D34 changes is what a row entry MEANS. D5 read one entry as one
-function; it is now one capability. Section 14 holds the derivation that was
-checked before the amendment.
+A Quill default is an Effect whose R record lists its dependencies and whose A
+record provides one or more services. If main's inferred R needs the service,
+the default is wired at main entry, even when a branch that reads it does not
+run. Its dependencies can come from host services or other defaults. A `provide`
+layer has the same D60 shape, `Effect<{ needs }, e, { provides }>`; it is not a
+function. The checker wires layer requirements to matching output labels, orders
+those layers, and leaves other requirements in R. Explicitly provided services
+take precedence over declaration defaults.
 
-The declaration's type still states the requirement it introduces, so the
-compiler reads the row label out of the type and derives the runtime key from
-the CAPABILITY and its record type: `file`. Nothing else names the key. In
-Effect v4 the equivalent is a string the author writes twice and the runtime
-looks up in a `ReadonlyMap<string, any>` (Context.ts:68 `readonly key: string`,
-Context.ts:471), so a mismatch between the two names is not a type error, it is
-a `Map.get` that returns `undefined` at run time. Here there is no second name
-to get wrong, and D34 makes that stronger rather than weaker: the declaration's
-own name is no longer part of the contract at all, so there is nothing left to
-disagree with the key.
+Inside a scoped `provide` or program `main`, `acquireRelease(acquire, release)`
+registers `release(resource)` with the current Scope. A layer can use it while
+building its output; the release runs when the enclosing scope ends, in reverse
+registration order. The emitter passes the runtime Exit to the scope finalizer
+and adapts the Quill release callback, which does not need to accept that Exit.
 
-One declaration introduces one row entry, and the entry's label must be unique
-across the program's `foreign` declarations (S9). The reason is the settled
-unifier: a row entry is a label with one type, and two entries with the same
-label must have the same type. Under D34 the entry is a record rather than a
-function, so the type is the record and the rule is unchanged in form - one
-label, one type - and a program cannot write two different surfaces under one
-capability.
-
-What D34 removed is the limit the old shape needed. This used to be the
-sentence:
-
-> A service with several methods under one label is not expressible in this
-> grammar. It would need a row-valued entry type and a unifier that merges two
-> rows field-wise when their labels match.
-
-A row-valued entry type is what P21 already accepted, so the limit was never a
-grammar limit and the grammar said so. It is deleted rather than restated, and
-the capability surface is what a host binds: the browser and the server provide
-`file` by different implementations of the same surface, which is D33 tested by
-a program rather than argued about.
+The chosen suffixes follow D61.5's `host` and `default name` sketch, and omission
+means no declared default. The `default` keyword separates the layer name from
+the service record and leaves room for an explicit supply policy.
 
 ## 5. Expressions
 
 ```
-P30  Expr          ::= Lambda | Let | If | Match | DoBlock | OpExpr
+P30  Expr          ::= Lambda | Let | If | Provide | Match | DoBlock | OpExpr
 P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
+P30d Provide       ::= "provide" Expr "in" Expr
 P31  Lambda        ::= Param "->" Expr
 P32  Param         ::= LowerName
 P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
@@ -574,8 +561,8 @@ an open row emits `{ ...base, ...updates }` because its full field set is not
 known at the call site.
 
 `f()` and `f(())` are the same call. There is no zero-argument function; a
-`unit` argument may be left out, and `getName : unit -> string` is called
-`getName()`.
+`unit` argument may be left out, and `io.getName : unit -> string` is called
+`io.getName()`.
 
 ## 6. `do` blocks
 
@@ -584,9 +571,9 @@ iteration protocol, and no `yield` delegation operator.
 
 ```
 title = do {
-  name <- getName(),
-  n <- countChars(name),
-  describe(name, n)
+  name <- io.getName(),
+  n <- count.countChars(name),
+  render.describe(name, n)
 }
 ```
 
@@ -660,9 +647,9 @@ only a program is checked at the boundary.
 ```
 -- excerpt; the full file is example (g)
 main = do {
-  raw <- readFile("in.txt"),
+  raw <- file.readFile("in.txt"),
   line <- parse(raw),
-  printLine(line.text)
+  out.printLine(line.text)
 }
 ```
 
@@ -675,19 +662,19 @@ Handled, the same program compiles:
 
 ```
 main = do {
-  raw <- readFile("in.txt"),
+  raw <- file.readFile("in.txt"),
   line <- match parse(raw) {
     ParseError { message: m } -> succeed(Line { number: 0, text: m }),
     NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
   },
-  printLine(line.text)
+  out.printLine(line.text)
 }
 ```
 
 Now `main : Effect<{ file: { readFile: string -> bytes },
-out: { printLine: string -> unit } }, never, unit>`. The requirements row is not the host's
-business; the host provides it. The error row is the programmer's, and in this
-grammar there is exactly one way to empty it: handle every tag. A builtin that
+out: { printLine: string -> unit } }, never, unit>`. Each requirement is supplied
+by an enclosing provide, a host service, or a Quill default. The error row is the
+programmer's, and in this grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
 this grammar does not have one.
 
@@ -842,21 +829,19 @@ S1   A match whose scrutinee is a value covers every constructor of the
 S2   A match whose scrutinee is an Effect produces the union of its arms' error
      rows. Unhandled tags remain in the result. Partial handling is not an error.
 S3   The scrutinee of a match is a value of a closed ADT, or an Effect.
-S4   If a file declares main, its type is an Effect whose error row is empty. Its
-     requirements row is provided by the host.
+S4   If a file declares main, its type is an Effect whose error row is empty. Each
+     requirement must be supplied by a surrounding provide, a host declaration,
+     or a Quill default.
 S5   Every arm's pattern is an inhabitant of the scrutinee's type. An arm that
      can never match is an error.
 S6   A field pattern may bind any subset of a constructor's fields. The rest are
      ignored.
-S7   Types, constructors, and values share one flat namespace per file. A
-     duplicate name is an error.
+S7   Types, constructors, values, and service names share one flat namespace per
+     file. A duplicate name is an error; local values shadow top-level names.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
-S9   A foreign declaration's type is a braced set with exactly one entry. That
-     entry's label is the capability, its value is a braced set whose every
-     member is an arrow, and the label is unique across the program's foreign
-     declarations. The declaration's own name is not part of the key and need
-     not appear anywhere in the type.
+S9   A service declaration's type is a closed record of function methods. Its
+     declaration name is the service label; service labels are unique.
 S10  Every step expression in a do block is an Effect.
 S11  The head of a type application is a declared name: a reserved type, a type
      declared by P14, or a tag declared by P16. An undeclared name is an error.
@@ -880,6 +865,13 @@ S15  Every name in an ImportDecl refers to a `pub` declaration of the target
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
+S17  A strict value-initialization cycle is rejected.
+S18  `provide` requires a closed record of layers. Each layer is an Effect with
+     a closed R record of service dependencies and a closed, non-empty A record
+     of provided services. Dependencies on services in the layer record create
+     graph edges; the graph must be acyclic and layers build in dependency order.
+     Matching services are removed from the provided Effect's R after types
+     unify. Other R requirements remain and must resolve at main.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -954,16 +946,17 @@ One claim failed, and it was not a claim of any amendment. It was a claim the
 amendments were going to be TESTED with, and it is the reason this section
 exists.
 
-### D34, a capability holds a record
+### D34, services expose a record surface
 
 **The new shape already derives.** Checked against the shipped parser with no
 amendment applied:
 
-    foreign fileOps : { file: { readFile: string -> bytes, sizeOf: bytes -> int } }
+    service fileOps : { readFile: string -> bytes, sizeOf: bytes -> int }
 
-parses, and the `file` entry's value is a row chain ending in the empty row
-rather than an arrow. Three levels of nesting parse too, so the shape is not a
-one-level accident. This confirms D34's own claim rather than assuming it.
+parses directly to a record of methods. `fileOps` is the service label supplied
+by this declaration; it is not repeated as a record key. This follows D34's
+record surface while avoiding the duplicate key in the Effect API that D34
+removed.
 
 **Reachability survives the nesting.** `{ file: { a: int } | r }` keeps `r` as the
 OUTER row's tail. P21 takes a whole `Type` as a label's value, so the nested
@@ -1121,13 +1114,13 @@ Rejected alternatives, and why:
   import state which names arrive (or that they be qualified). Alias
   qualification is not in this grammar, so the brace list is mandatory.
 - ES `import { load } from "..."` — `from` again, and it reads as JavaScript
-  surface; Quill's declarations are keyword-led (foreign, type, let, main).
+  surface; Quill's declarations are keyword-led (service, type, let, main).
 
 ### Pre-amendment: the witness does not derive
 
 Witness: `import "lib.quill" { load }`
 
-1. P11 File → Decl. P12 Decl's alternatives all open with `foreign`, `type`,
+1. P11 File → Decl. P12 Decl's alternatives all open with `service`, `type`,
    `error`, `main`, `let`, or LowerName. `import` is not among them and is not a
    reserved word, so the lexer would emit LowerName("import").
 2. As LowerName, P17 ValueDecl expects `:` or `=` next. The next token is
@@ -1161,7 +1154,7 @@ expects `:` or `=`, and finds LowerName `load`. Does not derive.
 Post-amendment: P17 → `[ "pub" ]` LowerName `=` Expr. The optional `pub` is
 consumed as the reserved word; `load` is the binding name; `1` is P4.
 
-`pub` on ForeignDecl, TypeDecl, ErrorDecl, TypeSig and RecDecl is the same
+`pub` on ServiceDecl, TypeDecl, ErrorDecl, TypeSig and RecDecl is the same
 optional prefix on each production. MainDecl has no `pub`: the program boundary
 is not an export.
 
@@ -1224,9 +1217,12 @@ as `Map<string>` is accepted as an argument to `Functor`.
 `=>` separates constraints from signature types and is distinct from the function
 arrow `->`. One constraint may appear unparenthesized; multiple constraints require
 parentheses. The shared `Annotation` production places the prefix before its `Type`
-on foreign declarations, value/type signatures, `main`, `let rec`, and protocol methods.
+on value/type signatures, `main`, `let rec`, and protocol methods. Service
+declarations use the plain `Type` production.
 Record fields and constructor fields still contain plain `Type`. `(Foldable<f>) =>` is a constraint prefix because and only because its
 closing `)` is immediately followed by `=>`. `(Foldable<f>) -> x` and
 `(Foldable<f>)` remain ordinary grouped types. Qualified method calls such as
-`Functor.map(xs)` need no new production: P43 already parses an uppercase atom
-followed by field access.
+`Functor.map(xs)` and service reads such as `file.readFile(path)` need no new
+production: P43 already parses a name followed by field access. The checker
+uses a local value before a service label, and uses ordinary record selection
+when neither applies.

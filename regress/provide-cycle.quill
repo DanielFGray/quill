@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: provide-cycle
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cyclic service b
+-- feature: effect-provide-layers
+-- role: must-reject
+service a : { getA: unit -> int }
+service b : { getB: unit -> int }
+aLayer : Effect<{ b: { getB: unit -> int } }, never, { a: { getA: unit -> int } }>
+aLayer = succeed({ a: { getA: ignored -> 1 } })
+bLayer : Effect<{ a: { getA: unit -> int } }, never, { b: { getB: unit -> int } }>
+bLayer = succeed({ b: { getB: ignored -> 2 } })
+bad = provide { aLayer, bLayer } in succeed(1)

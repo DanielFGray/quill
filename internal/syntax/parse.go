@@ -97,24 +97,36 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 			return nil, p.fail("P14c ImplementDecl", "implement cannot be marked pub")
 		}
 		return p.readImplementDecl()
-	case Foreign:
+	case Service:
 		p.pos++
-		name, err := p.expect(LowerName, "P13 ForeignDecl")
+		name, err := p.expect(LowerName, "P13 ServiceDecl")
 		if err != nil {
 			return nil, err
 		}
-		typ, constraints, written, err := p.readAnnotation(name)
-		if err != nil {
+		if _, err := p.expect(Colon, "P13 ServiceDecl"); err != nil {
 			return nil, err
 		}
-		if !written {
-			return nil, p.fail("P13 ForeignDecl", "use : here")
+		typ, err := p.readType(false)
+		if err != nil {
+			return nil, err
 		}
 		span := p.span(start)
 		if public {
 			span.Start = pubTok.Span.Start
 		}
-		return &ForeignDecl{Span: span, Public: public, Name: name.Text, Type: typ, Constraints: constraints}, nil
+		decl := &ServiceDecl{Span: span, Public: public, Name: name.Text, Type: typ}
+		if p.token().Kind == Host {
+			p.pos++
+			decl.Host = true
+		} else if p.token().Kind == Default {
+			p.pos++
+			defaultName, defaultErr := p.expect(LowerName, "P13 ServiceDecl")
+			if defaultErr != nil {
+				return nil, defaultErr
+			}
+			decl.Default = defaultName.Text
+		}
+		return decl, nil
 	case Type:
 		return p.readTypeDecl(public, pubTok)
 	case Error:
@@ -143,9 +155,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		return p.readRecDecl(public, pubTok)
 	}
 	if public {
-		return nil, p.fail("P12 Decl", "pub must precede a foreign, type, error, signature, value or let rec declaration")
+		return nil, p.fail("P12 Decl", "pub must precede a service, type, error, signature, value or let rec declaration")
 	}
-	return nil, p.fail("P12 Decl", "start a import, foreign, type, error, signature, main, value or let rec declaration")
+	return nil, p.fail("P12 Decl", "start an import, service, type, error, signature, main, value or let rec declaration")
 }
 
 // P19b ImportDecl.
@@ -858,8 +870,26 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return p.readMatch()
 	case Do:
 		return p.readDo()
+	case Provide:
+		return p.readProvide()
 	}
 	return p.readBinary(1)
+}
+
+func (p *parser) readProvide() (Expr, *Diagnostic) {
+	start := p.take()
+	layers, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(In, "P30d Provide"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ProvideExpr{ExprInfo: p.info(start.Span.Start, body.Info().Span.End), Layers: layers, Body: body}, nil
 }
 
 func (p *parser) readLetExpr() (Expr, *Diagnostic) {
@@ -1320,7 +1350,7 @@ func (p *parser) recover(start int) {
 
 func (p *parser) declarationHead() bool {
 	switch p.token().Kind {
-	case Foreign, Type, Error, Main, Let, Import, Pub:
+	case Service, Type, Error, Main, Let, Import, Pub:
 		return true
 	case LowerName:
 		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon

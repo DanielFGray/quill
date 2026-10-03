@@ -19,13 +19,13 @@ let rec bump = n -> match n == 0 {
   false -> bump(n - 1)
 }
 main = do {
-  printLine("a"),
+  out.printLine("a"),
   succeed(bump(50)),
-  printLine("b"),
+  out.printLine("b"),
   succeed(bump(50)),
-  printLine("c")
+  out.printLine("c")
 }
-foreign printLine : string -> { out: printLine: string -> unit }
+service out : { printLine: string -> unit } host
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "FlatMap") || !strings.Contains(src, "$app") {

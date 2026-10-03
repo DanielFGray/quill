@@ -30,7 +30,7 @@ type Module struct {
 // string `tag`, a Tag() method (so CatchTag can narrow them) and the user's fields
 // nested under `fields`: the value's top level belongs to the runtime, so no field
 // name a program can write changes how a match or CatchTag identifies the value. Top-level
-// bindings are pure IIFEs. Calls stay curried; the only uncurry is at the foreign
+// bindings are pure IIFEs. Calls stay curried; the only uncurry is at the service
 // host boundary, where arity comes from the declared type.
 //
 // Pure expressions are lowered through the runtime's existing FlatMap/Succeed
@@ -102,7 +102,7 @@ func (e *emitter) file(program *checker.Program) {
 		}
 	}
 	e.f("import { force as $force, app as $app, map as $map, list as $list, option as $option, tagged as $tagged, adapt as $adapt } from %s;\n", strconv.Quote(emitterModulePath(e.runtime)))
-	e.f("import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
+	e.f("import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, Scoped, Provide, AcquireRelease, AddFinalizer, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
 	e.str("\n")
 
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
@@ -114,15 +114,6 @@ func (e *emitter) file(program *checker.Program) {
 	}
 	if program.Main != nil {
 		bindings["main"] = *program.Main
-	}
-	// Foreign wrappers are independent and available to every value binding.
-	for _, bind := range program.Bindings {
-		if bind.Imported {
-			continue
-		}
-		if bind.Value == nil {
-			e.binding(bind)
-		}
 	}
 	for _, group := range program.Order {
 		ordered := make([]checker.Binding, 0, len(group))
@@ -139,8 +130,72 @@ func (e *emitter) file(program *checker.Program) {
 	}
 	if program.Main != nil {
 		e.str("export function run($host = new Map()) {\n")
-		e.str("  return Run(main, $host);\n}\n")
+		e.str("  const $services = new Map($host);\n")
+		e.emitHostServices(program.HostServices)
+		e.str("  return Run(Scoped(")
+		e.wireLayers(program.DefaultLayers, 0,
+			func(layer checker.Layer, _ int) { e.effect(layer.Value) },
+			func() { e.str("main") },
+		)
+		e.str("), $services);\n}\n")
 	}
+}
+
+func (e *emitter) emitHostServices(services []checker.HostService) {
+	for i, service := range services {
+		capability := fmt.Sprintf("$host%d", i)
+		e.f("  const %s = $services.get(%s);\n", capability, strconv.Quote(service.Label))
+		e.f("  if (%s !== undefined) $services.set(%s, { ", capability, strconv.Quote(service.Label))
+		for methodIndex, method := range service.Methods {
+			if methodIndex > 0 {
+				e.str(", ")
+			}
+			domains := funcDomains(method.Type)
+			e.f("%s: ", strconv.Quote(method.Label))
+			if len(domains) == 0 {
+				e.str("() => ")
+			}
+			for argIndex := range domains {
+				e.f("($a%d) => ", argIndex)
+			}
+			e.f("(() => { const $value = %s[%s](", capability, strconv.Quote(method.Label))
+			for argIndex, domain := range domains {
+				if argIndex > 0 {
+					e.str(", ")
+				}
+				e.str(e.hostArg(domain, fmt.Sprintf("$a%d", argIndex)))
+			}
+			e.str("); return $value && $value.program ? $value : Sync(() => Ok($value)); })()")
+		}
+		e.str(" });\n")
+	}
+}
+
+type layerEffectEmitter func(checker.Layer, int)
+
+func (e *emitter) wireLayers(layers []checker.Layer, index int, emitLayer layerEffectEmitter, continuation func()) {
+	if index == len(layers) {
+		continuation()
+		return
+	}
+	layer := layers[index]
+	value := fmt.Sprintf("$provided%d", index)
+	e.str("FlatMap(")
+	emitLayer(layer, index)
+	e.f(", (%s) => ", value)
+	e.wireLayerServices(layers, index, layer, value, 0, emitLayer, continuation)
+	e.str(")")
+}
+
+func (e *emitter) wireLayerServices(layers []checker.Layer, layerIndex int, layer checker.Layer, value string, serviceIndex int, emitLayer layerEffectEmitter, continuation func()) {
+	if serviceIndex == len(layer.Provides) {
+		e.wireLayers(layers, layerIndex+1, emitLayer, continuation)
+		return
+	}
+	provided := layer.Provides[serviceIndex]
+	e.str("Provide(")
+	e.wireLayerServices(layers, layerIndex, layer, value, serviceIndex+1, emitLayer, continuation)
+	e.f(", %s, %s.%s)", strconv.Quote(provided.Label), value, provided.Label)
 }
 
 // jsModulePath maps a Quill module path to the ES module the emitter writes.
@@ -194,9 +249,7 @@ func (e *emitter) bindingGroup(group []checker.Binding) {
 }
 
 func (e *emitter) bindingValue(bind checker.Binding, declaration syntax.Span) {
-	if bind.Value == nil {
-		e.foreign(bind, declaration)
-	} else if isEffectType(bind.Type) {
+	if isEffectType(bind.Type) {
 		// Effect descriptors are values: build them, do not Run at binding time.
 		e.effect(bind.Value)
 	} else {
@@ -224,30 +277,50 @@ func (e *emitter) declaration(bind checker.Binding) syntax.Span {
 	return syntax.Span{}
 }
 
-// foreign emits the curried wrapper that calls one host function through its
-// capability. Service and Sync both map to the foreign declaration, which is the
-// Quill text that gave rise to them.
-func (e *emitter) foreign(bind checker.Binding, declaration syntax.Span) {
-	capLabel, hostFn, hostType, ok := foreignSurface(bind.Name, bind.Type)
-	if !ok {
-		e.f("(() => { throw new Error(%s); })", strconv.Quote("foreign "+bind.Name+": bad surface"))
-		return
-	}
-	domains := funcDomains(hostType)
-	arity := len(domains)
-	args := make([]string, arity)
-	if arity == 0 {
+func (e *emitter) serviceRead(label, method string, typ types.Type, span syntax.Span) {
+	domains := funcDomains(serviceCallType(typ))
+	if len(domains) == 0 {
 		e.str("() => ")
 	}
-	for i := 0; i < arity; i++ {
+	args := make([]string, len(domains))
+	for i := range domains {
 		e.f("($a%d) => ", i)
-		args[i] = e.hostArg(domains[i], fmt.Sprintf("$a%d", i))
+		args[i] = fmt.Sprintf("$a%d", i)
 	}
 	e.str("FlatMap(")
-	e.w.at(declaration)
-	e.f("Service(%s), ($cap) => ", strconv.Quote(capLabel))
-	e.w.at(declaration)
-	e.f("Sync(() => Ok($cap[%s](%s))))", strconv.Quote(hostFn), strings.Join(args, ", "))
+	e.w.at(span)
+	e.f("Service(%s), ($cap) => ", strconv.Quote(label))
+	e.serviceApply("$cap["+strconv.Quote(method)+"]", args, 0)
+	e.str(")")
+}
+
+func (e *emitter) serviceApply(function string, args []string, index int) {
+	if index == len(args) {
+		e.str(function)
+		return
+	}
+	if index == len(args)-1 {
+		e.str("$app(")
+		e.str(function)
+		e.f(", %s)", args[index])
+		return
+	}
+	e.str("FlatMap($app(")
+	e.str(function)
+	e.f(", %s), ($serviceFn%d) => ", args[index], index)
+	e.serviceApply(fmt.Sprintf("$serviceFn%d", index), args, index+1)
+	e.str(")")
+}
+
+func (e *emitter) provide(n *checker.Provide) {
+	e.str("Scoped(FlatMap(")
+	e.effect(n.LayersExpr)
+	e.str(", ($layers) => ")
+	e.wireLayers(n.Layers, 0,
+		func(layer checker.Layer, _ int) { e.f("$layers.%s", layer.Name) },
+		func() { e.effect(n.Body) },
+	)
+	e.str("))")
 }
 
 func (e *emitter) hostArg(domain types.Type, name string) string {
@@ -290,6 +363,8 @@ func (e *emitter) effectful(x checker.Expr) {
 		e.letEffect(n)
 	case *checker.If:
 		e.ifEffect(n)
+	case *checker.Provide:
+		e.provide(n)
 	default:
 		e.pureEffect(x)
 	}
@@ -312,6 +387,10 @@ func (e *emitter) pureEffect(x checker.Expr) {
 	case *checker.Update:
 		e.updateEffect(n)
 	case *checker.Select:
+		if n.ServiceLabel != "" {
+			e.serviceRead(n.ServiceLabel, n.Field, n.Info().Type, n.Info().Span)
+			return
+		}
 		e.str("FlatMap(")
 		e.effect(n.Value)
 		e.f(", ($v) => Succeed($v%s))", memberPath(n))
@@ -346,6 +425,9 @@ func (e *emitter) isEager(x checker.Expr) bool {
 	case *checker.Binary:
 		return e.isEager(n.Left) && e.isEager(n.Right)
 	case *checker.Select:
+		if n.ServiceLabel != "" {
+			return true
+		}
 		return e.isEager(n.Value)
 	case *checker.Construct:
 		for _, f := range n.Fields {
@@ -396,6 +478,10 @@ func (e *emitter) eager(x checker.Expr) {
 	case *checker.Lambda:
 		e.lambdaEffect(n)
 	case *checker.Select:
+		if n.ServiceLabel != "" {
+			e.serviceRead(n.ServiceLabel, n.Field, n.Info().Type, n.Info().Span)
+			return
+		}
 		e.str("(")
 		e.eager(n.Value)
 		e.f(")%s", memberPath(n))
@@ -856,6 +942,14 @@ func (e *emitter) callEffect(n *checker.Call) {
 			}
 		}
 	}
+	if named, ok := n.Function.(*checker.Name); ok && named.Text == "acquireRelease" && len(n.Arguments) == 2 {
+		e.str("AcquireRelease(")
+		e.effect(n.Arguments[0])
+		e.str(", ($resource, _exit) => $app(")
+		e.eager(n.Arguments[1])
+		e.str(", $resource))")
+		return
+	}
 	if named, ok := n.Function.(*checker.Name); ok && (named.Text == "succeed" || named.Text == "fail") && len(n.Arguments) == 1 {
 		e.str("FlatMap(")
 		e.effect(n.Arguments[0])
@@ -1106,47 +1200,15 @@ func isConstructorName(name string) bool {
 	return unicode.IsUpper(r)
 }
 
-func foreignSurface(name string, declared types.Type) (capLabel, hostFn string, hostType types.Type, ok bool) {
-	cur := declared
-	for {
-		f, isFunc := cur.(types.Func)
-		if !isFunc {
-			break
-		}
-		cur = f.Codomain()
+func serviceCallType(declared types.Type) types.Type {
+	if function, ok := declared.(types.Func); ok {
+		return types.Arrow(function.Domain(), serviceCallType(function.Codomain()))
 	}
-	requirements, _, _, isEffect := types.EffectParts(cur)
-	if !isEffect {
-		return "", "", nil, false
+	_, _, value, ok := types.EffectParts(declared)
+	if !ok {
+		return declared
 	}
-	record, isRecord := requirements.(types.RecordType)
-	if !isRecord {
-		return "", "", nil, false
-	}
-	row, isRow := record.Row().(types.RowExtend)
-	if !isRow {
-		return "", "", nil, false
-	}
-	capLabel = row.Label
-	surfaceRecord, isRecord := row.Value().(types.RecordType)
-	if !isRecord {
-		return "", "", nil, false
-	}
-	surface, isSurface := surfaceRecord.Row().(types.RowExtend)
-	if !isSurface {
-		return "", "", nil, false
-	}
-	for {
-		if surface.Label == name {
-			return capLabel, name, surface.Value(), true
-		}
-		tail, isTail := surface.Tail().(types.RowExtend)
-		if !isTail {
-			break
-		}
-		surface = tail
-	}
-	return "", "", nil, false
+	return value
 }
 
 func funcDomains(t types.Type) []types.Type {

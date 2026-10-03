@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: service-quill-default
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+service logger : { writeLog: string -> unit } default defaultLogger
+service audit : { record: string -> unit } default defaultAudit
+service observer : { record: string -> unit } host
+defaultAudit : Effect<{ observer: { record: string -> unit } }, never, { audit: { record: string -> unit } }>
+defaultAudit = do {
+  observer.record("build audit"),
+  succeed({ audit: { record: message -> () } })
+}
+defaultLogger : Effect<{ audit: { record: string -> unit }, observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
+defaultLogger = do {
+  audit.record("default built"),
+  observer.record("build logger"),
+  succeed({ logger: { writeLog: message -> () } })
+}
+main = do { logger.writeLog("one"), logger.writeLog("two") }
