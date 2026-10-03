@@ -24,6 +24,10 @@ line. Read it before you claim it.
 To learn what a package is, read its code and its tests. To learn why it is that way,
 read the decision record and `git log` on the file.
 
+Durable knowledge goes where the next agent will see it: a rule every session needs goes in
+this file, and a finding an agent looks up when relevant goes in a prog learning (`-c quill`).
+Not in an agent's private memory, which no other agent can read.
+
 ## Roles, and which one you are
 
 Your task in prog says which.
