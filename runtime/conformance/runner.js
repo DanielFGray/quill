@@ -1,17 +1,14 @@
+import assert from 'node:assert/strict';
 import { concurrency, renderReasons, withRestore } from './concurrency.js';
-// differential.js runs the corpus through the JavaScript runtime and reports what
-// each case ended in, in the same shape run.go reports for the Go runtime, so the
-// two can be compared without either knowing what the other did.
+// runner.js runs each corpus program through the JavaScript runtime and
+// checks the result against the case's literal expected report.
 //
-// The corpus arrives on stdin and no file is ever opened: the Go test that
-// compares the two sides is the only thing that reads cases.json, and handing both
-// sides the same bytes is what makes "the same corpus" mean exactly that. To run
-// this by hand:
+// The corpus arrives on stdin. The Go test gate passes cases.json to this runner;
+// to run it by hand:
 //
-//	node runtime/conformance/differential.js < runtime/conformance/cases.json
+//	node runtime/conformance/runner.js < runtime/conformance/cases.json
 //
-// The vocabulary of program nodes is written down at the top of cases.json. This
-// file and run.go are the two interpreters of that one description.
+// The vocabulary of program nodes is written down at the top of cases.json.
 //
 // The runtime is reached through rt rather than destructured, because the runtime
 // exports a combinator called Map and the host's row of primitives is a Map. Both
@@ -22,11 +19,8 @@ import { concurrency, renderReasons, withRestore } from './concurrency.js';
 import * as rt from '../js/index.js';
 import { dataMapResult } from './data_map.js';
 
-// The corpus's value shapes. A value in the corpus is null, a whole number, text,
-// or one of these, and each side builds its own from the shared description: a Go
-// struct and a JavaScript class, because a value the Go runtime finds by asserting
-// the row to a type has to be a Go type, and the same value in the JavaScript row
-// has to be whatever the key maps to.
+// The corpus's value shapes. A value is null, a whole number, text, or one of
+// these classes.
 class Clock {
   constructor(hour) {
     this.hour = hour;
@@ -109,10 +103,7 @@ function renderValue(value) {
   throw new Error(`a corpus value the harness cannot render back: ${value}`);
 }
 
-// fieldOf reads a named field off a corpus value. The corpus values are the only
-// shapes this harness knows, so the read is a property read here and a type switch
-// in run.go: this is the harness crossing into the language's own idea of what a
-// value is, and the runtime itself never does it.
+// fieldOf reads a named field off one of the corpus's value shapes.
 function fieldOf(value, name) {
   if (value === null || typeof value !== 'object' || !(name in value)) {
     throw new Error(`no corpus value has a field ${JSON.stringify(name)}`);
@@ -124,12 +115,8 @@ function fieldOf(value, name) {
 // value node becomes a computation of that value, because a continuation that
 // returns a value is a continuation that returns the computation of it.
 //
-// A corpus the harness cannot build is a bug in the corpus, and a JavaScript
-// continuation can throw, so the bug reaches the machine the way any other bug in a
-// step does: the machine catches it and the case ends in a defect carrying the
-// message. run.go has no way to throw from a continuation, so it keeps the message
-// and raises a defect itself; the two differ in the wording of a broken corpus and
-// in nothing a case in the corpus can reach.
+// A corpus the harness cannot build is a bug in the corpus. A JavaScript
+// continuation can throw, so the machine catches the error and reports a defect.
 function build(ctx, node, arg) {
   const restore = ctx.restore;
   const concurrent = concurrency(ctx, node, arg, build, kindOf, buildError);
@@ -186,10 +173,6 @@ function build(ctx, node, arg) {
         (held, _exit) => build(ctx, node.release, held),
       );
     case 'provide':
-      // The key is the whole of what a provide needs here. The Go side reads the
-      // same case and pushes a value of the type the case names, and the case
-      // carries both because the two runtimes have no other way to agree on what a
-      // service is.
       return rt.Provide(build(ctx, node.of, arg), node.key, buildValue(node.value));
     case 'service':
       return rt.Service(node.key);
@@ -357,7 +340,7 @@ class eventLog {
   }
 }
 
-// reportedEvent is an event in the shape run.go reports too.
+// reportedEvent is an event in the shape the runner reports.
 function reportedEvent(event) {
   switch (event.kind) {
     case 'raised':
@@ -412,10 +395,8 @@ function perform(ctx, step, fiber) {
   done(rt.Fail(buildError(step.wake.error)));
 }
 
-// render is what one case ended in, in the shape the Go side reports too. The
-// fields that come from the case, the counts and the order, are projected through
-// the case, so the two sides report the same fields whether or not a runtime said
-// anything extra.
+// render is what one case ended in. Counts and order are projected through the
+// case, so the report contains only fields that the case asserts.
 function render(spec, log, exit, snapshots) {
   const out = { name: spec.name, kind: kindOf(exit) };
   switch (out.kind) {
@@ -452,11 +433,59 @@ function render(spec, log, exit, snapshots) {
   return out;
 }
 
-// kindOf is the channel a computation ended in, which is the one thing this whole
-// corpus exists to compare. A Go cause can be in no channel, because a zero Cause
-// is a value the type has, and kindOf in run.go says so rather than guessing. A
-// cause in JavaScript is built by one of three functions and names one of three
-// channels, so there is no fourth answer to give.
+function expectedReport(spec) {
+  const expected = spec.expected;
+  const want = { name: spec.name, kind: expected.kind };
+  if (expected.kind === 'success' || expected.kind === 'typed-failure') {
+    want.value = expected.value;
+  } else if (expected.kind === 'defect') {
+    want.payload = expected.message || expected.value;
+  } else if (expected.kind === 'interruption') {
+    want.by = expected.by;
+  } else if (expected.kind === 'multi-cause') {
+    want.reasons = expected.reasons;
+  }
+  for (const key of ['releases', 'releasesAfterEachRun', 'order']) {
+    if (expected[key] !== undefined) want[key] = expected[key];
+  }
+  if (spec.observed) {
+    want.events = expected.events;
+  }
+  return want;
+}
+
+function checkCorpus(cases, results) {
+  assert.equal(results.length, cases.length, 'the runner must report one result for every corpus case');
+  const channels = new Set();
+  const bracketPaths = new Set();
+  for (let i = 0; i < cases.length; i++) {
+    const spec = cases[i];
+    const actual = results[i];
+    assert.equal(spec.why.trim().length > 0, true, `case ${JSON.stringify(spec.name)} must say what it settles`);
+    assert.deepStrictEqual(actual, expectedReport(spec), `case ${JSON.stringify(spec.name)}: ${spec.why}`);
+    if (spec.expected.kind !== 'success') channels.add(spec.expected.kind);
+    const program = spec.program;
+    if (program.tag !== 'bracket' || !program.use || program.then !== undefined) continue;
+    const ending = { succeed: 'succeed', fail: 'fail', die: 'die', interrupt: 'interrupt' }[program.use.tag];
+    if (!ending) continue;
+    bracketPaths.add(ending);
+    const releases = Object.entries(spec.expected.releases || {});
+    assert.equal(releases.length, 1, `case ${JSON.stringify(spec.name)}: ${ending} bracket must assert one release`);
+    for (const [name, count] of releases) {
+      assert.equal(count, 1, `case ${JSON.stringify(spec.name)}: release ${JSON.stringify(name)} must be expected exactly once`);
+      assert.equal(actual.releases?.[name], 1, `case ${JSON.stringify(spec.name)}: release ${JSON.stringify(name)} must run exactly once`);
+    }
+  }
+  for (const channel of ['typed-failure', 'defect', 'interruption']) {
+    assert.ok(channels.has(channel), `the corpus must contain a ${channel} case`);
+  }
+  for (const ending of ['succeed', 'fail', 'die', 'interrupt']) {
+    assert.ok(bracketPaths.has(ending), `the corpus must contain a bracket ending in ${ending}`);
+  }
+}
+
+// kindOf is the channel a computation ended in. Multiple reasons remain a
+// multi-cause; a single reason names its own channel.
 function kindOf(exit) {
   if (exit.isSuccess()) {
     return 'success';
@@ -478,19 +507,19 @@ function kindOf(exit) {
 // as a defect rather than waiting for it. A case with a script is forked, because
 // waking an operation or cancelling a fiber is something a caller does to a fiber
 // that is already running.
-function runCase(spec) {
+async function runCase(spec) {
   const ctx = { log: new eventLog(), parked: [] };
   // Held for the whole case and not only the build, because a continuation builds
   // the nodes of its own program when it runs.
   const restore = spec.observed ? ctx.log.observe() : () => {};
   try {
-    return runObserved(spec, ctx);
+    return await runObserved(spec, ctx);
   } finally {
     restore();
   }
 }
 
-function runObserved(spec, ctx) {
+async function runObserved(spec, ctx) {
   const program = build(ctx, spec.program, null);
   const host = new Map((spec.services || []).map((entry) => [entry.key, buildValue(entry.value)]));
   const defaultLayers = new Map();
@@ -505,7 +534,7 @@ function runObserved(spec, ctx) {
   }));
   const script = spec.script || [];
   if (script.length === 0) {
-    return render(spec, ctx.log, rt.Run(program, host, defaults), []);
+    return render(spec, ctx.log, await rt.Run(program, host, defaults), []);
   }
 
   const scheduler = new rt.Scheduler(host, defaults);
@@ -542,6 +571,8 @@ main().catch((thrown) => {
 
 async function main() {
   const corpus = JSON.parse(await readStdin());
-  const results = corpus.cases.map(runCase);
+  const results = [];
+  for (const spec of corpus.cases) results.push(await runCase(spec));
+  checkCorpus(corpus.cases, results);
   process.stdout.write(`${JSON.stringify({ results }, null, 2)}\n`);
 }

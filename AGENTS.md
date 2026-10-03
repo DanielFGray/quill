@@ -48,12 +48,13 @@ In a shared checkout, scope the commit to your own paths — `jj commit <paths>`
 `git add <paths> && git commit`. Another agent's work is incomplete by definition, and a
 snapshot containing it is not a point anyone can revert to.
 
-## The one relationship the directory names hide
+## The runtime and its contract
 
-`internal/runtime/` is the Go runtime and it is the **specification**. `runtime/js/` is
-the shipped JavaScript port of it, held to the spec by a differential corpus in
-`runtime/conformance/`. Changing the Go side changes the contract; the JS side follows
-or the corpus goes red.
+`runtime/js/` is the runtime: both the specification and the shipped code. Its contract
+is `runtime/conformance/cases.json`. `runner.js` runs each case and checks the case's
+literal expected result, and a Go test runs the runner, so `script/safe-go-test.sh`
+gates the corpus. A change to runtime behaviour updates the expected results it changes,
+in the same commit.
 
 Everything else is named for what it holds. Your task in prog names the paths you own,
 and everything outside them belongs to another agent. If you need something from a
@@ -82,7 +83,7 @@ a feature has not been measured. Write the program first and let the feature pro
 itself, or say plainly that it is unvalidated.
 
 **Borrow, and cite the number.** The design draws on published work and on other
-languages' implementations, and it is meant to compile to more than one host. Read the
+languages' implementations. Read the
 prior art before inventing: a design that ignores it has to be wrong in the ways the
 prior art was wrong, plus the new ones. Record the citation and the measurement, so the
 next reader can check it rather than trust it.

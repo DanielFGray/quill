@@ -1,10 +1,10 @@
 {
-  "about": "Both runtimes execute this corpus. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries carry both goType and key. Default entries carry goType, key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide goType key value of, service goType key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, lookup label (a go and a js label, as a runtime message has). The two runtimes' event sequences must be equal except for lookup labels. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons.",
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons.",
 
   "cases": [
     {
       "name": "Deferred completion is observed by its awaiter",
-      "why": "A one-shot completion resumes an awaiter with the exact value in both runtimes.",
+      "why": "A one-shot completion resumes an awaiter with the exact value.",
       "program": { "tag": "deferred", "value": 42 },
       "expected": { "kind": "success", "value": 42 }
     },
@@ -183,14 +183,11 @@
     },
     {
       "name": "a step that throws is a defect",
-      "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The message is the one the machine wrote, and both runtimes write it the same way.",
+      "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The message is the one the machine wrote.",
       "program": { "tag": "step", "throw": "the index was out of range" },
       "expected": {
         "kind": "defect",
-        "message": {
-          "go": "panic in a step: the index was out of range",
-          "js": "panic in a step: the index was out of range"
-        }
+        "message": "panic in a step: the index was out of range"
       }
     },
     {
@@ -203,10 +200,7 @@
       },
       "expected": {
         "kind": "defect",
-        "message": {
-          "go": "the computation parked and nothing woke it",
-          "js": "the computation parked and nothing woke it"
-        }
+        "message": "the computation parked and nothing woke it"
       }
     },
 
@@ -570,53 +564,44 @@
       "program": { "tag": "callback" },
       "expected": {
         "kind": "defect",
-        "message": {
-          "go": "the computation parked and nothing woke it",
-          "js": "the computation parked and nothing woke it"
-        }
+        "message": "the computation parked and nothing woke it"
       }
     },
 
     {
       "name": "a host that supplies nothing is a defect and not a typed failure",
-      "why": "A row with no entry the program asked for is a bug in the host, and a bug is a defect, because a program cannot be asked to handle a host that did not supply what it declared. The message is where the two runtimes cannot agree and the case says so: Go names the type it found nothing of, JavaScript names the key it found nothing under, because a key is all a JavaScript row can be indexed by.",
+      "why": "A row with no entry the program asked for is a bug in the host, and a bug is a defect, because a program cannot be asked to handle a host that did not supply what it declared. The defect message names the missing service key.",
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
       },
       "expected": {
         "kind": "defect",
-        "message": {
-          "go": "the row has no service of type conformance.Clock",
-          "js": "the row has no service named clock"
-        }
+        "message": "the row has no service named clock"
       }
     },
     {
       "name": "a host that supplies another primitive is still a defect",
       "why": "The row is looked up, not searched for anything that might do. A port that returned the one entry it had for any read reports a success here instead of a defect, and the message shows which primitive was asked for.",
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "goType": "Log", "key": "log" },
+        "of": { "tag": "service", "key": "log" },
         "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
       },
       "expected": {
         "kind": "defect",
-        "message": {
-          "go": "the row has no service of type conformance.Log",
-          "js": "the row has no service named log"
-        }
+        "message": "the row has no service named log"
       }
     },
     {
       "name": "a primitive is read from the host's row by its type and by its key",
-      "why": "The positive half of the lookup, and the case that shows the key is not a name the port invented. The Go runtime asserts the host's value to the type the program asked for, the JavaScript runtime reads the key the program supplied, and the corpus carries both halves on the one case so the two cannot drift apart.",
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "why": "The positive half of the lookup shows the runtime reads the key the program supplied.",
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
       },
       "expected": { "kind": "success", "value": 9 }
@@ -624,15 +609,14 @@
     {
       "name": "the innermost provide shadows the host's primitive",
       "why": "A provided value is nearer than the host's own, and a row is a stack, so the inner declaration wins. A port that searched the row from the bottom reports the host's 9 here.",
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "provide",
-        "goType": "Clock",
         "key": "clock",
         "value": { "tag": "Clock", "hour": 2 },
         "of": {
           "tag": "map",
-          "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+          "of": { "tag": "service", "key": "clock" },
           "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
         }
       },
@@ -641,20 +625,18 @@
     {
       "name": "an inner provide shadows an outer one of the same primitive",
       "why": "Two provided values of the same name must resolve to the innermost, and reading the row by a name with no type to fall back on still has to get that right. A port that pushed onto a queue reports 1 here.",
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "provide",
-        "goType": "Clock",
         "key": "clock",
         "value": { "tag": "Clock", "hour": 1 },
         "of": {
           "tag": "provide",
-          "goType": "Clock",
           "key": "clock",
           "value": { "tag": "Clock", "hour": 2 },
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         }
@@ -664,17 +646,16 @@
     {
       "name": "a provided primitive does not outlive the scope that pushed it",
       "why": "The pop is the bracket's release, so a provided value is gone once its scope is, and the read after the scope finds the host's 9 and not the provided 7. A port that pushed without a matching pop reports 7 here.",
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "flatMap",
         "of": {
           "tag": "provide",
-          "goType": "Clock",
           "key": "clock",
           "value": { "tag": "Clock", "hour": 7 },
           "of": {
             "tag": "flatMap",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "then": {
               "note": "inside",
               "return": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
@@ -685,7 +666,7 @@
           "note": "outside",
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         }
@@ -863,18 +844,18 @@
     },
     {
       "name": "observed: a service read reports a lookup labelled with what it reads",
-      "why": "The label is the Go type on one side and the key on the other, stated per runtime for the reason a service is. A port that reported no lookup, or reported it only on a miss, settles it here.",
+      "why": "A service lookup reports the key it read. A runner that omitted the lookup, or reported it only on a miss, would fail this case.",
       "observed": true,
-      "services": [{ "goType": "Clock", "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
       },
       "expected": {
         "kind": "success",
         "value": 9,
-        "events": [{ "kind": "lookup", "label": { "go": "conformance.Clock", "js": "clock" } }]
+        "events": [{ "kind": "lookup", "label": "clock" }]
       }
     },
     {
@@ -2133,7 +2114,6 @@
       "why": "The first Service that finds no provided value and no host entry runs the default; a second read reuses that build.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
@@ -2144,11 +2124,11 @@
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         }
@@ -2160,7 +2140,6 @@
       "why": "ForkMain installs and closes the scheduler root Scope around the main body, so a default's acquired resource releases afterward.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "flatMap",
@@ -2181,7 +2160,7 @@
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "then": {
           "return": {
             "tag": "note",
@@ -2200,17 +2179,16 @@
     {
       "name": "a default build ignores the first reader's provide context",
       "why": "The default reads the host Log while main first requests it inside a provide that shadows Log, then main reads it again outside. The default sees host state in either fiber context and the one memoized Clock carries that observation to both reads.",
-      "services": [{ "goType": "Log", "key": "log", "value": { "tag": "Log", "level": 9 } }],
+      "services": [{ "key": "log", "value": { "tag": "Log", "level": 9 } }],
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
             "name": "build",
             "then": {
               "tag": "map",
-              "of": { "tag": "service", "goType": "Log", "key": "log" },
+              "of": { "tag": "service", "key": "log" },
               "with": { "tag": "clock", "of": { "tag": "field", "of": { "tag": "arg" }, "name": "level" } }
             }
           }
@@ -2220,15 +2198,14 @@
         "tag": "flatMap",
         "of": {
           "tag": "provide",
-          "goType": "Log",
           "key": "log",
           "value": { "tag": "Log", "level": 1 },
-          "of": { "tag": "service", "goType": "Clock", "key": "clock" }
+          "of": { "tag": "service", "key": "clock" }
         },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         }
@@ -2237,10 +2214,9 @@
     },
     {
       "name": "a scripted main releases a default resource after its body",
-      "why": "The main body parks after reading an acquireRelease default. Waking it lets main finish and must close the root Scope in both runtimes.",
+      "why": "The main body parks after reading an acquireRelease default. Waking it lets main finish and must close the root Scope.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "flatMap",
@@ -2261,7 +2237,7 @@
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "then": {
           "return": {
             "tag": "flatMap",
@@ -2288,7 +2264,6 @@
       "why": "Two forked fibers that miss at once wait on one Deferred; the layer program runs once.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
@@ -2308,7 +2283,7 @@
           "name": "a",
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         },
@@ -2320,7 +2295,7 @@
               "name": "b",
               "of": {
                 "tag": "map",
-                "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+                "of": { "tag": "service", "key": "clock" },
                 "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
               }
             },
@@ -2342,7 +2317,6 @@
       "why": "The build is a child of the run scope, while the first reader owns only its Deferred wait; a second reader receives the one completed build.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
@@ -2362,7 +2336,7 @@
           "name": "first",
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
           }
         },
@@ -2382,7 +2356,7 @@
                       "name": "second",
                       "of": {
                         "tag": "map",
-                        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+                        "of": { "tag": "service", "key": "clock" },
                         "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
                       }
                     },
@@ -2410,13 +2384,11 @@
       "why": "Both service bindings point at the same layer identity, so the MemoMap builds it once and each lookup picks its own field.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "layer": "clock-and-log",
           "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
         },
         {
-          "goType": "Log",
           "key": "log",
           "layer": "clock-and-log",
           "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
@@ -2424,11 +2396,11 @@
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "goType": "Log", "key": "log" },
+            "of": { "tag": "service", "key": "log" },
             "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
           }
         }
@@ -2440,7 +2412,6 @@
       "why": "A provided value is found before the default table, so the default program does not run.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
@@ -2451,12 +2422,11 @@
       ],
       "program": {
         "tag": "provide",
-        "goType": "Clock",
         "key": "clock",
         "value": { "tag": "Clock", "hour": 7 },
         "of": {
           "tag": "map",
-          "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+          "of": { "tag": "service", "key": "clock" },
           "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
         }
       },
@@ -2467,7 +2437,6 @@
       "why": "MemoMap completes the Deferred with the build's Exit; a later reader sees that failure and does not rebuild.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "note",
@@ -2478,11 +2447,11 @@
       ],
       "program": {
         "tag": "catch",
-        "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+        "of": { "tag": "service", "key": "clock" },
         "then": {
           "return": {
             "tag": "catch",
-            "of": { "tag": "service", "goType": "Clock", "key": "clock" },
+            "of": { "tag": "service", "key": "clock" },
             "then": { "return": { "tag": "succeed", "value": "same" } }
           }
         }
@@ -2771,7 +2740,6 @@
       "why": "A default may choose explicitly to crash on its typed build failure; the service read then has no typed failure.",
       "defaults": [
         {
-          "goType": "Clock",
           "key": "clock",
           "program": {
             "tag": "orDie",
@@ -2779,10 +2747,10 @@
           }
         }
       ],
-      "program": { "tag": "service", "goType": "Clock", "key": "clock" },
+      "program": { "tag": "service", "key": "clock" },
       "expected": {
         "kind": "defect",
-        "message": { "go": "{default build failed}", "js": "[object Object]" }
+        "message": "[object Object]"
       }
     }
   ]
