@@ -33,8 +33,8 @@ type ValueDecl struct {
 // cannot omit the case where the name is bound inside its own body - which is
 // the whole difference between this binding and a ValueDecl.
 //
-// Type is the binding's own type and is a variable when the annotation is
-// absent (D16), exactly as on any other binding. How a checker uses it is
+// Type is the binding's own annotation, or nil when it is absent (D16). The
+// checker creates the inferred type variable. How a checker uses it is
 // stated and not implemented here: assume Name : Type, infer Body, then unify
 // with Type. The binding is monomorphic, so it is never generalised.
 type RecDecl struct {

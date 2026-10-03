@@ -244,8 +244,8 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 		t.Fatal("unrelated annotations captured each other's variables")
 	}
 	value := file.Declarations[1].(*syntax.ValueDecl)
-	if _, ok := value.Type.(types.Var); !ok {
-		t.Fatal("an unannotated binding has no inference variable")
+	if value.Type != nil {
+		t.Fatalf("an unannotated binding has type %s, want nil", types.Print(value.Type))
 	}
 	lambda := value.Body.(*syntax.Lambda)
 	if lambda.Parameter.Type.Name == "" || lambda.Body.Info().Type == nil {
@@ -530,8 +530,7 @@ func children(expr syntax.Expr) []syntax.Expr {
 }
 
 // A written annotation is a type value, not a string that a later pass turns
-// into one (D16). An unwritten recursive binding's type is a variable from the
-// start, so there is no missing-annotation node to represent.
+// into one (D16). An unwritten recursive binding retains its absence directly.
 func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
 	file, diagnostics := syntax.Parse("rec.quill", "let rec go : Items -> int = xs -> 1")
 	if len(diagnostics) != 0 {
@@ -556,9 +555,8 @@ func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
-	variable, ok := file.Declarations[0].(*syntax.RecDecl).Type.(types.Var)
-	if !ok || variable.Name == "" {
-		t.Fatal("an unannotated recursive binding has no inference variable")
+	if got := file.Declarations[0].(*syntax.RecDecl).Type; got != nil {
+		t.Fatalf("an unannotated recursive binding has type %s, want nil", types.Print(got))
 	}
 }
 

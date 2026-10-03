@@ -227,6 +227,9 @@ func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		span.Start = pubTok.Span.Start
 	}
 	if start.Kind == Main {
+		if !written {
+			typ = p.fresh()
+		}
 		return &MainDecl{Span: span, Type: typ, Constraints: constraints, Body: body}, nil
 	}
 	return &ValueDecl{Span: span, Public: public, Name: start.Text, Type: typ, Constraints: constraints, Body: body}, nil
@@ -265,6 +268,9 @@ func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	span := p.span(start)
 	if public {
 		span.Start = pubTok.Span.Start
+	}
+	if !written {
+		typ = nil
 	}
 	return &RecDecl{Span: span, Public: public, Name: name.Text, Type: typ, Constraints: constraints, Body: body}, nil
 }
@@ -437,13 +443,12 @@ func (p *parser) readConstrainedType() ([]ProtocolConstraint, types.Type, *Diagn
 	return nil, typ, err
 }
 
-// The optional annotation of a binding. Its type is a variable from the start
-// when the annotation is absent, so there is nothing here to fill in later
-// (D16). The second result says whether a type was written at all.
+// The optional annotation of a binding. Its type is nil when absent; the
+// checker creates the inferred variable. The second result says whether a type
+// was written at all.
 func (p *parser) readAnnotation(name Token) (types.Type, []ProtocolConstraint, bool, *Diagnostic) {
-	var typ types.Type = p.fresh()
 	if !p.match(Colon) {
-		return typ, nil, false, nil
+		return nil, nil, false, nil
 	}
 	constraints, typ, err := p.readConstrainedType()
 	if err != nil {

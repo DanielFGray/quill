@@ -407,9 +407,13 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.validateType(f.Type, d.Span)
 			}
 		case *syntax.ValueDecl:
-			c.validateType(d.Type, d.Span)
+			if d.Type != nil {
+				c.validateType(d.Type, d.Span)
+			}
 		case *syntax.RecDecl:
-			c.validateType(d.Type, d.Span)
+			if d.Type != nil {
+				c.validateType(d.Type, d.Span)
+			}
 		case *syntax.MainDecl:
 			c.validateType(d.Type, d.Span)
 		case *syntax.TypeSig:
@@ -441,6 +445,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.ValueDecl:
 			declarationSpans[d.Name] = d.Span
 			t := d.Type
+			if t == nil {
+				t = c.freshType()
+			}
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
@@ -448,6 +455,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.RecDecl:
 			declarationSpans[d.Name] = d.Span
 			t := d.Type
+			if t == nil {
+				t = c.freshType()
+			}
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
@@ -660,6 +670,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	case *syntax.RecDecl:
 		span, name, public, t, body = d.Span, d.Name, d.Public, d.Type, d.Body
 	}
+	if t == nil {
+		t = c.env[name]
+	}
 	if sig, ok := c.signatures[name]; ok {
 		t = sig
 	}
@@ -708,17 +721,14 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 }
 
 func hasExplicitBindingType(declaration syntax.Decl) bool {
-	var typ types.Type
 	switch declaration := declaration.(type) {
 	case *syntax.ValueDecl:
-		typ = declaration.Type
+		return declaration.Type != nil
 	case *syntax.RecDecl:
-		typ = declaration.Type
+		return declaration.Type != nil
 	default:
 		return false
 	}
-	variable, ok := typ.(types.Var)
-	return !ok || !strings.Contains(variable.Name, "/term/")
 }
 
 // resolveTypes replaces every node's type with its final form. Inference leaves
