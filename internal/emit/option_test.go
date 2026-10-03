@@ -51,14 +51,15 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"tag": "Result", "fields": map[string]any{
+	want := map[string]any{
+		"_tag":         "Result",
 		"noneFallback": float64(0),
 		"someValue":    float64(7),
 		"mappedSome":   float64(6),
 		"mappedNone":   float64(-1),
 		"andThenSome":  float64(4),
 		"andThenNone":  float64(-1),
-	}}
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

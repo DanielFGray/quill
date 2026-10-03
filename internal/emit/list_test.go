@@ -48,7 +48,7 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"tag": "Result", "fields": map[string]any{"sum": float64(6), "joined": "---", "count": float64(200000), "empty": float64(7), "mapped": float64(6), "long": float64(200000) * 200001 / 2}}
+	want := map[string]any{"_tag": "Result", "sum": float64(6), "joined": "---", "count": float64(200000), "empty": float64(7), "mapped": float64(6), "long": float64(200000) * 200001 / 2}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

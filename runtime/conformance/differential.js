@@ -39,28 +39,10 @@ class Log {
   }
 }
 
-class NotFound {
-  constructor(key) {
-    this.key = key;
-  }
-
-  // Tag is what CatchTag narrows a multi-tag error union on. It is a method and
-  // not a field because the Go runtime asserts a value against an interface, and a
-  // method is the closest thing JavaScript has to an interface a value satisfies.
-  Tag() {
-    return 'NotFound';
-  }
-}
-
-class Invalid {
-  constructor(why) {
-    this.why = why;
-  }
-
-  Tag() {
-    return 'Invalid';
-  }
-}
+// NotFound and Invalid are the two cases of the corpus's error union. Each is a flat
+// object whose string `_tag` is what CatchTag narrows on.
+const notFound = (key) => ({ _tag: 'NotFound', key });
+const invalid = (why) => ({ _tag: 'Invalid', why });
 
 // ZERO_EFFECT is the zero Effect of a function that returned one: a description
 // with no program in it. Go writes it as a zero struct whose program field is a nil
@@ -88,9 +70,9 @@ function buildValue(raw) {
     case 'Log':
       return new Log(raw.level);
     case 'NotFound':
-      return new NotFound(raw.key);
+      return notFound(raw.key);
     case 'Invalid':
-      return new Invalid(raw.why);
+      return invalid(raw.why);
   }
   if (raw.tag === undefined) {
     return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, buildValue(value)]));
@@ -100,7 +82,7 @@ function buildValue(raw) {
 
 function buildError(raw) {
   const value = buildValue(raw);
-  if (value === null || typeof value.Tag !== 'function') {
+  if (value === null || typeof value._tag !== 'string') {
     throw new Error(`a failure has to be a case of the error union, and ${JSON.stringify(raw)} is not one: it carries no tag`);
   }
   return value;
@@ -117,10 +99,10 @@ function renderValue(value) {
   if (value instanceof Log) {
     return { tag: 'Log', level: value.level };
   }
-  if (value instanceof NotFound) {
+  if (value._tag === 'NotFound') {
     return { tag: 'NotFound', key: value.key };
   }
-  if (value instanceof Invalid) {
+  if (value._tag === 'Invalid') {
     return { tag: 'Invalid', why: value.why };
   }
   if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renderValue(item)]));
@@ -324,7 +306,7 @@ function leafOf(how) {
     case 'success':
       return rt.Succeed('leaf');
     case 'typed-failure':
-      return rt.Fail(new Invalid('the leaf failed'));
+      return rt.Fail(invalid('the leaf failed'));
     case 'defect':
       return rt.Die('a bug in the leaf');
     case 'interruption':

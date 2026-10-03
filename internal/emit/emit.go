@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
@@ -26,10 +24,10 @@ type Module struct {
 // path of runtime/js/index.js. The one import form runs under node and in a
 // browser, so the output names no node built-in.
 //
-// Types are erased. ADT and error constructors become tagged objects with a
-// string `tag`, a Tag() method (so CatchTag can narrow them) and the user's fields
-// nested under `fields`: the value's top level belongs to the runtime, so no field
-// name a program can write changes how a match or CatchTag identifies the value. Top-level
+// Types are erased. A constructor of a type with fields, and every error value, is a
+// flat object `{ _tag, ...fields }` with the fields in declaration order, so all values
+// of one constructor share one hidden class. A type whose constructors are all nullary
+// is a string-literal union. Top-level
 // bindings are pure IIFEs. Calls stay curried; the only uncurry is at the service
 // host boundary, where arity comes from the declared type.
 //
@@ -101,7 +99,7 @@ func (e *emitter) file(program *checker.Program) {
 			e.locals[name] = true
 		}
 	}
-	e.f("import { force as $force, app as $app, map as $map, list as $list, option as $option, tagged as $tagged, adapt as $adapt } from %s;\n", strconv.Quote(emitterModulePath(e.runtime)))
+	e.f("import { force as $force, app as $app, map as $map, list as $list, option as $option, adapt as $adapt } from %s;\n", strconv.Quote(emitterModulePath(e.runtime)))
 	e.f("import { Succeed, Fail, FlatMap, CatchTag, Sync, Service, Run, Ok, RefNew, RefGet, RefSet, RefEq, Scoped, Provide, AcquireRelease, AddFinalizer, DataEqual as $dataEqual, MapNew as $mapNew, MapHas as $mapHas, MapGet as $mapGet, MapSet as $mapSet } from %s;\n\n", strconv.Quote(e.runtime))
 	e.str("\n")
 
@@ -402,7 +400,7 @@ func (e *emitter) effectful(x checker.Expr) {
 		} else {
 			e.str("FlatMap(")
 			e.valueEffect(n.Value)
-			e.f(", ($v) => $v%s)", memberPath(n))
+			e.f(", ($v) => $v.%s)", n.Field)
 		}
 	case *checker.Match:
 		e.matchEffectful(n)
@@ -442,7 +440,7 @@ func (e *emitter) pureEffect(x checker.Expr) {
 		}
 		e.str("FlatMap(")
 		e.effect(n.Value)
-		e.f(", ($v) => Succeed($v%s))", memberPath(n))
+		e.f(", ($v) => Succeed($v.%s))", n.Field)
 	case *checker.Unary:
 		e.str("FlatMap(")
 		e.effect(n.Operand)
@@ -480,7 +478,7 @@ func (e *emitter) isEager(x checker.Expr) bool {
 		return e.isEager(n.Value)
 	case *checker.Construct:
 		for _, f := range n.Fields {
-			if !e.isEager(f) {
+			if !e.isEager(f.Value) {
 				return false
 			}
 		}
@@ -533,7 +531,7 @@ func (e *emitter) eager(x checker.Expr) {
 		}
 		e.str("(")
 		e.eager(n.Value)
-		e.f(")%s", memberPath(n))
+		e.f(").%s", n.Field)
 	case *checker.Unary:
 		e.str("(-")
 		e.eager(n.Operand)
@@ -681,18 +679,25 @@ func (e *emitter) binaryOperands(op syntax.Kind, left, right func()) {
 	e.str(closing)
 }
 
-func (e *emitter) eagerConstruct(n *checker.Construct) {
-	if len(n.Fields) == 0 {
-		e.f("$tagged(%s)", strconv.Quote(n.Constructor))
+// constructorValue writes a constructor of a field-less shape: the string of an
+// all-nullary type, or a tagged object with no fields.
+func (e *emitter) constructorValue(name string, representation checker.Representation) {
+	if representation == checker.StringLiteral {
+		e.str(strconv.Quote(name))
 		return
 	}
-	e.f("$tagged(%s, { ", strconv.Quote(n.Constructor))
-	for i, k := range sortedKeys(n.Fields) {
-		if i > 0 {
-			e.str(", ")
-		}
-		e.f("%s: ", k)
-		e.eager(n.Fields[k])
+	e.f("({ _tag: %s })", strconv.Quote(name))
+}
+
+func (e *emitter) eagerConstruct(n *checker.Construct) {
+	if len(n.Fields) == 0 {
+		e.constructorValue(n.Constructor, n.Representation)
+		return
+	}
+	e.f("({ _tag: %s", strconv.Quote(n.Constructor))
+	for _, field := range n.Fields {
+		e.f(", %s: ", field.Label)
+		e.eager(field.Value)
 	}
 	e.str(" })")
 }
@@ -849,15 +854,6 @@ func recordShape(t types.Type) ([]string, bool) {
 	}
 }
 
-func sortedKeys(fields map[string]checker.Expr) []string {
-	keys := make([]string, 0, len(fields))
-	for key := range fields {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 func (e *emitter) literal(n *checker.Literal) {
 	t := n.Info().Type
 	switch {
@@ -870,19 +866,6 @@ func (e *emitter) literal(n *checker.Literal) {
 	default:
 		e.str(n.Value)
 	}
-}
-
-// memberPath is the JavaScript property path a selection reads. A constructor
-// value keeps its user fields under `fields`; the builtin Map namespace is not a
-// constructor value, so its members sit on the object itself.
-func memberPath(n *checker.Select) string {
-	if _, record := n.Value.Info().Type.(types.RecordType); record {
-		return "." + n.Field
-	}
-	if base, isName := n.Value.(*checker.Name); isName && (base.Text == "Map" || base.Text == "List" || base.Text == "Option") {
-		return "." + n.Field
-	}
-	return ".fields." + n.Field
 }
 
 func (e *emitter) name(n *checker.Name) {
@@ -905,8 +888,8 @@ func (e *emitter) name(n *checker.Name) {
 		e.str("Fail($v)")
 	case e.locals[n.Text]:
 		e.str(n.Text)
-	case isConstructorName(n.Text) && !isFunc(n.Info().Type):
-		e.f("$tagged(%s)", strconv.Quote(n.Text))
+	case n.Representation != checker.NotData && !isFunc(n.Info().Type):
+		e.constructorValue(n.Text, n.Representation)
 	default:
 		e.str(n.Text)
 	}
@@ -1057,24 +1040,23 @@ func (e *emitter) constructEffect(n *checker.Construct) {
 		e.str(")")
 		return
 	}
-	keys := sortedKeys(n.Fields)
-	e.constructFields(n.Constructor, keys, n.Fields, 0, nil)
+	e.constructFields(n, 0, nil)
 }
 
-func (e *emitter) constructFields(ctor string, keys []string, fields map[string]checker.Expr, i int, bound []string) {
-	if i == len(keys) {
-		parts := make([]string, len(keys))
-		for j, k := range keys {
-			parts[j] = fmt.Sprintf("%s: %s", k, bound[j])
+func (e *emitter) constructFields(n *checker.Construct, i int, bound []string) {
+	if i == len(n.Fields) {
+		parts := make([]string, len(n.Fields))
+		for j, field := range n.Fields {
+			parts[j] = fmt.Sprintf("%s: %s", field.Label, bound[j])
 		}
-		e.f("Succeed($tagged(%s, { %s }))", strconv.Quote(ctor), strings.Join(parts, ", "))
+		e.f("Succeed(({ _tag: %s, %s }))", strconv.Quote(n.Constructor), strings.Join(parts, ", "))
 		return
 	}
 	name := fmt.Sprintf("$f%d", i)
 	e.str("FlatMap(")
-	e.valueEffect(fields[keys[i]])
+	e.valueEffect(n.Fields[i].Value)
 	e.f(", (%s) => ", name)
-	e.constructFields(ctor, keys, fields, i+1, append(append([]string{}, bound...), name))
+	e.constructFields(n, i+1, append(append([]string{}, bound...), name))
 	e.str(")")
 }
 
@@ -1185,15 +1167,21 @@ func (e *emitter) valueMatchEffect(n *checker.Match) {
 	e.str("FlatMap(")
 	e.effect(n.Value)
 	e.str(", ($v) => {\n")
+	if n.Representation == checker.StringLiteral {
+		e.str("  switch ($v) {\n")
+	} else {
+		e.str("  switch ($v._tag) {\n")
+	}
 	for _, arm := range n.Arms {
 		binds, names := e.patternBindings(arm, "$v")
-		e.f("  if ($v.tag === %s) { %s", strconv.Quote(arm.Pattern.Name), binds)
+		e.f("    case %s: { %s", strconv.Quote(arm.Pattern.Name), binds)
 		e.withLocals(names, func() {
 			e.str("return ")
 			e.effect(arm.Body)
 		})
 		e.str("; }\n")
 	}
+	e.str("  }\n")
 	e.str("  throw new Error(\"non-exhaustive match\");\n")
 	e.str("})")
 }
@@ -1202,7 +1190,7 @@ func (e *emitter) patternBindings(arm checker.Arm, src string) (bindings string,
 	var b strings.Builder
 	for _, f := range arm.Pattern.Fields {
 		names = append(names, f.Binding.Name)
-		fmt.Fprintf(&b, "const %s = %s.fields.%s; ", f.Binding.Name, src, f.Name)
+		fmt.Fprintf(&b, "const %s = %s.%s; ", f.Binding.Name, src, f.Name)
 	}
 	return b.String(), names
 }
@@ -1249,11 +1237,6 @@ func isBoolMatch(arms []checker.Arm) bool {
 		}
 	}
 	return true
-}
-
-func isConstructorName(name string) bool {
-	r, _ := utf8.DecodeRuneInString(name)
-	return unicode.IsUpper(r)
 }
 
 func serviceCallType(declared types.Type) types.Type {

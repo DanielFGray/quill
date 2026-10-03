@@ -406,7 +406,7 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		}
 	case *Construct:
 		for _, field := range expression.Fields {
-			c.elaborateDictionaries(field, assumptions)
+			c.elaborateDictionaries(field.Value, assumptions)
 		}
 	case *Record:
 		for _, field := range expression.Fields {

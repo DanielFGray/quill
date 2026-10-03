@@ -28,7 +28,7 @@ import {
   RaceFirst,
   OrDie,
 } from './index.js';
-import { Invalid, value, cause, mustExit } from './fixture.js';
+import { invalid, value, cause, mustExit } from './fixture.js';
 
 test('bounded forEach starts only available work and preserves input order', () => {
   const scheduler = new Scheduler();
@@ -68,7 +68,7 @@ test('forEach failure interrupts started siblings and skips unstarted items', ()
   }));
   scheduler.Run();
   assert.deepEqual(started, [0, 1]);
-  fail(Fail(new Invalid('stop')));
+  fail(Fail(invalid('stop')));
   scheduler.Run();
   const failed = cause(assert, mustExit(assert, fiber));
   assert.deepEqual(failed.reasons().map((reason) => reason.tag), ['Fail', 'Die']);
@@ -79,7 +79,7 @@ test('forEach failure interrupts started siblings and skips unstarted items', ()
 });
 
 test('result mode collects each success, typed failure, defect and interruption', () => {
-  const exits = value(assert, Run(AllResults(Unbounded, [Succeed(7), Fail(new Invalid('bad')), Die('bug'), Interrupt()])));
+  const exits = value(assert, Run(AllResults(Unbounded, [Succeed(7), Fail(invalid('bad')), Die('bug'), Interrupt()])));
   assert.equal(exits.length, 4);
   assert.equal(value(assert, exits[0]), 7);
   assert.equal(cause(assert, exits[1]).typed()[0].why, 'bad');
@@ -188,14 +188,14 @@ test('raceFirst selects the first failure and waits for the active loser finaliz
   });
   const fiber = scheduler.Fork(RaceFirst(Unbounded, left, right));
   scheduler.Run();
-  fail(Fail(new Invalid('first')));
+  fail(Fail(invalid('first')));
   scheduler.Run();
   assert.equal(cause(assert, mustExit(assert, fiber)).typed()[0].why, 'first');
   assert.equal(interrupted, 1);
 });
 
 test('orDie moves every typed failure reason to defects', () => {
-  const error = new Invalid('fatal');
+  const error = invalid('fatal');
   const failed = cause(assert, Run(OrDie(Fail(error))));
   assert.equal(failed.isFailure(), false);
   assert.equal(failed.defect()[0], error);

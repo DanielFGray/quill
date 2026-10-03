@@ -6,7 +6,7 @@ const N = 100_000;
 const K = 256;
 const M = 256;
 const tagged = { _tag: "BenchError", value: 1 };
-const qError = { tag: "BenchError", fields: { value: 1 }, Tag() { return this.tag; } };
+const qError = { _tag: "BenchError", value: 1 };
 
 const qChain = (n) => {
   let effect = Q.Succeed(0);

@@ -19,8 +19,8 @@ import {
   Service,
 } from './index.js';
 import {
-  NotFound,
-  Invalid,
+  notFound,
+  invalid,
   Clock,
   eventLog,
   value,
@@ -58,7 +58,7 @@ test('a flatMap sequences the second effect on the value of the first', () => {
 
 test('a flatMap does not run the second effect when the first fails', () => {
   let second = 0;
-  const c = cause(assert, Run(FlatMap(Fail(new Invalid('first failed')), () => {
+  const c = cause(assert, Run(FlatMap(Fail(invalid('first failed')), () => {
     second++;
     return Succeed(1);
   })));
@@ -69,7 +69,7 @@ test('a flatMap does not run the second effect when the first fails', () => {
 });
 
 test('a catch handles a typed failure and leaves a defect alone', () => {
-  const handled = Run(Catch(Fail(new Invalid('recoverable')), (e) => Succeed(`handled ${e.why}`)));
+  const handled = Run(Catch(Fail(invalid('recoverable')), (e) => Succeed(`handled ${e.why}`)));
   assert.equal(value(assert, handled), 'handled recoverable');
 
   let called = false;
@@ -84,16 +84,16 @@ test('a catch handles a typed failure and leaves a defect alone', () => {
 });
 
 // A multi-tag error is narrowed by the tag the case names. A tag in JavaScript is a
-// method a value carries about itself, where Go has an interface the compiler
-// checks: a value whose Tag lies about its case reaches the handler here, and the
+// `_tag` string a value carries about itself, where Go has an interface the compiler
+// checks: a value whose _tag lies about its case reaches the handler here, and the
 // Go runtime would make that a defect. The conformance report says so, and the
 // corpus carries the cases where the tags tell the truth on both sides.
 test('a catchTag handles one tag of a union and leaves the others', () => {
-  const handled = Run(CatchTag(Fail(new NotFound('quill')), 'NotFound', (missing) => Succeed(`no ${missing.key}`)));
+  const handled = Run(CatchTag(Fail(notFound('quill')), 'NotFound', (missing) => Succeed(`no ${missing.key}`)));
   assert.equal(value(assert, handled), 'no quill');
 
   let called = false;
-  const c = cause(assert, Run(CatchTag(Fail(new Invalid('empty')), 'NotFound', () => {
+  const c = cause(assert, Run(CatchTag(Fail(invalid('empty')), 'NotFound', () => {
     called = true;
     return Succeed(null);
   })));
@@ -105,7 +105,7 @@ test('a catchTag handles one tag of a union and leaves the others', () => {
 
 // A failure whose error carries no tag is not a case of the union, so no tag names
 // it and it is raised again untouched. Go reads that as a failed type assertion; a
-// value with no Tag method in JavaScript is the same answer written out.
+// value with no string _tag in JavaScript is the same answer written out.
 test('a catchTag leaves a failure whose error carries no tag alone', () => {
   let called = false;
   const c = cause(assert, Run(CatchTag(Fail('a bare string'), 'NotFound', () => {
@@ -140,7 +140,7 @@ test('a finalizer runs on an interruption and on nothing else', () => {
   assert.equal(value(assert, Run(OnInterrupt(Succeed('done'), finalizer))), 'done');
   assert.equal(log.count('finalizer'), 0, `the finalizer ran ${log.count('finalizer')} times on a success`);
 
-  const failed = Run(OnInterrupt(Fail(new Invalid('typed')), finalizer));
+  const failed = Run(OnInterrupt(Fail(invalid('typed')), finalizer));
   assert.ok(cause(assert, failed).isFailure());
   assert.equal(log.count('finalizer'), 0, 'the finalizer ran on a typed failure');
 
@@ -168,7 +168,7 @@ test('a host operation wakes the fiber it parked', () => {
 });
 
 test('a failing host operation is a typed failure', () => {
-  const c = cause(assert, Run(Callback((done) => done(Fail(new Invalid('read failed'))))));
+  const c = cause(assert, Run(Callback((done) => done(Fail(invalid('read failed'))))));
   assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
   const [held] = c.typed();
   assert.equal(held.why, 'read failed');

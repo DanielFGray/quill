@@ -165,7 +165,7 @@ func measureJS(js string) metricCounts {
 	// Count actual helper identifier occurrences in generated JS, including imports.
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
-		"$force", "$app", "$map", "$list", "$option", "$tagged", "$adapt",
+		"$force", "$app", "$map", "$list", "$option", "$adapt",
 		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
 		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",
 		"MapHas", "MapGet", "MapSet",

@@ -1,8 +1,9 @@
 import { refIdentity } from './ref.js';
 
-// DataEqual compares immutable records structurally, retaining tagged constructor
-// identity and reference leaves (Ref cells and opaque host objects). It never calls
-// Tag or getters; Map keys and Cause deduplication share this equality.
+// DataEqual compares immutable records structurally, retaining reference leaves (Ref
+// cells and opaque host objects). A tagged constructor value is a flat object whose
+// `_tag` is an ordinary field, so it needs no special case. It never calls methods or
+// getters; Map keys and Cause deduplication share this equality.
 function DataEqual(left, right) {
   const kind = typeof left;
   if (left === null || kind === 'boolean' || kind === 'number' || kind === 'string') {
@@ -34,16 +35,6 @@ function opaqueIdentity(value) {
   return opaqueIDs.get(value);
 }
 
-function taggedPrototype(value) {
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype === null || prototype === Object.prototype) return null;
-  for (let current = prototype; current !== null; current = Object.getPrototypeOf(current)) {
-    const descriptor = Object.getOwnPropertyDescriptor(current, 'Tag');
-    if (descriptor && typeof descriptor.value === 'function') return prototype;
-  }
-  return null;
-}
-
 function scalarData(value) {
   if (value === undefined || value === null) return ['u', null];
   const identity = refIdentity(value);
@@ -55,7 +46,7 @@ function scalarData(value) {
     case 'object': {
       const prototype = Object.getPrototypeOf(value);
       const sequence = Array.isArray(value) || (ArrayBuffer.isView(value) && value.BYTES_PER_ELEMENT === 1);
-      if (!sequence && prototype !== null && prototype !== Object.prototype && taggedPrototype(value) === null) {
+      if (!sequence && prototype !== null && prototype !== Object.prototype) {
         return ['p', value, opaqueIdentity(value)];
       }
       return null;
@@ -77,10 +68,8 @@ function compositeData(value, { work, tokens, active }) {
     for (let i = value.length - 1; i >= 0; i--) work.push({ value: value[i] });
     return;
   }
-  const prototype = taggedPrototype(value);
-  if (prototype !== null) tokens.push(['t', prototype, opaqueIdentity(prototype)]);
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).filter(key => dataField(key, descriptors[key])).sort();
+  const keys = Object.keys(descriptors).filter(key => dataField(descriptors[key])).sort();
   tokens.push(['o', keys.length]);
   for (let i = keys.length - 1; i >= 0; i--) {
     const key = keys[i];
@@ -88,11 +77,10 @@ function compositeData(value, { work, tokens, active }) {
   }
 }
 
-function dataField(key, descriptor) {
+function dataField(descriptor) {
   if (!descriptor.enumerable) return false;
   if (descriptor.get || descriptor.set) throw new TypeError('map key fields must be data properties');
-  // Tag is the emitter's constructor method, not a data field.
-  return !(key === 'Tag' && typeof descriptor.value === 'function');
+  return true;
 }
 
 function equalTokens(left, right) {
@@ -108,7 +96,7 @@ function equalTokens(left, right) {
 function hashTokens(tokens) {
   let hash = 2166136261;
   for (const token of tokens) {
-    const text = token[0] + ':' + (['r', 'p', 't'].includes(token[0]) ? token[2] : token[1]);
+    const text = token[0] + ':' + (['r', 'p'].includes(token[0]) ? token[2] : token[1]);
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   }
   return hash >>> 0;

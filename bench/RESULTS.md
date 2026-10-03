@@ -64,3 +64,16 @@ Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids inte
 | forEach, 10,000 effects, Bounded 16 | 16.44 (11.55–20.89) | 1.52 (0.86–2.54) |
 
 This synthetic workload measures the cost of the new list combinator, not application latency. Quill is about 10.8× slower at the medians, and both ranges are wide. The required benchmark validates the path and exposes a substantial runtime gap; it does not establish performance parity.
+
+## Flat tagged data (D40.3, D45.1)
+
+`node --expose-gc bench/data.mjs` builds one million constructor values and matches each one, in the old emitted shape (`{ tag, fields, Tag() }`: an outer object, a nested `fields` object and a `Tag` closure per value) and in the flat shape (`{ _tag, ...fields }`; an all-nullary type is a string). Node v26.3.0; two warmups and nine timed samples; each cell is the median. Bytes per value are retained heap after a forced collection, divided by N, and include the 8-byte array slot.
+
+| workload | build ms | match ms | bytes/value |
+|---|---:|---:|---:|
+| three constructors with fields, old shape | 164.8 | 159.8 | 186.7 |
+| three constructors with fields, flat | 133.4 | 39.7 | 50.7 |
+| all-nullary type, old shape | 124.6 | 141.3 | 208.0 |
+| all-nullary type, string union | 12.9 | 28.0 | 8.0 |
+
+Flat values retain 3.7× fewer bytes and match 4.0× faster. The string union allocates nothing per value. The match site over three field-carrying constructors sees three hidden classes, so it is polymorphic; the flat figure already includes that cost.

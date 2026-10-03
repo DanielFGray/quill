@@ -45,7 +45,8 @@ func (e *ExprInfo) Info() *ExprInfo { return e }
 
 type Name struct {
 	ExprInfo
-	Text string
+	Text           string
+	Representation Representation // set when Text names a constructor
 }
 type Literal struct {
 	ExprInfo
@@ -63,8 +64,9 @@ type Call struct {
 }
 type Construct struct {
 	ExprInfo
-	Constructor string
-	Fields      map[string]Expr
+	Constructor    string
+	Fields         []RecordField // declaration order
+	Representation Representation
 }
 type Record struct {
 	ExprInfo
@@ -100,6 +102,8 @@ type Match struct {
 	ExprInfo
 	Value Expr
 	Arms  []Arm
+	// Representation is the scrutinee type's; NotData for a Bool or an Effect scrutinee.
+	Representation Representation
 }
 type Arm struct {
 	Pattern syntax.Pattern
@@ -212,8 +216,44 @@ func (d Diagnostic) Error() string {
 type constructor struct {
 	typ    types.Type
 	fields map[string]types.Type
+	order  []string // field names in declaration order
 	parent string
+	repr   Representation // decided once for the whole declaring type, so an import of one constructor still knows it
 }
+
+// Representation is how a constructor's values look in the target. It is a fact about the
+// declared type, never about one constructor: every value of one type shares it.
+type Representation int
+
+const (
+	// NotData marks a node that is not a constructor value.
+	NotData Representation = iota
+	// TaggedObject is a flat object { _tag, ...fields }: any type with a field-carrying
+	// constructor, and every error declaration.
+	TaggedObject
+	// StringLiteral is the constructor's name as a string: a type whose constructors are all
+	// nullary (D45.1).
+	StringLiteral
+)
+
+// typeRepresentation answers the representation of a declared type.
+func typeRepresentation(d *syntax.TypeDecl) Representation {
+	for _, ctor := range d.Constructors {
+		if len(ctor.Fields) > 0 {
+			return TaggedObject
+		}
+	}
+	return StringLiteral
+}
+
+func fieldOrder(fields []syntax.TypeField) []string {
+	order := make([]string, len(fields))
+	for i, f := range fields {
+		order[i] = f.Name
+	}
+	return order
+}
+
 type Checker struct {
 	file                    string
 	u                       *types.Unifier
@@ -551,7 +591,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Arrow(types.Record(types.Row(entries...)), ct)
 				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, parent: d.Name}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: d.Name, repr: typeRepresentation(d)}
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
@@ -572,7 +612,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				errType = types.Arrow(types.Record(types.Row(entries...)), errType)
 			}
-			c.constructors[d.Name] = constructor{typ: errType, fields: fields, parent: d.Name}
+			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: d.Name, repr: TaggedObject}
 			c.env[d.Name] = errType
 			c.unionMembers[types.Print(types.Apply{Con: types.NewCon(d.Name)})] = []string{d.Name}
 			_ = row
@@ -1006,7 +1046,7 @@ func (c *Checker) resolveTypes(x Expr) {
 		}
 	case *Construct:
 		for _, f := range n.Fields {
-			c.resolveTypes(f)
+			c.resolveTypes(f.Value)
 		}
 	case *Record:
 		for _, f := range n.Fields {
@@ -1327,7 +1367,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
 				typ, _ := c.instantiateConstructor(con)
-				return &Name{ExprInfo: info(typ), Text: n.Text}
+				return &Name{ExprInfo: info(typ), Text: n.Text, Representation: con.repr}
 			}
 		}
 		if local != nil {
@@ -1418,7 +1458,13 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				c.unify(f.Span, f.Name, ft, v.Info().Type)
 			}
 		}
-		return &Construct{ExprInfo: info(result), Constructor: name.Text, Fields: fields}
+		ordered := make([]RecordField, 0, len(fields))
+		for _, label := range con.order {
+			if value, ok := fields[label]; ok {
+				ordered = append(ordered, RecordField{Label: label, Value: value})
+			}
+		}
+		return &Construct{ExprInfo: info(result), Constructor: name.Text, Fields: ordered, Representation: con.repr}
 	case *syntax.RecordExpr:
 		inferFields := func() ([]RecordField, []types.Entry) {
 			fields := make([]RecordField, 0, len(n.Fields))
@@ -2156,7 +2202,16 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
 		result = types.EffectOf(types.Record(c.composeRows(n.Span, append(reqRows, r))), c.composeRows(n.Span, append(errRows, residual)), result)
 	}
-	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
+	var representation Representation
+	if !isEffect {
+		for _, arm := range n.Arms {
+			if con, ok := c.constructors[arm.Pattern.Name]; ok {
+				representation = con.repr
+				break
+			}
+		}
+	}
+	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
 }
 
 func filterRow(row types.Type, handled map[string]bool) types.Type {

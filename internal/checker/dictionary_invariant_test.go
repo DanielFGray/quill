@@ -161,7 +161,7 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		}
 	case *Construct:
 		for _, field := range expression.Fields {
-			assertExpressionDictionaries(t, field)
+			assertExpressionDictionaries(t, field.Value)
 		}
 	case *Record:
 		for _, field := range expression.Fields {

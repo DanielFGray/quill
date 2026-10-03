@@ -20,13 +20,17 @@ describe("displayValue", () => {
     expect(show(true)).toEqual({ _tag: "bool", value: true });
   });
 
-  it("shows a constructed value with its tag and fields, and leaves the Tag method out", () => {
-    const value = { tag: "Stop", fields: { message: "x" }, Tag: () => "Stop" };
+  it("shows a flat constructed value with its tag and fields", () => {
+    const value = { _tag: "Stop", message: "x" };
     expect(show(value)).toEqual({
       _tag: "tagged",
       tag: "Stop",
       fields: [{ name: "message", value: text("x") }],
     });
+  });
+
+  it("shows a constructor of an all-nullary type as the string it is", () => {
+    expect(show("Red")).toEqual(text("Red"));
   });
 
   it("shows a plain object as a record and an array as a list", () => {

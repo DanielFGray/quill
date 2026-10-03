@@ -8,7 +8,10 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 
 - ADT and error values are flat objects with a string `_tag`, followed by fields in source
   order. This matches JS discriminated unions and keeps the values inspectable across the
-  boundary. Errors remain data objects here; no example needs a captured stack.
+  boundary. Errors remain data objects here; no example needs a captured stack. A type
+  whose constructors are all nullary is a string-literal union instead (D45.1): `Red` is
+  the JS string `"Red"` and its match is `switch (x)`. Errors are always objects. The
+  emitter implements these data shapes; the calling convention is a later slice.
 - Data matches use `switch` on `_tag`, the direct exhaustive JS form.
 - A single-tag match on an Effect value uses `CatchTag`. A match with multiple error
   constructors uses one `Catch`: its handler receives the error value once, switches on
@@ -55,7 +58,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `Fail` | `runtime/js/index.js` | `(error) => Effect` | Exists today |
 | `FlatMap` | `runtime/js/index.js` | `(effect, continuation) => Effect` | Exists today |
 | `Catch` | `runtime/js/index.js` | `(effect, handler) => Effect`; handler receives the typed error value | Exists today |
-| `CatchTag` | `runtime/js/index.js` | `(effect, tag, handler) => Effect` | Exists today; D40 changes tag lookup from `Tag()` to `_tag` |
+| `CatchTag` | `runtime/js/index.js` | `(effect, tag, handler) => Effect` | Exists; reads the error's string `_tag` |
 | `Sync` | `runtime/js/index.js` | `(thunkReturningResult) => Effect` | Exists today |
 | `Ok` | `runtime/js/index.js` | `(value) => Result` | Exists today |
 | `Service` | `runtime/js/index.js` | `(label) => Effect<capability>` | Exists today |

@@ -17,7 +17,7 @@ import {
   AcquireUseRelease,
   OnInterrupt,
 } from './index.js';
-import { Invalid, eventLog, value, cause, mustExit } from './fixture.js';
+import { invalid, eventLog, value, cause, mustExit } from './fixture.js';
 
 // The Go package counts the goroutines before and after a hundred runs of a
 // computation that parks on nothing, because a runtime that leaves one behind per
@@ -62,7 +62,7 @@ test('a host operation that reports a value does not park', () => {
 });
 
 test('a failing step is a typed failure', () => {
-  const c = cause(assert, Run(Sync(() => Err(new Invalid('cannot read')))));
+  const c = cause(assert, Run(Sync(() => Err(invalid('cannot read')))));
   assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
   const [held] = c.typed();
   assert.equal(held.why, 'cannot read');
@@ -166,7 +166,7 @@ test('an effect is a description and can be run twice', () => {
 });
 
 test('a finalizer failure joins the original interruption', () => {
-  const c = cause(assert, Run(OnInterrupt(Interrupt(), () => Fail(new Invalid('cleanup failed')))));
+  const c = cause(assert, Run(OnInterrupt(Interrupt(), () => Fail(invalid('cleanup failed')))));
   assert.ok(c.isFailure(), `want the failure in the cleanup, got ${c}`);
   assert.equal(c.reasons().length, 2);
   assert.equal(c.interruptedBy()[0], 1);

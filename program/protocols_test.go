@@ -129,7 +129,7 @@ func findProtocolDictionary(expression checker.Expr, protocol string) string {
 		}
 	case *checker.Construct:
 		for _, field := range expression.Fields {
-			if found := findProtocolDictionary(field, protocol); found != "" {
+			if found := findProtocolDictionary(field.Value, protocol); found != "" {
 				return found
 			}
 		}

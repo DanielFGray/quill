@@ -71,7 +71,8 @@ func runEmittedResult(t *testing.T, program *checker.Program) map[string]any {
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
 const [value, ok] = run().value();
 if (!ok) throw new Error('emitted program failed');
-process.stdout.write(JSON.stringify(value.fields));`), 0o600); err != nil {
+const { _tag, ...fields } = value;
+process.stdout.write(JSON.stringify(fields));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("node", runner).CombinedOutput()

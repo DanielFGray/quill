@@ -138,13 +138,13 @@ function CatchTag(self, tag, handle) {
         if (!isFailure) {
           return failureProgram(cause);
         }
-        // A value that carries no Tag method is not a tagged error, and Go reads
-        // that as a failed type assertion. Nothing in JavaScript fails: reading a
-        // method off null throws, so the same test is written out.
-        const hasTag = error !== null && error !== undefined && typeof error.Tag === 'function';
-        if (!hasTag || error.Tag() !== tag) {
+        // A value without a string _tag is not a tagged error, and Go reads that as a
+        // failed type assertion. Nothing in JavaScript fails: reading a property off
+        // null throws, so the same test is written out.
+        const hasTag = error !== null && error !== undefined && typeof error._tag === 'string';
+        if (!hasTag || error._tag !== tag) {
           if (watch !== null) {
-            emit(watch, { kind: 'passed', tag: hasTag ? error.Tag() : '', handles: tag });
+            emit(watch, { kind: 'passed', tag: hasTag ? error._tag : '', handles: tag });
           }
           return failureProgram(cause);
         }

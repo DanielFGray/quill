@@ -7,30 +7,12 @@
 // The combinators the shared helpers below build with.
 import { Succeed, Fail, Die, Interrupt } from './index.js';
 
-// notFound and invalid are the two cases of the error union the catchTag tests pick
-// from. A union of struct types is an interface in Go, and the method the cases
-// share is what names them. Here a union of classes is nothing at all, so the
-// method a value carries is the only thing that names it, and that is the whole of
-// what a JavaScript error union has.
-class NotFound {
-  constructor(key) {
-    this.key = key;
-  }
+// notFound and invalid build the two cases of the error union the catchTag tests pick
+// from. A union in JavaScript is only the string `_tag` each value carries, which is
+// the whole of what CatchTag reads.
+const notFound = (key) => ({ _tag: 'NotFound', key });
 
-  Tag() {
-    return 'NotFound';
-  }
-}
-
-class Invalid {
-  constructor(why) {
-    this.why = why;
-  }
-
-  Tag() {
-    return 'Invalid';
-  }
-}
+const invalid = (why) => ({ _tag: 'Invalid', why });
 
 // clock is a host primitive, and a test host is a value the program asks for by the
 // key "clock" rather than by a type. The Go test asks for the type clock and the
@@ -103,7 +85,7 @@ function endingEffect(assert, ending) {
     case 'success':
       return Succeed('used');
     case 'typed failure':
-      return Fail(new Invalid('use failed'));
+      return Fail(invalid('use failed'));
     case 'defect':
       return Die('a bug');
     case 'interruption':
@@ -135,8 +117,8 @@ function stackDepth() {
 const MAX_STACK_DEPTH = 200;
 
 export {
-  NotFound,
-  Invalid,
+  notFound,
+  invalid,
   Clock,
   eventLog,
   value,

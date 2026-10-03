@@ -15,7 +15,7 @@ import {
   Callback,
   AcquireUseRelease,
 } from './index.js';
-import { Invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
+import { invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
 
 // A release is built by calling a function, and calling it is not the same as
 // running it. The release of a bracket is called on the release path alone, so the
@@ -32,7 +32,7 @@ test('the release is called on the release path and not before', () => {
   };
 
   const failed = Run(AcquireUseRelease(Succeed('resource'),
-    () => Fail(new Invalid('body failed')),
+    () => Fail(invalid('body failed')),
     release));
   assert.equal(log.order(), 'release called,release ran');
   assert.ok(cause(assert, failed).isFailure());
@@ -176,7 +176,7 @@ test('a release is not rerun by the operation it was waiting for', () => {
   let released = 0;
   const scheduler = new Scheduler();
   const fiber = scheduler.Fork(AcquireUseRelease(Succeed('resource'),
-    () => Sync(() => Err(new Invalid('use failed'))),
+    () => Sync(() => Err(invalid('use failed'))),
     (_resource, _exit) => {
       released++;
       return Succeed(null);

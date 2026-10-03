@@ -4,7 +4,10 @@
 // The shapes come from the runtime and the emitter, and nothing here may change them:
 //   unit            null
 //   string, number, bool   themselves
-//   a constructed value    { tag, fields: { ...user fields }, Tag() }  (emitter's `tagged`)
+//   a constructed value    { _tag, ...user fields }, flat; every error, and a type with a
+//                          field-carrying constructor
+//   a constructor of an all-nullary type   its name as a string, so it shows as a string:
+//                          a string value and a string-union value cannot be told apart at run time
 //   a record               a plain object
 //   a list                 an Array; bytes are a Uint8Array
 //   a Ref                  { value }, known by runtime/js/ref.js's identity table
@@ -51,12 +54,9 @@ class Displayer {
     if (Predicate.hasProperty(value, "buckets") && value.buckets instanceof Map) {
       return this.showMap(value.buckets);
     }
-    if (Predicate.hasProperty(value, "tag") && Predicate.isString(value.tag)) {
-      const own =
-        Predicate.hasProperty(value, "fields") && Predicate.isObject(value.fields)
-          ? value.fields
-          : {};
-      return { _tag: "tagged", tag: value.tag, fields: this.fields(own) };
+    if (Predicate.hasProperty(value, "_tag") && Predicate.isString(value._tag)) {
+      const { _tag, ...own } = value;
+      return { _tag: "tagged", tag: _tag, fields: this.fields(own) };
     }
     return { _tag: "record", fields: this.fields(value) };
   }

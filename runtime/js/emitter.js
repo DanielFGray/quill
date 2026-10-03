@@ -33,21 +33,17 @@ const map = {
 const list = {
   fold: (f) => (init) => (listValue) => {
     let acc = init;
-    for (let cell = listValue; cell.tag === "Cons"; cell = cell.fields.tail) {
-      acc = force(app(force(app(f, acc)), cell.fields.head));
+    for (let cell = listValue; cell._tag === "Cons"; cell = cell.tail) {
+      acc = force(app(force(app(f, acc)), cell.head));
     }
     return acc;
   },
 };
 
-function tagged(tag, fields = {}) {
-  return { tag, fields, Tag() { return tag; } };
-}
-
 const option = {
-  getOrElse: (opt) => (fallback) => opt.tag === "Some" ? opt.fields.value : fallback,
-  map: (f) => (opt) => opt.tag === "Some" ? tagged("Some", { value: force(app(f, opt.fields.value)) }) : tagged("None"),
-  andThen: (f) => (opt) => opt.tag === "Some" ? force(app(f, opt.fields.value)) : tagged("None"),
+  getOrElse: (opt) => (fallback) => opt._tag === "Some" ? opt.value : fallback,
+  map: (f) => (opt) => opt._tag === "Some" ? { _tag: "Some", value: force(app(f, opt.value)) } : { _tag: "None" },
+  andThen: (f) => (opt) => opt._tag === "Some" ? force(app(f, opt.value)) : { _tag: "None" },
 };
 
 function adapt(arity, fn) {
@@ -61,4 +57,4 @@ function adapt(arity, fn) {
   };
 }
 
-export { force, app, map, list, option, tagged, adapt };
+export { force, app, map, list, option, adapt };

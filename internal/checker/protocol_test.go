@@ -321,7 +321,7 @@ func findProtocolUse(expression Expr, method bool) Expr {
 		}
 	case *Construct:
 		for _, field := range expression.Fields {
-			if found := findProtocolUse(field, method); found != nil {
+			if found := findProtocolUse(field.Value, method); found != nil {
 				return found
 			}
 		}

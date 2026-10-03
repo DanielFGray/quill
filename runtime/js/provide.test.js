@@ -21,7 +21,7 @@ import {
   Scoped,
   ForkChild,
 } from './index.js';
-import { Clock, Invalid, value, cause, mustExit } from './fixture.js';
+import { Clock, invalid, value, cause, mustExit } from './fixture.js';
 
 const host = (entries) => new Map(entries);
 
@@ -54,7 +54,7 @@ test('a provided value does not outlive its scope', () => {
     const row = host([['clock', new Clock(9)]]);
     // The provided scope has to end before the read after it, or the read is still
     // inside the scope and the row is still the provided one.
-    const use = () => (ending === 'success' ? read() : Fail(new Invalid('failed')));
+    const use = () => (ending === 'success' ? read() : Fail(invalid('failed')));
     const provided = Provide(FlatMap(read(), () => use()), 'clock', new Clock(7));
     if (ending === 'success') {
       const exit = Run(FlatMap(provided, () => read()), row);
@@ -137,7 +137,7 @@ test('a second done from the same operation is dropped', () => {
 // cause it was holding is the exit. The pop on the failure and interruption paths is
 // the same release the scope tests count, so this only says the channel survives.
 test('a provided scope that ends in a cause still ends on that cause', () => {
-  const endings = [[Die('a bug'), 'isDefect'], [Interrupt(), 'isInterrupted'], [Fail(new Invalid('nope')), 'isFailure']];
+  const endings = [[Die('a bug'), 'isDefect'], [Interrupt(), 'isInterrupted'], [Fail(invalid('nope')), 'isFailure']];
   for (const [effect, channel] of endings) {
     const exit = Run(Provide(effect, 'clock', new Clock(7)));
     assert.ok(!exit.isSuccess(), 'the provided scope reported a value');
@@ -159,7 +159,7 @@ test('a default is built once on a lookup miss', () => {
 });
 
 test('a default that uses orDie exposes its typed build failure as a defect', () => {
-  const failure = new Invalid('default build failed');
+  const failure = invalid('default build failed');
   const defaults = new Map([['clock', { build: OrDie(Fail(failure)), pick: null }]]);
   const exit = Run(Service('clock'), new Map(), defaults);
   const defect = cause(assert, exit);
@@ -258,7 +258,7 @@ test('a failing default build fails later readers without retry', () => {
   let builds = 0;
   const build = FlatMap(Succeed(null), () => {
     builds++;
-    return Fail(new Invalid('no clock'));
+    return Fail(invalid('no clock'));
   });
   const defaults = new Map([['clock', { build, pick: null }]]);
   const read = Catch(Service('clock'), () => Catch(Service('clock'), () => Succeed(builds)));

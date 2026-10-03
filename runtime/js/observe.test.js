@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Succeed, Fail, Die, FlatMap, CatchTag, Service, Run, Observe } from './index.js';
-import { NotFound, Invalid } from './fixture.js';
+import { notFound, invalid } from './fixture.js';
 
 // observed builds a program with an observer installed, so the nodes it builds are
 // the observed ones, and returns what the observer heard. A site is the number of the
@@ -23,11 +23,11 @@ const handled = () => Succeed(1);
 
 test('a failure the second catchTag handles reports raised, passed, caught', () => {
   const { heard, exit } = observed(() => {
-    const first = CatchTag(Fail(new NotFound('k')), 'Invalid', handled);
+    const first = CatchTag(Fail(notFound('k')), 'Invalid', handled);
     return CatchTag(first, 'NotFound', handled);
   });
   assert.deepEqual(heard, [
-    { kind: 'raised', value: new NotFound('k'), site: 1 },
+    { kind: 'raised', value: notFound('k'), site: 1 },
     { kind: 'passed', tag: 'NotFound', handles: 'Invalid', site: 2 },
     { kind: 'caught', tag: 'NotFound', handles: 'NotFound', site: 3 },
   ]);
@@ -36,7 +36,7 @@ test('a failure the second catchTag handles reports raised, passed, caught', () 
 
 test('a failure no catchTag handles ends the run after every passed', () => {
   const { heard, exit } = observed(() => {
-    const first = CatchTag(Fail(new Invalid('x')), 'NotFound', handled);
+    const first = CatchTag(Fail(invalid('x')), 'NotFound', handled);
     return CatchTag(first, 'Other', handled);
   });
   assert.deepEqual(heard.map(({ kind, tag, handles }) => [kind, tag, handles]), [
@@ -59,7 +59,7 @@ test('a service read reports a lookup labelled with its key', () => {
 
 test('unwinding through flatMaps reports nothing between raised and caught', () => {
   const { heard } = observed(() => {
-    let chain = Fail(new NotFound('k'));
+    let chain = Fail(notFound('k'));
     for (let i = 0; i < 50; i++) {
       chain = FlatMap(chain, () => Succeed(0));
     }
@@ -71,7 +71,7 @@ test('unwinding through flatMaps reports nothing between raised and caught', () 
 test('with no site function the site is the raw stack of the construction', () => {
   const heard = [];
   const restore = Observe({ report: (event) => heard.push(event) });
-  const program = Fail(new NotFound('k'));
+  const program = Fail(notFound('k'));
   restore();
   Run(program);
   assert.equal(typeof heard[0].site, 'string');
@@ -79,7 +79,7 @@ test('with no site function the site is the raw stack of the construction', () =
 });
 
 test('a node built with no observer reports nothing even if one is installed when it runs', () => {
-  const program = CatchTag(Fail(new NotFound('k')), 'NotFound', handled);
+  const program = CatchTag(Fail(notFound('k')), 'NotFound', handled);
   const heard = [];
   const restore = Observe({ report: (event) => heard.push(event) });
   Run(program);
@@ -92,11 +92,11 @@ test('restore gives the next program the observer before it', () => {
   const inner = [];
   const restoreOuter = Observe({ report: (e) => outer.push(e) });
   const restoreInner = Observe({ report: (e) => inner.push(e) });
-  Run(Fail(new NotFound('a')));
+  Run(Fail(notFound('a')));
   restoreInner();
-  Run(Fail(new NotFound('b')));
+  Run(Fail(notFound('b')));
   restoreOuter();
-  Run(Fail(new NotFound('c')));
+  Run(Fail(notFound('c')));
   assert.equal(inner.length, 1);
   assert.equal(outer.length, 1);
 });

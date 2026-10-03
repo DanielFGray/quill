@@ -1,8 +1,6 @@
 package inspect
 
 import (
-	"slices"
-
 	"quill/internal/checker"
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -228,14 +226,9 @@ func checkedExpr(e checker.Expr, role string) *Node {
 		}
 	case *checker.Construct:
 		n.Kind, n.Text = "construct", e.Constructor
-		names := make([]string, 0, len(e.Fields))
-		for name := range e.Fields {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			value := checkedExpr(e.Fields[name], "value")
-			n.Children = append(n.Children, &Node{Kind: "field", Span: value.Span, Text: name, Children: []*Node{value}})
+		for _, field := range e.Fields {
+			value := checkedExpr(field.Value, "value")
+			n.Children = append(n.Children, &Node{Kind: "field", Span: value.Span, Text: field.Label, Children: []*Node{value}})
 		}
 	case *checker.Select:
 		if e.ServiceLabel != "" {

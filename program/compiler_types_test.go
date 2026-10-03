@@ -108,7 +108,8 @@ func runCompilerTypesSource(t *testing.T, name, source string) map[string]any {
 const exit = run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
-process.stdout.write(JSON.stringify(value.fields));
+const { _tag, ...fields } = value;
+process.stdout.write(JSON.stringify(fields));
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +262,8 @@ if (name === 'uncurriedTail') {
   const right = app(app(q.arrow, q.tyInt), q.tyBool);
   const query = app(app(q.arrow, q.tyInt), q.tyBool);
   if (name === 'nodes') {
-    let list = { tag: 'Nil', fields: {} };
-    for (let i = 0; i < depth; i++) list = { tag: 'Cons', fields: { head: force(q.nodeKey(left)), tail: list } };
+    let list = { _tag: 'Nil' };
+    for (let i = 0; i < depth; i++) list = { _tag: 'Cons', head: force(q.nodeKey(left)), tail: list };
     result = !app(app(q.seenHas, list), force(q.nodeKey(query)));
   } else {
     const pairs = runtime.MapNew();
@@ -282,13 +283,13 @@ if (name === 'uncurriedTail') {
 } else if (name === 'build' || name === 'effectBuild') {
   let type = name === 'build' ? force(q.buildFunctions(depth)) : force(q.buildFunctionsEffect(depth));
   let actual = 0;
-  while (type.tag === 'TyFunc') {
-    const domain = force(q.funcDomain(type.fields.parts));
-    if (domain.fields.name !== 'bool') throw new Error('builder domain mismatch');
+  while (type._tag === 'TyFunc') {
+    const domain = force(q.funcDomain(type.parts));
+    if (domain.name !== 'bool') throw new Error('builder domain mismatch');
     actual++;
-    type = force(q.funcCodomain(type.fields.parts));
+    type = force(q.funcCodomain(type.parts));
   }
-  result = actual === depth && type.tag === 'TyPrim' && type.fields.name === 'int';
+  result = actual === depth && type._tag === 'TyPrim' && type.name === 'int';
 } else {
   result = force(q[name + 'Probe'](depth));
 }

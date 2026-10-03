@@ -1,0 +1,60 @@
+package checker
+
+import (
+	"testing"
+
+	"quill/internal/syntax"
+)
+
+// A type's representation is decided once for the whole declaration, so a module that
+// imports one nullary constructor of a mixed type still sees the tagged object.
+func TestConstructorNodesCarryTheirTypesRepresentation(t *testing.T) {
+	lib := parseModule(t, "lib.quill", `
+pub type Color = | Red | Green
+pub type Maybe = | Nothing | Just { value: int }
+pub error Clash { why: string, code: int }
+pub type Pairing = | Pair { second: int, first: int }
+`)
+	app := parseModule(t, "app.quill", `
+import "lib.quill" { Red, Nothing, Just, Clash, Pair }
+red = Red
+nothing = Nothing
+just = Just { value: 1 }
+clash = Clash { code: 2, why: "w" }
+pair = Pair { first: 1, second: 2 }
+type Tone = | Dim | Lit
+pick : Tone -> int
+pick = c -> match c { Dim -> 0, Lit -> 1 }
+`)
+	programs, diags := CheckAll([]*syntax.File{lib, app})
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics: %v", diags)
+	}
+	values := map[string]Expr{}
+	for _, b := range programs["app.quill"].Bindings {
+		values[b.Name] = b.Value
+	}
+	want := map[string]Representation{"red": StringLiteral, "nothing": TaggedObject}
+	for name, repr := range want {
+		if got := values[name].(*Name).Representation; got != repr {
+			t.Errorf("%s: representation %v, want %v", name, got, repr)
+		}
+	}
+	for name, repr := range map[string]Representation{"just": TaggedObject, "clash": TaggedObject, "pair": TaggedObject} {
+		if got := values[name].(*Construct).Representation; got != repr {
+			t.Errorf("%s: representation %v, want %v", name, got, repr)
+		}
+	}
+	for name, order := range map[string][]string{"clash": {"why", "code"}, "pair": {"second", "first"}} {
+		var got []string
+		for _, f := range values[name].(*Construct).Fields {
+			got = append(got, f.Label)
+		}
+		if len(got) != len(order) || got[0] != order[0] || got[1] != order[1] {
+			t.Errorf("%s: fields %v, want declaration order %v", name, got, order)
+		}
+	}
+	if got := values["pick"].(*Lambda).Body.(*Match).Representation; got != StringLiteral {
+		t.Errorf("match on Tone: representation %v, want StringLiteral", got)
+	}
+}

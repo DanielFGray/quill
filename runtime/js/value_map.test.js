@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { tagged } from './emitter.js';
 import { test } from 'node:test';
 import * as rt from './index.js';
 import { dataTokens, hashTokens } from './data.js';
@@ -87,28 +86,30 @@ test('unsupported keys fail explicitly instead of using unstable identity', () =
   assert.throws(() => rt.MapSet(table, cycle, 7), /data cycle must pass through a Ref/);
 });
 
-test('data equality and map keys support tagged class records and opaque errors', () => {
+test('flat tagged values are structural data: equal fields are equal, a different _tag is not', () => {
+  const rect = () => ({ _tag: 'Rect', width: 2, height: 3 });
+  const table = rt.MapNew();
+  assert.equal(rt.DataEqual(rect(), rect()), true);
+  assert.equal(hashTokens(dataTokens(rect())), hashTokens(dataTokens(rect())));
+  assert.equal(rt.DataEqual(rect(), { _tag: 'Rect', width: 2, height: 4 }), false);
+  assert.equal(rt.DataEqual({ _tag: 'Circle', side: 2 }, { _tag: 'Square', side: 2 }), false);
+  assert.equal(rt.DataEqual({ _tag: 'None' }, { _tag: 'None' }), true);
+  rt.MapSet(table, rect(), 'rect');
+  assert.equal(rt.MapGet(table, rect(), 'absent'), 'rect');
+  assert.equal(rt.MapHas(table, { _tag: 'Square', width: 2, height: 3 }), false);
+});
+
+test('data equality and map keys treat class instances and host errors as opaque identities', () => {
   class Failure {
-    constructor(why, cell) { this.why = why; this.cell = cell; }
-    Tag() { throw new Error('equality must not call a constructor method'); }
+    constructor(why) { this.why = why; }
   }
-  class OtherFailure extends Failure {}
-  const emitted = () => tagged('Invalid', { why: 'same' });
-  assert.equal(rt.DataEqual(emitted(), emitted()), true);
-  assert.equal(rt.DataEqual(emitted(), tagged('Other', { why: 'same' })), false);
-  const cell = rt.RefNew(7);
-  const left = new Failure('same', cell);
-  const right = new Failure('same', cell);
-  assert.equal(rt.DataEqual(left, right), true);
-  assert.equal(rt.DataEqual(left, new OtherFailure('same', cell)), false);
-  assert.equal(rt.DataEqual(left, new Failure('different', cell)), false);
-  assert.equal(rt.DataEqual(left, new Failure('same', rt.RefNew(7))), false);
+  const left = new Failure('same');
+  assert.equal(rt.DataEqual(left, left), true);
+  assert.equal(rt.DataEqual(left, new Failure('same')), false);
   const table = rt.MapNew();
   rt.MapSet(table, left, 'record');
-  assert.equal(rt.MapGet(table, right, 'absent'), 'record');
-  rt.MapSet(table, emitted(), 'emitted');
-  assert.equal(rt.MapGet(table, emitted(), 'absent'), 'emitted');
-  assert.equal(rt.MapHas(table, tagged('Other', { why: 'same' })), false);
+  assert.equal(rt.MapGet(table, left, 'absent'), 'record');
+  assert.equal(rt.MapHas(table, new Failure('same')), false);
   const first = new Error('same'), second = new Error('same');
   assert.equal(rt.DataEqual(first, first), true);
   assert.equal(rt.DataEqual(first, second), false);

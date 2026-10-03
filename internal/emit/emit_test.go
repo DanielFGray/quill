@@ -185,9 +185,7 @@ type Shape =
 box = Rect { width: 2.0, height: 3.0 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `$tagged("Rect"`)
-	assertContains(t, src, `width:`)
-	assertContains(t, src, `height:`)
+	assertContains(t, src, `{ _tag: "Rect", width: 2.0, height: 3.0 }`)
 }
 
 func TestMatchDispatchesOnTag(t *testing.T) {
@@ -202,8 +200,9 @@ area = shape -> match shape {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `v.tag === "Circle"`)
-	assertContains(t, src, `v.tag === "Square"`)
+	assertContains(t, src, `switch ($v._tag)`)
+	assertContains(t, src, `case "Circle"`)
+	assertContains(t, src, `case "Square"`)
 	if strings.Contains(src, "default") {
 		t.Fatal("match must not emit a default arm")
 	}
@@ -609,7 +608,7 @@ process.stdout.write(JSON.stringify(value));
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	want := map[string]any{"tag": "Checked", "fields": map[string]any{"after": float64(2), "same": true, "distinct": false}}
+	want := map[string]any{"_tag": "Checked", "after": float64(2), "same": true, "distinct": false}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
@@ -718,7 +717,8 @@ if (!ok) {
   console.error('program failed', String(cause), inspect(cause.typed(), { depth: 8 }), inspect(cause.defect(), { depth: 8 }));
   process.exit(1);
 }
-process.stdout.write(JSON.stringify(value.fields));`), 0o600); err != nil {
+const { _tag, ...fields } = value;
+process.stdout.write(JSON.stringify(fields));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("node", runner).CombinedOutput()
