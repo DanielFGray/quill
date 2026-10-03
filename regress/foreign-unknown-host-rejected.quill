@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-unknown-host-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S21
+-- feature: ffi
+-- role: must-reject
+-- note: A foreign declaration says which world it is talking about, and the compiler has to know that world before it can read anything the declaration promises. The parser accepts any host name, because which hosts exist is not a question about syntax.
+import foreign jsx "date-fns" {
+  format : string -> string
+}
+main = succeed(())

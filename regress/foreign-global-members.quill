@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-global-members
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A global import names no package; each member names its JS target by path, so a global constant and a global function are both plain members.
+import foreign js global {
+  pi : float as "Math.PI",
+  cosh : float -> float as "Math.cosh"
+}
+main = succeed(cosh(pi))

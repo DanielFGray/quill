@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-js-error-handled
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: The prelude JsError is an error tag, so a member that declares it in E fails in a way main can handle.
+import foreign js global {
+  readFile : string -> Effect<{}, (JsError), string>
+}
+main = match readFile("quill.txt") {
+  JsError { message: m } -> succeed(m)
+}

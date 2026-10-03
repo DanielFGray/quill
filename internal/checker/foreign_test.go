@@ -1,0 +1,355 @@
+package checker
+
+import (
+	"strings"
+	"testing"
+
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+// Every member form of P19d binds a name, and the name's type is the one written.
+func TestForeignMembersBindTheirWrittenTypes(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+import foreign js "date-fns" {
+  type Date,
+  format : Date -> string -> string,
+  method stamp : Date -> Date,
+  property epochMillis : Date -> int,
+  effect fork : Effect<r, e, a> -> Effect<r, never, a>,
+  default parse : string -> Date,
+  cosh : float -> float as "Math.cosh"
+}
+stamped : Date = stamp(parse("2026-01-01"))
+main = succeed(epochMillis(stamped))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a foreign block with every member form was rejected: %v", diagnostics)
+	}
+	byName := map[string]ForeignBinding{}
+	for _, binding := range program.Foreign {
+		byName[binding.Name] = binding
+	}
+	if len(program.Foreign) != 8 {
+		t.Fatalf("program records %d foreign members, want 7 and the prelude's Unknown: %+v", len(program.Foreign), program.Foreign)
+	}
+	for _, want := range []struct {
+		name    string
+		kind    syntax.ForeignKind
+		module  string
+		jsName  string
+		printed string
+	}{
+		{"format", syntax.ForeignValue, "date-fns", "", "Date -> string -> string"},
+		{"stamp", syntax.ForeignMethod, "date-fns", "", "Date -> Date"},
+		{"epochMillis", syntax.ForeignProperty, "date-fns", "", "Date -> int"},
+		{"fork", syntax.ForeignEffect, "date-fns", "", "Effect<r, e, a> -> Effect<r, never, a>"},
+		{"parse", syntax.ForeignDefault, "date-fns", "", "string -> Date"},
+		{"cosh", syntax.ForeignValue, "date-fns", "Math.cosh", "float -> float"},
+	} {
+		got, found := byName[want.name]
+		if !found {
+			t.Fatalf("%s is not recorded for emission: %+v", want.name, program.Foreign)
+		}
+		if got.Kind != want.kind || got.Module != want.module || got.JSName != want.jsName {
+			t.Errorf("%s recorded as %+v, want kind %v module %q js name %q", want.name, got, want.kind, want.module, want.jsName)
+		}
+		if printed := types.Print(got.Type); printed != want.printed {
+			t.Errorf("%s has type %s, want %s", want.name, printed, want.printed)
+		}
+	}
+	if date := byName["Date"]; date.Kind != syntax.ForeignType || len(date.Params) != 0 {
+		t.Errorf("Date recorded as %+v, want a type with no parameters", date)
+	}
+}
+
+// A global import reads from the global object, so it carries no package. That one
+// fact is the whole difference, and emission reads it rather than a second flag.
+func TestGlobalForeignImportCarriesNoModule(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+import foreign js global { cosh : float -> float as "Math.cosh" }
+main = succeed(cosh(0.5))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a global foreign import was rejected: %v", diagnostics)
+	}
+	if len(program.Foreign) != 2 {
+		t.Fatalf("program records %d members, want the global cosh and the prelude's Unknown: %+v", len(program.Foreign), program.Foreign)
+	}
+	global := program.Foreign[1]
+	if global.Name != "cosh" || global.Module != "" || global.JSName != "Math.cosh" {
+		t.Fatalf("global member recorded as %+v", global)
+	}
+	if unknown := program.Foreign[0]; unknown.Name != "Unknown" || unknown.Module != "" {
+		t.Fatalf("the prelude's Unknown recorded as %+v", unknown)
+	}
+}
+
+// A member signature's free type variables are generalised as a declaration's are,
+// and an open row in Effect's R or E stays open at each use. One declaration of fork
+// used at two requirements rows and two error rows is the case that proves it: a
+// monomorphic binding could satisfy neither pair.
+func TestForeignDeclarationIsGeneralisedAtEachUse(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+import foreign js global {
+  effect fork : Effect<r, e, a> -> Effect<r, never, a>
+}
+service io : { read: string -> int } host
+service net : { fetch: string -> int } host
+error ReadFailed { }
+error FetchFailed { }
+readLeft : Effect<{ io: { read: string -> int } }, (ReadFailed), int> = do {
+  n <- io.read("a"),
+  fail(ReadFailed { })
+}
+readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = do {
+  n <- net.fetch("b"),
+  fail(FetchFailed { })
+}
+main = do {
+  n <- fork(readLeft),
+  s <- fork(readRight),
+  succeed(s)
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("one open-row declaration used at two types was rejected: %v", diagnostics)
+	}
+	if program.Main == nil {
+		t.Fatal("main has no binding")
+	}
+	requirements, errorRow, _, ok := types.EffectParts(program.Main.Type)
+	if !ok {
+		t.Fatalf("main is %s, want an Effect", types.Print(program.Main.Type))
+	}
+	record, isRecord := requirements.(types.RecordType)
+	if !isRecord {
+		t.Fatalf("main requires %s, want a record", types.Print(requirements))
+	}
+	for _, label := range []string{"io", "net"} {
+		if !RowHasLabel(record.Row(), label) {
+			t.Errorf("main lost the %s requirement: %s", label, types.Print(requirements))
+		}
+	}
+	if !types.Equal(errorRow, types.RowEmpty{}) {
+		t.Errorf("main's forked results still carry %s", types.Print(errorRow))
+	}
+}
+
+// Two members of one block are two scopes: the same spelling in each is two
+// variables, so a name that means a type in one and a row in the other is not a
+// kind conflict.
+func TestForeignMembersHaveSeparateTypeVariableScopes(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  first : Effect<r, e, a> -> a,
+  second : Effect<r, never, r> -> r
+}
+main = succeed(1)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("two members reusing a spelling for two kinds were rejected: %v", diagnostics)
+	}
+}
+
+// S19: a function JavaScript calls cannot leave a typed error. It is checked both
+// where a signature promises it and where a call hands it over, because the two
+// are promises made by different authors.
+func TestForeignCallbackErrorBoundary(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		reject bool
+	}{
+		{"a declared callback with a typed error", `
+import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }
+error ParseError { }
+main = succeed(())`, true},
+		{"a declared callback with an open error row", `
+import foreign js global { onData : (bytes -> Effect<{}, e, unit>) -> Effect<{}, never, unit> }
+main = succeed(())`, true},
+		{"a declared callback that cannot fail", `
+import foreign js global { onData : (bytes -> Effect<{}, never, unit>) -> Effect<{}, never, unit> }
+main = succeed(())`, false},
+		{"a member whose own result is an Effect with a typed error", `
+import foreign js global { readFile : string -> Effect<{}, (JsError), bytes> }
+contents = readFile("x")
+main = succeed(())`, false},
+		{"a member whose own result carries a typed error after two parameters", `
+import foreign js global { lookup : string -> int -> Effect<{}, (ParseError), bytes> }
+contents = lookup("a", 1)
+error ParseError { }
+main = succeed(())`, false},
+		{"a callback that follows another parameter", `
+import foreign js global { pair : int -> (int -> Effect<{}, (ParseError), int>) -> Effect<{}, never, int> }
+error ParseError { }
+main = succeed(())`, true},
+		{"a callback nested inside the member's own result", `
+import foreign js global { rebuild : int -> { cb: int -> Effect<{}, (ParseError), int> } }
+error ParseError { }
+main = succeed(())`, true},
+		{"a callback argument with a typed error", `
+import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> Effect<{}, never, int> }
+error ParseError { }
+main = pair(1, n -> fail(ParseError { }))`, true},
+		{"a callback argument that cannot fail", `
+import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> Effect<{}, never, int> }
+main = pair(1, n -> succeed(n))`, false},
+		{"a member that takes a plain value", `
+import foreign js global { log : string -> Effect<{}, never, unit> }
+main = log("hello")`, false},
+		{"an effect member's callback with a typed error", `
+import foreign js global { effect forEach : List<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, List<b>> }
+main = succeed(())`, false},
+		{"an effect member called with a failing callback", `
+import foreign js global { effect forEach : List<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, List<b>> }
+error ItemFailed { index: int }
+step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
+main = match forEach(Cons { head: 1, tail: Nil }, step) {
+  ItemFailed { index: i } -> succeed(i)
+}`, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, test.source)
+			if test.reject {
+				if !hasDiagnosticContaining(diagnostics, "S19") {
+					t.Fatalf("a typed error crossing into JavaScript was accepted: %v", diagnostics)
+				}
+				return
+			}
+			if len(diagnostics) != 0 {
+				t.Fatalf("a callback that cannot fail was refused: %v", diagnostics)
+			}
+		})
+	}
+}
+
+// A refused argument still consumes its parameter. If it did not, the NEXT argument
+// would be unified against the refused one's parameter, and one mistake would report
+// itself twice and bind types the program never wrote.
+func TestRefusedCallbackStillConsumesItsParameter(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  both : (int -> Effect<{}, never, int>) -> (string -> Effect<{}, never, string>) -> Effect<{}, never, int>
+}
+error ParseError { line: int }
+main = both(n -> fail(ParseError { line: n }), text -> succeed(text))
+`)
+	if len(diagnostics) != 1 {
+		t.Fatalf("want exactly one diagnostic for one refused callback, got %d: %v", len(diagnostics), diagnostics)
+	}
+	if !hasDiagnosticContaining(diagnostics, "S19") {
+		t.Fatalf("the diagnostic is not S19: %v", diagnostics)
+	}
+}
+
+// S20: a method or a property is read through a receiver, so its type has to be a
+// function whose domain is that receiver.
+func TestForeignMethodNeedsAReceiver(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global { type Date, method stamp : Date }
+main = succeed(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "S20") {
+		t.Fatalf("a method with no receiver was accepted: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+import foreign js global { type Date, property epochMillis : Date -> int }
+main = succeed(())
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a property with a receiver was rejected: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+import foreign js global { type Date, property epochMillis : Date }
+main = succeed(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "S20") {
+		t.Fatalf("a property with no receiver was accepted: %v", diagnostics)
+	}
+}
+
+// S11 on a foreign signature is the S11 everywhere else: a name the file does not
+// declare is a name the compiler cannot type-check.
+func TestForeignSignatureRejectsAnUndeclaredType(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global { parse : Moment -> string }
+main = succeed(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "S11") {
+		t.Fatalf("an undeclared type in a foreign signature was accepted: %v", diagnostics)
+	}
+}
+
+// S7 is one flat namespace: a foreign member's name is declared like any other, so
+// two declarations of it are a duplicate.
+func TestForeignMemberNameIsDeclared(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global { cosh : float -> float }
+cosh = x -> x
+main = succeed(cosh(1.0))
+`)
+	if !hasDiagnostic(diagnostics, "cosh", "S7") {
+		t.Fatalf("a foreign member and a value of the same name were accepted: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+import foreign js global { cosh : float -> float }
+import foreign js global { cosh : float -> float }
+main = succeed(())
+`)
+	if !hasDiagnostic(diagnostics, "cosh", "S7") {
+		t.Fatalf("the same foreign member in two blocks was accepted: %v", diagnostics)
+	}
+}
+
+// The prelude's Unknown is in scope through the same P19d path a program's own
+// foreign types are, so a member signature can name it and a file that declares it
+// is a duplicate like any other name.
+func TestPreludeUnknownIsDeclared(t *testing.T) {
+	if _, diagnostics := checkSource(t, `
+import foreign js global { read : string -> Unknown }
+main = succeed(())
+`); len(diagnostics) != 0 {
+		t.Fatalf("a member signature naming Unknown was rejected: %v", diagnostics)
+	}
+	_, diagnostics := checkSource(t, "type Unknown = | A | B\nmain = succeed(A)")
+	if !hasDiagnostic(diagnostics, "Unknown", "S7") {
+		t.Fatalf("declaring Unknown was not a duplicate: %v", diagnostics)
+	}
+}
+
+// S21: a foreign declaration names its host, and js is the only one. The parser
+// reads any name, so this is a checker error and the members still bind: one
+// mistake is one diagnostic, not an unbound name at every use.
+func TestForeignHostIsCheckedNotParsed(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+import foreign jsx global { cosh : float -> float as "Math.cosh" }
+main = succeed(cosh(1.0))
+`)
+	if !hasDiagnosticContaining(diagnostics, "S21") {
+		t.Fatalf("an unknown foreign host was accepted: %v", diagnostics)
+	}
+	byName := map[string]ForeignBinding{}
+	for _, binding := range program.Foreign {
+		byName[binding.Name] = binding
+	}
+	if got := byName["cosh"]; got.Host != "jsx" {
+		t.Fatalf("cosh recorded with host %q, want jsx", got.Host)
+	}
+	if _, diagnostics := checkSource(t, `
+import foreign js global { cosh : float -> float as "Math.cosh" }
+main = succeed(cosh(1.0))
+`); len(diagnostics) != 0 {
+		t.Fatalf("the js host was refused: %v", diagnostics)
+	}
+}
+
+func hasDiagnosticContaining(diagnostics []Diagnostic, part string) bool {
+	for _, d := range diagnostics {
+		if strings.Contains(d.Message, part) {
+			return true
+		}
+	}
+	return false
+}

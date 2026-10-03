@@ -89,6 +89,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		if public {
 			return nil, p.fail("P19b ImportDecl", "import cannot be marked pub")
 		}
+		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
+			return p.readForeignDecl()
+		}
 		return p.readImportDecl()
 	case Protocol:
 		return p.readProtocolDecl(public, pubTok)
@@ -201,6 +204,136 @@ func (p *parser) readImportName() (ImportedName, *Diagnostic) {
 		return ImportedName{Span: tok.Span, Text: tok.Text, Kind: tok.Kind}, nil
 	}
 	return ImportedName{}, p.fail("P19c ImportName", "use a LowerName or UpperName here")
+}
+
+// The words P19d, P19h and P19j read. They are LowerName tokens the position
+// recognises rather than reserved words, because nothing else in the grammar can
+// stand where they stand: `foreign` follows `import` and nothing else, a host
+// name follows `foreign`, `global` follows the host, and a member marker is
+// followed by the member's own name. A program may still name a value `global`;
+// that name is read as a name wherever a name is expected, and as the keyword
+// only in this one place.
+const (
+	foreignKeyword  = "foreign"
+	globalKeyword   = "global"
+	methodKeyword   = "method"
+	propertyKeyword = "property"
+	effectKeyword   = "effect"
+	aliasKeyword    = "as"
+)
+
+// P19d. The host says which foreign world the members come from, and the checker
+// decides whether that world is one this compiler knows: which hosts exist is a
+// question about the world, not about the shape of a declaration, so the parser
+// reads the name and stops there. The target names a package, so it is not
+// resolved against the filesystem the way P19b's is, and `global` says the
+// members are read from the global object instead of from a package.
+func (p *parser) readForeignDecl() (Decl, *Diagnostic) {
+	start := p.take() // import
+	p.pos++           // foreign, checked by the caller
+	host, err := p.expect(LowerName, "P19e ForeignHost")
+	if err != nil {
+		return nil, err
+	}
+	decl := &ForeignDecl{Host: host.Text, HostSpan: host.Span}
+	switch target := p.token(); target.Kind {
+	case StringLit:
+		p.pos++
+		decl.Path = escapes.Replace(target.Text[1 : len(target.Text)-1])
+	case LowerName:
+		if target.Text != globalKeyword {
+			return nil, p.fail("P19f ForeignTarget", "name the package as a string, or write global")
+		}
+		p.pos++
+		decl.Global = true
+	default:
+		return nil, p.fail("P19f ForeignTarget", "name the package as a string, or write global")
+	}
+	if _, err := p.expect(LBrace, "P19d ForeignDecl"); err != nil {
+		return nil, err
+	}
+	members, err := readItems(p, RBrace, "P19d ForeignDecl", p.readForeignMember)
+	if err != nil {
+		return nil, err
+	}
+	decl.Members = members
+	decl.Span = p.span(start)
+	return decl, nil
+}
+
+// P19g. One member signature is one scope for type variables, exactly as one
+// declaration is: two members may each write `a` and mean unrelated types, so the
+// scope advances per member rather than per block.
+func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
+	p.scope++
+	start := p.token()
+	if start.Kind == Type {
+		return p.readForeignTypeMember()
+	}
+	kind := p.foreignValueKind()
+	if kind != ForeignValue {
+		p.pos++
+	}
+	name, err := p.expect(LowerName, "P19h ForeignValueMember")
+	if err != nil {
+		return ForeignMember{}, err
+	}
+	if _, err := p.expect(Colon, "P19h ForeignValueMember"); err != nil {
+		return ForeignMember{}, err
+	}
+	typ, err := p.readType(false)
+	if err != nil {
+		return ForeignMember{}, err
+	}
+	member := ForeignMember{Kind: kind, Name: name.Text, Type: typ}
+	if p.token().Kind == LowerName && p.token().Text == aliasKeyword {
+		p.pos++
+		alias, err := p.expect(StringLit, "P19j ForeignAlias")
+		if err != nil {
+			return ForeignMember{}, err
+		}
+		member.JSName = escapes.Replace(alias.Text[1 : len(alias.Text)-1])
+	}
+	member.Span = p.span(start)
+	return member, nil
+}
+
+// P19g's first alternative. A foreign type names something the host owns. It
+// declares parameters and no constructor, so it states a type's arity and nothing
+// about its shape, and a program cannot construct a value of it.
+func (p *parser) readForeignTypeMember() (ForeignMember, *Diagnostic) {
+	start := p.take() // type
+	name, err := p.expect(UpperName, "P19g ForeignMember")
+	if err != nil {
+		return ForeignMember{}, err
+	}
+	params, err := p.readTypeParams()
+	if err != nil {
+		return ForeignMember{}, err
+	}
+	return ForeignMember{Span: p.span(start), Kind: ForeignType, Name: name.Text, Params: params}, nil
+}
+
+// P19i. The marker is consumed here or it is the member's own name, which is what
+// keeps `method : int` a marker with nothing after it rather than a member named
+// method: a marker is always followed by a name.
+func (p *parser) foreignValueKind() ForeignKind {
+	token := p.token()
+	if token.Kind == Default {
+		return ForeignDefault
+	}
+	if token.Kind != LowerName {
+		return ForeignValue
+	}
+	switch token.Text {
+	case methodKeyword:
+		return ForeignMethod
+	case propertyKeyword:
+		return ForeignProperty
+	case effectKeyword:
+		return ForeignEffect
+	}
+	return ForeignValue
 }
 
 // P17 and P17b: a name, an optional annotation, an equals sign and a body. The
@@ -478,7 +611,9 @@ func (p *parser) recordAnnotation(name Token, inline bool) {
 
 // declaredConstructors reads every P14 head in the token stream before any
 // declaration is parsed, so that an applied type name can be resolved to the
-// constructor its declaration states (D38).
+// constructor its declaration states (D38). A P19g foreign type head is read too:
+// it states parameters and no constructor, and an application of its name has to
+// agree with them.
 //
 // This pass is over TOKENS, so it is safe from the two things that imitate a
 // declaration in source: a comment produces no tokens at all, and a string
@@ -509,15 +644,24 @@ func declaredConstructors(tokens []Token) map[string][]types.Param {
 				}
 			}
 			next = closed
+		case Comma, RBrace:
+			declared[name] = params
+			i = next
+			continue
 		default:
 			continue
 		}
 		// A closing `>=` is the angle and the equals sign of the declaration.
 		closer := next < len(tokens) && tokens[next].Kind == GreaterEqual
-		if next+1 < len(tokens) && tokens[next].Kind == Greater {
+		if !closer && next < len(tokens) && tokens[next].Kind == Greater {
 			next++
 		}
-		if closer || next < len(tokens) && tokens[next].Kind == Assign {
+		switch {
+		case closer, next < len(tokens) && tokens[next].Kind == Assign:
+			declared[name] = params
+		case next < len(tokens) && (tokens[next].Kind == Comma || tokens[next].Kind == RBrace):
+			// A foreign type head with a parameter list. A P14 head is followed by
+			// `=`, so a comma or the block's closing brace here is a member list.
 			declared[name] = params
 		}
 		i = next

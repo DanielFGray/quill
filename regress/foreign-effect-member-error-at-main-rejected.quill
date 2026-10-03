@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: foreign-effect-member-error-at-main-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4
+-- feature: ffi
+-- role: must-reject
+-- note: S19 does not reach an `effect` member, and the typed error its callback fails with is an ordinary one that travels in the member's own E. Here it reaches main, so the checked error boundary still refuses it.
+import foreign js global {
+  effect forEach : List<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, List<b>>
+}
+error ItemFailed { index: int }
+step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
+main = forEach(Cons { head: 1, tail: Nil }, step)

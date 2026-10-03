@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-undeclared-type-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S11
+-- feature: ffi
+-- role: must-reject
+-- note: A foreign signature is checked like any other written type: a type name the file does not declare is a name the compiler cannot type-check.
+import foreign js global {
+  parse : Moment -> string
+}
+main = succeed(())

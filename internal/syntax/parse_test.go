@@ -103,6 +103,13 @@ var productionCases = []productionCase{
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
 	{"P19b", `import "lib.quill" { load }`, `import "lib.quill"{load}`},
 	{"P19c", `import "lib.quill" { Point }`, `import "lib.quill"{Point}`},
+	{"P19d", `import foreign js "date-fns" { format : Date -> string }`, `foreign js "date-fns"{format:(Date -> string)}`},
+	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
+	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
+	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
+	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(var(r),row(e),var(a)) -> Effect(var(r),never,var(a))),default parse:(string -> Date)}"},
+	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
+	{"P19j", `import foreign js global { cosh : float -> float as "Math.cosh" }`, `foreign js global{cosh:(float -> float) as "Math.cosh"}`},
 	{"P20", "x:int", "signature x=int"},
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
 	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
@@ -146,8 +153,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 74 {
-		t.Fatalf("have %d cases, want 74", len(productionCases))
+	if len(productionCases) != 81 {
+		t.Fatalf("have %d cases, want 81", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -921,6 +928,16 @@ func describeFile(file *syntax.File) string {
 				names[i] = n.Text
 			}
 			parts = append(parts, "import "+strconv.Quote(d.Path)+"{"+strings.Join(names, ",")+"}")
+		case *syntax.ForeignDecl:
+			target := strconv.Quote(d.Path)
+			if d.Global {
+				target = "global"
+			}
+			members := make([]string, len(d.Members))
+			for i, member := range d.Members {
+				members[i] = describeForeignMember(member, file)
+			}
+			parts = append(parts, "foreign "+d.Host+" "+target+"{"+strings.Join(members, ",")+"}")
 		case *syntax.ValueDecl:
 			prefix := "value "
 			if d.Public {
@@ -1036,6 +1053,33 @@ func describeParams(params []types.Param) string {
 		names = append(names, param.Name)
 	}
 	return "<" + strings.Join(names, ",") + ">"
+}
+
+// describeForeignMember renders one P19g member the way it is written: the marker
+// or the `type` head, the name, the signature, and the alias when there is one.
+func describeForeignMember(member syntax.ForeignMember, file *syntax.File) string {
+	var b strings.Builder
+	switch member.Kind {
+	case syntax.ForeignType:
+		b.WriteString("type " + member.Name + describeParams(member.Params))
+	case syntax.ForeignMethod:
+		b.WriteString("method " + member.Name)
+	case syntax.ForeignProperty:
+		b.WriteString("property " + member.Name)
+	case syntax.ForeignEffect:
+		b.WriteString("effect " + member.Name)
+	case syntax.ForeignDefault:
+		b.WriteString("default " + member.Name)
+	default:
+		b.WriteString(member.Name)
+	}
+	if member.Kind != syntax.ForeignType {
+		b.WriteString(":" + describeType(member.Type, file))
+	}
+	if member.JSName != "" {
+		b.WriteString(" as " + strconv.Quote(member.JSName))
+	}
+	return b.String()
 }
 
 func describeType(typ types.Type, file *syntax.File) string {

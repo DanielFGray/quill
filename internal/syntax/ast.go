@@ -125,6 +125,62 @@ type ImportedName struct {
 	Kind Kind
 }
 
+// ForeignDecl is P19d. It binds names into the file the way P19b does, but the
+// names come from another host rather than from another Quill module, so it names
+// no path this compiler resolves and takes no part in the module graph.
+//
+// Host names the host the members come from, which the parser reads and the
+// checker requires: `js` is the only host, and which hosts exist is a question
+// about the world rather than about the shape of a declaration. Global says the
+// members are read from the global object; otherwise Path is the package
+// specifier.
+type ForeignDecl struct {
+	Span     Span
+	Host     string
+	HostSpan Span
+	Global   bool
+	Path     string
+	Members  []ForeignMember
+}
+
+// ForeignKind is what a member of a P19d block is to the host. The marker is part
+// of the form the declaration is written in, so it is read here and carried to
+// the checker, which records it because emission is what acts on it.
+type ForeignKind uint8
+
+const (
+	// ForeignValue is a plain member: a JS value or function, called directly.
+	ForeignValue ForeignKind = iota
+	// ForeignMethod is called receiver first: gl.drawArrays(a, b, c) in Quill is
+	// drawArrays(gl, a, b, c).
+	ForeignMethod
+	// ForeignProperty reads through the receiver: length(xs) in Quill reads
+	// xs.length.
+	ForeignProperty
+	// ForeignEffect returns a runtime Effect value as is, where a plain member
+	// whose type is an Effect performs when called.
+	ForeignEffect
+	// ForeignDefault binds a module's default export.
+	ForeignDefault
+	// ForeignType declares an opaque JS type. It binds no value, so it carries no
+	// Type and no JS name.
+	ForeignType
+)
+
+// ForeignMember is one entry of a P19d brace list.
+//
+// The Kind says which of the other fields the member has: a ForeignType carries
+// Params and nothing else, and every other kind carries a Type. JSName is the
+// `as` target, empty when the member names its own JS binding.
+type ForeignMember struct {
+	Span   Span
+	Kind   ForeignKind
+	Name   string
+	Params []types.Param
+	Type   types.Type
+	JSName string
+}
+
 // TypeDecl is P14 and may declare type parameters (D38). Params holds them in
 // declaration order, and it is what makes the declaration a constructor of that
 // arity: an application of this name elsewhere in the file is resolved against
@@ -167,6 +223,7 @@ func (*ServiceDecl) declaration()   {}
 func (*TypeDecl) declaration()      {}
 func (*ErrorDecl) declaration()     {}
 func (*ImportDecl) declaration()    {}
+func (*ForeignDecl) declaration()   {}
 func (*ProtocolDecl) declaration()  {}
 func (*ImplementDecl) declaration() {}
 

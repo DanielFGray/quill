@@ -72,10 +72,15 @@ func TestRegressCorpusCheckOutcomes(t *testing.T) {
 				diags := byFile[filepath.Clean(decl.Path)]
 				if len(diags) == 0 {
 					// Fall back to checking the file alone, in case CheckAll
-					// attribution differs for a fragment with no imports.
-					alone, aloneDiags := Check(parsed[filepath.Clean(decl.Path)])
-					_ = alone
-					diags = aloneDiags
+					// attribution differs for a fragment with no imports. A file that
+					// does not parse was never added to `parsed`, and Check(nil) panics,
+					// which would take the whole corpus run with it instead of naming
+					// the one malformed file.
+					alone := parsed[filepath.Clean(decl.Path)]
+					if alone == nil {
+						t.Fatalf("%s declares phase check but does not parse, so it has no checked form: the corpus file is malformed", decl.ID)
+					}
+					_, diags = Check(alone)
 				}
 				if len(diags) == 0 {
 					t.Fatal("REJECTED check file produced no diagnostics")

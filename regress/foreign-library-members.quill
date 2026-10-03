@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: foreign-library-members
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: One import foreign block carries every member form: an opaque type, a value, a method, a property, a default export, and an `as` that names the JS target.
+import foreign js "date-fns" {
+  type Date,
+  format : Date -> string -> string as "formatISO",
+  method stamp : Date -> Date,
+  property epochMillis : Date -> int,
+  default parse : string -> Date,
+  cosh : float -> float
+}
+parsed : Date = parse("2026-10-03")
+stamped : Date = stamp(parsed)
+formatted : string = format(stamped, "yyyy")
+main = succeed(epochMillis(stamped))

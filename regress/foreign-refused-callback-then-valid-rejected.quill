@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-refused-callback-then-valid-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S19
+-- feature: ffi
+-- role: must-reject
+-- note: The refused callback still consumes its parameter, so the valid callback after it is checked against its own slot and one mistake reports itself once. TestRefusedCallbackStillConsumesItsParameter pins the count.
+import foreign js global {
+  both : (int -> Effect<{}, never, int>) -> (string -> Effect<{}, never, string>) -> Effect<{}, never, int>
+}
+error ParseError { line: int }
+main = both(n -> fail(ParseError { line: n }), text -> succeed(text))

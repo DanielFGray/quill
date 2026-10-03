@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-callback-declared-error-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S19
+-- feature: ffi
+-- role: must-reject
+-- note: A signature promises a value the compiler cannot see, so the Effect of a callback JavaScript calls must be written `never` there. A tag in that row is the hole D8 forbids.
+import foreign js global {
+  onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit>
+}
+error ParseError { line: int }
+main = succeed(())

@@ -52,6 +52,16 @@ let       rec       import    pub
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
+`foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
+reserved words. Each is a LowerName token that one production reads by its
+spelling, and each of them stands where nothing else in the grammar can stand:
+`foreign` follows `import` and nothing else, the host name follows `foreign`,
+`global` follows the host, a P19i marker is followed by the member's own name, and
+`as` is followed by a string. So a program may still name a value `global`, and
+that name is read as a name wherever a name is expected. The cost of not reserving
+them is that a member whose Quill name is one of them needs a different name and an
+`as` that carries the other side's name.
+
 Lexer rules a parser needs:
 
 - The longest match wins, so `->`, `++`, `==`, `!=`, `<=`, `>=` are single tokens.
@@ -193,8 +203,9 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ImportDecl | ServiceDecl | TypeDecl | ErrorDecl | TypeSig
-                    | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl | RecDecl
+P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | ErrorDecl
+                    | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
+                    | RecDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "host" | "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
@@ -222,6 +233,14 @@ P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
 P19b ImportDecl    ::= "import" StringLit "{" [ ImportName { "," ImportName } [ "," ] ] "}"
 P19c ImportName    ::= LowerName | UpperName
+P19d ForeignDecl   ::= "import" "foreign" ForeignHost ForeignTarget
+                    "{" [ ForeignMember { "," ForeignMember } [ "," ] ] "}"
+P19e ForeignHost   ::= LowerName
+P19f ForeignTarget ::= StringLit | "global"
+P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember
+P19h ForeignValueMember ::= [ ForeignKind ] LowerName ":" Type [ ForeignAlias ]
+P19i ForeignKind   ::= "method" | "property" | "effect" | "default"
+P19j ForeignAlias  ::= "as" StringLit
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
@@ -255,6 +274,77 @@ importer's requirements, whether or not the importer mentions those capabilities
 in its own signatures. That is row addition, not mere name binding.
 
 `main` is never `pub`: it is the program boundary (P17b), not an export.
+
+### Foreign declarations: a name from another host, with a type
+
+```
+import foreign js "date-fns" {
+  type Date,
+  format : Date -> string -> string as "formatISO",
+  method stamp : Date -> Date,
+  property epochMillis : Date -> int,
+  effect fork : Effect<r, e, a> -> Effect<r, never, a>,
+  default parse : string -> Date
+}
+import foreign js global { cosh : float -> float as "Math.cosh" }
+```
+
+P19b imports names from another Quill module, and its path is a file this
+compiler resolves. P19d imports names from another HOST, and its target is not a
+file: a StringLit names a package on that host, and `global` says the global
+object. So P19d takes no part in the module graph, imports nothing from it, and
+adds no requirements row of its own - and, like P19b, it cannot be marked `pub`.
+
+**The host is named, and `js` is the only host (S21).** The name is what makes a
+second target a spelling rather than a migration: Gleam's
+`@external(javascript, module, name)` and `@external(erlang, ...)` put one
+declaration per target on the same declaration. `js` is the only host today, and
+the member forms below are JavaScript-shaped, so a second host would define its
+own. The parser reads any host name and the checker requires `js`, because which
+hosts exist is a fact about the world and not about the shape of a declaration.
+
+**A member is a promise, and the compiler cannot check it.** Nothing here knows
+what `date-fns` returns, so each member's type is the author's claim about a value
+the compiler will never see, exactly as a `.d.ts` file is a claim. What the
+checker does check is everything the claim must be consistent with: the host must
+be one this compiler knows (S21), the types it names must exist (S11), the
+functions it hands across must not fail in a typed way (S19), and a `method` or a
+`property` must have a receiver to read through (S20).
+
+| member form | what it binds |
+|---|---|
+| `type Name [ TypeParams ]` | an opaque type of that host. No constructor, so a program cannot build a value of it; the parameters are the type's arity and nothing more |
+| `name : Type` | a value or a function, called directly |
+| `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()` |
+| `property name : Recv -> T` | read through the receiver: `length(xs)` reads `xs.length` |
+| `effect name : Type` | a member whose Effect-typed result is a runtime Effect VALUE, used as is. A plain member whose type is an Effect PERFORMS when called, so a typed error in it is the boundary's to report (D42.4), while an `effect` member's callbacks are called by Quill's own runtime and their typed errors are ordinary (S19, D64.1) |
+| `default name : Type` | the module's default export |
+| `... as "js.name"` | the name on the other side, which is what overloads, reserved words and paths need |
+
+A marker is always followed by the member's own name, so `method : int` is a
+marker with nothing after it rather than a member named `method`. A member whose
+Quill name is one of the marker words needs a different name and an `as` that
+carries the other side's.
+
+**A member signature is GENERALISED, and its open rows stay open.** One member
+signature is one scope for type variables, so two members may each write `a` and
+mean unrelated types. Each member's free type variables are generalised as a top
+level declaration's are, and an open row in an Effect's R or E is still open at
+every use, which is what lets one declaration of `fork` be used at two different
+requirements rows and two different error rows:
+
+```
+import foreign js global { effect fork : Effect<r, e, a> -> Effect<r, never, a> }
+main = do { n <- fork(left), m <- fork(right), succeed(m) }
+```
+
+**The error boundary is the declared E (D42.4).** JavaScript has one failure
+channel for both an expected failure and a bug, and only the author knows which
+one a function means. The prelude's `JsError` carries the name, message, stack and
+original value, and it is an error TAG, so it can sit in an E row: a member whose
+E includes it fails in a typed way that main must handle, and a member whose E is
+`never` turns the same throw into a defect. There is no fixed rule that can be
+right for both, so there is none.
 
 `let rec` is the one keyword a binding carries (P17c), and it carries exactly
 one fact: the name is bound inside its own body. Everything else about P17c is
@@ -829,6 +919,34 @@ module, so a file that declares `List`, `Nil` or `Cons` reports S7. `List.fold(f
 left fold, of type `(b -> a -> b) -> b -> List<a> -> b`. It compiles to a JavaScript loop over the
 `Cons` chain, so its stack use does not grow with the list.
 
+### `Unknown` and `JsError`
+
+Two more names are in scope in every module, and both belong to the FFI rather than
+to a module's own declarations.
+
+`Unknown` stands for any value from the host: what `JSON.parse` returns, what an
+untyped import hands over, and what a foreign member's declared `Unknown` accepts.
+It is declared the way it is used, as an opaque host type with no constructor:
+
+```
+import foreign js global { type Unknown }
+```
+
+So it goes in scope through P19d, a file that declares `Unknown` reports S7, and a
+program cannot build a value of it - which is the point, because only the host can
+produce one.
+
+`JsError` is the prelude's error tag for the host's one failure channel:
+
+```
+error JsError { name: string, message: string, stack: string, original: Unknown }
+```
+
+It is a tag rather than a plain record because it has to sit in an E row: that is
+what makes a foreign throw a typed failure the program can handle instead of a
+defect it cannot (see the foreign declarations section). Its four fields are the
+ones the JavaScript runtime already builds, so a captured throw crosses as data.
+
 ## 11. Static rules
 
 ```
@@ -852,11 +970,14 @@ S9   A service declaration's type is a closed record of function methods. Its
      declaration name is the service label; service labels are unique.
 S10  Every step expression in a do block is an Effect.
 S11  The head of a type application is a declared name: a reserved type, a type
-     declared by P14, or a tag declared by P16. An undeclared name is an error.
+     declared by P14, a tag declared by P16, or a type declared by a P19g foreign
+     member. An undeclared name is an error.
      An application supplies exactly as many arguments as the head declares, and
      each argument has the row-or-plain kind that head declares. A parameter of a
      P14 declaration is a plain type, so a row where one is expected is the
-     mistake this rule cannot catch early.
+     mistake this rule cannot catch early. A foreign signature is checked like any
+     other written type, so a type name a program never declared is refused there
+     too.
 S12  No label appears twice in one braced set or one parenthesised union, and no
      name appears twice in one P14a parameter list, and no row tail is bound to a
      row holding a label it lacks. P25, P26 and P14a each denote a scope of
@@ -880,6 +1001,33 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      graph edges; the graph must be acyclic and layers build in dependency order.
      Matching services are removed from the provided Effect's R after types
      unify. Other R requirements remain and must resolve at main.
+S19  A function the foreign host CALLS cannot leave a typed error. Two positions
+     count as crossing: a callback among a foreign member's ARGUMENTS, and a
+     callback in a position nested inside the member's signature - a parameter the
+     callee receives, at any depth of the arrow chain, or a callback inside the
+     value the member returns.
+     In a written signature the Effect of such a function must have E written
+     `never`, because a signature is a promise about a value the compiler cannot
+     see. At a call the argument's type is inferred, so an error row that already
+     holds a tag is refused and an unresolved row variable is not: it is a row that
+     unification may yet close to never.
+     The member's OWN RESULT is exempt, and only as an Effect: `readFile : string ->
+     Effect<{}, (JsError), bytes>` is D42.4's shape, and the exemption holds after
+     any number of parameters, because P22's arrow chain puts the result at its end
+     and every domain along the way is a parameter. `A -> (B -> C)` and `A -> B ->
+     C` are one type, so a parenthesised tail is a further parameter, not a
+     different arity.
+     S19 does not reach an `effect` member. It returns a runtime Effect VALUE rather
+     than performing, so the callbacks it takes are called by QUILL'S runtime, which
+     is what the runtime prelude's combinators are declared with: a typed error in
+     one is ordinary and travels in the member's own E (D64.1).
+S20  A `method` or a `property` member's type is a function, and its domain is
+     the receiver it is read through. A type with no arrow names no receiver.
+S21  A foreign declaration's host is `js`. A host the compiler does not know is
+     refused, whatever its members say: the compiler has to know which world a
+     declaration is talking about before it can read anything the declaration
+     promises. The parser reads any host name, because which hosts exist is a
+     fact about the world and not about the shape of a declaration.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -895,7 +1043,7 @@ language can satisfy it by erasing `E`.
 | `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P50) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
-| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b) | by the token that opened the declaration or expression; P19b follows a StringLit after `import`, which no other Decl does |
+| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
 | `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (D25/D27). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 
 Two of these are worth a second line. A record entry and a labelled type are the

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-marker-without-name-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P19h ForeignValueMember
+-- feature: ffi
+-- role: must-reject
+-- note: A member marker is always followed by the member's own name, so `method : int` is a marker with nothing after it rather than a member named method.
+import foreign js global {
+  method : int
+}
+main = succeed(())

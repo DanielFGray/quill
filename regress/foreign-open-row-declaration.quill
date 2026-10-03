@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: foreign-open-row-declaration
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: One declaration with open R and E, used at two requirements rows and two error rows. A binding that was not generalised could satisfy neither pair.
+import foreign js global {
+  effect fork : Effect<r, e, a> -> Effect<r, never, a>
+}
+service io : { read: string -> int } host
+service net : { fetch: string -> int } host
+error ReadFailed { }
+error FetchFailed { }
+readLeft : Effect<{ io: { read: string -> int } }, (ReadFailed), int> = do {
+  n <- io.read("left"),
+  fail(ReadFailed { })
+}
+readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = do {
+  n <- net.fetch("right"),
+  fail(FetchFailed { })
+}
+main = do {
+  n <- fork(readLeft),
+  s <- fork(readRight),
+  succeed(s)
+}

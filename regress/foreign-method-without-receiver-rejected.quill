@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-method-without-receiver-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S20
+-- feature: ffi
+-- role: must-reject
+-- note: A method is read through its receiver, so its type must be a function taking one. A type with no arrow names no receiver to read through.
+import foreign js global {
+  type Date,
+  method stamp : Date
+}
+main = succeed(())

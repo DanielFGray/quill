@@ -177,6 +177,7 @@ type Program struct {
 	PublicRow       types.Type // inferred capabilities of this module's pub surface
 	Requirements    types.Type // PublicRow plus imported modules' PublicRows (and main's R)
 	Imports         []ImportRef
+	Foreign         []ForeignBinding // every `import foreign` member, in source order
 	DefaultLayers   []Layer
 	HostServices    []HostService
 }
@@ -278,6 +279,8 @@ type Checker struct {
 	externalImplementations map[string]implementationInfo
 	currentDeclarations     []syntax.Decl
 	schemes                 map[string]types.Qualified
+	foreign                 []ForeignBinding
+	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
 }
 
@@ -312,6 +315,7 @@ func newChecker(file string) *Checker {
 		publicSigs: map[string]bool{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
+		foreignMembers: map[string]ForeignBinding{},
 	}
 }
 func (c *Checker) freshType() types.Var {
@@ -482,6 +486,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					c.report(n.Span, n.Text, "S16: import could not be resolved", nil, nil)
 				}
 			}
+		case *syntax.ForeignDecl:
+			c.foreign = append(c.foreign, c.bindForeignDecl(d)...)
 		case *syntax.ProtocolDecl:
 			c.declare(d.Name, d.Span)
 			c.protocols[d.Name] = protocolInfo{declaration: d, owner: c.file}
@@ -519,6 +525,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Type, d.Span)
 		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
+		case *syntax.ForeignDecl:
+			for _, member := range d.Members {
+				c.checkForeignMember(member)
+			}
 		}
 	}
 	c.validateProtocolConstraintKinds(file.Declarations)
@@ -619,7 +629,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	implementations := c.checkImplementationMethods(file.Declarations)
-	program := &Program{Implementations: implementations}
+	program := &Program{Implementations: implementations, Foreign: c.foreign}
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		members := []string{}
@@ -1408,9 +1418,33 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		result := fn.Info().Type
+		callee, crosses := c.foreignCallee(n.Function, local)
+		// S19 does not reach an `effect` member: it returns a runtime Effect value,
+		// so the callbacks it takes are called by Quill's own runtime and a typed
+		// error in one is ordinary (D64.1).
+		if callee.Kind == syntax.ForeignEffect {
+			crosses = false
+		}
 		for _, arg := range n.Arguments {
 			av := c.infer(arg, local)
 			args = append(args, av)
+			if crosses {
+				// S19 before the unify: the argument's type is already inferred, and a
+				// typed error reaching the host is not a mismatch to be reported twice.
+				if hazard, refused := foreignCallbackHazard(c.u.Resolve(av.Info().Type), holdsTag); refused {
+					c.report(arg.Info().Span, callee.Name, "S19: a function passed to JavaScript cannot leave a typed error, so its Effect must have E never", hazard, nil)
+					// The parameter is still CONSUMED, or the next argument would be unified
+					// against the refused one's. A fresh type stands in for the refused
+					// argument: the declared parameter binds to it, so the chain to the
+					// member's own result survives and nothing about the argument itself is
+					// constrained. Leaving `result` alone would report the same mistake
+					// again as a mismatch on the next argument.
+					out := c.freshType()
+					c.unify(arg.Info().Span, "call", result, types.Arrow(c.freshType(), out))
+					result = out
+					continue
+				}
+			}
 			out := c.freshType()
 			c.unify(arg.Info().Span, "call", result, types.Arrow(av.Info().Type, out))
 			result = out
