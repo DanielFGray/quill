@@ -76,6 +76,10 @@ next reader can check it rather than trust it.
   Coverage cannot see it, mutation cannot see it, and no differential against a generated
   parser would see it. Writing real code is the only technique that found it, and it has
   found most of them.
+- **Emitted code optimises for speed and size first.** Runtime speed and bundle size
+  come first, then readable and writable Quill source. Readable emitted code is an
+  ideal, given up whenever it costs speed or size; a WebAssembly target is open where
+  it measurably serves those two (D69).
 
 ## Go specifics
 
