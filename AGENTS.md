@@ -10,9 +10,11 @@ that trusts a stale document is worse off than one that never read it.
 prog -p quill ready              # unblocked work
 prog -p quill list               # everything, including blocked
 prog show <id>                   # goal, scope, decisions, definition of done
-prog show ep-03875b              # the design record: the current design, numbered D1..Dn
 git log --oneline                # what landed, and where to revert to
 ```
+
+The design record is `doc/design.md`: the current design, numbered D1..Dn.
+`git log doc/design.md` says why a decision changed.
 
 `prog ready` over-reports. prog cannot tell an unauthorised idea from an authorised
 slice, so a filed proposal appears beside real work. Each such task says so in its first
@@ -22,7 +24,8 @@ To learn what a package is, read its code and its tests. To learn why it is that
 read the decision record and `git log` on the file.
 
 Durable knowledge goes where the next agent will see it: a rule every session needs goes in
-this file, and a finding an agent looks up when relevant goes in a prog learning (`-c quill`).
+this file, a design decision goes in `doc/design.md`, and a finding an agent looks up when
+relevant goes in a prog learning (`-c quill`).
 Not in an agent's private memory, which no other agent can read.
 
 ## The runtime and its contract
