@@ -48,23 +48,24 @@ beforeAll(async () => {
     await compileFiles(specifier, [
       {
         name: "size.quill",
-        source: `foreign readFile : string -> { file: readFile: string -> bytes }
-foreign sizeOf : bytes -> { stat: sizeOf: bytes -> int }
+        // A capability comes from a service label, so this file declares two of them.
+        source: `service file : { readFile: string -> bytes } host
+service stat : { sizeOf: bytes -> int } host
 size = do {
-  raw <- readFile("in.txt"),
-  sizeOf(raw)
+  raw <- file.readFile("in.txt"),
+  stat.sizeOf(raw)
 }
 `,
       },
     ]),
     "size",
   );
-  // The foreign binding's own row: the checker does not yet accept a call whose result is a record.
+  // The row of a service call whose result is a record.
   recordRow = rowOf(
     await compileFiles(specifier, [
       {
         name: "db.quill",
-        source: "foreign lookup : string -> { db: lookup: string -> { name: string } }\n",
+        source: 'service db : { lookup: string -> { name: string } } host\nlookup = db.lookup("k")\n',
       },
     ]),
     "lookup",

@@ -56,6 +56,29 @@ func TestEveryExampleCompilesThroughTheBridge(t *testing.T) {
 	}
 }
 
+// The playground compiles whatever a person types, so every regress file, accepted
+// or rejected, must come back through the bridge as a result rather than a panic: a
+// panic in the WASM build ends the compiler for the rest of the page's session.
+func TestEveryRegressFileCompilesThroughTheBridge(t *testing.T) {
+	entries, err := filepath.Glob(filepath.Join("..", "..", "regress", "*.quill"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("regress: %v %v", entries, err)
+	}
+	for _, path := range entries {
+		name := filepath.Base(path)
+		t.Run(strings.TrimSuffix(name, ".quill"), func(t *testing.T) {
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := Compile(Input{Files: []SourceFile{{Name: name, Source: string(source)}}, Runtime: "./rt.js"})
+			if _, err := json.Marshal(r); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestPartialErrorRowSplitsTagsAndCapabilities(t *testing.T) {
 	r := compileExample(t, "e-error-row-partial")
 	if len(r.Diagnostics) != 0 {

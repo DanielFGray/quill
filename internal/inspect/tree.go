@@ -231,9 +231,13 @@ func checkedExpr(e checker.Expr, role string) *Node {
 			n.Children = append(n.Children, &Node{Kind: "field", Span: value.Span, Text: field.Label, Children: []*Node{value}})
 		}
 	case *checker.Select:
-		if e.ServiceLabel != "" {
+		// A qualified read names its service or protocol and has no value expression.
+		switch {
+		case e.ServiceLabel != "":
 			n.Kind, n.Text = "service-read", e.ServiceLabel+"."+e.Field
-		} else {
+		case e.Protocol != "":
+			n.Kind, n.Text = "protocol-read", e.Protocol+"."+e.Field
+		default:
 			n.Kind, n.Text = "select", e.Field
 			n.Children = []*Node{checkedExpr(e.Value, "value")}
 		}
