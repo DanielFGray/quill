@@ -5,14 +5,13 @@ import foreign js global {
   type ProgramHandle,
   type BufferHandle,
   type VertexArrayHandle,
+  type UniformHandle,
   type Float32Buffer,
   type Uint32Buffer,
   canvas : string -> Option<Canvas> as "document.querySelector",
   method getContext : Canvas -> string -> { alpha: bool, depth: bool, stencil: bool, antialias: bool, powerPreference: string, preserveDrawingBuffer: bool } -> Effect<{}, never, Option<GL>>,
   method getParameter : GL -> int -> int,
   property stencilBits : GL -> int as "STENCIL_BITS",
-  raf : (float -> Effect<{}, never, unit>) -> Effect<{}, never, int> as "requestAnimationFrame",
-  waitForDraws : int -> Effect<{}, never, unit> as "window.webglWaitForDraws",
   method createShader : GL -> int -> Effect<{}, never, Option<ShaderHandle>>,
   method shaderSource : GL -> ShaderHandle -> string -> Effect<{}, never, unit>,
   method compileShaderRaw : GL -> ShaderHandle -> Effect<{}, never, unit> as "compileShader",
@@ -21,6 +20,8 @@ import foreign js global {
   method attachShader : GL -> ProgramHandle -> ShaderHandle -> Effect<{}, never, unit>,
   method linkProgram : GL -> ProgramHandle -> Effect<{}, never, unit>,
   method getProgramParameter : GL -> ProgramHandle -> int -> bool,
+  method getUniformLocation : GL -> ProgramHandle -> string -> Option<UniformHandle>,
+  method uniform1f : GL -> UniformHandle -> float -> Effect<{}, never, unit>,
   method deleteShader : GL -> ShaderHandle -> Effect<{}, never, unit>,
   method createVertexArray : GL -> Effect<{}, never, Option<VertexArrayHandle>>,
   method createBuffer : GL -> Effect<{}, never, Option<BufferHandle>>,
@@ -49,12 +50,18 @@ import foreign js global {
   property fragmentShaderType : GL -> int as "FRAGMENT_SHADER",
   property compileStatus : GL -> int as "COMPILE_STATUS",
   property linkStatus : GL -> int as "LINK_STATUS",
-  -- Workaround F2: the current source grammar has no usable array expression for typed GPU data.
-  makeVertices : unit -> Float32Buffer as "window.webglVertices",
-  makeIndices : unit -> Uint32Buffer as "window.webglIndices"
+}
+
+import foreign js "./animation.js" {
+  nextFrame : unit -> Effect<{}, never, float>
+}
+
+import foreign js "./mesh.js" {
+  makeVertices : unit -> Float32Buffer,
+  makeIndices : unit -> Uint32Buffer
 }
 vertexSource : string
-vertexSource = "#version 300 es\nlayout(location=0) in vec3 position;\nlayout(location=1) in vec3 normal;\nlayout(location=2) in vec2 uv;\nlayout(location=3) in vec3 vertexColor;\nout vec3 color;\nvoid main() { gl_Position = vec4(position, 1.0); color = vertexColor; }"
+vertexSource = "#version 300 es\nlayout(location=0) in vec3 position;\nlayout(location=1) in vec3 normal;\nlayout(location=2) in vec2 uv;\nlayout(location=3) in vec3 vertexColor;\nuniform float angle;\nout vec3 color;\nvoid main() { vec2 p = position.xy - vec2(0.5); float c = cos(angle); float s = sin(angle); gl_Position = vec4(c * p.x - s * p.y + 0.5, s * p.x + c * p.y + 0.5, position.z, 1.0); float light = max(dot(normal, normalize(vec3(0.4, 0.6, 1.0))), 0.25); color = vertexColor * light; }"
 
 fragmentSource : string
 fragmentSource = "#version 300 es\nprecision highp float;\nin vec3 color;\nout vec4 fragmentColor;\nvoid main() { fragmentColor = vec4(color, 1.0); }"
@@ -95,7 +102,7 @@ compileShader = gl -> kind -> source -> do {
   }
 }
 
-type Shader = | ShaderValue { program: ProgramHandle }
+type Shader = | ShaderValue { program: ProgramHandle, angle: UniformHandle }
 
 -- Friction F6: nested Option matches handle nullable WebGL resources; see FRICTION.md.
 createShaderProgram : GL -> string -> string -> Effect<{}, never, Option<Shader>>
@@ -117,10 +124,13 @@ createShaderProgram = gl -> vertexSource -> fragmentSource -> do {
               linkProgram(gl, program),
               deleteShader(gl, vertex),
               deleteShader(gl, fragment),
-              succeed(match getProgramParameter(gl, program, linkStatus(gl)) {
-                true -> Some { value: ShaderValue { program: program } },
-                false -> None
-              })
+              match getProgramParameter(gl, program, linkStatus(gl)) {
+                false -> succeed(None),
+                true -> match getUniformLocation(gl, program, "angle") {
+                  None -> succeed(None),
+                  Some { value: angle } -> succeed(Some { value: ShaderValue { program: program, angle: angle } })
+                }
+              }
             }
           }
         }
@@ -178,11 +188,12 @@ createMesh = gl -> do {
   }
 }
 
-drawMesh : GL -> Shader -> Mesh -> Effect<{}, never, unit>
-drawMesh = gl -> shader -> mesh -> match shader {
-  ShaderValue { program: program } -> match mesh {
+drawMesh : GL -> Shader -> Mesh -> float -> Effect<{}, never, unit>
+drawMesh = gl -> shader -> mesh -> timestamp -> match shader {
+  ShaderValue { program: program, angle: angle } -> match mesh {
     IndexedMesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
       useProgram(gl, program),
+      uniform1f(gl, angle, timestamp * 0.001),
       bindVertexArray(gl, vao),
       drawElements(gl, triangles(gl), count, unsignedInt(gl), 0)
     }
@@ -198,14 +209,14 @@ disposeMesh = gl -> mesh -> match mesh {
   }
 }
 
-renderFrame : GL -> Shader -> Mesh -> float -> Effect<{}, never, unit>
-renderFrame = gl -> shader -> mesh -> timestamp -> do {
+renderFrame : GL -> Shader -> Mesh -> Effect<{}, never, unit>
+renderFrame = gl -> shader -> mesh -> do {
+  timestamp <- nextFrame(()),
   viewport(gl, 0, 0, 256, 256),
   clearColor(gl, 0.02, 0.03, 0.06, 1.0),
   clear(gl, colorBufferBit(gl)),
-  drawMesh(gl, shader, mesh),
-  raf(renderFrame(gl, shader, mesh)),
-  succeed(())
+  drawMesh(gl, shader, mesh, timestamp),
+  renderFrame(gl, shader, mesh)
 }
 
 main = do {
@@ -224,8 +235,7 @@ main = do {
               match meshOption {
                 None -> succeed(()),
                 Some { value: createdMesh } -> do {
-                  raf(renderFrame(gl, shader, createdMesh)),
-                  waitForDraws(3)
+                  renderFrame(gl, shader, createdMesh)
                 }
               }
             }

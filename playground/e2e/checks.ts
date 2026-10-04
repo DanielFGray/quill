@@ -43,7 +43,15 @@ export const checkExample = async (
     await expect(page.getByRole("button", { name: "Run" })).toBeDisabled();
   } else {
     await run();
+    if (definition.draws === true) await page.waitForTimeout(100);
     await assertChecks(page, definition.checks);
+    if (
+      definition.draws === true &&
+      (await page.getByRole("button", { name: "Stop" }).count()) > 0
+    ) {
+      await page.getByRole("button", { name: "Stop" }).click();
+      await expect(page.getByRole("heading", { name: /was interrupted/ })).toBeVisible();
+    }
   }
 
   if (definition.test !== undefined) await definition.test({ page, run });
@@ -53,6 +61,10 @@ export const checkExample = async (
 const runExample = async (page: Page): Promise<void> => {
   await expect(page.getByRole("button", { name: "Run" })).toBeEnabled();
   await page.getByRole("button", { name: "Run" }).click();
+  if ((await page.locator('iframe[title="Program canvas"]').count()) > 0) {
+    await expect(page.getByText("Running…")).toBeVisible();
+    return;
+  }
   await expect(
     page.getByRole("heading", {
       name: /succeeded|failed with a typed error|died with a defect|was interrupted|timed out|Worker crashed/,
@@ -85,16 +97,23 @@ const assertChecks = async (page: Page, checks: ReadonlyArray<ExampleCheck>): Pr
         previous = position;
       }
     } else if (check.kind === "probe") {
-      const shot = await page.locator('iframe[title="Program canvas"]').screenshot();
-      const png = PNG.sync.read(shot);
-      const results = checkProbes(
-        { width: png.width, height: png.height, data: [...png.data] },
-        check.probes,
-      );
+      let results = [] as ReturnType<typeof checkProbes>;
+      await expect
+        .poll(
+          async () => {
+            const shot = await page.locator('iframe[title="Program canvas"]').screenshot();
+            const png = PNG.sync.read(shot);
+            results = checkProbes(
+              { width: png.width, height: png.height, data: [...png.data] },
+              check.probes,
+            );
+            return results.every((result) => result.ok);
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
       expect(results.filter((result) => !result.ok)).toEqual([]);
-      expect(results.map((result) => result.name)).toEqual(
-        check.probes.map((probe) => probe.name),
-      );
+      expect(results.map((result) => result.name)).toEqual(check.probes.map((probe) => probe.name));
     }
   }
 };

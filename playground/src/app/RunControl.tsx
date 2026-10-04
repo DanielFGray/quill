@@ -3,6 +3,7 @@ import type { Runner } from "./run";
 
 /** Chooses which Effect binding of the active file to run, and runs it. */
 export function RunControl(props: { runner: Runner; onRun: () => void }) {
+  const stoppable = props.runner.stoppable;
   return (
     <div class="run-control">
       <select
@@ -17,12 +18,14 @@ export function RunControl(props: { runner: Runner; onRun: () => void }) {
       </select>
       <button
         class="action primary"
-        aria-label="Run"
-        disabled={props.runner.blocked() !== undefined}
-        title={props.runner.blocked() ?? "Run the binding"}
-        onClick={props.onRun}
+        aria-label={stoppable() ? "Stop" : "Run"}
+        disabled={!stoppable() && props.runner.blocked() !== undefined}
+        title={
+          stoppable() ? "Stop the drawing program" : (props.runner.blocked() ?? "Run the binding")
+        }
+        onClick={() => (stoppable() ? props.runner.stop() : props.onRun())}
       >
-        ▶ Run
+        {stoppable() ? "■ Stop" : "▶ Run"}
       </button>
     </div>
   );

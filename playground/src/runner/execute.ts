@@ -211,6 +211,7 @@ type Stub = ReadonlyMap<string, Readonly<Record<string, (...args: Array<unknown>
 // The host source is a module whose default export is `(io) => ({ label: { fn() {} } })`.
 // A data: URL imports it with no relative imports to resolve and no file to publish.
 const loadStub = async (hostSource: string, print: (text: string) => void): Promise<Stub> => {
+  if (hostSource.trim() === "") return new Map();
   try {
     const module: unknown = await import(/* @vite-ignore */ dataUrl(hostSource));
     if (!Predicate.hasProperty(module, "default") || !Predicate.isFunction(module.default)) {

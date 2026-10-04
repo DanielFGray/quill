@@ -66,6 +66,9 @@ export const nodeLayer = async () => {
           post: (request) => worker.postMessage(request),
           onMessage: (listener) => worker.on("message", listener),
           onError: (listener) => worker.on("error", (error: Error) => listener(error.message)),
+          onHeartbeat: () => {},
+          onInterrupt: () => {},
+          interrupt: () => {},
           terminate: () => void worker.terminate(),
         };
       },

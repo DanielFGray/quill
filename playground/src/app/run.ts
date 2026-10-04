@@ -4,7 +4,7 @@ import { Effect, Option } from "effect";
 import { createMemo, createSignal } from "solid-js";
 import type { Binding, FileResult, Result } from "../compiler/contract";
 import { run, runFrame, type RunRequest } from "../runner/client";
-import type { RunnerError, RunnerHandle, RunReport } from "../runner/protocol";
+import type { RunReport, RunnerError, RunnerHandle } from "../runner/protocol";
 import type { AppRuntime, Workspace } from "./workspace";
 
 /** A run that reaches the Worker is cut off after this long, and its report says so. */
@@ -70,6 +70,8 @@ export function createRunner(
   // The standing frame, if the last frame run left its canvas up. The next
   // run removes it first, whichever runner runs next.
   let standing: RunnerHandle | undefined;
+  let active: RunnerHandle | undefined;
+  let inFlight: Promise<RunState> | undefined;
 
   const options = createMemo(() => {
     const file = workspace.settled()?.result.files.find((f) => f.name === workspace.activeName());
@@ -85,14 +87,15 @@ export function createRunner(
     if (!workspace.current()) return "Compiling the latest edit.";
     if (settled.result.diagnostics.length > 0) return "Fix the diagnostics first.";
     if (target() === undefined) return "This file has no Effect that takes no arguments.";
-    if (state()._tag === "Running") return "A run is in progress.";
+    if (state()._tag === "Running" && !frame.draws()) return "A run is in progress.";
     if (frame.draws() && document.getElementById(frame.mountId) === null) {
       return "The drawing frame has not rendered.";
     }
     return undefined;
   };
 
-  const start = () => {
+  const start = async () => {
+    if (frame.draws() && state()._tag === "Running") await stop();
     const settled = workspace.settled();
     const binding = target()?.name;
     if (blocked() !== undefined || settled === undefined || binding === undefined) return;
@@ -106,16 +109,24 @@ export function createRunner(
     if (Option.isNone(request)) return;
     setState({ _tag: "Running", binding });
     standing?.terminate();
+    active = undefined;
     standing = undefined;
     if (frame.draws()) {
-      void runtime.runPromise(
-        runFrame(request.value, frame.mountId).pipe(
+      inFlight = runtime.runPromise(
+        runFrame(request.value, frame.mountId, (handle) => {
+          active = handle;
+        }).pipe(
           Effect.map(({ report, handle }): RunState => {
             standing = handle;
             return { _tag: "Finished", binding, report };
           }),
           Effect.catch((error) => Effect.succeed<RunState>({ _tag: "NotRun", binding, error })),
-          Effect.tap((next) => Effect.sync(() => setState(next))),
+          Effect.tap((next) =>
+            Effect.sync(() => {
+              active = undefined;
+              setState(next);
+            }),
+          ),
         ),
       );
       return;
@@ -129,7 +140,26 @@ export function createRunner(
     );
   };
 
-  return { state, options, target, choose, blocked, start };
+  const stop = async () => {
+    if (frame.draws() && state()._tag === "Running") {
+      active?.interrupt();
+      await inFlight;
+      return;
+    }
+    standing?.terminate();
+    standing = undefined;
+  };
+
+  return {
+    state,
+    options,
+    target,
+    choose,
+    blocked,
+    start,
+    stop,
+    stoppable: () => frame.draws() && state()._tag === "Running",
+  };
 }
 
 export type Runner = ReturnType<typeof createRunner>;

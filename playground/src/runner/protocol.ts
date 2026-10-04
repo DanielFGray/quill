@@ -152,6 +152,7 @@ export type TimelineEvent = typeof TimelineEvent.Type;
 // the run was cut off. The ordered event stream is the sole record of work done so far.
 export const Ending = Schema.Union([
   RunExit,
+  Schema.Struct({ kind: Schema.Literal("interrupted") }),
   /** The run did not finish within its time limit; the Worker was terminated. */
   Schema.Struct({ kind: Schema.Literal("timeout"), ms: Schema.Finite }),
   /** The Worker died while the program ran. */
@@ -219,12 +220,16 @@ export type FrameEnvelope = typeof FrameEnvelope.Type;
 // Not a WorkerEvent (the run has not started); the frame listener consumes
 // it before the client decodes events.
 export const FrameReady = Schema.Struct({ tag: Schema.Literal("frame-ready") });
+export const FrameHeartbeat = Schema.Struct({ tag: Schema.Literal("frame-heartbeat") });
 
 /** One running Worker or frame, reduced to what a run needs. */
 export interface RunnerHandle {
   readonly post: (message: WorkerRequest | FrameEnvelope) => void;
   readonly onMessage: (listener: (data: unknown) => void) => void;
   readonly onError: (listener: (message: string) => void) => void;
+  readonly onHeartbeat: (listener: () => void) => void;
+  readonly onInterrupt: (listener: () => void) => void;
+  readonly interrupt: () => void;
   readonly terminate: () => void;
 }
 

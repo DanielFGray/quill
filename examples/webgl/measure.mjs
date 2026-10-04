@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const demoDir = dirname(fileURLToPath(import.meta.url));
-const quill = await readFile(resolve(demoDir, "webgl.quill"), "utf8");
+const quill = await readFile(resolve(demoDir, "main.quill"), "utf8");
 const glSource = await readFile("/home/dan/build/gametests/noneuclid/src/engine/gl.ts", "utf8");
 const loopSource = await readFile("/home/dan/build/gametests/noneuclid/src/shell/frame-loop.ts", "utf8");
 

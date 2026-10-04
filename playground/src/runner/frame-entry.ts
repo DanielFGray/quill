@@ -28,6 +28,18 @@ window.onmessage = (event: MessageEvent<unknown>) => {
 };
 
 const runEnvelope = async (envelope: FrameEnvelope): Promise<void> => {
+  const heartbeat = window.setInterval(
+    () => window.parent.postMessage({ tag: "frame-heartbeat" }, "*"),
+    1000,
+  );
+  try {
+    await loadAndExecute(envelope);
+  } finally {
+    window.clearInterval(heartbeat);
+  }
+};
+
+const loadAndExecute = async (envelope: FrameEnvelope): Promise<void> => {
   const imports: Record<string, string> = {};
   for (const file of envelope.files) {
     const rewritten = rewriteImports(file.js, envelope.runId, file.kind);

@@ -72,7 +72,7 @@ export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
 
   const log = new RunLog();
   const started = yield* Clock.currentTimeMillis;
-  const ending = yield* track(worker, request.timeoutMs, log, () =>
+  const ending = yield* track(worker, request.timeoutMs, totalDeadline, log, () =>
     worker.post({
       entryUrl: new URL(request.entry, base).href,
       runtimeUrl: modules.runtimeUrl,
@@ -99,10 +99,12 @@ export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
 export const runFrame = Effect.fn("runner.runFrame")(function* (
   request: RunRequest,
   mountId: string,
+  onStart: (handle: RunnerHandle) => void,
 ) {
   const frames = yield* FrameHost;
   const runId = yield* Effect.sync(() => crypto.randomUUID());
   const frame = frames.start(mountId);
+  onStart(frame);
 
   const files: ReadonlyArray<FrameFile> = [
     ...runtimeModules().map(
@@ -114,7 +116,7 @@ export const runFrame = Effect.fn("runner.runFrame")(function* (
   ];
   const log = new RunLog();
   const begun = yield* Clock.currentTimeMillis;
-  const ending = yield* track(frame, request.timeoutMs, log, () =>
+  const ending = yield* track(frame, request.timeoutMs, heartbeatDeadline, log, () =>
     frame.post({
       runId,
       request: {
@@ -129,7 +131,7 @@ export const runFrame = Effect.fn("runner.runFrame")(function* (
 
   const elapsed = (yield* Clock.currentTimeMillis) - begun;
   const report = new RunReport({ ending, ...log.report(elapsed) });
-  if (ending.kind === "timeout") {
+  if (ending.kind === "timeout" || ending.kind === "interrupted") {
     yield* Effect.sync(() => frame.terminate());
     return { report, handle: undefined };
   }
@@ -137,40 +139,83 @@ export const runFrame = Effect.fn("runner.runFrame")(function* (
 });
 
 // One run's event fold, shared by both runners: arm the listeners, send the
-// request, and end with a RunReport once the program started (even if it was
-// cut off) or a RunnerError when nothing ran. Everything sent before the
-// runner was terminated is already in the log.
+// request, and end with a report once the program started or an error when
+// nothing ran. The deadline policy decides whether time is total or idle time.
+interface DeadlineTimer {
+  readonly beat: () => void;
+  readonly cancel: () => void;
+}
+
+type DeadlinePolicy = (timeoutMs: number, expire: () => void) => DeadlineTimer;
+
+const totalDeadline: DeadlinePolicy = (timeoutMs, expire) => {
+  const timer = setTimeout(expire, timeoutMs);
+  return { beat: () => {}, cancel: () => clearTimeout(timer) };
+};
+
+const heartbeatDeadline: DeadlinePolicy = (timeoutMs, expire) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(expire, timeoutMs);
+  };
+  reset();
+  return {
+    beat: reset,
+    cancel: () => {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+};
+
 const track = (
   handle: RunnerHandle,
   timeoutMs: number,
+  deadlinePolicy: DeadlinePolicy,
   log: RunLog,
   post: () => void,
 ): Effect.Effect<Ending, LoadFailed | ProtocolError> =>
   Effect.callback<Ending, LoadFailed | ProtocolError>((resume) => {
+    let active = true;
+    let cancelDeadline = () => {};
+    const finish = (result: Effect.Effect<Ending, LoadFailed | ProtocolError>): void => {
+      if (!active) return;
+      active = false;
+      cancelDeadline();
+      resume(result);
+    };
+    const deadline = deadlinePolicy(timeoutMs, () =>
+      finish(Effect.succeed({ kind: "timeout", ms: timeoutMs })),
+    );
+    cancelDeadline = deadline.cancel;
+    handle.onHeartbeat(() => {
+      if (active) deadline.beat();
+    });
+    handle.onInterrupt(() => finish(Effect.succeed({ kind: "interrupted" })));
     handle.onMessage((data) => {
+      if (!active) return;
       const decoded = decodeEvent(data);
       if (Result.isFailure(decoded)) {
-        resume(Effect.fail(new ProtocolError({ message: decoded.failure.message })));
+        finish(Effect.fail(new ProtocolError({ message: decoded.failure.message })));
         return;
       }
       const event = decoded.success;
       if (event._tag === "Done") {
         log.durationMs = event.durationMs;
-        resume(Effect.succeed(event.exit));
+        finish(Effect.succeed(event.exit));
       } else if (event._tag === "NotLoaded") {
-        resume(Effect.fail(new LoadFailed({ what: event.what, message: event.message })));
+        finish(Effect.fail(new LoadFailed({ what: event.what, message: event.message })));
       } else {
         log.add(event);
       }
     });
-    handle.onError((message) => resume(Effect.succeed({ kind: "crashed", message })));
-    post();
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: timeoutMs,
-      orElse: () => Effect.succeed<Ending>({ kind: "timeout", ms: timeoutMs }),
-    }),
-  );
+    handle.onError((message) => finish(Effect.succeed({ kind: "crashed", message })));
+    if (active) post();
+    return Effect.sync(() => {
+      active = false;
+      cancelDeadline();
+    });
+  });
 
 // The events of one run, folded as they arrive.
 class RunLog {

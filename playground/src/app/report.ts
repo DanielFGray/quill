@@ -110,6 +110,8 @@ export interface EndingView {
 
 export function endingView(ending: Ending): EndingView {
   switch (ending.kind) {
+    case "interrupted":
+      return { tone: "cut", headline: "was interrupted", detail: "You stopped the program." };
     case "success":
       return { tone: "ok", headline: "succeeded", value: ending.value };
     case "failure":

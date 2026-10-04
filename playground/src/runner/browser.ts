@@ -1,11 +1,16 @@
 // The browser's ModuleHost and WorkerHost. A service worker (sw.js) serves
 // /quill-run/<run id>/ from the Cache API, the runtime is served unbundled at
 // /quill-runtime/ by the Vite plugin, and each run starts a fresh module Worker.
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { ModuleHost, WorkerHost, type ModuleSource } from "./client";
 import { FrameHost } from "./frame-host";
 import { LoadFailed } from "./protocol";
-import type { FrameEnvelope, RunnerHandle, WorkerRequest } from "./protocol";
+import {
+  FrameHeartbeat,
+  type FrameEnvelope,
+  type RunnerHandle,
+  type WorkerRequest,
+} from "./protocol";
 
 /** What to give the compiler as the runtime import specifier. */
 export const RUNTIME_SPECIFIER = "/quill-runtime/index.js";
@@ -81,6 +86,9 @@ function startWorker(): RunnerHandle {
       worker.onerror = (event) => listener(event.message);
       worker.onmessageerror = () => listener("the Worker sent a message that could not be read");
     },
+    onHeartbeat: () => {},
+    onInterrupt: () => {},
+    interrupt: () => {},
     terminate: () => worker.terminate(),
   };
 }
@@ -103,6 +111,9 @@ function startFrame(mountId: string): RunnerHandle {
   let wrapped: ((event: MessageEvent<unknown>) => void) | undefined;
   let queued: WorkerRequest | FrameEnvelope | undefined;
   let armed = false;
+  let heartbeat: (() => void) | undefined;
+  let interrupted = false;
+  let interruptListener: () => void = () => {};
   const handle: RunnerHandle = {
     post: (message) => {
       if (!armed) {
@@ -128,6 +139,10 @@ function startFrame(mountId: string): RunnerHandle {
           }
           return;
         }
+        if (Schema.is(FrameHeartbeat)(event.data)) {
+          heartbeat?.();
+          return;
+        }
         listener(event.data);
       };
       window.addEventListener("message", wrapped);
@@ -135,6 +150,17 @@ function startFrame(mountId: string): RunnerHandle {
     // A frame's script errors stay in its process: nothing arrives here. A
     // run whose frame never answers ends at the timeout, not here.
     onError: () => {},
+    onHeartbeat: (listener) => {
+      heartbeat = listener;
+    },
+    onInterrupt: (listener) => {
+      interruptListener = listener;
+      if (interrupted) listener();
+    },
+    interrupt: () => {
+      interrupted = true;
+      interruptListener();
+    },
     terminate: () => {
       if (wrapped !== undefined) window.removeEventListener("message", wrapped);
       iframe.remove();

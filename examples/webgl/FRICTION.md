@@ -9,7 +9,7 @@ drawing, plus a recurring requestAnimationFrame render loop.
 
 - **Tag:** can't express
 - **Source:** `Mesh` receives `Float32Array` and `Uint32Array` values and uploads them with `bufferData`.
-- **Closest:** `makeVertices` and `makeIndices` are declared in `webgl.quill`; `index.html` constructs the typed arrays. The `Mesh` value keeps both arrays, and Quill reads the index count through the declared `length` property.
+- **Closest:** `makeVertices` and `makeIndices` are imported from `mesh.js`. The `Mesh` value keeps both arrays, and Quill reads the index count through the declared `length` property.
 - **Cost:** the triangle's 33 vertex floats and three indexes live in JavaScript. Quill performs the buffer allocation, binding, four attribute setups, upload calls, and draw, but cannot author the data values itself yet.
 
 ## F4 — Nullable input to bindVertexArray
@@ -23,7 +23,7 @@ drawing, plus a recurring requestAnimationFrame render loop.
 
 - **Tag:** expressible but longer
 - **Source:** `getContext` takes false and true boolean options, and `vertexAttribPointer(..., false, ...)` sets the normalized flag for each mesh attribute.
-- **Closest:** `webgl.quill` uses `0 == 1` for false and `0 == 0` for true because `true` and `false` are accepted as patterns but not as expression atoms. The context options are now a Quill record literal, and the stencil-bit minimum is checked in Quill with `getParameter` and `STENCIL_BITS`.
+- **Closest:** `main.quill` uses `0 == 1` for false and `0 == 0` for true because `true` and `false` are accepted as patterns but not as expression atoms. The context options are a Quill record literal, and the stencil-bit minimum is checked in Quill with `getParameter` and `STENCIL_BITS`.
 - **Cost:** boolean values take comparisons whose purpose is not obvious at the call site.
 
 ## F6 — Nested handling of nullable WebGL resources
@@ -37,8 +37,8 @@ drawing, plus a recurring requestAnimationFrame render loop.
 
 - **Tag:** better than TS
 - **Source:** direct `requestAnimationFrame(frame)` callback with scoped frame work.
-- **Closest:** `raf` is declared as taking `float -> Effect<{}, never, unit>`, and `renderFrame(gl, shader, mesh)` is passed partially applied. The check closes the root run after three draws: the fourth browser callback is delivered after closure, but it performs no draw and logs no error. The TypeScript source explicitly stores and cancels its pending rAF handle in an `acquireRelease` finalizer.
-- **Cost:** the browser still delivers one queued callback after Scope closure; the scoped dispatcher prevents Quill work from running, so no explicit cancellation finalizer is needed for safety.
+- **Closest:** `nextFrame` returns an Effect that completes on the next rAF callback. Quill draws after each frame and then waits for the next one. The frame sends a heartbeat for each delivered callback, and `main` stays open until the user stops the frame.
+- **Cost:** stopping removes the frame, which ends its animation and releases its browser resources.
 
 - **Tag:** better than TS
 - **Source:** `gl.createShader`, `gl.createProgram`, `gl.createBuffer`, and `gl.createVertexArray` can return null.

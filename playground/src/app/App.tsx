@@ -79,10 +79,14 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   const pick = (key: string) => {
     const example = examples.find((e) => e.key === key);
     if (!example) return;
-    void props.runtime
-      .runPromise(Effect.promise(() => loadExample(example)))
-      .then((loaded) =>
-        workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true),
+    void runner
+      .stop()
+      .then(() =>
+        props.runtime
+          .runPromise(Effect.promise(() => loadExample(example)))
+          .then((loaded) =>
+            workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true),
+          ),
       );
   };
 
@@ -109,7 +113,7 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
           runner={runner}
           onRun={() => {
             setSelectedTrace(undefined);
-            runner.start();
+            void runner.start();
             setPane("output");
           }}
         />
