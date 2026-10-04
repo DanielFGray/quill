@@ -1,0 +1,24 @@
+-- A badge printer: one do block reads the guest, counts, and renders.
+--
+-- Each step runs after the one before it, and a name bound with <- stays in
+-- scope below: name flows into countChars, and both flow into describe. All
+-- three steps are total; compare do-failure, where a failing step ends the
+-- block early. The block's value is its last step's value, so badge is the
+-- finished line and main prints it:
+--   Ada has 3 chars
+
+service io : { getName: unit -> string } host
+service count : { countChars: string -> int } host
+service render : { describe: string -> int -> string } host
+service out : { printLine: string -> unit } host
+
+badge = do {
+  name <- io.getName(()),
+  n <- count.countChars(name),
+  render.describe(name, n)
+}
+
+main = do {
+  line <- badge,
+  out.printLine(line)
+}

@@ -1,0 +1,46 @@
+-- A shape catalogue: an ADT matched exhaustively to print an area report.
+--
+-- Shape has three constructors carrying their dimensions. area matches every
+-- constructor and binds each one's fields for the branch that owns them; pi
+-- is named so the circle branch states its meaning. label names each shape
+-- the same way, and entry pairs a name with its area, the numbers formatted
+-- by the host's String through the FFI. Each match must cover all three
+-- constructors -- compare rejected-match, where the missing Rect branch
+-- refuses to build. main prints the catalogue:
+--   circle area=3.141592653589793
+--   square area=4
+--   rect area=6
+
+import foreign js global { showFloat : float -> string as "String" }
+
+service out : { printLine: string -> unit } host
+
+type Shape =
+  | Circle { radius: float }
+  | Square { side: float }
+  | Rect { width: float, height: float }
+
+area : Shape -> float
+area = shape ->
+  match shape {
+    Circle { radius: r } -> pi * r * r,
+    Square { side: s } -> s * s,
+    Rect { width: w, height: h } -> w * h
+  }
+
+label = shape ->
+  match shape {
+    Circle { radius: r } -> "circle",
+    Square { side: s } -> "square",
+    Rect { width: w, height: h } -> "rect"
+  }
+
+entry = shape -> label(shape) ++ " area=" ++ showFloat(area(shape))
+
+pi = 3.141592653589793
+
+main = do {
+  out.printLine(entry(Circle { radius: 1.0 })),
+  out.printLine(entry(Square { side: 2.0 })),
+  out.printLine(entry(Rect { width: 2.0, height: 3.0 }))
+}

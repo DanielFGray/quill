@@ -1,0 +1,30 @@
+-- A guest-list printer: pure values and calls, nothing else.
+--
+-- greet takes its words one at a time, so welcome = greet("Welcome") is a
+-- function still waiting for a name: partial application where it earns its
+-- keep, one prefix reused for every guest. Every call below passes all its
+-- arguments -- add(1, 2), never add(1)(2) -- because a call is compiled by
+-- the definition's arity. The annotations check the inferred types; they are
+-- optional. main prints the list:
+--   Welcome, Ada!
+--   Welcome, Grace!
+--   Goodbye, Ada!
+--   party size: 3
+
+import foreign js global { show : int -> string as "String" }
+
+service out : { printLine: string -> unit } host
+
+greet = prefix -> name -> prefix ++ ", " ++ name ++ "!"
+
+welcome = greet("Welcome")
+goodbye = greet("Goodbye")
+
+add = x -> y -> x + y
+
+main = do {
+  out.printLine(welcome("Ada")),
+  out.printLine(welcome("Grace")),
+  out.printLine(goodbye("Ada")),
+  out.printLine("party size: " ++ show(add(1, 2)))
+}

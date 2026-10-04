@@ -1,0 +1,51 @@
+-- A file-size reporter: services with the capability row written and inferred.
+--
+-- file and count are host services: promises the host keeps, declared here so
+-- the checker knows their shapes. size writes its Effect row by hand, closed
+-- over the two labels it uses. measure takes a path and leaves the row open
+-- with | r, so callers may use it beside other services. tallied shows the
+-- same calls with no annotation at all: D9 infers the A, E and R rows. main
+-- reports two files and their total:
+--   in.txt: 5
+--   notes.txt: 4
+--   total: 13
+--
+-- The earlier fragments read bytes through sizeOf; this program reads strings
+-- and counts characters instead. Only the host can make a bytes value -- the
+-- language has no bytes literal -- so the bytes pipeline cannot be driven from
+-- Quill code alone. That gap is logged with the slice report, not worked
+-- around here: the row shapes, which are the idea, are identical.
+
+import foreign js global { show : int -> string as "String" }
+
+service file : { readFile: string -> string } host
+service count : { countChars: string -> int } host
+service out : { printLine: string -> unit } host
+
+add = x -> y -> x + y
+
+size : Effect<{ file: { readFile: string -> string }, count: { countChars: string -> int } }, never, int>
+size = do {
+  raw <- file.readFile("in.txt"),
+  count.countChars(raw)
+}
+
+measure : string -> Effect<{ file: { readFile: string -> string }, count: { countChars: string -> int } | r }, never, int>
+measure = path -> do {
+  raw <- file.readFile(path),
+  count.countChars(raw)
+}
+
+tallied = path -> do {
+  raw <- file.readFile(path),
+  count.countChars(raw)
+}
+
+main = do {
+  a <- size,
+  b <- measure("notes.txt"),
+  c <- tallied("notes.txt"),
+  out.printLine("in.txt: " ++ show(a)),
+  out.printLine("notes.txt: " ++ show(b)),
+  out.printLine("total: " ++ show(add(a, add(b, c))))
+}

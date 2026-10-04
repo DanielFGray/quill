@@ -1,0 +1,34 @@
+-- REJECTED. main leaves typed errors unhandled, so this program refuses to build.
+--
+-- parse can fail with ParseError or NoSuchFile, and main sequences parse(raw)
+-- with no match around it, so main's inferred error row still names both
+-- tags. Rule D8/D24 (S4) requires main's error row to be empty: a program may
+-- fail inside, but what it promises at the boundary must be handled, because
+-- there is no caller left to handle it. Compare finalize, where a match names
+-- both tags and the same program builds. Building this file reports:
+--   main.quill:30:8: S4: main leaves a typed error unhandled
+-- and emits no JavaScript. There is no host.js run to do; the rejection is
+-- the outcome.
+
+error ParseError { message: string, line: int }
+error NoSuchFile { path: string }
+
+type Text =
+  | Line { number: int, text: string }
+
+service file : { readFile: string -> string } host
+service out : { printLine: string -> unit } host
+
+parse = text -> match text == "" {
+  true -> fail(ParseError { message: "empty input", line: 1 }),
+  false -> match text == "missing" {
+    true -> fail(NoSuchFile { path: "in.txt" }),
+    false -> succeed(Line { number: 1, text: text })
+  }
+}
+
+main = do {
+  raw <- file.readFile("in.txt"),
+  line <- parse(raw),
+  out.printLine(line.text)
+}

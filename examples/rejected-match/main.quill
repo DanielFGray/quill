@@ -1,0 +1,26 @@
+-- REJECTED. The match does not cover every constructor, so this program refuses to build.
+--
+-- Shape has three constructors, but area matches only Circle and Square. A
+-- match must name every constructor of the value it inspects: silently
+-- skipping Rect would leave the program with nothing to do for a rectangle,
+-- so the checker reports the missing branch instead of guessing. Compare
+-- adt-match, whose match also covers Rect and builds. Building this file
+-- reports:
+--   main.quill:21:3: non-exhaustive match: missing Rect
+-- and emits no JavaScript. There is no host.js run to do; the rejection is
+-- the outcome. (There is no main here on purpose: the match itself is what
+-- fails, before any boundary check could apply.)
+
+type Shape =
+  | Circle { radius: float }
+  | Square { side: float }
+  | Rect { width: float, height: float }
+
+area : Shape -> float
+area = shape ->
+  match shape {
+    Circle { radius: r } -> pi * r * r,
+    Square { side: s } -> s * s
+  }
+
+pi = 3.141592653589793

@@ -1,0 +1,81 @@
+-- A geometry self-check: every operator in the grammar, verified in one report.
+--
+-- Arithmetic on ints and floats, negation, the six comparisons, and string
+-- concatenation with ++. The annotations check each inferred result type, and
+-- verdict shows the usual way to branch on a bool: match true against false.
+-- Numbers reach the report through the host's String via the FFI, so the host
+-- only ever prints strings. main prints the report:
+--   sum=3 diff=-1
+--   area=12.566370614359172 ratio=1.5707963267948966
+--   neg=-5 offset=1
+--   checks: yes yes yes yes yes yes
+--   quill
+--   lang
+--   positive
+
+import foreign js global { show : int -> string as "String", showFloat : float -> string as "String" }
+
+service out : { printLine: string -> unit } host
+
+pi = 3.141592653589793
+
+sum : int
+sum = 1 + 2
+
+diff : int
+diff = sum - 4
+
+area : float
+area = pi * 2.0 * 2.0
+
+ratio : float
+ratio = pi / 2.0
+
+neg : int
+neg = -5
+
+offset : int
+offset = -(sum - 4)
+
+eq : bool
+eq = sum == 3
+
+ne : bool
+ne = sum != 4
+
+lt : bool
+lt = sum < 10
+
+le : bool
+le = sum <= 3
+
+gt : bool
+gt = sum > 0
+
+ge : bool
+ge = sum >= 3
+
+name : string
+name = "quill\n" ++ "lang"
+
+verdict : string
+verdict = match gt {
+  true -> "positive",
+  false -> "not positive"
+}
+
+word = b -> match b {
+  true -> "yes",
+  false -> "no"
+}
+
+checks = a -> b -> c -> d -> e -> f -> word(a) ++ " " ++ word(b) ++ " " ++ word(c) ++ " " ++ word(d) ++ " " ++ word(e) ++ " " ++ word(f)
+
+main = do {
+  out.printLine("sum=" ++ show(sum) ++ " diff=" ++ show(diff)),
+  out.printLine("area=" ++ showFloat(area) ++ " ratio=" ++ showFloat(ratio)),
+  out.printLine("neg=" ++ show(neg) ++ " offset=" ++ show(offset)),
+  out.printLine("checks: " ++ checks(eq, ne, lt, le, gt, ge)),
+  out.printLine(name),
+  out.printLine(verdict)
+}
