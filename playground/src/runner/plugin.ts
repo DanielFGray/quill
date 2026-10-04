@@ -46,7 +46,10 @@ export const quillRunner = (): Plugin => {
         write: false,
         rollupOptions: {
           input: frameEntry,
-          output: { format: "es", entryFileNames: "quill-frame.js" },
+          // A classic script, not a module: Firefox and Safari ignore an import
+          // map added after the document's first module load, and the frame
+          // writes its map at run time, before it imports the program.
+          output: { format: "iife", entryFileNames: "quill-frame.js" },
         },
       },
     }).then((output) => {
@@ -61,7 +64,7 @@ export const quillRunner = (): Plugin => {
       }
       return template.replace(
         BUNDLE_MARKER,
-        () => `<script type="module">\n${inline(entry.code)}\n</script>`,
+        () => `<script>\n${inline(entry.code)}\n</script>`,
       );
     }));
   return {

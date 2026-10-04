@@ -22,15 +22,16 @@ const runtime = ManagedRuntime.make(
   Layer.mergeAll(browserCompiler(RUNTIME_SPECIFIER), BrowserLayer),
 );
 
-// A link with a bad or missing hash opens the welcome file. That is expected, not a failure.
-const initial = await Effect.runPromise(
-  decodeSession(location.hash).pipe(
-    Effect.catch((error) =>
-      location.hash === ""
-        ? Effect.succeed(welcome)
-        : Effect.logWarning(`ignoring the URL hash: ${error.message}`).pipe(Effect.as(welcome)),
-    ),
-  ),
-);
+// A link with no hash opens the welcome file, and so does one with a bad hash, with a warning.
+const initial =
+  location.hash === ""
+    ? welcome
+    : await Effect.runPromise(
+        decodeSession(location.hash).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(`ignoring the URL hash: ${error.message}`).pipe(Effect.as(welcome)),
+          ),
+        ),
+      );
 
 render(() => <App initial={initial} runtime={runtime} />, document.getElementById("root")!);
