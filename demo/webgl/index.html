@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+    <title>Quill WebGL FFI</title>
+    <style>
+      html, body { margin: 0; min-height: 100%; background: #10131b; }
+      body { display: grid; place-items: center; }
+      canvas { width: 256px; height: 256px; }
+    </style>
+  </head>
+  <body data-check="running" data-result="">
+    <canvas width="256" height="256" aria-label="WebGL mesh demo"></canvas>
+    <script>
+      window.__consoleErrors = [];
+      const originalConsoleError = console.error.bind(console);
+      console.error = (...args) => {
+        window.__consoleErrors.push(args.map(String).join(" "));
+        originalConsoleError(...args);
+      };
+      window.addEventListener("error", (event) => {
+        window.__consoleErrors.push(event.message || "window error");
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        window.__consoleErrors.push(String(event.reason));
+      });
+
+      window.__frameRequests = 0;
+      window.__frameCallbacks = 0;
+      window.__drawCalls = 0;
+      window.__drawPixel = null;
+      window.__lateCallbacks = 0;
+      window.__lateDrawCalls = 0;
+      window.__drawsAtSettlement = null;
+      window.__resolveAfterDraws = null;
+      window.__drawTarget = 0;
+      const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => {
+        window.__frameRequests++;
+        return nativeRequestAnimationFrame((timestamp) => {
+          window.__frameCallbacks++;
+          if (window.__runState === "settled") window.__lateCallbacks++;
+          Promise.resolve(callback(timestamp)).catch((error) => {
+            window.__consoleErrors.push(String(error));
+          });
+        });
+      };
+      const nativeDrawElements = WebGL2RenderingContext.prototype.drawElements;
+      WebGL2RenderingContext.prototype.drawElements = function (...args) {
+        const result = nativeDrawElements.apply(this, args);
+        const pixel = new Uint8Array(4);
+        this.readPixels(192, 179, 1, 1, this.RGBA, this.UNSIGNED_BYTE, pixel);
+        window.__drawPixel = [...pixel];
+        window.__drawCalls++;
+        if (window.__runState === "settled") window.__lateDrawCalls++;
+        if (window.__drawCalls >= window.__drawTarget && window.__resolveAfterDraws !== null) {
+          const resolve = window.__resolveAfterDraws;
+          window.__resolveAfterDraws = null;
+          resolve();
+        }
+        return result;
+      };
+
+      // F2: typed-array values are built here because Quill cannot write this array expression.
+      window.webglVertices = () => new Float32Array([
+        0.12, 0.12, 0, 0, 0, 1, 0, 0, 0.1, 0.9, 0.25,
+        0.88, 0.12, 0, 0, 0, 1, 1, 0, 0.1, 0.9, 0.25,
+        0.5, 0.88, 0, 0, 0, 1, 0.5, 1, 0.1, 0.9, 0.25,
+      ]);
+      window.webglIndices = () => new Uint32Array([0, 1, 2]);
+      // The check ends the root run after three draws to observe its already queued rAF callback.
+      window.webglWaitForDraws = (target) => new Promise((resolve) => {
+        window.__drawTarget = target;
+        if (window.__drawCalls >= target) resolve();
+        else window.__resolveAfterDraws = resolve;
+      });
+    </script>
+    <script type="module">
+      import { run } from "./webgl.js";
+
+      window.__runState = "pending";
+      run().then(
+        () => {
+          window.__runState = "settled";
+          window.__drawsAtSettlement = window.__drawCalls;
+          const publish = () => {
+            const body = document.body;
+            const result = {
+              frameRequests: window.__frameRequests,
+              frameCallbacks: window.__frameCallbacks,
+              drawCalls: window.__drawCalls,
+              drawsAtSettlement: window.__drawsAtSettlement,
+              lateCallbacks: window.__lateCallbacks,
+              lateDrawCalls: window.__lateDrawCalls,
+              drawPixel: window.__drawPixel,
+              runState: window.__runState,
+              consoleErrors: window.__consoleErrors,
+            };
+            body.dataset.result = encodeURIComponent(JSON.stringify(result));
+            body.dataset.check = result.frameRequests === 4
+              && result.frameCallbacks === 4
+              && result.drawsAtSettlement === 3
+              && result.drawCalls === 3
+              && result.lateCallbacks === 1
+              && result.lateDrawCalls === 0
+              && result.drawPixel !== null
+              && result.drawPixel[1] > 150
+              && result.runState === "settled"
+              && result.consoleErrors.length === 0
+              ? "pass"
+              : "fail";
+          };
+          let observedFrames = 0;
+          const observeLateCallback = () => {
+            observedFrames++;
+            if (window.__lateCallbacks > 0 || observedFrames === 10) publish();
+            else nativeRequestAnimationFrame(observeLateCallback);
+          };
+          nativeRequestAnimationFrame(observeLateCallback);
+        },
+        (error) => {
+          window.__runState = "rejected";
+          window.__consoleErrors.push(String(error));
+        },
+      );
+      setTimeout(() => {
+        if (document.body.dataset.result !== "") return;
+        document.body.dataset.result = encodeURIComponent(JSON.stringify({
+          frameRequests: window.__frameRequests,
+          frameCallbacks: window.__frameCallbacks,
+          drawCalls: window.__drawCalls,
+          drawsAtSettlement: window.__drawsAtSettlement,
+          lateCallbacks: window.__lateCallbacks,
+          lateDrawCalls: window.__lateDrawCalls,
+          drawPixel: window.__drawPixel,
+          runState: window.__runState,
+          consoleErrors: [...window.__consoleErrors, "timed out before late callback observation"],
+        }));
+        document.body.dataset.check = "fail";
+      }, 9000);
+    </script>
+  </body>
+</html>
