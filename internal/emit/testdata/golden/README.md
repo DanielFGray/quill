@@ -73,7 +73,7 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - D40a removes all recursive-group IIFEs. Function-only cycles emit as ordinary exported
   consts, and the value hazard example emits `w`, `g`, then `v` so delayed function reads
   happen only after the referenced value is initialized.
-- The D37 callback has arity two on both sides after D40.2. Its emitted call passes the
+- The callback has arity two on both sides (D40.2, D64.2). Its emitted call passes the
   callback directly; the statically known adapter reduces to the same two-argument
   convention and has no work to do.
 - List and Option examples import the shared `list` and `option` helper objects and alias

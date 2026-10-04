@@ -48,9 +48,10 @@ session is a different act, and it is a failure this project has made.
 in the design document. Build it, use it on a real program, and find where it costs
 something. If dropping it buys significant performance, dropping it is a decision to
 make deliberately with the cost stated, not a compromise to drift into while the
-schedule is tight. Everything in the design record is provisional on this basis, and
-D12 curried-canonical is the standing example: settled by argument, never measured,
-and the prior art says it is expensive.
+schedule is tight. Everything in the design record is provisional on this basis. The
+standing example is curried-canonical emission: settled by argument, never measured,
+and replaced by arity from definition (D40.2) when the prior art showed it was
+expensive.
 
 **A feature needs a program that uses it.** Exercised only by a test written beside it,
 a feature has not been measured. Write the program first and let the feature prove
