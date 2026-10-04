@@ -85,6 +85,6 @@ next reader can check it rather than trust it.
 
 ## Playground specifics
 
-- `bun run e2e` in `playground/` runs the curated examples in Chromium against a
-  production build. It is part of the full gate: run it once, serially, with output teed,
+- `bun run e2e` in `playground/` runs the curated examples against a production
+  build, in the browsers `e2e/playwright.config.ts` lists. It is part of the full gate: run it once, serially, with output teed,
   after the Go tests.
