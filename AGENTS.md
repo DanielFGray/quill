@@ -1,7 +1,5 @@
 # Working in this checkout
 
-Several agents share this checkout at once. Read this before you touch a file.
-
 ## Find the state, do not read it here
 
 This file is constitution and procedure. It holds no status: no task table, no list of
@@ -13,7 +11,6 @@ prog -p quill ready              # unblocked work
 prog -p quill list               # everything, including blocked
 prog show <id>                   # goal, scope, decisions, definition of done
 prog show ep-03875b              # the design record: D1..Dn, amendments, risks, S1, S2
-herdr agent list                 # who else is working right now
 git log --oneline                # what landed, and where to revert to
 ```
 
@@ -28,26 +25,6 @@ Durable knowledge goes where the next agent will see it: a rule every session ne
 this file, and a finding an agent looks up when relevant goes in a prog learning (`-c quill`).
 Not in an agent's private memory, which no other agent can read.
 
-## Roles, and which one you are
-
-Your task in prog says which.
-
-**Worker.** Do the work, run the gate, end with `prog log <id>` and a report. Stop
-there. The report is what makes the work reviewable, so it states what you built, what
-you verified and how, what you decided and why, and what you know is weak.
-
-**Orchestrator.** Review the diff *before* it becomes a snapshot, not after. Read every
-line — the value of a snapshot is that something looked at it. Run the full gate once,
-serially, with results teed. Then commit and `prog done` the task.
-
-A commit is a **snapshot**: a named point we can diff against, measure against, or
-revert to. That is worth more than a tidy diff, so the message says what changed and
-why, not what the diff already shows.
-
-In a shared checkout, scope the commit to your own paths — `jj commit <paths>`, or
-`git add <paths> && git commit`. Another agent's work is incomplete by definition, and a
-snapshot containing it is not a point anyone can revert to.
-
 ## The runtime and its contract
 
 `runtime/js/` is the runtime: both the specification and the shipped code. Its contract
@@ -56,10 +33,7 @@ literal expected result, and a Go test runs the runner, so `script/safe-go-test.
 gates the corpus. A change to runtime behaviour updates the expected results it changes,
 in the same commit.
 
-Everything else is named for what it holds. Your task in prog names the paths you own,
-and everything outside them belongs to another agent. If you need something from a
-package you do not own, define what you need in your own package and say so in your
-report.
+Everything else is named for what it holds.
 
 ## Design for the long game
 
@@ -95,7 +69,6 @@ next reader can check it rather than trust it.
   test should fail if a parser enforces them.
 - **Prose with backticks, `$`, or `<` goes through a file or stdin**, never a shell
   substitution. `prog log <id> -` reads the report from stdin.
-- **No subagents.** You do the work yourself.
 - **A grammar that is too NARROW is invisible to verification.** Holding one test case
   per production proves each production is exercised, not that the language is big enough
   to write real code in. That gap has produced a defect already: a function type in
@@ -109,3 +82,9 @@ next reader can check it rather than trust it.
 - `gofmt -l <pkg>` prints nothing, and `go vet ./...` passes, before you report.
 - Tests run through `script/safe-go-test.sh`, which explains why in its header.
 - `go.mod` is shared. Create it once; if it exists, leave it. It is four lines.
+
+## Playground specifics
+
+- `bun run e2e` in `playground/` runs the curated examples in Chromium against a
+  production build. It is part of the full gate: run it once, serially, with output teed,
+  after the Go tests.
