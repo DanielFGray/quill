@@ -374,7 +374,13 @@ func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch s
 	for i := range values {
 		if i < len(declared) && checker.ReturnsEffect(declared[i]) {
 			parameter := e.temp("x")
-			values[i] = "(" + parameter + ") => " + dispatch + "(" + values[i] + "(" + parameter + "))"
+			callback := values[i]
+			// A partially applied callback is an arrow, and an arrow's body extends
+			// over a following call, so it is parenthesised before it is applied.
+			if !isJSIdentifier(callback) {
+				callback = "(" + callback + ")"
+			}
+			values[i] = "(" + parameter + ") => " + dispatch + "(" + callback + "(" + parameter + "))"
 		}
 	}
 	return values

@@ -97,6 +97,8 @@ func TestForeignPartialCallbackReadsTheDispatcherWhenSaturated(t *testing.T) {
 	// deferred use still hands the host a function that RUNS the callback.
 	assertContains(t, src, "($p1) => FlatMap(CurrentDispatcher()")
 	assertContains(t, src, "Perform(() => retry(($x2) => $d0($p1($x2))), true)")
+	// A callback that is itself a partial application is an arrow, applied whole.
+	assertContains(t, src, "$d3((($p4) => tagged(\"re-\", $p4))($x5))")
 	dir := foreignDir(t, src)
 	runner := `import { run } from "./program.mjs";
 import { ran } from "./foreign-fixture.mjs";
@@ -112,7 +114,7 @@ process.stdout.write(JSON.stringify(ran));`
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
 	}
-	if got, want := strings.TrimSpace(out), `["late"]`; got != want {
+	if got, want := strings.TrimSpace(out), `["late","re-late"]`; got != want {
 		t.Errorf("the partially applied callback did %s, want %s\nmodule:\n%s", got, want, src)
 	}
 }
