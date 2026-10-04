@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: service-foreign-type
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S9: service surface must be a record of function methods
+-- feature: service-declarations
+-- role: known-defect
+-- note: D42 amended 2026-10-04 items 4 and 5: a service's type may be a foreign type, and its members are the type's method and property declarations without the receiver. A call goes through the service, and a read gives a plain value of the foreign type whose members are reached with a dot.
+import foreign js global {
+  type Context,
+  method clear : Context -> int -> Effect<{}, never, unit>,
+  property colorBit : Context -> int as "COLOR_BUFFER_BIT"
+}
+service gl : Context host
+clearTo : Context -> Effect<{}, never, unit>
+clearTo = g -> g.clear(g.colorBit)
+main = do {
+  gl.clear(0),
+  g <- gl,
+  clearTo(g)
+}

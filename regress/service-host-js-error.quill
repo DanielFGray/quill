@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: service-host-js-error
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S5: pattern is not an inhabitant of the Effect error row
+-- feature: service-declarations
+-- role: known-defect
+-- note: D42 amended 2026-10-04 item 2: a host service follows D42.4. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code.
+service file : { readFile: string -> Effect<{}, (JsError), string> } host
+read : string -> Effect<{ file: { readFile: string -> Effect<{}, (JsError), string> } }, never, string>
+read = path -> match file.readFile(path) {
+  JsError { name: failure, message: why } -> succeed(failure ++ ": " ++ why)
+}
+main = read("missing")

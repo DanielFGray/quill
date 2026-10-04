@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: foreign-value-dot-access
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S8: field access requires a record
+-- feature: ffi
+-- role: known-defect
+-- note: D42 amended 2026-10-04 item 5: on a value of a foreign type, a dot reaches the type's method and property members, receiver first: g.clear(x) is clear(g, x) and g.colorBit is colorBit(g).
+import foreign js global {
+  type Context,
+  method clear : Context -> int -> Effect<{}, never, unit>,
+  property colorBit : Context -> int as "COLOR_BUFFER_BIT"
+}
+clearTo : Context -> Effect<{}, never, unit>
+clearTo = g -> g.clear(g.colorBit)

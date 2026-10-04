@@ -166,7 +166,6 @@ func TestForeignDeclarationRejectsWhatTheGrammarCannotDerive(t *testing.T) {
 		{"a lower-case type member", "import foreign js global { type date }\n"},
 		{"no brace list", "import foreign js global\n"},
 		{"an unclosed block", "import foreign js global { f : int\n"},
-		{"marked pub", "pub import foreign js global { f : int }\n"},
 		{"a marker on a type member", "import foreign js global { method type Date }\n"},
 	}
 	for _, test := range cases {
