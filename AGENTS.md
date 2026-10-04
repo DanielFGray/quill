@@ -10,7 +10,7 @@ that trusts a stale document is worse off than one that never read it.
 prog -p quill ready              # unblocked work
 prog -p quill list               # everything, including blocked
 prog show <id>                   # goal, scope, decisions, definition of done
-prog show ep-03875b              # the design record: D1..Dn, amendments, risks, S1, S2
+prog show ep-03875b              # the design record: the current design, numbered D1..Dn
 git log --oneline                # what landed, and where to revert to
 ```
 
