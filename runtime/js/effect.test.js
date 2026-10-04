@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   Succeed,
+  IsEffect,
   Fail,
   Die,
   FlatMap,
@@ -29,6 +30,16 @@ import {
   cause,
   mustExit,
 } from './fixture.js';
+
+test('IsEffect identifies runtime effects by their shared prototype', () => {
+  assert.equal(IsEffect(Succeed(1)), true);
+  assert.equal(IsEffect(FlatMap(Succeed(1), Succeed)), true);
+  assert.equal(IsEffect(Fail(invalid('failed'))), true);
+  assert.equal(IsEffect({}), false);
+  assert.equal(IsEffect(null), false);
+  assert.equal(IsEffect(() => {}), false);
+  assert.equal(IsEffect({ program: Succeed(1) }), false);
+});
 
 test('a succeed is a success with its value', async () => {
   assert.equal(value(assert, await Run(Succeed(42))), 42);

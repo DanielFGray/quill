@@ -24,6 +24,22 @@ import { watching, emit } from './observe.js';
 // when a fiber is cancelled. They are not part of the public surface, which is
 // index.js.
 
+// Effect values are iterable so emitted generator code can use `yield* effect`.
+// One shared prototype keeps the per-effect representation unchanged.
+const EffectPrototype = {
+  *[Symbol.iterator]() {
+    return yield this;
+  },
+};
+const DirectEffectPrototype = {
+  __proto__: EffectPrototype,
+  get program() {
+    return this;
+  },
+};
+const FlatMapPrototype = { __proto__: DirectEffectPrototype, tag: 'flatMap' };
+const SucceedPrototype = { __proto__: DirectEffectPrototype, tag: 'value' };
+
 function valueProgram(value) {
   return { tag: 'value', value };
 }
@@ -40,24 +56,31 @@ function parkProgram(resume) {
   return { tag: 'park', resume };
 }
 
-// Effect values are iterable so emitted generator code can use `yield* effect`.
-// One shared prototype keeps the per-effect representation unchanged.
-const EffectPrototype = {
-  *[Symbol.iterator]() {
-    return yield this;
-  },
-};
-
 function effect(program) {
   const value = Object.create(EffectPrototype);
   value.program = program;
   return value;
 }
 
+function IsEffect(value) {
+  return Object.prototype.isPrototypeOf.call(EffectPrototype, value);
+}
+
+const FlatMapNode = function (self, f) {
+  this.self = self;
+  this.f = f;
+};
+FlatMapNode.prototype = FlatMapPrototype;
+
+const SucceedNode = function (value) {
+  this.value = value;
+};
+SucceedNode.prototype = SucceedPrototype;
+
 // Succeed is a computation that has already succeeded. It has nothing to do, so
 // nothing runs.
 function Succeed(value) {
-  return fromProgram(valueProgram(value));
+  return new SucceedNode(value);
 }
 
 // Fail is a computation that has already failed with a typed error. The error
@@ -109,13 +132,7 @@ function Map(self, f) {
 // and does not run at all if the first failed. A typed failure, a defect, and an
 // interruption all stop it, and each keeps the channel it arrived on.
 function FlatMap(self, f) {
-  return fromProgram(
-    bind(
-      self.program,
-      (value) => f(value).program,
-      null,
-    ),
-  );
+  return new FlatMapNode(self.program, f);
 }
 
 // Catch handles a typed failure and leaves the other two channels alone. The
@@ -313,12 +330,30 @@ function Adopt(value, typed = true) {
   if (!isThenable(value)) {
     return Succeed(value);
   }
-  return Callback((done) => {
+  return fromProgram(stepProgram((fiber) => {
+    let open = true;
+    const end = () => {
+      if (!open) return;
+      open = false;
+      fiber.hostCancel = null;
+      fiber.scheduler.hostOperations--;
+    };
+    fiber.hostCancel = end;
+    fiber.scheduler.hostOperations++;
     Promise.resolve(value).then(
-      (settled) => done(Succeed(settled)),
-      (thrown) => done(typed ? Fail(JsError(thrown)) : Die(JsError(thrown))),
+      (settled) => {
+        if (!open) return;
+        end();
+        fiber.wake(valueProgram(settled));
+      },
+      (thrown) => {
+        if (!open) return;
+        end();
+        fiber.wake(typed ? Fail(JsError(thrown)).program : Die(JsError(thrown)).program);
+      },
     );
-  });
+    return parkProgram((next) => fiber.wake(next));
+  }));
 }
 
 // Perform is one host call at the boundary: capture what the call throws, then
@@ -487,6 +522,7 @@ function exitProgram(exit) {
 }
 
 export {
+  IsEffect,
   Succeed,
   Fail,
   Die,

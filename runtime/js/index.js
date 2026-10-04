@@ -36,9 +36,11 @@ export {
   Err,
 } from './cause.js';
 
-// The effect constructors. An Effect is a plain object carrying a program, with
-// its value and error types erased, exactly as the Go interpreter erases them.
+// The effect constructors. An Effect is an object whose prototype chain holds
+// the shared Effect prototype, and its program is read through that prototype.
+// Its value and error types are erased at runtime.
 export {
+  IsEffect,
   Succeed,
   Fail,
   Die,

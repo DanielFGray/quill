@@ -60,9 +60,10 @@ described = succeed(1)
 	}
 	runner := filepath.Join(dir, "probe.mjs")
 	probe := `import * as m from "./program.mjs";
+import { IsEffect } from "file://` + absRuntime(t) + `";
 const shape = (name) => {
   const value = m[name];
-  const isEffect = value != null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "program");
+  const isEffect = IsEffect(value);
   console.log(name + ":" + (isEffect ? "effect" : "value"));
 };
 for (const name of ["pure", "number", "lambda", "described"]) shape(name);

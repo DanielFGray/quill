@@ -13,8 +13,8 @@ const PARKED_FOREVER = 'the computation parked and nothing woke it';
 
 // Run turns a description into a result. It runs self on a new scheduler with the
 // host's row of primitives and hands back a promise for the exit. Nothing in an
-// Effect happens before this. The host drives the scheduler: a wake while the
-// machine is idle schedules the next drain on a microtask, so a computation
+// Effect happens before this. The host drives the scheduler: a wake from an
+// asynchronous callback drains the fiber in that callback, so a computation
 // parked on the host finishes through this promise and not through a poll.
 //
 // An idle machine is the only place a deadlock can be seen, so Run reads it after
@@ -119,15 +119,19 @@ class Scheduler {
   // enqueue makes a fiber runnable. A fiber is in the queue once however many
   // times it is woken, so a wake that arrives while it is already queued does not
   // run it twice. A wake while the machine is draining is picked up by the running
-  // loop; a wake while it is idle is the host driving the scheduler, and the drain
-  // it asks for is a microtask away.
-  enqueue(fiber) {
+  // loop. A wake while it is idle is the host driving the scheduler: an immediate
+  // wake (a parked fiber resumed from a host callback) drains in that callback, as
+  // Effect 4's callback resume does, and any other enqueue drains a microtask away.
+  enqueue(fiber, immediate = false) {
     if (fiber.queued) {
       return;
     }
     fiber.queued = true;
     this.queue.push(fiber);
-    if (!this.running) this.scheduleDrain();
+    if (!this.running) {
+      if (immediate) this.Run();
+      else this.scheduleDrain();
+    }
   }
 
   scheduleDrain() {
@@ -162,6 +166,7 @@ class Fiber {
     this.pending = null;
     this.running = false;
     this.waitID = 0;
+    this.hostCancel = null;
     this.parent = null;
     this.scope = null;
     this.children = [];
@@ -209,9 +214,9 @@ class Fiber {
     const cause = InterruptCause(by);
     this.pending = this.pending === null ? cause : CombineCause(this.pending, cause);
     if (!this.masked && !this.running) {
-      // The fiber stops waiting here. The waitID bump drops a late answer from
-      // whatever it was parked on, and a Callback's own cleanup ends its
-      // outstanding host operation, so an interrupted wait costs the run nothing.
+      // The fiber stops waiting here. The waitID bump drops a late answer, and
+      // hostCancel closes an outstanding Promise wait before the run goes idle.
+      this.hostCancel?.();
       this.resume = null;
       this.waitID++;
       this.current = this.deliverInterrupt(this.current);
@@ -286,7 +291,7 @@ class Fiber {
     }
     this.resume = null;
     this.current = next;
-    this.scheduler.enqueue(this);
+    this.scheduler.enqueue(this, true);
   }
 
   // run advances the fiber until it parks or finishes.
@@ -328,6 +333,7 @@ class Fiber {
           const frame = this.kont[this.kont.length - 1];
           if (frame.generator !== undefined) return generatorNextProgram(this, frame.generator, program.value);
           this.pop();
+          if (frame.tag === 'flatMap') return frame.f(program.value).program;
           return frame.after(program.value);
         }
         case 'failure': {
@@ -335,6 +341,7 @@ class Fiber {
             return this.terminate(Failed(program.cause));
           }
           const frame = this.pop();
+          if (frame.tag === 'flatMap') return failureProgram(program.cause);
           if (frame.onCause === null) {
             return failureProgram(program.cause);
           }
@@ -342,6 +349,9 @@ class Fiber {
         }
         case 'step':
           return program.run(this);
+        case 'flatMap':
+          this.kont.push(program);
+          return program.self;
         case 'park':
           this.resume = program.resume;
           return null;
@@ -364,6 +374,7 @@ class Fiber {
   // finish records the fiber's result. A fiber ends with a value or with a cause,
   // and this is the only place either is stored.
   finish(exit) {
+    this.hostCancel?.();
     this.untypedExit = exit;
     this.done = true;
     this.current = null;

@@ -4,7 +4,31 @@ Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.
 
 ## Generated measurements
 
-The timing and bundle size tables in [RESULTS-run.md](./RESULTS-run.md) came from the run dated **2026-10-02 23:53:14 UTC**. Re-run with `node --expose-gc bench/run.mjs`; the runner writes its generated measurements and run metadata to `RESULTS-run.md` and stdout. This file keeps the interpretation and profile analysis.
+The full timing and bundle size table in [RESULTS-run.md](./RESULTS-run.md) came from 2026-10-04 20:30 UTC, before the final runtime node changes. The final interleaved measurements are in the same file. A later full-matrix run stopped before timing because an in-progress checker change prevents `go run ./bench/cmd/emit` from compiling. Re-run `node --expose-gc bench/run.mjs` after that change is complete.
+
+## FlatMap nodes and host work
+
+Here, a node is one object that describes an Effect step. An interleaved run alternates the runtime order for each sample.
+
+The final comparison ran on 2026-10-04 with Node v26.3.0 on an Intel Core i7-8665U at 1.90 GHz. Load average at the start was 6.26, 6.74, 6.66. Each variant ran 9 samples. The runner alternated variant order for each sample and checked a literal result each time.
+
+| Workload | Steps | HEAD median ms (range) | Quill median ms (range) | Effect 4 median ms (range) | Quill / Effect |
+|---|---:|---:|---:|---:|---:|
+| FlatMap chain | 100,000 | 31.17 (23.44–79.71) | 16.11 (14.36–25.99) | 36.76 (31.33–46.44) | 0.44× |
+| Service lookups | 100,000 | 58.66 (50.03–86.27) | 41.70 (37.65–56.61) | 68.50 (55.19–95.47) | 0.61× |
+| Resolved Promises | 10,000 | 32.36 (27.88–45.88) | 10.73 (9.12–14.05) | 14.16 (11.81–19.09) | 0.76× |
+
+V8 allocation sampling estimates allocated bytes from heap samples at a 256-byte interval. It measured 382 bytes per step at HEAD, 153 in Quill, and 170 in Effect. Quill sampled 0.90× Effect's bytes per step. The separate host controls measured 1.53 ms for 100,000 integer increments, 2.39 ms for 100,000 `Map` lookups, and 1.07 ms for 10,000 serial resolved Promises.
+
+Before this change, `FlatMap` called `bind`, which created a `step` program and runner closure. `fromProgram` added an Effect wrapper. The fiber then allocated a continuation frame. Each chain link also created its user continuation, a success program, and its wrapper. This was 7 objects per step. Quill now creates one FlatMap node, one user continuation, and one success node per step. The fiber stores the FlatMap node itself on `fiber.kont`, so it allocates no continuation frame. This is 3 objects per step, the same count as Effect's FlatMap primitive, user continuation, and success primitive.
+
+Effect 4.0.0 uses `ContImpl` in `playground/node_modules/effect/dist/internal/effect.js`. Its prototype carries the `OnSuccess` op code. `flatMap` builds one `ContImpl` with the source Effect and continuation. `evaluateCont` pushes that primitive onto `fiber._stack`. `runLoop` interprets the next primitive, and `getCont` pops the continuation stack. Quill's `FlatMapNode` follows that shape. Its node has the source and continuation, and the fiber loop interprets the node directly.
+
+The CPU profile records samples of functions that ran. The service profile placed samples in Quill `Fiber.advance` and its `Service` step. The host-only `Map` lookup took 2.26 ms in the profiled run. Effect's profile placed samples in `runLoop`; `Context` evaluation and lookup took 4.9 ms and 3.9 ms. The interleaved workload shows no service lookup gap at current HEAD. The FlatMap node change cuts the total Quill service workload from 58.66 ms to 41.70 ms.
+
+The resolved-Promise CPU profile placed samples in Quill `Fiber.advance` and `Run`. Effect samples landed in `runLoop`. The host-only Promise control took 1.42 ms in the profiled run. Before the fix, `Adopt` went through `Callback`, `Suspend`, and an extra scheduled drain. `Adopt` now registers the Promise in one step and parks once. A settled Promise closes its host-operation count and wakes the fiber in the Promise callback. An interrupted wait closes the same count and ignores a late answer. The Quill median fell from 32.36 ms at HEAD to 10.73 ms.
+
+The final full-matrix run could not compile the current emitter because another in-progress change in `internal/checker/checker.go` passes `*syntax.Binding` where `bindName` expects `string`. The full table above predates the last FlatMap and Succeed node edits. The targeted interleaved table and allocation profile use the final runtime code.
 
 The laptop is noisy, so one run is not a verdict. Between run 1 and run 2, the Quill sequencing-flatmap median moved from 28 ms to 69 ms, and service-lookups moved from 70 ms to 94 ms. This run measured 61 ms and 85 ms respectively, showing the same variability. Treat the table as one observation under these conditions, not a stable performance conclusion.
 
