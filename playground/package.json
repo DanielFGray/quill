@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "e2e": "playwright test --config=e2e/playwright.config.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src",
+    "lint": "oxlint src e2e",
     "fmt": "oxfmt src",
     "test": "vitest run",
     "prepare": "effect-tsgo patch --typescript --oxlint"
@@ -34,9 +34,11 @@
     "@playwright/test": "^1.63.0",
     "@solidjs/vite-plugin": "^3.0.0-next.35",
     "@types/node": "^26.6.4",
+    "@types/pngjs": "^6.0.5",
     "oxfmt": "^0.71.0",
     "oxlint": "1.86.0",
     "oxlint-tsgolint": "7.0.2003",
+    "pngjs": "^7.0.0",
     "typescript": "7.0.2",
     "vite": "^8.3.2",
     "vitest": "^5.0.3"

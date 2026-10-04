@@ -3,8 +3,8 @@
 import { Effect, Option } from "effect";
 import { createMemo, createSignal } from "solid-js";
 import type { Binding, FileResult, Result } from "../compiler/contract";
-import { run, type RunRequest } from "../runner/client";
-import type { RunnerError, RunReport } from "../runner/protocol";
+import { run, runFrame, type RunRequest } from "../runner/client";
+import type { RunnerError, RunnerHandle, RunReport } from "../runner/protocol";
 import type { AppRuntime, Workspace } from "./workspace";
 
 /** A run that reaches the Worker is cut off after this long, and its report says so. */
@@ -56,11 +56,20 @@ export type RunState =
 
 /**
  * What the Run control offers and the latest run. Starting a run replaces the previous report.
- * It reads the workspace's settled result, so it never waits on the compiler.
+ * It reads the workspace's settled result, so it never waits on the compiler. A workspace
+ * whose program draws runs in the sandboxed frame mounted at `frame.mountId`; any other
+ * program keeps the Worker.
  */
-export function createRunner(runtime: AppRuntime, workspace: Workspace) {
+export function createRunner(
+  runtime: AppRuntime,
+  workspace: Workspace,
+  frame: { readonly draws: () => boolean; readonly mountId: string },
+) {
   const [state, setState] = createSignal<RunState>({ _tag: "Idle" });
   const [chosen, choose] = createSignal<string | undefined>(undefined);
+  // The standing frame, if the last frame run left its canvas up. The next
+  // run removes it first, whichever runner runs next.
+  let standing: RunnerHandle | undefined;
 
   const options = createMemo(() => {
     const file = workspace.settled()?.result.files.find((f) => f.name === workspace.activeName());
@@ -77,6 +86,9 @@ export function createRunner(runtime: AppRuntime, workspace: Workspace) {
     if (settled.result.diagnostics.length > 0) return "Fix the diagnostics first.";
     if (target() === undefined) return "This file has no Effect that takes no arguments.";
     if (state()._tag === "Running") return "A run is in progress.";
+    if (frame.draws() && document.getElementById(frame.mountId) === null) {
+      return "The drawing frame has not rendered.";
+    }
     return undefined;
   };
 
@@ -93,6 +105,21 @@ export function createRunner(runtime: AppRuntime, workspace: Workspace) {
     );
     if (Option.isNone(request)) return;
     setState({ _tag: "Running", binding });
+    standing?.terminate();
+    standing = undefined;
+    if (frame.draws()) {
+      void runtime.runPromise(
+        runFrame(request.value, frame.mountId).pipe(
+          Effect.map(({ report, handle }): RunState => {
+            standing = handle;
+            return { _tag: "Finished", binding, report };
+          }),
+          Effect.catch((error) => Effect.succeed<RunState>({ _tag: "NotRun", binding, error })),
+          Effect.tap((next) => Effect.sync(() => setState(next))),
+        ),
+      );
+      return;
+    }
     void runtime.runPromise(
       run(request.value).pipe(
         Effect.map((report): RunState => ({ _tag: "Finished", binding, report })),

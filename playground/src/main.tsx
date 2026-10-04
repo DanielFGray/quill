@@ -15,6 +15,7 @@ const welcome: Session = {
   active: "main.quill",
   host: "",
   modules: [],
+  draws: false,
 };
 
 const runtime = ManagedRuntime.make(

@@ -1,18 +1,29 @@
 export type ExitKind = "success" | "fail" | "die" | "interrupt";
 
+export interface Probe {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly rgba: readonly [number, number, number, number];
+  /** The largest accepted per-channel difference. */
+  readonly tolerance: number;
+}
+
 export type ExampleCheck =
   | { readonly kind: "outcome"; readonly exit: ExitKind; readonly printed?: ReadonlyArray<string> }
   | { readonly kind: "rejected"; readonly code: string }
   | {
       readonly kind: "trace";
       readonly calls: ReadonlyArray<{ readonly label: string; readonly fn: string }>;
-    };
+    }
+  | { readonly kind: "probe"; readonly probes: ReadonlyArray<Probe> };
 
 export interface ExampleLocator {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
   press(value: string): Promise<void>;
-  selectOption(value: string): Promise<void>;
+  /** The harness promises nothing about the selection result. */
+  selectOption(value: string): Promise<unknown>;
   innerText(): Promise<string>;
 }
 
@@ -48,3 +59,8 @@ export const rejected = (check: { readonly code: string }): ExampleCheck => ({
 export const trace = (
   calls: ReadonlyArray<{ readonly label: string; readonly fn: string }>,
 ): ExampleCheck => ({ kind: "trace", calls });
+
+export const probes = (checks: ReadonlyArray<Probe>): ExampleCheck => ({
+  kind: "probe",
+  probes: checks,
+});

@@ -7,6 +7,7 @@ import { createMemo, createSignal } from "solid-js";
 import { Compiler, type CompilerError } from "../compiler/compiler";
 import type { Node, Result, SourceFile, Span } from "../compiler/contract";
 import { indexToByte } from "../compiler/offsets";
+import type { FrameHost } from "../runner/frame-host";
 import type { ModuleHost, WorkerHost } from "../runner/client";
 import { encodeSession, type Session } from "./session";
 import { spanToRange, type IndexRange } from "./spans";
@@ -14,7 +15,7 @@ import { spanToRange, type IndexRange } from "./spans";
 const debounceMs = 250;
 
 export type AppRuntime = ManagedRuntime.ManagedRuntime<
-  Compiler | ModuleHost | WorkerHost,
+  Compiler | FrameHost | ModuleHost | WorkerHost,
   CompilerError
 >;
 
@@ -41,6 +42,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   const [activeName, setActiveName] = createSignal(initial.active);
   const [host, setHost] = createSignal(initial.host);
   const [modules, setModules] = createSignal(initial.modules);
+  const [draws, setDraws] = createSignal(initial.draws);
   // What the compiler sees. It trails `files` while the user types.
   const [compiled, setCompiled] = createSignal<ReadonlyArray<SourceFile>>(initial.files);
   // Written by the compile effect below, which runs inside the `result` memo and may finish
@@ -51,6 +53,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   let latest: ReadonlyArray<SourceFile> = initial.files;
   let latestHost = initial.host;
   let latestModules = initial.modules;
+  let latestDraws = initial.draws;
   let active = initial.active;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -70,7 +73,13 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   const persist = () => {
     if (!Arr.isReadonlyArrayNonEmpty(latest)) return;
     runtime.runFork(
-      encodeSession({ files: latest, active, host: latestHost, modules: latestModules }).pipe(
+      encodeSession({
+        files: latest,
+        active,
+        host: latestHost,
+        modules: latestModules,
+        draws: latestDraws,
+      }).pipe(
         Effect.tap((hash) => Effect.sync(() => history.replaceState(null, "", `#${hash}`))),
         Effect.catch((error) =>
           Effect.logWarning(`could not write the URL hash: ${error.message}`),
@@ -116,6 +125,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
     compiledSource,
     host,
     modules,
+    draws,
     focus,
     reveal,
 
@@ -176,11 +186,18 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
       commit();
     },
     /** Opens a program by replacing its files, host source, and local JavaScript modules. */
-    load(next: ReadonlyArray<SourceFile>, host: string, modules: Session["modules"]) {
+    load(
+      next: ReadonlyArray<SourceFile>,
+      host: string,
+      modules: Session["modules"],
+      draws: boolean,
+    ) {
       latestHost = host;
       latestModules = modules;
+      latestDraws = draws;
       setHost(host);
       setModules(modules);
+      setDraws(draws);
       replaceFiles(next, next[0]?.name ?? "");
       commit();
     },

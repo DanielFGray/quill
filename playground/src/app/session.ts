@@ -13,6 +13,8 @@ export const Session = Schema.Struct({
   modules: Schema.Array(Schema.Struct({ name: Schema.String, js: Schema.String })).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  // Hashes from before drawing runs predate this too: a plain program.
+  draws: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type Session = typeof Session.Type;
 

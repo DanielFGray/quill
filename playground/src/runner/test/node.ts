@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { Effect, Layer } from "effect";
 import { build } from "vite";
-import { ModuleHost, WorkerHost, type WorkerHandle } from "../client";
+import { ModuleHost, WorkerHost } from "../client";
+import type { RunnerHandle } from "../protocol";
 
 const runtimeIndex = fileURLToPath(new URL("../../../../runtime/js/index.js", import.meta.url));
 const workerEntry = fileURLToPath(new URL("./node-worker.ts", import.meta.url));
@@ -59,7 +60,7 @@ export const nodeLayer = async () => {
         ).pipe(Effect.map((dir) => `${pathToFileURL(dir).href}/`)),
     }),
     Layer.succeed(WorkerHost, {
-      start: (): WorkerHandle => {
+      start: (): RunnerHandle => {
         const worker = new Worker(workerFile);
         return {
           post: (request) => worker.postMessage(request),

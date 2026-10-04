@@ -181,9 +181,11 @@ export class ProtocolError extends Schema.TaggedError<ProtocolError>()("Protocol
 export const RunnerError = Schema.Union([LoadFailed, ProtocolError]);
 export type RunnerError = typeof RunnerError.Type;
 
-// What the Worker is asked to do. The modules are not in the request: the client
-// publishes them first and the Worker imports them by URL, so their relative imports
-// resolve for real. `binding` names the Effect binding to run.
+// What a runner is asked to do. The modules are not in the request: the
+// client publishes them first and the runner imports them by URL, so their
+// relative imports resolve for real. `binding` names the Effect binding to
+// run. The frame gets the same shape with synthetic URLs (see below); the
+// schemas stay shared so both runners feed one recording path.
 export const WorkerRequest = Schema.Struct({
   entryUrl: Schema.String,
   runtimeUrl: Schema.String,
@@ -191,6 +193,40 @@ export const WorkerRequest = Schema.Struct({
   binding: Schema.String,
 });
 export type WorkerRequest = typeof WorkerRequest.Type;
+
+// What the parent posts to the frame for one run: the same WorkerRequest the
+// Worker would get (its URLs are synthetic https://quill.invalid/ URLs the
+// frame's import map holds), plus every module as text. The frame mints one
+// blob: URL per file, rewrites each import specifier to its synthetic URL,
+// and runs the same execute() behind postMessage. `kind` keeps the runtime's
+// flat file names apart from the run's: an emitted index.js must not answer
+// for the runtime's.
+export const FrameFile = Schema.Struct({
+  kind: Schema.Literals(["runtime", "run"]),
+  name: Schema.String,
+  js: Schema.String,
+});
+export type FrameFile = typeof FrameFile.Type;
+
+export const FrameEnvelope = Schema.Struct({
+  runId: Schema.String,
+  request: WorkerRequest,
+  files: Schema.Array(FrameFile),
+});
+export type FrameEnvelope = typeof FrameEnvelope.Type;
+
+// The frame's readiness signal: its bundle loaded and its handler is armed.
+// Not a WorkerEvent (the run has not started); the frame listener consumes
+// it before the client decodes events.
+export const FrameReady = Schema.Struct({ tag: Schema.Literal("frame-ready") });
+
+/** One running Worker or frame, reduced to what a run needs. */
+export interface RunnerHandle {
+  readonly post: (message: WorkerRequest | FrameEnvelope) => void;
+  readonly onMessage: (listener: (data: unknown) => void) => void;
+  readonly onError: (listener: (message: string) => void) => void;
+  readonly terminate: () => void;
+}
 
 // What the Worker sends back, one message per event, as it happens. A Worker that is
 // terminated mid-run leaves every event it had already sent. A run is over at Done or

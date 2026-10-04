@@ -12,9 +12,13 @@ import {
   RunReport,
   WorkerEvent,
   type Ending,
+  type FrameFile,
+  type RunnerHandle,
   type TimelineEvent,
-  type WorkerRequest,
 } from "./protocol";
+import { runFile, runtimeFile } from "./rewrite";
+import { runtimeModules } from "./runtime-text";
+import { FrameHost } from "./frame-host";
 
 export interface ModuleSource {
   /** The published file name, such as `main.js`; other modules import it as `./main.js`. */
@@ -49,18 +53,10 @@ export class ModuleHost extends Context.Service<
   }
 >()("quill/runner/ModuleHost") {}
 
-/** One running Worker, reduced to what a run needs. */
-export interface WorkerHandle {
-  readonly post: (request: WorkerRequest) => void;
-  readonly onMessage: (listener: (data: unknown) => void) => void;
-  readonly onError: (listener: (message: string) => void) => void;
-  readonly terminate: () => void;
-}
-
 /** Starts a fresh Worker. */
 export class WorkerHost extends Context.Service<
   WorkerHost,
-  { readonly start: () => WorkerHandle }
+  { readonly start: () => RunnerHandle }
 >()("quill/runner/WorkerHost") {}
 
 export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
@@ -76,8 +72,82 @@ export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
 
   const log = new RunLog();
   const started = yield* Clock.currentTimeMillis;
-  const ending = yield* Effect.callback<Ending, LoadFailed | ProtocolError>((resume) => {
-    worker.onMessage((data) => {
+  const ending = yield* track(worker, request.timeoutMs, log, () =>
+    worker.post({
+      entryUrl: new URL(request.entry, base).href,
+      runtimeUrl: modules.runtimeUrl,
+      hostSource: request.hostSource,
+      binding: request.binding ?? "main",
+    }),
+  );
+
+  const elapsed = (yield* Clock.currentTimeMillis) - started;
+  return new RunReport({ ending, ...log.report(elapsed) });
+}, Effect.scoped);
+
+/**
+ * A run in the sandboxed frame: the runtime and the emitted modules travel as
+ * text, the frame mints their blobs, and the request names the synthetic URLs
+ * the frame's import map holds (see rewrite.ts). The recording path past the
+ * post is the Worker's: same events, same report, same timeout.
+ *
+ * The frame outlives the run: its canvas is the program's visible output, and
+ * the probes screenshot it after. Only a timeout removes it, to stop a
+ * runaway loop; every other ending leaves the canvas standing until the next
+ * run replaces it. The caller owns the returned handle from there.
+ */
+export const runFrame = Effect.fn("runner.runFrame")(function* (
+  request: RunRequest,
+  mountId: string,
+) {
+  const frames = yield* FrameHost;
+  const runId = yield* Effect.sync(() => crypto.randomUUID());
+  const frame = frames.start(mountId);
+
+  const files: ReadonlyArray<FrameFile> = [
+    ...runtimeModules().map(
+      (module) => ({ kind: "runtime", name: module.name, js: module.js }) as const,
+    ),
+    ...request.modules.map(
+      (module) => ({ kind: "run", name: module.name, js: module.js }) as const,
+    ),
+  ];
+  const log = new RunLog();
+  const begun = yield* Clock.currentTimeMillis;
+  const ending = yield* track(frame, request.timeoutMs, log, () =>
+    frame.post({
+      runId,
+      request: {
+        entryUrl: runFile(runId, request.entry),
+        runtimeUrl: runtimeFile("index.js"),
+        hostSource: request.hostSource,
+        binding: request.binding ?? "main",
+      },
+      files,
+    }),
+  );
+
+  const elapsed = (yield* Clock.currentTimeMillis) - begun;
+  const report = new RunReport({ ending, ...log.report(elapsed) });
+  if (ending.kind === "timeout") {
+    yield* Effect.sync(() => frame.terminate());
+    return { report, handle: undefined };
+  }
+  return { report, handle: frame };
+});
+
+// One run's event fold, shared by both runners: arm the listeners, send the
+// request, and end with a RunReport once the program started (even if it was
+// cut off) or a RunnerError when nothing ran. Everything sent before the
+// runner was terminated is already in the log.
+const track = (
+  handle: RunnerHandle,
+  timeoutMs: number,
+  log: RunLog,
+  post: () => void,
+): Effect.Effect<Ending, LoadFailed | ProtocolError> =>
+  Effect.callback<Ending, LoadFailed | ProtocolError>((resume) => {
+    handle.onMessage((data) => {
       const decoded = decodeEvent(data);
       if (Result.isFailure(decoded)) {
         resume(Effect.fail(new ProtocolError({ message: decoded.failure.message })));
@@ -93,24 +163,14 @@ export const run = Effect.fn("runner.run")(function* (request: RunRequest) {
         log.add(event);
       }
     });
-    worker.onError((message) => resume(Effect.succeed({ kind: "crashed", message })));
-    worker.post({
-      entryUrl: new URL(request.entry, base).href,
-      runtimeUrl: modules.runtimeUrl,
-      hostSource: request.hostSource,
-      binding: request.binding ?? "main",
-    });
+    handle.onError((message) => resume(Effect.succeed({ kind: "crashed", message })));
+    post();
   }).pipe(
-    // Everything the Worker sent before it was terminated is already in the log.
     Effect.timeoutOrElse({
-      duration: request.timeoutMs,
-      orElse: () => Effect.succeed<Ending>({ kind: "timeout", ms: request.timeoutMs }),
+      duration: timeoutMs,
+      orElse: () => Effect.succeed<Ending>({ kind: "timeout", ms: timeoutMs }),
     }),
   );
-
-  const elapsed = (yield* Clock.currentTimeMillis) - started;
-  return new RunReport({ ending, ...log.report(elapsed) });
-}, Effect.scoped);
 
 // The events of one run, folded as they arrive.
 class RunLog {

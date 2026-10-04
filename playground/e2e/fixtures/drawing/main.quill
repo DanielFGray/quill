@@ -1,0 +1,28 @@
+-- A drawing program: two black 2D rects on the frame's canvas, found with
+-- document.querySelector through a foreign global, as the WebGL demo does.
+-- The canvas owns its pixels; probes read them back from the screen.
+import foreign js global {
+  type Canvas,
+  type Ctx2d,
+  canvas : string -> Option<Canvas> as "document.querySelector",
+  method getContext : Canvas -> string -> Option<Ctx2d>,
+  method fillRect : Ctx2d -> int -> int -> int -> int -> Effect<{}, never, unit>
+}
+
+service out : { printLine: string -> unit } host
+
+main = do {
+  match canvas("canvas") {
+    None -> succeed(()),
+    Some { value: node } -> do {
+      match getContext(node, "2d") {
+        None -> succeed(()),
+        Some { value: ctx } -> do {
+          fillRect(ctx, 10, 10, 40, 40),
+          fillRect(ctx, 70, 20, 30, 30),
+          out.printLine("drew two rects")
+        }
+      }
+    }
+  }
+}

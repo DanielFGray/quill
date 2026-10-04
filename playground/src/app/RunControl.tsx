@@ -19,7 +19,7 @@ export function RunControl(props: { runner: Runner; onRun: () => void }) {
         class="action primary"
         aria-label="Run"
         disabled={props.runner.blocked() !== undefined}
-        title={props.runner.blocked() ?? "Run the binding in a Worker"}
+        title={props.runner.blocked() ?? "Run the binding"}
         onClick={props.onRun}
       >
         ▶ Run

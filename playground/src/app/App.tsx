@@ -33,7 +33,10 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   useTheme();
   // The workspace is built once, from the session the page opened with.
   const workspace = createWorkspace(props.initial, props.runtime);
-  const runner = createRunner(props.runtime, workspace);
+  const runner = createRunner(props.runtime, workspace, {
+    draws: () => workspace.draws(),
+    mountId: "quill-frame-mount",
+  });
   const [pane, setPane] = createSignal<PaneId>("bindings");
   const [selectedTrace, setSelectedTrace] = createSignal<number | undefined>(undefined);
   const traces = createMemo(() => {
@@ -78,7 +81,9 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
     if (!example) return;
     void props.runtime
       .runPromise(Effect.promise(() => loadExample(example)))
-      .then((loaded) => workspace.load(loaded.files, loaded.host, loaded.modules));
+      .then((loaded) =>
+        workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true),
+      );
   };
 
   return (
@@ -173,6 +178,7 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
                 <HostPane workspace={workspace} target={runner.target()} />
               </div>
             </Show>
+            <div id="quill-frame-mount" class="drawing-frame" />
           </div>
         </section>
       </main>

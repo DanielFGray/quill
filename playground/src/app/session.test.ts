@@ -10,6 +10,7 @@ describe("session hash codec", () => {
       host: "",
     });
     expect(decoded.modules).toEqual([]);
+    expect(decoded.draws).toBe(false);
   });
 
   it("round-trips several files, the active tab, and the host source", async () => {
@@ -21,6 +22,7 @@ describe("session hash codec", () => {
       active: "lib.quill",
       host: "export default (io) => ({ out: { printLine(s) { io.print(s); return null } } })\n",
       modules: [{ name: "math.js", js: "export const add = (a, b) => a + b" }],
+      draws: true,
     };
     const decoded = await Effect.runPromise(
       encodeSession(session).pipe(Effect.flatMap((hash) => decodeSession(`#${hash}`))),
@@ -31,7 +33,13 @@ describe("session hash codec", () => {
   it("compresses repetitive source", async () => {
     const source = "pub f = x -> x\n".repeat(200);
     const hash = await Effect.runPromise(
-      encodeSession({ files: [{ name: "a", source }], active: "a", host: "", modules: [] }),
+      encodeSession({
+        files: [{ name: "a", source }],
+        active: "a",
+        host: "",
+        modules: [],
+        draws: false,
+      }),
     );
     expect(hash.length).toBeLessThan(source.length / 4);
   });
