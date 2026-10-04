@@ -17,7 +17,9 @@ import {
   Interrupt,
   OnInterrupt,
   Service,
+  AcquireUseRelease,
 } from './index.js';
+import { gen } from './emitter.js';
 import {
   notFound,
   invalid,
@@ -147,6 +149,31 @@ test('a finalizer runs on an interruption and on nothing else', async () => {
   const cancelled = await Run(OnInterrupt(Interrupt(), finalizer));
   assert.ok(cause(assert, cancelled).isInterrupted());
   assert.equal(log.count('finalizer'), 1, `want the finalizer once on an interruption, it ran ${log.count('finalizer')} times`);
+});
+
+test('a failure or interruption at a generator yield releases its resource', async () => {
+  let releases = 0;
+  const release = () => {
+    releases++;
+    return Succeed(null);
+  };
+  const failed = await Run(Catch(
+    AcquireUseRelease(Succeed('resource'), () => gen(function* () {
+      yield* Succeed('started');
+      yield* Fail(invalid('generator failed'));
+      return Succeed('unreachable');
+    }), release),
+    (error) => Succeed(error.why),
+  ));
+  assert.equal(value(assert, failed), 'generator failed');
+  assert.equal(releases, 1, `want one release after failure, got ${releases}`);
+
+  const interrupted = await Run(AcquireUseRelease(Succeed('resource'), () => gen(function* () {
+    yield* Interrupt();
+    return Succeed('unreachable');
+  }), release));
+  assert.ok(cause(assert, interrupted).isInterrupted(), 'the generator changed interruption into another exit');
+  assert.equal(releases, 2, `want one more release after interruption, got ${releases}`);
 });
 
 test('a host operation wakes the fiber it parked', () => {

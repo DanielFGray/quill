@@ -276,6 +276,28 @@ box = Rect { width: 2.0, height: 3.0 }
 	assertContains(t, src, `{ _tag: "Rect", width: 2.0, height: 3.0 }`)
 }
 
+func TestMatchExpressionInDoReturnsItsSelectedEffect(t *testing.T) {
+	program := checkSource(t, "do-match.quill", `
+type Answer =
+  | Yes
+  | No
+
+main = do {
+  answer <- succeed(Yes),
+  match answer {
+    Yes -> succeed(1),
+    No -> succeed(2)
+  }
+}
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `return (() => {
+  switch (answer) {
+    case "Yes": {`)
+	assertContains(t, src, `return Succeed(1);`)
+	assertContains(t, src, `return Succeed(2);`)
+}
+
 // A pure value match in statement position is a switch on `_tag`, and its arms
 // read pattern fields through the scrutinee (the golden convention).
 func TestMatchDispatchesOnTag(t *testing.T) {
@@ -299,7 +321,7 @@ area = shape -> match shape {
 	}
 }
 
-func TestDoBlockUsesFlatMap(t *testing.T) {
+func TestDoBlockUsesGeneratorStatements(t *testing.T) {
 	program := checkSource(t, "doblock.quill", `
 service io : { getName: unit -> string } host
 service count : { countChars: string -> int } host
@@ -310,7 +332,9 @@ title = do {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "FlatMap")
+	assertContains(t, src, "gen(function* () {")
+	assertContains(t, src, "const name = yield* FlatMap(Service(\"io\")")
+	assertContains(t, src, "return FlatMap(Service(\"count\")")
 	assertContains(t, src, "Service(\"io\")")
 	assertContains(t, src, "Service(\"count\")")
 }
@@ -914,5 +938,24 @@ console.log(JSON.stringify([value,events]));`
 	}
 	if got, want := strings.TrimSpace(string(output)), `[7,[[7,7,true]]]`; got != want {
 		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
+// A name a do step binds is a local for every later step, so a call through it
+// is not emitted at the arity of the top-level binding it shadows.
+func TestDoStepNameShadowsATopLevelFunctionInLaterSteps(t *testing.T) {
+	program := checkSource(t, "do-shadow.quill", `
+type Out =
+  | Got { got: int }
+
+pick = a -> b -> a + b
+
+main = do {
+  pick <- succeed(x -> x * 10),
+  succeed(Got { got: pick(1) })
+}
+`)
+	if got := runEmittedResult(t, program); got["got"] != float64(10) {
+		t.Fatalf("got %v, want got: 10", got)
 	}
 }

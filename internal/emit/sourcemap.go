@@ -91,6 +91,10 @@ func (w *writer) str(s string) {
 // atColumn maps span to a generated column on the current line, for text
 // assembled ahead of the writer's position.
 func (w *writer) atColumn(span syntax.Span, col int) {
+	w.atLineColumn(span, w.line, col)
+}
+
+func (w *writer) atLineColumn(span syntax.Span, line, col int) {
 	if w.origin == nil || span.Start.Line < 1 {
 		return
 	}
@@ -98,7 +102,7 @@ func (w *writer) atColumn(span syntax.Span, col int) {
 	if !ok {
 		return
 	}
-	w.append(mark{line: w.line, col: col, srcLine: srcLine, srcCol: srcCol})
+	w.append(mark{line: line, col: col, srcLine: srcLine, srcCol: srcCol})
 }
 
 // originInput returns the origin the writer records against, so a scratch

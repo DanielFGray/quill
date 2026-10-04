@@ -98,7 +98,7 @@ func TestForeignPartialCallbackReadsTheDispatcherWhenSaturated(t *testing.T) {
 	assertContains(t, src, "($p1) => FlatMap(CurrentDispatcher()")
 	assertContains(t, src, "Perform(() => retry(($x2) => $d0($p1($x2))), true)")
 	// A callback that is itself a partial application is an arrow, applied whole.
-	assertContains(t, src, "$d3((($p4) => tagged(\"re-\", $p4))($x5))")
+	assertContains(t, src, "$d4((($p5) => tagged(\"re-\", $p5))($x6))")
 	dir := foreignDir(t, src)
 	runner := `import { run } from "./program.mjs";
 import { ran } from "./foreign-fixture.mjs";

@@ -155,17 +155,15 @@ nothing. So:
 - The PURE files are the acceptance test. `TestPureGoldensMatchByteForByte` compares the
   emitter's output with each one, byte for byte, and `TestD40PureGoldensRunUnderNode` runs
   each one under node.
-- The EFFECT files (`b-do-block`, `f-finalized`, `j-do-failure`, `service-callback`) are
-  GONE, deliberately. Their do blocks become `gen(function* () { ... })` in D40.4, so any
-  file written today would record the wrong target and the refresh would keep passing. The
-  generator slice writes them by hand, against its own output, and adds them back with
-  their byte gate. Their sources stay in `testdata/`, `examples/`, and `regress/`, so the runtime tests
-  that run them still cover the behaviour.
+- `b-do-block.js`, `f-finalized.js`, `j-do-failure.js`, and `service-callback.js` are
+  hand-written EFFECT targets. The byte gate compares each with the emitter output. The
+  first three exercise generator sequencing, failures, and finalizers; service-callback
+  exercises the host callback boundary.
 - `consumer.js` imports `area` from `d-adt-match.js` and prints 20. Hand-written, with no
   Quill source, so it is only run, never compared.
-- `effect-mutual-recursion.js` and `emit-constructor-field-collision.js` are the targets
-  for code that is pure or Effect-shaped but lands in D40.4 (`gen`). Hand-written, and not
-  compared, for the same reason: their byte gate arrives with the slice that emits them.
+- `effect-mutual-recursion.js` and `emit-constructor-field-collision.js` are also
+  hand-written byte-gated targets. The first checks plain mutual recursion. The second
+  checks constructor identity fields and a do block whose final pure value is lifted.
 
 - `d-adt-match.js`: `testdata/d-adt-match.quill`; ADT, exhaustive switch, `pi`, and pure
   top-level call. This source sets `total` to `area(Rect { width: 2.0, height: 3.0 })`,

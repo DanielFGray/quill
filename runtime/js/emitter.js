@@ -1,6 +1,8 @@
 // Helpers used by the JavaScript emitted by quill/internal/emit. These are
 // compiler conventions, not part of the runtime's semantic surface.
 
+export { gen } from './effect.js';
+
 // The arity helpers call a function value whose definition the emitter cannot
 // see (a parameter, a record field, a call's result). Quill source is curried,
 // so a value behind a type variable can carry any JS arity: `f : a -> b` applied

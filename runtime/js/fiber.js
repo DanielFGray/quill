@@ -1,5 +1,5 @@
 import { DieCause, InterruptCause, CombineCause, Succeeded, Failed } from './cause.js';
-import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram } from './effect.js';
+import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram, generatorNextProgram } from './effect.js';
 import { masked } from './mask.js';
 import { awaitFibers } from './fork.js';
 import { NewScope, withScope } from './scope.js';
@@ -325,7 +325,10 @@ class Fiber {
           if (this.kont.length === 0) {
             return this.terminate(Succeeded(program.value));
           }
-          return this.pop().after(program.value);
+          const frame = this.kont[this.kont.length - 1];
+          if (frame.generator !== undefined) return generatorNextProgram(this, frame.generator, program.value);
+          this.pop();
+          return frame.after(program.value);
         }
         case 'failure': {
           if (this.kont.length === 0) {

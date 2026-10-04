@@ -1,0 +1,19 @@
+import { gen } from "../../../../runtime/js/emitter.js";
+import { CatchTag, Fail, FlatMap, Run, Service, Succeed } from "../../../../runtime/js/index.js";
+
+export const parse = (text) => (text === "") ? ((Fail({ _tag: "ParseError", message: "empty input", line: 1 }))) : (((text === "missing") ? ((Fail({ _tag: "NoSuchFile", path: "in.txt" }))) : ((Succeed({ _tag: "Line", number: 1, text: text })))));
+
+export const main = gen(function* () {
+  const raw = yield* FlatMap(Service("file"), ($cap) => Succeed($cap.readFile("in.txt")));
+  const line = yield* CatchTag(CatchTag(parse(raw), "NoSuchFile", ($err) => { const p = $err.path; return Succeed({ _tag: "Line", number: 0, text: p }); }), "ParseError", ($err) => { const m = $err.message; return Succeed({ _tag: "Line", number: 0, text: m }); });
+  return FlatMap(Service("out"), ($cap) => Succeed($cap.printLine(line.text)));
+});
+
+export function run($host = new Map()) {
+  const $services = new Map($host);
+  const $host0 = $services.get("file");
+  if ($host0 !== undefined) $services.set("file", { "readFile": ($a0) => $host0["readFile"]($a0) });
+  const $host1 = $services.get("out");
+  if ($host1 !== undefined) $services.set("out", { "printLine": ($a0) => $host1["printLine"]($a0) });
+  return Run(main, $services);
+}

@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { Succeed, FlatMap, Sync, Ok, Run, Interrupt, AcquireUseRelease } from './index.js';
 import { value, stackDepth, MAX_STACK_DEPTH } from './fixture.js';
@@ -27,6 +30,29 @@ test('a deep chain of flatMaps does not use the stack', async () => {
   const exit = await Run(chain);
   assert.equal(value(assert, exit), links, `want ${links} after ${links} links`);
   assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${links} links, so the chain is recursing`);
+});
+
+// A generator whose last step is returned is popped before that step runs, so a
+// block that recurses in its last step holds nothing per iteration. heapUsed
+// cannot show this, because it counts garbage not yet collected; a heap limit
+// can. In 24 MB the returned form completes a million iterations, and the form
+// that yields its last step (`return yield* loop(n - 1)`) runs out of memory.
+test('a generator that recurses in its last step runs a million iterations in a 24 MB heap', () => {
+  const program = `
+    import { Succeed, Run } from './index.js';
+    import { gen } from './emitter.js';
+    const loop = (n) => gen(function* () {
+      if (n === 0) return Succeed(n);
+      yield* Succeed(null);
+      return loop(n - 1);
+    });
+    const [result, ok] = (await Run(loop(1_000_000))).value();
+    process.stdout.write(ok ? String(result) : 'failed');`;
+  const out = execFileSync(process.execPath, ['--max-old-space-size=24', '--input-type=module', '-e', program], {
+    cwd: dirname(fileURLToPath(import.meta.url)),
+    encoding: 'utf8',
+  });
+  assert.equal(out, '0');
 });
 
 // Brackets nest the same way a chain of flatMaps does, and the same measurement

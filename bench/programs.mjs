@@ -1,5 +1,6 @@
 import * as E from "../playground/node_modules/effect/dist/index.js";
 import * as Q from "../runtime/js/index.js";
+import { gen as QGen } from "../runtime/js/emitter.js";
 
 const { Effect } = E;
 const N = 100_000;
@@ -13,17 +14,11 @@ const qChain = (n) => {
   for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, (x) => Q.Succeed(x + 1));
   return effect;
 };
-function qYield(effect) {
-  return { *[Symbol.iterator]() { return yield effect; } };
-}
-const qGen = (n) => {
-  const iterator = (function* () { let value = 0; for (let i = 0; i < n; i++) value = yield* qYield(Q.Succeed(value + 1)); return value; })();
-  const drive = (input) => {
-    const next = iterator.next(input);
-    return next.done ? Q.Succeed(next.value) : Q.FlatMap(next.value, drive);
-  };
-  return drive(undefined);
-};
+const qGen = (n) => QGen(function* () {
+  let value = 0;
+  for (let i = 0; i < n; i++) value = yield* Q.Succeed(value + 1);
+  return Q.Succeed(value);
+});
 const eGen = (n) => Effect.gen(function* () {
   let value = 0;
   for (let i = 0; i < n; i++) value = yield* Effect.succeed(value + 1);

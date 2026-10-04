@@ -12,7 +12,7 @@ The laptop is noisy, so one run is not a verdict. Between run 1 and run 2, the Q
 
 Every timed A and B variant is checked against the same literal expected value. For C, the runner generates a Quill do block with 20,000 succeed steps and compiles it with the current compiler. The emitted module is too deeply nested for Node to load at this size and raises a RangeError (stack overflow); the target A/B workload is N=100,000, so no matched C timing or result is available. The emitter source compiled successfully; this is a runtime module-load failure. C is only exercised for sequencing because no current-emitter fixtures cover the other workloads.
 
-The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime now exposes join and await Effects. The existing fiber workload still runs the scheduler until completion and collects each Fiber exit, to preserve its baseline. Runtime D40 generator driver is local benchmark code because the runtime helper is not implemented yet. Both recursive effect-loop variants completed 100,000 iterations without overflowing. The 2026-10-02 table above measured the async runtime through a `setImmediate` harness that woke and re-ran its scheduler, because `Run` could not wait on the host; `Run` is host-driven now and the async workload adopts its promises. Effect.runPromise owns its event loop either way, so that row's comparison is against a harness that no longer exists and should be read as historical.
+The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime now exposes join and await Effects. The existing fiber workload still runs the scheduler until completion and collects each Fiber exit, to preserve its baseline. Both recursive effect-loop variants completed 100,000 iterations without overflowing. The 2026-10-02 table above measured the async runtime through a `setImmediate` harness that woke and re-ran its scheduler, because `Run` could not wait on the host; `Run` is host-driven now and the async workload adopts its promises. Effect.runPromise owns its event loop either way, so that row's comparison is against a harness that no longer exists and should be read as historical.
 
 ## Reading the numbers
 
@@ -45,11 +45,21 @@ The benchmark no longer polls. `bench/programs.mjs` adopts each host promise wit
 
 For the run recorded in RESULTS-run.md, Effect's 100,000-step FlatMap chain measured 19.49 ms and Quill's 61.48 ms. For generator sequencing, Effect.gen measured 10.47 ms and the local Quill generator driver 178.71 ms. This pairs each runtime shape with its Effect counterpart and separates generator overhead from FlatMap-chain construction. For 10,000 resolved host promises, Quill measured 24.30 ms versus Effect 4 at 6.01 ms, including the runtime's explicit scheduler-wakeup harness. These microbenchmarks do not establish application performance parity; the realistic case is a service/failure/sequencing shape, not the playground runner itself. Given the run-to-run movement noted above, these numbers are signals for follow-up measurement rather than a runtime decision.
 
-## Generator profile and steady median
+## Generator and sequencing profile
 
-Rechecked the sequencing generator with `node --expose-gc --cpu-prof --cpu-prof-dir=/tmp/quill-ts-f44477-cpu --cpu-prof-name=generator-final.cpuprofile bench/profile-generator.mjs`: five warmups and 31 timed samples per variant. Effect.gen median was 10.08 ms (8.34–10.96; IQR 8.95–10.32). The Quill generator driver median was 138.43 ms (132.12–154.94; IQR 137.09–141.93). This isolated run does not reproduce the earlier 320.90 ms median; the earlier 188–751 ms range was unstable and should be discarded.
+Command: `node --expose-gc bench/profile-generator.mjs`. It runs five warmups and 31 samples per runtime and workload, for 100,000 steps. It reports the median and range for generator sequencing, FlatMap sequencing, and the recursive Effect loop. This focused command avoids compiling the 20,000-step module used by `bench/run.mjs`.
 
-The CPU profile's largest runtime sample sites were the qGen generator body at `programs.mjs:20` (1,420 samples), `qYield` at line 16 (1,143), the yielded iterator method at line 17 (1,105), and garbage collection (1,093). `drive` had 106 samples; runtime `FlatMap` had 16. The cost is concentrated in the per-step yielded wrapper/generator protocol and its allocation/collection, not in FlatMap. Effect's 31-sample median is about 9.8 ms; this confirms generators can be fast and isolates the driver shape as the difference.
+The latest run measured generator sequencing at 13.26 ms for Effect.gen and 17.17 ms for Quill gen (1.29×). This is within the D50.1 limit of 1.5×. FlatMap sequencing measured 20.12 ms for Effect 4 and 26.55 ms for Quill. The recursive Effect loop measured 27.11 ms for Effect 4 and 21.66 ms for Quill.
+
+At HEAD before this change, `RESULTS.md` recorded Effect.gen at 10.08 ms and the old Quill generator driver at 138.43 ms. `RESULTS-run.md` recorded the old FlatMap row at 19.49 ms for Effect and 61.48 ms for Quill, and the recursive Effect loop at 19.99 ms and 11.55 ms. The current `node --expose-gc bench/profile-generator.mjs` run measured:
+
+| Workload | Before, Effect 4 ms | Before, Quill ms | After, Effect 4 ms | After, Quill ms |
+|---|---:|---:|---:|---:|
+| Generator sequencing | 10.08 | 138.43 | 13.26 | 17.17 |
+| FlatMap sequencing | 19.49 | 61.48 | 20.12 | 26.55 |
+| Recursive Effect loop | 19.99 | 11.55 | 27.11 | 21.66 |
+
+The before rows came from the HEAD versions of the two result files and used different sampling methods. Use them as regression signals, not as a controlled cross-run comparison. Both current rows complete. Timing ranges are wide on this laptop.
 
 ## Allocation profile for sequencing and realistic pipeline
 

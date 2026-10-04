@@ -17,6 +17,7 @@ import { concurrency, renderReasons, withRestore } from './concurrency.js';
 // Map here is the language's, and the runtime's combinator of the same name is
 // rt.Map, so a reader is never left wondering which one a line means.
 import * as rt from '../js/index.js';
+import { gen } from '../js/emitter.js';
 import { dataMapResult } from './data_map.js';
 
 // The corpus's value shapes. A value is null, a whole number, text, or one of
@@ -151,6 +152,14 @@ function build(ctx, node, arg) {
   const concurrent = concurrency(ctx, node, arg, build, kindOf, buildError);
   if (concurrent !== null) return concurrent;
   switch (node.tag) {
+    case 'generator': {
+      const steps = node.steps.map((step) => build(ctx, step, arg));
+      const result = build(ctx, node.result, arg);
+      return gen(function* () {
+        for (const step of steps) yield* step;
+        return result;
+      });
+    }
     case 'dataMap': return rt.Succeed(dataMapResult(node.name, node.depth));
     case 'ref': {
       const cell = rt.RefNew(node.value);

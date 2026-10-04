@@ -40,6 +40,20 @@ function parkProgram(resume) {
   return { tag: 'park', resume };
 }
 
+// Effect values are iterable so emitted generator code can use `yield* effect`.
+// One shared prototype keeps the per-effect representation unchanged.
+const EffectPrototype = {
+  *[Symbol.iterator]() {
+    return yield this;
+  },
+};
+
+function effect(program) {
+  const value = Object.create(EffectPrototype);
+  value.program = program;
+  return value;
+}
+
 // Succeed is a computation that has already succeeded. It has nothing to do, so
 // nothing runs.
 function Succeed(value) {
@@ -321,6 +335,32 @@ function Perform(thunk, typed = true) {
   return FlatMap(CaptureSync(thunk, typed), (answer) => Adopt(answer, typed));
 }
 
+// gen starts a generator in the fiber loop. Its one continuation frame stays
+// active across yields and is removed before the returned Effect runs.
+function gen(factory) {
+  return fromProgram(generatorProgram(factory));
+}
+
+function generatorProgram(factory) {
+  return stepProgram((fiber) => {
+    const iterator = factory();
+    fiber.kont.push({ generator: iterator, after: null, onCause: null });
+    return generatorNextProgram(fiber, iterator, undefined);
+  });
+}
+
+function generatorNextProgram(fiber, iterator, value) {
+  const next = iterator.next(value);
+  if (next.value === undefined || next.value === null || next.value.program === undefined) {
+    const action = next.done ? 'returned' : 'yielded';
+    throw new TypeError(`generator ${action} ${next.value === null ? 'null' : typeof next.value} instead of an Effect`);
+  }
+  if (next.done) {
+    fiber.kont.pop();
+  }
+  return next.value.program;
+}
+
 // Interrupt ends the current fiber with an interruption cause naming the fiber
 // itself. It is how a program cancels itself. It is cancellation and not failure:
 // the exit is an interruption, and a scope the program holds still releases,
@@ -426,7 +466,7 @@ function bind(self, onValue, onCause) {
 // fromProgram gives a program its Effect. Every constructor ends here: the typed
 // API is a shell over a program, and the interpreter only ever sees programs.
 function fromProgram(program) {
-  return { program };
+  return effect(program);
 }
 
 // resultProgram turns an outcome into the program the interpreter continues with.
@@ -465,6 +505,8 @@ export {
   OnInterrupt,
   Service,
   fromProgram,
+  gen,
+  generatorNextProgram,
   stepProgram,
   valueProgram,
   failureProgram,

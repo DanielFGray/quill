@@ -29,7 +29,7 @@ func TestArityHelpersAreRareInTheCorpus(t *testing.T) {
 	}
 	sort.Strings(paths)
 	applyN := regexp.MustCompile(`\b(apply1|apply2|apply3|apply4|applyN)\(`)
-	saturated := regexp.MustCompile(`\bFlatMap\(`)
+	step := regexp.MustCompile(`\bFlatMap\(|yield\*`)
 	var modules, checked, withHelper int
 	var helperCalls, saturatedCalls int
 	for _, path := range paths {
@@ -55,7 +55,7 @@ func TestArityHelpersAreRareInTheCorpus(t *testing.T) {
 			withHelper++
 		}
 		helperCalls += helper
-		saturatedCalls += len(saturated.FindAllString(js, -1)) - 1
+		saturatedCalls += len(step.FindAllString(js, -1))
 		checked++
 	}
 	fmt.Printf("CORPUS modules=%d checked=%d withHelper=%d helperCalls=%d flatMapCalls=%d\n",

@@ -165,11 +165,12 @@ func (e *emitter) carry(s string) string {
 	// column is the generated column of the next byte out writes. It starts at
 	// the writer's own column and follows out, not s, so a mark lands where its
 	// text actually reaches the module.
-	column := e.w.col
+	line, column := e.w.line, e.w.col
 	write := func(text string) {
 		for _, r := range text {
 			switch {
 			case r == '\n':
+				line++
 				column = 0
 			case r >= 0x10000:
 				column += 2
@@ -200,7 +201,7 @@ func (e *emitter) carry(s string) string {
 		indexEnd := strings.Index(rest, markClose)
 		if indexEnd >= 0 {
 			if index, err := strconv.Atoi(rest[:indexEnd]); err == nil && index < len(e.spans) {
-				e.w.atColumn(e.spans[index], column)
+				e.w.atLineColumn(e.spans[index], line, column)
 			}
 			rest = rest[indexEnd+len(markClose):]
 		}
@@ -318,25 +319,21 @@ func (e *emitter) file(program *checker.Program) {
 	e.runtimeImports = map[string]bool{}
 	e.emitterImports = map[string]bool{}
 
-	previousMultiLine := false
 	first := true
 	for _, group := range program.Order {
 		for _, name := range group {
 			if bind, ok := bindings[name]; ok && bind.Value != nil {
-				text := e.bindingText(bind)
-				multiLine := strings.Contains(strings.TrimSuffix(text, "\n"), "\n")
-				if !first && (multiLine || previousMultiLine) {
-					// Blank lines around block-bodied bindings match the golden
-					// layout; one-line bindings run together.
+				if !first {
 					e.str("\n")
 				}
 				first = false
-				previousMultiLine = multiLine
+				text := e.bindingText(bind)
 				e.str(text)
 			}
 		}
 	}
 	if program.Main != nil {
+		e.str("\n")
 		e.str("export function run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostServices(program.HostServices)
@@ -364,7 +361,7 @@ func (e *emitter) file(program *checker.Program) {
 		parts := make([]string, len(names))
 		for i, alias := range names {
 			// The prelude namespaces keep the source names the goldens use.
-			if exported, ok := emitterAlias[alias]; ok {
+			if exported, ok := emitterAlias[alias]; ok && exported != alias {
 				parts[i] = exported + " as " + alias
 			} else {
 				parts[i] = alias
@@ -599,7 +596,7 @@ func (e *emitter) topFunction(bind checker.Binding) {
 		}
 		e.str("{\n")
 		for _, stmt := range stmts {
-			e.str("  " + stmt + "\n")
+			e.str(indent(stmt, "  "))
 		}
 		e.str("  return " + body + ";\n}")
 		return
@@ -727,7 +724,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 		stmts, _ := e.stmts(body, nil)
 		e.str("{\n")
 		for _, stmt := range stmts {
-			e.str("  " + stmt + "\n")
+			e.str(indent(stmt, "  "))
 		}
 		e.str("}")
 		return true
@@ -748,7 +745,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	}
 	e.str("{\n")
 	for _, stmt := range stmts {
-		e.str("  " + stmt + "\n")
+		e.str(indent(stmt, "  "))
 	}
 	e.str("  return " + text + ";\n")
 	e.str("}")
@@ -1017,7 +1014,7 @@ func (e *emitter) effBody(body checker.Expr) bool {
 	}
 	e.str("{\n")
 	for _, stmt := range stmts {
-		e.str("  " + stmt + "\n")
+		e.str(indent(stmt, "  "))
 	}
 	e.str("  return " + text + ";\n}")
 	return true
@@ -1634,17 +1631,12 @@ func (e *emitter) construct(n *checker.Construct, stmts *[]string) string {
 	if len(n.Fields) == 0 {
 		return constructorValue(n.Constructor, n.Representation)
 	}
-	var b strings.Builder
-	b.WriteString("{ _tag: ")
-	b.WriteString(strconv.Quote(n.Constructor))
-	for _, field := range n.Fields {
-		b.WriteString(", ")
-		b.WriteString(field.Label)
-		b.WriteString(": ")
-		b.WriteString(e.fieldValue(field.Value, n.Fields, stmts))
+	fields := make([]string, len(n.Fields))
+	for i, field := range n.Fields {
+		fields[i] = field.Label + ": " + e.fieldValue(field.Value, n.Fields, stmts)
 	}
-	b.WriteString(" }")
-	return b.String()
+	inline := "{ _tag: " + strconv.Quote(n.Constructor) + ", " + strings.Join(fields, ", ") + " }"
+	return inline
 }
 
 // fieldValue emits one field of a record or constructor literal. Source
@@ -1715,17 +1707,12 @@ func constructorValue(name string, representation checker.Representation) string
 
 func (e *emitter) record(n *checker.Record, stmts *[]string) string {
 	labels, _ := recordShape(n.Info().Type)
-	var b strings.Builder
-	b.WriteString("{ ")
+	fields := make([]string, len(labels))
 	for i, label := range labels {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(label + ": ")
-		b.WriteString(e.fieldValue(recordField(n.Fields, label).Value, n.Fields, stmts))
+		fields[i] = label + ": " + e.fieldValue(recordField(n.Fields, label).Value, n.Fields, stmts)
 	}
-	b.WriteString("}")
-	return b.String()
+	inline := "{ " + strings.Join(fields, ", ") + "}"
+	return inline
 }
 
 func (e *emitter) update(n *checker.Update, stmts *[]string) string {
@@ -1851,9 +1838,9 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 	}
 	scrutinee := e.jsWith(n.Value, stmts)
 	var b strings.Builder
-	b.WriteString("(() => { ")
+	b.WriteString("(() => {\n")
 	b.WriteString(e.switchBody(n, scrutinee, "return "))
-	b.WriteString(" })()")
+	b.WriteString("\n})()")
 	return b.String()
 }
 
@@ -1876,19 +1863,19 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 	target := scrutinee
 	if _, simple := n.Value.(*checker.Name); !simple {
 		target = "$v"
-		b.WriteString("const $v = " + scrutinee + "; ")
+		b.WriteString("const $v = " + scrutinee + ";\n")
 	}
-	b.WriteString(switchHead(n, target) + " ")
+	b.WriteString(switchHead(n, target) + "\n")
 	for _, arm := range n.Arms {
-		b.WriteString(caseHead(arm) + " {")
+		b.WriteString("  " + caseHead(arm) + " {\n")
 		if len(arm.Pattern.Fields) > 0 {
-			b.WriteString(" " + armBindings(arm, target) + " ")
+			b.WriteString("    " + armBindings(arm, target) + "\n")
 		}
 		names := patternNames(arm)
 		e.withLocals(names, func() {
-			b.WriteString(resultPrefix + e.armValue(arm.Body, isEffectType(arm.Body.Info().Type)) + "; ")
+			b.WriteString(indent(resultPrefix+e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))+";", "    "))
 		})
-		b.WriteString("} ")
+		b.WriteString("  }\n")
 	}
 	b.WriteString("}")
 	return b.String()
@@ -2076,7 +2063,7 @@ func (e *emitter) name(n *checker.Name) string {
 
 // eff emits an Effect-typed expression as a JavaScript expression whose value
 // is the Effect description. Pure subexpressions emit as plain JS; sequencing
-// is FlatMap.
+// uses generator Effects for do blocks.
 func (e *emitter) eff(x checker.Expr) string {
 	return e.effWith(x, nil)
 }
@@ -2232,33 +2219,47 @@ func (e *emitter) doBlock(n *checker.Do, stmts *[]string) string {
 	if len(n.Steps) == 0 {
 		return e.use("Succeed") + "(null)"
 	}
-	return e.doSteps(n.Steps, 0)
+	return e.doSteps(n.Steps)
 }
 
-func (e *emitter) doSteps(steps []checker.Step, i int) string {
-	step := steps[i]
-	if i == len(steps)-1 {
-		return e.stepValue(step.Value)
-	}
-	var next string
-	if step.Name == "" {
-		next = e.doSteps(steps, i+1)
-		return e.use("FlatMap") + "(" + e.stepValue(step.Value) + ", ($unused) => " + next + ")"
-	}
-	e.withLocals([]string{step.Name}, func() {
-		next = e.doSteps(steps, i+1)
-	})
-	return e.use("FlatMap") + "(" + e.stepValue(step.Value) + ", (" + step.Name + ") => " + next + ")"
+func (e *emitter) doSteps(steps []checker.Step) string {
+	var b strings.Builder
+	b.WriteString(e.useEmitter("gen", "gen") + "(function* () {\n")
+	e.writeSteps(&b, steps)
+	b.WriteString("})")
+	return b.String()
 }
 
-// stepValue emits one do step. A step is run by the runtime, so a step whose
-// type is not Effect is a value the step yields: it is lifted. A step whose
-// type IS an Effect is a description the runtime runs as it stands.
-func (e *emitter) stepValue(x checker.Expr) string {
+// writeSteps writes one statement per step. The last step is returned, not
+// yielded: the runtime pops the generator before running it, so a block whose
+// last step recurses runs in constant memory. A step's name is a local for the
+// steps after it, never for its own value.
+func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
+	step := steps[0]
+	var body []string
+	value := e.stepValueWith(step.Value, &body)
+	for _, stmt := range body {
+		b.WriteString(indent(stmt, "  "))
+	}
+	switch {
+	case len(steps) == 1:
+		b.WriteString(indent("return "+value+";", "  "))
+		return
+	case step.Name == "":
+		b.WriteString(indent("yield* "+value+";", "  "))
+		e.writeSteps(b, steps[1:])
+	default:
+		b.WriteString(indent("const "+step.Name+" = yield* "+value+";", "  "))
+		e.withLocals([]string{step.Name}, func() { e.writeSteps(b, steps[1:]) })
+	}
+}
+
+// stepValueWith lifts a pure do step because the runtime expects an Effect.
+func (e *emitter) stepValueWith(x checker.Expr, stmts *[]string) string {
 	if isEffectType(x.Info().Type) {
-		return e.eff(x)
+		return e.effWith(x, stmts)
 	}
-	return e.use("Succeed") + "(" + e.js(x) + ")"
+	return e.use("Succeed") + "(" + e.jsWith(x, stmts) + ")"
 }
 
 func (e *emitter) provide(n *checker.Provide) string {

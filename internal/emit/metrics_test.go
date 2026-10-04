@@ -80,9 +80,14 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 	}
 	copyTree(t, "../../runtime/js", filepath.Join(root, "runtime", "js"))
 	files := []string{
+		"b-do-block.js",
+		"f-finalized.js",
+		"j-do-failure.js",
+		"service-callback.js",
 		"d-adt-match.js",
 		"emit-call-conventions.js",
 		"effect-mutual-recursion.js",
+		"emit-constructor-field-collision.js",
 		"emit-hazard-order.js",
 		"list-prelude-fold.js",
 		"option-doubled.js",
@@ -104,6 +109,11 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		src  string
 		want string
 	}{
+		{"b-do-block.js", `import { title } from "./b-do-block.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(title, new Map([["io", {getName: () => "Ada"}], ["count", {countChars: (name) => name.length}], ["render", {describe: (name, n) => name + ":" + n}]])); console.log(JSON.stringify(exit.value()[0]));`, `"Ada:3"`},
+		{"f-finalized.js", `import { run } from "./f-finalized.js"; const lines = []; const exit = await run(new Map([["file", {readFile: () => "hello"}], ["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["hello"]]`},
+		{"j-do-failure.js", `import { run } from "./j-do-failure.js"; const lines = []; const exit = await run(new Map([["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["before","stopped: middle step"]]`},
+		{"service-callback.js", `import { run } from "./service-callback.js"; const exit = await run(new Map([["array", {map: (f, xs) => ({_tag:"Cons", head:f(xs.head, 0), tail:{_tag:"Nil"}})}]])); console.log(JSON.stringify(exit.value()[0]));`, `{"_tag":"Cons","head":4,"tail":{"_tag":"Nil"}}`},
+		{"emit-constructor-field-collision.js", `import { main } from "./emit-constructor-field-collision.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(main); console.log(JSON.stringify(exit.value()[0]));`, `{"_tag":"Answers","discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`},
 		{"consumer.js", "", "20"},
 		{"d-adt-match.js", `import * as m from "./d-adt-match.js"; console.log(JSON.stringify([m.area({_tag:"Square",side:4}),m.total,m.pi]));`, `[16,6,3.141592653589793]`},
 		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.partial(5),m.overSaturated]));`, `[5,15,15]`},
