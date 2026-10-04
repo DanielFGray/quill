@@ -1,0 +1,434 @@
+package checker
+
+import (
+	"slices"
+	"strings"
+
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+// Exhaustiveness and reachability are one question asked twice: is a row q useful
+// against the rows above it, meaning does q match a value that none of them matches?
+// A match is non-exhaustive when the question is yes for a row of wildcards the
+// width of the scrutinee's type, and an arm is unreachable when the answer is no for
+// the arm's own row.
+//
+// The algorithm is Maranget's usefulness algorithm, "Warnings for pattern matching",
+// Journal of Functional Programming 17(5) 2007, section 3: U(P, q) over a matrix of
+// rows and a row, both vectors of patterns, a nil entry being the wildcard. It is
+// written here in the paper's witness-producing form (section 3.2, algorithm I), so
+// the answer carries the value it found rather than a yes alone, and a diagnostic
+// can name it.
+//
+// Three steps of the paper are shorter here than in the paper, and each follows from
+// what the language can write:
+//
+//   - A constructor pattern's fields bind names (P50), so a row that names a
+//     constructor states nothing below it: specialising on a constructor drops the
+//     column. A match has one column to begin with, so the columns below are exactly
+//     the elements a length case states.
+//   - An array pattern is a slice the way rustc's pattern analysis treats one: a
+//     fixed shape of n elements is the case "length n", a rest pattern with k fixed
+//     elements is the case "length >= k", and the lengths are split at the longest
+//     fixed count among the rows and the query (rustc_pattern_analysis, pattern.rs,
+//     Slice and SliceKind::VarLen, and the split in usefulness_variable).
+//   - A name is written only in element position (P54) and a record has no case to
+//     pick a value out of, so a column no arm refutes - one every head of which is a
+//     name, a wildcard, or a case of a type with none - is not split at all. It takes
+//     the paper's default matrix: the rows that match it outright keep their tails and
+//     the walk continues on the columns beside it. This is where the walk ends, since
+//     every other step either drops a column or replaces one with the elements a
+//     length case states.
+
+// matchRow is one arm's remaining patterns, one per remaining column. A nil entry
+// matches any value of its column: a constructor's unbound field, the elements a
+// rest pattern absorbs, and the wildcard row a coverage question asks with.
+type matchRow []*syntax.Pattern
+
+// matchColumn is what one remaining column holds: the cases it can be split into,
+// which a closed ADT's constructors and bool's two name, or a sequence, whose cases
+// are lengths.
+type matchColumn struct {
+	typ   types.Type
+	slice bool
+}
+
+// matchCase is one case of a column: a constructor of a closed ADT or of bool, or a
+// length of a sequence. A sequence case with longer set is every length above its
+// own, which is the case a rest pattern takes, and the only case that does not
+// state one position per element it stands for.
+type matchCase struct {
+	name   string
+	length int
+	longer bool
+}
+
+// useful reports whether q matches a value that no row matches, and returns that
+// value's patterns when it does: one pattern per column, which is the witness a
+// diagnostic names. It is U(P, q) of the paper with the witness kept.
+func (c *Checker) useful(rows []matchRow, q []*syntax.Pattern, cols []matchColumn) ([]syntax.Pattern, bool) {
+	if len(rows) == 0 {
+		// No arm stands here, so whatever q describes is unmatched.
+		return queryWitness(q), true
+	}
+	if len(cols) == 0 {
+		// An arm stands here, and a value of no columns is what it matches.
+		return nil, false
+	}
+	head := cols[0]
+	cases := c.columnCases(head, rows, q[0])
+	if !refuted(head, rows, cases) {
+		return c.besideColumn(rows, q, cols)
+	}
+	for _, k := range cases {
+		if !k.accepts(q[0]) {
+			// The query states another case, so no value it matches is this one.
+			continue
+		}
+		specialised, query, columns := k.specialise(rows, q, cols)
+		witness, missing := c.useful(specialised, query, columns)
+		if !missing {
+			continue
+		}
+		// The case is the front of the value found: the columns it states are the
+		// front of the witness of the columns below it, and the rest of that witness
+		// belongs to the columns below this one.
+		width := k.width()
+		return append([]syntax.Pattern{k.pattern(witness[:width])}, witness[width:]...), true
+	}
+	return nil, false
+}
+
+// refuted reports whether anything splits this column into cases. Nothing does when
+// its type has none - int, a string, a record, where no pattern picks one value out
+// of them - and nothing does when no row's head states one: a name matches any value
+// of its own column and says nothing about the next, so the walk continues beside it
+// and the row's tail is what decides the columns there.
+func refuted(head matchColumn, rows []matchRow, cases []matchCase) bool {
+	if len(cases) == 0 {
+		return false
+	}
+	for _, row := range rows {
+		pattern := patternAt(row, 0)
+		if pattern == nil {
+			continue
+		}
+		if head.slice && pattern.Kind == syntax.ArrayPattern {
+			return true
+		}
+		if !head.slice && pattern.Kind == syntax.ConstructorPattern {
+			return true
+		}
+	}
+	return false
+}
+
+// besideColumn is the paper's default matrix, and where a column nothing refutes
+// ends the walk. The arms that match the column outright are the rows of it, each
+// with the column dropped, and the walk continues on the columns beside it: a row's
+// tail is what decides those, which is why a name in one column says nothing about
+// the next. The witness is a wildcard where the column stood, because no arm refuted
+// it.
+func (c *Checker) besideColumn(rows []matchRow, q []*syntax.Pattern, cols []matchColumn) ([]syntax.Pattern, bool) {
+	var beside []matchRow
+	for _, row := range rows {
+		if irrefutable(patternAt(row, 0)) {
+			beside = append(beside, row[1:])
+		}
+	}
+	witness, missing := c.useful(beside, q[1:], cols[1:])
+	if !missing {
+		return nil, false
+	}
+	return append([]syntax.Pattern{anyValue()}, witness...), true
+}
+
+// specialise is the paper's S(k, P) with q specialised the same way: the rows that
+// match the case, each with its head replaced by what the case states, q likewise,
+// and the columns the case brings. A row's tail follows the head's own patterns,
+// which is what decides a column beside a nested array pattern.
+func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []matchColumn) ([]matchRow, []*syntax.Pattern, []matchColumn) {
+	var matched []matchRow
+	for _, row := range rows {
+		if pattern := patternAt(row, 0); k.accepts(pattern) {
+			matched = append(matched, append(k.positions(pattern, k.width()), row[1:]...))
+		}
+	}
+	if k.width() == 0 {
+		// A constructor states no sub-patterns, because a constructor pattern's
+		// fields bind names (P50). Specialising on it drops the column.
+		return matched, q[1:], cols[1:]
+	}
+	// A position of a length case holds an element of the column's own type, so an
+	// array of arrays puts a sequence column below and an array of ints a column with
+	// no cases.
+	element, _ := types.ArrayElement(cols[0].typ)
+	_, elementIsArray := types.ArrayElement(element)
+	position := matchColumn{typ: element, slice: elementIsArray}
+	columns := make([]matchColumn, 0, k.width()+len(cols)-1)
+	for range k.width() {
+		columns = append(columns, position)
+	}
+	return matched, append(k.positions(q[0], k.width()), q[1:]...), append(columns, cols[1:]...)
+}
+
+// accepts reports whether a pattern matches this case. Anything irrefutable matches
+// every case, a constructor pattern matches its own, and an array pattern states a
+// length: a rest pattern states every length from its own count up, which the case
+// above the split is part of, and a fixed shape states one length.
+func (k matchCase) accepts(pattern *syntax.Pattern) bool {
+	if irrefutable(pattern) {
+		return true
+	}
+	if pattern.Kind == syntax.ConstructorPattern {
+		return k.name != "" && pattern.Name == k.name
+	}
+	fixed, rest := pattern.Shape()
+	if rest {
+		return fixed <= k.length
+	}
+	return k.name == "" && !k.longer && fixed == k.length
+}
+
+// positions is what a pattern states at the positions a length case has: its own
+// element patterns where it states them, and nil where it states none, because a
+// rest pattern absorbs the rest of the array and a name matches any value. The
+// caller has established that the pattern matches the case.
+func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Pattern {
+	out := make([]*syntax.Pattern, width)
+	if pattern == nil || pattern.Kind != syntax.ArrayPattern {
+		return out
+	}
+	for i := range out {
+		if i >= len(pattern.Elements) {
+			break
+		}
+		if element := &pattern.Elements[i]; element.Kind != syntax.RestPattern {
+			out[i] = element
+		}
+	}
+	return out
+}
+
+// width is how many element columns the case states: its own length, or L+1 for the
+// case above the split, which stands for the shortest array in that region. A
+// column of constructors states none, because a constructor's fields bind names.
+func (k matchCase) width() int {
+	if k.name != "" {
+		return 0
+	}
+	return k.length
+}
+
+// pattern is the case as a pattern, with the elements the columns below it found.
+func (k matchCase) pattern(elements []syntax.Pattern) syntax.Pattern {
+	if k.name != "" {
+		return syntax.Pattern{Kind: syntax.ConstructorPattern, Name: k.name}
+	}
+	return arrayShape(k.width(), elements)
+}
+
+// columnCases are the cases a column is split into. The order matters only for the
+// witness: the algorithm finds a missing value whatever order it explores, and
+// naming a case an arm already states points at the nearest miss rather than at the
+// first gap in the column's cases.
+func (c *Checker) columnCases(head matchColumn, rows []matchRow, query *syntax.Pattern) []matchCase {
+	if head.slice {
+		return sliceCases(rows, query)
+	}
+	return c.constructorCases(head.typ, rows)
+}
+
+// sliceCases splits a sequence column the way rustc's pattern analysis splits a
+// slice: every length from 0 to L, where L is the longest fixed count among the rows
+// and the query, and one case for every length above L. The lengths the rows state
+// come first, so a witness names a length an arm already uses.
+func sliceCases(rows []matchRow, query *syntax.Pattern) []matchCase {
+	longest, stated := 0, map[int]bool{}
+	var cases []matchCase
+	for _, row := range rows {
+		pattern := patternAt(row, 0)
+		if pattern == nil || pattern.Kind != syntax.ArrayPattern {
+			continue
+		}
+		fixed, rest := pattern.Shape()
+		if fixed > longest {
+			longest = fixed
+		}
+		if !rest && !stated[fixed] {
+			stated[fixed] = true
+			cases = append(cases, matchCase{length: fixed})
+		}
+	}
+	if query != nil && query.Kind == syntax.ArrayPattern {
+		if fixed, _ := query.Shape(); fixed > longest {
+			longest = fixed
+		}
+	}
+	for length := 0; length <= longest; length++ {
+		if !stated[length] {
+			cases = append(cases, matchCase{length: length})
+		}
+	}
+	return append(cases, matchCase{length: longest + 1, longer: true})
+}
+
+// constructorCases are a closed ADT's constructors, or bool's two, with the ones the
+// rows state first.
+func (c *Checker) constructorCases(typ types.Type, rows []matchRow) []matchCase {
+	names := c.constructorNames(typ)
+	stated := make(map[string]bool, len(names))
+	cases := make([]matchCase, 0, len(names))
+	for _, row := range rows {
+		pattern := patternAt(row, 0)
+		if pattern == nil || pattern.Kind != syntax.ConstructorPattern || stated[pattern.Name] {
+			continue
+		}
+		if slices.Contains(names, pattern.Name) {
+			stated[pattern.Name] = true
+			cases = append(cases, matchCase{name: pattern.Name})
+		}
+	}
+	for _, name := range names {
+		if !stated[name] {
+			cases = append(cases, matchCase{name: name})
+		}
+	}
+	return cases
+}
+
+// constructorNames are the cases a column of a closed type has, and an empty list
+// for a type with none, which is how Ref, Map and an Effect row are told apart from
+// a closed ADT. bool's two are in the order they are written. A type from another
+// module brings its member list rather than its constructors, because a constructor
+// is not importable by name yet (S16).
+func (c *Checker) constructorNames(typ types.Type) []string {
+	if types.Equal(typ, types.Bool) {
+		return []string{"true", "false"}
+	}
+	app, isApply := typ.(types.Apply)
+	if !isApply {
+		return nil
+	}
+	var names []string
+	for name, constructor := range c.constructors {
+		if constructor.parent == app.Con.Name {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		names = c.unionMembers[types.Print(types.Apply{Con: types.NewCon(app.Con.Name)})]
+	}
+	slices.Sort(names)
+	return names
+}
+
+// patternAt is the pattern a row holds at one column, and nil where the row states
+// none, which is a column the row matches with any value.
+func patternAt(row matchRow, index int) *syntax.Pattern {
+	if index >= len(row) {
+		return nil
+	}
+	return row[index]
+}
+
+// irrefutable reports whether a pattern matches any value of its column: a column
+// the row states no pattern for, which is the wildcard, a name, and a rest element,
+// which states the length it stands at and nothing beyond it.
+func irrefutable(pattern *syntax.Pattern) bool {
+	if pattern == nil {
+		return true
+	}
+	return pattern.Kind == syntax.VariablePattern || pattern.Kind == syntax.RestPattern
+}
+
+// queryWitness is the value the query's own patterns describe, which is what the
+// algorithm reports when no arm stands to match anything.
+func queryWitness(q []*syntax.Pattern) []syntax.Pattern {
+	out := make([]syntax.Pattern, len(q))
+	for i, pattern := range q {
+		if pattern == nil {
+			out[i] = anyValue()
+		} else {
+			out[i] = *pattern
+		}
+	}
+	return out
+}
+
+// anyValue is the wildcard a witness prints where the missing value's own shape is
+// not what is at stake. It is never written: P46 has no wildcard pattern, so a
+// witness describes a value rather than giving a pattern to paste.
+func anyValue() syntax.Pattern {
+	return syntax.Pattern{Kind: syntax.VariablePattern}
+}
+
+// arrayShape is an array pattern of the given length whose elements are the witness
+// patterns the columns below returned, and a wildcard for the positions they said
+// nothing about.
+func arrayShape(length int, elements []syntax.Pattern) syntax.Pattern {
+	shape := make([]syntax.Pattern, length)
+	for i := range shape {
+		if i < len(elements) {
+			shape[i] = elements[i]
+		} else {
+			shape[i] = anyValue()
+		}
+	}
+	return syntax.Pattern{Kind: syntax.ArrayPattern, Elements: shape}
+}
+
+// witnessText renders the missing pattern a diagnostic names. `_` is a column the
+// witness leaves open, and a case with fields is named by its constructor, which is
+// a pattern this language can write, because S6 lets a pattern bind any subset of a
+// constructor's fields.
+func witnessText(witness []syntax.Pattern) string {
+	parts := make([]string, len(witness))
+	for i, pattern := range witness {
+		parts[i] = patternText(pattern)
+	}
+	return strings.Join(parts, " ")
+}
+
+func patternText(pattern syntax.Pattern) string {
+	switch pattern.Kind {
+	case syntax.VariablePattern:
+		return "_"
+	case syntax.RestPattern:
+		return "..."
+	case syntax.ArrayPattern:
+		elements := make([]string, len(pattern.Elements))
+		for i, element := range pattern.Elements {
+			elements[i] = patternText(element)
+		}
+		return "[" + strings.Join(elements, ", ") + "]"
+	}
+	return pattern.Name
+}
+
+// checkMatchCoverage decides S1 for a match that is not on an Effect: it names one
+// value the arms do not match when there is one, and reports an arm that matches no
+// value the arms above it leave. scrutinee is the resolved value type.
+func (c *Checker) checkMatchCoverage(span syntax.Span, scrutinee types.Type, arms []syntax.Arm) {
+	if !c.validMatchScrutinee(scrutinee) {
+		// S3 has the answer: there is no closed set of cases to cover, so there is
+		// nothing for this rule to decide.
+		return
+	}
+	_, isArray := types.ArrayElement(scrutinee)
+	cols := []matchColumn{{typ: scrutinee, slice: isArray}}
+	rows := make([]matchRow, len(arms))
+	for i := range arms {
+		rows[i] = matchRow{&arms[i].Pattern}
+	}
+	if witness, missing := c.useful(rows, make([]*syntax.Pattern, len(cols)), cols); missing {
+		text := witnessText(witness)
+		c.report(span, text, "non-exhaustive match: missing "+text, nil, nil)
+	}
+	for i := range arms {
+		if _, useful := c.useful(rows[:i], []*syntax.Pattern{&arms[i].Pattern}, cols); !useful {
+			c.report(arms[i].Span, "match", "unreachable arm: an earlier arm matches every value this one matches", nil, nil)
+		}
+	}
+}

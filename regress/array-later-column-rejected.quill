@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: array-later-column-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing [true, false]
+-- feature: arrays
+-- role: must-reject
+-- note: a length test does not cover a length whose elements are refutable, and neither does an arm that covers every length. `[true, true]` and `[false, b]` together leave `[true, false]` to the rest arm, which reads a third element the array does not have. The witness names the pair, which is the first gap in a column the arms already talk about.
+pick = xs -> match xs {
+  [] -> 0,
+  [a] -> 1,
+  [true, true] -> 2,
+  [false, b] -> 3,
+  [a, b, c, ...rest] -> 4
+}

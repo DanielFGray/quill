@@ -90,6 +90,7 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		"emit-constructor-field-collision.js",
 		"emit-hazard-order.js",
 		"list-prelude-fold.js",
+		"emit-array-prelude.js",
 		"option-doubled.js",
 		"option-map.js",
 		"consumer.js",
@@ -120,6 +121,7 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		{"effect-mutual-recursion.js", `import * as m from "./effect-mutual-recursion.js"; console.log(JSON.stringify([m.down(4),m.up(3)]));`, `[0,0]`},
 		{"emit-hazard-order.js", `import * as m from "./emit-hazard-order.js"; console.log(JSON.stringify([m.v._tag,m.v.h(0)===m.v]));`, `["CellNode",true]`},
 		{"list-prelude-fold.js", `import * as m from "./list-prelude-fold.js"; console.log(JSON.stringify([m.total]));`, `[3]`},
+		{"emit-array-prelude.js", `import * as m from "./emit-array-prelude.js"; console.log(JSON.stringify([m.shape([]),m.shape([1]),m.shape([1,2]),m.total,m.size,m.head]));`, `["empty","one","many",6,3,{"_tag":"Some","value":1}]`},
 		{"option-doubled.js", `import * as m from "./option-doubled.js"; console.log(JSON.stringify([m.doubled]));`, `[{"_tag":"Some","value":6}]`},
 		{"option-map.js", `import * as m from "./option-map.js"; console.log(JSON.stringify([m.doubled,m.empty]));`, `[{"_tag":"Some","value":6},{"_tag":"None"}]`},
 	}

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: array-nested-later-column-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing [[], [false]]
+-- feature: arrays
+-- role: must-reject
+-- note: the same gap one column down. An outer array of two is covered when its first element is empty and its second holds true, or when its first element holds one or more; nothing covers an empty first element with anything else in second place. The witness is the shortest such value.
+nested = xs -> match xs {
+  [] -> 0,
+  [a] -> 1,
+  [[], [true]] -> 2,
+  [[a, ...r], b] -> 3,
+  [a, b, c, ...rest] -> 4
+}

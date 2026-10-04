@@ -83,6 +83,10 @@ const (
 	LessEqual
 	Greater
 	GreaterEqual
+	// Discard is the underscore that `..._` writes. It is a token of its own
+	// because P3 has no name that starts with an underscore, and a name that did
+	// would be writable everywhere a LowerName is.
+	Discard
 )
 
 func (k Kind) String() string {
@@ -101,6 +105,8 @@ func (k Kind) String() string {
 		return "FloatLit"
 	case StringLit:
 		return "StringLit"
+	case Discard:
+		return "_"
 	}
 	for text, kind := range vocabulary {
 		if kind == k {

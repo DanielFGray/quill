@@ -316,6 +316,14 @@ type IfExpr struct {
 	Then      Expr
 	Else      Expr
 }
+
+// Array is P52: an array literal. Every element has one type, which is the
+// element type of the array the literal builds; the checker unifies them and the
+// emitter writes a JavaScript array literal.
+type Array struct {
+	ExprInfo
+	Elements []Expr
+}
 type Binding struct {
 	Span Span
 	Name string
@@ -331,15 +339,92 @@ type Arm struct {
 	Pattern Pattern
 	Body    Expr
 }
+
+// PatternKind says which form a pattern has. Every field of Pattern belongs to
+// one kind and no other, so a reader of one arm cannot read a field a different
+// form set and believe it means something.
+type PatternKind uint8
+
+const (
+	// ConstructorPattern is a constructor name, `true` or `false`, with the
+	// fields of P49 bound by name. It is the only form an arm's own pattern may
+	// take besides an array pattern.
+	ConstructorPattern PatternKind = iota
+	// ArrayPattern is a bracketed shape: fixed element patterns, and a rest
+	// pattern as its last element when it has one.
+	ArrayPattern
+	// VariablePattern binds the value it matches to a name. It is written only in
+	// element position: an arm's pattern is a constructor or an array, so no arm
+	// can be made total by naming its scrutinee.
+	VariablePattern
+	// RestPattern is the `...name` element of an array pattern. It matches every
+	// length from its own index on and binds a copy of the elements from there.
+	RestPattern
+)
+
+// Pattern is one arm's shape. An element pattern nests like any pattern, so an
+// array pattern's Elements hold patterns of every kind.
 type Pattern struct {
-	Span   Span
-	Name   string
+	Span Span
+	Kind PatternKind
+	// Name is the constructor a ConstructorPattern matches.
+	Name string
+	// Binding is the name this pattern binds: a variable pattern's name, or an
+	// array pattern's rest. It is nil when the pattern binds none, which is what
+	// `..._` writes.
+	Binding *Binding
+	// Fields are the fields a ConstructorPattern binds.
 	Fields []PatternField
+	// Elements are an ArrayPattern's parts in source order: its fixed shapes,
+	// then its RestPattern when it has one.
+	Elements []Pattern
 }
+
 type PatternField struct {
 	Span    Span
 	Name    string
 	Binding Binding
+}
+
+// Shape is what an array pattern matches: exactly Fixed lengths, or every length
+// from Fixed up when Rest is set. The checker decides exhaustiveness from it and
+// the emitter writes the JavaScript test for it, so the pattern is read once.
+func (p Pattern) Shape() (fixed int, rest bool) {
+	for _, element := range p.Elements {
+		if element.Kind == RestPattern {
+			rest = true
+			continue
+		}
+		fixed++
+	}
+	return fixed, rest
+}
+
+// BoundNames lists every name the pattern binds, in source order, including an
+// element pattern's and a nested array pattern's. A walk over a body's
+// references has to treat them as bound, or it reads a name the pattern
+// introduced as a reference to something outside.
+func (p Pattern) BoundNames() []string {
+	var names []string
+	switch p.Kind {
+	case ConstructorPattern:
+		for _, field := range p.Fields {
+			names = append(names, field.Binding.Name)
+		}
+	case VariablePattern:
+		if p.Binding != nil {
+			names = append(names, p.Binding.Name)
+		}
+	case RestPattern:
+		if p.Binding != nil {
+			names = append(names, p.Binding.Name)
+		}
+	case ArrayPattern:
+		for _, element := range p.Elements {
+			names = append(names, element.BoundNames()...)
+		}
+	}
+	return names
 }
 
 // A bare step has no binding. Its expression still has a type and must be
@@ -364,3 +449,4 @@ func (*DoExpr) expression()      {}
 func (*ProvideExpr) expression() {}
 func (*LetExpr) expression()     {}
 func (*IfExpr) expression()      {}
+func (*Array) expression()       {}

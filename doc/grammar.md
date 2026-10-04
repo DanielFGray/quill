@@ -11,8 +11,8 @@ is no `if`, and there is one calling convention. Section 13 lists every departur
 that matters.
 
 Numbering used here: `P` is a syntactic production, `S` is a static rule the
-checker applies, `F` is a form the compiler derives. Decisions `D1`-`D15` are the
-epic's.
+checker applies, `F` is a form the compiler derives. A `D` number is a decision in
+the design record, `doc/design.md`.
 
 Production numbers are stable labels, not reading order. The lexical block is
 P1-P10, declarations P11-P19, types P20-P29, expressions P30-P51. Types are
@@ -598,16 +598,20 @@ P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit
-                      | UnitLit | Paren | Record
+                      | UnitLit | Paren | Record | Array
 P45  Paren         ::= "(" Expr ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
 P44b RecordField   ::= LowerName ":" Expr | LowerName
-P46  Pattern       ::= CtorPattern
+P52  Array         ::= "[" [ Expr { "," Expr } [ "," ] ] "]"
+P46  Pattern       ::= CtorPattern | ArrayPattern
 P47  CtorPattern   ::= PatternName [ BracedPattern ]
 P48  PatternName   ::= UpperName | "true" | "false"
 P49  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
 P50  FieldPattern  ::= LowerName ":" LowerName
+P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
+P54  ElementPattern ::= LowerName | Pattern | RestPattern
+P55  RestPattern   ::= "..." ( LowerName | "_" )
 ```
 
 Expression precedence, tightest first:
@@ -627,8 +631,8 @@ row says left or right. No form is left to a reader's guess. Comparison does not
 chain: `a < b < c` parses as `(a < b) < c`, which is a type error unless the
 middle is a `bool`.
 
-A suffix chains left to right, so `f(a)(b).x` is `((f(a))(b)).x`. That is the
-curried-canonical call, written by hand (D12).
+A suffix chains left to right, so `f(a)(b).x` is `((f(a))(b)).x`. Source is curried,
+so `f(a)(b)` and `f(a, b)` are the same call (D12), and F1 emits it as one call.
 
 P39a adds juxtaposition across whitespace or a comment. Each repeated Postfix
 requires a source gap before its first token. Adjacent tokens such as `1n`
@@ -710,6 +714,17 @@ emit an explicit literal in sorted order, reading preserved fields from `base`;
 an open row emits `{ ...base, ...updates }` because its full field set is not
 known at the call site.
 
+An array literal (P52) is a plain JavaScript array: `[1, 2, 3]` is `[1, 2, 3]` and
+`[]` is `[]`. Every element has one type, so a string beside an int has no
+element type the literal could build and the file does not compile. The type is
+`Array<a>`, an ordinary applied type, so `xs : Array<int> = [1, 2]` states it and
+an empty literal takes the element type from its annotation.
+
+P39a does not distinguish an array literal from any other atom, so it may be
+applied as a spaced argument like one: `f [1, 2]` is `f([1, 2])`. Adjacency is
+the same rule as everywhere else, so `xs[0]` is not an application and not an
+index either (D44.3).
+
 `f()` and `f(())` are the same call. There is no zero-argument function; a
 `unit` argument may be left out, and `io.getName : unit -> string` is called
 `io.getName()`.
@@ -753,8 +768,7 @@ area = shape ->
 
 A match has two rules, and they differ because its scrutinee differs.
 
-**On a value.** The scrutinee must have a closed ADT type, and the arms must
-cover every constructor (S1). This is exhaustive by construction, not by a
+**On a value.** The scrutinee must have a closed ADT type or be an Array, and the arms must cover every value of it (S1). This is exhaustive by construction, not by a
 convention: P46 has no wildcard and P48 has no default, so there is no arm a
 programmer can write that defeats the check. Omit the `Rect` arm and the file
 does not compile. Effect v4 needs a 2682-line module to fake this in userland,
@@ -762,7 +776,8 @@ because a `switch` on a TypeScript union is not exhaustive: its exhaustive
 matcher reconstructs coverage from union narrowing with a `never` sentinel, and
 the tag-keyed form does the same with a mapped type asserting the missing keys
 are `never` (Match.ts, and the same trick in `catchTags` at Effect.ts:2843).
-Here it is one production and one rule.
+Here it is one production and one rule, and S1 names the algorithm that decides
+it.
 
 **On an Effect.** The scrutinee is an Effect, the arm bodies must be Effects, and
 the result's error row is the union of the arms' error rows (S2). Handling one
@@ -779,15 +794,82 @@ and the other is still there, visible in the type, waiting to be handled further
 up. This is the per-tag handler that Effect v4 calls `catchTag`, written as a
 `match` instead of a call with a mapped-type argument list.
 
-Both rules are one sentence: **the arms must cover the scrutinee's cases, and a
-case is either a constructor or a failure tag.** A record and a primitive have no
-cases, so neither is matchable (S3); field access is the tool there.
+Both rules are one sentence: **the arms must cover every value of the scrutinee,
+and a case is a constructor, a length, or a failure tag.** A record and a
+primitive have no cases, so neither is matchable (S3); field access is the tool
+there.
 
 A field pattern binds a name (P50) and may bind any subset of a constructor's
 fields; the rest are ignored (S6). Exhaustiveness is per constructor, so leaving
-a field unbound cannot hide a case. There is no pattern that destructures a
-nested constructor: a pattern binds names, and a nested shape wants its own
-`match`.
+a field unbound cannot hide a case. A constructor pattern does not destructure a
+nested constructor; a nested shape wants its own `match`, or an element pattern
+where an array holds it.
+
+### Array patterns
+
+An array pattern (P53) states a shape of the scrutinee by its length. `[]` is
+length zero, `[x]` is length one, and `[x, y]` is length two: each is a length
+check and an index, so it costs the same whatever the array holds. A rest element
+(P55) states its own length and everything above it, so `[x, ...rest]` matches
+every array of one element or more. `rest` is a copy of the elements from its own
+index on, and `..._` states the shape without binding anything. The copy is made
+where the arm reads `rest` and nowhere else: a binding no arm reads is a copy of
+an array for nothing.
+
+```
+label = xs -> match xs {
+  [] -> "empty",
+  [x] -> "one",
+  [x, y, ...rest] -> "two or more"
+}
+```
+
+An element pattern (P54) is a name, or any pattern. So a constructor element
+matches and binds its fields where it stands, and a nested array pattern matches
+an array element: `[[a, b], ...rest]` reads the first pair and leaves the rest.
+There is no literal element pattern: one way to write each thing, and a
+constructor pattern or a name is what an element can be.
+
+An element pattern that is a constructor does not cover its whole length, so S1
+decides length and element together. A name element covers its own element and
+nothing else, so `[a, true]` leaves every pair whose second element holds false:
+`non-exhaustive match: missing [_, false]`, where `_` is the element the name
+leaves open.
+
+```
+pick = xs -> match xs {
+  [] -> 0,
+  [None] -> 1,
+  [Some { value: v }] -> v,
+  [x, y, ...rest] -> 2
+}
+```
+
+Every array is one of these four: empty, one holding a None, one holding a Some,
+or two or more. Drop the `[None]` arm and the match is refused, and the witness
+names the value that is left over: `non-exhaustive match: missing [None]`. A rest
+pattern covers every length above its own count, so an arm after one is
+unreachable however its shape reads, and a nested array pattern constrains the
+element's own length: to cover an array of arrays, the inner array needs its own
+rest, or a one-element outer array holding an inner array of three matches
+nothing.
+
+A match with more than one gap names one of them, and it names a gap in a case an
+arm already states before a gap in a case no arm states. So `[]`, `[a]`,
+`[true, true]`, `[false, b]` and a rest arm are reported as `missing [true,
+false]`: the pair is the nearest miss in a column the match already talks about,
+where a length nothing states would send the reader further afield.
+
+Prior art: the rule is Maranget's usefulness algorithm, "Warnings for pattern
+matching", Journal of Functional Programming 17(5) 2007, section 3, which is what
+OCaml, Rust and Scala compile a match with. Elm's `List` and Gleam's `list` match
+on the cons constructors, so their exhaustiveness is the constructor rule
+unchanged; rustc's pattern analysis treats a slice the way this grammar does, a
+fixed shape as the case "length n" and a rest as "length >= k", splitting the
+lengths at the longest fixed count in the column and in the arm being reached
+(rustc_pattern_analysis, pattern.rs, Slice and SliceKind::VarLen). Quill's array
+has no constructor, so a column of cases is a column of lengths, and the algorithm
+is unchanged by that.
 
 ## 8. Finalizing a program
 
@@ -942,10 +1024,9 @@ value too. Imported bindings use the same resolved-type rule. The checker
 regression tests pin both mutable constructors, a mutable type inside a function
 type, the forward-reference case, and the pure case.
 
-This map does not add iteration. The language has no builtin List type; List in
-the unifier port is a user-declared ADT. A generic fold needs a collection
-contract before it can be a builtin. No loop expression or list fold is claimed
-by this slice.
+This map does not add iteration. The sequence type is `Array<a>`, and its
+builtin fold and map are the iteration (D42.7, D46.2). The prelude List type is
+retired by D42.7 and is removed when its users move to Array.
 
 ### Pure recursion and the effect trampoline
 
@@ -970,6 +1051,25 @@ around trampolined pure calls is preserved (interleave test in `internal/emit`).
 module, so a file that declares `List`, `Nil` or `Cons` reports S7. `List.fold(f, init, xs)` is the
 left fold, of type `(b -> a -> b) -> b -> List<a> -> b`. It compiles to a JavaScript loop over the
 `Cons` chain, so its stack use does not grow with the list.
+
+### `Array`
+
+`Array<a>` is the sequence type: a JavaScript array, immutable from Quill (D42.7).
+It is in scope in every module, so a file that declares `Array` reports S7. It has
+no constructor, because its values are built by the array literal (P52) and by the
+four functions below; a constructor would claim a shape no value has.
+
+| Operation | Type | note |
+|---|---|---|
+| `Array.fold` | `(b -> a -> b) -> b -> Array<a> -> b` | the left fold; compiles to a JavaScript loop, so its stack use does not grow with the array |
+| `Array.map` | `(a -> b) -> Array<a> -> Array<b>` | a new array; nothing is changed in place |
+| `Array.length` | `Array<a> -> int` | |
+| `Array.get` | `Array<a> -> int -> Option<a>` | `None` for an index below zero or at the length |
+
+They are data-last, qualified like `List.fold`, and a partial application closes
+over the arguments it was not given. There is no index syntax (D44.3): reading an
+element is a match over `Array.get`, or one of the two pattern forms above, which
+reads an element without a bounds check.
 
 ### `Unknown` and `JsError`
 
@@ -1002,11 +1102,23 @@ ones the JavaScript runtime already builds, so a captured throw crosses as data.
 ## 11. Static rules
 
 ```
-S1   A match whose scrutinee is a value covers every constructor of the
-     scrutinee's ADT type, or the file does not compile.
+S1   A match whose scrutinee is a value covers every value of its type, or the
+     file does not compile. An arm that matches no value the arms above it leave
+     is refused as unreachable, because it cannot change what the match computes.
+     Both are one question - is there a value of the scrutinee's type that the
+     arms above do not match? - asked once per arm and once with no arm in hand.
+     The rule is decided by the usefulness algorithm of Maranget, "Warnings for
+     pattern matching", Journal of Functional Programming 17(5) 2007, section 3,
+     over the pattern forms P46 has: a constructor pattern, `true` and `false`, a
+     name, and an array pattern. A name matches any value, a constructor pattern
+     matches its constructor whatever its fields hold because P50 binds them as
+     names, and an array pattern matches the lengths it states. A non-exhaustive
+     match is reported with one witness, written as a pattern, with `_` for a
+     value the witness does not pin down; `_` is printed and never written, since
+     P46 has no wildcard.
 S2   A match whose scrutinee is an Effect produces the union of its arms' error
      rows. Unhandled tags remain in the result. Partial handling is not an error.
-S3   The scrutinee of a match is a value of a closed ADT, or an Effect.
+S3   The scrutinee of a match is a value of a closed ADT, an Array, or an Effect.
 S4   If a file declares main, its type is an Effect whose error row is empty. Each
      requirement must be supplied by a surrounding provide, a host declaration,
      or a Quill default.
@@ -1030,10 +1142,13 @@ S11  The head of a type application is a declared name: a reserved type, a type
      mistake this rule cannot catch early. A foreign signature is checked like any
      other written type, so a type name a program never declared is refused there
      too.
-S12  No label appears twice in one braced set or one parenthesised union, and no
-     name appears twice in one P14a parameter list, and no row tail is bound to a
-     row holding a label it lacks. P25, P26 and P14a each denote a scope of
-     distinct names, and a set has no repeated element. The row-tail half is why
+S12  No label appears twice in one braced set or one parenthesised union, no
+     name appears twice in one P14a parameter list, no name is bound twice by
+     one pattern, and no row tail is bound to a row holding a label it lacks.
+     P25, P26 and P14a each denote a scope of
+     distinct names, and a set has no repeated element. One name stands for one
+     value, so a pattern that binds it twice states two values under one name.
+     The row-tail half is why
      the rest is a check: binding a row variable to a row that already holds one
      of its labels is how a row gets two entries under one name. The parser
      retains every member of all three; the checker rejects the repetition.

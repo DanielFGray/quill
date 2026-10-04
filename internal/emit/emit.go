@@ -4,6 +4,7 @@ package emit
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,6 +133,7 @@ func (e *emitter) withLocals(names []string, action func()) {
 var emitterAlias = map[string]string{
 	"List":   "list",
 	"Option": "option",
+	"Array":  "array",
 }
 
 // use records a reference to a runtime name and returns it.
@@ -280,6 +282,10 @@ func walk(x checker.Expr, fn func(checker.Expr) bool) {
 	case *checker.Provide:
 		walk(n.LayersExpr, fn)
 		walk(n.Body, fn)
+	case *checker.Array:
+		for _, element := range n.Elements {
+			walk(element, fn)
+		}
 	}
 }
 
@@ -523,10 +529,11 @@ func (e *emitter) binding(bind checker.Binding) {
 // initializer emits `export const name = <expr>` for a binding. A function-typed
 // binding is emitted at its definition arity; an Effect-typed binding is the
 // Effect value itself; any other value lifts its own statements first, so the
-// binding line stays one readable line. A call initializer carries the purity
-// annotation; literals, lambdas and constructor values do not (golden
-// convention). Recursive groups need no wrapper: the hazard order never reads a
-// const before its line (D40a).
+// binding's own text stays on one line and every statement is a const of the
+// module rather than a wrapper the reader has to look through. A call initializer
+// carries the purity annotation; literals, lambdas and constructor values do not
+// (golden convention). Recursive groups need no wrapper: the hazard order never
+// reads a const before its line (D40a).
 func (e *emitter) initializer(bind checker.Binding) {
 	switch {
 	case isEffectType(bind.Type):
@@ -717,9 +724,9 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 		}
 	}
 	// A match is a statement position whatever it returns: its arms are
-	// expressions and the switch is the readable form. An Effect-typed arm is
-	// still a plain Effect value, because a value position keeps a description
-	// (D40.1).
+	// expressions, and a switch dispatches on the tag without a comparison per
+	// arm. An Effect-typed arm is still a plain Effect value, because a value
+	// position keeps a description (D40.1).
 	if reachesValueMatch(body) {
 		stmts, _ := e.stmts(body, nil)
 		e.str("{\n")
@@ -754,8 +761,9 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 
 // switchStmts emits a pure value match as a switch statement. An arm reads its
 // pattern fields through the scrutinee (`shape.radius`) when each binding is
-// used once outside any nested lambda, which is the readable form; otherwise
-// the arm binds consts.
+// used once outside any nested lambda, which costs one property read per use and
+// no const; otherwise the arm binds consts, because a binding a nested lambda
+// captures has to be a value it can close over.
 func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
 	scrutinee := e.jsWith(n.Value, nil)
 	_, scrutineeIsName := n.Value.(*checker.Name)
@@ -772,7 +780,7 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 	for _, arm := range n.Arms {
 		var body []string
 		var armConverted bool
-		e.withLocals(patternNames(arm), func() {
+		e.withLocals(arm.Pattern.BoundNames(), func() {
 			// Inside a tail loop the arm binds its fields as consts. Reading them
 			// through the scrutinee would hide which parameter a converted call's
 			// argument depends on: the arguments are evaluated in the caller's
@@ -802,6 +810,133 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 	}
 	out = append(out, "}")
 	return out, converted
+}
+
+// arrayMatchStmts emits a match on an Array as a chain of tests in arm order,
+// because that is what the patterns mean: a fixed shape is one length and a rest
+// pattern is every length above its own fixed count.
+func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
+	scrutinee := e.jsWith(n.Value, nil)
+	target, before := scrutinee, []string(nil)
+	if _, isName := n.Value.(*checker.Name); !isName {
+		// A fresh name per match, for the reason switchStmts gives.
+		target = e.temp("v")
+		before = []string{"const " + target + " = " + scrutinee + ";"}
+	}
+	converted := false
+	chain := e.arrayMatch(n, target, func(arm checker.Arm) []string {
+		var body []string
+		e.withLocals(arm.Pattern.BoundNames(), func() {
+			body = append(body, patternBindings(arm.Pattern, target, arm.Body)...)
+			var inner []string
+			var armConverted bool
+			inner, armConverted = e.stmts(arm.Body, loop)
+			converted = converted || armConverted
+			body = append(body, inner...)
+		})
+		return body
+	})
+	return append(before, chain...), converted
+}
+
+// arrayMatch writes the chain one arm of an array match emits, and the arm writer
+// writes the arm's body, so a statement body and a returned value share the chain
+// and the tests in it.
+//
+// The last arm takes the rest of the chain with no test: S1 has proved the arms
+// cover every value of the scrutinee's type, so whatever reaches the last arm
+// matches it whatever its shape says.
+func (e *emitter) arrayMatch(n *checker.Match, target string, writeArm func(checker.Arm) []string) []string {
+	out := make([]string, 0, 2*len(n.Arms)+1)
+	for i, arm := range n.Arms {
+		switch {
+		case i == len(n.Arms)-1:
+			out = append(out, "} else {")
+		case i == 0:
+			out = append(out, "if ("+e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)+") {")
+		default:
+			out = append(out, "} else if ("+e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)+") {")
+		}
+		for _, stmt := range writeArm(arm) {
+			out = append(out, "  "+stmt)
+		}
+	}
+	return append(out, "}")
+}
+
+// patternBindings writes the consts one element pattern binds, reading out of the
+// JavaScript expression for the value it matches. body is the arm's body, because
+// a rest binding nobody reads is not worth the copy it names: the pattern still
+// states the shape, and the copy is elided.
+func patternBindings(pattern syntax.Pattern, target string, body checker.Expr) []string {
+	switch pattern.Kind {
+	case syntax.VariablePattern:
+		return []string{"const " + pattern.Binding.Name + " = " + target + ";"}
+	case syntax.ConstructorPattern:
+		out := make([]string, 0, len(pattern.Fields))
+		for _, field := range pattern.Fields {
+			out = append(out, "const "+field.Binding.Name+" = "+target+"."+field.Name+";")
+		}
+		return out
+	case syntax.ArrayPattern:
+		var out []string
+		for i, element := range pattern.Elements {
+			if element.Kind == syntax.RestPattern {
+				if element.Binding != nil && exprReads(body, element.Binding.Name) {
+					out = append(out, "const "+element.Binding.Name+" = "+target+".slice("+strconv.Itoa(i)+");")
+				}
+				continue
+			}
+			out = append(out, patternBindings(element, target+"["+strconv.Itoa(i)+"]", body)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// patternTest is the JavaScript condition a value must satisfy to match one
+// pattern, and "" when the pattern is irrefutable and so tests nothing. A
+// constructor element tests its tag through the type's own representation: a
+// tagged object carries _tag, and a type whose constructors are all nullary is
+// its tag as a string (D45.1). `true` and `false` are the values themselves. A
+// nested array pattern states its own length and the tests of its own elements.
+func (e *emitter) patternTest(pattern *syntax.Pattern, target string, representations map[*syntax.Pattern]checker.Representation) string {
+	switch pattern.Kind {
+	case syntax.VariablePattern, syntax.RestPattern:
+		return ""
+	case syntax.ConstructorPattern:
+		switch {
+		case pattern.Name == "true" || pattern.Name == "false":
+			return target + " === " + pattern.Name
+		case representations[pattern] == checker.StringLiteral:
+			return target + " === " + strconv.Quote(pattern.Name)
+		default:
+			return target + "._tag === " + strconv.Quote(pattern.Name)
+		}
+	case syntax.ArrayPattern:
+		tests := []string{lengthTest(*pattern, target)}
+		for i := range pattern.Elements {
+			element := &pattern.Elements[i]
+			if element.Kind == syntax.RestPattern {
+				continue
+			}
+			if test := e.patternTest(element, target+"["+strconv.Itoa(i)+"]", representations); test != "" {
+				tests = append(tests, test)
+			}
+		}
+		return strings.Join(tests, " && ")
+	}
+	return ""
+}
+
+// lengthTest is the JavaScript test an array pattern's own shape stands for: one
+// length for a fixed shape, and every length above the fixed elements for a rest.
+func lengthTest(pattern syntax.Pattern, target string) string {
+	fixed, rest := pattern.Shape()
+	if rest {
+		return target + ".length >= " + strconv.Itoa(fixed)
+	}
+	return target + ".length === " + strconv.Itoa(fixed)
 }
 
 // armBindings writes the const declarations that bind an arm's pattern fields.
@@ -872,8 +1007,8 @@ func freeNames(x checker.Expr, bound map[string]bool) map[string]bool {
 			return false // its parameter shadows, and its body is a new scope
 		case *checker.Match:
 			for _, arm := range n.Arms {
-				for _, f := range arm.Pattern.Fields {
-					bound[f.Binding.Name] = true
+				for _, name := range arm.Pattern.BoundNames() {
+					bound[name] = true
 				}
 			}
 		case *checker.Do:
@@ -1051,6 +1186,9 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 			if isBoolMatch(n.Arms) {
 				return e.branchStmts(e.jsWith(n.Value, nil), boolArmOf(n, "true"), boolArmOf(n, "false"), loop)
 			}
+			if isArrayMatch(n) {
+				return e.arrayMatchStmts(n, loop)
+			}
 			return e.switchStmts(n, loop)
 		}
 	case *checker.If:
@@ -1209,10 +1347,8 @@ func exprReads(x checker.Expr, name string) bool {
 			return n.Parameter != name
 		case *checker.Match:
 			for _, arm := range n.Arms {
-				for _, f := range arm.Pattern.Fields {
-					if f.Binding.Name == name {
-						return false
-					}
+				if slices.Contains(arm.Pattern.BoundNames(), name) {
+					return false
 				}
 			}
 		case *checker.Let:
@@ -1286,6 +1422,8 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		then := e.jsWith(n.Then, nil)
 		otherwise := e.jsWith(n.Else, nil)
 		return condition + " ? " + then + " : " + otherwise
+	case *checker.Array:
+		return e.array(n, stmts)
 	case *checker.Do, *checker.Provide:
 		// A do block or provide whose type is not Effect cannot be written in a
 		// checked program; the checker keeps their types Effect.
@@ -1346,6 +1484,7 @@ func (e *emitter) knownArity(name string) (int, bool) {
 var namespaceArity = map[string]map[string]int{
 	"Option": {"map": 2, "andThen": 2, "getOrElse": 2},
 	"List":   {"fold": 3},
+	"Array":  {"fold": 3, "map": 2, "length": 1, "get": 2},
 	"Map":    {"new": 0, "has": 2, "get": 3, "set": 3},
 	"Ref":    {"new": 1, "get": 1, "set": 2, "eq": 2},
 }
@@ -1805,10 +1944,10 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 	return b.String()
 }
 
-// matchExpr emits a match in EXPRESSION position: a bool match is a ternary and
-// a value match is an IIFE over a switch, the only expression form a switch has.
-// A match in statement position is a switch statement (switchStmts), so this is
-// the only IIFE the emitter writes over a switch.
+// matchExpr emits a match in EXPRESSION position: a bool match is a ternary, a
+// value match is an IIFE over a switch, and an array match is an IIFE over the
+// same chain of length tests the statement form writes. An if/else chain and a
+// switch are both statements, so each needs its own IIFE.
 //
 // effect says the arms hold Effect values. They are parenthesised in the ternary,
 // because a branch may be a ternary itself, and a missing arm is Succeed(null)
@@ -1839,8 +1978,41 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 	scrutinee := e.jsWith(n.Value, stmts)
 	var b strings.Builder
 	b.WriteString("(() => {\n")
-	b.WriteString(e.switchBody(n, scrutinee, "return "))
+	if isArrayMatch(n) {
+		b.WriteString(e.arrayMatchBody(n, scrutinee))
+	} else {
+		b.WriteString(e.switchBody(n, scrutinee, "return "))
+	}
 	b.WriteString("\n})()")
+	return b.String()
+}
+
+// isArrayMatch reports whether a match dispatches on a length rather than on a
+// tag. The scrutinee's type is the answer, so the emitter asks the same question
+// the checker asked when it checked the arms.
+func isArrayMatch(n *checker.Match) bool {
+	_, ok := types.ArrayElement(n.Value.Info().Type)
+	return ok
+}
+
+// arrayMatchBody writes the chain arrayMatchStmts writes, with each arm's value
+// returned instead of its body emitted as statements. It is the only IIFE over a
+// chain of tests the emitter writes.
+func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
+	target := scrutinee
+	before := ""
+	if _, simple := n.Value.(*checker.Name); !simple {
+		target = e.temp("v")
+		before = "const " + target + " = " + scrutinee + ";\n"
+	}
+	var b strings.Builder
+	b.WriteString(before)
+	for _, line := range e.arrayMatch(n, target, func(arm checker.Arm) []string {
+		value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
+		return append(patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
+	}) {
+		b.WriteString(indent(line, "  "))
+	}
 	return b.String()
 }
 
@@ -1871,8 +2043,7 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 		if len(arm.Pattern.Fields) > 0 {
 			b.WriteString("    " + armBindings(arm, target) + "\n")
 		}
-		names := patternNames(arm)
-		e.withLocals(names, func() {
+		e.withLocals(arm.Pattern.BoundNames(), func() {
 			b.WriteString(indent(resultPrefix+e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))+";", "    "))
 		})
 		b.WriteString("  }\n")
@@ -1893,14 +2064,6 @@ func switchHead(n *checker.Match, target string) string {
 // statements and an expression-position arm exactly one.
 func caseHead(arm checker.Arm) string {
 	return "case " + strconv.Quote(arm.Pattern.Name) + ":"
-}
-
-func patternNames(arm checker.Arm) []string {
-	names := make([]string, 0, len(arm.Pattern.Fields))
-	for _, f := range arm.Pattern.Fields {
-		names = append(names, f.Binding.Name)
-	}
-	return names
 }
 
 // binary emits an infix operation with the parentheses JS precedence demands
@@ -2025,6 +2188,17 @@ func (e *emitter) literal(n *checker.Literal) string {
 	}
 }
 
+// array emits an array literal as a JavaScript array literal. An element that
+// has to hoist a binding of its own is written inline, in source order, which is
+// the order the language evaluates it in.
+func (e *emitter) array(n *checker.Array, stmts *[]string) string {
+	elements := make([]string, len(n.Elements))
+	for i, element := range n.Elements {
+		elements[i] = e.jsWith(element, stmts)
+	}
+	return "[" + strings.Join(elements, ", ") + "]"
+}
+
 // name emits a reference. Constructors of all-nullary types are strings; the
 // prelude namespaces map to the emitter helpers; the value forms of the Effect
 // constructors are plain functions returning runtime nodes.
@@ -2037,6 +2211,8 @@ func (e *emitter) name(n *checker.Name) string {
 		return e.useEmitter("list", "List")
 	case "Option":
 		return e.useEmitter("option", "Option")
+	case "Array":
+		return e.useEmitter("array", "Array")
 	case "true", "false":
 		return n.Text
 	case "succeed":

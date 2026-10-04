@@ -37,7 +37,14 @@ var prelude = sync.OnceValue(func() *File {
 
 // reservedConstructors gives the parser the parameters the prelude states, so an
 // applied prelude name such as List<int> carries its declared arity (D38).
+//
+// Array is here rather than in preludeSource because P14 states a type by its
+// constructors and Array has none: its values are built by the array literal and
+// by Array's own functions. It is still an ordinary applied type, so its arity
+// has to reach the parser as one.
 var reservedConstructors = sync.OnceValue(func() map[string][]types.Param {
 	tokens, _ := Lex("prelude.quill", preludeSource)
-	return declaredConstructors(tokens)
+	declared := declaredConstructors(tokens)
+	declared[types.Array.Name] = types.Array.Params
+	return declared
 })

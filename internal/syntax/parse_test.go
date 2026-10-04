@@ -150,11 +150,15 @@ var productionCases = []productionCase{
 	{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
 	{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
 	{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
+	{"P52", "x=[1,2]", "value x=array(int(1),int(2))"},
+	{"P53", "x=match a{[]->b}", "value x=match(name(a),[]:name(b))"},
+	{"P54", "x=match a{[b]->b}", "value x=match(name(a),[b]:name(b))"},
+	{"P55", "x=match a{[b,...rest]->rest}", "value x=match(name(a),[b,...rest]:name(rest))"},
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 81 {
-		t.Fatalf("have %d cases, want 81", len(productionCases))
+	if len(productionCases) != 85 {
+		t.Fatalf("have %d cases, want 85", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -754,10 +758,39 @@ func TestDelimitedLists(t *testing.T) {
 			t.Fatalf("%s: got %s, want %s", c.source, got, c.want)
 		}
 	}
-	for _, source := range []string{"x=f(1,,)", "x=do{f(),,}", "x=Point{x:1,,}", "x=match a{Point->1,,}", "error Stop{x:int,,}"} {
+	for _, source := range []string{"x=f(1,,)", "x=do{f(),,}", "x=Point{x:1,,}", "x=match a{Point->1,,}", "error Stop{x:int,,}", "x=[1,,]", "x=match a{[b,,]->b}"} {
 		_, diagnostics := syntax.Parse("list.quill", source)
 		if len(diagnostics) == 0 {
 			t.Fatalf("accepted repeated comma: %s", source)
+		}
+	}
+}
+
+// The forms an array pattern does not have: a literal element, a rest element
+// that is not last, and two rest elements. Each is refused at the point it is
+// written, and P54 is the production that says which element forms exist.
+func TestArrayPatternFormsThatAreRefused(t *testing.T) {
+	for _, source := range []string{
+		"x=match a{[1]->b}",
+		"x=match a{[\"s\"]->b}",
+		"x=match a{[...rest,x]->rest}",
+		"x=match a{[...one,...two]->one}",
+		"x=match a{[...]->b}",
+		"x=match a{[b|]->b}",
+		"x=match a{[b,]x->b}",
+		"x=match a{[,]->b}",
+		"x=a[1]",
+	} {
+		if _, diagnostics := syntax.Parse("array-pattern.quill", source); len(diagnostics) == 0 {
+			t.Errorf("accepted a form the grammar does not have: %s", source)
+		}
+	}
+	for _, source := range []string{
+		"x=match a{[b,..._]->b,[]->c}",
+		"x=match a{[...rest]->rest}",
+	} {
+		if _, diagnostics := syntax.Parse("array-pattern.quill", source); len(diagnostics) != 0 {
+			t.Errorf("refused a form the grammar has: %s: %v", source, diagnostics)
 		}
 	}
 }
@@ -1183,16 +1216,43 @@ func describeExpr(expr syntax.Expr) string {
 		return "let[" + strings.Join(parts, ",") + "](" + describeExpr(e.Body) + ")"
 	case *syntax.IfExpr:
 		return "if(" + describeExpr(e.Condition) + "," + describeExpr(e.Then) + "," + describeExpr(e.Else) + ")"
+	case *syntax.Array:
+		parts := make([]string, len(e.Elements))
+		for i, element := range e.Elements {
+			parts[i] = describeExpr(element)
+		}
+		return "array(" + strings.Join(parts, ",") + ")"
 	case *syntax.MatchExpr:
 		var parts []string
 		for _, arm := range e.Arms {
-			var fields []string
-			for _, field := range arm.Pattern.Fields {
-				fields = append(fields, field.Name+":"+field.Binding.Name)
-			}
-			parts = append(parts, arm.Pattern.Name+"{"+strings.Join(fields, ",")+"}:"+describeExpr(arm.Body))
+			parts = append(parts, describePattern(arm.Pattern)+":"+describeExpr(arm.Body))
 		}
 		return "match(" + describeExpr(e.Value) + "," + strings.Join(parts, ",") + ")"
 	}
 	return "unknown"
+}
+
+// describePattern renders a pattern the way it is written, so a case for a
+// pattern production can be read without knowing which fields its kind sets.
+func describePattern(p syntax.Pattern) string {
+	switch p.Kind {
+	case syntax.VariablePattern:
+		return p.Binding.Name
+	case syntax.RestPattern:
+		if p.Binding == nil {
+			return "..._"
+		}
+		return "..." + p.Binding.Name
+	case syntax.ArrayPattern:
+		parts := make([]string, len(p.Elements))
+		for i, element := range p.Elements {
+			parts[i] = describePattern(element)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	var fields []string
+	for _, field := range p.Fields {
+		fields = append(fields, field.Name+":"+field.Binding.Name)
+	}
+	return p.Name + "{" + strings.Join(fields, ",") + "}"
 }

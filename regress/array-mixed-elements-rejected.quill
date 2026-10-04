@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: array-mixed-elements-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: arrays
+-- role: must-reject
+-- note: every element of a literal has one type, so a string beside an int has no element type the literal could build.
+mixed : Array<int> = [1, "two", 3]

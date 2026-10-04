@@ -1149,7 +1149,7 @@ func (p *parser) readApplication() (Expr, *Diagnostic) {
 			return value, nil
 		}
 		switch p.token().Kind {
-		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen, LBrace:
+		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen, LBrace, LBracket:
 			if p.token().Kind == LBrace && p.stops[p.pos] {
 				return value, nil
 			}
@@ -1316,6 +1316,13 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		}
 		value.Info().Span = p.span(token)
 		return value, nil
+	case LBracket:
+		p.pos++
+		elements, err := readItems(p, RBracket, "P52 Array", p.readExpr)
+		if err != nil {
+			return nil, err
+		}
+		return &Array{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Elements: elements}, nil
 	}
 	return nil, p.fail("P44 Atom", "use a name, literal, unit or parenthesised expression")
 }
@@ -1410,13 +1417,27 @@ func (p *parser) readArm() (Arm, *Diagnostic) {
 	return Arm{Span: Span{pattern.Span.Start, body.Info().Span.End}, Pattern: pattern, Body: body}, nil
 }
 
+// P46. An arm's pattern is a constructor pattern or an array pattern, and
+// nothing else: P46 has no wildcard and P48 no default name, so no arm can
+// match every value of a type and defeat the exhaustiveness rule.
+//
+// Element patterns nest, so this function recurses through P53, and the depth
+// guard applies here for the same reason it applies to an expression: a bracket
+// is one a program can nest without limit.
 func (p *parser) readPattern() (Pattern, *Diagnostic) {
+	if err := p.enter("P46 Pattern"); err != nil {
+		return Pattern{}, err
+	}
+	defer p.leave()
+	if p.token().Kind == LBracket {
+		return p.readArrayPattern()
+	}
 	name := p.token()
 	if name.Kind != UpperName && name.Kind != True && name.Kind != False {
-		return Pattern{}, p.fail("P48 PatternName", "use a constructor or boolean pattern name")
+		return Pattern{}, p.fail("P48 PatternName", "use a constructor, boolean or array pattern name")
 	}
 	p.pos++
-	pattern := Pattern{Name: name.Text}
+	pattern := Pattern{Kind: ConstructorPattern, Name: name.Text}
 	if p.match(LBrace) {
 		fields, err := readItems(p, RBrace, "P49 BracedPattern", p.readPatternField)
 		if err != nil {
@@ -1426,6 +1447,72 @@ func (p *parser) readPattern() (Pattern, *Diagnostic) {
 	}
 	pattern.Span = p.span(name)
 	return pattern, nil
+}
+
+// P53. A fixed shape states one length; a rest element states that length and
+// every one above it. The rest element is last and there is one of them at
+// most, because a rest in the middle would state two shapes at once and a
+// second rest would state the same shape twice.
+func (p *parser) readArrayPattern() (Pattern, *Diagnostic) {
+	start := p.take() // [
+	pattern := Pattern{Kind: ArrayPattern}
+	if p.match(RBracket) {
+		pattern.Span = p.span(start)
+		return pattern, nil
+	}
+	for {
+		element, err := p.readPatternElement()
+		if err != nil {
+			return Pattern{}, err
+		}
+		pattern.Elements = append(pattern.Elements, element)
+		if element.Kind == RestPattern {
+			if p.token().Kind != RBracket {
+				return Pattern{}, p.fail("P53 ArrayPattern", "the rest element must be last")
+			}
+			break
+		}
+		if !p.match(Comma) || p.token().Kind == RBracket {
+			break
+		}
+	}
+	if _, err := p.expect(RBracket, "P53 ArrayPattern"); err != nil {
+		return Pattern{}, err
+	}
+	pattern.Span = p.span(start)
+	return pattern, nil
+}
+
+// P54. A name binds the element; anything else is a pattern of its own, so a
+// nested array or a constructor is matched by the pattern that states it.
+func (p *parser) readPatternElement() (Pattern, *Diagnostic) {
+	token := p.token()
+	switch token.Kind {
+	case LowerName:
+		p.pos++
+		binding := p.binding(token)
+		return Pattern{Kind: VariablePattern, Span: p.span(token), Binding: &binding}, nil
+	case Ellipsis:
+		return p.readRestPattern()
+	}
+	return p.readPattern()
+}
+
+// P55. `..._` states the length and binds nothing, which is how a program reads
+// a shape it does not need the tail of.
+func (p *parser) readRestPattern() (Pattern, *Diagnostic) {
+	start := p.take() // ...
+	token := p.token()
+	switch token.Kind {
+	case LowerName:
+		p.pos++
+		binding := p.binding(token)
+		return Pattern{Kind: RestPattern, Span: p.span(start), Binding: &binding}, nil
+	case Discard:
+		p.pos++
+		return Pattern{Kind: RestPattern, Span: p.span(start)}, nil
+	}
+	return Pattern{}, p.fail("P55 RestPattern", "write a name or _ after ...")
 }
 
 func (p *parser) readPatternField() (PatternField, *Diagnostic) {

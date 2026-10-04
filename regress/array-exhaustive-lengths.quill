@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: array-exhaustive-lengths
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: arrays
+-- role: must-compile
+-- note: an array match is exhaustive when its patterns cover every length. `[]` with `[x, ...rest]` covers all of them, and so do three fixed shapes followed by a rest.
+one : Array<int> -> int = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> x
+}
+two : Array<int> -> int = xs -> match xs {
+  [] -> 0,
+  [x] -> x,
+  [x, y, ...rest] -> y
+}
+three : Array<int> -> int = xs -> match xs {
+  [] -> 0,
+  [x] -> x,
+  [x, y] -> y,
+  [x, y, z, ...rest] -> z
+}

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: emit-array-prelude
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: D42 acceptance example. An array match emits as a chain of length tests, one per arm, and an Array call as the helper at its definition arity.
+shape : Array<int> -> string = xs -> match xs {
+  [] -> "empty",
+  [x] -> "one",
+  [x, ...rest] -> "many"
+}
+total : int = Array.fold(a -> x -> a + x, 0, [1, 2, 3])
+size : int = Array.length([1, 2, 3])
+head : Option<int> = Array.get([1, 2, 3], 0)

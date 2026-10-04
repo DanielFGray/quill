@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: array-non-exhaustive-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing [_, _]
+-- feature: arrays
+-- role: must-reject
+-- note: the empty shape and one element leave every longer array uncovered, and the witness is one of them: an array of two, whose elements are not at issue.
+short : Array<int> -> int = xs -> match xs {
+  [] -> 0,
+  [x] -> x
+}

@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: array-pattern-shapes
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: arrays
+-- role: must-compile
+-- note: every pattern shape of an array match: the empty shape, one fixed length, several, a rest, and a rest that binds nothing. Element patterns nest like any pattern, so a constructor and a nested array are matched where they stand. `summed` is exhaustive over both lengths, which takes a rest on the inner array too: without it, a one-element outer array holding an inner array of three would match nothing.
+xs : Array<int> = [1, 2, 3]
+head : Array<int> -> int = ys -> match ys {
+  [] -> 0,
+  [x] -> x,
+  [x, y, ...rest] -> y
+}
+same : Array<bool> = [1 == 1, 2 == 2]
+flags : Array<bool> -> int = ys -> match ys {
+  [true, ...rest] -> 1,
+  [] -> -1,
+  [false, ...rest] -> 0
+}
+pairs : Array<Array<int>> = [[1, 2]]
+summed : Array<Array<int>> -> int = ys -> match ys {
+  [] -> 0,
+  [[], ...rest] -> 0,
+  [[a], ...rest] -> a,
+  [[a, b, ...more], ...rest] -> a + b
+}
+discarded : Array<int> -> int = ys -> match ys {
+  [x, ..._] -> x,
+  [] -> 0
+}

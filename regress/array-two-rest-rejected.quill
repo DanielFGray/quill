@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: array-two-rest-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: the rest element must be last
+-- feature: arrays
+-- role: must-reject
+-- note: one pattern states one shape, so the second rest element is one too many and the first is already the whole tail.
+bad = xs -> match xs {
+  [...first, ...second] -> first,
+  [] -> 0
+}

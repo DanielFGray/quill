@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: array-unreachable-arm-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unreachable arm
+-- feature: arrays
+-- role: must-reject
+-- note: a rest pattern covers every length from its own count up, so an arm after one that no value can reach is unreachable. The second arm here can only be reached by an array of two elements, which the first arm has already taken.
+shadowed : Array<int> -> int = xs -> match xs {
+  [x, ...rest] -> x,
+  [a, b] -> a + b,
+  [] -> 0
+}

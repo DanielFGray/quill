@@ -337,6 +337,34 @@ type ApplyVar struct {
 
 func (ApplyVar) isType() {}
 
+// Array is the language's sequence type: a JavaScript array, which a Quill
+// program cannot change in place. Its constructor declares one plain argument,
+// so `Array<int>` is an ordinary applied type (S11) and an array literal, an
+// array pattern and Array's own functions all agree on it.
+//
+// The element argument is invariant: a program can neither put an int into an
+// array of strings nor take one out of it.
+var Array = Con{
+	Name:   "Array",
+	Params: []Param{{Name: "a"}},
+}
+
+// ArrayOf builds Array<a>.
+func ArrayOf(element Type) Apply { return Apply{Con: Array, Args: []Type{element}} }
+
+// ArrayElement returns the element type of an array and whether t is one. Every
+// question the compiler asks of a type being an array goes through here: an
+// array literal's type, an array match's scrutinee, and a pattern's element. The
+// type it is given is already resolved: a variable that stands for an array
+// stands for it only after unification, which the caller has done.
+func ArrayElement(t Type) (Type, bool) {
+	app, ok := t.(Apply)
+	if !ok || app.Con.Name != Array.Name || len(app.Args) != 1 {
+		return nil, false
+	}
+	return app.Args[0], true
+}
+
 // ContainsConstructor reports whether t contains an application of one of the
 // named constructors, including inside function and row types.
 func ContainsConstructor(t Type, names ...string) bool {

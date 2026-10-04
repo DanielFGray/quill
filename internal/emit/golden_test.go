@@ -10,8 +10,10 @@ import (
 )
 
 // pureGoldens pairs each hand-written D40 target with the source it mirrors.
-// The emitter must reproduce these byte for byte: they are the readable-JS
-// acceptance test, and a diff here is a change a reader would see.
+// The emitter must reproduce these byte for byte: each golden pins the JavaScript
+// a program gets, and emitted code is chosen for runtime speed and bundle size
+// first, so a diff here is a change in what a program costs and not only in how it
+// reads. A form that reads better and costs more is the wrong form here.
 var pureGoldens = []struct {
 	golden string
 	source string
@@ -27,6 +29,7 @@ var pureGoldens = []struct {
 	{"j-do-failure.js", "../../testdata/j-do-failure.quill"},
 	{"service-callback.js", "../../regress/emit-service-callback.quill"},
 	{"list-prelude-fold.js", "../../regress/list-prelude-fold.quill"},
+	{"emit-array-prelude.js", "../../regress/emit-array-prelude.quill"},
 	{"option-doubled.js", "../../regress/emit-option-doubled.quill"},
 	{"option-map.js", "../../regress/option-map.quill"},
 }

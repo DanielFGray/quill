@@ -82,6 +82,30 @@ const option = {
   andThen: (f, opt) => opt._tag === "Some" ? apply1(f, opt.value) : { _tag: "None" },
 };
 
+// The array namespace. A Quill array is a plain JavaScript array that a program
+// cannot change in place, so nothing here writes to the array it is given; map
+// builds a new one and fold and get only read.
+//
+// fold is a loop rather than a recursion for the reason list.fold is: its stack
+// use must not grow with the length of the array. The other three are one read
+// each, and get allocates the tagged Option the language's Option is.
+const array = {
+  fold: (f, init, xs) => {
+    let acc = init;
+    for (let i = 0; i < xs.length; i++) acc = apply2(f, acc, xs[i]);
+    return acc;
+  },
+  map: (f, xs) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i++) out.push(apply1(f, xs[i]));
+    return out;
+  },
+  length: (xs) => xs.length,
+  get: (xs, i) => i < 0 || i >= xs.length
+    ? { _tag: "None" }
+    : { _tag: "Some", value: xs[i] },
+};
+
 // fromNullable is the one conversion the boundary performs on a value: a
 // declared Option<a> reads a host answer that may be null or undefined, and
 // Quill's Option is a tagged node rather than a nullable value (D42.6). Every
@@ -91,4 +115,4 @@ function fromNullable(value) {
   return value === null || value === undefined ? { _tag: "None" } : { _tag: "Some", value };
 }
 
-export { apply1, apply2, apply3, apply4, applyN, list, option, fromNullable };
+export { apply1, apply2, apply3, apply4, applyN, list, option, array, fromNullable };

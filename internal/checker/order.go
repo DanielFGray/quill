@@ -256,11 +256,7 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 	case *syntax.MatchExpr:
 		out := referencesAt(n.Value, bound, deferred)
 		for _, arm := range n.Arms {
-			var binders []string
-			for _, f := range arm.Pattern.Fields {
-				binders = append(binders, f.Binding.Name)
-			}
-			out = append(out, referencesAt(arm.Body, with(binders...), deferred)...)
+			out = append(out, referencesAt(arm.Body, with(arm.Pattern.BoundNames()...), deferred)...)
 		}
 		return out
 	case *syntax.DoExpr:
@@ -281,6 +277,12 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 	case *syntax.ProvideExpr:
 		out := referencesAt(n.Layers, bound, deferred)
 		return append(out, referencesAt(n.Body, bound, deferred)...)
+	case *syntax.Array:
+		var out []reference
+		for _, element := range n.Elements {
+			out = append(out, referencesAt(element, bound, deferred)...)
+		}
+		return out
 	}
 	return nil
 }

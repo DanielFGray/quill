@@ -107,7 +107,14 @@ type Match struct {
 }
 type Arm struct {
 	Pattern syntax.Pattern
-	Body    Expr
+	// ElementRepresentation says how each constructor element of an array pattern is
+	// represented in the target, keyed by that element's own pattern: a tagged
+	// object, or the tag itself for a type whose constructors are all nullary
+	// (D45.1). The emitter needs it to write a tag test and cannot work it out,
+	// because a representation is read from a type declaration and the emitter
+	// reads no declarations.
+	ElementRepresentation map[*syntax.Pattern]Representation
+	Body                  Expr
 }
 type Do struct {
 	ExprInfo
@@ -148,6 +155,10 @@ type If struct {
 	Condition Expr
 	Then      Expr
 	Else      Expr
+}
+type Array struct {
+	ExprInfo
+	Elements []Expr
 }
 type Step struct {
 	Name  string
@@ -269,7 +280,7 @@ type Checker struct {
 	signatures              map[string]types.Type
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
-	unionMembers            map[string][]string
+	unionMembers            map[string][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[string]bool
@@ -393,6 +404,21 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "getOrElse", Type: types.Arrow(optionA, types.Arrow(absent, absent))},
 		types.Entry{Label: "map", Type: types.Arrow(types.Arrow(absent, present), types.Arrow(optionA, optionB))},
 		types.Entry{Label: "andThen", Type: types.Arrow(types.Arrow(absent, optionB), types.Arrow(optionA, optionB))},
+	))
+	// Array is the sequence type: a JavaScript array, which a program cannot
+	// change in place, so nothing here writes to one and no operation is
+	// monomorphic. fold is the left fold and compiles to a JavaScript loop, so its
+	// stack use does not grow with the array.
+	arrayElement, mapped, arrayAccumulator := c.freshType(), c.freshType(), c.freshType()
+	array := types.ArrayOf(arrayElement)
+	c.typeParams[types.Array.Name] = types.Array.Params
+	c.names[types.Array.Name] = true
+	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
+	c.env[types.Array.Name] = types.Record(types.Row(
+		types.Entry{Label: "fold", Type: types.Arrow(types.Arrow(arrayAccumulator, types.Arrow(arrayElement, arrayAccumulator)), types.Arrow(arrayAccumulator, types.Arrow(array, arrayAccumulator)))},
+		types.Entry{Label: "map", Type: types.Arrow(types.Arrow(arrayElement, mapped), types.Arrow(array, types.ArrayOf(mapped)))},
+		types.Entry{Label: "length", Type: types.Arrow(array, types.Int)},
+		types.Entry{Label: "get", Type: types.Arrow(array, types.Arrow(types.Int, option))},
 	))
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
@@ -1083,6 +1109,10 @@ func (c *Checker) resolveTypes(x Expr) {
 		c.resolveTypes(n.Condition)
 		c.resolveTypes(n.Then)
 		c.resolveTypes(n.Else)
+	case *Array:
+		for _, element := range n.Elements {
+			c.resolveTypes(element)
+		}
 	case *Match:
 		c.resolveTypes(n.Value)
 		for _, arm := range n.Arms {
@@ -1341,7 +1371,12 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 		return true
 	}
 	app, ok := t.(types.Apply)
-	return ok && c.adtNames[app.Con.Name]
+	if !ok {
+		return false
+	}
+	// An Array is matchable on its length rather than on a tag (S1), so it is a
+	// scrutinee the exhaustiveness rule can decide.
+	return c.adtNames[app.Con.Name] || app.Con.Name == types.Array.Name
 }
 
 func makeUnion(names []string, tail types.Type) types.Type {
@@ -1724,6 +1759,15 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		elseBranch := c.infer(n.Else, local)
 		c.unify(n.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
 		return &If{ExprInfo: info(thenBranch.Info().Type), Condition: condition, Then: thenBranch, Else: elseBranch}
+	case *syntax.Array:
+		element := c.freshType()
+		values := make([]Expr, 0, len(n.Elements))
+		for _, item := range n.Elements {
+			value := c.infer(item, local)
+			values = append(values, value)
+			c.unify(item.Info().Span, "array element", element, value.Info().Type)
+		}
+		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
 	case *syntax.MatchExpr:
 		return c.inferMatch(n, local)
 	}
@@ -2097,138 +2141,125 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 	var errRows, reqRows []types.Type
 	seen := map[string]bool{}
 	arms := make([]Arm, 0, len(n.Arms))
-	var cases []string
-	if app, ok := a.(types.Apply); ok {
-		for name, con := range c.constructors {
-			if con.parent == app.Con.Name {
-				cases = append(cases, name)
-			}
+	// An Array is matched on its length rather than on a tag, so its arms are
+	// array patterns. A scrutinee whose type is not known yet takes the shape its
+	// arms state, the same way a constructor pattern makes one the type of its
+	// constructor.
+	onArray := false
+	if !isEffect {
+		resolved := c.u.Resolve(a)
+		if _, isArray := types.ArrayElement(resolved); isArray {
+			onArray = true
+		} else if _, unknown := resolved.(types.Var); unknown {
+			onArray = anyArrayPattern(n.Arms)
 		}
-		slices.Sort(cases)
 	}
-	if types.Equal(c.u.Resolve(a), types.Bool) {
-		cases = []string{"false", "true"}
-	}
-	for _, arm := range n.Arms {
-		child := copyEnv(local)
-		patternLabels := map[string]bool{}
-		for _, field := range arm.Pattern.Fields {
-			if patternLabels[field.Name] {
-				c.report(field.Span, field.Name, "S12: duplicate pattern label", nil, nil)
-			}
-			patternLabels[field.Name] = true
-		}
-		patternType := types.Type(types.Apply{Con: types.NewCon(arm.Pattern.Name)})
-		con, knownConstructor := c.constructors[arm.Pattern.Name]
-		var patternFields map[string]types.Type
-		if knownConstructor {
-			patternType, patternFields = c.instantiateConstructor(con)
-			if f, ok := patternType.(types.Func); ok {
-				patternType = f.Codomain()
-			}
-			for _, f := range arm.Pattern.Fields {
-				if ft := patternFields[f.Name]; ft != nil {
-					child[f.Binding.Name] = c.u.Resolve(ft)
-				} else {
-					c.report(f.Span, f.Name, "S5: pattern names no field of this constructor", nil, nil)
-				}
-			}
-		} else if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
-			patternType = types.Bool
-		}
-		if isEffect {
-			caseType, found := findCase(e, arm.Pattern.Name)
-			if !found || !knownConstructor {
-				c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, e)
-			} else {
-				c.unifyRule(arm.Span, arm.Pattern.Name, "S5", caseType, patternType)
-			}
-		} else {
-			validPattern := false
-			current := c.u.Resolve(a)
-			if _, unknown := current.(types.Var); unknown {
-				validPattern = knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
-			} else if types.Equal(current, types.Bool) {
-				validPattern = arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
-			} else if app, ok := current.(types.Apply); ok {
-				validPattern = knownConstructor && con.parent == app.Con.Name
-			}
-			if !validPattern {
-				c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, a)
-			} else if knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
-				c.unifyRule(arm.Span, arm.Pattern.Name, "S5", a, patternType)
-			}
-		}
-		if seen[arm.Pattern.Name] {
-			c.report(arm.Span, arm.Pattern.Name, "duplicate match case", nil, nil)
-		}
-		seen[arm.Pattern.Name] = true
-		body := c.infer(arm.Body, child)
+	// addBody finishes one arm: it unifies the arm's body with the bodies before
+	// it and grows the match's result type. Every kind of match finishes an arm
+	// here, so the rule for combining two bodies is written once.
+	addBody := func(arm syntax.Arm, body Expr) {
 		if isEffect {
 			br, be, ba, ok := c.effectRows(body.Info().Type)
 			if !ok {
 				c.report(arm.Span, arm.Pattern.Name, "Effect match arms must return Effect", nil, body.Info().Type)
-			} else {
-				if result == nil {
-					result = ba
-				} else {
-					c.unify(arm.Span, "match result", result, ba)
-				}
-				errRows = append(errRows, be)
-				reqRows = append(reqRows, br)
+				return
 			}
-		} else {
 			if result == nil {
-				result = body.Info().Type
+				result = ba
 			} else {
-				lr, le, la, leftEffect := c.effectRows(result)
-				rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
-				if leftEffect && rightEffect {
-					c.unify(arm.Span, "match result", la, ra)
-					result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), la)
+				c.unify(arm.Span, "match result", result, ba)
+			}
+			errRows = append(errRows, be)
+			reqRows = append(reqRows, br)
+			return
+		}
+		if result == nil {
+			result = body.Info().Type
+			return
+		}
+		lr, le, la, leftEffect := c.effectRows(result)
+		rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
+		if leftEffect && rightEffect {
+			c.unify(arm.Span, "match result", la, ra)
+			result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), la)
+			return
+		}
+		c.unify(arm.Span, "match result", result, body.Info().Type)
+	}
+	// Coverage is decided once every arm's pattern is a case of the scrutinee's
+	// type. A pattern the checker has already refused is not a case of anything, so
+	// asking what the arms cover then would answer about a match nobody can write.
+	patternsValid := true
+	for _, arm := range n.Arms {
+		child := copyEnv(local)
+		checked := Arm{Pattern: arm.Pattern}
+		if onArray {
+			patternsValid = c.checkArrayArm(arm, a, child, &checked) && patternsValid
+		} else {
+			patternType := types.Type(types.Apply{Con: types.NewCon(arm.Pattern.Name)})
+			con, knownConstructor := c.constructors[arm.Pattern.Name]
+			var patternFields map[string]types.Type
+			if knownConstructor {
+				patternType, patternFields = c.instantiateConstructor(con)
+				if f, ok := patternType.(types.Func); ok {
+					patternType = f.Codomain()
+				}
+				c.bindFields(arm.Pattern, patternFields, child, map[string]bool{})
+			} else if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
+				patternType = types.Bool
+			}
+			if isEffect {
+				if arm.Pattern.Kind == syntax.ArrayPattern {
+					c.report(arm.Span, types.Array.Name, "S5: a match on an Effect takes failure tags, not array patterns", nil, e)
 				} else {
-					c.unify(arm.Span, "match result", result, body.Info().Type)
+					caseType, found := findCase(e, arm.Pattern.Name)
+					if !found || !knownConstructor {
+						c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, e)
+					} else {
+						c.unifyRule(arm.Span, arm.Pattern.Name, "S5", caseType, patternType)
+					}
+				}
+				// An Effect match is decided by its error row, so its arms keep the
+				// row rule and the duplicate-case report that goes with it.
+				if seen[arm.Pattern.Name] {
+					c.report(arm.Span, arm.Pattern.Name, "duplicate match case", nil, nil)
+				}
+				seen[arm.Pattern.Name] = true
+			} else if arm.Pattern.Kind == syntax.ArrayPattern {
+				// The scrutinee is a value of some other type, so the array pattern
+				// states a shape no value of it has.
+				c.report(arm.Span, types.Array.Name, "S5: an array pattern needs an Array", nil, c.u.Resolve(a))
+				patternsValid = false
+			} else {
+				validPattern := false
+				current := c.u.Resolve(a)
+				if _, unknown := current.(types.Var); unknown {
+					validPattern = knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
+				} else if types.Equal(current, types.Bool) {
+					validPattern = arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
+				} else if app, ok := current.(types.Apply); ok {
+					validPattern = knownConstructor && con.parent == app.Con.Name
+				}
+				if !validPattern {
+					c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, a)
+					patternsValid = false
+				} else if knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
+					c.unifyRule(arm.Span, arm.Pattern.Name, "S5", a, patternType)
 				}
 			}
 		}
-		arms = append(arms, Arm{Pattern: arm.Pattern, Body: body})
+		body := c.infer(arm.Body, child)
+		addBody(arm, body)
+		checked.Body = body
+		arms = append(arms, checked)
 	}
 	if !isEffect {
 		resolvedScrutinee := c.u.Resolve(a)
 		if !c.validMatchScrutinee(resolvedScrutinee) {
-			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT or Effect", nil, resolvedScrutinee)
+			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, an Array, or an Effect", nil, resolvedScrutinee)
 		}
-		if len(cases) == 0 {
-			if app, ok := resolvedScrutinee.(types.Apply); ok {
-				for name, con := range c.constructors {
-					if con.parent == app.Con.Name {
-						cases = append(cases, name)
-					}
-				}
-				slices.Sort(cases)
-			} else if types.Equal(resolvedScrutinee, types.Bool) {
-				cases = []string{"false", "true"}
-			}
-		}
-	}
-	if len(cases) > 0 && !isEffect {
-		for _, name := range cases {
-			if !seen[name] {
-				c.report(n.Span, name, "non-exhaustive match: missing "+name, nil, nil)
-			}
-		}
-	}
-	if !isEffect && len(cases) == 0 {
-		for _, arm := range n.Arms {
-			if con, ok := c.constructors[arm.Pattern.Name]; ok {
-				cases = c.unionMembers[types.Print(types.Apply{Con: types.NewCon(con.parent)})]
-				break
-			}
-		}
-		for _, name := range cases {
-			if !seen[name] {
-				c.report(n.Span, name, "non-exhaustive match: missing "+name, nil, nil)
-			}
+		if patternsValid {
+			c.checkMatchCoverage(n.Span, resolvedScrutinee, n.Arms)
 		}
 	}
 	if isEffect {
@@ -2246,6 +2277,160 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		}
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
+}
+
+// anyArrayPattern reports whether any arm is an array pattern, which is what
+// makes a scrutinee of unknown type an Array rather than an ADT.
+func anyArrayPattern(arms []syntax.Arm) bool {
+	for _, arm := range arms {
+		if arm.Pattern.Kind == syntax.ArrayPattern {
+			return true
+		}
+	}
+	return false
+}
+
+// checkArrayArm checks one arm of a match on an Array and binds the names its
+// pattern introduces, and reports whether the pattern is one this rule can reason
+// about. The arm also records how each constructor element is represented in the
+// target, which the emitter needs to write a tag test.
+func (c *Checker) checkArrayArm(arm syntax.Arm, scrutinee types.Type, child map[string]types.Type, checked *Arm) bool {
+	if arm.Pattern.Kind != syntax.ArrayPattern {
+		c.report(arm.Span, types.Array.Name, "S5: an Array is matched by its length, so every arm must be an array pattern", nil, c.u.Resolve(scrutinee))
+		return false
+	}
+	c.bindArrayPattern(arm.Pattern, scrutinee, child, map[string]bool{})
+	checked.ElementRepresentation = c.elementRepresentations(arm.Pattern)
+	return true
+}
+
+// bindArrayPattern checks an array pattern against the type it must inhabit and
+// binds what it names. The type is read once: the element type for every element
+// pattern, and an array of it for a rest binding, which is a copy of the
+// elements from the rest's own index on. A type that is not an array yet and not
+// known to be another shape takes the array shape, because that is what the
+// pattern says about the value it matches.
+//
+// bound holds the names this one pattern has already bound, so a name bound twice
+// is reported where the second binding stands.
+func (c *Checker) bindArrayPattern(pattern syntax.Pattern, array types.Type, child map[string]types.Type, bound map[string]bool) {
+	resolved := c.u.Resolve(array)
+	element, isArray := types.ArrayElement(resolved)
+	if !isArray {
+		fresh := c.freshType()
+		if _, unknown := resolved.(types.Var); unknown && c.unify(pattern.Span, "array pattern", array, types.ArrayOf(fresh)) {
+			element, isArray = fresh, true
+		}
+	}
+	if !isArray {
+		c.report(pattern.Span, types.Array.Name, "S5: an array pattern needs an Array", nil, resolved)
+		element = c.freshType()
+	}
+	for _, item := range pattern.Elements {
+		switch item.Kind {
+		case syntax.VariablePattern:
+			c.bindName(bound, child, item.Binding, element)
+		case syntax.RestPattern:
+			if item.Binding != nil {
+				c.bindName(bound, child, item.Binding, types.ArrayOf(element))
+			}
+		default:
+			c.bindElement(item, element, child, bound)
+		}
+	}
+}
+
+// bindName binds one name a pattern introduces, and reports it when the same
+// pattern has already bound it. One name stands for one value, so a pattern that
+// binds it twice states two values under one name, which nothing downstream can
+// read: the emitted module would declare the name twice.
+func (c *Checker) bindName(bound map[string]bool, child map[string]types.Type, binding *syntax.Binding, typ types.Type) {
+	if bound[binding.Name] {
+		c.report(binding.Span, binding.Name, "S12: a pattern binds the name "+binding.Name+" twice", nil, nil)
+		return
+	}
+	bound[binding.Name] = true
+	child[binding.Name] = typ
+}
+
+// bindElement checks one element pattern against the element type it matches and
+// binds the names it introduces. A constructor element is checked as an arm's own
+// constructor pattern is, one type down: the constructor's own type must be the
+// element type, and each field it names binds that field's type.
+func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child map[string]types.Type, bound map[string]bool) {
+	if pattern.Kind == syntax.ArrayPattern {
+		c.bindArrayPattern(pattern, element, child, bound)
+		return
+	}
+	if pattern.Name == "true" || pattern.Name == "false" {
+		c.unify(pattern.Span, pattern.Name, element, types.Bool)
+		return
+	}
+	con, known := c.constructors[pattern.Name]
+	if !known {
+		c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, element)
+		return
+	}
+	patternType, fields := c.instantiateConstructor(con)
+	if f, ok := patternType.(types.Func); ok {
+		patternType = f.Codomain()
+	}
+	c.unifyRule(pattern.Span, pattern.Name, "S5", element, patternType)
+	c.bindFields(pattern, fields, child, bound)
+}
+
+// bindFields binds the fields a constructor pattern names. A field the
+// constructor does not have is an error rather than a new binding, so a pattern
+// cannot invent a name the value does not carry.
+func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Type, child map[string]types.Type, bound map[string]bool) {
+	labels := map[string]bool{}
+	for _, f := range pattern.Fields {
+		if labels[f.Name] {
+			c.report(f.Span, f.Name, "S12: duplicate pattern label", nil, nil)
+		}
+		labels[f.Name] = true
+		if ft := fields[f.Name]; ft != nil {
+			c.bindName(bound, child, &f.Binding, c.u.Resolve(ft))
+		} else {
+			c.report(f.Span, f.Name, "S5: pattern names no field of this constructor", nil, nil)
+		}
+	}
+}
+
+// elementRepresentations records how each constructor element of an array pattern
+// is represented in the target. The emitter needs it to write a tag test and
+// cannot work it out, because a representation is read from a type declaration and
+// the emitter reads no declarations (D45.1).
+func (c *Checker) elementRepresentations(pattern syntax.Pattern) map[*syntax.Pattern]Representation {
+	if pattern.Kind != syntax.ArrayPattern {
+		return nil
+	}
+	var found map[*syntax.Pattern]Representation
+	for i := range pattern.Elements {
+		element := &pattern.Elements[i]
+		switch element.Kind {
+		case syntax.ConstructorPattern:
+			if element.Name == "true" || element.Name == "false" {
+				continue
+			}
+			constructor, known := c.constructors[element.Name]
+			if !known {
+				continue
+			}
+			if found == nil {
+				found = map[*syntax.Pattern]Representation{}
+			}
+			found[element] = constructor.repr
+		case syntax.ArrayPattern:
+			for nested, representation := range c.elementRepresentations(*element) {
+				if found == nil {
+					found = map[*syntax.Pattern]Representation{}
+				}
+				found[nested] = representation
+			}
+		}
+	}
+	return found
 }
 
 func filterRow(row types.Type, handled map[string]bool) types.Type {

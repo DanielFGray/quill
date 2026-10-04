@@ -121,6 +121,76 @@ x = hidden
 	}
 }
 
+// An imported scrutinee type is still checked for coverage (S1). The cases of a
+// type the importing module only has a name for are the constructors it imported,
+// and an Array's are lengths, so an Array match on an imported binding is decided
+// the same way a local one is.
+func TestMatchOnAnImportedScrutineeIsStillCheckedForCoverage(t *testing.T) {
+	lib := parseModule(t, "lib.quill", `
+pub describe : Array<int> -> string = xs -> match xs {
+  [] -> "empty",
+  [x, ...rest] -> "some"
+}
+`)
+	app := parseModule(t, "app.quill", `
+import "lib.quill" { describe }
+pub say : Array<int> -> string = xs -> match xs {
+  [] -> "empty",
+  [x, ...rest] -> "some"
+}
+main = do {
+  answered <- succeed(describe([1])),
+  own <- succeed(say([1])),
+  succeed(answered ++ own)
+}
+`)
+	if _, diags := CheckAll([]*syntax.File{lib, app}); len(diags) != 0 {
+		t.Fatalf("an exhaustive array match across modules was refused: %v", diags)
+	}
+	thin := parseModule(t, "thin.quill", `
+import "lib.quill" { describe }
+pub say : Array<int> -> string = xs -> match xs {
+  [x] -> "one"
+}
+`)
+	_, diags := CheckAll([]*syntax.File{lib, thin})
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Message, "non-exhaustive match") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("an array match over an imported binding skipped the coverage rule: %v", diags)
+	}
+}
+
+// A match on an ADT from another module is decided from the member list the
+// export carried, because a constructor is not importable as a value the checker
+// can enumerate yet (S16). The cases have to be found there, or an imported match
+// is read as covering nothing.
+func TestMatchOnAnImportedADTReadsItsCasesFromTheExport(t *testing.T) {
+	lib := parseModule(t, "lib.quill", `
+pub type Maybe<a> = | Nothing | Just { value: a }
+`)
+	app := parseModule(t, "app.quill", `
+import "lib.quill" { Maybe, Nothing, Just }
+say : Maybe<int> -> string = m -> match m {
+  Nothing -> "n"
+}
+`)
+	_, diags := CheckAll([]*syntax.File{lib, app})
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Message, "non-exhaustive match: missing Just") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("an imported ADT match was read as covering both constructors: %v", diags)
+	}
+}
+
 func TestFileWithoutImportsStillChecks(t *testing.T) {
 	file := parseModule(t, "solo.quill", `x = 1`)
 	program, diags := Check(file)

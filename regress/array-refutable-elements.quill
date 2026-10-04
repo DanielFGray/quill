@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: array-refutable-elements
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: arrays
+-- role: must-compile
+-- note: an element pattern can be a constructor, so an array match can split one length by what the element is. `pick` covers length one with both constructors, and length two or more with a rest, which is what makes it exhaustive; a length test alone would not be.
+pick : Array<Option<int>> -> int = xs -> match xs {
+  [] -> 0,
+  [None] -> 1,
+  [Some { value: v }] -> v,
+  [a, b, ...rest] -> 2
+}
+cells : Array<List<int>> = [Cons { head: 1, tail: Nil }]
+head : Array<List<int>> -> int = xs -> match xs {
+  [] -> 0,
+  [Nil, ...rest] -> -1,
+  [Cons { head: h }, ...rest] -> h
+}

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: array-name-element-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing [_, false]
+-- feature: arrays
+-- role: must-reject
+-- note: a name in an element position covers that element and nothing else, so `[a, true]` covers length two only where the second element holds true, and the rest arm does not reach the pair it misses. The witness names the pair with a wildcard where the name says nothing: any value, then false.
+pick = xs -> match xs {
+  [] -> 0,
+  [a] -> 1,
+  [a, true] -> 2,
+  [a, b, c, ...rest] -> 3
+}

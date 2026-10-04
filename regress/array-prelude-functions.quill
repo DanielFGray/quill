@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: array-prelude-functions
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: arrays
+-- role: must-compile
+-- note: the four Array functions are in scope in every module, data-last like List.fold, and a value of one array type reaches each of them.
+xs : Array<int> = [1, 2, 3]
+total : int = Array.fold(a -> x -> a + x, 0, xs)
+joined : string = Array.fold(a -> x -> a ++ "!", "", xs)
+doubled : Array<int> = Array.map(x -> x * 2, xs)
+labels : Array<string> = Array.map(x -> "n", xs)
+size : int = Array.length(xs)
+first : Option<int> = Array.get(xs, 0)
+past : Option<int> = Array.get(xs, 9)
+negative : Option<int> = Array.get(xs, -1)

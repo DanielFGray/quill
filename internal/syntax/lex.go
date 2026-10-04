@@ -49,6 +49,11 @@ func (l *lexer) scan() {
 		l.stringToken(start)
 		return
 	}
+	if r == '_' {
+		l.advance()
+		l.emit(start, Discard)
+		return
+	}
 	if l.punctuation(start) {
 		return
 	}

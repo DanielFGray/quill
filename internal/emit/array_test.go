@@ -1,0 +1,246 @@
+package emit
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// An array match reads a length and an index, and a rest binding is a copy from
+// its own index on. This runs it: a literal, both pattern positions, and every
+// Array function against a value the program computes.
+func TestArrayLiteralsPatternsAndFunctionsUnderNode(t *testing.T) {
+	program := checkSource(t, "array.quill", `
+type Out = | Result { literal: int, empty: int, mapped: Array<int>, length: int,
+  first: Option<int>, past: Option<int>, negative: Option<int>,
+  shape: string, fixed: string, nested: int, tail: Array<int> }
+shape = xs -> match xs { [] -> "empty", [x] -> "one", [x, y, ...rest] -> "many" }
+nested = xs -> match xs { [] -> 0, [[], ...rest] -> -1, [[a], ...rest] -> 1, [[a, b, ...more], ...rest] -> a + b }
+tail = xs -> match xs { [x, ...rest] -> rest, [] -> [] }
+main = do {
+  xs <- succeed([1, 2, 3]),
+  succeed(Result {
+    literal: Array.length([7, 8, 9]),
+    empty: Array.length([]),
+    mapped: Array.map(x -> x * x, xs),
+    length: Array.length(xs),
+    first: Array.get(xs, 0),
+    past: Array.get(xs, 3),
+    negative: Array.get(xs, -1),
+    shape: shape(xs),
+    fixed: shape([9]),
+    nested: nested([[4, 5], []]),
+    tail: tail([1, 2, 3])
+  })
+}
+`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('array program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "_tag")
+	want := map[string]any{
+		"literal": float64(3), "empty": float64(0), "mapped": []any{float64(1), float64(4), float64(9)},
+		"length": float64(3),
+		"first":  map[string]any{"_tag": "Some", "value": float64(1)},
+		"past":   map[string]any{"_tag": "None"},
+		// A negative index is not an index, so it is absent rather than counted
+		// from the end.
+		"negative": map[string]any{"_tag": "None"},
+		"shape":    "many", "fixed": "one", "nested": float64(9),
+		"tail": []any{float64(2), float64(3)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// Array.fold compiles to a loop, so folding an array far longer than the native
+// stack allows must finish. The host builds the array: a program cannot grow one
+// element at a time without a cons, and the size of the array is not what fold
+// has to prove. The accumulator and element types differ in the second fold,
+// which a monomorphic builtin would reject.
+func TestArrayFoldUnderNode(t *testing.T) {
+	program := checkSource(t, "array-fold.quill", `
+import foreign js global { range : int -> Array<int> }
+type Out = | Result { count: int, sum: int, joined: string, mapped: int }
+count : int -> int = n -> Array.fold(a -> x -> a + 1, 0, range(n))
+sum : int -> int = n -> Array.fold(a -> x -> a + x, 0, range(n))
+joined : int -> string = n -> Array.fold(a -> x -> a ++ "x", "", range(n))
+mapped : int -> int = n -> Array.length(Array.map(x -> x * 2, range(n)))
+main = do {
+  big <- succeed(count(1000000)),
+  total <- succeed(sum(1000000)),
+  text <- succeed(joined(100)),
+  squares <- succeed(mapped(3)),
+  succeed(Result { count: big, sum: total, joined: text, mapped: squares })
+}
+`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`globalThis.range = (n) => Array.from({ length: n }, (_, i) => i);
+const { run } = await import('./program.mjs');
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('array fold program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "_tag")
+	want := map[string]any{
+		"count": float64(1000000), "sum": float64(999999 * 1000000 / 2),
+		"joined": repeatX(100), "mapped": float64(3),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func repeatX(n int) string {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = 'x'
+	}
+	return string(out)
+}
+
+// An element pattern that is a constructor emits a test of its own, so an arm is
+// reached only by the value that matches it: a length test alone would take the
+// first arm of a length and ignore what the element is. The tag is read through
+// the type's own representation, so an all-nullary type compares as a string and a
+// tagged object through `_tag`.
+func TestArrayElementArmsAreSkippedWhenTheTagDiffers(t *testing.T) {
+	program := checkSource(t, "array-elements.quill", `
+type Colour = | Red | Green
+type Out = | Result { some: int, none: int, two: int, empty: int, flag: int, inner: int, colour: string, red: string }
+pick : Array<Option<int>> -> int = xs -> match xs {
+  [] -> 0,
+  [None] -> 1,
+  [Some { value: v }] -> v,
+  [x, y, ...rest] -> 2
+}
+flag : Array<bool> -> int = xs -> match xs {
+  [true, ...rest] -> 1,
+  [] -> -1,
+  [false, ...rest] -> 0
+}
+nested : Array<Array<int>> -> int = xs -> match xs {
+  [] -> 0,
+  [[], ...rest] -> 1,
+  [[a], ...rest] -> 2,
+  [[a, b, ...more], ...rest] -> a + b
+}
+paint : Array<Colour> -> string = xs -> match xs {
+  [] -> "none",
+  [Red, ...rest] -> "red",
+  [Green, ...rest] -> "green"
+}
+main = do {
+  some <- succeed(pick([Some { value: 7 }])),
+  none <- succeed(pick([None])),
+  two <- succeed(pick([None, None])),
+  empty <- succeed(pick([])),
+  yes <- succeed(flag([1 == 1])),
+  no <- succeed(flag([1 == 2])),
+  inner <- succeed(nested([[1, 2, 3], []])),
+  colour <- succeed(paint([Green])),
+  red <- succeed(paint([Red])),
+  succeed(Result { some: some, none: none, two: two, empty: empty, flag: yes + no, inner: inner, colour: colour, red: red })
+}
+`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('array element program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "_tag")
+	// The first arm of length one names None, and a Some must not reach it.
+	want := map[string]any{
+		"some": float64(7), "none": float64(1), "two": float64(2), "empty": float64(0),
+		"flag": float64(1), "inner": float64(3), "colour": "green", "red": "red",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// An array literal is an atom, so it cannot be a whitespace-applied argument and
+// cannot take a payload suffix; both would be a second way to write the same
+// value. The emitter's only job here is to agree with the parser about the forms
+// that do exist, and to spend a rest copy only where an arm reads the rest.
+func TestArrayMatchInExpressionPositionEmitsAnIIFE(t *testing.T) {
+	program := checkSource(t, "array-expression.quill", `
+label : Array<int> -> string = xs -> "n=" ++ (match xs { [] -> "0", [x, ...rest] -> "1" })
+sizes : Array<int> -> int = xs -> match xs { [] -> 0, [x, ...rest] -> Array.length(rest) }
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `"n=" + (() => {`)
+	assertContains(t, src, `if (xs.length === 0) {`)
+	// A rest binding nobody reads is not copied: the copy is the most an arm can
+	// spend, and this one spends none.
+	assertContains(t, src, `const rest = xs.slice(1);`)
+	assertContains(t, src, `Array.length(rest)`)
+	// The last arm is a plain else: the checker proved the arms cover every value,
+	// so an arm with no test of its own cannot be reached by one that does not
+	// match it.
+	if strings.Contains(src, "unreachable") {
+		t.Fatalf("the emitter wrote a branch the checker proved unreachable:\n%s", src)
+	}
+}
+
+// A scrutinee that is not a name is bound once, in whichever position the match
+// sits, so the chain reads the same value in every arm.
+func TestArrayMatchBindsItsScrutineeOnceInBothPositions(t *testing.T) {
+	program := checkSource(t, "array-scrutinee.quill", `
+inExpression : Array<int> -> string = xs -> "n=" ++ (match Array.map(x -> x, xs) { [] -> "0", [x, ...rest] -> "1" })
+inBody : Array<int> -> int = xs -> match Array.map(x -> x, xs) { [] -> 0, [x, ...rest] -> x }
+`)
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `const $v0 = Array.map((x) => x, xs);`)
+	assertContains(t, src, `if ($v0.length === 0) {`)
+	assertContains(t, src, `const $v1 = Array.map((x) => x, xs);`)
+	assertContains(t, src, `if ($v1.length === 0) {`)
+}

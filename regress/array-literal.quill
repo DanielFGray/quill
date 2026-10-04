@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: array-literal
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: arrays
+-- role: must-compile
+-- note: an array literal is an expression atom; every element has one type, which is the element type of the array. No declaration is needed.
+numbers : Array<int> = [1, 2, 3]
+empty : Array<int> = []
+words : Array<string> = ["a", "b"]
+trailing : Array<int> = [4,]
+nested : Array<Array<int>> = [[1, 2], [3]]
