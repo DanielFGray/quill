@@ -1,5 +1,5 @@
 import { CombineCause, DieCause, FailCause, InterruptCause } from './cause.js';
-import { Callback, fromProgram, stepProgram, valueProgram, failureProgram, bind } from './effect.js';
+import { Suspend, fromProgram, stepProgram, valueProgram, failureProgram, bind } from './effect.js';
 import { InterruptAll, startChild } from './fork.js';
 import { Provide } from './scope.js';
 
@@ -181,8 +181,10 @@ function pump(state) {
   return valueProgram({ exits: state.exits, winner: state.winner, winnerExit: state.winnerExit });
 }
 
+// A combinator waits on its own children, which the machine resolves as they
+// finish, so this is a machine wait rather than a host operation.
 function wait(state) {
-  return Callback((resume) => {
+  return Suspend((resume) => {
     state.resume = resume;
     return InterruptAll(...state.active.keys());
   }).program;

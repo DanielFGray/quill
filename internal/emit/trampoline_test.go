@@ -36,7 +36,7 @@ service out : { printLine: string -> unit } host
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
 const lines = [];
 const host = new Map([['out', { printLine(s) { lines.push(s); return null; } }]]);
-const exit = run(host);
+const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) throw new Error('effect order program failed');
 process.stdout.write(JSON.stringify(lines));
@@ -230,7 +230,7 @@ main = succeed(go(5000))
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const exit = run();
+const exit = await run();
 const [value, ok] = exit.value();
 if (!ok) throw new Error('depth program failed');
 process.stdout.write(String(value));

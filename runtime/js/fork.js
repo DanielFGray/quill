@@ -17,17 +17,78 @@ function ForkScoped(self) { return fromProgram(bind(Service(ScopeKey).program, (
 function fork(self, scope, attached) {
   return fromProgram(stepProgram((parent) => {
     const child = startChild(parent, self, attached);
-    if (scope !== null) {
-      if (scope.closed) child.requestInterrupt(parent.fiberID);
-      else { child.scope = scope;
-        scope.finalizers.push({ key: child, run: () => stepProgram((closer) => {
-          if (closer === child) return valueProgram(null);
-          child.requestInterrupt(closer.fiberID);
-          return bind(child.awaitProgram(), () => valueProgram(null), null);
-        }) }); }
-    }
+    if (scope !== null) attachInScope(scope, child, parent.fiberID);
     return valueProgram(child);
   }));
+}
+
+// attachInScope gives a fiber's lifetime to a scope. A scope already closed
+// interrupts it before it starts; an open one interrupts and awaits it on close,
+// and the fiber takes itself off the registry when it finishes so a live fiber is
+// never closed twice. The fiber that closed the scope is the one named by the
+// interruption, except when the scope was closed already: by is the fiber asking,
+// and a run nobody asked for interrupts itself.
+function attachInScope(scope, fiber, by) {
+  if (scope.closed) {
+    fiber.requestInterrupt(by);
+    return;
+  }
+  fiber.scope = scope;
+  scope.finalizers.push({ key: fiber, run: () => stepProgram((closer) => {
+    if (closer === fiber) return valueProgram(null);
+    fiber.requestInterrupt(closer.fiberID);
+    return bind(fiber.awaitProgram(), () => valueProgram(null), null);
+  }) });
+}
+
+// CurrentDispatcher is the Effect the emitter builds a Quill callback with. It runs
+// on the fiber that hands the function to JS, and captures that fiber's world: its
+// scheduler, its current Scope (the ScopeKey service, read the way ForkScoped reads
+// it), its host row and its provided services. Every call is then a fiber of the
+// same scheduler, forked into that Scope with those services, so a dispatched run
+// lives and dies with the fiber that made the dispatcher. D64.2.
+function CurrentDispatcher() {
+  return fromProgram(stepProgram((fiber) => bind(
+    Service(ScopeKey).program,
+    // The row is copied here, not read at each call. A dispatcher is a value handed
+    // to JS, and the world it was built in is the world it keeps: a Provide that
+    // ends before JS calls back has left the row by then, and the call must still
+    // see what it had when the function was passed out.
+    (scope) => valueProgram(dispatcherFor(fiber.scheduler, scope, { host: fiber.host, provided: [...fiber.provided] })),
+    null,
+  )));
+}
+
+// dispatcherFor builds the JS-callable form of a Quill callback. The call answers
+// with a promise for the value, and rejects with the Cause the run ended on, because
+// a Cause is the one value that carries every channel where JavaScript has none.
+//
+// After that scope closes a call does nothing, and says so by handing back a
+// promise that never settles: settling it would claim a value the computation never
+// produced or invent a failure that did not happen, and the promise goes with the
+// dispatcher once nothing holds it. A rejection nobody is waiting for takes the
+// process down, so a failed run is marked handled here and a caller that does await
+// it still sees it. cats-effect Dispatcher, and Effect's runFork over a captured
+// context.
+function dispatcherFor(scheduler, scope, services) {
+  return (self) => {
+    if (scope.closed) return new Promise(() => {});
+    const fiber = scheduler.Fork(self);
+    fiber.host = services.host;
+    // A copy, because the run pushes and pops services of its own and must not
+    // write through to the row it was handed.
+    fiber.provided = [...services.provided];
+    attachInScope(scope, fiber, fiber.fiberID);
+    const answer = new Promise((resolve, reject) => {
+      fiber.addObserver((exit) => {
+        const [cause, failed] = exit.cause();
+        if (failed) reject(cause);
+        else resolve(exit.value()[0]);
+      });
+    });
+    answer.catch(() => {});
+    return answer;
+  };
 }
 
 function startChild(parent, self, attached = true) {
@@ -57,4 +118,4 @@ function awaitFibers(fibers, except) {
   }
   return wait;
 }
-export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, awaitFibers, startChild };
+export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, CurrentDispatcher, awaitFibers, startChild };

@@ -112,7 +112,7 @@ main = do {
 	runner := filepath.Join(dir, "run.mjs")
 	script := `import { run } from "./program.mjs";
 const lines = [];
-const [value, ok] = run(new Map([["out", { printLine(s) { lines.push(s); return null; } }]])).value();
+const [value, ok] = (await run(new Map([["out", { printLine(s) { lines.push(s); return null; } }]]))).value();
 if (!ok) throw new Error("program failed");
 process.stdout.write(JSON.stringify([value, lines]));`
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {

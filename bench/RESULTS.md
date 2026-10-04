@@ -12,9 +12,36 @@ The laptop is noisy, so one run is not a verdict. Between run 1 and run 2, the Q
 
 Every timed A and B variant is checked against the same literal expected value. For C, the runner generates a Quill do block with 20,000 succeed steps and compiles it with the current compiler. The emitted module is too deeply nested for Node to load at this size and raises a RangeError (stack overflow); the target A/B workload is N=100,000, so no matched C timing or result is available. The emitter source compiled successfully; this is a runtime module-load failure. C is only exercised for sequencing because no current-emitter fixtures cover the other workloads.
 
-The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime now exposes join and await Effects. The existing fiber workload still runs the scheduler until completion and collects each Fiber exit, to preserve its baseline. Runtime D40 generator driver is local benchmark code because the runtime helper is not implemented yet. Both recursive effect-loop variants completed 100,000 iterations without overflowing. Async runtime timings include a setImmediate-based harness that wakes and re-runs its scheduler; Effect.runPromise owns its event loop.
+The runtime is single-threaded FIFO and does not time-slice; Effect uses its operation budget and runtime services. Concurrency timings compare 256 logical fibers with Effect's unbounded fiber concurrency, not parallel CPU execution. The runtime now exposes join and await Effects. The existing fiber workload still runs the scheduler until completion and collects each Fiber exit, to preserve its baseline. Runtime D40 generator driver is local benchmark code because the runtime helper is not implemented yet. Both recursive effect-loop variants completed 100,000 iterations without overflowing. The 2026-10-02 table above measured the async runtime through a `setImmediate` harness that woke and re-ran its scheduler, because `Run` could not wait on the host; `Run` is host-driven now and the async workload adopts its promises. Effect.runPromise owns its event loop either way, so that row's comparison is against a harness that no longer exists and should be read as historical.
 
 ## Reading the numbers
+
+### Host-driven scheduling of resolved promises
+
+Removing the `setImmediate` poll is the change this slice makes to the benchmark,
+so it is measured on both sides in one session with one method: `node --expose-gc`
+on Node v26.3.0, 10,000 adopted promises, four workloads per sample, two warmups,
+nine samples, median and min–max in ms. The before side is the runtime at `HEAD`
+driven by the poll the old harness used; the after side is the same workload
+through `Run`. Both check the literal expected value 10,000 in every sample.
+
+| Side | Median ms (min–max) |
+|---|---:|
+| Before: `HEAD` runtime, `setImmediate` poll | 25.21 (22.50–30.14) |
+| Before, second and third rounds | 26.90 (24.72–33.12), 27.39 (24.31–32.03) |
+| After: host-driven `Run` | 21.55 (15.28–28.18) |
+| After, second and third rounds | 19.38 (13.90–23.47), 18.10 (14.34–20.05) |
+
+The poll cost the run one `setImmediate` turn per resumed fiber, so a workload of
+10,000 sequential host waits paid 10,000 event-loop round trips the host-driven run
+does not need: the wake schedules a microtask, which is inside the turn the promise
+already occupies. The after median is about 30% below the before median across
+three rounds each, and the ranges do not overlap. This is a poll-elimination figure,
+not a general claim about the runtime: it prices the shape D64.3 changes, which is
+one host wait per fiber step.
+
+The benchmark no longer polls. `bench/programs.mjs` adopts each host promise with
+`Adopt`, and `qRun` awaits `Run` for every workload.
 
 For the run recorded in RESULTS-run.md, Effect's 100,000-step FlatMap chain measured 19.49 ms and Quill's 61.48 ms. For generator sequencing, Effect.gen measured 10.47 ms and the local Quill generator driver 178.71 ms. This pairs each runtime shape with its Effect counterpart and separates generator overhead from FlatMap-chain construction. For 10,000 resolved host promises, Quill measured 24.30 ms versus Effect 4 at 6.01 ms, including the runtime's explicit scheduler-wakeup harness. These microbenchmarks do not establish application performance parity; the realistic case is a service/failure/sequencing shape, not the playground runner itself. Given the run-to-run movement noted above, these numbers are signals for follow-up measurement rather than a runtime decision.
 

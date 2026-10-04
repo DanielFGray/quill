@@ -176,36 +176,135 @@ function Sync(thunk) {
   );
 }
 
-// Callback parks on a host operation. Resume receives an Effect; registration
-// may return cleanup that runs masked if the parked fiber is interrupted. Effect
-// 4.0.0 internal/effect.ts callback and callbackOptions.
-function Callback(operation) {
+// Suspend parks the fiber until something in the machine resumes it. The
+// registration is handed the resume that ends the wait, and may return a cleanup
+// Effect that runs masked if the fiber is interrupted first, and nothing when
+// there is nothing to release. An answer from a wait that has already been
+// interrupted is dropped, by the generation the wait carries.
+//
+// A suspend is not a host operation: it waits on a Deferred, a fiber or a join,
+// all of which the machine itself resolves. Counting one would make a run with a
+// deadlocked Deferred look alive forever, which is the deadlock this runtime has
+// to report. Callback is the same wait with the host on the other end, and only
+// that one is outstanding. Effect 4.0.0 internal/effect.ts callback and
+// callbackOptions.
+function Suspend(register, parked = null) {
   return fromProgram(
     stepProgram((fiber) => {
-      // Inline completion continues directly. The generation rejects callbacks
-      // left over from a wait that has already been interrupted.
-      let doneNow = null;
       const waitID = ++fiber.waitID;
-      let completed = false;
-      const cleanup = operation((effect) => {
-        if (completed || fiber.waitID !== waitID || fiber.done) return;
-        completed = true;
+      let doneNow = null;
+      const resume = (effect) => {
+        if (fiber.waitID !== waitID || fiber.done) return;
         if (fiber.resume === null) {
           doneNow = effect.program;
           return;
         }
         fiber.wake(effect.program);
-      });
-      if (doneNow !== null) {
-        return doneNow;
-      }
-      const parked = fromProgram(parkProgram((next) => {
-        fiber.wake(next);
-      }));
-      if (!cleanup?.program) return parked.program;
-      return OnInterrupt(parked, () => cleanup).program;
+      };
+      const cleanup = register(resume);
+      if (doneNow !== null) return doneNow;
+      // parked is told that the fiber is now waiting on this, which is not the same
+      // moment the registration was made: a registration that answered while it was
+      // registering never parked at all.
+      if (parked !== null) parked();
+      const waiting = fromProgram(parkProgram((program) => fiber.wake(program)));
+      if (cleanup === null || cleanup === undefined) return waiting.program;
+      return OnInterrupt(waiting, () => cleanup).program;
     }),
   );
+}
+
+// Callback parks on a host operation: outside the machine, which may be many turns
+// away. While one is outstanding the run is not deadlocked, because the host may
+// still wake it, so an outstanding operation is what separates a live run from a
+// deadlock. It falls on exactly one of its three ends, and whichever that is, the
+// count falls once: on completion, on interruption, or on cleanup.
+function Callback(operation) {
+  return fromProgram(
+    stepProgram((fiber) => {
+      // One operation, and one call that ends it. The count opens before the
+      // registration so an answer arriving mid-registration can close it, and it
+      // closes on exactly one of its three ends: the host's answer, an
+      // interruption, or the cleanup.
+      const pending = { open: false };
+      const endOperation = () => {
+        if (!pending.open) return;
+        pending.open = false;
+        fiber.scheduler.hostOperations--;
+      };
+      // The end, as an Effect, because a cleanup is described and runs later. It is
+      // the whole of what an operation with nothing to release returns.
+      const ended = fromProgram(stepProgram(() => {
+        endOperation();
+        return valueProgram(null);
+      }));
+      return Suspend((resume) => {
+        const cleanup = operation((effect) => {
+          endOperation();
+          resume(effect);
+        });
+        if (cleanup === null || cleanup === undefined) return ended;
+        // A cleanup of its own still ends the operation, whether it returns or
+        // fails: the wait is over either way, so nothing is outstanding after it.
+        return bind(cleanup,
+          () => ended,
+          () => bind(ended, () => cleanup));
+      }, () => {
+        // The fiber parked, so the host owes the run an answer and the run waits.
+        pending.open = true;
+        fiber.scheduler.hostOperations++;
+      }).program;
+    }),
+  );
+}
+
+// JsError is the prelude error a host throw or rejection becomes, carrying the
+// name, the message and the stack the host gave it beside the value itself. D40.3
+// gives every constructed value a _tag, and D42.4 names this one.
+function JsError(thrown) {
+  const error = thrown !== null && (typeof thrown === 'object' || typeof thrown === 'function') ? thrown : null;
+  return {
+    _tag: 'JsError',
+    name: typeof error?.name === 'string' ? error.name : 'Error',
+    message: typeof error?.message === 'string' ? error.message : String(thrown),
+    stack: typeof error?.stack === 'string' ? error.stack : '',
+    original: thrown,
+  };
+}
+
+// CaptureSync calls a host member and turns a throw into a JsError. Which channel
+// it lands on is the caller's to say, because only the declared error type knows:
+// a declared E holding JsError makes it a typed failure a program can handle, and
+// E of never makes it a defect. D42.4.
+function CaptureSync(thunk, typed = true) {
+  return fromProgram(stepProgram(() => {
+    try { return valueProgram(thunk()); }
+    catch (thrown) { return failureProgram(typed ? FailCause(JsError(thrown)) : DieCause(JsError(thrown))); }
+  }));
+}
+
+// isThenable is the test the boundary makes once per call, as await makes it: an
+// Effect type says nothing about whether a host call answered now or later.
+function isThenable(value) {
+  return value !== null
+    && (typeof value === 'object' || typeof value === 'function')
+    && typeof value.then === 'function';
+}
+
+// Adopt waits for a host answer: a value that is already in hand is a success and
+// costs nothing, and a thenable is a Callback. It registers no cleanup, because a
+// promise cannot be cancelled and there is nothing to release; an interruption
+// ends the wait and the generation in Callback drops the late answer. D42.5.
+function Adopt(value, typed = true) {
+  if (!isThenable(value)) {
+    return Succeed(value);
+  }
+  return Callback((done) => {
+    Promise.resolve(value).then(
+      (settled) => done(Succeed(settled)),
+      (thrown) => done(typed ? Fail(JsError(thrown)) : Die(JsError(thrown))),
+    );
+  });
 }
 
 // Interrupt ends the current fiber with an interruption cause naming the fiber
@@ -342,7 +441,11 @@ export {
   Catch,
   CatchTag,
   Sync,
+  Suspend,
   Callback,
+  JsError,
+  CaptureSync,
+  Adopt,
   Interrupt,
   OnInterrupt,
   Service,

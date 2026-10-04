@@ -12,30 +12,46 @@ const NO_PROGRAM = 'a step returned no program to continue with';
 const PARKED_FOREVER = 'the computation parked and nothing woke it';
 
 // Run turns a description into a result. It runs self on a new scheduler with the
-// host's row of primitives and returns the exit. Nothing in an Effect happens
-// before this. A computation that parks and is never woken is a bug, and this
-// runtime waits for nothing, so Run reports it as a defect instead of blocking
-// forever on an operation that will not come. The run owns its root Scope: open
-// before self, closed after, so default acquireRelease resources release after
-// main's body.
+// host's row of primitives and hands back a promise for the exit. Nothing in an
+// Effect happens before this. The host drives the scheduler: a wake while the
+// machine is idle schedules the next drain on a microtask, so a computation
+// parked on the host finishes through this promise and not through a poll.
+//
+// An idle machine is the only place a deadlock can be seen, so Run reads it after
+// every drain. A run whose main fiber is finished reports main's exit; a run with
+// a host operation outstanding waits, because the host may still wake it, which is
+// what Effect.never does; a run with nothing runnable and nothing outstanding is
+// PARKED_FOREVER, because nothing will ever change it. The run owns its root
+// Scope: open before self, closed after, so default acquireRelease resources
+// release after main's body.
 function Run(self, host = new Map(), defaults = new Map()) {
   const scheduler = new Scheduler(host, defaults);
   const fiber = scheduler.ForkMain(self);
-  scheduler.Run();
-  const [exit, finished] = fiber.exit();
-  if (!finished) {
-    return Failed(DieCause(PARKED_FOREVER));
-  }
-  return exit;
+  return new Promise((resolve) => {
+    scheduler.onIdle = () => {
+      if (fiber.done) {
+        scheduler.onIdle = null;
+        resolve(fiber.untypedExit);
+        return;
+      }
+      if (scheduler.hostOperations > 0) {
+        return;
+      }
+      scheduler.onIdle = null;
+      resolve(Failed(DieCause(PARKED_FOREVER)));
+    };
+    scheduler.Run();
+  });
 }
 
 // Scheduler runs fibers. It is single-threaded and deterministic: a fiber runs
 // until it parks or finishes, then the next one starts, in the order they were
-// forked. A fiber parked on a host operation is not progress, so Run returns with
-// it parked, and the resume that finishes the operation puts it back in the queue.
-// There are no priorities, no time slicing, and no request batching: a fiber that
-// is ready runs, and a fiber that is not, does not. Being single-threaded is also
-// what lets a test assert the order of things without waiting for anything.
+// forked. A fiber parked on a host operation is not progress, so a drain leaves
+// it parked, and the resume that finishes the operation puts it back in the queue
+// and asks for the next drain. There are no priorities, no time slicing, and no
+// request batching: a fiber that is ready runs, and a fiber that is not, does
+// not. Being single-threaded is also what lets a test assert the order of things
+// without waiting for anything.
 //
 // The fields are ordinary members rather than private ones because this module's
 // own step programs read the fiber, not the scheduler, and because a JavaScript
@@ -50,6 +66,15 @@ class Scheduler {
     this.queue = [];
     this.head = 0;
     this.nextID = 0;
+    this.running = false;
+    this.scheduled = false;
+    // hostOperations counts the Callback registrations that have parked a fiber
+    // and have neither completed nor been cancelled. It is what tells an idle
+    // machine that is deadlocked from one the host is still going to move.
+    this.hostOperations = 0;
+    // onIdle hears the machine come to rest with nothing queued. Run reads that
+    // as main's exit or as a deadlock; nothing else has an opinion about it.
+    this.onIdle = null;
   }
 
   // Fork starts a fiber for self. The fiber runs when the scheduler runs, not now,
@@ -67,30 +92,53 @@ class Scheduler {
     return this.Fork(withScope(self, this.rootScope));
   }
 
-  // Run runs fibers until none of them can make progress. It returns with parked
-  // fibers parked and never blocks.
+  // Run runs fibers until none of them can make progress, and then says the
+  // machine is idle. It never blocks: a fiber parked on a host operation stays
+  // parked, and the drain that resumes it is the host's to ask for.
   Run() {
-    while (this.head < this.queue.length) {
-      const fiber = this.queue[this.head];
-      this.queue[this.head] = null;
-      this.head++;
-      fiber.queued = false;
-      fiber.run();
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.head < this.queue.length) {
+        const fiber = this.queue[this.head];
+        this.queue[this.head] = null;
+        this.head++;
+        fiber.queued = false;
+        fiber.run();
+      }
+      this.queue = [];
+      this.head = 0;
+    } finally {
+      this.running = false;
     }
-    this.queue = [];
-    this.head = 0;
+    // The loop leaves the queue empty or throws out of a step, so the machine is
+    // idle here and never between drains.
+    this.onIdle?.();
   }
 
   // enqueue makes a fiber runnable. A fiber is in the queue once however many
   // times it is woken, so a wake that arrives while it is already queued does not
-  // run it twice.
+  // run it twice. A wake while the machine is draining is picked up by the running
+  // loop; a wake while it is idle is the host driving the scheduler, and the drain
+  // it asks for is a microtask away.
   enqueue(fiber) {
     if (fiber.queued) {
       return;
     }
     fiber.queued = true;
     this.queue.push(fiber);
+    if (!this.running) this.scheduleDrain();
   }
+
+  scheduleDrain() {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.Run();
+    });
+  }
+
 }
 
 // Fiber is a computation running on a Scheduler. A fiber advances one step at a
@@ -161,6 +209,9 @@ class Fiber {
     const cause = InterruptCause(by);
     this.pending = this.pending === null ? cause : CombineCause(this.pending, cause);
     if (!this.masked && !this.running) {
+      // The fiber stops waiting here. The waitID bump drops a late answer from
+      // whatever it was parked on, and a Callback's own cleanup ends its
+      // outstanding host operation, so an interrupted wait costs the run nothing.
       this.resume = null;
       this.waitID++;
       this.current = this.deliverInterrupt(this.current);

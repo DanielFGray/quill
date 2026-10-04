@@ -67,11 +67,34 @@ function buildValue(raw) {
       return notFound(raw.key);
     case 'Invalid':
       return invalid(raw.why);
+    case 'JsError':
+      return hostError(raw.name, raw.message);
   }
   if (raw.tag === undefined) {
     return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, buildValue(value)]));
   }
   throw new Error(`the corpus has no value of the shape ${JSON.stringify(raw.tag)}`);
+}
+
+// hostError is the thrown value a JS host raises. The runtime turns it into a
+// JsError, and a JsError keeps this value as its original, so a case can name the
+// throw it made and check that the value came back out unchanged. The stack is a
+// string the host produced, so a case never states it: a case states the name, the
+// message and that a stack was carried.
+function hostError(name, message) {
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
+
+// jsErrorFields is what a case asserts about a JsError. The stack is real and is not
+// stable across runs, so it is reported as the fact of carrying one rather than as
+// its text.
+function jsErrorOf(value) {
+  if (value === null || typeof value !== 'object' || value._tag !== 'JsError') {
+    throw new Error(`a JsError was expected and ${JSON.stringify(value)} is not one`);
+  }
+  return { tag: 'JsError', name: value.name, message: value.message, hasStack: typeof value.stack === 'string' && value.stack.length > 0 };
 }
 
 function buildError(raw) {
@@ -87,6 +110,9 @@ function renderValue(value) {
     return value;
   }
   if (Array.isArray(value)) return value.map(renderValue);
+  if (value instanceof Error) {
+    return { tag: 'JsError', name: value.name, message: value.message, hasStack: typeof value.stack === 'string' && value.stack.length > 0 };
+  }
   if (value instanceof Clock) {
     return { tag: 'Clock', hour: value.hour };
   }
@@ -99,6 +125,9 @@ function renderValue(value) {
   if (value._tag === 'Invalid') {
     return { tag: 'Invalid', why: value.why };
   }
+  // A JsError is the runtime's own value, not one the corpus spells, so it is
+  // projected: name, message, and that a stack came with it.
+  if (value._tag === 'JsError') return jsErrorOf(value);
   if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renderValue(item)]));
   throw new Error(`a corpus value the harness cannot render back: ${value}`);
 }
@@ -156,6 +185,41 @@ function build(ctx, node, arg) {
         ctx.parked.push(done);
         if (node.name) { ctx.namedParked ??= new Map(); ctx.namedParked.set(node.name, done); }
       });
+    // lateCallback is a host operation the harness itself answers on a later turn of
+    // the event loop, which is the shape a foreign call has. Nothing in the script
+    // wakes it: the wake comes from outside the program, so a case using this node
+    // can only go through Run, where the scheduler is driven by the host.
+    case 'lateCallback':
+      return rt.Callback((done) => {
+        setImmediate(() => done(
+          'error' in node ? rt.Fail(buildError(node.error)) : rt.Succeed(buildValue(node.value)),
+        ));
+      });
+    // adopt is a host answer the boundary waits for: a value already in hand, or a
+    // promise that answers later. as names the channel a rejection takes, which is
+    // the declared E the boundary wrapper reads.
+    case 'adopt':
+      return rt.Adopt(hostAnswer(node), node.as !== 'defect');
+    // captureSync is a host call that throws before it answers. as names the channel
+    // the throw takes.
+    case 'captureSync':
+      return rt.CaptureSync(() => { throw hostError(node.error.name, node.error.message); }, node.as !== 'defect');
+    // dispatch runs an Effect from outside the scheduler: the node captures the
+    // fiber's world, calls the run through the dispatcher from here, and adopts the
+    // answer. The dispatched program runs on the same scheduler, in that Scope, with
+    // that row, so a service the caller provided is the service the run reads.
+    case 'dispatch':
+      return rt.FlatMap(rt.CurrentDispatcher(), (dispatch) =>
+        rt.Adopt(dispatch(build(ctx, node.of, arg))));
+    // makeDispatcher hands the dispatcher to the harness and leaves it there, so a
+    // script step can call it from outside the scheduler the way JS would: after the
+    // main fiber has parked or finished. What JS received is the function, and this
+    // is the moment the boundary hands it over.
+    case 'makeDispatcher':
+      return rt.Map(rt.CurrentDispatcher(), (dispatch) => {
+        ctx.dispatcher = dispatch;
+        return dispatch;
+      });
     case 'note':
       return recorded(ctx, node.name, node.then === undefined ? rt.Succeed(null) : build(ctx, node.then, null));
     case 'map':
@@ -191,6 +255,15 @@ function build(ctx, node, arg) {
       return rt.Succeed(readValue(ctx, node, arg));
   }
   throw new Error(`the corpus has no program tagged ${JSON.stringify(node.tag)}`);
+}
+
+// hostAnswer is the answer a host gives the boundary: a value already in hand, or a
+// promise that settles later. A rejection is a host error the boundary turns into a
+// JsError, so the case states the name and message of what the host raised.
+function hostAnswer(node) {
+  if (node.promise === 'resolve') return Promise.resolve(buildValue(node.value));
+  if (node.promise === 'reject') return Promise.reject(hostError(node.error.name, node.error.message));
+  return buildValue(node.value);
 }
 
 // buildStep is a host step: a plain function that reports an outcome when the fiber
@@ -369,10 +442,24 @@ function counts(log, names) {
 
 // perform is one step of the script. A wake goes to the operation the program
 // parked on most recently, and parking is not undone by a wake, so a case can wake
-// the same operation twice and see whether the machine drops the second.
-function perform(ctx, step, fiber) {
+// the same operation twice and see whether the machine drops the second. A dispatch
+// calls a dispatcher the program left behind, the way JS would: from outside the
+// scheduler, on its own turn.
+async function perform(ctx, step, fiber) {
   if (step.cancel === true) {
     fiber.interruptUnsafe();
+    return;
+  }
+  if (step.dispatch) {
+    const dispatch = ctx.dispatcher;
+    if (!dispatch) throw new Error('a script dispatches, and the program built no dispatcher');
+    ctx.dispatched = dispatch(build(ctx, step.dispatch, null));
+    return;
+  }
+  if (step.drain === true) {
+    // The host answers and the machine comes back on its own: one turn of the event
+    // loop, then whatever the answered wake made runnable.
+    await new Promise((resolve) => setImmediate(resolve));
     return;
   }
   const deferred = step.wake.name ? ctx.deferreds?.get(step.wake.name) : undefined;
@@ -445,7 +532,7 @@ function expectedReport(spec) {
   } else if (expected.kind === 'multi-cause') {
     want.reasons = expected.reasons;
   }
-  for (const key of ['releases', 'releasesAfterEachRun', 'order']) {
+  for (const key of ['releases', 'releasesAfterEachRun', 'order', 'dispatched']) {
     if (expected[key] !== undefined) want[key] = expected[key];
   }
   if (spec.observed) {
@@ -544,7 +631,7 @@ async function runObserved(spec, ctx) {
   scheduler.Run();
   snapshots.push(counts(ctx.log, watched));
   for (const step of script) {
-    perform(ctx, step, fiber);
+    await perform(ctx, step, fiber);
     scheduler.Run();
     snapshots.push(counts(ctx.log, watched));
   }
@@ -552,7 +639,11 @@ async function runObserved(spec, ctx) {
   if (!finished) {
     throw new Error('the fiber is still parked after the last step of the script, so there is nothing to report');
   }
-  return render(spec, ctx.log, exit, snapshots);
+  // A dispatched run is a fiber of this scheduler that finished on its own turn, so
+  // its value is not the main fiber's exit and is reported alongside it.
+  const report = render(spec, ctx.log, exit, snapshots);
+  if (ctx.dispatched !== undefined) report.dispatched = renderValue(await ctx.dispatched);
+  return report;
 }
 
 async function readStdin() {

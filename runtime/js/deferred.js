@@ -1,4 +1,4 @@
-import { Callback, Sync, Succeed, Fail, Die, fromProgram, stepProgram, valueProgram, failureProgram, exitProgram } from './effect.js';
+import { Suspend, Sync, Succeed, Fail, Die, fromProgram, stepProgram, valueProgram, failureProgram, exitProgram } from './effect.js';
 import { Ok, InterruptCause } from './cause.js';
 import { removeReference } from './array.js';
 
@@ -10,8 +10,10 @@ class Deferred {
     this.resumes = [];
   }
 
+  // await is a machine wait, not a host operation: the machine resolves it, and a
+  // run whose only wait is this one is a deadlock rather than a live run.
   await() {
-    return Callback((resume) => {
+    return Suspend((resume) => {
       if (this.effect !== null) {
         resume(this.effect);
         return undefined;

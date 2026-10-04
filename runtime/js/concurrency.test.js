@@ -78,15 +78,15 @@ test('forEach failure interrupts started siblings and skips unstarted items', ()
   assert.deepEqual(started, [0, 1]);
 });
 
-test('result mode collects each success, typed failure, defect and interruption', () => {
-  const exits = value(assert, Run(AllResults(Unbounded, [Succeed(7), Fail(invalid('bad')), Die('bug'), Interrupt()])));
+test('result mode collects each success, typed failure, defect and interruption', async () => {
+  const exits = value(assert, await Run(AllResults(Unbounded, [Succeed(7), Fail(invalid('bad')), Die('bug'), Interrupt()])));
   assert.equal(exits.length, 4);
   assert.equal(value(assert, exits[0]), 7);
   assert.equal(cause(assert, exits[1]).typed()[0].why, 'bad');
   assert.equal(cause(assert, exits[2]).defect()[0], 'bug');
   assert.ok(cause(assert, exits[3]).isInterrupted());
 
-  const mapped = value(assert, Run(ForEachResults(Bounded(2), [1, 2], (n) => n === 1 ? Fail('no') : Succeed(n * 3))));
+  const mapped = value(assert, await Run(ForEachResults(Bounded(2), [1, 2], (n) => n === 1 ? Fail('no') : Succeed(n * 3))));
   assert.equal(mapped[0].cause()[0].typed()[0], 'no');
   assert.equal(value(assert, mapped[1]), 6);
 });
@@ -161,9 +161,9 @@ test('a forked forEach inherits its parent concurrency default', () => {
   assert.deepEqual(value(assert, mustExit(assert, fiber)), [[10, 20]]);
 });
 
-test('race starts both sides and cancels a queued loser during startup', () => {
+test('race starts both sides and cancels a queued loser during startup', async () => {
   let loserStarted = false;
-  const result = Run(Race(Unbounded, Succeed(42), FlatMap(Succeed(null), () => {
+  const result = await Run(Race(Unbounded, Succeed(42), FlatMap(Succeed(null), () => {
     loserStarted = true;
     return Succeed(0);
   })));
@@ -171,9 +171,9 @@ test('race starts both sides and cancels a queued loser during startup', () => {
   assert.equal(loserStarted, false);
 });
 
-test('raceAll waits for a success and retains all failures if none succeeds', () => {
-  assert.equal(value(assert, Run(RaceAll(Unbounded, [Fail('early'), Succeed(9)]))), 9);
-  const failed = cause(assert, Run(RaceAll(Unbounded, [Fail('left'), Fail('right')])));
+test('raceAll waits for a success and retains all failures if none succeeds', async () => {
+  assert.equal(value(assert, await Run(RaceAll(Unbounded, [Fail('early'), Succeed(9)]))), 9);
+  const failed = cause(assert, await Run(RaceAll(Unbounded, [Fail('left'), Fail('right')])));
   assert.deepEqual(failed.reasons().map((reason) => reason.error), ['left', 'right']);
 });
 
@@ -194,16 +194,16 @@ test('raceFirst selects the first failure and waits for the active loser finaliz
   assert.equal(interrupted, 1);
 });
 
-test('orDie moves every typed failure reason to defects', () => {
+test('orDie moves every typed failure reason to defects', async () => {
   const error = invalid('fatal');
-  const failed = cause(assert, Run(OrDie(Fail(error))));
+  const failed = cause(assert, await Run(OrDie(Fail(error))));
   assert.equal(failed.isFailure(), false);
   assert.equal(failed.defect()[0], error);
 
   const combined = CombineCause(FailCause('first'), CombineCause(FailCause('second'), InterruptCause(9)));
   const cell = NewDeferred();
   const effect = FlatMap(cell.failCause(combined), () => cell.await());
-  const converted = cause(assert, Run(OrDie(effect)));
+  const converted = cause(assert, await Run(OrDie(effect)));
   assert.deepEqual(converted.reasons().map((reason) => reason.tag), ['Die', 'Die', 'Interrupt']);
   assert.deepEqual(converted.reasons().map((reason) => reason.tag === 'Die' ? reason.defect : reason.by), ['first', 'second', 9]);
 });

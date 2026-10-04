@@ -47,7 +47,11 @@ export {
   Catch,
   CatchTag,
   Sync,
+  Suspend,
   Callback,
+  JsError,
+  CaptureSync,
+  Adopt,
   Interrupt,
   OnInterrupt,
   Service,
@@ -64,7 +68,7 @@ export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
 // The bracket and the row it holds.
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey } from './scope.js';
 export { Restore, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
-export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll } from './fork.js';
+export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, CurrentDispatcher } from './fork.js';
 export { Deferred, NewDeferred, MakeDeferred } from './deferred.js';
 export {
   Sequential,

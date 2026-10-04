@@ -8,8 +8,8 @@ const limit = 16;
 const items = Array.from({ length: count }, (_, index) => index);
 const expected = count * (count + 1) / 2;
 
-function runQuill() {
-  const exit = Q.Run(Q.ForEach(Q.Bounded(limit), items, (value) => Q.Succeed(value + 1)));
+async function runQuill() {
+  const exit = await Q.Run(Q.ForEach(Q.Bounded(limit), items, (value) => Q.Succeed(value + 1)));
   const [values, succeeded] = exit.value();
   if (!succeeded || values.reduce((sum, value) => sum + value, 0) !== expected) {
     throw new Error('Quill forEach returned an incorrect result');
@@ -28,7 +28,7 @@ const variants = [
   ['Effect 4', runEffect, []],
 ];
 for (let warmup = 0; warmup < 5; warmup++) {
-  runQuill();
+  await runQuill();
   runEffect();
 }
 for (let sample = 0; sample < 15; sample++) {
@@ -36,7 +36,7 @@ for (let sample = 0; sample < 15; sample++) {
   for (const [, run, samples] of order) {
     globalThis.gc?.();
     const start = process.hrtime.bigint();
-    run();
+    await run();
     samples.push(Number(process.hrtime.bigint() - start) / 1e6);
   }
 }

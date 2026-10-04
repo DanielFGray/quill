@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NewDeferred, MakeDeferred, Scheduler, Run, Succeed, FailCause, DieCause, InterruptCause } from './index.js';
 
-test('Deferred wakes all waiters with one completion and rejects later completion', () => {
+test('Deferred wakes all waiters with one completion and rejects later completion', async () => {
   const cell = NewDeferred();
   const scheduler = new Scheduler();
   const first = scheduler.Fork(cell.await());
@@ -18,7 +18,7 @@ test('Deferred wakes all waiters with one completion and rejects later completio
   assert.deepEqual(secondCompletion.exit()[0].value(), [false, true]);
 });
 
-test('an interrupted waiter leaves the cell available to other fibers', () => {
+test('an interrupted waiter leaves the cell available to other fibers', async () => {
   const cell = NewDeferred();
   const scheduler = new Scheduler();
   const interrupted = scheduler.Fork(cell.await());
@@ -33,7 +33,7 @@ test('an interrupted waiter leaves the cell available to other fibers', () => {
   assert.deepEqual(survivor.exit()[0].value(), ['ready', true]);
 });
 
-test('Deferred propagates the completed Exit without changing its cause', () => {
+test('Deferred propagates the completed Exit without changing its cause', async () => {
   for (const [exit, predicate] of [
     [{ effect: null }, 'isFailure'],
     [{ effect: null }, 'isDefect'],
@@ -52,7 +52,7 @@ test('Deferred propagates the completed Exit without changing its cause', () => 
   }
 });
 
-test('make, poll and isDone expose the one-shot state', () => {
+test('make, poll and isDone expose the one-shot state', async () => {
   const scheduler = new Scheduler();
   const made = scheduler.Fork(MakeDeferred());
   scheduler.Run();
@@ -72,10 +72,10 @@ test('make, poll and isDone expose the one-shot state', () => {
   const completedPoll = scheduler.Fork(cell.poll());
   scheduler.Run();
   const [stored] = completedPoll.exit()[0].value();
-  assert.deepEqual(Run(stored).value(), [7, true]);
+  assert.deepEqual((await Run(stored)).value(), [7, true]);
 });
 
-test('interrupt completes with the completing fiber as its cause', () => {
+test('interrupt completes with the completing fiber as its cause', async () => {
   const cell = NewDeferred();
   const scheduler = new Scheduler();
   const waiter = scheduler.Fork(cell.await());

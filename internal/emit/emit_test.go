@@ -326,7 +326,7 @@ func TestQualifiedServicesKeepMethodNamesOutOfTheGlobalScope(t *testing.T) {
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
 import { run } from "./program.mjs";
-const exit = run(new Map([
+const exit = await run(new Map([
   ["left", { find() { return 20; } }],
   ["right", { find() { return 22; } }],
 ]));
@@ -362,7 +362,7 @@ const host = new Map([["array", {
     return { _tag: "Cons", head: callback(4, 6), tail: { _tag: "Nil" } };
   },
 }]]);
-const exit = run(host);
+const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify([value.head, value.tail._tag]));
@@ -450,7 +450,7 @@ const host = new Map([
     printLine(s) { lines.push(s); return null; },
   }],
 ]);
-const exit = run(host);
+const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) {
   const [cause] = exit.cause();
@@ -503,7 +503,7 @@ const logger = {
   writeLog(message) { events.push(message); return null; },
   writeDb(id) { events.push("db:" + id); return null; },
 };
-const exit = run(new Map([["logger", logger]]));
+const exit = await run(new Map([["logger", logger]]));
 const [value, ok] = exit.value();
 if (!ok) {
   const [cause] = exit.cause();
@@ -546,7 +546,7 @@ func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	runnerSrc := `
 import { run } from "./program.mjs";
 const events = [];
-const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -575,7 +575,7 @@ const host = new Map([
   ['config', { now() { return 9; } }],
   ['observer', { record(message) { events.push(message); return null; } }],
 ]);
-const exit = run(host);
+const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify({ value, events }));`
@@ -600,7 +600,7 @@ func TestServiceDefaultHandlesItsOwnErrorUnderNode(t *testing.T) {
 	runner := `import { run } from './program.mjs';
 const events = [];
 const host = new Map([['observer', { record(message) { events.push(message); return null; } }]]);
-const exit = run(host);
+const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));`
@@ -628,7 +628,7 @@ func TestQuillServiceDefaultDoesNotBuildOnUntakenBranch(t *testing.T) {
 	runnerSrc := `
 import { run } from "./program.mjs";
 const events = [];
-const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -657,7 +657,7 @@ func TestQuillServiceDefaultReleasesAfterMainBody(t *testing.T) {
 	runnerSrc := `
 import { run } from "./program.mjs";
 const events = [];
-const exit = run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -688,7 +688,7 @@ main = succeed("hello")
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`
 import { run } from "./program.mjs";
-const exit = run();
+const exit = await run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 process.stdout.write(String(value));
@@ -721,7 +721,7 @@ main = succeed(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinc
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`
 import { run } from "./program.mjs";
-const exit = run();
+const exit = await run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 process.stdout.write(JSON.stringify(value));
@@ -838,9 +838,9 @@ func TestConstructorFieldsCannotCollideWithIdentity(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = run().value();
+const [value, ok] = (await run()).value();
 if (!ok) {
-  const [cause] = [run().cause()[0]];
+  const [cause] = [(await run()).cause()[0]];
   const { inspect } = await import('node:util');
   console.error('program failed', String(cause), inspect(cause.typed(), { depth: 8 }), inspect(cause.defect(), { depth: 8 }));
   process.exit(1);
@@ -873,9 +873,9 @@ func TestCallScrutineeCatchesFailure(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = run().value();
+const [value, ok] = (await run()).value();
 if (!ok) {
-  console.error('program failed', String(run().cause()[0]));
+  console.error('program failed', String((await run()).cause()[0]));
   process.exit(1);
 }
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
@@ -898,7 +898,7 @@ func TestAcquireReleasePassesExitThroughFirstClassBuiltin(t *testing.T) {
 	}
 	runner := `import { run } from "./program.mjs";
 const events = [];
-const exit = run(new Map([["observer", { released(resource, exit) {
+const exit = await run(new Map([["observer", { released(resource, exit) {
  const [value, ok] = exit.value();
  events.push([resource, value, ok]); return null;
 } }]]));

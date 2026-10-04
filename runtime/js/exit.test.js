@@ -51,9 +51,9 @@ test('a late result after a cancel cannot report success', () => {
   assert.ok(!mustExit(assert, fiber).isSuccess(), 'the late result reopened a cancelled fiber');
 });
 
-test('a host operation that reports a value does not park', () => {
+test('a host operation that reports a value does not park', async () => {
   let ran = 0;
-  const exit = Run(Sync(() => {
+  const exit = await Run(Sync(() => {
     ran++;
     return Ok(7);
   }));
@@ -61,15 +61,15 @@ test('a host operation that reports a value does not park', () => {
   assert.equal(value(assert, exit), 7);
 });
 
-test('a failing step is a typed failure', () => {
-  const c = cause(assert, Run(Sync(() => Err(invalid('cannot read')))));
+test('a failing step is a typed failure', async () => {
+  const c = cause(assert, await Run(Sync(() => Err(invalid('cannot read')))));
   assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
   const [held] = c.typed();
   assert.equal(held.why, 'cannot read');
 });
 
-test('a step that throws is a defect and not a crash', () => {
-  const c = cause(assert, Run(Sync(() => {
+test('a step that throws is a defect and not a crash', async () => {
+  const c = cause(assert, await Run(Sync(() => {
     throw new Error('the index was out of range');
   })));
   assert.ok(c.isDefect(), `want a defect for a throw, got ${c}`);
@@ -78,8 +78,8 @@ test('a step that throws is a defect and not a crash', () => {
   assert.equal(payload, 'panic in a step: the index was out of range');
 });
 
-test('a step that throws something that is not an error is a defect carrying what it threw', () => {
-  const c = cause(assert, Run(Sync(() => {
+test('a step that throws something that is not an error is a defect carrying what it threw', async () => {
+  const c = cause(assert, await Run(Sync(() => {
     throw 'a bare string';
   })));
   assert.ok(c.isDefect(), `want a defect, got ${c}`);
@@ -91,8 +91,8 @@ test('a step that throws something that is not an error is a defect carrying wha
 // program as no case of its type switch, so the fiber parks and Run reports that as
 // a defect; a machine that read a tag off nothing would throw instead, and the
 // throw would be a different defect that says something else.
-test('an effect with no program in it is a defect and not a crash', () => {
-  const c = cause(assert, Run(FlatMap(Succeed(1), () => ({ program: null }))));
+test('an effect with no program in it is a defect and not a crash', async () => {
+  const c = cause(assert, await Run(FlatMap(Succeed(1), () => ({ program: null }))));
   assert.ok(c.isDefect(), `want a defect, got ${c}`);
   const [payload] = c.defect();
   assert.equal(payload, 'the computation parked and nothing woke it');
@@ -100,8 +100,8 @@ test('an effect with no program in it is a defect and not a crash', () => {
 
 // A program of no known shape is a bug of another kind: the step returned something
 // the machine cannot run. Go answers with a defect of its own, and so does this.
-test('a step that returns a program of no known shape is a defect', () => {
-  const c = cause(assert, Run(FlatMap(Succeed(1), () => ({ program: { tag: 'nonsense' } }))));
+test('a step that returns a program of no known shape is a defect', async () => {
+  const c = cause(assert, await Run(FlatMap(Succeed(1), () => ({ program: { tag: 'nonsense' } }))));
   assert.ok(c.isDefect(), `want a defect, got ${c}`);
   const [payload] = c.defect();
   assert.equal(payload, 'a step returned no program to continue with');
@@ -151,7 +151,7 @@ test('two nested scopes with the inner one parked, cancelled from outside, relea
   assert.ok(cause(assert, mustExit(assert, fiber)).isInterrupted());
 });
 
-test('an effect is a description and can be run twice', () => {
+test('an effect is a description and can be run twice', async () => {
   let released = 0;
   const effect = AcquireUseRelease(Succeed('resource'),
     () => Succeed(7),
@@ -160,22 +160,22 @@ test('an effect is a description and can be run twice', () => {
       return Succeed(null);
     });
   for (let run = 1; run <= 2; run++) {
-    assert.equal(value(assert, Run(effect)), 7, `run ${run}`);
+    assert.equal(value(assert, await Run(effect)), 7, `run ${run}`);
   }
   assert.equal(released, 2, `want the release once per run, it ran ${released} times`);
 });
 
-test('a finalizer failure joins the original interruption', () => {
-  const c = cause(assert, Run(OnInterrupt(Interrupt(), () => Fail(invalid('cleanup failed')))));
+test('a finalizer failure joins the original interruption', async () => {
+  const c = cause(assert, await Run(OnInterrupt(Interrupt(), () => Fail(invalid('cleanup failed')))));
   assert.ok(c.isFailure(), `want the failure in the cleanup, got ${c}`);
   assert.equal(c.reasons().length, 2);
   assert.equal(c.interruptedBy()[0], 1);
   assert.equal(c.typed()[0].why, 'cleanup failed');
 });
 
-test('a defect in a program does not skip the release of a scope it is inside', () => {
+test('a defect in a program does not skip the release of a scope it is inside', async () => {
   let released = 0;
-  const exit = Run(AcquireUseRelease(Succeed('resource'),
+  const exit = await Run(AcquireUseRelease(Succeed('resource'),
     () => Die('a bug'),
     (_resource, _exit) => {
       released++;
@@ -185,9 +185,9 @@ test('a defect in a program does not skip the release of a scope it is inside', 
   assert.ok(cause(assert, exit).isDefect());
 });
 
-test('a map of a value is a value and a map of a cause is that cause', () => {
-  assert.equal(value(assert, Run(Map(Succeed(21), (n) => n * 2))), 42);
-  const c = cause(assert, Run(Map(Die('a bug'), () => 'mapped')));
+test('a map of a value is a value and a map of a cause is that cause', async () => {
+  assert.equal(value(assert, await Run(Map(Succeed(21), (n) => n * 2))), 42);
+  const c = cause(assert, await Run(Map(Die('a bug'), () => 'mapped')));
   assert.ok(c.isDefect(), `want the defect to pass through, got ${c}`);
   const [payload] = c.defect();
   assert.equal(payload, 'a bug');

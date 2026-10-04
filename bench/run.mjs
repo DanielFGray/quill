@@ -29,7 +29,7 @@ if (compile.status !== 0) throw new Error(compile.stderr);
 let currentLoadError = null;
 try {
   const current = await import(pathToFileURL(currentPath).href + "?run=" + Date.now());
-  const currentExit = Q.Run(current.main);
+  const currentExit = await Q.Run(current.main);
   if (currentExit.value()[0] !== currentSteps) throw new Error(`today-emitter result was ${currentExit.value()[0]}`);
 } catch (error) {
   if (!(error instanceof RangeError)) throw error;
@@ -89,7 +89,7 @@ for (const item of cases) {
         const start = process.hrtime.bigint();
         const module = await import(pathToFileURL(currentPath).href + `?sample=${i}`);
         for (let b = 0; b < BATCH; b++) {
-          const exit = Q.Run(module.main);
+          const exit = await Q.Run(module.main);
           if (exit.value()[0] !== currentSteps) throw new Error(`current emitter returned ${exit.value()[0]}`);
         }
         if (i >= WARMUPS) times.push(Number(process.hrtime.bigint() - start) / 1e6 / BATCH);

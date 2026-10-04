@@ -69,7 +69,7 @@ func runEmittedResult(t *testing.T, program *checker.Program) map[string]any {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = run().value();
+const [value, ok] = (await run()).value();
 if (!ok) throw new Error('emitted program failed');
 const { _tag, ...fields } = value;
 process.stdout.write(JSON.stringify(fields));`), 0o600); err != nil {

@@ -84,9 +84,12 @@ const qConcurrent = () => {
   return fibers.reduce((sum, fiber) => sum + fiber.exit()[0].value()[0], 0);
 };
 const eConcurrent = () => Effect.runPromise(Effect.all(Array.from({ length: M }, () => eChain(K)), { concurrency: "unbounded" }).pipe(Effect.map((xs) => xs.reduce((a, b) => a + b, 0))));
+// Each step crosses the boundary as a host promise and is adopted, which is the
+// shape a foreign call has: a wrapper that hands a thenable to Adopt and lets the
+// host wake the fiber. Nothing polls the scheduler.
 const qAsync = (n) => {
   let effect = Q.Succeed(0);
-  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Callback((resume) => Promise.resolve().then(() => resume(Q.Succeed(i + 1)))));
+  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Adopt(Promise.resolve(i + 1)));
   return effect;
 };
 const eAsync = (n) => {
@@ -111,19 +114,15 @@ const eRealistic = (n) => {
   return Effect.provideService(effect, eService, { value: 8 });
 };
 
-const qRun = (effect, host) => { const exit = Q.Run(effect, host); const [value, ok] = exit.value(); if (!ok) throw new Error("Quill failure"); return value; };
-const qRunAsync = async (effect) => {
-  const scheduler = new Q.Scheduler();
-  const fiber = scheduler.Fork(effect);
-  scheduler.Run();
-  while (!fiber.exit()[1]) {
-    await new Promise((resolve) => setImmediate(resolve));
-    scheduler.Run();
-  }
-  const [value, ok] = fiber.exit()[0].value();
-  if (!ok) throw new Error("Quill async failure");
+// Run answers with a promise, so every workload is run through the same driver and
+// the comparison with Effect.runSync stays honest: both are timed to the same
+// value.
+const qRun = async (effect, host) => {
+  const [value, ok] = (await Q.Run(effect, host)).value();
+  if (!ok) throw new Error("Quill failure");
   return value;
 };
+const qRunAsync = qRun;
 export const cases = [
   { name: "sequencing-generator", n: N, expected: N, effect: () => qGen(N), run: (x) => qRun(x), effectEffect: () => eGen(N), effectRun: Effect.runSync },
   { name: "sequencing-flatmap", n: N, expected: N, effect: () => qChain(N), run: (x) => qRun(x), effectEffect: () => eChain(N), effectRun: Effect.runSync },

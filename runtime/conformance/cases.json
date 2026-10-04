@@ -1,110 +1,231 @@
 {
-  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons.",
-
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched.",
   "cases": [
     {
       "name": "Deferred completion is observed by its awaiter",
       "why": "A one-shot completion resumes an awaiter with the exact value.",
-      "program": { "tag": "deferred", "value": 42 },
-      "expected": { "kind": "success", "value": 42 }
+      "program": {
+        "tag": "deferred",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
     },
     {
       "name": "Deferred fail preserves its typed error",
       "why": "Completing a cell with a typed error fails every awaiter on the typed channel.",
-      "program": { "tag": "deferred", "completion": "fail", "error": { "tag": "Invalid", "why": "deferred failure" } },
-      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "deferred failure" } }
+      "program": {
+        "tag": "deferred",
+        "completion": "fail",
+        "error": {
+          "tag": "Invalid",
+          "why": "deferred failure"
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "deferred failure"
+        }
+      }
     },
     {
       "name": "Deferred failCause preserves its cause",
       "why": "Completing from a full cause propagates the same typed failure through callback resume.",
-      "program": { "tag": "deferred", "completion": "failCause", "error": { "tag": "Invalid", "why": "deferred cause" } },
-      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "deferred cause" } }
+      "program": {
+        "tag": "deferred",
+        "completion": "failCause",
+        "error": {
+          "tag": "Invalid",
+          "why": "deferred cause"
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "deferred cause"
+        }
+      }
     },
     {
       "name": "Deferred die preserves its defect",
       "why": "A defect stored in a cell stays outside the typed failure channel.",
-      "program": { "tag": "deferred", "completion": "die", "defect": "deferred defect" },
-      "expected": { "kind": "defect", "value": "deferred defect" }
+      "program": {
+        "tag": "deferred",
+        "completion": "die",
+        "defect": "deferred defect"
+      },
+      "expected": {
+        "kind": "defect",
+        "value": "deferred defect"
+      }
     },
     {
       "name": "Deferred interrupt preserves the completing fiber",
       "why": "Interrupting a cell resumes its awaiter with the completing fiber's interruption cause.",
-      "program": { "tag": "deferred", "completion": "interrupt" },
-      "expected": { "kind": "interruption", "by": 1 }
+      "program": {
+        "tag": "deferred",
+        "completion": "interrupt"
+      },
+      "expected": {
+        "kind": "interruption",
+        "by": 1
+      }
     },
     {
       "name": "data maps use structural keys rather than printing or object identity",
       "why": "Insert, absent lookup, equal-key overwrite and unequal-key negative controls must agree with DataEqual.",
-      "program": { "tag": "dataMap", "name": "structural" },
-      "expected": { "kind": "success", "value": true }
+      "program": {
+        "tag": "dataMap",
+        "name": "structural"
+      },
+      "expected": {
+        "kind": "success",
+        "value": true
+      }
     },
     {
       "name": "data map keys keep Ref identity after mutation",
       "why": "A hash of cell contents would lose the entry; a different cell with equal contents must remain absent.",
-      "program": { "tag": "dataMap", "name": "ref-identity" },
-      "expected": { "kind": "success", "value": true }
+      "program": {
+        "tag": "dataMap",
+        "name": "ref-identity"
+      },
+      "expected": {
+        "kind": "success",
+        "value": true
+      }
     },
     {
       "name": "data maps accept keys containing cyclic Ref graphs",
       "why": "Hash and equality must stop at cell identity rather than follow a cycle.",
-      "program": { "tag": "dataMap", "name": "cyclic-ref" },
-      "expected": { "kind": "success", "value": true }
+      "program": {
+        "tag": "dataMap",
+        "name": "cyclic-ref"
+      },
+      "expected": {
+        "kind": "success",
+        "value": true
+      }
     },
     {
       "name": "data map key hashing and equality do not recurse on depth 20000",
       "why": "A JavaScript recursive key walker overflows at this depth; an equal independently built key must retrieve 7, while an absent key remains absent.",
-      "program": { "tag": "dataMap", "name": "deep", "depth": 20000 },
-      "expected": { "kind": "success", "value": true }
+      "program": {
+        "tag": "dataMap",
+        "name": "deep",
+        "depth": 20000
+      },
+      "expected": {
+        "kind": "success",
+        "value": true
+      }
     },
     {
       "name": "a succeed is a success with its value",
       "why": "The success value arrives intact. A port that lost the value channel would report a failure or a null here.",
-      "program": { "tag": "succeed", "value": 42 },
-      "expected": { "kind": "success", "value": 42 }
+      "program": {
+        "tag": "succeed",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
     },
     {
       "name": "a fail is a typed failure and not a defect",
       "why": "A typed failure carries the program's own error and is in one channel only. A port that collapsed the typed and defect channels reports a defect here, and a port that dropped the payload reports a null.",
-      "program": { "tag": "fail", "error": { "tag": "Invalid", "why": "no such key" } },
+      "program": {
+        "tag": "fail",
+        "error": {
+          "tag": "Invalid",
+          "why": "no such key"
+        }
+      },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "no such key" }
+        "value": {
+          "tag": "Invalid",
+          "why": "no such key"
+        }
       }
     },
     {
       "name": "a die is a defect and not a typed failure",
       "why": "The bug channel, in one channel only. A port that made a defect catchable reports a typed failure here, which is the mistake that lets a bug hide behind a handler.",
-      "program": { "tag": "die", "defect": "a bug" },
-      "expected": { "kind": "defect", "value": "a bug" }
+      "program": {
+        "tag": "die",
+        "defect": "a bug"
+      },
+      "expected": {
+        "kind": "defect",
+        "value": "a bug"
+      }
     },
     {
       "name": "an interrupt is an interruption and names the fiber it stopped",
       "why": "The third channel, and the fiber id inside it. A port that turned a cancellation into an error reports a typed failure here, and one that lost the id reports no fiber.",
-      "program": { "tag": "interrupt" },
-      "expected": { "kind": "interruption", "by": 1 }
+      "program": {
+        "tag": "interrupt"
+      },
+      "expected": {
+        "kind": "interruption",
+        "by": 1
+      }
     },
-
     {
       "name": "map transforms the success value only",
       "why": "A transformation runs on the value and on nothing else. A port that mapped the failure channels too would change the cause on the three cases below.",
       "program": {
         "tag": "map",
-        "of": { "tag": "succeed", "value": 21 },
-        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+        "of": {
+          "tag": "succeed",
+          "value": 21
+        },
+        "with": {
+          "tag": "mul",
+          "of": {
+            "tag": "arg"
+          },
+          "by": 2
+        }
       },
-      "expected": { "kind": "success", "value": 42 }
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
     },
     {
       "name": "map leaves a typed failure alone",
       "why": "The error survives a map on the channel and with the payload it arrived with. A port that rebuilt the cause reports an empty one here.",
       "program": {
         "tag": "map",
-        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "nope" } },
-        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "nope"
+          }
+        },
+        "with": {
+          "tag": "mul",
+          "of": {
+            "tag": "arg"
+          },
+          "by": 2
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "nope" }
+        "value": {
+          "tag": "Invalid",
+          "why": "nope"
+        }
       }
     },
     {
@@ -112,46 +233,98 @@
       "why": "A defect is not a value, so a map cannot reach it, and it must come out on the bug channel. A port that treated a defect as a value to transform reports a typed failure here.",
       "program": {
         "tag": "map",
-        "of": { "tag": "die", "defect": "a bug" },
-        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+        "of": {
+          "tag": "die",
+          "defect": "a bug"
+        },
+        "with": {
+          "tag": "mul",
+          "of": {
+            "tag": "arg"
+          },
+          "by": 2
+        }
       },
-      "expected": { "kind": "defect", "value": "a bug" }
+      "expected": {
+        "kind": "defect",
+        "value": "a bug"
+      }
     },
     {
       "name": "map leaves an interruption alone",
       "why": "A cancellation carries no value, so a map has nothing to transform and the cancellation must come out naming the same fiber.",
       "program": {
         "tag": "map",
-        "of": { "tag": "interrupt" },
-        "with": { "tag": "mul", "of": { "tag": "arg" }, "by": 2 }
+        "of": {
+          "tag": "interrupt"
+        },
+        "with": {
+          "tag": "mul",
+          "of": {
+            "tag": "arg"
+          },
+          "by": 2
+        }
       },
-      "expected": { "kind": "interruption", "by": 1 }
+      "expected": {
+        "kind": "interruption",
+        "by": 1
+      }
     },
-
     {
       "name": "flatMap sequences the second effect on the value of the first",
       "why": "The second effect sees the first one's value and runs after it, once. A port that ran the continuation eagerly, or with a value of its own, settles it here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "succeed", "value": 2 },
+        "of": {
+          "tag": "succeed",
+          "value": 2
+        },
         "then": {
           "note": "second",
-          "return": { "tag": "mul", "of": { "tag": "arg" }, "by": 3 }
+          "return": {
+            "tag": "mul",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 3
+          }
         }
       },
-      "expected": { "kind": "success", "value": 6, "order": ["second"] }
+      "expected": {
+        "kind": "success",
+        "value": 6,
+        "order": [
+          "second"
+        ]
+      }
     },
     {
       "name": "flatMap does not run the second effect when the first fails",
       "why": "The second effect is not built and not run after a typed failure, which the order shows, and the first failure is still the exit. A port that built the continuation eagerly, or that let a failure become a value, reports the order non-empty here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "first failed" } },
-        "then": { "note": "second", "return": { "tag": "succeed", "value": 1 } }
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "first failed"
+          }
+        },
+        "then": {
+          "note": "second",
+          "return": {
+            "tag": "succeed",
+            "value": 1
+          }
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "first failed" },
+        "value": {
+          "tag": "Invalid",
+          "why": "first failed"
+        },
         "order": []
       }
     },
@@ -160,31 +333,61 @@
       "why": "The same on the bug channel: a defect is a cause like any other, so the continuation does not run and the defect is the exit. A port that let a continuation run on a defect reports the order non-empty here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "die", "defect": "a bug" },
-        "then": { "note": "second", "return": { "tag": "succeed", "value": 1 } }
+        "of": {
+          "tag": "die",
+          "defect": "a bug"
+        },
+        "then": {
+          "note": "second",
+          "return": {
+            "tag": "succeed",
+            "value": 1
+          }
+        }
       },
-      "expected": { "kind": "defect", "value": "a bug", "order": [] }
+      "expected": {
+        "kind": "defect",
+        "value": "a bug",
+        "order": []
+      }
     },
-
     {
       "name": "a step that reports a failure is a typed failure",
       "why": "A host function that fails reports through the typed channel, not the bug channel, because the program said it could happen. A port that reported it as a defect makes every fallible host primitive a bug.",
-      "program": { "tag": "step", "error": { "tag": "Invalid", "why": "cannot read" } },
+      "program": {
+        "tag": "step",
+        "error": {
+          "tag": "Invalid",
+          "why": "cannot read"
+        }
+      },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "cannot read" }
+        "value": {
+          "tag": "Invalid",
+          "why": "cannot read"
+        }
       }
     },
     {
       "name": "a step that reports a value is a success",
       "why": "The other half of the same step: a host function that cannot fail is a single Ok, and the value crosses the boundary whole.",
-      "program": { "tag": "step", "value": 7 },
-      "expected": { "kind": "success", "value": 7 }
+      "program": {
+        "tag": "step",
+        "value": 7
+      },
+      "expected": {
+        "kind": "success",
+        "value": 7
+      }
     },
     {
       "name": "a step that throws is a defect",
       "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The message is the one the machine wrote.",
-      "program": { "tag": "step", "throw": "the index was out of range" },
+      "program": {
+        "tag": "step",
+        "throw": "the index was out of range"
+      },
       "expected": {
         "kind": "defect",
         "message": "panic in a step: the index was out of range"
@@ -195,26 +398,44 @@
       "why": "The Go machine reads a description with no program as no case of its type switch, so the fiber parks and Run reports a park as a defect. A JavaScript machine that read a tag off a missing program would throw instead, and the throw would be a different defect, so the message settles which of the two happened.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "succeed", "value": 1 },
-        "then": { "return": { "tag": "zeroEffect" } }
+        "of": {
+          "tag": "succeed",
+          "value": 1
+        },
+        "then": {
+          "return": {
+            "tag": "zeroEffect"
+          }
+        }
       },
       "expected": {
         "kind": "defect",
         "message": "the computation parked and nothing woke it"
       }
     },
-
     {
       "name": "catch handles a typed failure",
       "why": "The handler runs on the typed channel, sees the error that arrived, and its value is the exit. A port that did not call the handler reports the original failure here.",
       "program": {
         "tag": "catch",
-        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "recoverable" } },
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "recoverable"
+          }
+        },
         "then": {
           "note": "handled",
           "return": {
             "tag": "prefix",
-            "of": { "tag": "field", "of": { "tag": "arg" }, "name": "why" },
+            "of": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "why"
+            },
             "text": "recovered: "
           }
         }
@@ -222,7 +443,9 @@
       "expected": {
         "kind": "success",
         "value": "recovered: recoverable",
-        "order": ["handled"]
+        "order": [
+          "handled"
+        ]
       }
     },
     {
@@ -230,52 +453,109 @@
       "why": "A handler is not obliged to deal with a bug, so a defect passes straight through and the handler does not run. A port that caught every cause reports the handler's value here, which is the whole reason the channels are apart.",
       "program": {
         "tag": "catch",
-        "of": { "tag": "die", "defect": "a bug" },
-        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+        "of": {
+          "tag": "die",
+          "defect": "a bug"
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "succeed",
+            "value": "handled"
+          }
+        }
       },
-      "expected": { "kind": "defect", "value": "a bug", "order": [] }
+      "expected": {
+        "kind": "defect",
+        "value": "a bug",
+        "order": []
+      }
     },
     {
       "name": "catch leaves an interruption alone",
       "why": "A cancellation is not a failure and belongs to nobody to handle, so it passes through and the handler does not run. A port that caught a cancellation reports the handler's value here.",
       "program": {
         "tag": "catch",
-        "of": { "tag": "interrupt" },
-        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+        "of": {
+          "tag": "interrupt"
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "succeed",
+            "value": "handled"
+          }
+        }
       },
-      "expected": { "kind": "interruption", "by": 1, "order": [] }
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "order": []
+      }
     },
-
     {
       "name": "catchTag handles its own tag of a multi-tag union",
       "why": "A multi-tag error is narrowed by the tag the case names, and the handler sees that case's payload. A port that passed the whole union to the handler settles it here, and so does one that lost the tag on the way.",
       "program": {
         "tag": "catchTag",
-        "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "NotFound",
+            "key": "quill"
+          }
+        },
         "on": "NotFound",
         "then": {
           "note": "handled",
           "return": {
             "tag": "prefix",
-            "of": { "tag": "field", "of": { "tag": "arg" }, "name": "key" },
+            "of": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "key"
+            },
             "text": "no "
           }
         }
       },
-      "expected": { "kind": "success", "value": "no quill", "order": ["handled"] }
+      "expected": {
+        "kind": "success",
+        "value": "no quill",
+        "order": [
+          "handled"
+        ]
+      }
     },
     {
       "name": "catchTag leaves another tag of the union alone",
       "why": "The other case of the union is raised again untouched, on the typed channel, and the handler for this tag does not run. A port that caught every tag of the union reports the handler's value here.",
       "program": {
         "tag": "catchTag",
-        "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "empty" } },
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "empty"
+          }
+        },
         "on": "NotFound",
-        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "succeed",
+            "value": "handled"
+          }
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "empty" },
+        "value": {
+          "tag": "Invalid",
+          "why": "empty"
+        },
         "order": []
       }
     },
@@ -286,34 +566,69 @@
         "tag": "catchTag",
         "of": {
           "tag": "bracket",
-          "acquire": { "tag": "succeed", "value": "resource" },
-          "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "boom" } },
-          "release": { "tag": "note", "name": "release" }
+          "acquire": {
+            "tag": "succeed",
+            "value": "resource"
+          },
+          "use": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "boom"
+            }
+          },
+          "release": {
+            "tag": "note",
+            "name": "release"
+          }
         },
         "on": "NotFound",
-        "then": { "note": "handled", "return": { "tag": "succeed", "value": "handled" } }
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "succeed",
+            "value": "handled"
+          }
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "boom" },
-        "releases": { "release": 1 },
-        "order": ["release"]
+        "value": {
+          "tag": "Invalid",
+          "why": "boom"
+        },
+        "releases": {
+          "release": 1
+        },
+        "order": [
+          "release"
+        ]
       }
     },
-
     {
       "name": "a bracket releases exactly once on success",
       "why": "The count is the assertion, not the fact that a release happened. A port that released twice leaks nothing but a second release, and a port that released zero times leaks the resource, so only the number settles it.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "succeed", "value": "used" },
-        "release": { "tag": "note", "name": "release" }
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "succeed",
+          "value": "used"
+        },
+        "release": {
+          "tag": "note",
+          "name": "release"
+        }
       },
       "expected": {
         "kind": "success",
         "value": "used",
-        "releases": { "release": 1 }
+        "releases": {
+          "release": 1
+        }
       }
     },
     {
@@ -321,14 +636,31 @@
       "why": "The release is on the failure path of the use and is tied to no channel, so it runs once on the typed channel too, and the typed failure is still the exit afterwards. A port that ran the release zero times, or that turned the failure into the release's value, settles here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "use failed" } },
-        "release": { "tag": "note", "name": "release" }
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "use failed"
+          }
+        },
+        "release": {
+          "tag": "note",
+          "name": "release"
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "use failed" },
-        "releases": { "release": 1 }
+        "value": {
+          "tag": "Invalid",
+          "why": "use failed"
+        },
+        "releases": {
+          "release": 1
+        }
       }
     },
     {
@@ -336,43 +668,92 @@
       "why": "A defect raised while the resource is in the hand does not skip the release, because the defect and the release are separate steps and the release is still pending when the defect arrives. A port that let a defect jump the failure path reports zero here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "die", "defect": "a bug" },
-        "release": { "tag": "note", "name": "release" }
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "die",
+          "defect": "a bug"
+        },
+        "release": {
+          "tag": "note",
+          "name": "release"
+        }
       },
-      "expected": { "kind": "defect", "value": "a bug", "releases": { "release": 1 } }
+      "expected": {
+        "kind": "defect",
+        "value": "a bug",
+        "releases": {
+          "release": 1
+        }
+      }
     },
     {
       "name": "a bracket releases exactly once on an interruption",
       "why": "An interruption is a cause in the flow and needs no case of its own, so the release runs for it as it does for a typed failure. A port with a case for failures and none for cancellations leaks the resource here, and the count is what shows it.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "interrupt" },
-        "release": { "tag": "note", "name": "release" }
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "interrupt"
+        },
+        "release": {
+          "tag": "note",
+          "name": "release"
+        }
       },
-      "expected": { "kind": "interruption", "by": 1, "releases": { "release": 1 } }
+      "expected": {
+        "kind": "interruption",
+        "by": 1,
+        "releases": {
+          "release": 1
+        }
+      }
     },
-
     {
       "name": "nested brackets release inner then outer on success",
       "why": "The inner release runs first on the way out, and the value the innermost use produced is what comes out of the whole nest. A port that unwound the other way round, or that lost the value on the way, settles here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "outer" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "outer"
+        },
         "use": {
           "tag": "bracket",
-          "acquire": { "tag": "succeed", "value": "inner" },
-          "use": { "tag": "succeed", "value": "used" },
-          "release": { "tag": "note", "name": "inner release" }
+          "acquire": {
+            "tag": "succeed",
+            "value": "inner"
+          },
+          "use": {
+            "tag": "succeed",
+            "value": "used"
+          },
+          "release": {
+            "tag": "note",
+            "name": "inner release"
+          }
         },
-        "release": { "tag": "note", "name": "outer release" }
+        "release": {
+          "tag": "note",
+          "name": "outer release"
+        }
       },
       "expected": {
         "kind": "success",
         "value": "used",
-        "releases": { "inner release": 1, "outer release": 1 },
-        "order": ["inner release", "outer release"]
+        "releases": {
+          "inner release": 1,
+          "outer release": 1
+        },
+        "order": [
+          "inner release",
+          "outer release"
+        ]
       }
     },
     {
@@ -380,20 +761,47 @@
       "why": "The inner cause is raised again on the way out, so the inner release runs before the outer one and the typed failure is the exit of the whole nest. A port that dropped a release on a re-raise reports a count of zero here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "outer" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "outer"
+        },
         "use": {
           "tag": "bracket",
-          "acquire": { "tag": "succeed", "value": "inner" },
-          "use": { "tag": "fail", "error": { "tag": "Invalid", "why": "use failed" } },
-          "release": { "tag": "note", "name": "inner release" }
+          "acquire": {
+            "tag": "succeed",
+            "value": "inner"
+          },
+          "use": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "use failed"
+            }
+          },
+          "release": {
+            "tag": "note",
+            "name": "inner release"
+          }
         },
-        "release": { "tag": "note", "name": "outer release" }
+        "release": {
+          "tag": "note",
+          "name": "outer release"
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "use failed" },
-        "releases": { "inner release": 1, "outer release": 1 },
-        "order": ["inner release", "outer release"]
+        "value": {
+          "tag": "Invalid",
+          "why": "use failed"
+        },
+        "releases": {
+          "inner release": 1,
+          "outer release": 1
+        },
+        "order": [
+          "inner release",
+          "outer release"
+        ]
       }
     },
     {
@@ -401,20 +809,41 @@
       "why": "A defect in the innermost use is a cause like any other, so both releases run, inner first, and the defect is the exit. A port that turned a defect into an early return out of the machine reports a count of one here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "outer" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "outer"
+        },
         "use": {
           "tag": "bracket",
-          "acquire": { "tag": "succeed", "value": "inner" },
-          "use": { "tag": "die", "defect": "a bug" },
-          "release": { "tag": "note", "name": "inner release" }
+          "acquire": {
+            "tag": "succeed",
+            "value": "inner"
+          },
+          "use": {
+            "tag": "die",
+            "defect": "a bug"
+          },
+          "release": {
+            "tag": "note",
+            "name": "inner release"
+          }
         },
-        "release": { "tag": "note", "name": "outer release" }
+        "release": {
+          "tag": "note",
+          "name": "outer release"
+        }
       },
       "expected": {
         "kind": "defect",
         "value": "a bug",
-        "releases": { "inner release": 1, "outer release": 1 },
-        "order": ["inner release", "outer release"]
+        "releases": {
+          "inner release": 1,
+          "outer release": 1
+        },
+        "order": [
+          "inner release",
+          "outer release"
+        ]
       }
     },
     {
@@ -422,42 +851,88 @@
       "why": "A cancellation in the innermost use releases both scopes from the inside out, with no case of its own anywhere. A port that added an interruption case to the bracket and got the order wrong reports the order reversed here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "outer" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "outer"
+        },
         "use": {
           "tag": "bracket",
-          "acquire": { "tag": "succeed", "value": "inner" },
-          "use": { "tag": "interrupt" },
-          "release": { "tag": "note", "name": "inner release" }
+          "acquire": {
+            "tag": "succeed",
+            "value": "inner"
+          },
+          "use": {
+            "tag": "interrupt"
+          },
+          "release": {
+            "tag": "note",
+            "name": "inner release"
+          }
         },
-        "release": { "tag": "note", "name": "outer release" }
+        "release": {
+          "tag": "note",
+          "name": "outer release"
+        }
       },
       "expected": {
         "kind": "interruption",
         "by": 1,
-        "releases": { "inner release": 1, "outer release": 1 },
-        "order": ["inner release", "outer release"]
+        "releases": {
+          "inner release": 1,
+          "outer release": 1
+        },
+        "order": [
+          "inner release",
+          "outer release"
+        ]
       }
     },
-
     {
       "name": "a release that parks and is woken runs once",
       "why": "A release that waits for a host operation is the shape in which a double release is easiest to introduce. The count is zero before the wake and one after it, so the release neither ran early nor ran twice, and the use's value is the exit.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "succeed", "value": "used" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "succeed",
+          "value": "used"
+        },
         "release": {
           "tag": "flatMap",
-          "of": { "tag": "callback" },
-          "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
+          "of": {
+            "tag": "callback"
+          },
+          "then": {
+            "note": "release",
+            "return": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
         }
       },
-      "script": [{ "wake": { "value": null } }],
+      "script": [
+        {
+          "wake": {
+            "value": null
+          }
+        }
+      ],
       "expected": {
         "kind": "success",
         "value": "used",
-        "releases": { "release": 1 },
-        "releasesAfterEachRun": { "release": [0, 1] }
+        "releases": {
+          "release": 1
+        },
+        "releasesAfterEachRun": {
+          "release": [
+            0,
+            1
+          ]
+        }
       }
     },
     {
@@ -465,20 +940,53 @@
       "why": "An operation that reports twice is an operation that reported once and then reported again. The fiber has moved on after the first, so the count stays at one and the exit stays the use's value. A port that reopened a finished fiber on a late resume reports a count of two here.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "succeed", "value": "used" },
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "succeed",
+          "value": "used"
+        },
         "release": {
           "tag": "flatMap",
-          "of": { "tag": "callback" },
-          "then": { "note": "release", "return": { "tag": "succeed", "value": null } }
+          "of": {
+            "tag": "callback"
+          },
+          "then": {
+            "note": "release",
+            "return": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
         }
       },
-      "script": [{ "wake": { "value": null } }, { "wake": { "value": null } }],
+      "script": [
+        {
+          "wake": {
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "value": null
+          }
+        }
+      ],
       "expected": {
         "kind": "success",
         "value": "used",
-        "releases": { "release": 1 },
-        "releasesAfterEachRun": { "release": [0, 1, 1] }
+        "releases": {
+          "release": 1
+        },
+        "releasesAfterEachRun": {
+          "release": [
+            0,
+            1,
+            1
+          ]
+        }
       }
     },
     {
@@ -486,30 +994,70 @@
       "why": "A parked fiber is not progress, so the scheduler leaves it parked and moves on, and the operation's own result is what continues it. A port that ran the use's continuation before the wake, or that dropped the value, settles here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "callback" },
+        "of": {
+          "tag": "callback"
+        },
         "then": {
           "note": "use",
-          "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
+          "return": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
         }
       },
-      "script": [{ "wake": { "value": 41 } }],
-      "expected": { "kind": "success", "value": 42, "order": ["use"] }
+      "script": [
+        {
+          "wake": {
+            "value": 41
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": 42,
+        "order": [
+          "use"
+        ]
+      }
     },
     {
       "name": "a failing host operation is a typed failure and its continuation does not run",
       "why": "A host operation reports a typed failure, not a defect, and the continuation the program attached to it does not run. A port that treated a failed operation as a value reports the note in the order here.",
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "callback" },
+        "of": {
+          "tag": "callback"
+        },
         "then": {
           "note": "use",
-          "return": { "tag": "add", "of": { "tag": "arg" }, "by": 1 }
+          "return": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
         }
       },
-      "script": [{ "wake": { "error": { "tag": "Invalid", "why": "read failed" } } }],
+      "script": [
+        {
+          "wake": {
+            "error": {
+              "tag": "Invalid",
+              "why": "read failed"
+            }
+          }
+        }
+      ],
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "read failed" },
+        "value": {
+          "tag": "Invalid",
+          "why": "read failed"
+        },
         "order": []
       }
     },
@@ -518,63 +1066,106 @@
       "why": "The hardest interruption path: the use is parked on work that will not finish, the fiber is cancelled from outside, and the release must still run exactly once. The work's own resume arrives afterwards and must be dropped, or it would undo the cancel and report success. The count after the cancel, after the late wake and in the exit settles all three.",
       "program": {
         "tag": "bracket",
-        "acquire": { "tag": "succeed", "value": "resource" },
-        "use": { "tag": "callback" },
-        "release": { "tag": "note", "name": "release" }
+        "acquire": {
+          "tag": "succeed",
+          "value": "resource"
+        },
+        "use": {
+          "tag": "callback"
+        },
+        "release": {
+          "tag": "note",
+          "name": "release"
+        }
       },
-      "script": [{ "cancel": true }, { "wake": { "value": null } }],
+      "script": [
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "value": null
+          }
+        }
+      ],
       "expected": {
         "kind": "interruption",
         "by": 1,
-        "releases": { "release": 1 },
-        "releasesAfterEachRun": { "release": [0, 1, 1] },
-        "order": ["release"]
+        "releases": {
+          "release": 1
+        },
+        "releasesAfterEachRun": {
+          "release": [
+            0,
+            1,
+            1
+          ]
+        },
+        "order": [
+          "release"
+        ]
       }
     },
-
     {
       "name": "10000 chained flatMaps complete and add up",
       "why": "Binding an effect puts a continuation on the fiber's stack instead of into a call, so a long chain is an array of frames and no stack. A port that nested the calls runs out of stack here, or drops a link and reports a number short of 10000.",
-      "program": { "tag": "deepChain", "links": 10000 },
-      "expected": { "kind": "success", "value": 10000 }
+      "program": {
+        "tag": "deepChain",
+        "links": 10000
+      },
+      "expected": {
+        "kind": "success",
+        "value": 10000
+      }
     },
     {
       "name": "2000 nested brackets complete and every release runs",
       "why": "Brackets nest the way a chain of flatMaps does, and a recursive release path would put one frame per bracket on the stack. Every one of the 2000 releases has to run, so the count settles both that the nest completed and that nothing leaked.",
-      "program": { "tag": "nestedBrackets", "depth": 2000, "ending": "success" },
+      "program": {
+        "tag": "nestedBrackets",
+        "depth": 2000,
+        "ending": "success"
+      },
       "expected": {
         "kind": "success",
         "value": "leaf",
-        "releases": { "release": 2000 }
+        "releases": {
+          "release": 2000
+        }
       }
     },
     {
       "name": "2000 nested brackets on an interruption run every release from the inside out",
       "why": "The deep release path on the channel that has no case of its own. Every one of the 2000 releases runs, the innermost first, and the interruption is still the exit of the whole nest. A port that recursed to release would run out of stack here.",
-      "program": { "tag": "nestedBrackets", "depth": 2000, "ending": "interruption" },
+      "program": {
+        "tag": "nestedBrackets",
+        "depth": 2000,
+        "ending": "interruption"
+      },
       "expected": {
         "kind": "interruption",
         "by": 1,
-        "releases": { "release": 2000 }
+        "releases": {
+          "release": 2000
+        }
       }
     },
-    {
-      "name": "a computation that parks and is never woken is a defect",
-      "why": "This runtime waits for nothing, so a computation that will never finish is reported rather than waited on. A port that looped until the operation reported would hang here, which is what this case is there to catch.",
-      "program": { "tag": "callback" },
-      "expected": {
-        "kind": "defect",
-        "message": "the computation parked and nothing woke it"
-      }
-    },
-
     {
       "name": "a host that supplies nothing is a defect and not a typed failure",
       "why": "A row with no entry the program asked for is a bug in the host, and a bug is a defect, because a program cannot be asked to handle a host that did not supply what it declared. The defect message names the missing service key.",
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "key": "clock" },
-        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
+        "with": {
+          "tag": "field",
+          "of": {
+            "tag": "arg"
+          },
+          "name": "hour"
+        }
       },
       "expected": {
         "kind": "defect",
@@ -584,11 +1175,28 @@
     {
       "name": "a host that supplies another primitive is still a defect",
       "why": "The row is looked up, not searched for anything that might do. A port that returned the one entry it had for any read reports a success here instead of a defect, and the message shows which primitive was asked for.",
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "key": "log" },
-        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
+        "of": {
+          "tag": "service",
+          "key": "log"
+        },
+        "with": {
+          "tag": "field",
+          "of": {
+            "tag": "arg"
+          },
+          "name": "level"
+        }
       },
       "expected": {
         "kind": "defect",
@@ -598,67 +1206,156 @@
     {
       "name": "a primitive is read from the host's row by its type and by its key",
       "why": "The positive half of the lookup shows the runtime reads the key the program supplied.",
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "key": "clock" },
-        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
+        "with": {
+          "tag": "field",
+          "of": {
+            "tag": "arg"
+          },
+          "name": "hour"
+        }
       },
-      "expected": { "kind": "success", "value": 9 }
+      "expected": {
+        "kind": "success",
+        "value": 9
+      }
     },
     {
       "name": "the innermost provide shadows the host's primitive",
       "why": "A provided value is nearer than the host's own, and a row is a stack, so the inner declaration wins. A port that searched the row from the bottom reports the host's 9 here.",
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "provide",
         "key": "clock",
-        "value": { "tag": "Clock", "hour": 2 },
+        "value": {
+          "tag": "Clock",
+          "hour": 2
+        },
         "of": {
           "tag": "map",
-          "of": { "tag": "service", "key": "clock" },
-          "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          "of": {
+            "tag": "service",
+            "key": "clock"
+          },
+          "with": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "hour"
+          }
         }
       },
-      "expected": { "kind": "success", "value": 2 }
+      "expected": {
+        "kind": "success",
+        "value": 2
+      }
     },
     {
       "name": "an inner provide shadows an outer one of the same primitive",
       "why": "Two provided values of the same name must resolve to the innermost, and reading the row by a name with no type to fall back on still has to get that right. A port that pushed onto a queue reports 1 here.",
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "provide",
         "key": "clock",
-        "value": { "tag": "Clock", "hour": 1 },
+        "value": {
+          "tag": "Clock",
+          "hour": 1
+        },
         "of": {
           "tag": "provide",
           "key": "clock",
-          "value": { "tag": "Clock", "hour": 2 },
+          "value": {
+            "tag": "Clock",
+            "hour": 2
+          },
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": 2 }
+      "expected": {
+        "kind": "success",
+        "value": 2
+      }
     },
     {
       "name": "a provided primitive does not outlive the scope that pushed it",
       "why": "The pop is the bracket's release, so a provided value is gone once its scope is, and the read after the scope finds the host's 9 and not the provided 7. A port that pushed without a matching pop reports 7 here.",
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "flatMap",
         "of": {
           "tag": "provide",
           "key": "clock",
-          "value": { "tag": "Clock", "hour": 7 },
+          "value": {
+            "tag": "Clock",
+            "hour": 7
+          },
           "of": {
             "tag": "flatMap",
-            "of": { "tag": "service", "key": "clock" },
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
             "then": {
               "note": "inside",
-              "return": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+              "return": {
+                "tag": "field",
+                "of": {
+                  "tag": "arg"
+                },
+                "name": "hour"
+              }
             }
           }
         },
@@ -666,27 +1363,51 @@
           "note": "outside",
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": 9, "order": ["inside", "outside"] }
+      "expected": {
+        "kind": "success",
+        "value": 9,
+        "order": [
+          "inside",
+          "outside"
+        ]
+      }
     },
-
     {
       "name": "onInterrupt runs its finalizer on an interruption and the interruption is the exit",
       "why": "The cleanup for a cancellation that will not run the rest of the program. The finalizer runs once, and the cancellation is still the exit after it.",
       "program": {
         "tag": "onInterrupt",
-        "of": { "tag": "interrupt" },
-        "finalizer": { "tag": "note", "name": "finalizer" }
+        "of": {
+          "tag": "interrupt"
+        },
+        "finalizer": {
+          "tag": "note",
+          "name": "finalizer"
+        }
       },
       "expected": {
         "kind": "interruption",
         "by": 1,
-        "releases": { "finalizer": 1 },
-        "order": ["finalizer"]
+        "releases": {
+          "finalizer": 1
+        },
+        "order": [
+          "finalizer"
+        ]
       }
     },
     {
@@ -694,13 +1415,21 @@
       "why": "A finalizer is for a cancellation and nothing else, so a program that ran to the end did not need one. A port that ran the finalizer on every path reports a count of one here.",
       "program": {
         "tag": "onInterrupt",
-        "of": { "tag": "succeed", "value": "done" },
-        "finalizer": { "tag": "note", "name": "finalizer" }
+        "of": {
+          "tag": "succeed",
+          "value": "done"
+        },
+        "finalizer": {
+          "tag": "note",
+          "name": "finalizer"
+        }
       },
       "expected": {
         "kind": "success",
         "value": "done",
-        "releases": { "finalizer": 0 },
+        "releases": {
+          "finalizer": 0
+        },
         "order": []
       }
     },
@@ -755,26 +1484,58 @@
     {
       "name": "Ref.get returns the cell value",
       "why": "The cell created with 7 returns 7 from get.",
-      "program": { "tag": "ref", "name": "get", "value": 7, "by": 9 },
-      "expected": { "kind": "success", "value": 7 }
+      "program": {
+        "tag": "ref",
+        "name": "get",
+        "value": 7,
+        "by": 9
+      },
+      "expected": {
+        "kind": "success",
+        "value": 7
+      }
     },
     {
       "name": "Ref.set changes the value returned by Ref.get",
       "why": "A set to 9 is visible to a following get on the same cell.",
-      "program": { "tag": "ref", "name": "set", "value": 7, "by": 9 },
-      "expected": { "kind": "success", "value": 9 }
+      "program": {
+        "tag": "ref",
+        "name": "set",
+        "value": 7,
+        "by": 9
+      },
+      "expected": {
+        "kind": "success",
+        "value": 9
+      }
     },
     {
       "name": "Ref.eq is true for the same cell",
       "why": "Physical equality recognizes a cell compared with itself.",
-      "program": { "tag": "ref", "name": "eq-same", "value": 7, "by": 9 },
-      "expected": { "kind": "success", "value": true }
+      "program": {
+        "tag": "ref",
+        "name": "eq-same",
+        "value": 7,
+        "by": 9
+      },
+      "expected": {
+        "kind": "success",
+        "value": true
+      }
     },
     {
       "name": "Ref.eq is false for distinct cells with equal values",
       "why": "Structural equality would return true here; the cell operation must compare identity.",
-      "program": { "tag": "ref", "name": "eq-distinct", "value": 7, "by": 9 },
-      "expected": { "kind": "success", "value": false }
+      "program": {
+        "tag": "ref",
+        "name": "eq-distinct",
+        "value": 7,
+        "by": 9
+      },
+      "expected": {
+        "kind": "success",
+        "value": false
+      }
     },
     {
       "name": "observed: a failure the second of two catchTags handles reports raised, passed, caught",
@@ -784,20 +1545,49 @@
         "tag": "catchTag",
         "of": {
           "tag": "catchTag",
-          "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
+          "of": {
+            "tag": "fail",
+            "error": {
+              "tag": "NotFound",
+              "key": "quill"
+            }
+          },
           "on": "Invalid",
-          "then": { "return": { "tag": "succeed", "value": "wrong" } }
+          "then": {
+            "return": {
+              "tag": "succeed",
+              "value": "wrong"
+            }
+          }
         },
         "on": "NotFound",
-        "then": { "return": { "tag": "succeed", "value": "recovered" } }
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "recovered"
+          }
+        }
       },
       "expected": {
         "kind": "success",
         "value": "recovered",
         "events": [
-          { "kind": "raised", "value": { "tag": "NotFound", "key": "quill" } },
-          { "kind": "passed", "tag": "NotFound", "handles": "Invalid" },
-          { "kind": "caught", "tag": "NotFound" }
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "NotFound",
+              "key": "quill"
+            }
+          },
+          {
+            "kind": "passed",
+            "tag": "NotFound",
+            "handles": "Invalid"
+          },
+          {
+            "kind": "caught",
+            "tag": "NotFound"
+          }
         ]
       }
     },
@@ -809,20 +1599,53 @@
         "tag": "catchTag",
         "of": {
           "tag": "catchTag",
-          "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "empty" } },
+          "of": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "empty"
+            }
+          },
           "on": "NotFound",
-          "then": { "return": { "tag": "succeed", "value": "wrong" } }
+          "then": {
+            "return": {
+              "tag": "succeed",
+              "value": "wrong"
+            }
+          }
         },
         "on": "Timeout",
-        "then": { "return": { "tag": "succeed", "value": "wrong" } }
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "wrong"
+          }
+        }
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "empty" },
+        "value": {
+          "tag": "Invalid",
+          "why": "empty"
+        },
         "events": [
-          { "kind": "raised", "value": { "tag": "Invalid", "why": "empty" } },
-          { "kind": "passed", "tag": "Invalid", "handles": "NotFound" },
-          { "kind": "passed", "tag": "Invalid", "handles": "Timeout" }
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "Invalid",
+              "why": "empty"
+            }
+          },
+          {
+            "kind": "passed",
+            "tag": "Invalid",
+            "handles": "NotFound"
+          },
+          {
+            "kind": "passed",
+            "tag": "Invalid",
+            "handles": "Timeout"
+          }
         ]
       }
     },
@@ -832,30 +1655,66 @@
       "observed": true,
       "program": {
         "tag": "catchTag",
-        "of": { "tag": "die", "defect": "a bug" },
+        "of": {
+          "tag": "die",
+          "defect": "a bug"
+        },
         "on": "NotFound",
-        "then": { "return": { "tag": "succeed", "value": "wrong" } }
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "wrong"
+          }
+        }
       },
       "expected": {
         "kind": "defect",
         "value": "a bug",
-        "events": [{ "kind": "raised", "value": "a bug", "defect": true }]
+        "events": [
+          {
+            "kind": "raised",
+            "value": "a bug",
+            "defect": true
+          }
+        ]
       }
     },
     {
       "name": "observed: a service read reports a lookup labelled with what it reads",
       "why": "A service lookup reports the key it read. A runner that omitted the lookup, or reported it only on a miss, would fail this case.",
       "observed": true,
-      "services": [{ "key": "clock", "value": { "tag": "Clock", "hour": 9 } }],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
       "program": {
         "tag": "map",
-        "of": { "tag": "service", "key": "clock" },
-        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
+        "with": {
+          "tag": "field",
+          "of": {
+            "tag": "arg"
+          },
+          "name": "hour"
+        }
       },
       "expected": {
         "kind": "success",
         "value": 9,
-        "events": [{ "kind": "lookup", "label": "clock" }]
+        "events": [
+          {
+            "kind": "lookup",
+            "label": "clock"
+          }
+        ]
       }
     },
     {
@@ -868,21 +1727,53 @@
           "tag": "flatMap",
           "of": {
             "tag": "flatMap",
-            "of": { "tag": "fail", "error": { "tag": "NotFound", "key": "quill" } },
-            "then": { "note": "first", "return": { "tag": "succeed", "value": 1 } }
+            "of": {
+              "tag": "fail",
+              "error": {
+                "tag": "NotFound",
+                "key": "quill"
+              }
+            },
+            "then": {
+              "note": "first",
+              "return": {
+                "tag": "succeed",
+                "value": 1
+              }
+            }
           },
-          "then": { "note": "second", "return": { "tag": "succeed", "value": 2 } }
+          "then": {
+            "note": "second",
+            "return": {
+              "tag": "succeed",
+              "value": 2
+            }
+          }
         },
         "on": "NotFound",
-        "then": { "return": { "tag": "succeed", "value": "recovered" } }
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "recovered"
+          }
+        }
       },
       "expected": {
         "kind": "success",
         "value": "recovered",
         "order": [],
         "events": [
-          { "kind": "raised", "value": { "tag": "NotFound", "key": "quill" } },
-          { "kind": "caught", "tag": "NotFound" }
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "NotFound",
+              "key": "quill"
+            }
+          },
+          {
+            "kind": "caught",
+            "tag": "NotFound"
+          }
         ]
       }
     },
@@ -2118,22 +3009,46 @@
           "program": {
             "tag": "note",
             "name": "build",
-            "then": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } }
+            "then": {
+              "tag": "succeed",
+              "value": {
+                "tag": "Clock",
+                "hour": 4
+              }
+            }
           }
         }
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "key": "clock" },
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+      "expected": {
+        "kind": "success",
+        "value": 4,
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "a default resource releases after main finishes",
@@ -2145,41 +3060,72 @@
             "tag": "flatMap",
             "of": {
               "tag": "acquireRelease",
-              "acquire": { "tag": "succeed", "value": "resource" },
+              "acquire": {
+                "tag": "succeed",
+                "value": "resource"
+              },
               "release": {
                 "tag": "note",
                 "name": "default release",
-                "then": { "tag": "succeed", "value": null }
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
               }
             },
             "then": {
-              "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 3 } }
+              "return": {
+                "tag": "succeed",
+                "value": {
+                  "tag": "Clock",
+                  "hour": 3
+                }
+              }
             }
           }
         }
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "key": "clock" },
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
         "then": {
           "return": {
             "tag": "note",
             "name": "main body",
-            "then": { "tag": "succeed", "value": 3 }
+            "then": {
+              "tag": "succeed",
+              "value": 3
+            }
           }
         }
       },
       "expected": {
         "kind": "success",
         "value": 3,
-        "releases": { "default release": 1 },
-        "order": ["main body", "default release"]
+        "releases": {
+          "default release": 1
+        },
+        "order": [
+          "main body",
+          "default release"
+        ]
       }
     },
     {
       "name": "a default build ignores the first reader's provide context",
       "why": "The default reads the host Log while main first requests it inside a provide that shadows Log, then main reads it again outside. The default sees host state in either fiber context and the one memoized Clock carries that observation to both reads.",
-      "services": [{ "key": "log", "value": { "tag": "Log", "level": 9 } }],
+      "services": [
+        {
+          "key": "log",
+          "value": {
+            "tag": "Log",
+            "level": 9
+          }
+        }
+      ],
       "defaults": [
         {
           "key": "clock",
@@ -2188,8 +3134,20 @@
             "name": "build",
             "then": {
               "tag": "map",
-              "of": { "tag": "service", "key": "log" },
-              "with": { "tag": "clock", "of": { "tag": "field", "of": { "tag": "arg" }, "name": "level" } }
+              "of": {
+                "tag": "service",
+                "key": "log"
+              },
+              "with": {
+                "tag": "clock",
+                "of": {
+                  "tag": "field",
+                  "of": {
+                    "tag": "arg"
+                  },
+                  "name": "level"
+                }
+              }
             }
           }
         }
@@ -2199,18 +3157,39 @@
         "of": {
           "tag": "provide",
           "key": "log",
-          "value": { "tag": "Log", "level": 1 },
-          "of": { "tag": "service", "key": "clock" }
+          "value": {
+            "tag": "Log",
+            "level": 1
+          },
+          "of": {
+            "tag": "service",
+            "key": "clock"
+          }
         },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": 9, "order": ["build"] }
+      "expected": {
+        "kind": "success",
+        "value": 9,
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "a scripted main releases a default resource after its body",
@@ -2222,41 +3201,81 @@
             "tag": "flatMap",
             "of": {
               "tag": "acquireRelease",
-              "acquire": { "tag": "succeed", "value": "resource" },
+              "acquire": {
+                "tag": "succeed",
+                "value": "resource"
+              },
               "release": {
                 "tag": "note",
                 "name": "default release",
-                "then": { "tag": "succeed", "value": null }
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
               }
             },
             "then": {
-              "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 3 } }
+              "return": {
+                "tag": "succeed",
+                "value": {
+                  "tag": "Clock",
+                  "hour": 3
+                }
+              }
             }
           }
         }
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "key": "clock" },
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
         "then": {
           "return": {
             "tag": "flatMap",
             "of": {
               "tag": "note",
               "name": "main body",
-              "then": { "tag": "succeed", "value": null }
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
             },
-            "then": { "return": { "tag": "callback", "name": "main" } }
+            "then": {
+              "return": {
+                "tag": "callback",
+                "name": "main"
+              }
+            }
           }
         }
       },
-      "script": [{ "wake": { "name": "main", "value": null } }],
+      "script": [
+        {
+          "wake": {
+            "name": "main",
+            "value": null
+          }
+        }
+      ],
       "expected": {
         "kind": "success",
         "value": null,
-        "releases": { "default release": 1 },
-        "releasesAfterEachRun": { "default release": [0, 1] },
-        "order": ["main body", "default release"]
+        "releases": {
+          "default release": 1
+        },
+        "releasesAfterEachRun": {
+          "default release": [
+            0,
+            1
+          ]
+        },
+        "order": [
+          "main body",
+          "default release"
+        ]
       }
     },
     {
@@ -2270,8 +3289,19 @@
             "name": "build",
             "then": {
               "tag": "flatMap",
-              "of": { "tag": "callback", "name": "layer" },
-              "then": { "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } } }
+              "of": {
+                "tag": "callback",
+                "name": "layer"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": {
+                    "tag": "Clock",
+                    "hour": 4
+                  }
+                }
+              }
             }
           }
         }
@@ -2283,8 +3313,17 @@
           "name": "a",
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         },
         "then": {
@@ -2295,22 +3334,52 @@
               "name": "b",
               "of": {
                 "tag": "map",
-                "of": { "tag": "service", "key": "clock" },
-                "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+                "of": {
+                  "tag": "service",
+                  "key": "clock"
+                },
+                "with": {
+                  "tag": "field",
+                  "of": {
+                    "tag": "arg"
+                  },
+                  "name": "hour"
+                }
               }
             },
             "then": {
               "return": {
                 "tag": "flatMap",
-                "of": { "tag": "join", "name": "a" },
-                "then": { "return": { "tag": "join", "name": "b" } }
+                "of": {
+                  "tag": "join",
+                  "name": "a"
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "b"
+                  }
+                }
               }
             }
           }
         }
       },
-      "script": [{ "wake": { "name": "layer", "value": null } }],
-      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+      "script": [
+        {
+          "wake": {
+            "name": "layer",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": 4,
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "interrupting the first reader leaves the default build available",
@@ -2323,8 +3392,19 @@
             "name": "build",
             "then": {
               "tag": "flatMap",
-              "of": { "tag": "callback", "name": "layer" },
-              "then": { "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } } }
+              "of": {
+                "tag": "callback",
+                "name": "layer"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": {
+                    "tag": "Clock",
+                    "hour": 4
+                  }
+                }
+              }
             }
           }
         }
@@ -2336,18 +3416,33 @@
           "name": "first",
           "of": {
             "tag": "map",
-            "of": { "tag": "service", "key": "clock" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
           }
         },
         "then": {
           "return": {
             "tag": "flatMap",
-            "of": { "tag": "callback", "name": "gate" },
+            "of": {
+              "tag": "callback",
+              "name": "gate"
+            },
             "then": {
               "return": {
                 "tag": "flatMap",
-                "of": { "tag": "interruptFiber", "name": "first" },
+                "of": {
+                  "tag": "interruptFiber",
+                  "name": "first"
+                },
                 "then": {
                   "return": {
                     "tag": "flatMap",
@@ -2356,8 +3451,17 @@
                       "name": "second",
                       "of": {
                         "tag": "map",
-                        "of": { "tag": "service", "key": "clock" },
-                        "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+                        "of": {
+                          "tag": "service",
+                          "key": "clock"
+                        },
+                        "with": {
+                          "tag": "field",
+                          "of": {
+                            "tag": "arg"
+                          },
+                          "name": "hour"
+                        }
                       }
                     },
                     "then": {
@@ -2374,10 +3478,26 @@
         }
       },
       "script": [
-        { "wake": { "name": "gate", "value": null } },
-        { "wake": { "name": "layer", "value": null } }
+        {
+          "wake": {
+            "name": "gate",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "layer",
+            "value": null
+          }
+        }
       ],
-      "expected": { "kind": "success", "value": 4, "order": ["build"] }
+      "expected": {
+        "kind": "success",
+        "value": 4,
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "one default layer that provides two services builds once",
@@ -2386,26 +3506,76 @@
         {
           "key": "clock",
           "layer": "clock-and-log",
-          "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "succeed",
+              "value": {
+                "clock": {
+                  "tag": "Clock",
+                  "hour": 4
+                },
+                "log": {
+                  "tag": "Log",
+                  "level": 2
+                }
+              }
+            }
+          }
         },
         {
           "key": "log",
           "layer": "clock-and-log",
-          "program": { "tag": "note", "name": "build", "then": { "tag": "succeed", "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } } } }
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "succeed",
+              "value": {
+                "clock": {
+                  "tag": "Clock",
+                  "hour": 4
+                },
+                "log": {
+                  "tag": "Log",
+                  "level": 2
+                }
+              }
+            }
+          }
         }
       ],
       "program": {
         "tag": "flatMap",
-        "of": { "tag": "service", "key": "clock" },
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
         "then": {
           "return": {
             "tag": "map",
-            "of": { "tag": "service", "key": "log" },
-            "with": { "tag": "field", "of": { "tag": "arg" }, "name": "level" }
+            "of": {
+              "tag": "service",
+              "key": "log"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "level"
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": 2, "order": ["build"] }
+      "expected": {
+        "kind": "success",
+        "value": 2,
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "an explicit provide shadows the default",
@@ -2416,21 +3586,43 @@
           "program": {
             "tag": "note",
             "name": "build",
-            "then": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } }
+            "then": {
+              "tag": "succeed",
+              "value": {
+                "tag": "Clock",
+                "hour": 4
+              }
+            }
           }
         }
       ],
       "program": {
         "tag": "provide",
         "key": "clock",
-        "value": { "tag": "Clock", "hour": 7 },
+        "value": {
+          "tag": "Clock",
+          "hour": 7
+        },
         "of": {
           "tag": "map",
-          "of": { "tag": "service", "key": "clock" },
-          "with": { "tag": "field", "of": { "tag": "arg" }, "name": "hour" }
+          "of": {
+            "tag": "service",
+            "key": "clock"
+          },
+          "with": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "hour"
+          }
         }
       },
-      "expected": { "kind": "success", "value": 7, "order": [] }
+      "expected": {
+        "kind": "success",
+        "value": 7,
+        "order": []
+      }
     },
     {
       "name": "a failing default build fails later readers without retry",
@@ -2441,22 +3633,45 @@
           "program": {
             "tag": "note",
             "name": "build",
-            "then": { "tag": "fail", "error": { "tag": "Invalid", "why": "no clock" } }
+            "then": {
+              "tag": "fail",
+              "error": {
+                "tag": "Invalid",
+                "why": "no clock"
+              }
+            }
           }
         }
       ],
       "program": {
         "tag": "catch",
-        "of": { "tag": "service", "key": "clock" },
+        "of": {
+          "tag": "service",
+          "key": "clock"
+        },
         "then": {
           "return": {
             "tag": "catch",
-            "of": { "tag": "service", "key": "clock" },
-            "then": { "return": { "tag": "succeed", "value": "same" } }
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "then": {
+              "return": {
+                "tag": "succeed",
+                "value": "same"
+              }
+            }
           }
         }
       },
-      "expected": { "kind": "success", "value": "same", "order": ["build"] }
+      "expected": {
+        "kind": "success",
+        "value": "same",
+        "order": [
+          "build"
+        ]
+      }
     },
     {
       "name": "all collects bounded effects in input order",
@@ -2466,12 +3681,28 @@
         "concurrency": "bounded",
         "limit": 2,
         "effects": [
-          { "tag": "succeed", "value": 1 },
-          { "tag": "succeed", "value": 2 },
-          { "tag": "succeed", "value": 3 }
+          {
+            "tag": "succeed",
+            "value": 1
+          },
+          {
+            "tag": "succeed",
+            "value": 2
+          },
+          {
+            "tag": "succeed",
+            "value": 3
+          }
         ]
       },
-      "expected": { "kind": "success", "value": [1, 2, 3] }
+      "expected": {
+        "kind": "success",
+        "value": [
+          1,
+          2,
+          3
+        ]
+      }
     },
     {
       "name": "all failure interrupts started work and skips the remaining effects",
@@ -2481,15 +3712,41 @@
         "concurrency": "bounded",
         "limit": 2,
         "effects": [
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "stop" } },
-          { "tag": "note", "name": "queued sibling started", "then": { "tag": "succeed", "value": 2 } },
-          { "tag": "note", "name": "unstarted item started", "then": { "tag": "succeed", "value": 3 } }
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "stop"
+            }
+          },
+          {
+            "tag": "note",
+            "name": "queued sibling started",
+            "then": {
+              "tag": "succeed",
+              "value": 2
+            }
+          },
+          {
+            "tag": "note",
+            "name": "unstarted item started",
+            "then": {
+              "tag": "succeed",
+              "value": 3
+            }
+          }
         ]
       },
       "expected": {
         "kind": "typed-failure",
-        "value": { "tag": "Invalid", "why": "stop" },
-        "releases": { "queued sibling started": 0, "unstarted item started": 0 }
+        "value": {
+          "tag": "Invalid",
+          "why": "stop"
+        },
+        "releases": {
+          "queued sibling started": 0,
+          "unstarted item started": 0
+        }
       }
     },
     {
@@ -2504,29 +3761,93 @@
           "effects": [
             {
               "tag": "onInterrupt",
-              "of": { "tag": "callback", "name": "left child" },
-              "finalizer": { "tag": "note", "name": "left interrupted", "then": { "tag": "succeed", "value": null } }
+              "of": {
+                "tag": "callback",
+                "name": "left child"
+              },
+              "finalizer": {
+                "tag": "note",
+                "name": "left interrupted",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
             },
             {
               "tag": "onInterrupt",
-              "of": { "tag": "callback", "name": "right child" },
-              "finalizer": { "tag": "note", "name": "right interrupted", "then": { "tag": "succeed", "value": null } }
+              "of": {
+                "tag": "callback",
+                "name": "right child"
+              },
+              "finalizer": {
+                "tag": "note",
+                "name": "right interrupted",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
             },
-            { "tag": "note", "name": "third child started", "then": { "tag": "succeed", "value": 3 } },
-            { "tag": "note", "name": "fourth child started", "then": { "tag": "succeed", "value": 4 } }
+            {
+              "tag": "note",
+              "name": "third child started",
+              "then": {
+                "tag": "succeed",
+                "value": 3
+              }
+            },
+            {
+              "tag": "note",
+              "name": "fourth child started",
+              "then": {
+                "tag": "succeed",
+                "value": 4
+              }
+            }
           ]
         },
         "finalizer": {
           "tag": "flatMap",
-          "of": { "tag": "deferred", "completion": "await", "name": "parent gate" },
-          "then": { "return": { "tag": "note", "name": "parent finalizer completed", "then": { "tag": "succeed", "value": null } } }
+          "of": {
+            "tag": "deferred",
+            "completion": "await",
+            "name": "parent gate"
+          },
+          "then": {
+            "return": {
+              "tag": "note",
+              "name": "parent finalizer completed",
+              "then": {
+                "tag": "succeed",
+                "value": null
+              }
+            }
+          }
         }
       },
       "script": [
-        { "cancel": true },
-        { "wake": { "name": "left child", "value": 1 } },
-        { "wake": { "name": "right child", "value": 2 } },
-        { "wake": { "name": "parent gate", "value": null } }
+        {
+          "cancel": true
+        },
+        {
+          "wake": {
+            "name": "left child",
+            "value": 1
+          }
+        },
+        {
+          "wake": {
+            "name": "right child",
+            "value": 2
+          }
+        },
+        {
+          "wake": {
+            "name": "parent gate",
+            "value": null
+          }
+        }
       ],
       "expected": {
         "kind": "interruption",
@@ -2551,13 +3872,29 @@
           "tag": "forEach",
           "concurrency": "inherit",
           "effects": [
-            { "tag": "succeed", "value": 4 },
-            { "tag": "succeed", "value": 5 },
-            { "tag": "succeed", "value": 6 }
+            {
+              "tag": "succeed",
+              "value": 4
+            },
+            {
+              "tag": "succeed",
+              "value": 5
+            },
+            {
+              "tag": "succeed",
+              "value": 6
+            }
           ]
         }
       },
-      "expected": { "kind": "success", "value": [4, 5, 6] }
+      "expected": {
+        "kind": "success",
+        "value": [
+          4,
+          5,
+          6
+        ]
+      }
     },
     {
       "name": "nested Inherit keeps the enclosing Bounded limit",
@@ -2575,45 +3912,121 @@
             "effects": [
               {
                 "tag": "flatMap",
-                "of": { "tag": "note", "name": "started 0", "then": { "tag": "succeed", "value": null } },
+                "of": {
+                  "tag": "note",
+                  "name": "started 0",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                },
                 "then": {
                   "return": {
                     "tag": "flatMap",
-                    "of": { "tag": "callback", "name": "gate 0" },
-                    "then": { "return": { "tag": "note", "name": "finished 0", "then": { "tag": "succeed", "value": 0 } } }
+                    "of": {
+                      "tag": "callback",
+                      "name": "gate 0"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "finished 0",
+                        "then": {
+                          "tag": "succeed",
+                          "value": 0
+                        }
+                      }
+                    }
                   }
                 }
               },
               {
                 "tag": "flatMap",
-                "of": { "tag": "note", "name": "started 1", "then": { "tag": "succeed", "value": null } },
+                "of": {
+                  "tag": "note",
+                  "name": "started 1",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                },
                 "then": {
                   "return": {
                     "tag": "flatMap",
-                    "of": { "tag": "callback", "name": "gate 1" },
-                    "then": { "return": { "tag": "note", "name": "finished 1", "then": { "tag": "succeed", "value": 1 } } }
+                    "of": {
+                      "tag": "callback",
+                      "name": "gate 1"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "finished 1",
+                        "then": {
+                          "tag": "succeed",
+                          "value": 1
+                        }
+                      }
+                    }
                   }
                 }
               },
               {
                 "tag": "flatMap",
-                "of": { "tag": "note", "name": "started 2", "then": { "tag": "succeed", "value": null } },
+                "of": {
+                  "tag": "note",
+                  "name": "started 2",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                },
                 "then": {
                   "return": {
                     "tag": "flatMap",
-                    "of": { "tag": "callback", "name": "gate 2" },
-                    "then": { "return": { "tag": "note", "name": "finished 2", "then": { "tag": "succeed", "value": 2 } } }
+                    "of": {
+                      "tag": "callback",
+                      "name": "gate 2"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "finished 2",
+                        "then": {
+                          "tag": "succeed",
+                          "value": 2
+                        }
+                      }
+                    }
                   }
                 }
               },
               {
                 "tag": "flatMap",
-                "of": { "tag": "note", "name": "started 3", "then": { "tag": "succeed", "value": null } },
+                "of": {
+                  "tag": "note",
+                  "name": "started 3",
+                  "then": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                },
                 "then": {
                   "return": {
                     "tag": "flatMap",
-                    "of": { "tag": "callback", "name": "gate 3" },
-                    "then": { "return": { "tag": "note", "name": "finished 3", "then": { "tag": "succeed", "value": 3 } } }
+                    "of": {
+                      "tag": "callback",
+                      "name": "gate 3"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "finished 3",
+                        "then": {
+                          "tag": "succeed",
+                          "value": 3
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -2622,15 +4035,49 @@
         }
       },
       "script": [
-        { "wake": { "name": "gate 0", "value": null } },
-        { "wake": { "name": "gate 1", "value": null } },
-        { "wake": { "name": "gate 2", "value": null } },
-        { "wake": { "name": "gate 3", "value": null } }
+        {
+          "wake": {
+            "name": "gate 0",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "gate 1",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "gate 2",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "gate 3",
+            "value": null
+          }
+        }
       ],
       "expected": {
         "kind": "success",
-        "value": [0, 1, 2, 3],
-        "order": ["started 0", "started 1", "started 2", "started 3", "finished 0", "finished 1", "finished 2", "finished 3"],
+        "value": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "order": [
+          "started 0",
+          "started 1",
+          "started 2",
+          "started 3",
+          "finished 0",
+          "finished 1",
+          "finished 2",
+          "finished 3"
+        ],
         "releases": {
           "started 0": 1,
           "started 1": 1,
@@ -2642,14 +4089,62 @@
           "finished 3": 1
         },
         "releasesAfterEachRun": {
-          "started 0": [1, 1, 1, 1, 1],
-          "started 1": [1, 1, 1, 1, 1],
-          "started 2": [1, 1, 1, 1, 1],
-          "started 3": [1, 1, 1, 1, 1],
-          "finished 0": [0, 1, 1, 1, 1],
-          "finished 1": [0, 0, 1, 1, 1],
-          "finished 2": [0, 0, 0, 1, 1],
-          "finished 3": [0, 0, 0, 0, 1]
+          "started 0": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "started 1": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "started 2": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "started 3": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "finished 0": [
+            0,
+            1,
+            1,
+            1,
+            1
+          ],
+          "finished 1": [
+            0,
+            0,
+            1,
+            1,
+            1
+          ],
+          "finished 2": [
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "finished 3": [
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
         }
       }
     },
@@ -2660,19 +4155,48 @@
         "tag": "allResults",
         "concurrency": "unbounded",
         "effects": [
-          { "tag": "succeed", "value": 7 },
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "typed" } },
-          { "tag": "die", "defect": "bug" },
-          { "tag": "interrupt" }
+          {
+            "tag": "succeed",
+            "value": 7
+          },
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "typed"
+            }
+          },
+          {
+            "tag": "die",
+            "defect": "bug"
+          },
+          {
+            "tag": "interrupt"
+          }
         ]
       },
       "expected": {
         "kind": "success",
         "value": [
-          { "kind": "success", "value": 7 },
-          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "typed" } },
-          { "kind": "defect", "value": "bug" },
-          { "kind": "interruption", "by": 5 }
+          {
+            "kind": "success",
+            "value": 7
+          },
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "typed"
+            }
+          },
+          {
+            "kind": "defect",
+            "value": "bug"
+          },
+          {
+            "kind": "interruption",
+            "by": 5
+          }
         ]
       }
     },
@@ -2684,11 +4208,20 @@
         "concurrency": "bounded",
         "limit": 2,
         "effects": [
-          { "tag": "succeed", "value": 33 },
-          { "tag": "succeed", "value": 9 }
+          {
+            "tag": "succeed",
+            "value": 33
+          },
+          {
+            "tag": "succeed",
+            "value": 9
+          }
         ]
       },
-      "expected": { "kind": "success", "value": 42 }
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
     },
     {
       "name": "race waits past a failure for the first success",
@@ -2697,11 +4230,23 @@
         "tag": "race",
         "concurrency": "unbounded",
         "effects": [
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "early" } },
-          { "tag": "succeed", "value": 42 }
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "early"
+            }
+          },
+          {
+            "tag": "succeed",
+            "value": 42
+          }
         ]
       },
-      "expected": { "kind": "success", "value": 42 }
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
     },
     {
       "name": "raceAll retains every failure when no effect succeeds",
@@ -2710,15 +4255,39 @@
         "tag": "raceAll",
         "concurrency": "unbounded",
         "effects": [
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "left" } },
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "right" } }
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "left"
+            }
+          },
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "right"
+            }
+          }
         ]
       },
       "expected": {
         "kind": "multi-cause",
         "reasons": [
-          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "left" } },
-          { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "right" } }
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "left"
+            }
+          },
+          {
+            "kind": "typed-failure",
+            "value": {
+              "tag": "Invalid",
+              "why": "right"
+            }
+          }
         ]
       }
     },
@@ -2729,11 +4298,26 @@
         "tag": "raceFirst",
         "concurrency": "unbounded",
         "effects": [
-          { "tag": "fail", "error": { "tag": "Invalid", "why": "first" } },
-          { "tag": "succeed", "value": 9 }
+          {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "first"
+            }
+          },
+          {
+            "tag": "succeed",
+            "value": 9
+          }
         ]
       },
-      "expected": { "kind": "typed-failure", "value": { "tag": "Invalid", "why": "first" } }
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "first"
+        }
+      }
     },
     {
       "name": "orDie makes a failing service default a defect",
@@ -2743,14 +4327,464 @@
           "key": "clock",
           "program": {
             "tag": "orDie",
-            "of": { "tag": "fail", "error": { "tag": "Invalid", "why": "default build failed" } }
+            "of": {
+              "tag": "fail",
+              "error": {
+                "tag": "Invalid",
+                "why": "default build failed"
+              }
+            }
           }
         }
       ],
-      "program": { "tag": "service", "key": "clock" },
+      "program": {
+        "tag": "service",
+        "key": "clock"
+      },
       "expected": {
         "kind": "defect",
         "message": "[object Object]"
+      }
+    },
+    {
+      "name": "a computation that parks on a deferred nobody completes is a defect",
+      "why": "Nothing outside the machine owes this run an answer: the cell it waits on is inside the machine and nothing completes it, so the run reports a deadlock rather than waiting forever. The host-driven case beside it is the other half: a host operation that never answers keeps the run waiting, because the host might still answer.",
+      "program": {
+        "tag": "deferred",
+        "completion": "await",
+        "name": "never"
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "the computation parked and nothing woke it"
+      }
+    },
+    {
+      "name": "a host operation the host answers on a later turn carries the program on",
+      "why": "The host drives the scheduler: nothing in this case wakes the fiber, because the host answers on its own turn and the machine comes back for it. A runtime that drained once and gave up reports a parked run here; a runtime that waited on the host would need the run to be woken by hand.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "lateCallback",
+          "value": 41
+        },
+        "then": {
+          "note": "use",
+          "return": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42,
+        "order": [
+          "use"
+        ]
+      }
+    },
+    {
+      "name": "a host operation that fails on a later turn is a typed failure",
+      "why": "A host failure arriving late takes the same channel it would have taken had it arrived before the run parked. The continuation the program attached does not run, so the case asserts an empty order as well.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "lateCallback",
+          "error": {
+            "tag": "Invalid",
+            "why": "read failed"
+          }
+        },
+        "then": {
+          "note": "use",
+          "return": {
+            "tag": "succeed",
+            "value": null
+          }
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "read failed"
+        },
+        "order": []
+      }
+    },
+    {
+      "name": "a value already in hand is adopted as a success",
+      "why": "The boundary tests a host answer for a thenable once per call, so an answer that is already a value costs no wait at all. A runtime that always parked would report this as a parked computation.",
+      "program": {
+        "tag": "adopt",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
+    },
+    {
+      "name": "a promise that answers later is adopted as its value",
+      "why": "The promise answers on a later turn, and the run waits for it. This is the ordinary foreign call: the host owes the run a value and the value arrives.",
+      "program": {
+        "tag": "adopt",
+        "promise": "resolve",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
+    },
+    {
+      "name": "a rejected promise is a typed JsError failure when the declared E holds JsError",
+      "why": "A rejection is one failure channel in JavaScript and two in Quill, so only the declared error type can say which. With JsError in the declared E the rejection is a typed failure a program can handle, carrying the name, the message and the original value the host raised.",
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "adopt",
+          "promise": "reject",
+          "error": {
+            "tag": "JsError",
+            "name": "NetworkError",
+            "message": "offline"
+          }
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "message"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "offline",
+        "order": [
+          "handled"
+        ]
+      }
+    },
+    {
+      "name": "a rejected promise is a JsError defect when the declared E is never",
+      "why": "The same rejection, and the same JsError value, on the other channel. With nothing declared there is no handler a program could reach, so a rejection is a defect: a port that always made it a typed failure would settle this differently.",
+      "program": {
+        "tag": "adopt",
+        "promise": "reject",
+        "as": "defect",
+        "error": {
+          "tag": "JsError",
+          "name": "NetworkError",
+          "message": "offline"
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "[object Object]"
+      }
+    },
+    {
+      "name": "a rejected promise reaches a handler as a JsError carrying its original value",
+      "why": "The JsError is the runtime's own value, so it is projected to the fields a case can state: the name and message the host gave, and that a stack came with it. A JsError that dropped the original value would still render here, which is why the name and message are asserted rather than the whole record.",
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "adopt",
+          "promise": "reject",
+          "error": {
+            "tag": "JsError",
+            "name": "NetworkError",
+            "message": "offline"
+          }
+        },
+        "on": "JsError",
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "succeed",
+            "value": null
+          }
+        }
+      },
+      "observed": true,
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "handled"
+        ],
+        "events": [
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "JsError",
+              "name": "NetworkError",
+              "message": "offline",
+              "hasStack": true
+            }
+          },
+          {
+            "kind": "caught",
+            "tag": "JsError"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a synchronous host throw is a typed JsError failure when the declared E holds JsError",
+      "why": "A throw before the call answers is still one failure channel in JavaScript. With JsError in the declared E it becomes a typed failure, and a program handles it as ordinary Quill code.",
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "captureSync",
+          "error": {
+            "tag": "JsError",
+            "name": "RangeError",
+            "message": "bad host call"
+          }
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "name"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "RangeError",
+        "order": [
+          "handled"
+        ]
+      }
+    },
+    {
+      "name": "a synchronous host throw is a JsError defect when the declared E is never",
+      "why": "The same throw on the other channel. A return type of plain value makes a throw a defect, and the JsError is the defect's payload, so the case asserts what the payload is.",
+      "program": {
+        "tag": "captureSync",
+        "as": "defect",
+        "error": {
+          "tag": "JsError",
+          "name": "RangeError",
+          "message": "bad host call"
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "[object Object]"
+      }
+    },
+    {
+      "name": "a dispatched run reads the service the caller provided",
+      "why": "A function handed to JS runs each call as a fiber of the caller's scheduler, in the caller's Scope, with the caller's row. The value the caller provided is the value the dispatched run reads, which is what makes the run part of the caller's program rather than a fresh one.",
+      "program": {
+        "tag": "provide",
+        "key": "clock",
+        "value": {
+          "tag": "Clock",
+          "hour": 11
+        },
+        "of": {
+          "tag": "dispatch",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "then": {
+              "note": "read",
+              "return": {
+                "tag": "field",
+                "of": {
+                  "tag": "arg"
+                },
+                "name": "hour"
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 11,
+        "order": [
+          "read"
+        ]
+      }
+    },
+    {
+      "name": "a dispatched run sees the scope it was forked into",
+      "why": "The dispatched fiber is forked into the caller's Scope, so it is released when that Scope closes and not before. The run registers a finalizer on the Scope it was given, which is the observable difference between a dispatched fiber and a detached one.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "dispatch",
+            "of": {
+              "tag": "addFinalizer",
+              "finalizer": {
+                "tag": "note",
+                "name": "released",
+                "then": {
+                  "tag": "succeed",
+                  "value": null
+                }
+              }
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "succeed",
+              "value": "dispatched"
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "dispatched",
+        "order": [
+          "released"
+        ]
+      }
+    },
+    {
+      "name": "a deadlock is reported only after the last outstanding host operation ends",
+      "why": "A parked host operation keeps the run alive, because the host may still answer, so the run does not report a deadlock while one is outstanding. The wake below leaves the fiber on a deferred nobody completes, and only then is nothing runnable and nothing outstanding. A runtime that counted a deadlocked Deferred as outstanding would wait here forever.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "lateCallback",
+          "value": null
+        },
+        "then": {
+          "note": "woken",
+          "return": {
+            "tag": "deferred",
+            "completion": "await",
+            "name": "never"
+          }
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "the computation parked and nothing woke it",
+        "order": [
+          "woken"
+        ]
+      }
+    },
+    {
+      "name": "a scripted wake arriving on a later turn carries the program on",
+      "why": "The script drains the machine for one turn of the event loop before it wakes, so the wake lands after the drain that parked the fiber has already finished. This is the case that catches a runtime whose scheduler only runs inside its own stack: nothing here is runnable when the wake arrives, and the run still finishes.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "callback",
+          "name": "read"
+        },
+        "then": {
+          "note": "use",
+          "return": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
+        }
+      },
+      "script": [
+        {
+          "drain": true
+        },
+        {
+          "wake": {
+            "name": "read",
+            "value": 41
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": 42,
+        "order": [
+          "use"
+        ]
+      }
+    },
+    {
+      "name": "a dispatcher handed to the harness runs a call after main parked",
+      "why": "The program leaves its dispatcher behind and parks, and JS calls it afterwards, which is the shape D64.2 describes: a function handed to JS runs each call on the caller's scheduler. The call is made from outside the scheduler and its value is reported as dispatched, separately from main's own exit, because the dispatched run is a different fiber.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "makeDispatcher"
+        },
+        "then": {
+          "note": "parked",
+          "return": {
+            "tag": "callback"
+          }
+        }
+      },
+      "script": [
+        {
+          "dispatch": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "then": {
+              "return": {
+                "tag": "field",
+                "of": {
+                  "tag": "arg"
+                },
+                "name": "hour"
+              }
+            }
+          }
+        },
+        {
+          "wake": {
+            "value": null
+          }
+        }
+      ],
+      "services": [
+        {
+          "key": "clock",
+          "value": {
+            "tag": "Clock",
+            "hour": 9
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "dispatched": 9,
+        "order": [
+          "parked"
+        ]
       }
     }
   ]

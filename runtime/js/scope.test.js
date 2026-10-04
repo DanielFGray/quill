@@ -21,7 +21,7 @@ import { invalid, eventLog, value, cause, mustExit, endingEffect } from './fixtu
 // running it. The release of a bracket is called on the release path alone, so the
 // order of the two is what this asserts: a release that is never reached is never
 // called, and one that is reached is called and then runs.
-test('the release is called on the release path and not before', () => {
+test('the release is called on the release path and not before', async () => {
   const log = new eventLog();
   const release = (_resource, _exit) => {
     log.note('release called');
@@ -31,7 +31,7 @@ test('the release is called on the release path and not before', () => {
     });
   };
 
-  const failed = Run(AcquireUseRelease(Succeed('resource'),
+  const failed = await Run(AcquireUseRelease(Succeed('resource'),
     () => Fail(invalid('body failed')),
     release));
   assert.equal(log.order(), 'release called,release ran');
@@ -41,10 +41,10 @@ test('the release is called on the release path and not before', () => {
 // The release of a bracket must run once on every way out, and the count is the
 // assertion: running twice leaks nothing but a second release, and running zero
 // times leaks the resource.
-test('a scope release runs exactly once on every exit path', () => {
+test('a scope release runs exactly once on every exit path', async () => {
   for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
     const log = new eventLog();
-    const exit = Run(AcquireUseRelease(Succeed('resource'),
+    const exit = await Run(AcquireUseRelease(Succeed('resource'),
       () => endingEffect(assert, ending),
       (resource, released) => {
         assert.equal(resource, 'resource');
@@ -73,7 +73,7 @@ test('a scope release runs exactly once on every exit path', () => {
 
 // The release of a nested bracket runs from the inside out, whichever way the inner
 // use ended, because the inner cause is raised again on the way out.
-test('nested scopes release inner then outer on every path', () => {
+test('nested scopes release inner then outer on every path', async () => {
   for (const ending of ['success', 'typed failure', 'defect', 'interruption']) {
     const log = new eventLog();
     const inner = AcquireUseRelease(Succeed('inner'),
@@ -89,7 +89,7 @@ test('nested scopes release inner then outer on every path', () => {
         return Succeed(null);
       });
 
-    Run(outer);
+    await Run(outer);
     assert.equal(log.order(), 'inner release,outer release', ending);
     assert.equal(log.count('inner release'), 1, `${ending}: want the inner release once`);
     assert.equal(log.count('outer release'), 1, `${ending}: want the outer release once`);
@@ -99,9 +99,9 @@ test('nested scopes release inner then outer on every path', () => {
 // A defect raised while the resource is in the hand must not skip the release. The
 // defect and the release are separate steps, so the release is still pending when
 // the defect arrives.
-test('a defect raised inside the use does not skip the release', () => {
+test('a defect raised inside the use does not skip the release', async () => {
   const log = new eventLog();
-  const exit = Run(AcquireUseRelease(Succeed('resource'),
+  const exit = await Run(AcquireUseRelease(Succeed('resource'),
     () => FlatMap(Sync(() => {
       log.note('use');
       return Ok(null);
@@ -117,9 +117,9 @@ test('a defect raised inside the use does not skip the release', () => {
 // A fiber that cancels itself while it is running, with a resource in its hand,
 // still releases it. The interruption is a cause in the flow, and the release is on
 // the failure path of the use.
-test('a self-interrupt mid flight runs the scope release', () => {
+test('a self-interrupt mid flight runs the scope release', async () => {
   const log = new eventLog();
-  const exit = Run(AcquireUseRelease(Succeed('resource'),
+  const exit = await Run(AcquireUseRelease(Succeed('resource'),
     () => FlatMap(Sync(() => {
       log.note('use');
       return Ok(null);
@@ -191,9 +191,9 @@ test('a release is not rerun by the operation it was waiting for', () => {
   assert.ok(cause(assert, mustExit(assert, fiber)).isFailure());
 });
 
-test('a die inside a scope is a defect and the scope still releases', () => {
+test('a die inside a scope is a defect and the scope still releases', async () => {
   let released = 0;
-  const exit = Run(AcquireUseRelease(Succeed('resource'),
+  const exit = await Run(AcquireUseRelease(Succeed('resource'),
     () => Die('a bug'),
     (_resource, _exit) => {
       released++;
@@ -203,9 +203,9 @@ test('a die inside a scope is a defect and the scope still releases', () => {
   assert.ok(cause(assert, exit).isDefect());
 });
 
-test('an interrupt inside a scope is an interruption and the scope still releases', () => {
+test('an interrupt inside a scope is an interruption and the scope still releases', async () => {
   let released = 0;
-  const exit = Run(AcquireUseRelease(Succeed('resource'),
+  const exit = await Run(AcquireUseRelease(Succeed('resource'),
     () => Interrupt(),
     (_resource, _exit) => {
       released++;

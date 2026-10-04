@@ -64,7 +64,7 @@ test('an interruption is a cause and not a typed failure', () => {
   assert.ok(named && by === fiber.id(), `want the interruption to name fiber ${fiber.id()}, got ${by} (named=${named})`);
 });
 
-test('an interrupted awaiter detaches before its target completes', () => {
+test('an interrupted awaiter detaches before its target completes', async () => {
   const scheduler = new Scheduler();
   let completeTarget;
   let continued = false;
@@ -105,11 +105,4 @@ test('fibers on one scheduler have distinct ids', () => {
   const first = scheduler.Fork(Succeed(1));
   const second = scheduler.Fork(Succeed(2));
   assert.notEqual(first.id(), second.id(), 'two fibers share an id');
-});
-
-test('run reports a computation that never finishes as a defect', () => {
-  const c = cause(assert, Run(Callback(() => {})));
-  assert.ok(c.isDefect(), `want a defect for a computation that never finishes, got ${c}`);
-  const [payload] = c.defect();
-  assert.equal(payload, 'the computation parked and nothing woke it');
 });

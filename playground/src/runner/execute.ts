@@ -51,7 +51,7 @@ const executeRun = async (request: WorkerRequest, send: Send): Promise<void> => 
   try {
     const effect = await loadBinding(request.entryUrl, request.binding);
     const started = performance.now();
-    const exit = runtime.run(effect, row);
+    const exit = await runtime.run(effect, row);
     send({
       _tag: "Done",
       exit: readExit(exit, runtime.refIdentity),
@@ -62,9 +62,13 @@ const executeRun = async (request: WorkerRequest, send: Send): Promise<void> => 
   }
 };
 
+// Run answers with a promise for the exit, so the worker waits for the run rather than
+// reading an exit that is not there yet. The observer stays installed until the run has
+// answered, because a host operation that wakes on a later turn of the event loop reports
+// events after the first drain.
 interface Runtime {
   readonly refIdentity: RefIdentity;
-  readonly run: (effect: unknown, host: Map<string, object>) => unknown;
+  readonly run: (effect: unknown, host: Map<string, object>) => Promise<unknown>;
   readonly observe: (observer: {
     readonly report: (event: RuntimeTraceEvent) => void;
   }) => () => void;

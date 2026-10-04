@@ -26,7 +26,7 @@ const host = new Map([
  ["left", { find() { reads++; events.push("read:" + reads); return reads; } }],
  ["observer", { snapshot(label) { events.push(label + ":" + reads); return null; } }]
 ]);
-const exit = run(host);
+const exit = await run(host);
 const [, ok] = exit.value();
 if (!ok) { const [cause] = exit.cause(); console.error(cause.toString(), JSON.stringify(events)); process.exit(1); }
 console.log(JSON.stringify(events));`
@@ -96,8 +96,8 @@ const host = new Map([
   ["console", { log(s) { lines.push(s); return null; } }],
   ["reader", { read() { lines.push("read"); return 5; } }],
 ]);
-const [value, ok] = run(host).value();
-if (!ok) throw new Error("program failed: " + String(run(host).cause()[0]));
+const [value, ok] = (await run(host)).value();
+if (!ok) throw new Error("program failed: " + String((await run(host)).cause()[0]));
 process.stdout.write(JSON.stringify([value, lines]));`
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
 		t.Fatal(err)

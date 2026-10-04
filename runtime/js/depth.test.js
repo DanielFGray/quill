@@ -13,7 +13,7 @@ import { value, stackDepth, MAX_STACK_DEPTH } from './fixture.js';
 // thousand frames and a Go runtime will grow one to hold a million, so a recursive
 // encoding passes a "did not crash" test and dies on real code later. The stack depth
 // is therefore the assertion, measured at every link.
-test('a deep chain of flatMaps does not use the stack', () => {
+test('a deep chain of flatMaps does not use the stack', async () => {
   const links = 10000;
   let deepest = 0;
   let chain = Succeed(0);
@@ -24,7 +24,7 @@ test('a deep chain of flatMaps does not use the stack', () => {
     }));
   }
 
-  const exit = Run(chain);
+  const exit = await Run(chain);
   assert.equal(value(assert, exit), links, `want ${links} after ${links} links`);
   assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${links} links, so the chain is recursing`);
 });
@@ -32,7 +32,7 @@ test('a deep chain of flatMaps does not use the stack', () => {
 // Brackets nest the same way a chain of flatMaps does, and the same measurement
 // applies: a recursive release path would put one frame per bracket on the stack, and
 // a real program nests brackets for every resource it holds.
-test('nested brackets do not use the stack', () => {
+test('nested brackets do not use the stack', async () => {
   const depth = 2000;
   let deepest = 0;
 
@@ -50,14 +50,14 @@ test('nested brackets do not use the stack', () => {
       (_resource, _exit) => Succeed(null));
   };
 
-  const exit = Run(AcquireUseRelease(Succeed('outer'), () => nest(depth), (_resource, _exit) => Succeed(null)));
+  const exit = await Run(AcquireUseRelease(Succeed('outer'), () => nest(depth), (_resource, _exit) => Succeed(null)));
   assert.equal(value(assert, exit), 'leaf', 'want the innermost value');
   assert.ok(deepest <= MAX_STACK_DEPTH, `the stack reached ${deepest} frames across ${depth} nested brackets, so the release path is recursing`);
 });
 
 // The deep path on the channel that has no case of its own: an interruption at the
 // bottom of a deep nest has to travel all the way out through every release.
-test('a deep nest on an interruption releases every scope without using the stack', () => {
+test('a deep nest on an interruption releases every scope without using the stack', async () => {
   const depth = 2000;
   let released = 0;
 
@@ -71,7 +71,7 @@ test('a deep nest on an interruption releases every scope without using the stac
     });
   };
 
-  const exit = Run(nest(depth));
+  const exit = await Run(nest(depth));
   assert.equal(released, depth, `want every one of the ${depth} releases to run, ${released} did`);
   const [cause, isFailure] = exit.cause();
   assert.ok(isFailure, 'the nest reported a value');

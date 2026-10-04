@@ -28,24 +28,24 @@ import {
   mustExit,
 } from './fixture.js';
 
-test('a succeed is a success with its value', () => {
-  assert.equal(value(assert, Run(Succeed(42))), 42);
+test('a succeed is a success with its value', async () => {
+  assert.equal(value(assert, await Run(Succeed(42))), 42);
 });
 
-test('a step runs when the fiber reaches it and not when it is built', () => {
+test('a step runs when the fiber reaches it and not when it is built', async () => {
   let runs = 0;
   const effect = Sync(() => {
     runs++;
     return Ok(7);
   });
   assert.equal(runs, 0, 'the step ran while the effect was built');
-  assert.equal(value(assert, Run(effect)), 7);
+  assert.equal(value(assert, await Run(effect)), 7);
   assert.equal(runs, 1, `want the step to run once, it ran ${runs} times`);
 });
 
-test('a flatMap sequences the second effect on the value of the first', () => {
+test('a flatMap sequences the second effect on the value of the first', async () => {
   const log = new eventLog();
-  const exit = Run(FlatMap(Succeed(2), (n) => {
+  const exit = await Run(FlatMap(Succeed(2), (n) => {
     log.note('second');
     return Sync(() => {
       log.note('third');
@@ -56,9 +56,9 @@ test('a flatMap sequences the second effect on the value of the first', () => {
   assert.equal(log.order(), 'second,third');
 });
 
-test('a flatMap does not run the second effect when the first fails', () => {
+test('a flatMap does not run the second effect when the first fails', async () => {
   let second = 0;
-  const c = cause(assert, Run(FlatMap(Fail(invalid('first failed')), () => {
+  const c = cause(assert, await Run(FlatMap(Fail(invalid('first failed')), () => {
     second++;
     return Succeed(1);
   })));
@@ -68,12 +68,12 @@ test('a flatMap does not run the second effect when the first fails', () => {
   assert.equal(held.why, 'first failed');
 });
 
-test('a catch handles a typed failure and leaves a defect alone', () => {
-  const handled = Run(Catch(Fail(invalid('recoverable')), (e) => Succeed(`handled ${e.why}`)));
+test('a catch handles a typed failure and leaves a defect alone', async () => {
+  const handled = await Run(Catch(Fail(invalid('recoverable')), (e) => Succeed(`handled ${e.why}`)));
   assert.equal(value(assert, handled), 'handled recoverable');
 
   let called = false;
-  const c = cause(assert, Run(Catch(Die('nil map'), () => {
+  const c = cause(assert, await Run(Catch(Die('nil map'), () => {
     called = true;
     return Succeed(null);
   })));
@@ -88,12 +88,12 @@ test('a catch handles a typed failure and leaves a defect alone', () => {
 // checks: a value whose _tag lies about its case reaches the handler here, and the
 // Go runtime would make that a defect. The conformance report says so, and the
 // corpus carries the cases where the tags tell the truth on both sides.
-test('a catchTag handles one tag of a union and leaves the others', () => {
-  const handled = Run(CatchTag(Fail(notFound('quill')), 'NotFound', (missing) => Succeed(`no ${missing.key}`)));
+test('a catchTag handles one tag of a union and leaves the others', async () => {
+  const handled = await Run(CatchTag(Fail(notFound('quill')), 'NotFound', (missing) => Succeed(`no ${missing.key}`)));
   assert.equal(value(assert, handled), 'no quill');
 
   let called = false;
-  const c = cause(assert, Run(CatchTag(Fail(invalid('empty')), 'NotFound', () => {
+  const c = cause(assert, await Run(CatchTag(Fail(invalid('empty')), 'NotFound', () => {
     called = true;
     return Succeed(null);
   })));
@@ -106,9 +106,9 @@ test('a catchTag handles one tag of a union and leaves the others', () => {
 // A failure whose error carries no tag is not a case of the union, so no tag names
 // it and it is raised again untouched. Go reads that as a failed type assertion; a
 // value with no string _tag in JavaScript is the same answer written out.
-test('a catchTag leaves a failure whose error carries no tag alone', () => {
+test('a catchTag leaves a failure whose error carries no tag alone', async () => {
   let called = false;
-  const c = cause(assert, Run(CatchTag(Fail('a bare string'), 'NotFound', () => {
+  const c = cause(assert, await Run(CatchTag(Fail('a bare string'), 'NotFound', () => {
     called = true;
     return Succeed(null);
   })));
@@ -118,10 +118,10 @@ test('a catchTag leaves a failure whose error carries no tag alone', () => {
   assert.equal(held, 'a bare string');
 });
 
-test('a catchTag leaves a defect and an interruption alone', () => {
+test('a catchTag leaves a defect and an interruption alone', async () => {
   for (const ending of [Die('a bug'), Interrupt()]) {
     let called = false;
-    const exit = Run(CatchTag(ending, 'NotFound', () => {
+    const exit = await Run(CatchTag(ending, 'NotFound', () => {
       called = true;
       return Succeed(null);
     }));
@@ -130,21 +130,21 @@ test('a catchTag leaves a defect and an interruption alone', () => {
   }
 });
 
-test('a finalizer runs on an interruption and on nothing else', () => {
+test('a finalizer runs on an interruption and on nothing else', async () => {
   const log = new eventLog();
   const finalizer = () => {
     log.note('finalizer');
     return Succeed(null);
   };
 
-  assert.equal(value(assert, Run(OnInterrupt(Succeed('done'), finalizer))), 'done');
+  assert.equal(value(assert, await Run(OnInterrupt(Succeed('done'), finalizer))), 'done');
   assert.equal(log.count('finalizer'), 0, `the finalizer ran ${log.count('finalizer')} times on a success`);
 
-  const failed = Run(OnInterrupt(Fail(invalid('typed')), finalizer));
+  const failed = await Run(OnInterrupt(Fail(invalid('typed')), finalizer));
   assert.ok(cause(assert, failed).isFailure());
   assert.equal(log.count('finalizer'), 0, 'the finalizer ran on a typed failure');
 
-  const cancelled = Run(OnInterrupt(Interrupt(), finalizer));
+  const cancelled = await Run(OnInterrupt(Interrupt(), finalizer));
   assert.ok(cause(assert, cancelled).isInterrupted());
   assert.equal(log.count('finalizer'), 1, `want the finalizer once on an interruption, it ran ${log.count('finalizer')} times`);
 });
@@ -167,20 +167,20 @@ test('a host operation wakes the fiber it parked', () => {
   assert.equal(value(assert, mustExit(assert, fiber)), 5);
 });
 
-test('a failing host operation is a typed failure', () => {
-  const c = cause(assert, Run(Callback((done) => done(Fail(invalid('read failed'))))));
+test('a failing host operation is a typed failure', async () => {
+  const c = cause(assert, await Run(Callback((done) => done(Fail(invalid('read failed'))))));
   assert.ok(c.isFailure(), `want a typed failure, got ${c}`);
   const [held] = c.typed();
   assert.equal(held.why, 'read failed');
 });
 
-test('a primitive is read from the row by the key the program asks for', () => {
+test('a primitive is read from the row by the key the program asks for', async () => {
   const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
-  assert.equal(value(assert, Run(read(), new Map([['clock', new Clock(9)]]))), 9);
+  assert.equal(value(assert, await Run(read(), new Map([['clock', new Clock(9)]]))), 9);
 });
 
-test('a primitive the host does not supply is a defect and not a typed failure', () => {
-  const c = cause(assert, Run(Service('clock')));
+test('a primitive the host does not supply is a defect and not a typed failure', async () => {
+  const c = cause(assert, await Run(Service('clock')));
   assert.ok(c.isDefect(), `want a defect for a missing primitive, got ${c}`);
   assert.ok(!c.isFailure(), 'a missing primitive became a typed failure');
   const [payload] = c.defect();

@@ -29,17 +29,17 @@ const host = (entries) => new Map(entries);
 // row is a stack and the inner declaration shadows the outer. Reading the row by a
 // key, with no type to fall back on, still has to get this right or provide is
 // useless.
-test('the innermost provide shadows an outer one of the same primitive', () => {
+test('the innermost provide shadows an outer one of the same primitive', async () => {
   const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
-  const exit = Run(Provide(Provide(read(), 'clock', new Clock(2)), 'clock', new Clock(1)), host([['clock', new Clock(9)]]));
+  const exit = await Run(Provide(Provide(read(), 'clock', new Clock(2)), 'clock', new Clock(1)), host([['clock', new Clock(9)]]));
   assert.equal(value(assert, exit), 2);
 });
 
-test('a provide supplies a primitive to the effect it wraps and to nothing else', () => {
+test('a provide supplies a primitive to the effect it wraps and to nothing else', async () => {
   const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
   const row = host([['clock', new Clock(9)]]);
-  assert.equal(value(assert, Run(Provide(read(), 'clock', new Clock(3)), row)), 3);
-  assert.equal(value(assert, Run(read(), row)), 9, "want the host's clock outside the provide");
+  assert.equal(value(assert, await Run(Provide(read(), 'clock', new Clock(3)), row)), 3);
+  assert.equal(value(assert, await Run(read(), row)), 9, "want the host's clock outside the provide");
 });
 
 // A provided value must not outlive the scope that pushed it. The row is a stack, so
@@ -48,7 +48,7 @@ test('a provide supplies a primitive to the effect it wraps and to nothing else'
 // A provided scope that ends in a defect or an interruption cannot be read from
 // outside, because nothing in the API continues past either. The pop on those two
 // paths is the same release the scope tests count.
-test('a provided value does not outlive its scope', () => {
+test('a provided value does not outlive its scope', async () => {
   for (const ending of ['success', 'typed failure']) {
     const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
     const row = host([['clock', new Clock(9)]]);
@@ -57,13 +57,13 @@ test('a provided value does not outlive its scope', () => {
     const use = () => (ending === 'success' ? read() : Fail(invalid('failed')));
     const provided = Provide(FlatMap(read(), () => use()), 'clock', new Clock(7));
     if (ending === 'success') {
-      const exit = Run(FlatMap(provided, () => read()), row);
+      const exit = await Run(FlatMap(provided, () => read()), row);
       assert.equal(value(assert, exit), 9, `${ending}: want the host's clock after the provided scope`);
       continue;
     }
     // A typed failure is catchable, so a read after the scope still runs and the row
     // it finds is the host's.
-    const recovered = Run(Catch(provided, () => read()), row);
+    const recovered = await Run(Catch(provided, () => read()), row);
     assert.equal(value(assert, recovered), 9, `${ending}: want the host's clock after a provided scope that failed`);
   }
 });
@@ -101,9 +101,9 @@ test('a release that parks and is woken runs once', () => {
 // A host operation that calls its done before it returns has already finished, so the
 // fiber must not park. If it parked, the operation's result would be lost and the
 // fiber would wait for a done that had already been given.
-test('a host operation that finishes without parking does not park', () => {
+test('a host operation that finishes without parking does not park', async () => {
   let woken = false;
-  const exit = Run(Callback((done) => {
+  const exit = await Run(Callback((done) => {
     done(Succeed(7));
     woken = true;
   }));
@@ -136,16 +136,16 @@ test('a second done from the same operation is dropped', () => {
 // A provided scope is a bracket over the row, so it releases on every path, and the
 // cause it was holding is the exit. The pop on the failure and interruption paths is
 // the same release the scope tests count, so this only says the channel survives.
-test('a provided scope that ends in a cause still ends on that cause', () => {
+test('a provided scope that ends in a cause still ends on that cause', async () => {
   const endings = [[Die('a bug'), 'isDefect'], [Interrupt(), 'isInterrupted'], [Fail(invalid('nope')), 'isFailure']];
   for (const [effect, channel] of endings) {
-    const exit = Run(Provide(effect, 'clock', new Clock(7)));
+    const exit = await Run(Provide(effect, 'clock', new Clock(7)));
     assert.ok(!exit.isSuccess(), 'the provided scope reported a value');
     assert.ok(cause(assert, exit)[channel](), `want the ${channel} to survive the provide`);
   }
 });
 
-test('a default is built once on a lookup miss', () => {
+test('a default is built once on a lookup miss', async () => {
   let builds = 0;
   const build = FlatMap(Succeed(null), () => {
     builds++;
@@ -153,21 +153,21 @@ test('a default is built once on a lookup miss', () => {
   });
   const defaults = new Map([['clock', { build, pick: null }]]);
   const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
-  const exit = Run(FlatMap(read(), () => read()), new Map(), defaults);
+  const exit = await Run(FlatMap(read(), () => read()), new Map(), defaults);
   assert.equal(value(assert, exit), 4);
   assert.equal(builds, 1);
 });
 
-test('a default that uses orDie exposes its typed build failure as a defect', () => {
+test('a default that uses orDie exposes its typed build failure as a defect', async () => {
   const failure = invalid('default build failed');
   const defaults = new Map([['clock', { build: OrDie(Fail(failure)), pick: null }]]);
-  const exit = Run(Service('clock'), new Map(), defaults);
+  const exit = await Run(Service('clock'), new Map(), defaults);
   const defect = cause(assert, exit);
   assert.equal(defect.isFailure(), false);
   assert.equal(defect.defect()[0], failure);
 });
 
-test('one default layer that provides two services builds once', () => {
+test('one default layer that provides two services builds once', async () => {
   let builds = 0;
   const layer = Sync(() => {
     builds++;
@@ -178,7 +178,7 @@ test('one default layer that provides two services builds once', () => {
     ['logger', { build: layer, pick: 'logger' }],
   ]);
   const program = FlatMap(Service('clock'), (clock) => FlatMap(Service('logger'), () => Succeed(clock.Now())));
-  assert.equal(value(assert, Run(program, new Map(), defaults)), 4);
+  assert.equal(value(assert, await Run(program, new Map(), defaults)), 4);
   assert.equal(builds, 1);
 });
 
@@ -241,7 +241,7 @@ test('interrupting the first reader leaves the run default build available', () 
   assert.equal(builds, 1);
 });
 
-test('an explicit provide shadows the default', () => {
+test('an explicit provide shadows the default', async () => {
   let builds = 0;
   const build = FlatMap(Succeed(null), () => {
     builds++;
@@ -249,12 +249,12 @@ test('an explicit provide shadows the default', () => {
   });
   const defaults = new Map([['clock', { build, pick: null }]]);
   const read = () => FlatMap(Service('clock'), (c) => Succeed(c.Now()));
-  const exit = Run(Provide(read(), 'clock', new Clock(7)), new Map(), defaults);
+  const exit = await Run(Provide(read(), 'clock', new Clock(7)), new Map(), defaults);
   assert.equal(value(assert, exit), 7);
   assert.equal(builds, 0, 'the shadowed default still built');
 });
 
-test('a failing default build fails later readers without retry', () => {
+test('a failing default build fails later readers without retry', async () => {
   let builds = 0;
   const build = FlatMap(Succeed(null), () => {
     builds++;
@@ -262,11 +262,11 @@ test('a failing default build fails later readers without retry', () => {
   });
   const defaults = new Map([['clock', { build, pick: null }]]);
   const read = Catch(Service('clock'), () => Catch(Service('clock'), () => Succeed(builds)));
-  const exit = Run(read, new Map(), defaults);
+  const exit = await Run(read, new Map(), defaults);
   assert.equal(value(assert, exit), 1);
 });
 
-test('a default resource is released after the root scope body', () => {
+test('a default resource is released after the root scope body', async () => {
   const events = [];
   const build = FlatMap(AcquireRelease(Succeed('res'), (_resource, _exit) => {
     events.push('release');
@@ -277,6 +277,6 @@ test('a default resource is released after the root scope body', () => {
     events.push('body');
     return Succeed(1);
   }));
-  assert.equal(value(assert, Run(program, new Map(), defaults)), 1);
+  assert.equal(value(assert, await Run(program, new Map(), defaults)), 1);
   assert.deepEqual(events, ['body', 'release']);
 });

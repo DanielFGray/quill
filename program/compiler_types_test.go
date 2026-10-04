@@ -105,7 +105,7 @@ func runCompilerTypesSource(t *testing.T, name, source string) map[string]any {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const exit = run();
+const exit = await run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 const { _tag, ...fields } = value;
@@ -248,10 +248,10 @@ const [name, text] = process.argv.slice(2);
 const depth = Number(text);
 let result;
 // Under D40 a pure function returns a plain value and an Effect is a plain
-// value, so a probe needs no application helper: a call is a call, and run()
-// is only for a description the probe asks to run.
-const run = effect => {
-  const [value, ok] = Run(effect).value();
+// value, so a probe needs no application helper: a call is a call, and the run
+// helper is only for a description the probe asks to run.
+const run = async effect => {
+  const [value, ok] = (await Run(effect)).value();
   if (!ok) throw new Error('effect probe failed');
   return value;
 };
@@ -280,9 +280,9 @@ if (name === 'uncurriedTail') {
   for (let i = 0; i < depth; i++) type = q.arrow(type, q.tyBool);
   result = q.walkFunctions(type) === depth;
 } else if (name === 'effectTail') {
-  result = run(q.countTailEffect(depth, 0)) === depth;
+  result = (await run(q.countTailEffect(depth, 0))) === depth;
 } else if (name === 'build' || name === 'effectBuild') {
-  let type = name === 'build' ? q.buildFunctions(depth) : run(q.buildFunctionsEffect(depth));
+  let type = name === 'build' ? q.buildFunctions(depth) : await run(q.buildFunctionsEffect(depth));
   let actual = 0;
   while (type._tag === 'TyFunc') {
     const domain = q.funcDomain(type.parts);
