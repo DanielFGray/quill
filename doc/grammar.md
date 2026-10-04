@@ -308,18 +308,70 @@ what `date-fns` returns, so each member's type is the author's claim about a val
 the compiler will never see, exactly as a `.d.ts` file is a claim. What the
 checker does check is everything the claim must be consistent with: the host must
 be one this compiler knows (S21), the types it names must exist (S11), the
-functions it hands across must not fail in a typed way (S19), and a `method` or a
-`property` must have a receiver to read through (S20).
+functions it hands across must not fail in a typed way (S19), a `method` or a
+`property` must have a receiver to read through (S20), and a PURE member cannot
+take a callback returning Effect at all (S22).
+
+**What the compiler does with the promise, once it has read it.** A declaration is
+read where the call is, and the call is emitted from what the declaration says. A
+member is DIRECT wherever the JavaScript shape and the Quill representation already
+agree - numbers, strings, booleans, arrays, records and functions of an arity the
+declaration gives all cross unchanged (D42) - and CONVERTED only where the declared
+type determines a conversion. There are two:
+
+- a declared `Option<a>` RESULT converts a host answer that is null or undefined
+  into `None`, because Quill's Option is a tagged node and JavaScript's is a
+  nullable value (D42.6). Any other shape crosses as it stands, and S23 refuses a
+  declaration that would need a conversion this one is not.
+- a plain member whose declared result is an Effect PERFORMS: the call is wrapped in
+  the boundary, which captures a synchronous throw and adopts a thenable, each on the
+  channel the declared E picks (D42.4, D42.5). The declared E decides, and it is
+  READABLE: a bare name in an error position is the closed row the author wrote,
+  because P26 leaves one row-variable hole per union and the checker binds each hole
+  to that union. So a host failure is a typed failure when the declared row HOLDS the
+  JsError case, and a defect otherwise - `never`, a row of other errors, or a bare row
+  variable alike. A bare `e` is a defect on purpose: the member promises whatever the
+  caller instantiates `e` to, and the caller chose it.
+
+A USE of a member is one thing whatever it looks like. The operation is always the
+member's whole shape - the call or the read, the conversion, the boundary, the
+dispatcher - applied to the arguments the use supplies, and a use that supplies fewer
+is a closure over the parameters it does not. A saturated call reads as the
+operation, so a partial application `add 1` is `($p) => add(1, $p)` and the host call
+happens once where the application happens rather than on every application of the
+result. A bare name supplies none, which is why a performing member used as a value
+is `($p) => Perform(...)`: its declared type is `A -> Effect<...>` and that is what
+its value is. A method and a property take their receiver first. A callback that
+returns Effect is wrapped where it is BOUND rather than where it was supplied, so a
+partial application of a member that takes one still hands the host a function that
+runs it.
+
+**A member with NO declared parameter is a READ, whatever its kind.** `pi : float as
+"Math.PI"` is the constant `Math.PI`, and calling it would throw. The exception is a
+member whose result is an Effect, because an Effect is a DEFERRED computation and a
+read has to happen when it runs rather than when it is named: `now : Effect<{}, never,
+float> as "Date.now"` emits `Perform(() => Date.now(), false)`, which is the only
+reading that stays lazy. The same holds for a nullary `effect` member, which the
+runtime calls.
 
 | member form | what it binds |
 |---|---|
 | `type Name [ TypeParams ]` | an opaque type of that host. No constructor, so a program cannot build a value of it; the parameters are the type's arity and nothing more |
-| `name : Type` | a value or a function, called directly |
-| `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()` |
-| `property name : Recv -> T` | read through the receiver: `length(xs)` reads `xs.length` |
+| `name : Type` | a value or a function, called directly. A member with NO parameter is a READ of the JavaScript value: `Math.PI` is a number and `Math.PI()` throws |
+| `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()`. The receiver is the first parameter, so the declaration names no package for it (D44.4) |
+| `property name : Recv -> T` | read through the receiver: `length(xs)` reads `xs.length`. A read, so it takes nothing but its receiver |
 | `effect name : Type` | a member whose Effect-typed result is a runtime Effect VALUE, used as is. A plain member whose type is an Effect PERFORMS when called, so a typed error in it is the boundary's to report (D42.4), while an `effect` member's callbacks are called by Quill's own runtime and their typed errors are ordinary (S19, D64.1) |
 | `default name : Type` | the module's default export |
-| `... as "js.name"` | the name on the other side, which is what overloads, reserved words and paths need |
+| `... as "js.name"` | the name on the other side, which is what overloads, reserved words, string names and paths need. For a `method` or a `property` it names the member; for a `default` member it names the local its import binds, since a default export has no name to overload |
+
+A module member is imported once by its JavaScript export's name and reached
+through the local that import binds; a `global` member names no package, so its
+dotted path is written where it lies and imports nothing. A name that is not a
+JavaScript identifier is a STRING name (ES2022), so `as "data-tag"` binds it and the
+import spells it as one, and a global path is quoted per segment because each segment
+is a property of the object before it. Only a member a program uses is imported. A
+callback that returns Effect is handed to the host as a function that RUNS it through
+the dispatcher (D64.2), and only a member that performs may take one (S22).
 
 A marker is always followed by the member's own name, so `method : int` is a
 marker with nothing after it rather than a member named `method`. A member whose
@@ -1028,6 +1080,27 @@ S21  A foreign declaration's host is `js`. A host the compiler does not know is
      declaration is talking about before it can read anything the declaration
      promises. The parser reads any host name, because which hosts exist is a
      fact about the world and not about the shape of a declaration.
+S22  A PURE foreign member cannot take a function returning Effect. Registering
+     such a callback is itself an effect, and a pure member has no boundary to
+     register it through: the call site would hand JavaScript a description
+     instead of a run, and no handler could tell the difference. Only a member
+     that PERFORMS - a plain member whose own result is an Effect - and an
+     `effect` member have somewhere to put the registration, and both take such a
+     callback today (D64.1, D64.2).
+     The rule is about PARAMETERS. A function in the position of a member's own
+     RESULT is a value Quill holds, and the caller decides what to do with it.
+S23  An Option in a foreign member's signature is allowed only as the member's own
+     RESULT, or as the value of an Effect result. Those are the two positions the
+     boundary converts, because those are the two where a host answer is the value
+     Quill receives: a declared Option promises that answer may be absent, and the
+     boundary reads a host null or undefined as None (D42.6). Everywhere else an
+     Option crosses as a tagged node where JavaScript has no such shape, or a host
+     null arrives where Quill expects a node, and no conversion exists for either.
+     An `effect` member is not exempt: its result crosses as a value, so an Option
+     under it is in no position to be converted.
+     A NESTED `Option<Option<a>>` is refused by the same rule, because a host
+     answer cannot distinguish "absent" from "a value that is itself absent". That
+     is the reason D42.6 keeps Option tagged rather than a nullable value.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

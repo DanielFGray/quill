@@ -108,6 +108,21 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)
 		}
 	}
+	// S22 comes before S19 because it is the stronger claim: a PURE member has no
+	// boundary to register the callback through, so a callback there cannot be
+	// emitted at all, whether or not its Effect could fail.
+	if !memberCrossesAndRuns(member.Type, member.Kind) {
+		if hazard, found := foreignEffectCallbackParameter(member.Type); found {
+			c.report(member.Span, member.Name, "S22: a pure member cannot take a function returning Effect, because registering that callback is itself an effect; declare the member so it performs", hazard, nil)
+			return
+		}
+	}
+	// S23 last, so a member already refused for a stronger reason does not also
+	// report a conversion it will never need.
+	if hazard, found := foreignOptionOutsideResult(member.Type); found {
+		c.report(member.Span, member.Name, "S23: an Option crosses the boundary only as the member's own result, or as the value of an Effect result, because only there does the boundary convert it", hazard, nil)
+		return
+	}
 	// The member's own result is the value Quill receives, so a typed error there
 	// is a promise about how the boundary reports a failure, not a function that
 	// crossed to the host. Every arrow below the outermost one is a function the
@@ -124,6 +139,155 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 			c.report(member.Span, member.Name, "S19: a function JavaScript calls cannot leave a typed error, so its Effect must have E never", hazard, nil)
 		}
 	}
+}
+
+// memberCrossesAndRuns reports whether a member returns a crossing Effect, which
+// is what gives an Effect-valued callback somewhere to be registered. The emitter
+// puts the registration inside the boundary, so a member qualifies when its own
+// result is an Effect: that boundary is the thing running when the host calls
+// back. An `effect` member always qualifies, because the callbacks it takes are
+// called by Quill's own runtime (D64.1) and its result crosses as a value.
+func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
+	if kind == syntax.ForeignEffect {
+		return true
+	}
+	return IsEffectResult(memberType)
+}
+
+// foreignOptionOutsideResult reports whether a member's signature holds an Option
+// the boundary cannot convert, and the outermost one it found.
+//
+// Two positions convert. The member's own RESULT is one, because that is the value
+// Quill receives and a declared Option is a promise that it may be absent. The
+// value of an Effect result is the same promise one step later, because the host
+// answers with a thenable of a value that may be absent. Everywhere else an Option
+// crosses as a tagged node where JavaScript has no such shape, or a host null
+// arrives where Quill expects a node, and the boundary has no conversion for
+// either. An `effect` member gets no exemption: its result crosses as a value, so
+// an Option under it is in no position to be converted.
+//
+// So the test is a count and a position: a signature with no Option needs nothing,
+// one with exactly one at the result needs the one conversion there is, and
+// anything else needs a conversion that does not exist. A nested
+// `Option<Option<a>>` is refused by that count, which is the same reason D42.6
+// keeps Option tagged rather than nullable.
+//
+// The walk covers every position a type can sit in, which is the same set of cases
+// foreignCallbackHazard visits: a position this walk cannot read is a position
+// where a hidden Option could not be found either.
+func foreignOptionOutsideResult(t types.Type) (types.Type, bool) {
+	sites := optionSites(t)
+	if sites == 0 {
+		return nil, false
+	}
+	if sites == 1 && OptionAtResult(t) {
+		return nil, false
+	}
+	return firstOption(t), true
+}
+
+// OptionAtResult reports whether a member's own result is the one Option the
+// boundary converts, either as it stands or as the value of an Effect. S23 is
+// what guarantees that a member answering true needs that conversion and nothing
+// else, so emission asks this rather than walking the signature again.
+func OptionAtResult(t types.Type) bool {
+	result := DeclaredResult(t)
+	if isOptionType(result) {
+		return true
+	}
+	_, _, value, isEffect := types.EffectParts(result)
+	return isEffect && isOptionType(value)
+}
+
+func isOptionType(t types.Type) bool {
+	applied, isApplied := t.(types.Apply)
+	return isApplied && applied.Con.Name == "Option" && len(applied.Args) == 1
+}
+
+// firstOption is the outermost Option application in a type, or nil.
+func firstOption(t types.Type) types.Type {
+	if isOptionType(t) {
+		return t
+	}
+	switch x := t.(type) {
+	case types.Apply:
+		for _, arg := range x.Args {
+			if found := firstOption(arg); found != nil {
+				return found
+			}
+		}
+	case types.ApplyVar:
+		for _, arg := range x.Args {
+			if found := firstOption(arg); found != nil {
+				return found
+			}
+		}
+	case types.Func:
+		if found := firstOption(x.Domain()); found != nil {
+			return found
+		}
+		return firstOption(x.Codomain())
+	case types.RecordType:
+		return firstOption(x.Row())
+	case types.RowExtend:
+		if found := firstOption(x.Value()); found != nil {
+			return found
+		}
+		return firstOption(x.Tail())
+	case types.RowCase:
+		if found := firstOption(x.Value()); found != nil {
+			return found
+		}
+		return firstOption(x.Tail())
+	}
+	return nil
+}
+
+// optionSites counts the Options in a type. It is the count S23 compares with the
+// one conversion the boundary performs.
+func optionSites(t types.Type) int {
+	count := 0
+	if isOptionType(t) {
+		count = 1
+	}
+	switch x := t.(type) {
+	case types.Apply:
+		for _, arg := range x.Args {
+			count += optionSites(arg)
+		}
+	case types.ApplyVar:
+		for _, arg := range x.Args {
+			count += optionSites(arg)
+		}
+	case types.Func:
+		count += optionSites(x.Domain()) + optionSites(x.Codomain())
+	case types.RecordType:
+		count += optionSites(x.Row())
+	case types.RowExtend:
+		count += optionSites(x.Value()) + optionSites(x.Tail())
+	case types.RowCase:
+		count += optionSites(x.Value()) + optionSites(x.Tail())
+	}
+	return count
+}
+
+// foreignEffectCallbackParameter finds the first PARAMETER of a member whose type
+// holds a function returning an Effect. It walks the arrow chain exactly as
+// foreignCallbackInMember does, and then judges each domain for an Effect result
+// rather than for a typed error: every domain along the chain is a parameter the
+// callee receives, and a function there is one the callee calls.
+//
+// The chain's final codomain is not walked, because a function a member RETURNS
+// is a value Quill holds, and the caller decides what to do with it.
+func foreignEffectCallbackParameter(t types.Type) (types.Type, bool) {
+	fn, isFunction := t.(types.Func)
+	if !isFunction {
+		return nil, false
+	}
+	if ReturnsEffect(fn.Domain()) {
+		return fn.Domain(), true
+	}
+	return foreignEffectCallbackParameter(fn.Codomain())
 }
 
 // foreignCallee names the member a call calls, when it calls one. A local binding
@@ -233,4 +397,99 @@ func holdsTag(errorRow types.Type) bool {
 		return true
 	}
 	return false
+}
+
+// HoldsCase reports whether a row names the case a name. The declared error row of
+// a foreign member is read for one thing by emission: whether a host failure is a
+// typed failure or a defect (D42.4), which it decides by asking exactly this.
+func HoldsCase(errorRow types.Type, name string) bool {
+	switch row := errorRow.(type) {
+	case types.RowCase:
+		return row.Label == name || HoldsCase(row.Tail(), name)
+	case types.RowExtend:
+		return row.Label == name || HoldsCase(row.Tail(), name)
+	}
+	return false
+}
+
+// resolvedForeign is what emission reads: each member in source order, with its
+// Type resolved.
+//
+// P26 leaves one row-variable hole per union it reads, and the union loop binds
+// each hole by unifying it with the union the writer actually wrote. That is what
+// makes `(JsError)` in an error slot the closed JsError row rather than a promise
+// about a row nobody named: the hole IS the author's union, and after the loop it
+// has been filled in. So a binding recorded before the loop carries a hole where
+// the author wrote a case, and a reader cannot tell that hole from the `e` they
+// wrote on purpose. Resolving after the loop substitutes the union holes and
+// nothing else, because they are the only thing the loop binds here: a signature's
+// own variables stay variables, which is what a generalisation at each use needs.
+//
+// A ForeignType has no Type, and the prelude's Unknown is one, so it passes through.
+func (c *Checker) resolvedForeign() []ForeignBinding {
+	out := make([]ForeignBinding, len(c.foreign))
+	for i, binding := range c.foreign {
+		if binding.Type != nil {
+			binding.Type = c.u.Resolve(binding.Type)
+		}
+		out[i] = binding
+	}
+	return out
+}
+
+// ReturnsEffect reports whether t holds a function whose result is an Effect.
+//
+// Emission asks this of a foreign member's parameters, and the checker asks it of
+// the same shapes, so it is written once here: a callback the host calls is one
+// whose result is an Effect, and that is what makes handing it over an effect.
+func ReturnsEffect(t types.Type) bool {
+	_, found := foreignCallbackHazard(t, func(types.Type) bool { return true })
+	return found
+}
+
+// IsEffectResult reports whether t's own result is an Effect. The result is the end
+// of an arrow chain, so the walk follows codomains until the type is not a function
+// any more. A plain member whose result is one PERFORMS when called (D64.1), which
+// is what gives it a boundary.
+//
+// This walks a chain because a DECLARATION is a chain. It is not the emitter's
+// isEffectType, which asks about one already-lowered expression type that is
+// never a chain.
+func IsEffectResult(t types.Type) bool {
+	for {
+		fn, isFunction := t.(types.Func)
+		if !isFunction {
+			_, _, _, ok := types.EffectParts(t)
+			return ok
+		}
+		t = fn.Codomain()
+	}
+}
+
+// DeclaredParams are the parameters a member's written signature names, which is
+// where P22's arrow chain puts everything but the result. Emission reads the chain
+// positionally, so the walk is here rather than written twice.
+func DeclaredParams(declared types.Type) []types.Type {
+	var out []types.Type
+	for {
+		fn, isFunction := declared.(types.Func)
+		if !isFunction {
+			return out
+		}
+		out = append(out, fn.Domain())
+		declared = fn.Codomain()
+	}
+}
+
+// DeclaredResult is a member's own result: the end of its arrow chain, which is
+// where it sits however many parameters came before it. A declaration is a promise,
+// and this is where the promise keeps its answer.
+func DeclaredResult(declared types.Type) types.Type {
+	for {
+		fn, isFunction := declared.(types.Func)
+		if !isFunction {
+			return declared
+		}
+		declared = fn.Codomain()
+	}
 }

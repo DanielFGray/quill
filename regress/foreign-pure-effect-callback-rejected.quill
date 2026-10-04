@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-pure-effect-callback-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S22
+-- feature: ffi
+-- role: must-reject
+-- note: A plain member whose result is a plain value has no boundary to register a callback through, so a callback returning Effect cannot be emitted: the JS side would be handed a description instead of a run. Declaring the member so it performs is what makes the registration legal.
+import foreign js global {
+  onData : (bytes -> Effect<{}, never, unit>) -> int
+}
+main = succeed(onData(bs -> succeed(0)))

@@ -52,6 +52,7 @@ export {
   JsError,
   CaptureSync,
   Adopt,
+  Perform,
   Interrupt,
   OnInterrupt,
   Service,

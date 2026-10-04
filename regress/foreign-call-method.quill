@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: foreign-call-method
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A method is a member of its receiver and the receiver is its first argument (D44.4), so `bump(bag)` is `bag.bump()`. The second member names the same JavaScript method with `as`, which is how a program reads one host method twice under two names; a method has no import of its own, so naming it twice costs nothing at the module's imports.
+import foreign js "./foreign-fixture.mjs" {
+  type Bag,
+  newBag : unit -> Bag,
+  method bump : Bag -> int,
+  method bumpAgain : Bag -> int as "bump"
+}
+bag : Bag = newBag(())
+once : int = bump(bag)
+twice : int = bumpAgain(bag)
+main = succeed(once)

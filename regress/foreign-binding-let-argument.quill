@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-binding-let-argument
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A local let in a foreign argument of a top-level binding cannot be hoisted, because the binding is written on one line and a lifted const would land after it. So the emitter gives it no hoist buffer and the let becomes an IIFE, which is self-contained. `b` is 2, so plusOne adds 2 and total is 4. internal/emit TestForeignBindingWithALetInArgumentEmitsAnIIFE runs this under node: an IIFE that computed nothing would settle on a different value, so the run is what proves the binding was not lost.
+import foreign js "./foreign-fixture.mjs" {
+  add : int -> int -> int
+}
+plusOne : int -> int = add(let a = 1, b = a + 1 in b)
+total : int = plusOne(2)
+main = succeed(total)

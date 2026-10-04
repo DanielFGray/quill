@@ -79,6 +79,40 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - List and Option examples import the shared `list` and `option` helper objects and alias
   them to the source namespaces `List` and `Option`. Their D40 calls use each helper's
   definition arity.
+- A foreign member is DIRECT wherever the JavaScript shape and the Quill representation
+  already agree, and converted only where the declared type says so (D42). D40 made the
+  shapes agree, so the conversions are two and both are visible in
+  `emit-foreign-members.js`: a declared `Option<a>` result reads a host answer through
+  `fromNullable`, and a member whose declared result is an Effect PERFORMS inside
+  `Perform(() => call, typed)`.
+  - A module member is imported once by its JavaScript export's name, aliased where the
+    declaration renamed it (`trim as rename`), and a `default` member is a default import on
+    its own statement. A global import names no package, so its member is the dotted path
+    written in place (`Math.max(1.0, 9.0)`) and imports nothing. Only a member the program
+    uses is imported.
+  - A method is a member of its RECEIVER, and the receiver is its first argument (D44.4):
+    `bump(counter)` is `counter.bump()`. A property is a read of the receiver and nothing
+    else: `size(counter)` is `counter.size`. So neither imports anything: the receiver
+    carries them. `as` names the JavaScript member for both, which is why `bump` and
+    `bumpAgain` are the same call.
+  - `Perform`'s second argument is the channel, read from the DECLARED error row: a host
+    failure is a typed failure when that row holds the JsError case and a defect otherwise,
+    including for a bare `e` (D42.4). The row is readable because P26 leaves one
+    row-variable hole per union and the checker binds each hole before it records the
+    binding, so `(JsError)` is the case the author wrote.
+  - An `effect` member returns a runtime Effect value and is used as one, so `later(...)` is
+    the bare call. A callback that returns Effect is handed over as a function that runs it
+    through the dispatcher (D64.2), and the dispatcher read sits OUTSIDE the `Perform` thunk,
+    because a dispatcher is an Effect.
+  - A USE of a member is one thing. The operation is always the member's whole shape applied
+    to the arguments the use supplies, and a use that supplies fewer is a closure over the
+    rest. `add(1)` as a value is `($p0) => add(1, $p0)`, a performing member as a value is
+    `($p0) => Perform(...)`, and a method as a value is `($p0) => $p0.bump()`. A callback is
+    wrapped where it is BOUND, so a partial application of a member that takes one still
+    hands the host a function that runs it.
+  - A member with NO declared parameter is a READ: `Math.PI`, not `Math.PI()`, which would
+    throw. A member whose result is an Effect is the exception, because an Effect is
+    deferred and the read must happen when it runs, so it stays a call inside the thunk.
 
 ## Runtime imports used by the goldens
 
@@ -102,6 +136,9 @@ All imports below come from the two named modules; every import in a golden is l
 | `apply1` .. `apply4`, `applyN` | `runtime/js/emitter.js` | `applyK(fn, a, b, ...) => value` | New in D40.2; the arity helpers for calls through an unknown function value. `applyN(fn, args)` is the fallback above arity 4 |
 | `list as List` | `runtime/js/emitter.js` | `List.fold(f, initial, list) => value` | Definition arity over flat list cells |
 | `option as Option` | `runtime/js/emitter.js` | `Option.map(f, option) => option` | Definition arity over flat option values |
+| `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | D42.6, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
+| `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | D64.1, D42.4, D42.5; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
+| `CurrentDispatcher` | `runtime/js/index.js` | `() => Effect<(Effect) => Promise>` | D64.2; read off the running fiber for a member that took a callback returning Effect |
 
 The current runtime's `Catch` passes the typed error value to the handler, not a Cause; the
 multi-tag switch uses that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`
@@ -135,6 +172,12 @@ nothing. So:
   which evaluates to `6.0`. PURE.
 - `emit-call-conventions.js`: `regress/emit-call-conventions.quill`; partial and
   over-saturated calls. PURE.
+- `emit-foreign-members.js`: `regress/emit-foreign-members.quill`; every member kind in one
+  module (value, `as`, `default`, `method`, `property`, `effect`, global by path) and both
+  conversions (a declared `Option` result, and `Perform` on the typed and the defect
+  channel). Its imports name `host-kit`, which exists nowhere in this repository, so it is
+  compared byte for byte and NOT run; the behaviour behind it is run by `internal/emit`
+  against `regress/foreign-fixture.mjs`, one regression per member kind.
 - `emit-hazard-order.js`: `regress/emit-hazard-order.quill`; value hazard ordering from
   D40a, with no IIFE. PURE.
 - `list-prelude-fold.js`, `option-map.js`, `option-doubled.js`: their corresponding

@@ -1,0 +1,44 @@
+-- quill-regress
+-- id: emit-foreign-members
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: ffi
+-- role: must-compile
+-- note: One module that uses every member kind and every conversion the boundary knows, so the emitted JavaScript can be read whole. internal/emit/testdata/golden/emit-foreign-members.js is the hand-written target; internal/emit TestPureGoldensMatchByteForByte requires the emitter to reproduce it byte for byte.
+import foreign js "host-kit" {
+  type Counter,
+  add : int -> int -> int,
+  rename : string -> string as "trim",
+  default greet : string -> string,
+  newCounter : unit -> Counter,
+  method bump : Counter -> int,
+  method bumpAgain : Counter -> int as "bump",
+  property size : Counter -> int,
+  find : string -> Option<string>,
+  read : string -> Effect<{}, (JsError), string>,
+  look : string -> Effect<{}, never, int>,
+  effect later : string -> Effect<r, e, string>
+}
+import foreign js global {
+  widest : float -> float -> float as "Math.max"
+}
+sum : int = add(2, 3)
+padded : string = rename("  wide  ")
+greeting : string = greet("quill")
+counter : Counter = newCounter(())
+once : int = bump(counter)
+twice : int = bumpAgain(counter)
+counted : int = size(counter)
+bound : float = widest(1.0, 9.0)
+present : string -> int = key -> match find(key) {
+  None -> 0,
+  Some { value: found } -> 1
+}
+readable : string -> Effect<{}, never, string> = path -> match read(path) {
+  JsError { message: why } -> succeed(why)
+}
+main = do {
+  contents <- readable("quill.txt"),
+  answer <- later("quill.txt"),
+  succeed(contents ++ ":" ++ answer)
+}

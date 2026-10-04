@@ -307,6 +307,20 @@ function Adopt(value, typed = true) {
   });
 }
 
+// Perform is one host call at the boundary: capture what the call throws, then
+// wait for what it answers. CaptureSync and Adopt are the two halves, and
+// Perform is the pair a call site always wants, so it is one operation here
+// rather than a composition every emitted call would have to write.
+//
+// The typed flag chooses the channel for BOTH halves, because the two halves
+// report one failure: a throw and a rejection are the same host failure seen
+// from two sides, and D42.4 says the member's declared E decides where it
+// lands. A thunk that returns a value already in hand costs one step and no
+// wait, which is what makes a synchronous call no more than a plain one.
+function Perform(thunk, typed = true) {
+  return FlatMap(CaptureSync(thunk, typed), (answer) => Adopt(answer, typed));
+}
+
 // Interrupt ends the current fiber with an interruption cause naming the fiber
 // itself. It is how a program cancels itself. It is cancellation and not failure:
 // the exit is an interruption, and a scope the program holds still releases,
@@ -446,6 +460,7 @@ export {
   JsError,
   CaptureSync,
   Adopt,
+  Perform,
   Interrupt,
   OnInterrupt,
   Service,

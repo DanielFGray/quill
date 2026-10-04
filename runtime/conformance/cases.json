@@ -1,5 +1,5 @@
 {
-  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched.",
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched.",
   "cases": [
     {
       "name": "Deferred completion is observed by its awaiter",
@@ -4785,6 +4785,154 @@
         "order": [
           "parked"
         ]
+      }
+    },
+    {
+      "name": "a host call that answers at once is a success",
+      "why": "This is the whole boundary a foreign call crosses, and the ordinary case is a call that answers now: the capture finds no throw and the adoption finds no thenable, so the value is the value. A pair that only did one of the two would differ here, which is why the corpus states it rather than trusting the composition.",
+      "program": {
+        "tag": "perform",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
+    },
+    {
+      "name": "a host call that answers later is adopted through the capture",
+      "why": "The same call with a promise in flight: the capture passes the promise along untouched and the adoption waits for it, so the run parks on a host operation and finishes when the answer arrives. Capture-then-adopt in that order is what makes this one call rather than two programs.",
+      "program": {
+        "tag": "perform",
+        "promise": "resolve",
+        "value": 42
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42
+      }
+    },
+    {
+      "name": "a host call that throws is a typed JsError failure when the declared E holds JsError",
+      "why": "A throw before the call answers is one failure in JavaScript and two in Quill, and the declared E picks which. The whole call reports it on that one channel, so a program catches it as ordinary Quill code.",
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "perform",
+          "throw": {
+            "tag": "JsError",
+            "name": "RangeError",
+            "message": "bad host call"
+          }
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "name"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "RangeError",
+        "order": [
+          "handled"
+        ]
+      }
+    },
+    {
+      "name": "a host call that throws is a JsError defect when the declared E is never",
+      "why": "The same throw on the other channel. A declared E of never is the member saying it cannot fail, so a host failure is a bug in the program rather than something to handle.",
+      "program": {
+        "tag": "perform",
+        "as": "defect",
+        "throw": {
+          "tag": "JsError",
+          "name": "RangeError",
+          "message": "bad host call"
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "[object Object]"
+      }
+    },
+    {
+      "name": "a rejected host call is a typed JsError failure when the declared E holds JsError",
+      "why": "The adoption half reports on the same channel the capture half does, because a throw and a rejection are one host failure seen from two sides. A member whose E holds JsError therefore handles both with one clause.",
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "perform",
+          "promise": "reject",
+          "error": {
+            "tag": "JsError",
+            "name": "NetworkError",
+            "message": "offline"
+          }
+        },
+        "then": {
+          "note": "handled",
+          "return": {
+            "tag": "field",
+            "of": {
+              "tag": "arg"
+            },
+            "name": "message"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "offline",
+        "order": [
+          "handled"
+        ]
+      }
+    },
+    {
+      "name": "a rejected host call is a JsError defect when the declared E is never",
+      "why": "The same rejection as a defect, carrying the name and message the host gave it. Both halves take the one flag, so this case and the case above differ in nothing but the declared E.",
+      "program": {
+        "tag": "perform",
+        "promise": "reject",
+        "as": "defect",
+        "error": {
+          "tag": "JsError",
+          "name": "NetworkError",
+          "message": "offline"
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "[object Object]"
+      }
+    },
+    {
+      "name": "a host call that throws is never adopted",
+      "why": "The order inside the pair is a fact and not a convenience: a throw is the whole answer, so a thenable behind it is the host's own mistake rather than a value to wait for. A pair that adopted first would park on it and never report the throw, which is a run that hangs rather than one that fails.",
+      "program": {
+        "tag": "perform",
+        "promise": "resolve",
+        "value": 42,
+        "throw": {
+          "tag": "JsError",
+          "name": "TypeError",
+          "message": "threw before answering"
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "JsError",
+          "name": "TypeError",
+          "message": "threw before answering",
+          "hasStack": true
+        }
       }
     }
   ]

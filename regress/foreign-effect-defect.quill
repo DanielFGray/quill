@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: foreign-effect-defect
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: The same host failure on the other channel. A declared E of never is the member saying it cannot fail, so a throw is a defect rather than something a handler could reach, and the run ends on it. The runtime test asserts the payload is the JsError the host raised, which is the whole of what a defect can carry.
+import foreign js "./foreign-fixture.mjs" {
+  checked : int -> Effect<{}, never, int>
+}
+main = checked(-1)

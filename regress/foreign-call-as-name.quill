@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-call-as-name
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: `as` names the JavaScript target, so the module is imported by the name the host exports and the local is the name the program wrote. One import clause, and every use of the member reads through it.
+import foreign js "./foreign-fixture.mjs" {
+  trim : string -> string as "rename"
+}
+padded : string = trim("  padded  ")
+main = succeed(padded)

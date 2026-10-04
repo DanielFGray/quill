@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-call-value
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A plain member whose declared result is a value crosses the boundary not at all: the call is the JavaScript call, with no Perform around it. This is D42's direct-where-the-shapes-agree rule, and it is the case an emitter gets wrong by wrapping everything.
+import foreign js "./foreign-fixture.mjs" {
+  add : int -> int -> int
+}
+sum : int = add(2, 3)
+main = succeed(sum)

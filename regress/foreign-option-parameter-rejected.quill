@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-option-parameter-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S23
+-- feature: ffi
+-- role: must-reject
+-- note: Only two positions convert an Option: the member's own result, and the value of an Effect result, because only there does the boundary read the host's null as None. A parameter would hand a tagged node to JavaScript, which has no such shape, so the declaration is refused rather than emitted as a lie.
+import foreign js "./foreign-fixture.mjs" {
+  unwrap : Option<int> -> int
+}
+main = succeed(unwrap(Some { value: 1 }))

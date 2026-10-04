@@ -80,4 +80,13 @@ const option = {
   andThen: (f, opt) => opt._tag === "Some" ? apply1(f, opt.value) : { _tag: "None" },
 };
 
-export { apply1, apply2, apply3, apply4, applyN, list, option };
+// fromNullable is the one conversion the boundary performs on a value: a
+// declared Option<a> reads a host answer that may be null or undefined, and
+// Quill's Option is a tagged node rather than a nullable value (D42.6). Every
+// other shape crosses unchanged (D40), which is why there is one function and
+// not a table of shapes.
+function fromNullable(value) {
+  return value === null || value === undefined ? { _tag: "None" } : { _tag: "Some", value };
+}
+
+export { apply1, apply2, apply3, apply4, applyN, list, option, fromNullable };

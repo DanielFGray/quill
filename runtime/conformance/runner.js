@@ -204,6 +204,19 @@ function build(ctx, node, arg) {
     // the throw takes.
     case 'captureSync':
       return rt.CaptureSync(() => { throw hostError(node.error.name, node.error.message); }, node.as !== 'defect');
+    // perform is a WHOLE host call, which is what the emitter writes for every
+    // foreign member whose declared result is an Effect: the call itself, then the
+    // capture of what it throws and the adoption of what it answers. throw names a
+    // call that throws before it answers, promise names the answer it gives, and as
+    // names the channel the failure takes on BOTH sides, because they report one
+    // failure.
+    case 'perform': {
+      const typed = node.as !== 'defect';
+      return rt.Perform(() => {
+        if (node.throw !== undefined) throw hostError(node.throw.name, node.throw.message);
+        return hostAnswer(node);
+      }, typed);
+    }
     // dispatch runs an Effect from outside the scheduler: the node captures the
     // fiber's world, calls the run through the dispatcher from here, and adopts the
     // answer. The dispatched program runs on the same scheduler, in that Scope, with

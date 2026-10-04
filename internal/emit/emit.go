@@ -71,6 +71,18 @@ type emitter struct {
 	// stack maps the enclosing recursive functions to their parameter names, so
 	// a self tail call in tail position becomes a loop.
 	stack []tailContext
+	// foreign is every foreign member a use can reach, by its Quill name. See
+	// foreign.go, which is where everything about a foreign call is emitted.
+	foreign map[string]checker.ForeignBinding
+	// imports accumulates the foreign modules the emitted body uses, one clause
+	// per JavaScript target, in the order the members were first referenced.
+	imports []foreignImport
+	// importLocals maps a foreign import target to the local that already binds it,
+	// so two members naming one export share the one clause.
+	importLocals map[string]string
+	// taken holds the module-scope names the emission has already spent, so a
+	// foreign member never binds a local that shadows one of them.
+	taken map[string]bool
 	// fresh names for lifted consts and scrutinee temporaries.
 	tempID int
 	// spans holds the source spans the mark tokens name (see marked).
@@ -294,6 +306,9 @@ func (e *emitter) file(program *checker.Program) {
 		bindings["main"] = *program.Main
 		e.topLevel["main"] = arrowArity(program.Main.Type)
 	}
+	// After the top-level names, because a foreign member's local must not
+	// shadow one of them.
+	e.bindForeignMembers(program)
 
 	// Body first: which runtime names are used is known only after emission,
 	// and the import block must precede it, so emit into a buffer.
@@ -331,6 +346,9 @@ func (e *emitter) file(program *checker.Program) {
 	bodyText := e.w.text.String()
 	e.w = module
 
+	// Foreign imports come first: they are the module's own dependencies on the
+	// outside world, and a relative Quill module is nearer to hand than either.
+	e.emitForeignImports()
 	for _, imp := range program.Imports {
 		if len(imp.Names) == 0 {
 			continue
@@ -362,7 +380,7 @@ func (e *emitter) file(program *checker.Program) {
 		sort.Strings(names)
 		e.f("import { %s } from %s;\n", strings.Join(names, ", "), strconv.Quote(e.runtime))
 	}
-	if len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
+	if len(e.imports) > 0 || len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
 		e.str("\n")
 	}
 	// The body was written above the import block's line count, so its source
@@ -547,6 +565,14 @@ func (e *emitter) writeStatements(stmts []string) {
 // the emitter can see them.
 func (e *emitter) topFunction(bind checker.Binding) {
 	if _, ok := bind.Value.(*checker.Lambda); !ok {
+		// A binding whose value is a USE of a foreign member emits that use, which
+		// already closes over the arguments the declaration leaves open. It is asked
+		// before the Quill forms because the declared arity of a foreign member is the
+		// arity of the operation, not of the function value the binding holds.
+		if text, ok := e.foreignBindingUse(bind); ok {
+			e.str(text)
+			return
+		}
 		arity := arrowArity(bind.Type)
 		if call, ok := bind.Value.(*checker.Call); ok {
 			if text, ok := e.partialCallBinding(call, arity); ok {
@@ -1334,6 +1360,12 @@ var namespaceArity = map[string]map[string]int{
 func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 	head, args := flattenCall(n)
 	if name, ok := head.(*checker.Name); ok {
+		// A foreign member comes first: its declaration is the promise the whole
+		// boundary is built on, so it outranks the intrinsics a program could
+		// shadow by declaring a member under a runtime name.
+		if binding, isForeign := e.foreignMember(name.Text); isForeign {
+			return e.foreignUse(n, binding, args, stmts)
+		}
 		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
 			return text
 		}
@@ -1379,17 +1411,22 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 	return fmt.Sprintf("%s(%s)", e.arityHelper(len(values)), fn+", "+strings.Join(values, ", "))
 }
 
+// maxArityHelper is the highest arity a fixed-arity helper exists for. It is
+// where the names helperLocals comes from, so a helper added here is reserved for
+// a foreign local in the same change that adds it.
+const maxArityHelper = 4
+
 // arityHelper names the runtime helper that applies fn to n arguments. The
 // fixed-arity helpers take their arguments directly and allocate nothing on the
 // fast path; applyN is the fallback above them.
 func (e *emitter) arityHelper(n int) string {
-	if n >= 1 && n <= 4 {
+	if n >= 1 && n <= maxArityHelper {
 		return e.useEmitter("apply"+strconv.Itoa(n), "apply"+strconv.Itoa(n))
 	}
 	return e.useEmitter("applyN", "applyN")
 }
 
-// knownCall applies a known definition. remaining names the definition's
+// knownCall applies a known definition. defParams names the definition's
 // parameter names for a partial application's closure, when known.
 func (e *emitter) knownCall(name string, arity int, args []checker.Expr, stmts *[]string, defParams []string) string {
 	values := e.callArgs(args, stmts)
@@ -1415,6 +1452,32 @@ func (e *emitter) knownCall(name string, arity int, args []checker.Expr, stmts *
 		applied := name + "(" + strings.Join(values[:arity], ", ") + ")"
 		return applied + applySingly(values[arity:])
 	}
+}
+
+// foreignBindingUse emits a function-typed binding whose value is a USE of a
+// foreign member: a bare name, or a call the declaration leaves open. The use
+// emits its own closure over the arguments it does not supply, so the host call
+// happens once where the binding is and not on every application of the result.
+//
+// stmts is nil on purpose. A hoist buffer would have nowhere to go: this text is
+// written straight into the binding's line, where a lifted const would land after
+// the line ended. A nil buffer is what jsLet answers to with an IIFE, so a local
+// let in an argument becomes a self-contained expression instead of a lost binding.
+// TestForeignBindingWithALetInArgumentEmitsAnIIFE runs that shape under node.
+func (e *emitter) foreignBindingUse(bind checker.Binding) (string, bool) {
+	head, args := bind.Value, []checker.Expr(nil)
+	if call, isCall := bind.Value.(*checker.Call); isCall {
+		head, args = flattenCall(call)
+	}
+	name, isName := head.(*checker.Name)
+	if !isName {
+		return "", false
+	}
+	member, isForeign := e.foreignMember(name.Text)
+	if !isForeign {
+		return "", false
+	}
+	return e.foreignUse(bind.Value, member, args, nil), true
 }
 
 func applySingly(values []string) string {
@@ -2002,6 +2065,9 @@ func (e *emitter) name(n *checker.Name) string {
 	}
 	if n.Representation != checker.NotData && !isFunc(n.Info().Type) {
 		return constructorValue(n.Text, n.Representation)
+	}
+	if binding, isForeign := e.foreignMember(n.Text); isForeign {
+		return e.foreignUse(n, binding, nil, nil)
 	}
 	return n.Text
 }

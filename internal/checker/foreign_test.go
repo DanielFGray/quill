@@ -345,6 +345,146 @@ main = succeed(cosh(1.0))
 	}
 }
 
+// S22: registering an Effect-valued callback is an effect, so only a member that
+// PERFORMS has somewhere to register it. The cases are the four shapes that decide
+// it: pure against performing, plain member against `effect` member, a callback
+// among the parameters, and a function the member RETURNS (which is a value Quill
+// holds, so it is not the hazard).
+func TestPureMemberCannotTakeAnEffectCallback(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		reject bool
+	}{
+		{"a plain member with a value result", `
+import foreign js global { onData : (int -> Effect<{}, never, unit>) -> int }
+main = succeed(onData(n -> succeed(0)))`, true},
+		{"a plain member with no Effect at all in its result", `
+import foreign js global { add : int -> int }
+main = succeed(add(1))`, false},
+		{"a plain member that performs", `
+import foreign js global { onData : (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
+main = onData(n -> succeed(()))`, false},
+		{"a callback behind another parameter", `
+import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> int }
+main = succeed(pair(1, n -> succeed(n)))`, true},
+		{"an effect member with a value result", `
+import foreign js global { effect onData : (int -> Effect<r, e, unit>) -> Effect<r, e, int> }
+main = onData(n -> succeed(()))`, false},
+		{"a method that performs", `
+import foreign js global { type Socket, method onData : Socket -> (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
+main = succeed(0)`, false},
+		{"a pure function the member returns", `
+import foreign js global { makeWatcher : int -> Effect<{}, never, unit> }
+main = succeed(makeWatcher)`, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, test.source)
+			if test.reject {
+				if !hasDiagnosticContaining(diagnostics, "S22") {
+					t.Fatalf("a pure member taking an Effect callback was accepted: %v", diagnostics)
+				}
+				return
+			}
+			if len(diagnostics) != 0 {
+				t.Fatalf("a member that can register the callback was refused: %v", diagnostics)
+			}
+		})
+	}
+}
+
+// The declared error row a member promises is READABLE, which is what lets
+// emission apply D42.4 literally: P26 leaves a row-variable hole per union it
+// reads and the union loop fills it in, so a binding recorded before that loop
+// carries a hole where the author wrote a case. These are the four rows D42.4 has
+// to tell apart, and each one is a different boundary behaviour.
+func TestDeclaredErrorRowIsReadableAfterTheUnionLoop(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+error Oops { why: string }
+import foreign js global {
+  typed : int -> Effect<{}, (JsError), string>,
+  other : int -> Effect<{}, (Oops), string>,
+  mixed : int -> Effect<{}, (Oops | JsError), string>,
+  openE : int -> Effect<{}, e, string>,
+  closed : int -> Effect<{}, never, string>
+}
+main = succeed(0)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("one declaration per shape of error row was rejected: %v", diagnostics)
+	}
+	printed := map[string]string{}
+	for _, binding := range program.Foreign {
+		printed[binding.Name] = types.Print(binding.Type)
+	}
+	// A bare name in an error position is the CLOSED case the author wrote, not a row
+	// variable: only the two the author named as variables stay variables. A row
+	// prints in the unifier's order, so a two-case row is checked below by its cases
+	// rather than by its text.
+	for name, want := range map[string]string{
+		"typed":  "int -> Effect<{}, (JsError), string>",
+		"other":  "int -> Effect<{}, (Oops), string>",
+		"openE":  "int -> Effect<{}, e, string>",
+		"closed": "int -> Effect<{}, never, string>",
+	} {
+		if got := printed[name]; got != want {
+			t.Errorf("%s is recorded as %s, want %s", name, got, want)
+		}
+	}
+	// And the row each one carries is the promise itself, so HoldsCase can read it.
+	byName := map[string]types.Type{}
+	for _, binding := range program.Foreign {
+		byName[binding.Name] = binding.Type
+	}
+	for name, wantTyped := range map[string]bool{"typed": true, "mixed": true, "other": false, "openE": false, "closed": false} {
+		_, errorRow, _, isEffect := types.EffectParts(DeclaredResult(byName[name]))
+		if !isEffect {
+			t.Fatalf("%s has no Effect result", name)
+		}
+		if got := HoldsCase(errorRow, "JsError"); got != wantTyped {
+			t.Errorf("%s holds JsError = %v, want %v", name, got, wantTyped)
+		}
+	}
+}
+
+// S23: an Option crosses only as the member's own result, or as the value of an
+// Effect result. Everywhere else the boundary has no conversion, and a declaration
+// that needs one is refused rather than emitted as a lie. The count is what makes
+// a nested Option<Option<a>> refuse too, which is the reason D42.6 keeps Option
+// tagged.
+func TestOptionCrossesOnlyAsTheResult(t *testing.T) {
+	cases := []struct {
+		name   string
+		sig    string
+		reject bool
+	}{
+		{"a plain Option result", "find : string -> Option<string>", false},
+		{"an Option under an Effect result", "find : string -> Effect<{}, never, Option<string>>", false},
+		{"no Option at all", "add : int -> int", false},
+		{"an Option parameter", "unwrap : Option<int> -> int", true},
+		{"an Option inside a record parameter", "rebuild : int -> { name: Option<string> }", true},
+		{"an Option inside an array parameter", "each : Array<Option<int>> -> int", true},
+		{"a nested Option result", "twice : string -> Option<Option<int>>", true},
+		{"an Option in a callback parameter", "onData : (int -> Effect<{}, never, Option<int>>) -> Effect<{}, never, int>", true},
+		{"an Option under an effect member's result", "effect lift : Option<int> -> Effect<r, e, Option<int>>", true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, "import foreign js global { "+test.sig+" }\nmain = succeed(0)")
+			if test.reject {
+				if !hasDiagnosticContaining(diagnostics, "S23") {
+					t.Fatalf("an Option the boundary cannot convert was accepted: %v", diagnostics)
+				}
+				return
+			}
+			if len(diagnostics) != 0 {
+				t.Fatalf("an Option the boundary converts was refused: %v", diagnostics)
+			}
+		})
+	}
+}
+
 func hasDiagnosticContaining(diagnostics []Diagnostic, part string) bool {
 	for _, d := range diagnostics {
 		if strings.Contains(d.Message, part) {

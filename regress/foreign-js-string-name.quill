@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: foreign-js-string-name
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A JavaScript name that is not an identifier is a STRING name (ES2022), so `as "data-tag"` binds it and the import spells it as a string. A global path is the same fact PER SEGMENT, since each segment is a property of the object before it: here the path reads as Number["MAX_SAFE_INTEGER-value"] and imports nothing. internal/emit TestForeignStringNamesAreQuoted pins the emitted text.
+import foreign js "./foreign-fixture.mjs" {
+  tag : string -> string as "data-tag"
+}
+import foreign js global {
+  limit : float as "Number.MAX_SAFE_INTEGER-value"
+}
+labelled : string = tag("quill")
+main = succeed(labelled)

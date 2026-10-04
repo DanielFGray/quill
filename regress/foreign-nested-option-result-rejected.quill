@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-nested-option-result-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S23
+-- feature: ffi
+-- role: must-reject
+-- note: One Option at the result is the conversion there is; two are not. A nested Option<Option<a>> would need the inner one converted too, and no host answer distinguishes "absent" from "a value that is itself absent" — which is the reason D42.6 keeps Option tagged rather than nullable.
+import foreign js "./foreign-fixture.mjs" {
+  twice : string -> Option<Option<int>>
+}
+main = succeed(0)

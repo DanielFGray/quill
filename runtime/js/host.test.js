@@ -15,6 +15,7 @@ import {
   Callback,
   Adopt,
   CaptureSync,
+  Perform,
   JsError,
   CurrentDispatcher,
   Provide,
@@ -232,6 +233,58 @@ test('a synchronous throw is captured as a typed failure or a defect', async () 
   assert.ok(defect.isDefect(), `want a defect, got ${defect}`);
   assert.equal(defect.defect()[0]._tag, 'JsError');
   assert.equal(defect.defect()[0].original, thrown);
+});
+
+// Perform is the whole of a host call, so each half is proved here and the pair
+// is proved with them: a call that answers at once, a call that answers later, a
+// call that throws before it answers, and a promise that rejects. The typed flag
+// is one flag for both halves, so a defect is a defect whichever side reported it.
+test('a host call that answers at once is a success', async () => {
+  assert.equal(value(assert, await Run(Perform(() => 42))), 42);
+  assert.equal(value(assert, await Run(Perform(() => 'ready'))), 'ready');
+});
+
+test('a host call that answers later is adopted', async () => {
+  // The promise answers on a later turn of the event loop, which is the shape a
+  // real host call has: the answer is not in hand when the call returns.
+  const later = new Promise((resolve) => { setImmediate(() => resolve(42)); });
+  assert.equal(value(assert, await Run(Perform(() => later))), 42);
+});
+
+test('a host call that throws is a typed failure or a defect', async () => {
+  const thrown = Object.assign(new Error('bad host call'), { name: 'RangeError' });
+
+  const typed = cause(assert, await Run(Perform(() => { throw thrown; })));
+  assert.ok(typed.isFailure(), `want a typed failure, got ${typed}`);
+  assert.equal(typed.typed()[0]._tag, 'JsError');
+  assert.equal(typed.typed()[0].name, 'RangeError');
+  assert.equal(typed.typed()[0].original, thrown);
+
+  const defect = cause(assert, await Run(Perform(() => { throw thrown; }, false)));
+  assert.ok(defect.isDefect(), `want a defect, got ${defect}`);
+  assert.equal(defect.defect()[0].original, thrown);
+});
+
+test('a host call whose promise rejects is a typed failure or a defect', async () => {
+  const rejected = cause(assert, await Run(Perform(() => Promise.reject(new TypeError('offline')))));
+  assert.ok(rejected.isFailure(), `want a typed failure from a rejection, got ${rejected}`);
+  assert.equal(rejected.typed()[0].name, 'TypeError');
+
+  const asDefect = cause(assert, await Run(Perform(() => Promise.reject(new TypeError('offline')), false)));
+  assert.ok(asDefect.isDefect(), `want a defect from a rejection, got ${asDefect}`);
+  assert.equal(asDefect.defect()[0].name, 'TypeError');
+});
+
+// A call that throws is never adopted: the throw is the whole answer, and a
+// thenable hidden behind it is a host's own mistake rather than a value to wait
+// for. Capture comes first in the pair precisely so a throw never reaches Adopt.
+test('a host call that throws never reaches the adoption', async () => {
+  let adopted = false;
+  const thenable = { then: () => { adopted = true; } };
+  const thrown = cause(assert, await Run(Perform(() => { throw thenable; })));
+  assert.ok(thrown.isFailure(), `want the throw itself, got ${thrown}`);
+  assert.equal(thrown.typed()[0].original, thenable);
+  assert.equal(adopted, false, 'a thrown thenable was adopted instead of reported');
 });
 
 test('JsError carries the name, message, stack and original value', () => {

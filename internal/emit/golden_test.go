@@ -18,6 +18,7 @@ var pureGoldens = []struct {
 }{
 	{"d-adt-match.js", "../../examples/d-adt-match.quill"},
 	{"emit-call-conventions.js", "../../regress/emit-call-conventions.quill"},
+	{"emit-foreign-members.js", "../../regress/emit-foreign-members.quill"},
 	{"emit-hazard-order.js", "../../regress/emit-hazard-order.quill"},
 	{"list-prelude-fold.js", "../../regress/list-prelude-fold.quill"},
 	{"option-doubled.js", "../../regress/emit-option-doubled.quill"},

@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: foreign-effect-typed-error
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A plain member whose declared result is an Effect PERFORMS when called (D64.1), and its declared E decides what a host failure is (D42.4). A declared E holding JsError makes a throw a typed failure, so it is handled here as ordinary Quill code, carrying the name the host gave it. Handling every tag is what lets the handler's own type be never.
+import foreign js "./foreign-fixture.mjs" {
+  readText : string -> Effect<{}, (JsError), string>
+}
+read : string -> Effect<{}, never, string> = path -> match readText(path) {
+  JsError { name: failure, message: why } -> succeed(failure ++ ": " ++ why)
+}
+main = do {
+  present <- read("quill.txt"),
+  absent <- read("missing"),
+  succeed(absent)
+}

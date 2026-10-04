@@ -629,7 +629,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	implementations := c.checkImplementationMethods(file.Declarations)
-	program := &Program{Implementations: implementations, Foreign: c.foreign}
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		members := []string{}
@@ -665,6 +664,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
 	}
+	program := &Program{Implementations: implementations, Foreign: c.resolvedForeign()}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
 	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)

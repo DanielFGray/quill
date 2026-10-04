@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: foreign-option-from-null
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A declared Option is the one value the boundary converts: a host answer that is null or undefined becomes None (D42.6), and anything else becomes Some. Option stays tagged because a nullable-represented Option breaks on Option<Option<a>> and would diverge from Effect.
+import foreign js "./foreign-fixture.mjs" {
+  find : string -> Option<string>
+}
+describe : Option<string> -> string = value -> match value {
+  None -> "none",
+  Some { value: found } -> found
+}
+present : string = describe(find("alpha"))
+missing : string = describe(find("beta"))
+unknown : string = describe(find("delta"))
+main = succeed(missing)
