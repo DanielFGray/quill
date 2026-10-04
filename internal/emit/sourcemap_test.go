@@ -43,7 +43,7 @@ func TestColumnsAreUTF16CodeUnits(t *testing.T) {
 }
 
 func TestEmitModuleJavaScriptMatchesEmit(t *testing.T) {
-	source, err := os.ReadFile("../../examples/e-error-row-partial.quill")
+	source, err := os.ReadFile("../../testdata/e-error-row-partial.quill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 		}
 		return string(b)
 	}
-	source := read("../../examples/e-error-row-partial.quill")
+	source := read("../../testdata/e-error-row-partial.quill")
 	program := checkSource(t, "e.quill", source)
 	module := EmitModule(program, "./rt.js", Origin{Name: "e.quill", Source: source, Declarations: declarations(t, source)})
 	segments := decodeMappings(t, module.Map.Mappings)

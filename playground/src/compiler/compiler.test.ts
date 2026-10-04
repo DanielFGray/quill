@@ -9,10 +9,25 @@ import { buildQuillWasm, repoRoot } from "./build";
 import { Compiler, CompilerError, layerFrom } from "./compiler";
 import { byteToIndex, indexToByte } from "./offsets";
 
-const sources = (dir: string) =>
-  readdirSync(join(repoRoot, dir))
-    .filter((name) => name.endsWith(".quill"))
-    .map((name) => ({ name, source: readFileSync(join(repoRoot, dir, name), "utf8") }));
+const sources = (dir: string) => {
+  const root = join(repoRoot, dir);
+  const files =
+    dir === "examples"
+      ? readdirSync(root, { withFileTypes: true }).flatMap((entry) =>
+          entry.isDirectory()
+            ? readdirSync(join(root, entry.name))
+                .filter((name) => name.endsWith(".quill"))
+                .map((name) => join(root, entry.name, name))
+            : [],
+        )
+      : readdirSync(root)
+          .filter((name) => name.endsWith(".quill"))
+          .map((name) => join(root, name));
+  return files.map((path) => ({
+    name: path.slice(root.length + 1),
+    source: readFileSync(path, "utf8"),
+  }));
+};
 
 let compiler: Layer.Layer<Compiler, CompilerError>;
 
@@ -31,7 +46,7 @@ const compile = (files: ReadonlyArray<{ name: string; source: string }>) =>
   Effect.runPromise(Compiler.use((c) => c.compile(files)).pipe(Effect.provide(compiler)));
 
 describe("contract", () => {
-  for (const dir of ["examples", "regress"]) {
+  for (const dir of ["examples", "testdata", "regress"]) {
     for (const file of sources(dir)) {
       it(`decodes the compile result of ${dir}/${file.name}`, async () => {
         const result = await compile([file]);
@@ -42,7 +57,7 @@ describe("contract", () => {
   }
 
   it("reports an error row split into tags and a capability row with fields", async () => {
-    const file = sources("examples").find((f) => f.name === "e-error-row-partial.quill")!;
+    const file = sources("testdata").find((f) => f.name === "e-error-row-partial.quill")!;
     const [checked] = (await compile([file])).files;
     const load = checked?.bindings.find((b) => b.name === "load");
     expect(load?.effect?.e.tags).toEqual(["NoSuchFile", "ParseError"]);

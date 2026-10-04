@@ -13,7 +13,7 @@ const layer = await nodeLayer();
 const specifier = (await Effect.runPromise(Effect.service(ModuleHost).pipe(Effect.provide(layer))))
   .runtimeSpecifier;
 
-const compile = (dir: "examples" | "regress", name: string) =>
+const compile = (dir: "testdata" | "regress", name: string) =>
   compileFiles(specifier, [repoSource(dir, name)]);
 
 const rowOf = (result: CompileResult, binding: string): CapabilityRow => {
@@ -43,7 +43,7 @@ let fileRow: CapabilityRow;
 let recordRow: CapabilityRow;
 
 beforeAll(async () => {
-  printLine = rowOf(await compile("examples", "j-do-failure.quill"), "main");
+  printLine = rowOf(await compile("testdata", "j-do-failure.quill"), "main");
   fileRow = rowOf(
     await compileFiles(specifier, [
       {
@@ -65,7 +65,8 @@ size = do {
     await compileFiles(specifier, [
       {
         name: "db.quill",
-        source: 'service db : { lookup: string -> { name: string } } host\nlookup = db.lookup("k")\n',
+        source:
+          'service db : { lookup: string -> { name: string } } host\nlookup = db.lookup("k")\n',
       },
     ]),
     "lookup",
@@ -164,9 +165,9 @@ describe("staticGaps", () => {
 });
 
 describe("a generated host, run", () => {
-  it("runs examples/j-do-failure: two calls, both lines printed, no fault", async () => {
-    const result = await compile("examples", "j-do-failure.quill");
-    const request = runRequest(result, "j-do-failure.quill", "main", merged("", printLine));
+  it("runs the typed failure fixture: two calls, both lines printed, no fault", async () => {
+    const result = await compile("testdata", "j-do-failure.quill");
+    const request = runRequest(result, "j-do-failure.quill", "main", merged("", printLine), []);
     expect(request._tag).toBe("Some");
     if (request._tag !== "Some") return;
     const report = await Effect.runPromise(run(request.value).pipe(Effect.provide(layer)));
@@ -201,6 +202,6 @@ describe("runnables and runRequest", () => {
 
   it("makes no request from a result that has diagnostics", async () => {
     const result = await compileFiles(specifier, [{ name: "bad.quill", source: "x = = 1" }]);
-    expect(runRequest(result, "bad.quill", "main", "")._tag).toBe("None");
+    expect(runRequest(result, "bad.quill", "main", "", [])._tag).toBe("None");
   });
 });

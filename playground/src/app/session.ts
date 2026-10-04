@@ -9,6 +9,10 @@ export const Session = Schema.Struct({
   active: Schema.String,
   /** The text of host.js. Empty until the user generates or writes it. */
   host: Schema.String,
+  // Deployed URL hashes predate the modules field.
+  modules: Schema.Array(Schema.Struct({ name: Schema.String, js: Schema.String })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 });
 export type Session = typeof Session.Type;
 

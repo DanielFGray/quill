@@ -12,7 +12,7 @@ D19 defines a Layer as a function and a Context as a row value.
 
 ## a. Pure values and curried calls
 
-`examples/a-pure-value-and-call.quill`
+`testdata/a-pure-value-and-call.quill`
 
 ```quill
 -- (a) a pure value and a curried call.
@@ -42,7 +42,7 @@ in the type. F1 derives the uncurried emitted call without another source form.
 
 ## b. Successful sequencing
 
-`examples/b-do-block.quill`
+`testdata/b-do-block.quill`
 
 ```quill
 -- (b) a do block sequencing three effects.
@@ -71,7 +71,7 @@ literal. This distinction matters when checking production coverage.
 
 ## c. Service calls with annotations
 
-`examples/c-service-call.quill`
+`testdata/c-service-call.quill`
 
 ```quill
 -- (c) a service declaration, a call to it, and a row written closed and open.
@@ -105,7 +105,7 @@ the method inside the `file` service requirement.
 
 ## c inferred. The same calls without value annotations
 
-`examples/c-service-call-inferred.quill`
+`testdata/c-service-call-inferred.quill`
 
 ```quill
 -- (c inferred) the same service calls without value annotations.
@@ -142,7 +142,7 @@ inferred file is 242 bytes. Removing the two signatures reduces the source by
 
 ## d. Exhaustive ADT matching
 
-`examples/d-adt-match.quill`
+`testdata/d-adt-match.quill`
 
 ```quill
 -- (d) an ADT with three constructors, built and matched exhaustively.
@@ -177,7 +177,7 @@ alike, but these positions do not share a member production.
 
 ## e. Partial typed-error handling
 
-`examples/e-error-row-partial.quill`
+`testdata/e-error-row-partial.quill`
 
 ```quill
 -- (e) an error row with two tags. One tag is handled; the other stays in the row.
@@ -214,7 +214,7 @@ There is no `main`, so S4 does not reject this fragment.
 
 ## f. A program that handles every typed error
 
-`examples/f-finalized.quill`
+`testdata/f-finalized.quill`
 
 ```quill
 -- (f) a program that finalizes. main handles every typed error it can meet.
@@ -260,7 +260,7 @@ constructor, as S8 requires.
 
 ## g. Rejected at the program boundary
 
-`examples/g-rejected.quill`
+`testdata/g-rejected.quill`
 
 ```quill
 -- (g) REJECTED. main leaves a typed error unhandled.
@@ -302,11 +302,11 @@ an alternative way to finalize this program.
 
 ## h. Rejected for an incomplete value match
 
-`examples/h-non-exhaustive-match.quill`
+`testdata/h-non-exhaustive-match.quill`
 
 ```quill
 -- (h) REJECTED. The match does not cover every constructor of Shape.
--- Compare examples/d-adt-match.quill, whose match also covers Rect.
+-- Compare testdata/d-adt-match.quill, whose match also covers Rect.
 
 type Shape =
   | Circle { radius: float }
@@ -330,7 +330,7 @@ constant or a mistyped expression.
 
 ## i. Operators and precedence
 
-`examples/i-operators.quill`
+`testdata/i-operators.quill`
 
 ```quill
 -- (i) every operator in the grammar, and the type it infers.
@@ -394,7 +394,7 @@ names, with no separate conditional construct.
 
 ## j. A failed step prevents later output
 
-`examples/j-do-failure.quill`
+`testdata/j-do-failure.quill`
 
 ```quill
 -- (j) a typed failure stops sequencing and reaches the handler outside the block.
@@ -438,7 +438,7 @@ combinators. No new syntax or host behavior is invented to simulate a defect.
 The table contains one search-derived witness for every production. It is not a
 list of every file that contains each form. The IDs a through j refer to the
 sections above; ci is c inferred. Each witness gives a source line from a search
-of `examples/*.quill`. Comments were excluded except for P1. Composite witnesses
+of `testdata/*.quill`. Comments were excluded except for P1. Composite witnesses
 were then derived through their enclosing productions, as described below.
 
 | Production | Form | Witness |
@@ -498,9 +498,9 @@ were then derived through their enclosing productions, as described below.
 | P50 | FieldPattern | d:14, `width: w` |
 | P51 | InitialEnv | j:12, `fail` |
 
-For example, `rg -n '^main =' examples/*.quill` locates P17b declarations,
-`rg -n '^size :' examples/*.quill` locates the P17a signature, and
-`rg -n 'width: 2\.0' examples/*.quill` locates a P19a expression field.
+For example, `rg -n '^main =' testdata/*.quill` locates P17b declarations,
+`rg -n '^size :' testdata/*.quill` locates the P17a signature, and
+`rg -n 'width: 2\.0' testdata/*.quill` locates a P19a expression field.
 The full 54-witness search output is retained in the task's verification log.
 Finding a spelling alone is not a derivation; declaration, type, expression,
 and pattern contexts must still agree with the productions.

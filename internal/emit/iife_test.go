@@ -27,7 +27,7 @@ import (
 func TestNoIIFEOverASwitchInTheCorpus(t *testing.T) {
 	runtime := absRuntime(t)
 	var paths []string
-	for _, dir := range []string{"../../examples", "../../regress"} {
+	for _, dir := range []string{"../../testdata", "../../regress"} {
 		matches, err := filepath.Glob(filepath.Join(dir, "*.quill"))
 		if err != nil {
 			t.Fatal(err)

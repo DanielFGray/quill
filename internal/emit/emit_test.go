@@ -14,7 +14,7 @@ import (
 )
 
 func TestCleanExamplesEmit(t *testing.T) {
-	files, err := filepath.Glob("../../examples/*.quill")
+	files, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ reader = Map.get(Map.new(()))
 }
 
 func TestMainRunsUnderNode(t *testing.T) {
-	program := checkFile(t, "../../examples/j-do-failure.quill")
+	program := checkFile(t, "../../testdata/j-do-failure.quill")
 	runtime := absRuntime(t)
 	src := Emit(program, runtime)
 

@@ -18,7 +18,7 @@ import (
 // through an arity helper, the only construct D40b.2 adds. A low count means the
 // helpers are a rare path and their per-call cost cannot matter much.
 func TestArityHelpersAreRareInTheCorpus(t *testing.T) {
-	dirs := []string{"../../examples", "../../regress", "../../program/compiler/types"}
+	dirs := []string{"../../testdata", "../../regress", "../../program/compiler/types"}
 	var paths []string
 	for _, dir := range dirs {
 		matches, err := filepath.Glob(filepath.Join(dir, "*.quill"))

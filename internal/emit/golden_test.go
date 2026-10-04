@@ -16,7 +16,7 @@ var pureGoldens = []struct {
 	golden string
 	source string
 }{
-	{"d-adt-match.js", "../../examples/d-adt-match.quill"},
+	{"d-adt-match.js", "../../testdata/d-adt-match.quill"},
 	{"emit-call-conventions.js", "../../regress/emit-call-conventions.quill"},
 	{"emit-foreign-members.js", "../../regress/emit-foreign-members.quill"},
 	{"emit-hazard-order.js", "../../regress/emit-hazard-order.quill"},

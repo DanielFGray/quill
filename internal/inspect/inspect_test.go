@@ -11,7 +11,7 @@ import (
 
 func compileExample(t *testing.T, name string) Result {
 	t.Helper()
-	path := filepath.Join("..", "..", "examples", name+".quill")
+	path := filepath.Join("..", "..", "testdata", name+".quill")
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -31,9 +31,9 @@ func binding(t *testing.T, r Result, name string) Binding {
 }
 
 func TestEveryExampleCompilesThroughTheBridge(t *testing.T) {
-	entries, err := filepath.Glob(filepath.Join("..", "..", "examples", "*.quill"))
+	entries, err := filepath.Glob(filepath.Join("..", "..", "testdata", "*.quill"))
 	if err != nil || len(entries) == 0 {
-		t.Fatalf("examples: %v %v", entries, err)
+		t.Fatalf("testdata: %v %v", entries, err)
 	}
 	for _, path := range entries {
 		name := strings.TrimSuffix(filepath.Base(path), ".quill")

@@ -1,5 +1,5 @@
 -- (h) REJECTED. The match does not cover every constructor of Shape.
--- Compare examples/d-adt-match.quill, whose match also covers Rect.
+-- Compare testdata/d-adt-match.quill, whose match also covers Rect.
 
 type Shape =
   | Circle { radius: float }

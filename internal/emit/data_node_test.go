@@ -21,26 +21,26 @@ func TestDataProgramsRunUnderNode(t *testing.T) {
 	}{
 		{
 			name:   "d-adt-match",
-			source: "../../examples/d-adt-match.quill",
+			source: "../../testdata/d-adt-match.quill",
 			driver: `import * as m from './program.mjs';
 console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 'Circle', radius: 1 }), m.total]));`,
 			want: `[16,3.141592653589793,6]`,
 		},
 		{
 			name:   "f-finalized",
-			source: "../../examples/f-finalized.quill",
+			source: "../../testdata/f-finalized.quill",
 			driver: hostDriver(`new Map([["file", { readFile: (path) => path === "in.txt" ? "" : "ok" }], ["out", { printLine: (text) => { log.push(text); } }]])`),
 			want:   `["empty input"]`,
 		},
 		{
 			name:   "f-finalized-missing",
-			source: "../../examples/f-finalized.quill",
+			source: "../../testdata/f-finalized.quill",
 			driver: hostDriver(`new Map([["file", { readFile: () => "missing" }], ["out", { printLine: (text) => { log.push(text); } }]])`),
 			want:   `["in.txt"]`,
 		},
 		{
 			name:   "j-do-failure",
-			source: "../../examples/j-do-failure.quill",
+			source: "../../testdata/j-do-failure.quill",
 			driver: hostDriver(`new Map([["out", { printLine: (text) => { log.push(text); } }]])`),
 			want:   `["before","stopped: middle step"]`,
 		},

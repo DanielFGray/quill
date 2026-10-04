@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "preview": "vite preview",
+    "e2e": "playwright test --config=e2e/playwright.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src",
     "fmt": "oxfmt src",
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "0.47.2",
+    "@playwright/test": "^1.63.0",
     "@solidjs/vite-plugin": "^3.0.0-next.35",
     "@types/node": "^26.6.4",
     "oxfmt": "^0.71.0",

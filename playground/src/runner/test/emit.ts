@@ -37,10 +37,10 @@ const load = async (): Promise<(input: string) => string> => {
   return globalThis.quillCompile;
 };
 
-/** The repository's example, read from examples/. */
+/** A flat compiler fixture, read from testdata/. */
 export const example = (file: string): QuillSource => ({
   name: file,
-  source: readFileSync(`${repoRoot}examples/${file}`, "utf8"),
+  source: readFileSync(`${repoRoot}testdata/${file}`, "utf8"),
 });
 
 /** Emitted modules for the sources, named by the file they are imported as (`lib.quill` is `lib.js`). */

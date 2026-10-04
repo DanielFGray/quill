@@ -85,7 +85,7 @@ main = out.printLine(greeting)`,
     expect(report.ending).toEqual({ kind: "success", value: { _tag: "unit" } });
   });
 
-  it("runs examples/j-do-failure: the typed failure is handled and the call log has two calls", async () => {
+  it("runs the typed failure fixture: the failure is handled and the call log has two calls", async () => {
     const report = await Effect.runPromise(jDoFailure(printStub));
     expect(report.ending.kind).toBe("success");
     expect(report.events.map((event) => event._tag)).toEqual([

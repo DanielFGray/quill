@@ -29,7 +29,7 @@ func TestGenerateRefusesMissingExample(t *testing.T) {
 	}
 
 	examples := map[string]string{
-		"boolean-literals": "examples/does-not-exist.quill",
+		"boolean-literals": "testdata/does-not-exist.quill",
 	}
 	_, err := generate(root, "regress", examples)
 	if err == nil {

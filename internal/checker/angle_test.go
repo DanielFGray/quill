@@ -12,7 +12,7 @@ import (
 // A printed type is source: pasting Print(t) after a colon parses, and printing
 // what it parsed gives the same text. One spelling, both directions.
 func TestPrintedTypesParseBack(t *testing.T) {
-	files, err := filepath.Glob("../../examples/*.quill")
+	files, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
 		t.Fatal(err)
 	}

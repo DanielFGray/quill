@@ -78,7 +78,7 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
     if (!example) return;
     void props.runtime
       .runPromise(Effect.promise(() => loadExample(example)))
-      .then((files) => workspace.load(files));
+      .then((loaded) => workspace.load(loaded.files, loaded.host, loaded.modules));
   };
 
   return (
@@ -96,14 +96,8 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
           <option value="" disabled>
             Load an example…
           </option>
-          <For each={["examples", "regress"]}>
-            {(group) => (
-              <optgroup label={group}>
-                <For each={examples.filter((e) => e.group === group)}>
-                  {(e) => <option value={e.key}>{e.name}</option>}
-                </For>
-              </optgroup>
-            )}
+          <For each={examples}>
+            {(example) => <option value={example.key}>{example.title}</option>}
           </For>
         </select>
         <RunControl

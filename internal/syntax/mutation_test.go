@@ -91,7 +91,7 @@ func TestDeterministicStringMutations(t *testing.T) {
 	for _, c := range productionCases {
 		sources = append(sources, mutationSource{name: c.production, source: c.source})
 	}
-	paths, err := filepath.Glob("../../examples/*.quill")
+	paths, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
 		t.Fatal(err)
 	}

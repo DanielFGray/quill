@@ -1,2 +1,4 @@
 playwright-mcp/
 .playwright-mcp/
+playground/test-results/
+playground/playwright-report/

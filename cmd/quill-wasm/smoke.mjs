@@ -1,7 +1,7 @@
 // Smoke test: load quill.wasm under node, compile one example, print its bindings, and decode
 // the source map that came back.
 //   GOOS=js GOARCH=wasm go build -o /tmp/quill.wasm ./cmd/quill-wasm
-//   node cmd/quill-wasm/smoke.mjs /tmp/quill.wasm examples/e-error-row-partial.quill
+//   node cmd/quill-wasm/smoke.mjs /tmp/quill.wasm testdata/e-error-row-partial.quill
 // The map is decoded with @jridgewell/trace-mapping, which the playground installs (run
 // `bun install` in playground/ first); the compiler's own encoder is not trusted to check itself.
 import { readFileSync } from "node:fs";

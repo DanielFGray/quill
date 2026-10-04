@@ -37,12 +37,12 @@ export function Emitted(props: { result: Result }) {
 export function DiagnosticList(props: { diagnostics: ReadonlyArray<Diagnostic> }) {
   return (
     <Show when={props.diagnostics.length > 0}>
-      <ul class="diagnostics">
+      <ul class="diagnostics" aria-label="Compile diagnostics">
         <For each={props.diagnostics}>
           {(d) => (
             <li>
               <span class="badge">{d.phase}</span> {d.file}:{d.span.start.line}:{d.span.start.col}{" "}
-              {d.message}
+              <code>{d.message}</code>
               <Show when={d.left !== undefined && d.right !== undefined}>
                 <div class="rows">
                   {d.left} vs {d.right}

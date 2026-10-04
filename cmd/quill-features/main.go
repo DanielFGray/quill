@@ -1,4 +1,4 @@
-// Command quill-features generates doc/features.md from regress/ and examples/.
+// Command quill-features generates doc/features.md from regress/ and testdata/.
 //
 // Every cell names a file that exists. A missing example is a refusal, not a
 // stale cell. Run: go run ./cmd/quill-features -o doc/features.md
@@ -15,22 +15,22 @@ import (
 	"quill/internal/syntax"
 )
 
-// featureExample maps a language feature to an examples/*.quill file that must
+// featureExample maps a language feature to an testdata/*.quill file that must
 // compile. An empty string means the feature is documented only from regress/.
 // The generator refuses to emit a row when a non-empty path is missing.
 var featureExample = map[string]string{
-	"bindings":               "examples/a-pure-value-and-call.quill",
-	"function-types":         "examples/a-pure-value-and-call.quill",
-	"type-signatures":        "examples/a-pure-value-and-call.quill",
-	"operators":              "examples/i-operators.quill",
-	"do-blocks":              "examples/b-do-block.quill",
-	"service-declarations":   "examples/c-service-call-inferred.quill",
-	"capability-records":     "examples/c-service-call-inferred.quill",
-	"adt-construction":       "examples/d-adt-match.quill",
-	"adt-match":              "examples/d-adt-match.quill",
-	"error-rows":             "examples/e-error-row-partial.quill",
-	"main-boundary":          "examples/f-finalized.quill",
-	"effect-types":           "examples/f-finalized.quill",
+	"bindings":               "testdata/a-pure-value-and-call.quill",
+	"function-types":         "testdata/a-pure-value-and-call.quill",
+	"type-signatures":        "testdata/a-pure-value-and-call.quill",
+	"operators":              "testdata/i-operators.quill",
+	"do-blocks":              "testdata/b-do-block.quill",
+	"service-declarations":   "testdata/c-service-call-inferred.quill",
+	"capability-records":     "testdata/c-service-call-inferred.quill",
+	"adt-construction":       "testdata/d-adt-match.quill",
+	"adt-match":              "testdata/d-adt-match.quill",
+	"error-rows":             "testdata/e-error-row-partial.quill",
+	"main-boundary":          "testdata/f-finalized.quill",
+	"effect-types":           "testdata/f-finalized.quill",
 	"let-rec":                "",
 	"parametric-types":       "",
 	"modules":                "",

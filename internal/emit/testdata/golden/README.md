@@ -159,7 +159,7 @@ nothing. So:
   GONE, deliberately. Their do blocks become `gen(function* () { ... })` in D40.4, so any
   file written today would record the wrong target and the refresh would keep passing. The
   generator slice writes them by hand, against its own output, and adds them back with
-  their byte gate. Their sources stay in `examples/` and `regress/`, so the runtime tests
+  their byte gate. Their sources stay in `testdata/`, `examples/`, and `regress/`, so the runtime tests
   that run them still cover the behaviour.
 - `consumer.js` imports `area` from `d-adt-match.js` and prints 20. Hand-written, with no
   Quill source, so it is only run, never compared.
@@ -167,7 +167,7 @@ nothing. So:
   for code that is pure or Effect-shaped but lands in D40.4 (`gen`). Hand-written, and not
   compared, for the same reason: their byte gate arrives with the slice that emits them.
 
-- `d-adt-match.js`: `examples/d-adt-match.quill`; ADT, exhaustive switch, `pi`, and pure
+- `d-adt-match.js`: `testdata/d-adt-match.quill`; ADT, exhaustive switch, `pi`, and pure
   top-level call. This source sets `total` to `area(Rect { width: 2.0, height: 3.0 })`,
   which evaluates to `6.0`. PURE.
 - `emit-call-conventions.js`: `regress/emit-call-conventions.quill`; partial and
@@ -193,7 +193,7 @@ nothing. So:
 ## Metrics baseline
 
 `go test -v ./internal/emit -run TestEmitCorpusMetrics` prints, per accepted source module
-in `examples/` and `regress/`, runtime-helper reference count, maximum delimiter nesting,
+in `testdata/`, `examples/`, and `regress/`, runtime-helper reference count, maximum delimiter nesting,
 and emitted byte size, followed by totals (helper references and bytes summed; maximum
 depth is the maximum across modules). Files that do not parse or check are counted as
 skipped because they have no emitted module today.

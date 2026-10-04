@@ -40,6 +40,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   const [files, setFiles] = createSignal<ReadonlyArray<SourceFile>>(initial.files);
   const [activeName, setActiveName] = createSignal(initial.active);
   const [host, setHost] = createSignal(initial.host);
+  const [modules, setModules] = createSignal(initial.modules);
   // What the compiler sees. It trails `files` while the user types.
   const [compiled, setCompiled] = createSignal<ReadonlyArray<SourceFile>>(initial.files);
   // Written by the compile effect below, which runs inside the `result` memo and may finish
@@ -49,6 +50,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   const [reveal, setReveal] = createSignal<IndexRange | undefined>(undefined);
   let latest: ReadonlyArray<SourceFile> = initial.files;
   let latestHost = initial.host;
+  let latestModules = initial.modules;
   let active = initial.active;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -68,7 +70,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
   const persist = () => {
     if (!Arr.isReadonlyArrayNonEmpty(latest)) return;
     runtime.runFork(
-      encodeSession({ files: latest, active, host: latestHost }).pipe(
+      encodeSession({ files: latest, active, host: latestHost, modules: latestModules }).pipe(
         Effect.tap((hash) => Effect.sync(() => history.replaceState(null, "", `#${hash}`))),
         Effect.catch((error) =>
           Effect.logWarning(`could not write the URL hash: ${error.message}`),
@@ -113,6 +115,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
     current: () => settled()?.input === files(),
     compiledSource,
     host,
+    modules,
     focus,
     reveal,
 
@@ -172,10 +175,12 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
       replaceFiles(next, active === name ? (next[0]?.name ?? active) : active);
       commit();
     },
-    /** Opens a program: its files replace the current ones, and its host source starts empty. */
-    load(next: ReadonlyArray<SourceFile>) {
-      latestHost = "";
-      setHost("");
+    /** Opens a program by replacing its files, host source, and local JavaScript modules. */
+    load(next: ReadonlyArray<SourceFile>, host: string, modules: Session["modules"]) {
+      latestHost = host;
+      latestModules = modules;
+      setHost(host);
+      setModules(modules);
       replaceFiles(next, next[0]?.name ?? "");
       commit();
     },

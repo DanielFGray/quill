@@ -14,7 +14,7 @@ import (
 // must infer successfully, while each intentionally invalid example has its
 // own named semantic diagnostic.
 func TestExampleCorpus(t *testing.T) {
-	files, err := filepath.Glob("../../examples/*.quill")
+	files, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
 		t.Fatal(err)
 	}

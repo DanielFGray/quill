@@ -8,8 +8,8 @@ import { buildQuillWasm, repoRoot } from "../../compiler/build";
 import { Compiler, CompilerError, layerFrom } from "../../compiler/compiler";
 import type { SourceFile } from "../../compiler/contract";
 
-/** A source file of the repository's examples/ or regress/. */
-export const repoSource = (dir: "examples" | "regress", name: string): SourceFile => ({
+/** A repository source file, loaded for a compiler or runner test. */
+export const repoSource = (dir: string, name: string): SourceFile => ({
   name,
   source: readFileSync(join(repoRoot, dir, name), "utf8"),
 });

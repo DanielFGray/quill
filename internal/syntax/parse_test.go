@@ -13,7 +13,7 @@ import (
 )
 
 func TestExamplesParse(t *testing.T) {
-	paths, err := filepath.Glob("../../examples/*.quill")
+	paths, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
 		t.Fatal(err)
 	}

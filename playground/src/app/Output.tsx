@@ -23,7 +23,7 @@ export function Output(props: {
     return state._tag === "NotRun" ? state : undefined;
   };
   return (
-    <div class="output">
+    <div class="output" role="region" aria-label="Run output">
       <Show when={props.runner.state()._tag === "Idle"}>
         <p class="muted">Press Run to run a binding. Its report appears here.</p>
       </Show>
@@ -85,7 +85,7 @@ function ReportView(props: {
           when={props.report.events.some((event) => event._tag === "Print")}
           fallback={<p class="muted">Nothing was printed.</p>}
         >
-          <pre class="printed">
+          <pre class="printed" role="region" aria-label="Printed output">
             {props.report.events
               .flatMap((event) => (event._tag === "Print" ? [event.text] : []))
               .join("\n")}

@@ -28,13 +28,17 @@ export const runRequest = (
   entry: string,
   binding: string,
   hostSource: string,
+  modules: ReadonlyArray<{ readonly name: string; readonly js: string }>,
 ): Option.Option<RunRequest> =>
   result.diagnostics.length > 0
     ? Option.none()
     : Option.some({
-        modules: result.files.flatMap((f) =>
-          f.emitted === undefined ? [] : [{ name: moduleName(f.name), js: f.emitted }],
-        ),
+        modules: [
+          ...result.files.flatMap((f) =>
+            f.emitted === undefined ? [] : [{ name: moduleName(f.name), js: f.emitted }],
+          ),
+          ...modules,
+        ],
         entry: moduleName(entry),
         binding,
         hostSource,
@@ -80,7 +84,13 @@ export function createRunner(runtime: AppRuntime, workspace: Workspace) {
     const settled = workspace.settled();
     const binding = target()?.name;
     if (blocked() !== undefined || settled === undefined || binding === undefined) return;
-    const request = runRequest(settled.result, workspace.activeName(), binding, workspace.host());
+    const request = runRequest(
+      settled.result,
+      workspace.activeName(),
+      binding,
+      workspace.host(),
+      workspace.modules(),
+    );
     if (Option.isNone(request)) return;
     setState({ _tag: "Running", binding });
     void runtime.runPromise(
