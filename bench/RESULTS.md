@@ -4,7 +4,7 @@ Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.
 
 ## Generated measurements
 
-The full timing and bundle size table in [RESULTS-run.md](./RESULTS-run.md) came from 2026-10-04 20:30 UTC, before the final runtime node changes. The final interleaved measurements are in the same file. A later full-matrix run stopped before timing because an in-progress checker change prevents `go run ./bench/cmd/emit` from compiling. Re-run `node --expose-gc bench/run.mjs` after that change is complete.
+The full timing and bundle size table in [RESULTS-run.md](./RESULTS-run.md) is a sequential run on commit 343452a, with the final runtime node changes. Against Effect 4 it loses on sequencing-generator (1.70×), acquire-release (1.53×) and failure-through-handlers (1.11×), and wins every other row. One sequential run on this laptop is not a verdict; the interleaved table below is the comparison to trust.
 
 ## FlatMap nodes and host work
 
@@ -28,9 +28,7 @@ The CPU profile records samples of functions that ran. The service profile place
 
 The resolved-Promise CPU profile placed samples in Quill `Fiber.advance` and `Run`. Effect samples landed in `runLoop`. The host-only Promise control took 1.42 ms in the profiled run. Before the fix, `Adopt` went through `Callback`, `Suspend`, and an extra scheduled drain. `Adopt` now registers the Promise in one step and parks once. A settled Promise closes its host-operation count and wakes the fiber in the Promise callback. An interrupted wait closes the same count and ignores a late answer. The Quill median fell from 32.36 ms at HEAD to 10.73 ms.
 
-The final full-matrix run could not compile the current emitter because another in-progress change in `internal/checker/checker.go` passes `*syntax.Binding` where `bindName` expects `string`. The full table above predates the last FlatMap and Succeed node edits. The targeted interleaved table and allocation profile use the final runtime code.
-
-The laptop is noisy, so one run is not a verdict. Between run 1 and run 2, the Quill sequencing-flatmap median moved from 28 ms to 69 ms, and service-lookups moved from 70 ms to 94 ms. This run measured 61 ms and 85 ms respectively, showing the same variability. Treat the table as one observation under these conditions, not a stable performance conclusion.
+The laptop is noisy, so one run is not a verdict. Between two earlier sequential runs, the Quill sequencing-flatmap median moved from 28 ms to 69 ms, and service-lookups from 70 ms to 94 ms. Treat a sequential table as one observation under these conditions, and confirm a gap with an interleaved run.
 
 ## Conditions and limitations
 
