@@ -1,7 +1,7 @@
 # Checked facts: what the target program needs
 
 Program: `services.quill` beside this file, examples/services with one access rule.
-Design: the checked-facts proposal in prog (D49 and D18 extension). Each construct
+Design: D49.4-D49.11, D18 and D12 in doc/design.md. Each construct
 below is one the program uses and Quill cannot yet parse or check. When all of them
 land, the program moves to `examples/services/main.quill` and runs in the playground
 e2e with a host that answers `policy`.
@@ -10,9 +10,9 @@ e2e with a host that answers `policy`.
 
 | # | Construct | Where the program uses it | Today |
 |---|---|---|---|
-| C1 | Named parameters in a function type: `(user: string, path: string) -> bool` | every service member, `ensure`, `canRead`, `measure` | P22 is `SimpleType "->" Type`; parentheses are the union production (P26), the narrow-grammar defect AGENTS.md names |
-| C2 | `requires P` after a function type, on a binding or a service member | `file.readFile`, `measure` | D18 is a proposal; no syntax |
-| C3 | A predicate alias with parameters: `alias mayRead(user, path) = P` | `mayRead` | D68's `alias` takes no parameters and names a type |
+| C1 | Parameter lists (D12): the type `(user: string, path: string) -> bool`, the lambda `(user, path) -> body`, the call that supplies every parameter | every service member, `ensure`, `canRead`, `measure`, `report` | source is curried: P22 is `SimpleType "->" Type`, P31 takes one parameter, and juxtaposition is application |
+| C2 | `requires P` after a function type, on a binding or a service member | `file.readFile`, `measure` | no syntax |
+| C3 | A predicate alias with parameters: `alias mayRead(user, path) = P` | `mayRead` | P14i's `alias` names a type only |
 | C4 | A refined `bool` result with implication: `bool where b -> b => P` | `canRead` | D49 has `where`; `=>` is new |
 | C5 | A call in a predicate names a check: `policy.isPublic(path)` holds when that call returned true | `mayRead`, `canRead` | D49.4 predicates are pure functions |
 | C6 | `Proof<P>` (shorthand for `unit where _ -> P`) and the `proof` value | `ensure` | none |
