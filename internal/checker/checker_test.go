@@ -362,6 +362,18 @@ wrong = Map.get(table, 1, 2)`,
 	}
 }
 
+func TestFloatOrderingRequiresTwoFloats(t *testing.T) {
+	_, diagnostics := checkSource(t, `result : bool = 1.0 < 2.0`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("float ordering did not type-check: %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `result : bool = 1.0 < 2`)
+	if !hasDiagnostic(diagnostics, "operator", "do not unify") {
+		t.Fatalf("float ordering accepted a float and an int: %v", diagnostics)
+	}
+}
+
 func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 	t.Helper()
 	file, parseErrors := syntax.Parse("static-rule.quill", source)

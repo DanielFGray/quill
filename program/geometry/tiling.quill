@@ -4,11 +4,9 @@
 -- Self-contained: the grammar has no modules/imports (DEFECTS D4). Lorentz types
 -- are restated here rather than shared.
 
-type V4 =
-  | V4 { x: float, y: float, z: float, w: float }
+type V4 = { x: float, y: float, z: float, w: float }
 
-type M4 =
-  | M4 {
+type M4 = {
       a00: float, a10: float, a20: float, a30: float,
       a01: float, a11: float, a21: float, a31: float,
       a02: float, a12: float, a22: float, a32: float,
@@ -35,12 +33,10 @@ type CoxeterGenerator =
 
 -- Source: interface TileAddress { steps: ReadonlyArray<CoxeterGenerator>, key: string }
 -- Record type aliases are not P14 (must be | Constructor). Closest: single-constructor ADT.
-type TileAddress =
-  | TileAddress { steps: Array<CoxeterGenerator>, key: string }
+type TileAddress = { steps: Array<CoxeterGenerator>, key: string }
 
 -- Source: interface TilingGeometry { p, q, cornerKlein, edgeHalf, stepLength }
-type TilingGeometry =
-  | TilingGeometry {
+type TilingGeometry = {
       p: float,
       q: float,
       cornerKlein: float,
@@ -54,8 +50,7 @@ type Assoc =
   | AssocNil
   | AssocCons { key: string, value: TileAddress, rest: Assoc }
 
-type TileRegistry =
-  | TileRegistry {
+type TileRegistry = {
       geometry: TilingGeometry,
       tiles: Array<TileAddress>,
       byCenter: Assoc,

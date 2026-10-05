@@ -1,4 +1,4 @@
-export const w = { _tag: "CellNode", h: (y) => v };
+export const w = { h: (y) => v };
 
 export const g = (x) => w;
 

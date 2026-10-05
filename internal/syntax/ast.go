@@ -197,6 +197,22 @@ type TypeDecl struct {
 	Name         string
 	Params       []types.Param
 	Constructors []Constructor
+	// Record says the declaration was written as a record type, `type Name = { … }`.
+	// Its one constructor takes the type's name, so the pair shares a name (D68.2).
+	// A type written with P15's `| Constructor` list has Record false, and S7 applies
+	// to it as to every other pair of names.
+	Record bool
+}
+
+// AliasDecl is P14i. An alias is a type-level name for a type: `alias Name<a> = Type`.
+// The checker expands it away wherever a type is written, so nothing else reads Target
+// except the checker (D68.3).
+type AliasDecl struct {
+	Span   Span
+	Public bool
+	Name   string
+	Params []types.Param
+	Target types.Type
 }
 type ErrorDecl struct {
 	Span   Span
@@ -221,6 +237,7 @@ func (*MainDecl) declaration()      {}
 func (*TypeSig) declaration()       {}
 func (*ServiceDecl) declaration()   {}
 func (*TypeDecl) declaration()      {}
+func (*AliasDecl) declaration()     {}
 func (*ErrorDecl) declaration()     {}
 func (*ImportDecl) declaration()    {}
 func (*ForeignDecl) declaration()   {}

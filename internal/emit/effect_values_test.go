@@ -111,7 +111,7 @@ process.stdout.write(JSON.stringify([value, lines]));`
 	// description runs exactly when its own step runs (once), and succeed(7)
 	// runs last. A generic that lifted and ran its argument would read the host
 	// before "start" and run succeed(7) twice.
-	want := `[{"_tag":"Carried","got":0},["start","read"]]`
+	want := `[{"got":0},["start","read"]]`
 	if strings.TrimSpace(string(out)) != want {
 		t.Fatalf("result = %s, want %s", strings.TrimSpace(string(out)), want)
 	}

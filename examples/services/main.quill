@@ -22,15 +22,17 @@ service file : { readFile: string -> string } host
 service count : { countChars: string -> int } host
 service out : { printLine: string -> unit } host
 
+alias FileCountRows = { file: { readFile: string -> string }, count: { countChars: string -> int } }
+
 add = x -> y -> x + y
 
-size : Effect<{ file: { readFile: string -> string }, count: { countChars: string -> int } }, never, int>
+size : Effect<FileCountRows, never, int>
 size = do {
   raw <- file.readFile("in.txt"),
   count.countChars(raw)
 }
 
-measure : string -> Effect<{ file: { readFile: string -> string }, count: { countChars: string -> int } | r }, never, int>
+measure : string -> Effect<FileCountRows, never, int>
 measure = path -> do {
   raw <- file.readFile(path),
   count.countChars(raw)

@@ -1,9 +1,15 @@
 -- quill-regress
 -- id: geo-d12-type-alias
--- outcome: REJECTED
--- phase: parse
--- diagnostic: P14 TypeDecl
+-- outcome: ACCEPTED
+-- phase: check
 -- feature: type-aliases
--- role: known-defect
--- note: geometry D12 — no type alias / anonymous record type
-type T = { a: int }
+-- role: must-compile
+alias T = { a: float }
+alias Identity<a> = a
+type V4 = { x: float, y: float, z: float, w: float }
+
+point = V4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+label : T
+label = { a: point.x }
+identity : Identity<float> -> Identity<float>
+identity = value -> value

@@ -31,6 +31,7 @@ const (
 	Host
 	Default
 	Type
+	Alias
 	Error
 	Main
 	Let
@@ -117,7 +118,7 @@ func (k Kind) String() string {
 }
 
 var vocabulary = map[string]Kind{
-	"service": Service, "host": Host, "default": Default, "type": Type, "error": Error, "main": Main,
+	"service": Service, "host": Host, "default": Default, "type": Type, "alias": Alias, "error": Error, "main": Main,
 	"let": Let, "rec": Rec, "in": In, "if": If, "then": Then, "else": Else, "import": Import, "pub": Pub,
 	"protocol": Protocol, "implement": Implement, "requires": Requires,
 	"do": Do, "provide": Provide, "match": Match, "true": True, "false": False,

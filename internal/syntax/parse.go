@@ -132,6 +132,8 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		return decl, nil
 	case Type:
 		return p.readTypeDecl(public, pubTok)
+	case Alias:
+		return p.readAliasDecl(public, pubTok)
 	case Error:
 		p.pos++
 		name, err := p.expect(UpperName, "P16 ErrorDecl")
@@ -617,7 +619,8 @@ func (p *parser) recordAnnotation(name Token, inline bool) {
 //
 // This pass is over TOKENS, so it is safe from the two things that imitate a
 // declaration in source: a comment produces no tokens at all, and a string
-// literal is one StringLit token. Neither can appear here as the `type` keyword.
+// literal is one StringLit token. Neither can appear here as the `type` or `alias`
+// keyword.
 //
 // It is deliberately strict. A head it cannot read completely contributes
 // nothing, and the main pass reports the real error; a half-registered
@@ -625,7 +628,8 @@ func (p *parser) recordAnnotation(name Token, inline bool) {
 func declaredConstructors(tokens []Token) map[string][]types.Param {
 	declared := map[string][]types.Param{}
 	for i := 0; i < len(tokens); i++ {
-		if tokens[i].Kind != Type || i+2 >= len(tokens) || tokens[i+1].Kind != UpperName {
+		head := tokens[i].Kind == Type || tokens[i].Kind == Alias
+		if !head || i+2 >= len(tokens) || tokens[i+1].Kind != UpperName {
 			continue
 		}
 		name, params, next := tokens[i+1].Text, []types.Param(nil), i+2
@@ -685,6 +689,22 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if _, err = p.expect(Assign, "P14 TypeDecl"); err != nil {
 		return nil, err
 	}
+	// P14 offers a field list where a constructor list begins. A record type is
+	// shorthand for the one-constructor type whose constructor takes the type's own
+	// name, so the two forms reach the checker as one AST and only Record tells
+	// them apart (D68.1, D68.2).
+	if p.token().Kind == LBrace {
+		fields, err := p.readTypeFields()
+		if err != nil {
+			return nil, err
+		}
+		span := p.span(start)
+		if public {
+			span.Start = pubTok.Span.Start
+		}
+		constructor := Constructor{Span: name.Span, Name: name.Text, Fields: fields}
+		return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{constructor}}, nil
+	}
 	if _, err = p.expect(Pipe, "P14 TypeDecl"); err != nil {
 		return nil, err
 	}
@@ -711,6 +731,32 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		span.Start = pubTok.Span.Start
 	}
 	return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Constructors: constructors}, nil
+}
+
+// readAliasDecl reads P14i. The target is a type, so it may use the parameters the
+// declaration binds before them.
+func (p *parser) readAliasDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(UpperName, "P14i AliasDecl")
+	if err != nil {
+		return nil, err
+	}
+	params, err := p.readTypeParams()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Assign, "P14i AliasDecl"); err != nil {
+		return nil, err
+	}
+	target, err := p.readType(false)
+	if err != nil {
+		return nil, err
+	}
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &AliasDecl{Span: span, Public: public, Name: name.Text, Params: params, Target: target}, nil
 }
 
 // readTypeParams reads P14a. It returns an empty slice for a declaration that

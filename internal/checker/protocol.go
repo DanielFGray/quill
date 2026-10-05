@@ -96,6 +96,13 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		}
 		validHead := true
 		for i, argument := range implementation.Args {
+			if applied, ok := argument.(types.Apply); ok {
+				if _, alias := c.aliases[applied.Con.Name]; alias {
+					c.report(implementation.Span, applied.Con.Name, "protocol: an alias cannot be an implementation target", nil, nil)
+					validHead = false
+					continue
+				}
+			}
 			kindArgument := c.completeTypeConstructors(argument)
 			diagnosticsBefore := len(c.diagnostics)
 			c.validateImplementationType(kindArgument, implementation.Span)

@@ -102,7 +102,7 @@ compileShader = gl -> kind -> source -> do {
   }
 }
 
-type Shader = | ShaderValue { program: ProgramHandle, angle: UniformHandle }
+type Shader = { program: ProgramHandle, angle: UniformHandle }
 
 -- Friction F6: nested Option matches handle nullable WebGL resources; see FRICTION.md.
 createShaderProgram : GL -> string -> string -> Effect<{}, never, Option<Shader>>
@@ -128,7 +128,7 @@ createShaderProgram = gl -> vertexSource -> fragmentSource -> do {
                 false -> succeed(None),
                 true -> match getUniformLocation(gl, program, "angle") {
                   None -> succeed(None),
-                  Some { value: angle } -> succeed(Some { value: ShaderValue { program: program, angle: angle } })
+                  Some { value: angle } -> succeed(Some { value: Shader { program: program, angle: angle } })
                 }
               }
             }
@@ -139,7 +139,7 @@ createShaderProgram = gl -> vertexSource -> fragmentSource -> do {
   }
 }
 
-type Mesh = | IndexedMesh { vao: VertexArrayHandle, vbo: BufferHandle, ibo: BufferHandle, vertices: Float32Buffer, indices: Uint32Buffer, indexCount: int }
+type Mesh = { vao: VertexArrayHandle, vbo: BufferHandle, ibo: BufferHandle, vertices: Float32Buffer, indices: Uint32Buffer, indexCount: int }
 
 createMesh : GL -> Effect<{}, never, Option<Mesh>>
 createMesh = gl -> do {
@@ -172,7 +172,7 @@ createMesh = gl -> do {
               vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32),
               bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle),
               bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl)),
-              succeed(Some { value: IndexedMesh {
+              succeed(Some { value: Mesh {
                 vao: vao,
                 vbo: vertexBuffer,
                 ibo: indexBufferHandle,
@@ -190,8 +190,8 @@ createMesh = gl -> do {
 
 drawMesh : GL -> Shader -> Mesh -> float -> Effect<{}, never, unit>
 drawMesh = gl -> shader -> mesh -> timestamp -> match shader {
-  ShaderValue { program: program, angle: angle } -> match mesh {
-    IndexedMesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
+  Shader { program: program, angle: angle } -> match mesh {
+    Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
       useProgram(gl, program),
       uniform1f(gl, angle, timestamp * 0.001),
       bindVertexArray(gl, vao),
@@ -202,7 +202,7 @@ drawMesh = gl -> shader -> mesh -> timestamp -> match shader {
 
 disposeMesh : GL -> Mesh -> Effect<{}, never, unit>
 disposeMesh = gl -> mesh -> match mesh {
-  IndexedMesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
+  Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
     deleteVertexArray(gl, vao),
     deleteBuffer(gl, vertexBuffer),
     deleteBuffer(gl, indexBuffer)

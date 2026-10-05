@@ -91,6 +91,7 @@ var productionCases = []productionCase{
 	{"P14f", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
+	{"P14i", "alias Name<a>=a", "alias Name<a>=var(a)"},
 	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
@@ -164,8 +165,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 92 {
-		t.Fatalf("have %d cases, want 92", len(productionCases))
+	if len(productionCases) != 93 {
+		t.Fatalf("have %d cases, want 93", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -639,6 +640,17 @@ first : Box<int> = Box { value: 1 }`
 	}
 }
 
+func TestRecordTypeDeclaresItsOwnConstructor(t *testing.T) {
+	file, diagnostics := syntax.Parse("record.quill", "type V4<a> = { x: a }\npoint = V4 { x: 1 }")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	declaration := file.Declarations[0].(*syntax.TypeDecl)
+	if !declaration.Record || len(declaration.Constructors) != 1 || declaration.Constructors[0].Name != "V4" {
+		t.Fatalf("record declaration = %#v, want a V4 constructor", declaration)
+	}
+}
+
 // The load-bearing part of D38, and the reason it was not only a new production.
 // An applied type name must carry the constructor its DECLARATION states. A bare
 // name claims zero arguments and is applied to one, and the unifier rejects
@@ -1003,6 +1015,12 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub adt "
 			}
 			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
+		case *syntax.AliasDecl:
+			prefix := "alias "
+			if d.Public {
+				prefix = "pub alias "
+			}
+			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+describeType(d.Target, file))
 		case *syntax.ProtocolDecl:
 			var params []string
 			for _, param := range d.Params {

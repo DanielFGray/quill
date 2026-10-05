@@ -117,7 +117,6 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			}
 			names := make([]string, 0, len(imp.Names))
 			for _, n := range imp.Names {
-				names = append(names, n.Text)
 				ex, found := dep.exports[n.Text]
 				if found && ex.protocol != nil {
 					c.protocols[n.Text] = *ex.protocol
@@ -132,6 +131,14 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 					})
 					continue
 				}
+				if ex.alias != nil {
+					c.seededImports[n.Text] = true
+					c.names[n.Text] = true
+					c.typeParams[n.Text] = ex.alias.params
+					c.aliases[n.Text] = *ex.alias
+					continue
+				}
+				names = append(names, n.Text)
 				c.seededImports[n.Text] = true
 				c.names[n.Text] = true
 				c.env[n.Text] = ex.typ
@@ -198,6 +205,7 @@ type export struct {
 	unionKey     string
 	public       bool
 	protocol     *protocolInfo
+	alias        *aliasInfo
 	owner        string
 }
 
@@ -237,6 +245,10 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			for _, ctor := range d.Constructors {
 				public[ctor.Name] = true
 			}
+		case *syntax.AliasDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
 		case *syntax.ErrorDecl:
 			if d.Public {
 				public[d.Name] = true
@@ -275,6 +287,13 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			continue
 		}
 		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file}
+	}
+	for name, alias := range c.aliases {
+		if !public[name] {
+			continue
+		}
+		info := alias
+		out[name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
 	}
 	return out
 }

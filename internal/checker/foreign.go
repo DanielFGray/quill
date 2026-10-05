@@ -81,14 +81,15 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl) []ForeignBinding {
 			c.typeOwners[member.Name] = c.file
 			binding.Params = member.Params
 		default:
-			c.env[member.Name] = member.Type
+			typ := c.expandAliases(member.Type)
+			c.env[member.Name] = typ
 			// The Ref and Map rule a written top-level type already follows: a
 			// member whose type mentions a mutable value shares its variables
 			// rather than being instantiated afresh at each use.
-			c.monomorphic[member.Name] = types.ContainsConstructor(member.Type, "Ref", "Map")
-			c.schemes[member.Name] = types.Qualified{Type: member.Type}
+			c.monomorphic[member.Name] = types.ContainsConstructor(typ, "Ref", "Map")
+			c.schemes[member.Name] = types.Qualified{Type: typ}
 			c.foreignMembers[member.Name] = binding
-			binding.Type = member.Type
+			binding.Type = typ
 		}
 		bound = append(bound, binding)
 	}
@@ -103,6 +104,7 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 		return
 	}
 	c.validateType(member.Type, member.Span)
+	member.Type = c.expandAliases(member.Type)
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
 		if _, isFunction := member.Type.(types.Func); !isFunction {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)

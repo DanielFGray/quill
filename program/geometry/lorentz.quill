@@ -6,13 +6,11 @@
 
 -- Source: type V4 = Float64Array. Closest: a single-constructor ADT of four floats.
 -- Cost: no indexed store, no subarray view, no in-place column update (renormalize*).
-type V4 =
-  | V4 { x: float, y: float, z: float, w: float }
+type V4 = { x: float, y: float, z: float, w: float }
 
 -- Source: type M4 = Float64Array (column-major, 16). Closest: named fields a{row}{col}.
 -- Cost: mul/apply must name every entry; no m[i] update.
-type M4 =
-  | M4 {
+type M4 = {
       a00: float, a10: float, a20: float, a30: float,
       a01: float, a11: float, a21: float, a31: float,
       a02: float, a12: float, a22: float, a32: float,
@@ -129,8 +127,7 @@ toKleinZ : V4 -> float
 toKleinZ = p -> p.z / p.w
 
 -- Source returns a tuple [x,y,z]. No tuple types (grammar §13). Closest: V3 ADT.
-type V3 =
-  | V3 { x: float, y: float, z: float }
+type V3 = { x: float, y: float, z: float }
 
 toKlein : V4 -> V3
 toKlein = p -> V3 { x: p.x / p.w, y: p.y / p.w, z: p.z / p.w }

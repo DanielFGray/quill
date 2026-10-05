@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: type-alias-diagnostic
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: type alias Amount
+-- feature: type-aliases
+-- role: must-reject
+alias Amount = float
+cost : Amount
+cost = 2

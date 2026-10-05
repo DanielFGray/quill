@@ -28,7 +28,7 @@ export const afterClash = CatchTag(CatchTag(failed, "Other", ($err) => { const w
 
 export const main = gen(function* () {
   const c = yield* afterClash;
-  return Succeed({ _tag: "Answers", discriminated: name(round) + "," + name(flat), caught: c, same: DataEqual(round, twin), different: !DataEqual(round, flat), keyed: reader(twin, (-1)) });
+  return Succeed({ discriminated: name(round) + "," + name(flat), caught: c, same: DataEqual(round, twin), different: !DataEqual(round, flat), keyed: reader(twin, (-1)) });
 });
 
 export function run($host = new Map()) {

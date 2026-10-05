@@ -40,7 +40,7 @@ pick = c -> match c { Dim -> 0, Lit -> 1 }
 			t.Errorf("%s: representation %v, want %v", name, got, repr)
 		}
 	}
-	for name, repr := range map[string]Representation{"just": TaggedObject, "clash": TaggedObject, "pair": TaggedObject} {
+	for name, repr := range map[string]Representation{"just": TaggedObject, "clash": TaggedObject, "pair": PlainObject} {
 		if got := values[name].(*Construct).Representation; got != repr {
 			t.Errorf("%s: representation %v, want %v", name, got, repr)
 		}
@@ -56,5 +56,26 @@ pick = c -> match c { Dim -> 0, Lit -> 1 }
 	}
 	if got := values["pick"].(*Lambda).Body.(*Match).Representation; got != StringLiteral {
 		t.Errorf("match on Tone: representation %v, want StringLiteral", got)
+	}
+}
+
+func TestRecordTypeImportBringsItsTypeAndConstructor(t *testing.T) {
+	lib := parseModule(t, "record-lib.quill", "pub type V4<a> = { x: a }")
+	app := parseModule(t, "record-app.quill", `
+import "record-lib.quill" { V4 }
+point : V4<float>
+point = V4 { x: 1.0 }
+read = point.x
+`)
+	programs, diagnostics := CheckAll([]*syntax.File{lib, app})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
+	}
+	bindings := map[string]Expr{}
+	for _, binding := range programs["record-app.quill"].Bindings {
+		bindings[binding.Name] = binding.Value
+	}
+	if got := bindings["point"].(*Construct).Representation; got != PlainObject {
+		t.Fatalf("imported V4 representation = %v, want PlainObject", got)
 	}
 }

@@ -451,7 +451,7 @@ scalarDiff = "a" != "b"
 	assertContains(t, src, `export const eq = sum === 3;`)
 	assertContains(t, src, `export const nested = 1 + 2 * 3;`)
 	assertContains(t, src, `export const parenthesised = (1 + 2) * 3;`)
-	assertContains(t, src, `DataEqual({ _tag: "Round", radius: 1.0 }, { _tag: "Round", radius: 1.0 })`)
+	assertContains(t, src, `DataEqual({ radius: 1.0 }, { radius: 1.0 })`)
 	assertContains(t, src, `export const dataNotEq = !DataEqual(round, twin);`)
 	assertContains(t, src, `export const scalarNotEq = greeting !== "b";`)
 	assertContains(t, src, `export const scalarDiff = "a" !== "b";`)
@@ -780,7 +780,7 @@ process.stdout.write(JSON.stringify(value));
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	want := map[string]any{"_tag": "Checked", "after": float64(2), "same": true, "distinct": false}
+	want := map[string]any{"after": float64(2), "same": true, "distinct": false}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}

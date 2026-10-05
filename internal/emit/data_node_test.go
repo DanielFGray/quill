@@ -9,9 +9,9 @@ import (
 )
 
 // TestDataProgramsRunUnderNode emits the data-heavy corpus programs, runs them under
-// node, and reads their results the way a JavaScript consumer would: constructors are
-// flat { _tag, ...fields } objects, and a type with only nullary constructors is a
-// string union.
+// node, and reads results the way a JavaScript consumer would: multi-constructor
+// values are tagged objects, one-constructor types are plain objects, errors retain
+// their tags, and all-nullary types are string unions.
 func TestDataProgramsRunUnderNode(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -48,13 +48,13 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 			name:   "emit-constructor-field-collision",
 			source: "../../regress/emit-constructor-field-collision.quill",
 			driver: resultDriver,
-			want:   `{"_tag":"Answers","discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`,
+			want:   `{"discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`,
 		},
 		{
 			name:   "emit-string-union",
 			source: "../../regress/emit-string-union.quill",
 			driver: resultDriver,
-			want:   `{"_tag":"Answers","named":"green","after":"Red","same":true,"different":true,"paint":{"_tag":"Painted","color":"Blue","coats":2}}`,
+			want:   `{"named":"green","after":"Red","same":true,"different":true,"paint":{"color":"Blue","coats":2}}`,
 		},
 	}
 	for _, c := range cases {

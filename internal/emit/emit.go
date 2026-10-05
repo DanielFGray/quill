@@ -831,6 +831,24 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 		target = e.temp("v")
 		out = append(out, "const "+target+" = "+scrutinee+";")
 	}
+	if n.Representation == checker.PlainObject {
+		arm := n.Arms[0]
+		var body []string
+		var converted bool
+		e.withLocals(arm.Pattern.BoundNames(), func() {
+			if loop == nil && readsFieldsDirectly(arm.Body, arm, scrutineeIsName) {
+				body, converted = e.stmts(armBodyThrough(arm, target), loop)
+				return
+			}
+			if len(arm.Pattern.Fields) > 0 {
+				body = append(body, armBindings(arm, target))
+			}
+			var inner []string
+			inner, converted = e.stmts(arm.Body, loop)
+			body = append(body, inner...)
+		})
+		return append(out, body...), converted
+	}
 	out = append(out, switchHead(n, target))
 	converted := false
 	for _, arm := range n.Arms {
@@ -1149,6 +1167,8 @@ func (e *emitter) patternTest(pattern *syntax.Pattern, target string, representa
 		switch {
 		case pattern.Name == "true" || pattern.Name == "false":
 			return target + " === " + pattern.Name
+		case representations[pattern] == checker.PlainObject:
+			return ""
 		case representations[pattern] == checker.StringLiteral:
 			return target + " === " + strconv.Quote(pattern.Name)
 		default:
@@ -2180,6 +2200,9 @@ func (e *emitter) construct(n *checker.Construct, stmts *[]string) string {
 	for i, field := range n.Fields {
 		fields[i] = field.Label + ": " + e.fieldValue(field.Value, n.Fields, stmts)
 	}
+	if n.Representation == checker.PlainObject {
+		return "{ " + strings.Join(fields, ", ") + " }"
+	}
 	inline := "{ _tag: " + strconv.Quote(n.Constructor) + ", " + strings.Join(fields, ", ") + " }"
 	return inline
 }
@@ -2246,6 +2269,9 @@ func containsEffectValue(x checker.Expr) bool {
 func constructorValue(name string, representation checker.Representation) string {
 	if representation == checker.StringLiteral {
 		return strconv.Quote(name)
+	}
+	if representation == checker.PlainObject {
+		return "{}"
 	}
 	return "{ _tag: " + strconv.Quote(name) + " }"
 }
@@ -2439,6 +2465,20 @@ func (e *emitter) armValue(body checker.Expr, effect bool) string {
 func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix string) string {
 	var b strings.Builder
 	target := scrutinee
+	if n.Representation == checker.PlainObject {
+		if _, simple := n.Value.(*checker.Name); !simple {
+			target = e.temp("v")
+			b.WriteString("const " + target + " = " + scrutinee + ";\n")
+		}
+		arm := n.Arms[0]
+		if len(arm.Pattern.Fields) > 0 {
+			b.WriteString(armBindings(arm, target) + "\n")
+		}
+		e.withLocals(arm.Pattern.BoundNames(), func() {
+			b.WriteString(resultPrefix + e.armValue(arm.Body, isEffectType(arm.Body.Info().Type)) + ";")
+		})
+		return b.String()
+	}
 	if _, simple := n.Value.(*checker.Name); !simple {
 		target = "$v"
 		b.WriteString("const $v = " + scrutinee + ";\n")

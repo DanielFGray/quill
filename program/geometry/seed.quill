@@ -8,16 +8,14 @@ type CoxeterGenerator =
   | G1
   | G2
 
-type TileAddress =
-  | TileAddress { steps: Array<CoxeterGenerator>, key: string }
+type TileAddress = { steps: Array<CoxeterGenerator>, key: string }
 
 -- Source: TileArmillary | null. Closest: ADT. Cost: every consumer matches.
 type Armillary =
   | NoArmillary
-  | Armillary { lx: float, lz: float, h: float, tilt: float }
+  | WithArmillary { lx: float, lz: float, h: float, tilt: float }
 
-type TileDescription =
-  | TileDescription { shade: float, armillary: Armillary }
+type TileDescription = { shade: float, armillary: Armillary }
 
 type LandmarkKind =
   | ArmillaryKind
@@ -78,7 +76,7 @@ describeTile = address -> centerDistanceR ->
   match (hasArmillary(landmarkKinds(address)(centerDistanceR))) {
     true -> TileDescription {
       shade: 0.2 + 0.07 * mulberry32Next(tileSeed(address)),
-      armillary: Armillary {
+      armillary: WithArmillary {
         lx: 0.26,
         lz: 0.0,
         h: 2.0,

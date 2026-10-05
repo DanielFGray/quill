@@ -47,7 +47,7 @@ This exception does not permit `main` in an expression, a type, or a field.
 
 ```
 do        provide   match     true      false
-type      error     service   host     default  main
+type      alias     error     service   host     default  main
 let       rec       import    pub
 Effect    never     int       string   bool   float   unit   bytes
 ```
@@ -203,13 +203,13 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | ErrorDecl
+P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
                     | RecDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "host" | "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
-P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "=" "|" Constructor
-                    { "|" Constructor }
+P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
+                    ( BracedFields | "|" Constructor { "|" Constructor } )
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
@@ -222,6 +222,7 @@ P14e ConstraintPrefix ::= ProtocolConstraint "=>"
 P14f ImplementMethod ::= LowerName "=" Expr
 P14g ProtocolMethods ::= "{" [ ProtocolMethod { "," ProtocolMethod } [ "," ] ] "}"
 P14h ProtocolMethod ::= LowerName Annotation
+P14i AliasDecl     ::= [ "pub" ] "alias" UpperName [ TypeParams ] "=" Type
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= [ "pub" ] "error" UpperName BracedFields
 P17  ValueDecl     ::= [ "pub" ] LowerName [ Annotation ] "=" Expr
@@ -420,6 +421,20 @@ error ParseError { message: string, line: int }
 
 An `error` declaration declares one tag. The error row is the set of declared
 error names, so a new error tag is a new declaration and no type is edited.
+
+`type V4 = { x: float, y: float, z: float, w: float }` is a distinct type with
+one constructor, `V4`. Build it with `V4 { ... }` and read its fields with a dot.
+The constructor and type share one name, and `import { V4 }` imports both names.
+S7 permits this one pair. The checker rejects every other duplicate name. A
+one-constructor `type` emits as a plain JavaScript object with no `_tag`, whether
+it uses this shorthand or names its constructor in P14. An `error` declaration
+always keeps `_tag` because error rows and `catchTag` use it.
+
+`alias Name<a> = Type` names a type expression. The checker expands each use of
+the alias before type inference. An alias may take type parameters. An alias must
+not refer to itself, directly or through another alias, and an alias cannot be
+the target of an implementation. Diagnostics at a use site retain the alias
+name that the source uses. An alias does not declare a new type.
 
 ### A type declaration may take type parameters (D38)
 
@@ -1125,14 +1140,15 @@ S5   Every arm's pattern is an inhabitant of the scrutinee's type. An arm that
 S6   A field pattern may bind any subset of a constructor's fields. The rest are
      ignored.
 S7   Types, constructors, values, and service names share one flat namespace per
-     file. A duplicate name is an error; local values shadow top-level names.
+     file. A record type and its own constructor may share a name; no other pair
+     may. A duplicate name is an error; local values shadow top-level names.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
 S9   A service declaration's type is a closed record of function methods. Its
      declaration name is the service label; service labels are unique.
 S10  Every step expression in a do block is an Effect.
 S11  The head of a type application is a declared name: a reserved type, a type
-     declared by P14, a tag declared by P16, or a type declared by a P19g foreign
+     declared by P14 or P14i, a tag declared by P16, or a type declared by a P19g foreign
      member. An undeclared name is an error.
      An application supplies exactly as many arguments as the head declares, and
      each argument has the row-or-plain kind that head declares. A parameter of a

@@ -250,10 +250,14 @@ const (
 	// StringLiteral is the constructor's name as a string: a type whose constructors are all
 	// nullary (D45.1).
 	StringLiteral
+	PlainObject
 )
 
 // typeRepresentation answers the representation of a declared type.
 func typeRepresentation(d *syntax.TypeDecl) Representation {
+	if len(d.Constructors) == 1 {
+		return PlainObject
+	}
 	for _, ctor := range d.Constructors {
 		if len(ctor.Fields) > 0 {
 			return TaggedObject
@@ -284,6 +288,8 @@ type Checker struct {
 	signatures              map[string]types.Type
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
+	aliases                 map[string]aliasInfo
+	writtenAliases          map[string][]string
 	unionMembers            map[string][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
@@ -327,7 +333,7 @@ func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
-		publicSigs: map[string]bool{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{},
@@ -446,6 +452,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	withPrelude.Declarations = append(slices.Clone(syntax.Prelude()), file.Declarations...)
 	file = &withPrelude
 	c.currentDeclarations = file.Declarations
+	for _, declaration := range file.Declarations {
+		if alias, ok := declaration.(*syntax.AliasDecl); ok {
+			c.collectAlias(alias)
+		}
+	}
 	// First pass installs names and constructor shapes, allowing forward references.
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
@@ -462,7 +473,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 			for _, ctor := range d.Constructors {
-				c.declare(ctor.Name, ctor.Span)
+				if !d.Record || ctor.Name != d.Name {
+					c.declare(ctor.Name, ctor.Span)
+				}
 				seenFields := map[string]bool{}
 				for _, field := range ctor.Fields {
 					if seenFields[field.Name] {
@@ -481,22 +494,39 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				seenFields[field.Name] = true
 			}
+		case *syntax.AliasDecl:
+			seenParams := map[string]bool{}
+			for _, p := range d.Params {
+				if seenParams[p.Name] {
+					c.report(d.Span, p.Name, "S12: duplicate type parameter", nil, nil)
+				}
+				seenParams[p.Name] = true
+			}
 		case *syntax.ValueDecl:
 			c.declare(d.Name, d.Span)
+			if d.Type != nil {
+				c.rememberWrittenAliases(d.Name, d.Type)
+			}
 		case *syntax.RecDecl:
 			c.declare(d.Name, d.Span)
+			if d.Type != nil {
+				c.rememberWrittenAliases(d.Name, d.Type)
+			}
 		case *syntax.MainDecl:
 			c.declare("main", d.Span)
+			c.rememberWrittenAliases("main", d.Type)
 		case *syntax.ServiceDecl:
 			c.declare(d.Name, d.Span)
-			_, valid := serviceSurface(d.Type)
+			serviceType := c.expandAliases(d.Type)
+			_, valid := serviceSurface(serviceType)
 			if !valid {
 				c.report(d.Span, d.Name, "S9: service surface must be a record of function methods", nil, nil)
 				continue
 			}
-			c.services[d.Name] = serviceInfo{host: d.Host, defaultLayer: d.Default, typ: d.Type, span: d.Span}
+			c.services[d.Name] = serviceInfo{host: d.Host, defaultLayer: d.Default, typ: serviceType, span: d.Span}
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
+			c.rememberWrittenAliases(d.Name, d.Type)
 			c.signaturePredicates[d.Name] = syntaxPredicates(d.Constraints)
 			if d.Public {
 				c.publicSigs[d.Name] = true
@@ -518,6 +548,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			// Implementations do not introduce value names. Their semantic
 			// validation runs after protocol and type declarations are collected.
 		}
+	}
+	c.checkAliasCycles()
+	for name, signature := range c.signatures {
+		c.signatures[name] = c.expandAliases(signature)
 	}
 	c.validateProtocols(file.Declarations)
 	// S11 and the row portion of S12 are checked while their source declaration
@@ -546,6 +580,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Type, d.Span)
 		case *syntax.TypeSig:
 			c.validateType(d.Type, d.Span)
+		case *syntax.AliasDecl:
+			c.validateType(d.Target, d.Span)
 		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
 		case *syntax.ForeignDecl:
@@ -583,7 +619,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			c.env[d.Name] = t
+			c.env[d.Name] = c.expandAliases(t)
 		case *syntax.RecDecl:
 			declarationSpans[d.Name] = d.Span
 			t := d.Type
@@ -593,10 +629,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			c.env[d.Name] = t
+			c.env[d.Name] = c.expandAliases(t)
 		case *syntax.MainDecl:
 			declarationSpans["main"] = d.Span
-			c.env["main"] = d.Type
+			c.env["main"] = c.expandAliases(d.Type)
 		}
 	}
 	for _, d := range file.Declarations {
@@ -614,7 +650,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			for _, ctor := range d.Constructors {
 				fields := map[string]types.Type{}
 				for _, f := range ctor.Fields {
-					fields[f.Name] = c.rigid(f.Type, d.Name, d.Params)
+					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, d.Params)
 				}
 				ct := types.Type(app)
 				if len(ctor.Fields) > 0 {
@@ -778,7 +814,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		c.env["main"] = m.Type
 		e := c.inferExpected(m.Body, nil, m.Type)
-		c.unify(m.Span, "main", m.Type, e.Info().Type)
+		if !c.unify(m.Span, "main", m.Type, e.Info().Type) {
+			c.retainWrittenAliases("main")
+		}
 		c.closeEffects(m.Span, "main", m.Type)
 		t := c.u.Resolve(m.Type)
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
@@ -809,7 +847,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		t = sig
 	}
 	e := c.inferExpected(body, nil, t)
-	c.unify(span, name, t, e.Info().Type)
+	if !c.unify(span, name, t, e.Info().Type) {
+		c.retainWrittenAliases(name)
+	}
 	c.simplifyEffects(span, name, t)
 	t = c.u.Resolve(t)
 	declared := c.signaturePredicates[name]
@@ -1185,6 +1225,7 @@ func (c *Checker) declare(name string, span syntax.Span) {
 }
 
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
+	t = c.expandAliases(t)
 	if err := c.u.DefaultKinds(t); err != nil {
 		c.report(span, "type", "S11: "+err.Error(), t, nil)
 		return
@@ -1704,7 +1745,10 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			out = types.Bool
 		default:
 			c.unify(n.Span, "operator", l.Info().Type, r.Info().Type)
-			c.unify(n.Span, "operator", l.Info().Type, types.Int)
+			left := c.u.Resolve(l.Info().Type)
+			if !types.Equal(left, types.Float) && !types.Equal(left, types.Int) {
+				c.unify(n.Span, "operator", left, types.Int)
+			}
 			out = types.Bool
 		}
 		return &Binary{ExprInfo: info(out), Operator: n.Operator, Left: l, Right: r}
