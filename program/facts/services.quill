@@ -1,0 +1,78 @@
+-- Target program for checked facts: examples/services with one access rule.
+-- A user may read a file only if the file is public or the user owns it.
+--
+-- This file does not parse yet. TARGET.md beside it lists each construct it
+-- needs that Quill lacks, and the diagnostics its broken variants must give.
+-- When the constructs land, this file moves to examples/services/main.quill.
+--
+-- The host says in.txt is public and ana owns notes.txt. main prints:
+--   ana in.txt: 5
+--   ana notes.txt: 4
+--   bo notes.txt: denied
+
+import foreign js global { show : int -> string as "String" }
+
+error Denied { user: string, path: string }
+
+-- The host answers two questions. A true answer is a fact the checker can name.
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+-- The reading rule, written once. The checker expands it where it is used.
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+-- The host read demands the rule, so no caller can skip the check.
+service file : {
+  readFile: (user: string, path: string) -> string requires mayRead(user, path)
+}
+service count : { countChars: string -> int }
+service out : { printLine: string -> unit }
+
+alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
+alias ReadRows = { file: { readFile: (user: string, path: string) -> string }, count: { countChars: string -> int } }
+
+-- Check or fail. The Proof names the check that ran; binding it makes the fact
+-- known for the rest of the do block. Library code, later in the prelude.
+ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, err) -> do {
+  ok <- check,
+  if ok then succeed(proof) else fail(err)
+}
+
+-- One check for the rule, the cheap question first. A true result implies the
+-- rule: in the then-branch isPublic held; in the else-branch owns decides.
+canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead = (user, path) -> do {
+  public <- policy.isPublic(path),
+  if public then succeed(true) else policy.owns(user, path)
+}
+
+-- measure demands the rule rather than checking it again; its callers carry it.
+measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure = (user, path) -> do {
+  text <- file.readFile(user, path),
+  count.countChars(text)
+}
+
+-- The ensure step's Proof<canRead(user, path)> makes the fact known for the
+-- rest of the block, bound or not; canRead's result implies mayRead, so
+-- measure's demand is met.
+report = (user, path) -> do {
+  ensure(canRead(user, path), Denied { user: user, path: path }),
+  n <- measure(user, path),
+  out.printLine(user ++ " " ++ path ++ ": " ++ show(n))
+}
+
+-- A denial is a typed failure: the checker cannot know which user the host
+-- allows, so every report handles Denied.
+reportOrDeny = (user, path) -> match report(user, path) {
+  Denied { user: u, path: p } -> out.printLine(u ++ " " ++ p ++ ": denied")
+}
+
+main = do {
+  reportOrDeny("ana", "in.txt"),
+  reportOrDeny("ana", "notes.txt"),
+  reportOrDeny("bo", "notes.txt")
+}
