@@ -142,14 +142,10 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 	t.Logf("3 explicit parenthesized type forms covered")
 }
 
-func TestListIsReserved(t *testing.T) {
-	_, diagnostics := checkSource(t, "type List<a> = | Empty")
-	if !hasDiagnostic(diagnostics, "List", "S7") {
-		t.Fatalf("declaring List was not a duplicate: %v", diagnostics)
-	}
-	_, diagnostics = checkSource(t, "type Mine = | Nil")
-	if !hasDiagnostic(diagnostics, "Nil", "S7") {
-		t.Fatalf("declaring Nil was not a duplicate: %v", diagnostics)
+func TestEmptyConstructorNameIsAvailable(t *testing.T) {
+	_, diagnostics := checkSource(t, "type Mine = | Empty")
+	if len(diagnostics) != 0 {
+		t.Fatalf("a former prelude constructor name was reserved: %v", diagnostics)
 	}
 }
 
@@ -164,36 +160,36 @@ func TestOptionIsReserved(t *testing.T) {
 	}
 }
 
-func TestListFoldTypes(t *testing.T) {
+func TestArrayFoldTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-ints : List<int> = Cons { head: 1, tail: Nil }
-total : int = List.fold(a -> x -> a + x, 0, ints)
-shown : string = List.fold(a -> x -> a ++ "!", "", ints)
-first : List<int> -> int
-first = xs -> match xs { Nil -> 0, Cons { head: h } -> h }
+ints : Array<int> = [1]
+total : int = Array.fold(a -> x -> a + x, 0, ints)
+shown : string = Array.fold(a -> x -> a ++ "!", "", ints)
+first : Array<int> -> int
+first = xs -> match xs { [] -> 0, [h, ...rest] -> h }
 `)
 	if len(diagnostics) != 0 {
-		t.Fatalf("fold at two accumulator types, or a match over List, was rejected: %v", diagnostics)
+		t.Fatalf("fold at two accumulator types, or a match over Array, was rejected: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
-ints : List<int> = Cons { head: 1, tail: Nil }
-bad = List.fold(a -> x -> a ++ x, "", ints)
+ints : Array<int> = [1]
+bad = Array.fold(a -> x -> a ++ x, "", ints)
 `)
 	if len(diagnostics) == 0 {
-		t.Fatal("folding a string append over List<int> was accepted")
+		t.Fatal("folding a string append over Array<int> was accepted")
 	}
 	_, diagnostics = checkSource(t, `
-x : List<int> = Cons { head: "no", tail: Nil }
+x : Array<int> = ["no"]
 `)
 	if len(diagnostics) == 0 {
-		t.Fatal("a string head in List<int> was accepted")
+		t.Fatal("a string element in Array<int> was accepted")
 	}
 	_, diagnostics = checkSource(t, `
-first : List<int> -> int
-first = xs -> match xs { Cons { head: h } -> h }
+first : Array<int> -> int
+first = xs -> match xs { [h, ...rest] -> h }
 `)
-	if !hasDiagnostic(diagnostics, "Nil", "non-exhaustive") {
-		t.Fatalf("a match missing Nil was accepted: %v", diagnostics)
+	if !checkDiagHas(diagnostics, "non-exhaustive match: missing []") {
+		t.Fatalf("a match missing the empty array was accepted: %v", diagnostics)
 	}
 }
 

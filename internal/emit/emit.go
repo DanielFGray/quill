@@ -131,7 +131,6 @@ func (e *emitter) withLocals(names []string, action func()) {
 // emitterAlias maps an emitted local name to the emitter.js export it comes
 // from. The prelude namespaces keep the source names, as the goldens use.
 var emitterAlias = map[string]string{
-	"List":   "list",
 	"Option": "option",
 	"Array":  "array",
 }
@@ -284,7 +283,7 @@ func walk(x checker.Expr, fn func(checker.Expr) bool) {
 		walk(n.Body, fn)
 	case *checker.Array:
 		for _, element := range n.Elements {
-			walk(element, fn)
+			walk(element.Value, fn)
 		}
 	}
 }
@@ -1118,6 +1117,12 @@ func rewriteNames(x checker.Expr, subst map[string]string) checker.Expr {
 			out.Bindings[i] = checker.LetBinding{Name: binding.Name, Value: rewriteNames(binding.Value, subst)}
 		}
 		return out
+	case *checker.Array:
+		out := &checker.Array{ExprInfo: n.ExprInfo, Elements: make([]checker.ArrayElement, len(n.Elements))}
+		for i, element := range n.Elements {
+			out.Elements[i] = checker.ArrayElement{Value: rewriteNames(element.Value, subst), Spread: element.Spread}
+		}
+		return out
 	}
 	return x
 }
@@ -1483,7 +1488,6 @@ func (e *emitter) knownArity(name string) (int, bool) {
 // namespace, at the D40 definition-arity convention.
 var namespaceArity = map[string]map[string]int{
 	"Option": {"map": 2, "andThen": 2, "getOrElse": 2},
-	"List":   {"fold": 3},
 	"Array":  {"fold": 3, "map": 2, "length": 1, "get": 2},
 	"Map":    {"new": 0, "has": 2, "get": 3, "set": 3},
 	"Ref":    {"new": 1, "get": 1, "set": 2, "eq": 2},
@@ -2194,7 +2198,10 @@ func (e *emitter) literal(n *checker.Literal) string {
 func (e *emitter) array(n *checker.Array, stmts *[]string) string {
 	elements := make([]string, len(n.Elements))
 	for i, element := range n.Elements {
-		elements[i] = e.jsWith(element, stmts)
+		elements[i] = e.jsWith(element.Value, stmts)
+		if element.Spread {
+			elements[i] = "..." + elements[i]
+		}
 	}
 	return "[" + strings.Join(elements, ", ") + "]"
 }
@@ -2207,8 +2214,6 @@ func (e *emitter) name(n *checker.Name) string {
 		return rewritten.text
 	}
 	switch n.Text {
-	case "List":
-		return e.useEmitter("list", "List")
 	case "Option":
 		return e.useEmitter("option", "Option")
 	case "Array":

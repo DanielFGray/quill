@@ -7,7 +7,7 @@ import (
 )
 
 // preludeSource declares the types every module has without writing them. A
-// declaration here is an ordinary P14 or P16, so List's constructors are matched
+// declaration here is an ordinary P14 or P16, so Option's constructors are matched
 // and built like any user's; what makes it reserved is that every file starts with
 // these declarations already in scope, so a file that declares the same name
 // reports a duplicate (S7).
@@ -17,8 +17,7 @@ import (
 // is what a P19g member states. JsError is an error tag because it has to be one
 // to sit in an E row, which is what makes a foreign throw a typed failure rather
 // than a defect. Its fields are the ones the JavaScript runtime already builds.
-const preludeSource = `type List<a> = | Nil | Cons { head: a, tail: List<a> }
-type Option<a> = | None | Some { value: a }
+const preludeSource = `type Option<a> = | None | Some { value: a }
 import foreign js global { type Unknown }
 error JsError { name: string, message: string, stack: string, original: Unknown }
 `
@@ -36,7 +35,7 @@ var prelude = sync.OnceValue(func() *File {
 })
 
 // reservedConstructors gives the parser the parameters the prelude states, so an
-// applied prelude name such as List<int> carries its declared arity (D38).
+// applied prelude name such as Option<int> carries its declared arity (D38).
 //
 // Array is here rather than in preludeSource because P14 states a type by its
 // constructors and Array has none: its values are built by the array literal and

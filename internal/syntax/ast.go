@@ -322,7 +322,11 @@ type IfExpr struct {
 // emitter writes a JavaScript array literal.
 type Array struct {
 	ExprInfo
-	Elements []Expr
+	Elements []ArrayElement
+}
+type ArrayElement struct {
+	Value  Expr
+	Spread bool
 }
 type Binding struct {
 	Span Span

@@ -158,7 +158,11 @@ type If struct {
 }
 type Array struct {
 	ExprInfo
-	Elements []Expr
+	Elements []ArrayElement
+}
+type ArrayElement struct {
+	Value  Expr
+	Spread bool
 }
 type Step struct {
 	Name  string
@@ -388,15 +392,8 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "get", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, value)))},
 		types.Entry{Label: "set", Type: types.Arrow(table, types.Arrow(key, types.Arrow(value, types.Unit)))},
 	))
-	// List's constructors come from the prelude; the left fold is the one
-	// operation a program cannot write for itself without recursing.
-	element, accumulator := c.freshType(), c.freshType()
-	list := types.Apply{Con: types.NewCon("List", types.Param{Name: "a"}), Args: []types.Type{element}}
-	c.env["List"] = types.Record(types.Row(
-		types.Entry{Label: "fold", Type: types.Arrow(types.Arrow(accumulator, types.Arrow(element, accumulator)), types.Arrow(accumulator, types.Arrow(list, accumulator)))},
-	))
 	// Option's constructors come from the prelude; getOrElse, map and andThen
-	// are the operations the engine's null sites ask for, data-last like List.fold.
+	// are the operations the engine's null sites ask for.
 	absent, present := c.freshType(), c.freshType()
 	optionA := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{absent}}
 	optionB := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{present}}
@@ -1111,7 +1108,7 @@ func (c *Checker) resolveTypes(x Expr) {
 		c.resolveTypes(n.Else)
 	case *Array:
 		for _, element := range n.Elements {
-			c.resolveTypes(element)
+			c.resolveTypes(element.Value)
 		}
 	case *Match:
 		c.resolveTypes(n.Value)
@@ -1761,11 +1758,15 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &If{ExprInfo: info(thenBranch.Info().Type), Condition: condition, Then: thenBranch, Else: elseBranch}
 	case *syntax.Array:
 		element := c.freshType()
-		values := make([]Expr, 0, len(n.Elements))
+		values := make([]ArrayElement, 0, len(n.Elements))
 		for _, item := range n.Elements {
-			value := c.infer(item, local)
-			values = append(values, value)
-			c.unify(item.Info().Span, "array element", element, value.Info().Type)
+			value := c.infer(item.Value, local)
+			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
+			if item.Spread {
+				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
+			} else {
+				c.unify(item.Value.Info().Span, "array element", element, value.Info().Type)
+			}
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
 	case *syntax.MatchExpr:

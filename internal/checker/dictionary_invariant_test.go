@@ -202,7 +202,7 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		assertExpressionDictionaries(t, expression.Else)
 	case *Array:
 		for _, element := range expression.Elements {
-			assertExpressionDictionaries(t, element)
+			assertExpressionDictionaries(t, element.Value)
 		}
 	default:
 		t.Fatalf("unhandled checked expression %T", expression)

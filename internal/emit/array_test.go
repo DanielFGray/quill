@@ -10,6 +10,47 @@ import (
 	"testing"
 )
 
+func TestArraySpreadUnderNode(t *testing.T) {
+	program := checkSource(t, "array-spread.quill", `
+type Out = | SpreadResult { copy: Array<int>, prepend: Array<int>, append: Array<int>, concat: Array<int> }
+main = succeed(SpreadResult {
+  copy: [...[2, 3]],
+  prepend: [1, ...[2, 3]],
+  append: [...[1, 2], 3],
+  concat: [...[1, 2], ...[3, 4]]
+})
+`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('array spread program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "_tag")
+	want := map[string]any{
+		"copy":    []any{float64(2), float64(3)},
+		"prepend": []any{float64(1), float64(2), float64(3)},
+		"append":  []any{float64(1), float64(2), float64(3)},
+		"concat":  []any{float64(1), float64(2), float64(3), float64(4)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 // An array match reads a length and an index, and a rest binding is a copy from
 // its own index on. This runs it: a literal, both pattern positions, and every
 // Array function against a value the program computes.

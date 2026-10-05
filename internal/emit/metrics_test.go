@@ -89,7 +89,6 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		"effect-mutual-recursion.js",
 		"emit-constructor-field-collision.js",
 		"emit-hazard-order.js",
-		"list-prelude-fold.js",
 		"emit-array-prelude.js",
 		"option-doubled.js",
 		"option-map.js",
@@ -113,14 +112,13 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		{"b-do-block.js", `import { title } from "./b-do-block.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(title, new Map([["io", {getName: () => "Ada"}], ["count", {countChars: (name) => name.length}], ["render", {describe: (name, n) => name + ":" + n}]])); console.log(JSON.stringify(exit.value()[0]));`, `"Ada:3"`},
 		{"f-finalized.js", `import { run } from "./f-finalized.js"; const lines = []; const exit = await run(new Map([["file", {readFile: () => "hello"}], ["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["hello"]]`},
 		{"j-do-failure.js", `import { run } from "./j-do-failure.js"; const lines = []; const exit = await run(new Map([["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["before","stopped: middle step"]]`},
-		{"service-callback.js", `import { run } from "./service-callback.js"; const exit = await run(new Map([["array", {map: (f, xs) => ({_tag:"Cons", head:f(xs.head, 0), tail:{_tag:"Nil"}})}]])); console.log(JSON.stringify(exit.value()[0]));`, `{"_tag":"Cons","head":4,"tail":{"_tag":"Nil"}}`},
+		{"service-callback.js", `import { run } from "./service-callback.js"; const exit = await run(new Map([["array", {map: (f, xs) => [f(4, 6)]}]])); console.log(JSON.stringify(exit.value()[0]));`, `[10]`},
 		{"emit-constructor-field-collision.js", `import { main } from "./emit-constructor-field-collision.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(main); console.log(JSON.stringify(exit.value()[0]));`, `{"_tag":"Answers","discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`},
 		{"consumer.js", "", "20"},
 		{"d-adt-match.js", `import * as m from "./d-adt-match.js"; console.log(JSON.stringify([m.area({_tag:"Square",side:4}),m.total,m.pi]));`, `[16,6,3.141592653589793]`},
 		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.partial(5),m.overSaturated]));`, `[5,15,15]`},
 		{"effect-mutual-recursion.js", `import * as m from "./effect-mutual-recursion.js"; console.log(JSON.stringify([m.down(4),m.up(3)]));`, `[0,0]`},
 		{"emit-hazard-order.js", `import * as m from "./emit-hazard-order.js"; console.log(JSON.stringify([m.v._tag,m.v.h(0)===m.v]));`, `["CellNode",true]`},
-		{"list-prelude-fold.js", `import * as m from "./list-prelude-fold.js"; console.log(JSON.stringify([m.total]));`, `[3]`},
 		{"emit-array-prelude.js", `import * as m from "./emit-array-prelude.js"; console.log(JSON.stringify([m.shape([]),m.shape([1]),m.shape([1,2]),m.total,m.size,m.head]));`, `["empty","one","many",6,3,{"_tag":"Some","value":1}]`},
 		{"option-doubled.js", `import * as m from "./option-doubled.js"; console.log(JSON.stringify([m.doubled]));`, `[{"_tag":"Some","value":6}]`},
 		{"option-map.js", `import * as m from "./option-map.js"; console.log(JSON.stringify([m.doubled,m.empty]));`, `[{"_tag":"Some","value":6},{"_tag":"None"}]`},
@@ -184,7 +182,7 @@ func measureJS(js string) metricCounts {
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
 		// runtime/js/emitter.js
-		"applyN", "List", "Option",
+		"applyN", "Array", "Option",
 		// runtime/js/index.js
 		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
 		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",

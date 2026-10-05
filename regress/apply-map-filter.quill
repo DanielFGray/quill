@@ -4,19 +4,19 @@
 -- phase: check
 -- feature: application
 -- role: must-compile
--- note: map f (filter p xs) passes f and the filtered list as separate arguments.
+-- note: map f (filter p xs) passes f and the filtered array as separate arguments.
 let rec filter = p -> xs -> match xs {
-  Nil -> Nil,
-  Cons { head: x, tail: rest } -> match p x {
-    true -> Cons { head: x, tail: filter p rest },
+  [] -> [],
+  [x, ...rest] -> match p x {
+    true -> [x, ...filter p rest],
     false -> filter p rest
   }
 }
 let rec map = f -> xs -> match xs {
-  Nil -> Nil,
-  Cons { head: x, tail: rest } -> Cons { head: f x, tail: map f rest }
+  [] -> [],
+  [x, ...rest] -> [f x, ...map f rest]
 }
 f = x -> x + 10
 p = x -> x > 1
-xs = Cons { head: 1, tail: Cons { head: 2, tail: Nil } }
+xs = [1, ...[2, ...[]]]
 result = map f (filter p xs)

@@ -1,7 +1,7 @@
 -- Per-tile content seed and description, ported from hyperbolic.ts pure functions.
 -- MeshBuilder, WebGL, Float32Array and GPU paths are excluded (DEFECTS D9).
 --
--- Self-contained again: no modules (D4). Address types restated; List is the prelude's.
+-- Self-contained again: no modules (D4). Address types restated; Array is the prelude's.
 
 type CoxeterGenerator =
   | G0
@@ -9,7 +9,7 @@ type CoxeterGenerator =
   | G2
 
 type TileAddress =
-  | TileAddress { steps: List<CoxeterGenerator>, key: string }
+  | TileAddress { steps: Array<CoxeterGenerator>, key: string }
 
 -- Source: TileArmillary | null. Closest: ADT. Cost: every consumer matches.
 type Armillary =
@@ -53,20 +53,20 @@ worldwideLandmark = address -> 0 == 1
 arrivalLandmark : float -> bool
 arrivalLandmark = centerDistanceR -> centerDistanceR <= landmarkMaxCenterDistanceR
 
--- landmarkKinds: source pushes into an array and dedupes. Closest: List build by match.
-landmarkKinds : TileAddress -> float -> List<LandmarkKind>
+-- landmarkKinds: source pushes into an array and dedupes. Closest: Array build by match.
+landmarkKinds : TileAddress -> float -> Array<LandmarkKind>
 landmarkKinds = address -> centerDistanceR -> match (arrivalLandmark(centerDistanceR)) {
-  true -> Cons { head: ArmillaryKind, tail: Nil },
+  true -> [ArmillaryKind],
   false -> match (worldwideLandmark(address)) {
-    true -> Cons { head: ArmillaryKind, tail: Nil },
-    false -> Nil
+    true -> [ArmillaryKind],
+    false -> []
   }
 }
 
 let rec hasArmillary = kinds ->
   match kinds {
-    Nil -> 0 == 1,
-    Cons { head: h, tail: t } -> match h {
+    [] -> 0 == 1,
+    [h, ...t] -> match h {
       ArmillaryKind -> 0 == 0
     }
   }

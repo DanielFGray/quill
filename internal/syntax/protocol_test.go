@@ -12,12 +12,12 @@ func TestProtocolSyntaxRetainsDeclarationsAndConstraints(t *testing.T) {
 protocol Traversable<t> { traverse: Applicative<g> => (a -> g<b>) -> t<a> -> g<t<b>> }
 protocol Monad<m> requires Functor<m> { pure: a -> m<a>, flatMap: (a -> m<b>) -> m<a> -> m<b> }
 protocol Foldable<f> { fold: (b -> a -> b) -> b -> f<a> -> b }
-implement Functor<List> { map = f -> xs -> xs }
+implement Functor<Array> { map = f -> xs -> xs }
 implement Functor<Option> { map = f -> xs -> xs }
 implement Functor<Map<string>> { map = f -> xs -> xs }
 implement Functor<Map<k, k>> { map = f -> xs -> xs }
-implement Monad<List> { pure = x -> x, flatMap = f -> xs -> xs }
-implement Foldable<List> { fold = f -> z -> xs -> z }
+implement Monad<Array> { pure = x -> x, flatMap = f -> xs -> xs }
+implement Foldable<Array> { fold = f -> z -> xs -> z }
 single : Foldable<f> => f<int> -> int
 multiple : (Functor<f>, Foldable<f>) => f<int> -> int
 inline: Foldable<f> => f<int> = xs -> xs
@@ -62,8 +62,8 @@ qualified = Functor.map(f, xs)`
 	if !ok || impl.Protocol != "Functor" || len(impl.Args) != 1 || len(impl.Methods) != 1 || impl.Span.End.Offset <= impl.Span.Start.Offset {
 		t.Fatalf("implementation declaration = %#v", file.Declarations[1])
 	}
-	if got, ok := impl.Args[0].(types.Apply); !ok || got.Con.Name != "List" {
-		t.Fatalf("List implementation argument = %#v", impl.Args[0])
+	if got, ok := impl.Args[0].(types.Apply); !ok || got.Con.Name != "Array" {
+		t.Fatalf("Array implementation argument = %#v", impl.Args[0])
 	}
 	mapImpl, ok := file.Declarations[6].(*syntax.ImplementDecl)
 	if !ok || mapImpl.Protocol != "Functor" || len(mapImpl.Args) != 1 {

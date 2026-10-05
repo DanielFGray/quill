@@ -28,7 +28,6 @@ var pureGoldens = []struct {
 	{"f-finalized.js", "../../testdata/f-finalized.quill"},
 	{"j-do-failure.js", "../../testdata/j-do-failure.quill"},
 	{"service-callback.js", "../../regress/emit-service-callback.quill"},
-	{"list-prelude-fold.js", "../../regress/list-prelude-fold.quill"},
 	{"emit-array-prelude.js", "../../regress/emit-array-prelude.quill"},
 	{"option-doubled.js", "../../regress/emit-option-doubled.quill"},
 	{"option-map.js", "../../regress/option-map.quill"},

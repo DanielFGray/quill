@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// box is a one-argument constructor, used where the language's own list type is
+// box is a one-argument constructor, used where the language's own Array type is
 // not built yet.
 var box = NewCon("Box", Param{Name: "T"})
 
@@ -1051,7 +1051,7 @@ func TestApplyVariableUnifiesWithListAndEffect(t *testing.T) {
 		args []Type
 		want string
 	}{
-		{name: "List", con: NewCon("List", Param{Name: "A"}), args: []Type{Int}, want: "List"},
+		{name: "Array", con: NewCon("Array", Param{Name: "A"}), args: []Type{Int}, want: "Array"},
 		{name: "Effect", con: Effect, args: []Type{Record(RowEmpty{}), RowEmpty{}, Int}, want: "Effect<{}, never>"},
 	}
 	for _, tc := range cases {
@@ -1075,14 +1075,14 @@ func TestApplyVariableBindingIsConsistentAndRollsBack(t *testing.T) {
 	f, a := Var{Name: "f"}, Var{Name: "a"}
 	u := New()
 	variableApp := ApplyVar{Head: f, Args: []Type{a}}
-	list := Apply{Con: NewCon("List", Param{}), Args: []Type{Int}}
+	list := Apply{Con: NewCon("Array", Param{}), Args: []Type{Int}}
 	if err := u.Unify(variableApp, list); err != nil {
 		t.Fatal(err)
 	}
 	if err := u.Unify(variableApp, list); err != nil {
 		t.Fatalf("same binding: %v", err)
 	}
-	if err := u.Unify(variableApp, Apply{Con: NewCon("List", Param{}), Args: []Type{String}}); err == nil {
+	if err := u.Unify(variableApp, Apply{Con: NewCon("Array", Param{}), Args: []Type{String}}); err == nil {
 		t.Fatal("inconsistent binding succeeded")
 	}
 	if !Equal(u.Resolve(variableApp), list) {
@@ -1121,7 +1121,7 @@ func TestApplyVariableUsesPreviouslyBoundHeadAndChecksKinds(t *testing.T) {
 		invalid Type
 		want    []string
 	}{
-		{invalid: Apply{Con: NewCon("List", Param{}), Args: []Type{Int, Int}}, want: []string{"*", "->"}},
+		{invalid: Apply{Con: NewCon("Array", Param{}), Args: []Type{Int, Int}}, want: []string{"*", "->"}},
 		{invalid: Apply{Con: Effect, Args: []Type{Record(RowEmpty{}), Int, Int}}, want: []string{"found *", "expected Row"}},
 	} {
 		err := New().DefaultKinds(test.invalid)
@@ -1140,7 +1140,7 @@ func TestApplyVariableUsesPreviouslyBoundHeadAndChecksKinds(t *testing.T) {
 func TestKindConstraintsRollBackWithFailedUnification(t *testing.T) {
 	f := Var{Name: "f"}
 	u := New()
-	err := u.Unify(ApplyVar{Head: f, Args: []Type{Int}}, Apply{Con: NewCon("List", Param{}), Args: []Type{String}})
+	err := u.Unify(ApplyVar{Head: f, Args: []Type{Int}}, Apply{Con: NewCon("Array", Param{}), Args: []Type{String}})
 	if err == nil {
 		t.Fatal("mismatched element types unified")
 	}

@@ -12,8 +12,8 @@ import (
 
 func TestBundleDropsUnusedBindingsEmitterHelpersAndRuntimePrimitives(t *testing.T) {
 	program := checkSource(t, "dce.quill", `
-pub total = List.fold(acc -> value -> acc + value, 0)(Cons { head: 2, tail: Cons { head: 3, tail: Nil } })
-unusedList = Cons { head: 9, tail: Nil }
+pub total = Array.fold(acc -> value -> acc + value, 0)([2, ...[3]])
+unusedArray = [9]
 unusedOpt = Some { value: 10 }
 unusedFn = x -> x + 11
 `)
@@ -28,7 +28,7 @@ unusedFn = x -> x + 11
 		t.Fatal(err)
 	}
 	bundle := buildBundle(t, entry)
-	for _, unused := range []string{"unusedList", "unusedOpt", "unusedFn", "const option =", "function adapt(", "MapNew"} {
+	for _, unused := range []string{"unusedArray", "unusedOpt", "unusedFn", "const option =", "function adapt(", "MapNew"} {
 		if strings.Contains(bundle, unused) {
 			t.Errorf("bundle retained %q:\n%s", unused, bundle)
 		}

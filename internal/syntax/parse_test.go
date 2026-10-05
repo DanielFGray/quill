@@ -85,10 +85,10 @@ var productionCases = []productionCase{
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
 	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
 	{"P14b", "protocol Functor<f>{map:int}", "protocol Functor<f>{map:int}"},
-	{"P14c", "implement Functor<List>{map=x->x}", "implement Functor<List>{map=lambda(x,name(x))}"},
+	{"P14c", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14d", "x:Foldable<f> => int", "signature x=[Foldable<var(f)>]=>int"},
 	{"P14e", "x:(Functor<f>,Foldable<f>) => int", "signature x=[Functor<var(f)>,Foldable<var(f)>]=>int"},
-	{"P14f", "implement Functor<List>{map=x->x}", "implement Functor<List>{map=lambda(x,name(x))}"},
+	{"P14f", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
 	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
@@ -151,14 +151,21 @@ var productionCases = []productionCase{
 	{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
 	{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
 	{"P52", "x=[1,2]", "value x=array(int(1),int(2))"},
+	{"P52", "x=[]", "value x=array()"},
+	{"P52a", "x=[...xs]", "value x=array(...name(xs))"},
+	{"P52a", "x=[x,...xs]", "value x=array(name(x),...name(xs))"},
+	{"P52a", "x=[...xs,x]", "value x=array(...name(xs),name(x))"},
+	{"P52a", "x=[...a,...b]", "value x=array(...name(a),...name(b))"},
+	{"P52a", "x=[f(x),...go(rest)]", "value x=array(call(name(f),name(x)),...call(name(go),name(rest)))"},
+	{"P52a", "x=[...xs,]", "value x=array(...name(xs))"},
 	{"P53", "x=match a{[]->b}", "value x=match(name(a),[]:name(b))"},
 	{"P54", "x=match a{[b]->b}", "value x=match(name(a),[b]:name(b))"},
 	{"P55", "x=match a{[b,...rest]->rest}", "value x=match(name(a),[b,...rest]:name(rest))"},
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 85 {
-		t.Fatalf("have %d cases, want 85", len(productionCases))
+	if len(productionCases) != 92 {
+		t.Fatalf("have %d cases, want 92", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -404,22 +411,15 @@ func closedRow(t *testing.T, typ types.Type, what string) []types.Entry {
 	return nil
 }
 
-// A recursive binding walks a recursive data type, which is the shape the spike
-// is: decoding a nested structure is a recursive descent (D35). The assertions
-// read the tree, because the point is that the recursion SURVIVED the parse -
-// a parser that flattened it would still produce a file.
-func TestRecursiveFunctionOverRecursiveData(t *testing.T) {
-	source := `type Items =
-  | Nil
-  | Cons { head: Item, tail: Items }
-
-type Item =
+// A recursive binding can walk an array with a rest pattern and recursive data.
+func TestRecursiveFunctionOverArray(t *testing.T) {
+	source := `type Item =
   | Number { raw: string }
   | Pair { left: Item, right: Item }
 
 let rec count = items -> match items {
-  Nil -> 0,
-  Cons { head: h, tail: t } -> match h {
+  [] -> 0,
+  [h, ...t] -> match h {
     Number { raw: n } -> 1 + count(t),
     Pair { left: l, right: r } -> count(l) + count(r)
   }
@@ -428,33 +428,22 @@ let rec count = items -> match items {
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
-	if len(file.Declarations) != 3 {
-		t.Fatalf("got %d declarations, want 3", len(file.Declarations))
+	if len(file.Declarations) != 2 {
+		t.Fatalf("got %d declarations, want 2", len(file.Declarations))
 	}
-	items, ok := file.Declarations[0].(*syntax.TypeDecl)
-	if !ok || len(items.Constructors) != 2 {
-		t.Fatal("the recursive list did not survive as two constructors")
-	}
-	if got := types.Print(items.Constructors[1].Fields[1].Type); got != "Items" {
-		t.Fatalf("the list refers to itself as %s, want Items", got)
-	}
-	if got := types.Print(file.Declarations[1].(*syntax.TypeDecl).Constructors[1].Fields[1].Type); got != "Item" {
+	if got := types.Print(file.Declarations[0].(*syntax.TypeDecl).Constructors[1].Fields[1].Type); got != "Item" {
 		t.Fatalf("the item refers to itself as %s, want Item", got)
 	}
-	rec, ok := file.Declarations[2].(*syntax.RecDecl)
+	rec, ok := file.Declarations[1].(*syntax.RecDecl)
 	if !ok || rec.Name != "count" {
-		t.Fatalf("the binding is %T, want a recursive binding named count", file.Declarations[2])
+		t.Fatalf("the binding is %T, want a recursive binding named count", file.Declarations[1])
 	}
-	// count = items -> match items { Nil, Cons { match h { Number, Pair } } }
 	outer, ok := rec.Body.(*syntax.Lambda).Body.(*syntax.MatchExpr)
 	if !ok || len(outer.Arms) != 2 {
 		t.Fatal("the outer match did not keep its two arms")
 	}
-	if outer.Arms[0].Pattern.Name != "Nil" || outer.Arms[1].Pattern.Name != "Cons" {
-		t.Fatalf("the outer arms are %s and %s", outer.Arms[0].Pattern.Name, outer.Arms[1].Pattern.Name)
-	}
-	if len(outer.Arms[1].Pattern.Fields) != 2 {
-		t.Fatal("the Cons pattern lost a field")
+	if outer.Arms[0].Pattern.Kind != syntax.ArrayPattern || outer.Arms[1].Pattern.Kind != syntax.ArrayPattern {
+		t.Fatal("the outer arms are not array patterns")
 	}
 	inner, ok := outer.Arms[1].Body.(*syntax.MatchExpr)
 	if !ok || len(inner.Arms) != 2 {
@@ -602,12 +591,11 @@ func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 }
 
 // The blocker D38 removes: a type declaration that takes a parameter, and an
-// application of it. The target program is a list of services, each with a list
-// of endpoints, and none of that has an expressible type without this.
+// application of it. A typed wrapper is the smallest source shape that needs it.
 func TestParametricTypeDeclaration(t *testing.T) {
-	source := `type List<a> = | Nil | Cons { head: a, tail: List<a> }
-first : List<int> = Nil`
-	file, diagnostics := syntax.Parse("list.quill", source)
+	source := `type Box<a> = | Box { value: a }
+first : Box<int> = Box { value: 1 }`
+	file, diagnostics := syntax.Parse("box.quill", source)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -615,8 +603,8 @@ first : List<int> = Nil`
 	if !ok {
 		t.Fatalf("the declaration parsed as %T, want a type declaration", file.Declarations[0])
 	}
-	if declaration.Name != "List" {
-		t.Fatalf("the declared name is %q, want List", declaration.Name)
+	if declaration.Name != "Box" {
+		t.Fatalf("the declared name is %q, want Box", declaration.Name)
 	}
 	// The parameter is a real thing in the AST, with its name, not a discarded
 	// bracket. Nothing downstream can bind a variable it cannot read.
@@ -630,19 +618,15 @@ first : List<int> = Nil`
 		t.Fatalf("parameter a is %s/row=%v, want invariant and not a row",
 			declaration.Params[0].Variance, declaration.Params[0].Row)
 	}
-	if len(declaration.Constructors) != 2 {
-		t.Fatalf("the declaration has %d constructors, want 2", len(declaration.Constructors))
+	if len(declaration.Constructors) != 1 {
+		t.Fatalf("the declaration has %d constructors, want 1", len(declaration.Constructors))
 	}
-	cons := declaration.Constructors[1]
-	if cons.Name != "Cons" || len(cons.Fields) != 2 {
-		t.Fatalf("Cons is %q with %d fields, want Cons with 2", cons.Name, len(cons.Fields))
+	box := declaration.Constructors[0]
+	if box.Name != "Box" || len(box.Fields) != 1 {
+		t.Fatalf("Box is %q with %d fields, want Box with 1", box.Name, len(box.Fields))
 	}
-	if got := describeType(cons.Fields[0].Type, file); got != "var(a)" {
-		t.Fatalf("the head field's type is %s, want the declared parameter", got)
-	}
-	// The recursive use inside the declaration resolved to the same constructor.
-	if got := describeType(cons.Fields[1].Type, file); got != "List(var(a))" {
-		t.Fatalf("the tail field's type is %s, want List applied to a", got)
+	if got := describeType(box.Fields[0].Type, file); got != "var(a)" {
+		t.Fatalf("the value field's type is %s, want the declared parameter", got)
 	}
 	// And the application in type position, which is P24 and always was.
 	annotated, ok := file.Declarations[1].(*syntax.ValueDecl)
@@ -651,7 +635,7 @@ first : List<int> = Nil`
 	}
 	application, ok := annotated.Type.(types.Apply)
 	if !ok || len(application.Args) != 1 || application.Args[0] != types.Int {
-		t.Fatalf("List<int> parsed as %s, want List applied to int", types.Print(annotated.Type))
+		t.Fatalf("Box<int> parsed as %s, want Box applied to int", types.Print(annotated.Type))
 	}
 }
 
@@ -662,16 +646,16 @@ first : List<int> = Nil`
 // checker error. These assertions are the regression guard for that.
 func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	file, diagnostics := syntax.Parse("apply.quill",
-		"type List<a> = | Nil\ntype Pair<x, y> = | Both\nlist : List<int>\npair : Pair<int, string>")
+		"type Box<a> = | Box { value: a }\ntype Pair<x, y> = | Both\nbox : Box<int>\npair : Pair<int, string>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
-	list := file.Declarations[2].(*syntax.TypeSig).Type.(types.Apply)
-	if len(list.Con.Params) != 1 || list.Con.Params[0].Name != "a" {
-		t.Fatalf("List's constructor is %v, want one parameter named a", list.Con.Params)
+	box := file.Declarations[2].(*syntax.TypeSig).Type.(types.Apply)
+	if len(box.Con.Params) != 1 || box.Con.Params[0].Name != "a" {
+		t.Fatalf("Box's constructor is %v, want one parameter named a", box.Con.Params)
 	}
-	if len(list.Con.Params) != len(list.Args) {
-		t.Fatalf("List declares %d parameters and is applied to %d", len(list.Con.Params), len(list.Args))
+	if len(box.Con.Params) != len(box.Args) {
+		t.Fatalf("Box declares %d parameters and is applied to %d", len(box.Con.Params), len(box.Args))
 	}
 	pair := file.Declarations[3].(*syntax.TypeSig).Type.(types.Apply)
 	if len(pair.Con.Params) != 2 || pair.Con.Params[0].Name != "x" || pair.Con.Params[1].Name != "y" {
@@ -681,10 +665,10 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	// Two instantiations of one constructor now fail on the ARGUMENT, which is
 	// the type error a user wrote, and not on the arity of a constructor the
 	// parser invented.
-	other := types.Apply{Con: list.Con, Args: []types.Type{types.String}}
-	err := types.New().Unify(list, other)
+	other := types.Apply{Con: box.Con, Args: []types.Type{types.String}}
+	err := types.New().Unify(box, other)
 	if err == nil {
-		t.Fatal("List<int> and List<string> unified")
+		t.Fatal("Box<int> and Box<string> unified")
 	}
 	if strings.Contains(err.Error(), "arguments") {
 		t.Fatalf("the unifier still sees an arity mismatch, so the Con is still a bare name: %v", err)
@@ -878,9 +862,9 @@ func TestNestingTypes(t *testing.T) {
 
 // P14a holds names, so it cannot nest and no number of parameters reaches the
 // depth guard. A type APPLICATION nests, through P24 into P20, and that is the
-// case worth covering: `List<List<List<a>>>` is a type a user can write.
+// case worth covering: `Array<Array<Array<a>>>` is a type a user can write.
 func TestNestingApplications(t *testing.T) {
-	deep := "type L<a> = | Nil\nx: L" + strings.Repeat("<L", 5000) + "<a>" + strings.Repeat(">", 5000)
+	deep := "type L<a> = | Leaf\nx: L" + strings.Repeat("<L", 5000) + "<a>" + strings.Repeat(">", 5000)
 	file, diagnostics := syntax.Parse("nest.quill", deep)
 	if len(diagnostics) != 0 {
 		t.Fatalf("5000 nested applications: %v", diagnostics)
@@ -901,7 +885,7 @@ func TestNestingApplications(t *testing.T) {
 	if depth != 5000 {
 		t.Fatalf("walked %d nested applications, want 5000", depth)
 	}
-	excess := "type L<a> = | Nil\nx: L" + strings.Repeat("<L", 10000) + "<a>" + strings.Repeat(">", 10000)
+	excess := "type L<a> = | Leaf\nx: L" + strings.Repeat("<L", 10000) + "<a>" + strings.Repeat(">", 10000)
 	_, diagnostics = syntax.Parse("excess.quill", excess)
 	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
 		t.Fatalf("excess application nesting did not report a normal diagnostic: count=%d", len(diagnostics))
@@ -913,7 +897,7 @@ func TestNestingApplications(t *testing.T) {
 	for i := range names {
 		names[i] = "p" + strconv.Itoa(i)
 	}
-	wide := "type Wide<" + strings.Join(names, ",") + "> = | Nil\nx: Wide<" + strings.Join(names, ",") + ">"
+	wide := "type Wide<" + strings.Join(names, ",") + "> = | Leaf\nx: Wide<" + strings.Join(names, ",") + ">"
 	file, diagnostics = syntax.Parse("wide.quill", wide)
 	if len(diagnostics) != 0 {
 		t.Fatalf("2000 declared parameters: %v", diagnostics)
@@ -1219,7 +1203,10 @@ func describeExpr(expr syntax.Expr) string {
 	case *syntax.Array:
 		parts := make([]string, len(e.Elements))
 		for i, element := range e.Elements {
-			parts[i] = describeExpr(element)
+			parts[i] = describeExpr(element.Value)
+			if element.Spread {
+				parts[i] = "..." + parts[i]
+			}
 		}
 		return "array(" + strings.Join(parts, ",") + ")"
 	case *syntax.MatchExpr:
@@ -1255,4 +1242,11 @@ func describePattern(p syntax.Pattern) string {
 		fields = append(fields, field.Name+":"+field.Binding.Name)
 	}
 	return p.Name + "{" + strings.Join(fields, ",") + "}"
+}
+
+func TestArraySpreadNeedsAnExpression(t *testing.T) {
+	_, diagnostics := syntax.Parse("spread.quill", "value = [...]")
+	if len(diagnostics) != 1 || diagnostics[0].Production != "P52 Array" || !strings.Contains(diagnostics[0].Message, "expression after ...") {
+		t.Fatalf("spread without an expression gave %v", diagnostics)
+	}
 }

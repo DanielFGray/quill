@@ -36,7 +36,7 @@ type CoxeterGenerator =
 -- Source: interface TileAddress { steps: ReadonlyArray<CoxeterGenerator>, key: string }
 -- Record type aliases are not P14 (must be | Constructor). Closest: single-constructor ADT.
 type TileAddress =
-  | TileAddress { steps: List<CoxeterGenerator>, key: string }
+  | TileAddress { steps: Array<CoxeterGenerator>, key: string }
 
 -- Source: interface TilingGeometry { p, q, cornerKlein, edgeHalf, stepLength }
 type TilingGeometry =
@@ -57,7 +57,7 @@ type Assoc =
 type TileRegistry =
   | TileRegistry {
       geometry: TilingGeometry,
-      tiles: List<TileAddress>,
+      tiles: Array<TileAddress>,
       byCenter: Assoc,
       byKey: Assoc
     }
@@ -74,7 +74,7 @@ identity = M4 {
 }
 
 originTile : TileAddress
-originTile = TileAddress { steps: Nil, key: "" }
+originTile = TileAddress { steps: [], key: "" }
 
 -- Frozen {4,5} numbers from tilingGeometry(4,5) in the source.
 -- GAP D1: deriving them needs cot, tan, cos, sin, acosh, tanh. Constants are copied.
@@ -88,17 +88,8 @@ tiling45 = TilingGeometry {
   stepLength: 1.0612750619050355
 }
 
-moves : List<TileStep>
-moves = Cons {
-  head: S0,
-  tail: Cons {
-    head: S1,
-    tail: Cons {
-      head: S2,
-      tail: Cons { head: S3, tail: Nil }
-    }
-  }
-}
+moves : Array<TileStep>
+moves = [S0, ...[S1, ...[S2, ...[S3, ...[]]]]]
 
 genKey : CoxeterGenerator -> string
 genKey = g -> match g {
@@ -109,86 +100,44 @@ genKey = g -> match g {
 
 -- Join generator keys with dots. Source: canonicalSteps.join('.').
 joinKeys = steps -> prefix ->
-  List.fold(joined -> h -> match (joined == "") {
+  Array.fold(joined -> h -> match (joined == "") {
     true -> genKey(h),
     false -> joined ++ "." ++ genKey(h)
   }, prefix, steps)
 
-keyOf : List<CoxeterGenerator> -> string
+keyOf : Array<CoxeterGenerator> -> string
 keyOf = steps -> joinKeys(steps)("")
 
 -- moveCoxeterWord: for turn in 0..move push (0,1); then push (0,2,0,1,0,1).
--- Expressible as a match on TileStep producing a list. No bigint yet.
-append02 : List<CoxeterGenerator> -> List<CoxeterGenerator>
-append02 = word -> Cons {
-  head: G0,
-  tail: Cons {
-    head: G2,
-    tail: Cons {
-      head: G0,
-      tail: Cons {
-        head: G1,
-        tail: Cons {
-          head: G0,
-          tail: Cons { head: G1, tail: word }
-        }
-      }
-    }
-  }
-}
+-- Expressible as a match on TileStep producing an array. No bigint yet.
+append02 : Array<CoxeterGenerator> -> Array<CoxeterGenerator>
+append02 = word -> [G0, ...[G2, ...[G0, ...[G1, ...[G0, ...[G1, ...word]]]]]]
 
 -- Prepend pairs (G0,G1) `n` times, then the fixed edge word. Built by cases on step.
-moveCoxeterWord : TileStep -> List<CoxeterGenerator>
+moveCoxeterWord : TileStep -> Array<CoxeterGenerator>
 moveCoxeterWord = step -> match step {
-  S0 -> append02(Nil),
-  S1 -> Cons {
-    head: G0,
-    tail: Cons { head: G1, tail: append02(Nil) }
-  },
-  S2 -> Cons {
-    head: G0,
-    tail: Cons {
-      head: G1,
-      tail: Cons {
-        head: G0,
-        tail: Cons { head: G1, tail: append02(Nil) }
-      }
-    }
-  },
-  S3 -> Cons {
-    head: G0,
-    tail: Cons {
-      head: G1,
-      tail: Cons {
-        head: G0,
-        tail: Cons {
-          head: G1,
-          tail: Cons {
-            head: G0,
-            tail: Cons { head: G1, tail: append02(Nil) }
-          }
-        }
-      }
-    }
-  }
+  S0 -> append02([]),
+  S1 -> [G0, ...[G1, ...append02([])]],
+  S2 -> [G0, ...[G1, ...[G0, ...[G1, ...append02([])]]]],
+  S3 -> [G0, ...[G1, ...[G0, ...[G1, ...[G0, ...[G1, ...append02([])]]]]]]
 }
 
 let rec append = xs -> ys ->
   match xs {
-    Nil -> ys,
-    Cons { head: h, tail: t } -> Cons { head: h, tail: append(t)(ys) }
+    [] -> ys,
+    [h, ...t] -> [h, ...append(t)(ys)]
   }
 
 -- compareWords: shortlex. Fully expressible.
 let rec compareWords = a -> b ->
   match a {
-    Nil -> match b {
-      Nil -> 0,
-      Cons { head: bh, tail: bt } -> 0 - 1
+    [] -> match b {
+      [] -> 0,
+      [bh, ...bt] -> 0 - 1
     },
-    Cons { head: ah, tail: at } -> match b {
-      Nil -> 1,
-      Cons { head: bh, tail: bt } -> match (genOrd(ah) == genOrd(bh)) {
+    [ah, ...at] -> match b {
+      [] -> 1,
+      [bh, ...bt] -> match (genOrd(ah) == genOrd(bh)) {
         true -> compareWords(at)(bt),
         false -> genOrd(ah) - genOrd(bh)
       }
@@ -208,7 +157,7 @@ genOrd = g -> match g {
 -- buildRegistry cannot produce the source's keys.
 --
 -- Placeholder: identity on the word (NOT shortlex-minimal). Named so callers stay honest.
-addressFromCoxeterWord : List<CoxeterGenerator> -> TileAddress
+addressFromCoxeterWord : Array<CoxeterGenerator> -> TileAddress
 addressFromCoxeterWord = word -> TileAddress { steps: word, key: keyOf(word) }
 
 childAddress : TileAddress -> TileStep -> TileAddress
@@ -236,12 +185,12 @@ tileCenterKey : V4 -> string
 tileCenterKey = p -> ""
 
 -- GAP D8 assoc-list registry: source mutates Map and an array queue in a while loop.
--- Closest expressible shape: let rec over List queue + Assoc. Still blocked on childAddress
+-- Closest expressible shape: let rec over Array queue + Assoc. Still blocked on childAddress
 -- canonicalisation and tileCenterKey. Skeleton returns the origin only.
 buildRegistry : TilingGeometry -> float -> TileRegistry
 buildRegistry = geometry -> radiusR -> TileRegistry {
   geometry: geometry,
-  tiles: Cons { head: originTile, tail: Nil },
+  tiles: [originTile],
   byCenter: AssocCons { key: "", value: originTile, rest: AssocNil },
   byKey: AssocCons { key: "", value: originTile, rest: AssocNil }
 }
@@ -250,20 +199,11 @@ hyperbolicTiles : float -> TileRegistry
 hyperbolicTiles = radiusR -> buildRegistry(tiling45)(radiusR)
 
 -- neighboursOf: four edge-adjacent tiles. Source returns (TileAddress | undefined)[].
--- Closest: List of optional addresses. The four-None shape is faithful to the
--- source array length; a variable-length List<TileAddress> would say it better.
-neighboursOf : TileAddress -> TileRegistry -> List<Option<TileAddress>>
+-- Closest: Array of optional addresses. The four-None shape is faithful to the
+-- source array length; a variable-length Array<TileAddress> would say it better.
+neighboursOf : TileAddress -> TileRegistry -> Array<Option<TileAddress>>
 neighboursOf = address -> registry ->
-  Cons {
-    head: None,
-    tail: Cons {
-      head: None,
-      tail: Cons {
-        head: None,
-        tail: Cons { head: None, tail: Nil }
-      }
-    }
-  }
+  [None, ...[None, ...[None, ...[None, ...[]]]]]
 
 -- centerOf = apply(frameOf(address), ORIGIN). Blocked while frameOf is.
 centerOf : TileAddress -> TilingGeometry -> V4

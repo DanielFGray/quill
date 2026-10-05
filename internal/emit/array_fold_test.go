@@ -9,24 +9,23 @@ import (
 	"testing"
 )
 
-// List.fold compiles to a loop, so folding a list far longer than the native
+// Array.fold compiles to a loop, so folding an array far longer than the native
 // stack allows must finish. The accumulator and element types differ in the
 // second fold, which a monomorphic builtin would reject.
-func TestListFoldUnderNode(t *testing.T) {
-	program := checkSource(t, "list.quill", `
+func TestArrayFoldAcrossAccumulatorsUnderNode(t *testing.T) {
+	program := checkSource(t, "array-fold.quill", `
+import foreign js global { range : int -> Array<int> }
 type Out = | Result { sum: int, joined: string, count: int, empty: int, mapped: int, long: int }
-small = Cons { head: 1, tail: Cons { head: 2, tail: Cons { head: 3, tail: Nil } } }
-let rec build = n -> acc -> match n == 0 { true -> acc, false -> build(n - 1, Cons { head: n, tail: acc }) }
-long = build(200000, Nil)
+small = [1, 2, 3]
+long = range(200000)
 add = a -> x -> a + x
-reverse = List.fold(acc -> x -> Cons { head: x, tail: acc }, Nil)
 main = succeed(Result {
-  sum: List.fold(add, 0, small),
-  joined: List.fold(a -> x -> a ++ "-", "", small),
-  count: List.fold(a -> x -> a + 1, 0, long),
-  empty: List.fold(add, 7, Nil),
-  mapped: List.fold(add, 0, reverse(small)),
-  long: List.fold(add, 0, long)
+  sum: Array.fold(add, 0, small),
+  joined: Array.fold(a -> x -> a ++ "-", "", small),
+  count: Array.fold(a -> x -> a + 1, 0, long),
+  empty: Array.fold(add, 7, []),
+  mapped: Array.fold(add, 0, Array.map(x -> x, small)),
+  long: Array.fold(add, 0, long)
 })
 `)
 	dir := t.TempDir()
@@ -34,9 +33,10 @@ main = succeed(Result {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+	if err := os.WriteFile(runner, []byte(`globalThis.range = (n) => Array.from({ length: n }, (_, i) => i + 1);
+const { run } = await import('./program.mjs');
 const [value, ok] = (await run()).value();
-if (!ok) throw new Error('list program failed');
+if (!ok) throw new Error('array program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}

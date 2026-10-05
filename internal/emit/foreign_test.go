@@ -229,7 +229,7 @@ process.stdout.write(JSON.stringify(ran));`
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
 	}
 	// The first two are the host calling back at once, the third on a later turn.
-	// An empty list is what a boundary that handed JavaScript the raw arrow would
+	// An empty array is what a boundary that handed JavaScript the raw arrow would
 	// leave behind: the arrow returns an Effect description and nothing runs it.
 	if got, want := strings.TrimSpace(out), `["first","second","later"]`; got != want {
 		t.Errorf("the dispatched callbacks did %s, want %s\nmodule:\n%s", got, want, src)

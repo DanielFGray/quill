@@ -73,7 +73,7 @@ Lexer rules a parser needs:
 - There is no `!` token, so `!=` can never be split.
 - There is no shift operator, so `>>` is never a token: `Effect<{}, never, Ref<int>>`
   closes its two angles as two `>` tokens with no space between them.
-- `>=` is one token, and a type's closing `>` may be its first character. `type T<a>= | Nil`
+- `>=` is one token, and a type's closing `>` may be its first character. `type T<a>= | Empty`
   and `x: Ref<int>= Ref.new(1)` read the `>` as the angle and the `=` as the declaration's.
   Only P14a and P24 split it; in an expression `a >= b` is always the comparison.
 
@@ -91,7 +91,7 @@ P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
-                    | "unit" | "bytes" | "Ref" | "Map" | "List"
+                    | "unit" | "bytes" | "Ref" | "Map"
 ```
 
 An application head may be a type variable (`f<a>`). At unification, matching
@@ -424,11 +424,11 @@ error names, so a new error tag is a new declaration and no type is edited.
 ### A type declaration may take type parameters (D38)
 
 ```
-type List<a> = | Nil | Cons { head: a, tail: List<a> }
+type Chain<a> = | Empty | Link { head: a, tail: Chain<a> }
 type Pair<a, b> = | Both { left: a, right: b }
 ```
 
-`type List<a> = ...` IS THE FORM. Before this, a type declaration named a bare
+`type Chain<a> = ...` IS THE FORM. Before this, a type declaration named a bare
 `UpperName`, so nothing a user declared could be applied to an argument and the
 language had no reusable container at all - a fixed structure could be written
 with one hand-written ADT per level, but nothing could be written "over any
@@ -447,26 +447,26 @@ not generalised, and an inferred one is not declared.
 
 **Every parameter is INVARIANT, because the programmer wrote no variance.** There
 is no annotation for it here, so the grammar claims nothing and the conservative
-reading stands. If a program needs `List<int>` to widen to a list of a supertype,
+reading stands. If a program needs `Chain<int>` to widen to a chain of a supertype,
 the answer is a variance annotation on P14a, which is a separate amendment and
-not this one. Nothing in the target program needs it: every list in it is used at
+not this one. Nothing in the target program needs it: every sequence in it is used at
 one concrete element type.
 
 **Every parameter is a PLAIN TYPE, and the grammar does not check that.** There is
 no syntax for declaring a row parameter, and a kind system is deliberately not
 inferred - see the epic's "A CAPABILITY CANNOT BE ABSTRACTED OVER" for why, which
 is a decision about non-duplication and not about error messages. So a user who
-writes `List<{ io: Io }>` gets no early kind error. The mistake surfaces when the
+writes `Chain<{ io: Io }>` gets no early kind error. The mistake surfaces when the
 two types are unified, as "argument kind does not match the constructor's row
 declaration". That cost is named in advance and accepted rather than papered over.
 
 **An applied type constructor carries its DECLARED parameters, not a bare name.**
 This is the part of D38 that is not a new production, and it is load-bearing.
-`List<int>` is P24 and P24 always was, but a parser that reads an applied name
+`Chain<int>` is P24 and P24 always was, but a parser that reads an applied name
 without consulting the declarations builds a constructor of ZERO arguments and
 applies it to one, which the unifier rejects:
 
-    unify List<int> with List<string>  ->  "List expects 0 arguments, found 1"
+    unify Chain<int> with Chain<string>  ->  "Chain expects 0 arguments, found 1"
 
 So a type application is resolved against the file's type declarations as the
 token stream is read, before the first declaration is parsed. P11 puts no order
@@ -503,8 +503,8 @@ derivation.
 
 ```
 let rec go = xs -> match xs {
-  Nil -> 0,
-  Cons { head: h, tail: t } -> h + go(t)
+  [] -> 0,
+  [h, ...t] -> h + go(t)
 }
 ```
 
@@ -603,7 +603,8 @@ P45  Paren         ::= "(" Expr ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
 P44b RecordField   ::= LowerName ":" Expr | LowerName
-P52  Array         ::= "[" [ Expr { "," Expr } [ "," ] ] "]"
+P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
+P52a Element       ::= Expr | "..." Expr
 P46  Pattern       ::= CtorPattern | ArrayPattern
 P47  CtorPattern   ::= PatternName [ BracedPattern ]
 P48  PatternName   ::= UpperName | "true" | "false"
@@ -862,8 +863,8 @@ where a length nothing states would send the reader further afield.
 
 Prior art: the rule is Maranget's usefulness algorithm, "Warnings for pattern
 matching", Journal of Functional Programming 17(5) 2007, section 3, which is what
-OCaml, Rust and Scala compile a match with. Elm's `List` and Gleam's `list` match
-on the cons constructors, so their exhaustiveness is the constructor rule
+OCaml, Rust and Scala compile a match with. Elm and Gleam use cons-list patterns,
+so their exhaustiveness is the constructor rule
 unchanged; rustc's pattern analysis treats a slice the way this grammar does, a
 fixed shape as the case "length n" and a rest as "length >= k", splitting the
 lengths at the longest fixed count in the column and in the arm being reached
@@ -1025,8 +1026,7 @@ regression tests pin both mutable constructors, a mutable type inside a function
 type, the forward-reference case, and the pure case.
 
 This map does not add iteration. The sequence type is `Array<a>`, and its
-builtin fold and map are the iteration (D42.7, D46.2). The prelude List type is
-retired by D42.7 and is removed when its users move to Array.
+builtin fold and map are the iteration (D42.7, D46.2).
 
 ### Pure recursion and the effect trampoline
 
@@ -1045,19 +1045,17 @@ overflows, but exceeds the harness's 60-second Node deadline under per-call
 trampoline cost when occurs-check walks repeat on the deep type. Effect order
 around trampolined pure calls is preserved (interleave test in `internal/emit`).
 
-### `List`
-
-`List<a>` is a prelude type: `type List<a> = | Nil | Cons { head: a, tail: List<a> }` is in scope in every
-module, so a file that declares `List`, `Nil` or `Cons` reports S7. `List.fold(f, init, xs)` is the
-left fold, of type `(b -> a -> b) -> b -> List<a> -> b`. It compiles to a JavaScript loop over the
-`Cons` chain, so its stack use does not grow with the list.
-
 ### `Array`
 
 `Array<a>` is the sequence type: a JavaScript array, immutable from Quill (D42.7).
 It is in scope in every module, so a file that declares `Array` reports S7. It has
 no constructor, because its values are built by the array literal (P52) and by the
 four functions below; a constructor would claim a shape no value has.
+
+An array literal element is an expression or `...` followed by an expression.
+The spread expression must have type `Array<a>` for the literal's element type
+`a`. `[...xs]` copies `xs`, `[x, ...xs]` prepends, `[...xs, x]` appends, and
+`[...a, ...b]` concatenates. JavaScript array spread copies in O(n).
 
 | Operation | Type | note |
 |---|---|---|
@@ -1066,7 +1064,7 @@ four functions below; a constructor would claim a shape no value has.
 | `Array.length` | `Array<a> -> int` | |
 | `Array.get` | `Array<a> -> int -> Option<a>` | `None` for an index below zero or at the length |
 
-They are data-last, qualified like `List.fold`, and a partial application closes
+They are data-last, and a partial application closes
 over the arguments it was not given. There is no index syntax (D44.3): reading an
 element is a match over `Array.get`, or one of the two pattern forms above, which
 reads an element without a bounds check.
@@ -1370,30 +1368,25 @@ parses. What P17 and P17c distinguish is the FORM, and that is the fact a checke
 needs in order to apply the monomorphic rule to one binding and not the other.
 The two nodes say so, and the checker decides what a self-reference means.
 
-### D38, `type List<a> = ...`
+### D38, type parameters
 
 **The blocker is confirmed, and it fails at one token.** Checked against the
-shipped parser before the amendment: `type List<a> = | Nil` was REJECTED with "use
-= here" at the `[` (the square form, now removed). The same rejection, at the same place, for two parameters, an
-empty list, a trailing comma, an UpperName in the list, and a parameter used in a
-field. That is what a missing optional production looks like from the outside.
+shipped parser before the amendment: `type Box<a> = | Box { value: a }` was
+rejected at the parameter bracket. The same rejection applied to two parameters,
+an empty parameter list, a trailing comma, an UpperName in the parameter list,
+and a parameter used in a field. That is what a missing optional production looks
+like from the outside.
 
-**THE REAL FINDING: P24 was already broken, and D38 is what made it visible.**
-`x: List<int>` parsed before the amendment and always did - P24 reads
-`TypeName "<" ... ">"` and needed nothing. But the value it produced was
+**P24 was already broken, and D38 made it visible.** `x: Box<int>` parsed before
+the amendment because P24 reads `TypeName "<" ... ">"`. But it produced
+`Con{Name:"Box", Params:[]} Args:1`: a constructor with zero arguments applied
+to one. Unification rejected `Box<int>` with `Box<string>`, and the two
+applications did not compare equal.
 
-    Con{Name:"List", Params:[]} Args:1
-
-which claims zero arguments and is applied to one. Called rather than read:
-
-    unify List<int> with List<string>  ->  "List expects 0 arguments, found 1"
-    Equal(that, List applied to int)   ->  false
-
-So the moment a parametric type could be declared, every legal application of it
-would be a checker error and two applications of one constructor would not be
-equal. Nothing caught it because no user type could be declared, so no test
-reached it. Adding P14a alone would have produced a language where `List<int>`
-does not typecheck.
+So adding P14a alone would have produced a language where `Box<int>` did not
+typecheck. The fix was to resolve type applications against declarations in the
+token stream before parsing the first declaration. P11 puts no order on
+declarations, so a use may precede its declaration.
 
 The fix is forced rather than chosen, by two settled decisions: D16 leaves no
 elaborator to repair it afterwards, and D38's claim that the representation
@@ -1402,8 +1395,8 @@ application carries its declaration's parameters, resolved from the token stream
 before the first declaration is parsed.
 
 **Resolution over tokens is safe from the two things that imitate a declaration.**
-Checked by lexing: `-- type Ghost<a> = | Nil` produces NO tokens, and
-`x: "type Ghost<b> = | Nil"` produces `LowerName Colon StringLit`. Neither can be
+Checked by lexing: `-- type Ghost<a> = | Empty` produces NO tokens, and
+`x: "type Ghost<b> = | Empty"` produces `LowerName Colon StringLit`. Neither can be
 a `type` keyword to a pass over tokens. P11 imposes no order on declarations, so
 the resolution must not depend on which declaration comes first, and a use before
 its declaration parses.
@@ -1546,7 +1539,7 @@ P24 and P14a use `<` and `>`; `[` and `]` stay punctuation (P8) with no producti
 still rejected at P12. Types and expressions are separate nonterminals: no production reaches both
 `Type` and `BinOp`, so `<` is never read two ways. There is no shift operator, so `>>` is not a
 token and nested applications need no space. `>=` is one token; P14a and P24 accept it as `>`
-followed by `=`, which `type T<a>= | Nil` needs. Witnesses are asserted in
+followed by `=`, which `type T<a>= | Empty` needs. Witnesses are asserted in
 `internal/syntax/angle_test.go`.
 
 ## 18. Protocol syntax (D39/D39b)

@@ -56,23 +56,23 @@ func Lt(a, b types.Type) types.Type {
 	return types.Apply{Con: conLt, Args: []types.Type{a, b}}
 }
 
-// ListKnot builds a recursive List type the way the committed representation
+// RecursiveKnot builds a recursive type
 // closes a cycle: share the Args slice of an Apply, then write the body back
 // into that slice. Shape:
 //
-//	List< Nil | Cons { head: int, tail: List<...> } >
+//	Recursive< Start | Next { value: int, next: Recursive<...> } >
 //
 // The knot is the fuel case for a recursive walk: without a seen-set the walk
 // would follow the cycle forever.
-func ListKnot() types.Type {
+func RecursiveKnot() types.Type {
 	args := make([]types.Type, 1)
-	list := types.Apply{Con: types.NewCon("List", types.Param{Name: "body", Variance: types.Covariant}), Args: args}
-	nilCase := types.Case("Nil", types.Apply{Con: types.NewCon("Nil")}, types.RowEmpty{})
-	consFields := types.Row(
-		types.Entry{Label: "head", Type: types.Int},
-		types.Entry{Label: "tail", Type: list},
+	recursive := types.Apply{Con: types.NewCon("Recursive", types.Param{Name: "body", Variance: types.Covariant}), Args: args}
+	startCase := types.Case("Start", types.Apply{Con: types.NewCon("Start")}, types.RowEmpty{})
+	nextFields := types.Row(
+		types.Entry{Label: "value", Type: types.Int},
+		types.Entry{Label: "next", Type: recursive},
 	)
-	consCase := types.Case("Cons", consFields, nilCase)
-	args[0] = consCase
-	return list
+	nextCase := types.Case("Next", nextFields, startCase)
+	args[0] = nextCase
+	return recursive
 }

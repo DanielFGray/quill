@@ -66,16 +66,6 @@ function applyPartial(fn, args, awaiting) {
   return bound;
 }
 
-const list = {
-  fold: (f, init, listValue) => {
-    let acc = init;
-    for (let cell = listValue; cell._tag === "Cons"; cell = cell.tail) {
-      acc = apply2(f, acc, cell.head);
-    }
-    return acc;
-  },
-};
-
 const option = {
   getOrElse: (opt, fallback) => opt._tag === "Some" ? opt.value : fallback,
   map: (f, opt) => opt._tag === "Some" ? { _tag: "Some", value: apply1(f, opt.value) } : { _tag: "None" },
@@ -86,9 +76,8 @@ const option = {
 // cannot change in place, so nothing here writes to the array it is given; map
 // builds a new one and fold and get only read.
 //
-// fold is a loop rather than a recursion for the reason list.fold is: its stack
-// use must not grow with the length of the array. The other three are one read
-// each, and get allocates the tagged Option the language's Option is.
+// fold uses a loop, so its stack use does not grow with the array. Length and get
+// read one field, and get allocates the tagged Option value.
 const array = {
   fold: (f, init, xs) => {
     let acc = init;
@@ -115,4 +104,4 @@ function fromNullable(value) {
   return value === null || value === undefined ? { _tag: "None" } : { _tag: "Some", value };
 }
 
-export { apply1, apply2, apply3, apply4, applyN, list, option, array, fromNullable };
+export { apply1, apply2, apply3, apply4, applyN, option, array, fromNullable };

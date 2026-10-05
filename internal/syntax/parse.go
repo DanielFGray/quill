@@ -1318,9 +1318,25 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		return value, nil
 	case LBracket:
 		p.pos++
-		elements, err := readItems(p, RBracket, "P52 Array", p.readExpr)
-		if err != nil {
-			return nil, err
+		var elements []ArrayElement
+		if !p.match(RBracket) {
+			for {
+				spread := p.match(Ellipsis)
+				if spread && (p.token().Kind == Comma || p.token().Kind == RBracket) {
+					return nil, p.fail("P52 Array", "write an expression after ...")
+				}
+				element, err := p.readExpr()
+				if err != nil {
+					return nil, err
+				}
+				elements = append(elements, ArrayElement{Value: element, Spread: spread})
+				if !p.match(Comma) || p.token().Kind == RBracket {
+					break
+				}
+			}
+			if _, err := p.expect(RBracket, "P52 Array"); err != nil {
+				return nil, err
+			}
 		}
 		return &Array{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Elements: elements}, nil
 	}
@@ -1618,7 +1634,7 @@ func (p *parser) restore(mark checkpoint) {
 
 // atAngle reports whether the next token closes an angle list. The lexer reads
 // a longest match, so `>=` closes one when the equals sign follows at once, as in
-// `type T<a>= | Nil`.
+// `type T<a>= | Leaf`.
 func (p *parser) atAngle() bool {
 	kind := p.token().Kind
 	return kind == Greater || kind == GreaterEqual

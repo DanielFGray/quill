@@ -91,21 +91,21 @@ func TestPredicateDecidesFalseAndHalts(t *testing.T) {
 	}
 }
 
-// TestRecursiveWalkHaltsOnCycle walks ListKnot, which is a cyclic types.Apply
+// TestRecursiveWalkHaltsOnCycle walks RecursiveKnot, which is a cyclic types.Apply
 // built the same way internal/types closes loops in its own tests. The fuel is
 // the number of distinct Apply nodes; a revisit must not burn again.
 func TestRecursiveWalkHaltsOnCycle(t *testing.T) {
-	list := ListKnot()
-	if _, ok := list.(types.Apply); !ok {
-		t.Fatalf("ListKnot is not a types.Apply: %T", list)
+	recursive := RecursiveKnot()
+	if _, ok := recursive.(types.Apply); !ok {
+		t.Fatalf("RecursiveKnot is not a types.Apply: %T", recursive)
 	}
 	// Sanity: the committed printer recognises the cycle rather than diverging.
-	printed := types.Print(list)
+	printed := types.Print(recursive)
 	if printed == "" {
-		t.Fatal("Print returned empty for ListKnot")
+		t.Fatal("Print returned empty for RecursiveKnot")
 	}
 
-	out := Walk(list)
+	out := Walk(recursive)
 	if out.Fuel.Burns == 0 {
 		t.Fatal("walk burned no fuel; distinct-node measure was not checked")
 	}
@@ -115,15 +115,15 @@ func TestRecursiveWalkHaltsOnCycle(t *testing.T) {
 	if out.Nodes != out.Fuel.Burns {
 		t.Fatalf("Nodes=%d Burns=%d", out.Nodes, out.Fuel.Burns)
 	}
-	// The knot contains Cons and Nil labels; both must appear exactly once.
-	if !slices.Contains(out.Labels, "Cons") || !slices.Contains(out.Labels, "Nil") {
-		t.Fatalf("walk labels %v missing Cons or Nil", out.Labels)
+	// Each recursive constructor appears once in the walk.
+	if !slices.Contains(out.Labels, "Next") || !slices.Contains(out.Labels, "Start") {
+		t.Fatalf("walk labels %v missing Next or Start", out.Labels)
 	}
-	if !slices.Contains(out.Labels, "head") || !slices.Contains(out.Labels, "tail") {
-		t.Fatalf("walk labels %v missing head or tail", out.Labels)
+	if !slices.Contains(out.Labels, "value") || !slices.Contains(out.Labels, "next") {
+		t.Fatalf("walk labels %v missing value or next", out.Labels)
 	}
 	// Walking twice yields the same finite answer: the seen-set, not luck.
-	again := Walk(list)
+	again := Walk(recursive)
 	if again.Nodes != out.Nodes || again.Fuel.Burns != out.Fuel.Burns {
 		t.Fatalf("second walk Nodes=%d Burns=%d, first Nodes=%d Burns=%d",
 			again.Nodes, again.Fuel.Burns, out.Nodes, out.Fuel.Burns)

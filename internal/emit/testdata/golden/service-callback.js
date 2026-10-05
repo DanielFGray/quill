@@ -2,7 +2,7 @@ import { FlatMap, Run, Service, Succeed } from "../../../../runtime/js/index.js"
 
 export const addIndex = (value, index) => value + index;
 
-export const xs = { _tag: "Cons", head: 4, tail: { _tag: "Cons", head: 6, tail: { _tag: "Nil" } } };
+export const xs = [4, 6];
 
 export const mapped = FlatMap(Service("array"), ($cap) => Succeed($cap.map(addIndex, xs)));
 

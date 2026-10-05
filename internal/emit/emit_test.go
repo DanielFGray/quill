@@ -13,6 +13,28 @@ import (
 	"quill/internal/syntax"
 )
 
+func TestRewriteNamesCopiesArrayElements(t *testing.T) {
+	originalValue := &checker.Name{Text: "field"}
+	original := &checker.Array{Elements: []checker.ArrayElement{{Value: originalValue, Spread: true}}}
+
+	rewritten, ok := rewriteNames(original, map[string]string{"field": "record.field"}).(*checker.Array)
+	if !ok {
+		t.Fatalf("rewriteNames returned %T, want *checker.Array", rewritten)
+	}
+	if rewritten == original || &rewritten.Elements[0] == &original.Elements[0] {
+		t.Fatal("rewriteNames reused the original array or its elements")
+	}
+	if rewritten.Elements[0].Spread != true {
+		t.Fatal("rewriteNames lost the spread flag")
+	}
+	if original.Elements[0].Value != originalValue || original.Elements[0].Spread != true {
+		t.Fatal("rewriteNames changed the original array element")
+	}
+	if _, ok := rewritten.Elements[0].Value.(*rewrittenName); !ok {
+		t.Fatalf("rewritten element has type %T, want *rewrittenName", rewritten.Elements[0].Value)
+	}
+}
+
 func TestCleanExamplesEmit(t *testing.T) {
 	files, err := filepath.Glob("../../testdata/*.quill")
 	if err != nil {
@@ -382,14 +404,12 @@ func TestHostServiceAdaptsQuillCallbackAtNodeBoundary(t *testing.T) {
 	runnerSrc := `
 import { run } from "./program.mjs";
 const host = new Map([["array", {
-  map(callback, _values) {
-    return { _tag: "Cons", head: callback(4, 6), tail: { _tag: "Nil" } };
-  },
+  map(callback, _values) { return [callback(4, 6)]; },
 }]]);
 const exit = await run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
-process.stdout.write(JSON.stringify([value.head, value.tail._tag]));
+process.stdout.write(JSON.stringify(value[0]));
 `
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
@@ -398,8 +418,8 @@ process.stdout.write(JSON.stringify([value.head, value.tail._tag]));
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
 	}
-	if strings.TrimSpace(string(output)) != `[10,"Nil"]` {
-		t.Fatalf("host callback result = %q, want [10,\"Nil\"]", output)
+	if strings.TrimSpace(string(output)) != `10` {
+		t.Fatalf("host callback result = %q, want 10", output)
 	}
 }
 
@@ -446,12 +466,12 @@ scalarDiff = "a" != "b"
 func TestPreludeNamespaceCallsAreKnownDefinitions(t *testing.T) {
 	program := checkSource(t, "prelude-arity.quill", `
 doubled = Option.map(x -> x + x, Some { value: 3 })
-total = List.fold(a -> x -> a + x, 0, Nil)
+total = Array.fold(a -> x -> a + x, 0, [])
 reader = Map.get(Map.new(()))
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `Option.map((x) => x + x, { _tag: "Some", value: 3 })`)
-	assertContains(t, src, `List.fold((a, x) => a + x, 0, { _tag: "Nil" })`)
+	assertContains(t, src, `Array.fold((a, x) => a + x, 0, [])`)
 	assertContains(t, src, `($p0, $p1) => MapGet(MapNew(), $p0, $p1)`)
 }
 

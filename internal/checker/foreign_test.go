@@ -199,13 +199,13 @@ main = pair(1, n -> succeed(n))`, false},
 import foreign js global { log : string -> Effect<{}, never, unit> }
 main = log("hello")`, false},
 		{"an effect member's callback with a typed error", `
-import foreign js global { effect forEach : List<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, List<b>> }
+import foreign js global { effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>> }
 main = succeed(())`, false},
 		{"an effect member called with a failing callback", `
-import foreign js global { effect forEach : List<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, List<b>> }
+import foreign js global { effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>> }
 error ItemFailed { index: int }
 step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
-main = match forEach(Cons { head: 1, tail: Nil }, step) {
+main = match forEach([1], step) {
   ItemFailed { index: i } -> succeed(i)
 }`, false},
 	}

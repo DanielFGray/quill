@@ -35,8 +35,8 @@ func TestAngleBracketDerivations(t *testing.T) {
 		if inner, ok := got.Args[2].(types.Apply); !ok || inner.Con.Name != "Ref" {
 			t.Fatalf("value argument is %T, want Ref applied", got.Args[2])
 		}
-		deep := annotation(t, "x : List<List<List<int>>>")
-		if got := types.Print(deep); got != "List<List<List<int>>>" {
+		deep := annotation(t, "x : Array<Array<Array<int>>>")
+		if got := types.Print(deep); got != "Array<Array<Array<int>>>" {
 			t.Fatalf("got %s", got)
 		}
 	})
@@ -67,7 +67,7 @@ func TestAngleBracketDerivations(t *testing.T) {
 	})
 	t.Run("a closing angle may abut the equals sign", func(t *testing.T) {
 		for _, source := range []string{
-			"type T<a>= | Nil",
+			"type T<a>= | Empty",
 			"x : Ref<int>= Ref.new(1)",
 			"x : Ref<Ref<int>>= Ref.new(Ref.new(1))",
 			"let rec f : Effect<{}, never, int>= succeed(1)",
@@ -81,11 +81,11 @@ func TestAngleBracketDerivations(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the list production does not collide with either", func(t *testing.T) {
-		if got := types.Print(annotation(t, "x : List<int> -> List<List<string>>")); got != "List<int> -> List<List<string>>" {
+	t.Run("an Array type and literal do not collide with either", func(t *testing.T) {
+		if got := types.Print(annotation(t, "x : Array<int> -> Array<Array<string>>")); got != "Array<int> -> Array<Array<string>>" {
 			t.Fatalf("got %s", got)
 		}
-		file, diagnostics := syntax.Parse("angle.quill", "x : List<int> = Cons { head: 1 < 2, tail: Nil }")
+		file, diagnostics := syntax.Parse("angle.quill", "x : Array<int> = [1 < 2]")
 		if len(diagnostics) != 0 {
 			t.Fatalf("%v", diagnostics)
 		}

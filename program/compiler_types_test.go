@@ -263,9 +263,9 @@ if (name === 'uncurriedTail') {
   const right = q.arrow(q.tyInt, q.tyBool);
   const query = q.arrow(q.tyInt, q.tyBool);
   if (name === 'nodes') {
-    let list = { _tag: 'Nil' };
-    for (let i = 0; i < depth; i++) list = { _tag: 'Cons', head: q.nodeKey(left), tail: list };
-    result = !q.seenHas(list, q.nodeKey(query));
+    const values = [];
+    for (let i = 0; i < depth; i++) values.push(q.nodeKey(left));
+    result = !q.seenHas(values, q.nodeKey(query));
   } else {
     const pairs = runtime.MapNew();
     for (let i = 0; i < depth; i++) {
@@ -316,16 +316,7 @@ eText = errorText(u)(e)
 rerr = unifyAll(u)(left)(effect(row("net"))(union(one("ParseError")))(tyInt))
 main = succeed(TestResult { pass: both(ePass)(both(refusedAt(rerr)(one("R")))(equal(resolve(u)(v("a")))(v("a")))), message: eText ++ errorText(u)(rerr) })`, []string{", at E:", ", at R:"}},
 		{"TestUnifyConcreteTypes", `
-cases = Cons { head: testPair(tyInt)(tyInt)(yes), tail: Cons {
- head: testPair(tyInt)(tyString)(no), tail: Cons {
- head: testPair(tyInt)(named("Io"))(no), tail: Cons {
- head: testPair(named("Io"))(named("Log"))(no), tail: Cons {
- head: testPair(arrow(tyInt)(tyString))(arrow(tyInt)(tyString))(yes), tail: Cons {
- head: testPair(arrow(tyInt)(tyString))(arrow(tyString)(tyInt))(no), tail: Cons {
- head: testPair(arrow(tyInt)(tyString))(named("Io"))(no), tail: Cons {
- head: testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(yes), tail: Cons {
- head: testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(applyOf(MkCon { name: "Other", params: Nil })(three(tyInt)(TyRowEmpty)(TyRowEmpty)))(no), tail: Cons {
- head: testPair(applyOf(effectCon)(two(TyRowEmpty)(TyRowEmpty)))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(no), tail: Nil }}}}}}}}}}
+cases = [testPair(tyInt)(tyInt)(yes), ...[testPair(tyInt)(tyString)(no), ...[testPair(tyInt)(named("Io"))(no), ...[testPair(named("Io"))(named("Log"))(no), ...[testPair(arrow(tyInt)(tyString))(arrow(tyInt)(tyString))(yes), ...[testPair(arrow(tyInt)(tyString))(arrow(tyString)(tyInt))(no), ...[testPair(arrow(tyInt)(tyString))(named("Io"))(no), ...[testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(yes), ...[testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(applyOf(MkCon { name: "Other", params: [] })(three(tyInt)(TyRowEmpty)(TyRowEmpty)))(no), ...[testPair(applyOf(effectCon)(two(TyRowEmpty)(TyRowEmpty)))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(no)]]]]]]]]]]
 main = succeed(TestResult { pass: pairsPass(cases), message: pairsMessages(cases) })`, []string{"int", "string", "Io", "Log", "int -> string", "string -> int", "Effect<never, never, int>", "Effect<never, never>", "Other<int, never, never>"}},
 		{"TestUnifyEffectsThatAgree", `
 left = effect(member("io")(named("Io"))(row("log")))(union(two("ParseError")("NoSuchFile")))(tyInt)
@@ -334,7 +325,7 @@ main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(left)(right)), mes
 		{"TestUnifyInsideFunctionTypes", `
 u = makeUnifier(0)
 same = ok(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyInt)(tyString)))
-domain = refusedAt(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyBool)(tyString)))(Nil)
+domain = refusedAt(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyBool)(tyString)))([])
 opened = ok(unifyAll(u)(arrow(effect(r("r"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool)))
 closed = refusedAt(unifyAll(u)(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("net"))(TyRowEmpty)(tyInt))(tyBool)))(one("R"))
 main = succeed(TestResult { pass: both(same)(both(domain)(both(opened)(closed))), message: "" })`, nil},
@@ -347,9 +338,9 @@ u = makeUnifier(0)
 result = unifyAll(u)(r("r"))(member("io")(named("Io"))(r("r")))
 main = succeed(TestResult { pass: both(refused(result))(equal(resolve(u)(r("r")))(r("r"))), message: "" })`, nil},
 		{"TestUnifyRowVariableWithConcreteRow", `
-main = succeed(TestResult { pass: allRows(Cons { head: row("io"), tail: Cons { head: TyRowEmpty, tail: Cons { head: union(one("ParseError")), tail: Cons { head: member("io")(named("Io"))(row("log")), tail: Nil } } } }), message: "" })`, nil},
+main = succeed(TestResult { pass: allRows([row("io"), ...[TyRowEmpty, ...[union(one("ParseError")), ...[member("io")(named("Io"))(row("log"))]]]]), message: "" })`, nil},
 		{"TestUnifyRowVariableWithRowVariable", `
-young = TyRowVar { name: "r2", level: 1, lacks: Nil }
+young = TyRowVar { name: "r2", level: 1, lacks: [] }
 old = r("r1")
 main = succeed(TestResult { pass: both(rowOrder(young)(old)(old))(rowOrder(old)(young)(old)), message: "" })`, nil},
 		{"TestMismatchedLabelsAreNamed", `
@@ -416,7 +407,7 @@ let rec manyBindings = count -> match count == 0 {
 manyPass = manyBindings(2000)
 main = succeed(TestResult { pass: both(branchPass)(both(ok(outerBinding))(both(manyPass)(both(equal(resolve(outerU)(bottomVar))(bottomVar))(both(equal(resolve(outerU)(TyVar { name: "x", level: 2 }))(arrow(outerType)(tyBool)))(equal(resolve(outerU)(TyVar { name: "y", level: 2 }))(outerType)))))), message: "" })`, nil},
 		{"TestUnifyOperandSymmetry", `
-main = succeed(TestResult { pass: symmetry(Cons { head: tyInt, tail: Cons { head: arrow(tyInt)(tyBool), tail: Cons { head: named("Io"), tail: Nil } } }), message: "" })`, nil},
+main = succeed(TestResult { pass: symmetry([tyInt, ...[arrow(tyInt)(tyBool), ...[named("Io")]]]), message: "" })`, nil},
 		{"TestUnifyVariableWithItself", `
 main = succeed(TestResult { pass: both(selfVariable(v("a")))(selfVariable(r("r"))), message: "" })`, nil},
 		{"TestUnifyPreservesExistingRowBindings", `
@@ -475,7 +466,7 @@ main = succeed(TestResult { pass: both(refused(unifyAll(makeUnifier(0))(r("r"))(
 		{"TestClosedRowTailIsReadAsOneRow", `
 main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(member("io")(named("Io"))(row("log")))(member("io")(named("Io"))(row("log")))), message: "" })`, nil},
 		{"TestRowStatesAreRefused", `
-main = succeed(TestResult { pass: invalidRows(Cons { head: member("io")(named("Io"))(member("io")(named("Other"))(TyRowEmpty)), tail: Cons { head: member("io")(named("Io"))(caseOf("ParseError")(named("ParseError"))(TyRowEmpty)), tail: Cons { head: member("io")(named("Io"))(tyInt), tail: Nil } } }), message: "" })`, nil},
+main = succeed(TestResult { pass: invalidRows([member("io")(named("Io"))(member("io")(named("Other"))(TyRowEmpty)), ...[member("io")(named("Io"))(caseOf("ParseError")(named("ParseError"))(TyRowEmpty)), ...[member("io")(named("Io"))(tyInt)]]]), message: "" })`, nil},
 	}
 	executed, passed := 0, 0
 	for _, c := range cases {
@@ -627,46 +618,46 @@ main = succeed(PairCheck { pass: both(readerText == readerExpected)(both(mappedT
 const unifierCasePrelude = `
 type CaseResult = | TestResult { pass: bool, message: string }
 type CasePair = | PairTest { left: Type, right: Type, expected: bool }
-one = a -> Cons { head: a, tail: Nil }
-two = a -> b -> Cons { head: a, tail: one(b) }
-three = a -> b -> c -> Cons { head: a, tail: two(b)(c) }
+one = a -> [a]
+two = a -> b -> [a, ...one(b)]
+three = a -> b -> c -> [a, ...two(b)(c)]
 v = name -> TyVar { name: name, level: 0 }
-r = name -> TyRowVar { name: name, level: 0, lacks: Nil }
+r = name -> TyRowVar { name: name, level: 0, lacks: [] }
 row = label -> member(label)(named(match label == "io" { true -> "Io", false -> match label == "log" { true -> "Log", false -> match label == "net" { true -> "Net", false -> "X" } } }))(TyRowEmpty)
 boxCon = MkCon { name: "Box", params: one(MkParam { name: "T", variance: Invariant, row: no }) }
 both = a -> b -> match a { true -> b, false -> no }
 ok = result -> match result { Ok -> yes, Mismatch { reason: reason, path: path } -> no }
 refused = result -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> yes }
-refusedAt = result -> expected -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> listEqString(path)(expected) }
+refusedAt = result -> expected -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> arrayEqString(path)(expected) }
 testPair = left -> right -> expected -> PairTest { left: left, right: right, expected: expected }
 let rec pairsPass = cases -> match cases {
- Nil -> yes,
- Cons { head: c, tail: rest } -> match c {
+ [] -> yes,
+ [c, ...rest] -> match c {
   PairTest { left: left, right: right, expected: expected } -> both(ok(unifyAll(makeUnifier(0))(left)(right)) == expected)(pairsPass(rest))
  }
 }
 let rec pairsMessages = cases -> match cases {
- Nil -> "",
- Cons { head: c, tail: rest } -> match c {
+ [] -> "",
+ [c, ...rest] -> match c {
   PairTest { left: left, right: right, expected: expected } -> pairMessage(makeUnifier(0))(left)(right) ++ "\n" ++ pairsMessages(rest)
  }
 }
 pairMessage = u -> left -> right -> errorText(u)(unifyAll(u)(left)(right))
 let rec allRows = rows -> match rows {
- Nil -> yes,
- Cons { head: row, tail: rest } -> both(bindRowTest(makeUnifier(0))(row))(allRows(rest))
+ [] -> yes,
+ [row, ...rest] -> both(bindRowTest(makeUnifier(0))(row))(allRows(rest))
 }
 bindRowTest = u -> row -> both(ok(unifyAll(u)(r("r"))(row)))(equal(resolve(u)(r("r")))(row))
 rowOrder = left -> right -> want -> rowOrderTest(makeUnifier(0))(left)(right)(want)
 rowOrderTest = u -> left -> right -> want -> both(ok(unifyAll(u)(left)(right)))(both(equal(resolve(u)(left))(want))(equal(resolve(u)(right))(want)))
-sharedTailAt = level -> sharedTailTest(makeUnifier(0))(TyRowVar { name: "r", level: level, lacks: Nil })(level)
+sharedTailAt = level -> sharedTailTest(makeUnifier(0))(TyRowVar { name: "r", level: level, lacks: [] })(level)
 sharedTailTest = u -> tail -> level -> both(ok(unifyAll(u)(member("io")(named("Io"))(tail))(member("io")(named("Io"))(tail))))(rowHasLacks(resolve(u)(tail))("r")(level)(one("io")))
 let rec labelsContainAll = actual -> expected -> match expected {
- Nil -> yes,
- Cons { head: h, tail: t } -> both(listContainsString(actual)(h))(labelsContainAll(actual)(t))
+ [] -> yes,
+ [h, ...t] -> both(arrayContainsString(actual)(h))(labelsContainAll(actual)(t))
 }
 rowHasLacks = row -> name -> level -> expected -> match row {
- TyRowVar { name: n, level: lv, lacks: lacks } -> both(n == name)(both(lv == level)(both(listLen(lacks) == listLen(expected))(labelsContainAll(lacks)(expected)))),
+ TyRowVar { name: n, level: lv, lacks: lacks } -> both(n == name)(both(lv == level)(both(arrayLen(lacks) == arrayLen(expected))(labelsContainAll(lacks)(expected)))),
  TyPrim { name: n } -> no, TyVar { name: n, level: lv } -> no, TyRowEmpty -> no,
  TyRowExtend { label: lab, variance: variance, parts: parts } -> no,
  TyRowCase { label: lab, variance: variance, parts: parts } -> no,
@@ -680,16 +671,16 @@ let rec plainChain = depth -> bottom -> codomain -> match depth == 0 {
  true -> bottom, false -> arrow(plainChain(depth - 1)(bottom)(codomain))(codomain)
 }
 let rec symmetry = types -> match types {
- Nil -> yes,
- Cons { head: concrete, tail: rest } -> both(symmetryTest(makeUnifier(0))(symmetryVar)(concrete)(concrete))(both(symmetryTest(makeUnifier(0))(concrete)(symmetryVar)(concrete))(symmetry(rest)))
+ [] -> yes,
+ [concrete, ...rest] -> both(symmetryTest(makeUnifier(0))(symmetryVar)(concrete)(concrete))(both(symmetryTest(makeUnifier(0))(concrete)(symmetryVar)(concrete))(symmetry(rest)))
 }
 symmetryVar = v("a")
 symmetryTest = u -> left -> right -> want -> both(ok(unifyAll(u)(left)(right)))(equal(resolve(u)(v("a")))(want))
 selfVariable = variable -> selfTest(makeUnifier(0))(variable)
 selfTest = u -> variable -> both(ok(unifyAll(u)(variable)(variable)))(equal(resolve(u)(variable))(variable))
 let rec invalidRows = rows -> match rows {
- Nil -> yes,
- Cons { head: row, tail: rest } -> seq(printType(row))(seq(equal(row)(row))(both(refused(unifyAll(makeUnifier(0))(row)(r("r"))))(invalidRows(rest))))
+ [] -> yes,
+ [row, ...rest] -> seq(printType(row))(seq(equal(row)(row))(both(refused(unifyAll(makeUnifier(0))(row)(r("r"))))(invalidRows(rest))))
 }
 `
 

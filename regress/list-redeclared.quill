@@ -5,5 +5,5 @@
 -- diagnostic: S7
 -- feature: parametric-types
 -- role: must-reject
--- note: List is reserved by the prelude, so a file that declares it declares a duplicate.
-type List<a> = | Empty
+-- note: Option is reserved by the prelude, so a file that declares it declares a duplicate.
+type Option<a> = | Empty

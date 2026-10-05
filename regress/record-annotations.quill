@@ -6,5 +6,5 @@
 -- note: Written record parameter and return types unify with record literals.
 getX : { x: int } -> int = record -> record.x
 makeX : int -> { x: int } = x -> { x }
-emptyRecords : List<{}> = Cons { head: {}, tail: Nil }
+emptyRecords : Array<{}> = [{}]
 main = succeed(getX(makeX(42)))

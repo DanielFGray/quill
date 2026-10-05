@@ -35,6 +35,22 @@ nested : Array<Array<int>> = [[1], ["two"]]
 	}
 }
 
+func TestArraySpreadRequiresArrayAndMatchingElements(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+values : Array<int> = [1, ...[2, 3]]
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("an array spread was refused: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+words : Array<string> = ["two"]
+values : Array<int> = [1, ...words]
+`)
+	if !hasDiagnostic(diagnostics, "array spread", "do not unify") {
+		t.Fatalf("a spread with the wrong element type was accepted: %v", diagnostics)
+	}
+}
+
 // A literal with no annotation is polymorphic in its element, so the same binding
 // can be read at two element types.
 func TestUnannotatedArrayLiteralIsPolymorphic(t *testing.T) {
@@ -372,7 +388,7 @@ bad : Array<int> -> int = xs -> match xs { [[a, b], ...rest] -> a, [] -> 0 }
 	// A constructor arm cannot match an array, and the reverse.
 	if _, diagnostics := checkSource(t, `
 xs : Array<int> = [1]
-bad : Array<int> -> int = xs -> match xs { [] -> 0, Nil -> 1, [x, ...rest] -> x }
+bad : Array<int> -> int = xs -> match xs { [] -> 0, None -> 1, [x, ...rest] -> x }
 `); !hasDiagnostic(diagnostics, "Array", "every arm must be an array pattern") {
 		t.Fatalf("a constructor arm over an Array was accepted: %v", diagnostics)
 	}
@@ -400,11 +416,11 @@ bad : Array<int> = match work { Stop { message: m } -> [], [] -> [], [x, ...rest
 // constructor element binds its fields, and a boolean element must be a bool.
 func TestArrayElementPatterns(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-cells : Array<List<int>> = [Cons { head: 1, tail: Nil }]
-heads : Array<List<int>> -> Array<int> = xs -> match xs {
+cells : Array<Option<int>> = [Some { value: 1 }]
+heads : Array<Option<int>> -> Array<int> = xs -> match xs {
   [] -> [],
-  [Nil, ...rest] -> [],
-  [Cons { head: h, tail: t }, ...rest] -> [h]
+  [None, ...rest] -> [],
+  [Some { value: h }, ...rest] -> [h]
 }
 flags : Array<bool> -> int = xs -> match xs { [true, ...rest] -> 1, [] -> -1, [false, ...rest] -> 0 }
 `)
@@ -413,8 +429,8 @@ flags : Array<bool> -> int = xs -> match xs { [true, ...rest] -> 1, [] -> -1, [f
 	}
 	// One constructor of a two-case type is not the other.
 	if _, diagnostics := checkSource(t, `
-cells : Array<List<int>> -> int = xs -> match xs { [] -> 0, [Cons { head: h }, ...rest] -> h }
-`); !checkDiagHas(diagnostics, "non-exhaustive match: missing [Nil]") {
+cells : Array<Option<int>> -> int = xs -> match xs { [] -> 0, [Some { value: h }, ...rest] -> h }
+`); !checkDiagHas(diagnostics, "non-exhaustive match: missing [None]") {
 		t.Fatalf("a match missing the other constructor was accepted: %v", diagnostics)
 	}
 	// A boolean pattern says the element is a bool, so an int element cannot match.
@@ -424,7 +440,7 @@ flags : Array<int> -> int = xs -> match xs { [true, ...rest] -> 1, [] -> -1 }
 		t.Fatalf("a boolean pattern over int elements was accepted: %v", diagnostics)
 	}
 	if _, diagnostics := checkSource(t, `
-heads : Array<List<int>> -> Array<int> = xs -> match xs { [Cons { first: h }, ...rest] -> [h], [] -> [] }
+heads : Array<Option<int>> -> Array<int> = xs -> match xs { [Some { first: h }, ...rest] -> [h], [] -> [] }
 `); !hasDiagnostic(diagnostics, "first", "no field of this constructor") {
 		t.Fatalf("a field the constructor does not have was accepted: %v", diagnostics)
 	}

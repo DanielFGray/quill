@@ -76,10 +76,10 @@ mul = a -> b -> M4 {
   a33: a.a30 * b.a03 + a.a31 * b.a13 + a.a32 * b.a23 + a.a33 * b.a33
 }
 
--- chain(...ms) is variadic in source. Closest: binary fold over List<M4>.
-chainFrom = ms -> acc -> List.fold(product -> h -> mul(product)(h), acc, ms)
+-- chain(...ms) is variadic in source. Closest: binary fold over Array<M4>.
+chainFrom = ms -> acc -> Array.fold(product -> h -> mul(product)(h), acc, ms)
 
-chain : List<M4> -> M4
+chain : Array<M4> -> M4
 chain = ms -> chainFrom(ms)(identity)
 
 -- η Mᵀ η with η = diag(1,1,1,-1). Expressible with field copies and unary minus.

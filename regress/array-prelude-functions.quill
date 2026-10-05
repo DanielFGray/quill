@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: arrays
 -- role: must-compile
--- note: the four Array functions are in scope in every module, data-last like List.fold, and a value of one array type reaches each of them.
+-- note: the four Array functions are in scope in every module, data-last like Array.fold, and a value of one array type reaches each of them.
 xs : Array<int> = [1, 2, 3]
 total : int = Array.fold(a -> x -> a + x, 0, xs)
 joined : string = Array.fold(a -> x -> a ++ "!", "", xs)

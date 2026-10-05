@@ -76,9 +76,8 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - The callback has arity two on both sides (D40.2, D64.2). Its emitted call passes the
   callback directly; the statically known adapter reduces to the same two-argument
   convention and has no work to do.
-- List and Option examples import the shared `list` and `option` helper objects and alias
-  them to the source namespaces `List` and `Option`. Their D40 calls use each helper's
-  definition arity.
+- Option and Array examples import their shared helper objects and alias them to the
+  source namespaces. Their D40 calls use each helper's definition arity.
 - A foreign member is DIRECT wherever the JavaScript shape and the Quill representation
   already agree, and converted only where the declared type says so (D42). D40 made the
   shapes agree, so the conversions are two and both are visible in
@@ -134,8 +133,8 @@ All imports below come from the two named modules; every import in a golden is l
 | `DataEqual` | `runtime/js/index.js` | `(left, right) => boolean` | Exists today |
 | `gen` | `runtime/js/emitter.js` | `(generatorFactory) => Effect` | New in D40.4; drives a single-shot generator through Effect nodes |
 | `apply1` .. `apply4`, `applyN` | `runtime/js/emitter.js` | `applyK(fn, a, b, ...) => value` | New in D40.2; the arity helpers for calls through an unknown function value. `applyN(fn, args)` is the fallback above arity 4 |
-| `list as List` | `runtime/js/emitter.js` | `List.fold(f, initial, list) => value` | Definition arity over flat list cells |
 | `option as Option` | `runtime/js/emitter.js` | `Option.map(f, option) => option` | Definition arity over flat option values |
+| `array as Array` | `runtime/js/emitter.js` | `Array.fold(f, initial, array) => value` | Definition arity over plain JavaScript arrays |
 | `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | D42.6, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
 | `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | D64.1, D42.4, D42.5; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
 | `CurrentDispatcher` | `runtime/js/index.js` | `() => Effect<(Effect) => Promise>` | D64.2; read off the running fiber for a member that took a callback returning Effect |
@@ -178,7 +177,7 @@ nothing. So:
   against `regress/foreign-fixture.mjs`, one regression per member kind.
 - `emit-hazard-order.js`: `regress/emit-hazard-order.quill`; value hazard ordering from
   D40a, with no IIFE. PURE.
-- `list-prelude-fold.js`, `option-map.js`, `option-doubled.js`: their corresponding
+- `option-map.js`, `option-doubled.js`: their corresponding
   regressions and imported pure prelude helper calls. PURE. `option-doubled` is the brief's
   acceptance example, written out in full.
 - `effect-mutual-recursion.js`: `regress/effect-mutual-recursion.quill`; function-only
