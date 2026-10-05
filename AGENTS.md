@@ -66,6 +66,12 @@ prior art before inventing: a design that ignores it has to be wrong in the ways
 prior art was wrong, plus the new ones. Record the citation and the measurement, so the
 next reader can check it rather than trust it.
 
+**Credit what you borrow, by kind.** Code copied or translated from another project names
+the project, file and version in a comment, and the project gets an entry in
+`THIRD_PARTY_NOTICES.md` with its license text, in the same commit. An algorithm or a
+design taken from a paper or a language is cited in the decision that uses it and listed
+in `doc/design.md` section 11.
+
 ## Rules for this codebase
 
 - **A parser is not a checker.** A file with a semantic error still parses.
