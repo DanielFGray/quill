@@ -7,6 +7,8 @@ import * as Q from "../runtime/js/index.js";
 const snapshot = process.env.QUILL_HEAD_RUNTIME;
 if (!snapshot) throw new Error("set QUILL_HEAD_RUNTIME to a git archive of HEAD/runtime/js");
 const beforeQ = await import(pathToFileURL(join(snapshot, "runtime/js/index.js")).href);
+const beforeEffect = await import(pathToFileURL(join(snapshot, "runtime/js/effect.js")).href);
+import { gen as workingGen } from "../runtime/js/effect.js";
 
 const samples = 9;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -31,6 +33,64 @@ const serviceChain = (runtime, n) => {
   return effect;
 };
 const eService = E.Context.Service("BenchService");
+const tagged = { _tag: "BenchError", value: 1 };
+const qError = { _tag: "BenchError", value: 1 };
+const K = 256;
+const quillGenOf = (runtime) => runtime === beforeQ ? beforeEffect.gen : workingGen;
+const genChain = (runtime, n) => {
+  if (runtime === E.Effect) {
+    return E.Effect.gen(function* () {
+      let value = 0;
+      for (let i = 0; i < n; i++) value = yield* E.Effect.succeed(value + 1);
+      return value;
+    });
+  }
+  const gen = quillGenOf(runtime);
+  return gen(function* () {
+    let value = 0;
+    for (let i = 0; i < n; i++) value = yield* runtime.Succeed(value + 1);
+    return runtime.Succeed(value);
+  });
+};
+const bracketChain = (runtime, n) => {
+  if (runtime === E.Effect) {
+    let effect = E.Effect.succeed(0);
+    for (let i = 0; i < n; i++) effect = E.Effect.flatMap(effect, () => E.Effect.acquireUseRelease(E.Effect.succeed(i), (x) => E.Effect.succeed(x), () => E.Effect.succeed(undefined)));
+    return E.Effect.scoped(effect);
+  }
+  let effect = runtime.Succeed(0);
+  for (let i = 0; i < n; i++) effect = runtime.FlatMap(effect, () => runtime.AcquireUseRelease(runtime.Succeed(i), (x) => runtime.Succeed(x), (_resource, _exit) => runtime.Succeed(null)));
+  return effect;
+};
+const failThrough = (runtime, n, misses) => {  if (runtime === E.Effect) {
+    let effect = E.Effect.succeed(0);
+    for (let i = 0; i < n; i++) {
+      let failed = E.Effect.fail(tagged);
+      for (let k = 0; k < misses; k++) failed = E.Effect.catchTag(failed, `Miss${k}`, () => E.Effect.succeed(0));
+      effect = E.Effect.flatMap(effect, (count) => E.Effect.catchTag(failed, "BenchError", () => E.Effect.succeed(count + 1)));
+    }
+    return effect;
+  }
+  let effect = runtime.Succeed(0);
+  for (let i = 0; i < n; i++) {
+    let failed = runtime.Fail(qError);
+    for (let k = 0; k < misses; k++) failed = runtime.CatchTag(failed, `Miss${k}`, () => runtime.Succeed(0));
+    effect = runtime.FlatMap(effect, (count) => runtime.CatchTag(failed, "BenchError", () => runtime.Succeed(count + 1)));
+  }
+  return effect;
+};
+// The shape the emitter builds for Quill's acquireRelease: a fresh scope per
+// iteration, with the use inside it. No emitted program calls AcquireUseRelease.
+const bracketScopedChain = (runtime, n) => {
+  if (runtime === E.Effect) {
+    let effect = E.Effect.succeed(0);
+    for (let i = 0; i < n; i++) effect = E.Effect.flatMap(effect, () => E.Effect.scoped(E.Effect.flatMap(E.Effect.acquireRelease(E.Effect.succeed(i), () => E.Effect.succeed(undefined)), (x) => E.Effect.succeed(x))));
+    return effect;
+  }
+  let effect = runtime.Succeed(0);
+  for (let i = 0; i < n; i++) effect = runtime.FlatMap(effect, () => runtime.Scoped(runtime.FlatMap(runtime.AcquireRelease(runtime.Succeed(i), (_resource, _exit) => runtime.Succeed(null)), (x) => runtime.Succeed(x))));
+  return effect;
+};
 const effectWorkloads = {
   "sequencing-flatmap": [N, (runtime) => chain(runtime, N), (runtime, effect) => runtime === E.Effect ? E.Effect.runSync(effect) : qValue(runtime, effect), N],
   "service-lookups": [N, (runtime) => {
@@ -48,6 +108,10 @@ const effectWorkloads = {
       : runtime.FlatMap(effect, () => runtime.Adopt(Promise.resolve(i + 1)));
     return effect;
   }, (runtime, effect) => runtime === E.Effect ? E.Effect.runPromise(effect) : qValue(runtime, effect), 10_000],
+  "sequencing-generator": [N, (runtime) => genChain(runtime, N), (runtime, effect) => runtime === E.Effect ? E.Effect.runSync(effect) : qValue(runtime, effect), N],
+  "acquire-release": [8_000, (runtime) => bracketChain(runtime, 8_000), (runtime, effect) => runtime === E.Effect ? E.Effect.runSync(effect) : qValue(runtime, effect), 7_999],
+  "acquire-release-scoped": [8_000, (runtime) => bracketScopedChain(runtime, 8_000), (runtime, effect) => runtime === E.Effect ? E.Effect.runSync(effect) : qValue(runtime, effect), 7_999],
+  "failure-through-handlers": [`N=500; K=${K}`, (runtime) => failThrough(runtime, 500, K), (runtime, effect) => runtime === E.Effect ? E.Effect.runSync(effect) : qValue(runtime, effect), 500],
 };
 const allVariants = [["HEAD", beforeQ], ["working-tree", Q], ["Effect 4", E.Effect]];
 const selectedVariants = process.env.QUILL_BENCH_VARIANT?.split(",");
@@ -73,7 +137,11 @@ for (const [name, [n, make, run, expected]] of Object.entries(effectWorkloads).f
       ? (() => { const row = new Map([["svc", { value: 7 }]]); let value = 0; for (let i = 0; i < N; i++) value = row.get("svc").value; return value; })()
       : name === "resolved-promises"
         ? await (async () => { let value = 0; for (let i = 0; i < 10_000; i++) value = await Promise.resolve(i + 1); return value; })()
-        : (() => { let value = 0; for (let i = 0; i < n; i++) value++; return value; })();
+        : name === "acquire-release" || name === "acquire-release-scoped"
+          ? (() => { let value = 0; for (let i = 0; i < 8_000; i++) value = i; return value; })()
+          : name === "failure-through-handlers"
+            ? (() => { let value = 0; for (let i = 0; i < 500; i++) { try { throw tagged; } catch (e) { if (e._tag === "BenchError") value++; } } return value; })()
+            : (() => { let value = 0; for (let i = 0; i < n; i++) value++; return value; })();
     const elapsed = ms(start);
     if (!Object.is(control, expected)) throw new Error(`${name}/host-control returned ${control}; expected ${expected}`);
     controlTimes.push(elapsed);

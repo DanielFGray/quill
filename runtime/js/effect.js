@@ -25,10 +25,26 @@ import { watching, emit } from './observe.js';
 // index.js.
 
 // Effect values are iterable so emitted generator code can use `yield* effect`.
-// One shared prototype keeps the per-effect representation unchanged.
+// The iterator yields the effect once and completes with the value sent back,
+// so one `yield*` costs one small object and no generator machinery. Effect 4
+// Utils.ts SingleShotGen keeps `yield*` cheap the same way.
+class SingleShot {
+  constructor(self) {
+    this.value = self;
+    this.done = false;
+  }
+  next(sent) {
+    if (this.done) {
+      this.value = sent;
+      return this;
+    }
+    this.done = true;
+    return { value: this.value, done: false };
+  }
+}
 const EffectPrototype = {
-  *[Symbol.iterator]() {
-    return yield this;
+  [Symbol.iterator]() {
+    return new SingleShot(this);
   },
 };
 const DirectEffectPrototype = {

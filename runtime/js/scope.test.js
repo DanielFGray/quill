@@ -14,6 +14,9 @@ import {
   Scheduler,
   Callback,
   AcquireUseRelease,
+  AcquireRelease,
+  ForkScoped,
+  Scoped,
 } from './index.js';
 import { invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
 
@@ -213,4 +216,28 @@ test('an interrupt inside a scope is an interruption and the scope still release
     }));
   assert.equal(released, 1);
   assert.ok(cause(assert, exit).isInterrupted());
+});
+
+// The use of a bracket shares the enclosing scope, matching Effect 4's
+// acquireUseRelease, which builds no scope: a fiber forked with ForkScoped
+// inside the use outlives the bracket and dies with the outer scope, so the
+// release runs while the child is still parked, and the outer close interrupts
+// it.
+test('a scoped fork inside a bracket use outlives the bracket and dies with the outer scope', () => {
+  const scheduler = new Scheduler();
+  let child = null;
+  let childDoneAtRelease = null;
+  const fiber = scheduler.Fork(Scoped(AcquireUseRelease(Succeed('resource'),
+    () => FlatMap(ForkScoped(Callback(() => {})), (scoped) => {
+      child = scoped;
+      return Succeed('used');
+    }),
+    (_resource, _exit) => {
+      childDoneAtRelease = child.exit()[1];
+      return Succeed(null);
+    })));
+  scheduler.Run();
+  assert.equal(value(assert, mustExit(assert, fiber)), 'used');
+  assert.equal(childDoneAtRelease, false, 'the release ran after the scoped child finished');
+  assert.ok(cause(assert, mustExit(assert, child)).isInterrupted(), 'the outer scope did not interrupt the scoped child');
 });

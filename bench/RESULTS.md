@@ -4,7 +4,45 @@ Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.
 
 ## Generated measurements
 
-The full timing and bundle size table in [RESULTS-run.md](./RESULTS-run.md) is a sequential run on commit 343452a, with the final runtime node changes. Against Effect 4 it loses on sequencing-generator (1.70×), acquire-release (1.53×) and failure-through-handlers (1.11×), and wins every other row. One sequential run on this laptop is not a verdict; the interleaved table below is the comparison to trust.
+The full timing and bundle size table in [RESULTS-run.md](./RESULTS-run.md) is a sequential run on commit 343452a, with the final runtime node changes. Against Effect 4 it loses on sequencing-generator (1.70×), acquire-release (1.53×) and failure-through-handlers (1.11×), and wins every other row. One sequential run on this laptop is not a verdict; the interleaved tables below are the comparison to trust.
+
+## Generator do blocks, brackets and nested handlers
+
+`bench/interleaved-runtime.mjs` now measures all six workloads: HEAD, working tree and Effect 4, variant order alternated per sample, median of 9, load average recorded, each sample checked against a literal result. Object counts come from `bench/profile-gaps.mjs`, V8 allocation sampling at a 256-byte interval over one full run per variant. CPU evidence is `node --cpu-prof` over repeated steady-state runs of each workload. Node v26.3.0 on the same Intel Core i7-8665U laptop; every run below stayed under a starting load of 8. Ranges overlap almost everywhere, so a median ratio near 1 is parity, not a verdict in either direction.
+
+Before any runtime change (isolated runs, one workload each):
+
+| Workload | Steps | HEAD median ms (range) | Effect 4 median ms (range) | Quill / Effect | Load at start |
+|---|---:|---:|---:|---:|---:|
+| sequencing-generator | 100,000 | 33.03 (22.94–46.88) | 23.20 (18.08–36.55) | 1.42× | 5.99, 3.34, 2.83 |
+| acquire-release | 8,000 | 57.58 (43.67–73.43) | 28.77 (25.27–38.45) | 2.00× | 5.56, 3.37, 2.85 |
+| failure-through-handlers | N=500; K=256 | 116.82 (79.54–254.92) | 197.42 (156.79–254.87) | 0.59× | 5.56, 3.37, 2.85 |
+| acquire-release-scoped | 8,000 | 43.47 (37.75–61.55) | 68.86 (61.08–87.42) | 0.63× | 4.05, 4.65, 3.68 |
+
+The nested-handlers row is not slower interleaved, so it closed with these numbers and its code did not change: the sequential 1.11× was noise. Effect's own median moved from 106.48 sequential to 197.42 interleaved to 192.51 in the full run below, while Quill stayed near 96–195 across the same runs.
+
+After the two changes below (isolated runs, then one full six-workload run):
+
+| Workload | Working-tree median ms (range) | Effect 4 median ms (range) | Quill / Effect | Load at start |
+|---|---:|---:|---:|---:|
+| sequencing-generator | 28.13 (24.97–42.96) | 29.17 (20.65–34.97) | 0.96× | 4.14, 3.58, 3.00 |
+| sequencing-generator, repeat 1 | 26.48 (16.90–38.20) | 26.33 (19.47–40.27) | 1.01× | 4.50 after |
+| sequencing-generator, repeat 2 | 27.04 (18.63–48.19) | 24.24 (19.16–33.56) | 1.12× | 4.50 after |
+| sequencing-generator, in full run | 31.87 (22.72–39.90) | 23.71 (18.41–36.11) | 1.34× | 4.21, 3.62, 3.03 |
+| acquire-release | 38.63 (32.24–61.02) | 35.92 (26.59–56.51) | 1.08× | 3.89, 3.54, 2.99 |
+| acquire-release, in full run | 41.77 (35.24–98.54) | 34.49 (28.92–45.33) | 1.21× | 4.21, 3.62, 3.03 |
+| failure-through-handlers, in full run | 194.76 (175.48–246.45) | 192.51 (171.96–267.23) | 1.01× | 4.21, 3.62, 3.03 |
+| acquire-release-scoped | 45.25 (37.22–69.51), repeat 42.91 (36.29–79.06) | 68.86 (61.08–87.42), repeat 64.86 (59.34–94.16) | 0.66× both runs | 4.05, 4.65, 3.68 at start; repeat 4.05 after |
+
+Generator cause. Every `yield* effect` built a native generator object through `*Symbol.iterator` on the shared Effect prototype, then drove it through native `next` machinery: about 8,100 of 20,700 allocation samples sat in `next :0` and the iterator itself. Effect 4 keeps `yield*` cheap with a hand-rolled single-yield iterator: `EffectProto[Symbol.iterator]` in `playground/node_modules/effect/dist/internal/core.js` returns a `SingleShotGen` from `Utils.js`, one small object and no generator machinery. Quill now has the same shape, a `SingleShot` class on its own Effect prototype, which cheapens the general `yield*` path for every effect rather than skipping the fiber loop for one program shape. After the change those two sample sites are gone and the profile matches Effect site for site (`SingleShot.next` 111 samples against `SingleShotGen.next` 116; iterator construction 91 against 98), at 113.4 sampled bytes per step against Effect's 115.5 (0.98×). The CPU profile puts Quill samples in `generatorNextProgram` and `Fiber.advance` and Effect samples in Success construction and `SingleShotGen.next`, at the same magnitude. The remaining structural difference is Effect's `fromIteratorUnsafe` Iterator driver, whose continuation loop resolves Success exits inline without re-entering the fiber run loop, while Quill interprets each yielded value through `advance`. Matching that would skip the fiber loop for value programs, which the slice rules forbid, so it stands as the measured residual: no gap outside run-to-run noise in three of four runs.
+
+Bracket cause. Each `AcquireUseRelease` built a fresh `Scoped` scope (a `NewScope`, two service-row copies, an `onLeave` frame), looked up `ScopeKey`, registered through `scope.addProgram`, and closed through `closeProgram` and a `runFinalizers` bind chain: 1,749 sampled bytes per step, with the top sites in mask, `bind` and scope code. Effect 4 `acquireUseRelease` in `internal/effect.js` is `uninterruptibleMask` over `flatMap` over an `OnExit` primitive, with no scope at all (`acquireRelease`, the scope variant, is the separate combinator for registering into an existing scope). Quill's `AcquireUseRelease` is now the same shape: `UninterruptibleMask` over `FlatMap` over `OnExit`, still capturing the acquisition services for the release and still building the release lazily on the release path. This cheapens every bracket rather than special-casing one shape. After the change the mask/bind/scope sites collapse to 504 sampled bytes per step (0.31× Effect's 1,624), and the 2.00× timing gap with non-overlapping ranges becomes 1.08× and 1.21× with overlapping ranges. The CPU profile puts Quill samples in `advance`, `run` and scope cleanup and Effect samples in `runLoop`, `evaluate` and `getCont`, at the same magnitude.
+
+Semantics did not change: `node --test runtime/js/*.test.js` passes 130 tests, and the Go conformance suite passes. Release-once on all four exit paths, nested inner-then-outer release, lazy release construction, and release after a parked-use interrupt are covered by the existing scope and provide tests, including the brackets forked directly on a `Scheduler` with no root scope, which the old scope-per-bracket code needed and the new code does not.
+
+One behaviour did change, and it matches Effect 4: at HEAD the bracket use ran inside a private scope, so a fiber forked with `ForkScoped` inside the use died with the bracket; now it shares the enclosing scope, outlives the bracket, and dies with the outer scope. A new scope test pins this: the release observes the scoped child still parked, and the outer close interrupts it. (The same test against HEAD observes the child already finished at release time.)
+
+The emitted shape is not the `AcquireUseRelease` row. The emitter compiles Quill's acquireRelease to `Scoped(FlatMap(AcquireRelease(...), use))`, so `acquire-release-scoped` in `bench/programs.mjs` and `bench/interleaved-runtime.mjs` measures N=8,000 sequential iterations of that shape against `Effect.scoped` over `Effect.acquireRelease` with the same use. It is not a loss interleaved — 0.66× Effect in two runs, 45.25/42.91 ms against 68.86/64.86 ms — so it closed with these numbers and no code or allocation profile was needed. The existing `acquire-release` row and its fix stand unchanged.
 
 ## FlatMap nodes and host work
 

@@ -72,6 +72,19 @@ const eBracket = (n) => {
   for (let i = 0; i < n; i++) effect = Effect.flatMap(effect, () => Effect.acquireUseRelease(Effect.succeed(i), (x) => Effect.succeed(x), () => Effect.succeed(undefined)));
   return effect;
 };
+// The shape the emitter builds for Quill's acquireRelease (internal/emit/emit.go
+// wires Scoped around AcquireRelease): a fresh scope per iteration, with the use
+// inside it. No emitted program calls AcquireUseRelease.
+const qBracketScoped = (n) => {
+  let effect = Q.Succeed(0);
+  for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Scoped(Q.FlatMap(Q.AcquireRelease(Q.Succeed(i), (_resource, _exit) => Q.Succeed(null)), (x) => Q.Succeed(x))));
+  return effect;
+};
+const eBracketScoped = (n) => {
+  let effect = Effect.succeed(0);
+  for (let i = 0; i < n; i++) effect = Effect.flatMap(effect, () => Effect.scoped(Effect.flatMap(Effect.acquireRelease(Effect.succeed(i), () => Effect.succeed(undefined)), (x) => Effect.succeed(x))));
+  return effect;
+};
 const qConcurrent = () => {
   const scheduler = new Q.Scheduler();
   const fibers = Array.from({ length: M }, () => scheduler.Fork(qChain(K)));
@@ -126,6 +139,7 @@ export const cases = [
   { name: "failure-through-handlers", n: `N=500; K=${K}`, expected: 500, effect: () => qFail(500, K), run: (x) => qRun(x), effectEffect: () => eFail(500, K), effectRun: Effect.runSync },
   { name: "service-lookups", n: N, expected: 7, effect: () => qServices(N)[0], run: (x) => qRun(x, new Map([["svc", { value: 7 }]])), effectEffect: () => eServices(N), effectRun: Effect.runSync },
   { name: "acquire-release", n: 8_000, expected: 7_999, effect: () => qBracket(8_000), run: (x) => qRun(x), effectEffect: () => Effect.scoped(eBracket(8_000)), effectRun: Effect.runSync },
+  { name: "acquire-release-scoped", n: 8_000, expected: 7_999, effect: () => qBracketScoped(8_000), run: (x) => qRun(x), effectEffect: () => eBracketScoped(8_000), effectRun: Effect.runSync },
   { name: "concurrency-fibers", n: `${M} fibers x ${K} steps`, expected: M * K, effect: () => qConcurrent(), run: (x) => x, effectEffect: () => eConcurrent(), effectRun: (x) => x },
   { name: "resolved-promises", n: 10_000, expected: 10_000, effect: () => qAsync(10_000), run: qRunAsync, effectEffect: () => eAsync(10_000), effectRun: Effect.runPromise },
   { name: "realistic-pipeline-shape", n: "N=10,000 (service + tagged failure/catch + sequencing)", expected: 80_000, effect: () => qRealistic(10_000), run: (x) => qRun(x, new Map([["svc", { value: 8 }]])), effectEffect: () => eRealistic(10_000), effectRun: Effect.runSync },

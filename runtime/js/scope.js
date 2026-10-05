@@ -5,16 +5,25 @@ import { NewDeferred } from './deferred.js';
 import { ForkIn } from './fork.js';
 
 // AcquireUseRelease acquires, uses and releases on every way out, passing the
-// resource and the use's Exit to release. Its private Scope shares the resource
-// and fork registry. Effect 4 internal/effect.ts acquireUseRelease/acquireRelease.
-// Release is on both success and failure paths: typed error, defect and
-// interruption unwind the same frame, so cancellation cannot skip cleanup.
-// Acquisition and registration are masked together; use restores entry state.
+// resource and the use's Exit to release. Release runs on both success and
+// failure paths: typed error, defect and interruption unwind the same OnExit
+// frame, so cancellation cannot skip cleanup. Acquisition runs masked; use
+// restores entry interruptibility. Effect 4 internal/effect.ts acquireUseRelease
+// is an onExit over the use rather than a scope, so no Scope is built per
+// bracket. The release captures the acquisition services, as AcquireRelease
+// does, and is built on the release path alone: calling release constructs a
+// description, and a release never reached is never built. A fiber forked with
+// ForkScoped inside the use shares the enclosing scope and outlives the bracket,
+// matching Effect 4's acquireUseRelease.
 function AcquireUseRelease(acquire, use, release) {
-  return Scoped(UninterruptibleMask((restore) => FlatMap(
-    AcquireRelease(acquire, release),
-    (resource) => restore.apply(fromProgram(stepProgram(() => use(resource).program))),
-  )));
+  return UninterruptibleMask((restore) => fromProgram(stepProgram((fiber) => {
+    const context = [...fiber.provided];
+    const host = fiber.host;
+    return FlatMap(acquire, (resource) => OnExit(
+      restore.apply(fromProgram(stepProgram(() => use(resource).program))),
+      (exit) => fromProgram(withServices(stepProgram(() => release(resource, exit).program), context, host)),
+    )).program;
+  })));
 }
 // Effect 4 internal/effect.ts acquireRelease masks acquisition and registration.
 function AcquireRelease(acquire, release) {
