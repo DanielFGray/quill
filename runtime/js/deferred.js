@@ -2,8 +2,8 @@ import { Suspend, Sync, Succeed, Fail, Die, fromProgram, stepProgram, valueProgr
 import { Ok, InterruptCause } from './cause.js';
 import { removeReference } from './array.js';
 
-// Deferred is a one-shot cell containing an Effect. Effect 4.0.0
-// packages/effect/src/Deferred.ts make, await, doneUnsafe and poll.
+// Deferred is a one-shot cell containing an Effect. Effect 4.0.0 packages/effect/src/Deferred.ts
+// make, await, doneUnsafe and poll.
 class Deferred {
   constructor() {
     this.effect = null;

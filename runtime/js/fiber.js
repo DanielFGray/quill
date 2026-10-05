@@ -121,7 +121,7 @@ class Scheduler {
   // run it twice. A wake while the machine is draining is picked up by the running
   // loop. A wake while it is idle is the host driving the scheduler: an immediate
   // wake (a parked fiber resumed from a host callback) drains in that callback, as
-  // Effect 4's callback resume does, and any other enqueue drains a microtask away.
+  // Effect 4.0.0 packages/effect/src/internal/effect.ts callback resume does, and any other enqueue drains a microtask away.
   enqueue(fiber, immediate = false) {
     if (fiber.queued) {
       return;
@@ -195,9 +195,9 @@ class Fiber {
     return [this.untypedExit, true];
   }
 
-  // Effect 4 internal/effect.ts fiberInterruptAs requests, then awaits disposal.
+  // Effect 4.0.0 packages/effect/src/internal/effect.ts fiberInterruptAs requests, then awaits disposal.
   // interrupt requests cancellation and waits for the target's exit, including
-  // finalizers; acknowledgement means cleanup finished. Effect 4 fiberInterruptAs.
+  // finalizers; acknowledgement means cleanup finished. Effect 4.0.0 packages/effect/src/internal/effect.ts fiberInterruptAs.
   interrupt() {
     return fromProgram(stepProgram((parent) => {
       this.requestInterrupt(parent.fiberID);
@@ -207,7 +207,7 @@ class Fiber {
   // interruptUnsafe requests without waiting, delivering at a step boundary or
   // on leaving a mask. Interruptible parked fibers wake; suspension generations
   // invalidate late responses so they cannot undo cancellation or rerun cleanup.
-  // Effect 4 internal/effect.ts FiberImpl.interruptUnsafe.
+  // Effect 4.0.0 packages/effect/src/internal/effect.ts FiberImpl.interruptUnsafe.
   interruptUnsafe() { this.requestInterrupt(this.fiberID); }
   requestInterrupt(by) {
     if (this.done) return;
@@ -230,10 +230,10 @@ class Fiber {
     return failureProgram(next?.tag === 'failure' ? CombineCause(next.cause, cause) : cause);
   }
   // await observes an Exit without raising it; an interrupted observer leaves
-  // the target alive. Effect 4 internal/effect.ts fiberAwait.
+  // the target alive. Effect 4.0.0 packages/effect/src/internal/effect.ts fiberAwait.
   await() { return fromProgram(this.awaitProgram()); }
   // join raises the target's full Cause so no additional failure channel is
-  // discarded. Effect 4 internal/effect.ts fiberJoin.
+  // discarded. Effect 4.0.0 packages/effect/src/internal/effect.ts fiberJoin.
   join() { return fromProgram(bind(this.awaitProgram(), (exit) => exitProgram(exit), null)); }
   // Restore dynamic state on success and failure before continuing the outcome.
   onLeave(restore) {

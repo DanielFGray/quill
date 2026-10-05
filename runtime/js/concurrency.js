@@ -59,7 +59,7 @@ function ZipWith(concurrency, left, right, combine) {
     combine(result.exits[0].value()[0], result.exits[1].value()[0])));
 }
 
-// Effect 4.0.0 internal/effect.ts race delegates to raceAll: the first success
+// Effect 4.0.0 packages/effect/src/internal/effect.ts race delegates to raceAll: the first success
 // wins, while failures accumulate until a success or the last failure.
 function Race(concurrency, left, right) {
   return RaceAll(concurrency, [left, right]);

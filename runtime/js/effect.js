@@ -26,8 +26,7 @@ import { watching, emit } from './observe.js';
 
 // Effect values are iterable so emitted generator code can use `yield* effect`.
 // The iterator yields the effect once and completes with the value sent back,
-// so one `yield*` costs one small object and no generator machinery. Effect 4
-// Utils.ts SingleShotGen keeps `yield*` cheap the same way.
+// so one `yield*` costs one small object and no generator machinery. Effect 4.0.0 packages/effect/src/Utils.ts SingleShotGen keeps `yield*` cheap the same way.
 class SingleShot {
   constructor(self) {
     this.value = self;
@@ -233,7 +232,7 @@ function Sync(thunk) {
 // all of which the machine itself resolves. Counting one would make a run with a
 // deadlocked Deferred look alive forever, which is the deadlock this runtime has
 // to report. Callback is the same wait with the host on the other end, and only
-// that one is outstanding. Effect 4.0.0 internal/effect.ts callback and
+// that one is outstanding. Effect 4.0.0 packages/effect/src/internal/effect.ts callback and
 // callbackOptions.
 function Suspend(register, parked = null) {
   return fromProgram(
@@ -432,7 +431,7 @@ function Interrupt() {
 //
 // The finalizer runs masked before the interruption becomes the exit. A cleanup
 // failure joins the interruption's reasons: cancellation and a cleanup bug must
-// not hide each other. Effect 4 internal/effect.ts OnExitImpl/combineFinalizerCause.
+// not hide each other. Effect 4.0.0 packages/effect/src/internal/effect.ts OnExitImpl/combineFinalizerCause.
 function OnInterrupt(self, finalizer) {
   return OnExit(self, (exit) => {
     const [cause, failed] = exit.cause();
@@ -441,7 +440,7 @@ function OnInterrupt(self, finalizer) {
 }
 
 // Service reads one entry from the row. A provided value wins, then the host,
-// then a default from the run's table. Effect 4.0.0 Context.ts get falls back to
+// then a default from the run's table. Effect 4.0.0 packages/effect/src/Context.ts get falls back to
 // a Reference's default; Layer.ts MemoMap builds that default once. A row with
 // no entry and no default is a bug in the host rather than a failure a program
 // should handle, so the read dies.

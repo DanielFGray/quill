@@ -1,18 +1,18 @@
 import { fromProgram, stepProgram, valueProgram, bind, Service } from './effect.js';
 import { ScopeKey } from './scope.js';
 
-// Effect 4 internal/effect.ts forkUnsafe: children inherit context, are
+// Effect 4.0.0 packages/effect/src/internal/effect.ts forkUnsafe: children inherit context, are
 // interruptible by default, and attach before their scheduled startup.
 function ForkChild(self) { return fork(self, null, true); }
 // ForkDetach inherits services without attaching lifetime to the parent.
-// Callers must arrange termination. Effect 4 internal/effect.ts forkDetach.
+// Callers must arrange termination. Effect 4.0.0 packages/effect/src/internal/effect.ts forkDetach.
 function ForkDetach(self) { return fork(self, null, false); }
 // ForkIn gives the child to scope, whose LIFO close interrupts and awaits it.
 // Resources registered earlier outlive the child; closed scopes cancel startup.
-// Effect 4 internal/effect.ts forkIn and scopeAddFinalizerExit.
+// Effect 4.0.0 packages/effect/src/internal/effect.ts forkIn and scopeAddFinalizerExit.
 function ForkIn(self, scope) { return fork(self, scope, false); }
 // ForkScoped uses the current Scope; a missing scope is a defect instead of
-// an unsupervised child. Effect 4 internal/effect.ts forkScoped.
+// an unsupervised child. Effect 4.0.0 packages/effect/src/internal/effect.ts forkScoped.
 function ForkScoped(self) { return fromProgram(bind(Service(ScopeKey).program, (scope) => ForkIn(self, scope).program, null)); }
 function fork(self, scope, attached) {
   return fromProgram(stepProgram((parent) => {
@@ -102,7 +102,7 @@ function startChild(parent, self, attached = true) {
   return child;
 }
 // InterruptAll requests all cancellations before waiting for cleanup, so a slow
-// finalizer cannot delay another request. Effect 4 internal/effect.ts fiberInterruptAll.
+// finalizer cannot delay another request. Effect 4.0.0 packages/effect/src/internal/effect.ts fiberInterruptAll.
 function InterruptAll(...fibers) {
   return fromProgram(stepProgram((parent) => {
     for (const fiber of fibers) fiber.requestInterrupt(parent.fiberID);

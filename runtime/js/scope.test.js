@@ -218,7 +218,7 @@ test('an interrupt inside a scope is an interruption and the scope still release
   assert.ok(cause(assert, exit).isInterrupted());
 });
 
-// The use of a bracket shares the enclosing scope, matching Effect 4's
+// The use of a bracket shares the enclosing scope, matching Effect 4.0.0 packages/effect/src/internal/effect.ts
 // acquireUseRelease, which builds no scope: a fiber forked with ForkScoped
 // inside the use outlives the bracket and dies with the outer scope, so the
 // release runs while the child is still parked, and the outer close interrupts

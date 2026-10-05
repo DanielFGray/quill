@@ -22,7 +22,7 @@
 
 // Cause holds failure, defect and interruption reasons; Exit holds a value or a
 // Cause. Constructors keep each reason's payload on its own channel, so a typed
-// error cannot become a bug or cancellation. Effect 4 Cause.ts reasons.
+// error cannot become a bug or cancellation. Effect 4.0.0 packages/effect/src/Cause.ts reasons.
 export {
   Cause,
   Exit,

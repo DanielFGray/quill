@@ -8,13 +8,13 @@ import { ForkIn } from './fork.js';
 // resource and the use's Exit to release. Release runs on both success and
 // failure paths: typed error, defect and interruption unwind the same OnExit
 // frame, so cancellation cannot skip cleanup. Acquisition runs masked; use
-// restores entry interruptibility. Effect 4 internal/effect.ts acquireUseRelease
+// restores entry interruptibility. Effect 4.0.0 packages/effect/src/internal/effect.ts acquireUseRelease
 // is an onExit over the use rather than a scope, so no Scope is built per
 // bracket. The release captures the acquisition services, as AcquireRelease
 // does, and is built on the release path alone: calling release constructs a
 // description, and a release never reached is never built. A fiber forked with
 // ForkScoped inside the use shares the enclosing scope and outlives the bracket,
-// matching Effect 4's acquireUseRelease.
+// matching Effect 4.0.0 packages/effect/src/internal/effect.ts acquireUseRelease.
 function AcquireUseRelease(acquire, use, release) {
   return UninterruptibleMask((restore) => fromProgram(stepProgram((fiber) => {
     const context = [...fiber.provided];
@@ -25,7 +25,7 @@ function AcquireUseRelease(acquire, use, release) {
     )).program;
   })));
 }
-// Effect 4 internal/effect.ts acquireRelease masks acquisition and registration.
+// Effect 4.0.0 packages/effect/src/internal/effect.ts acquireRelease masks acquisition and registration.
 function AcquireRelease(acquire, release) {
   return Uninterruptible(fromProgram(stepProgram((fiber) => {
     const context = [...fiber.provided];
@@ -37,8 +37,7 @@ function AcquireRelease(acquire, release) {
   })));
 }
 // Scoped installs a fresh Scope and restores preceding services before closing
-// it on either outcome. Finalizers capture their own services, following Effect 4
-// internal/effect.ts scoped.
+// it on either outcome. Finalizers capture their own services, following Effect 4.0.0 packages/effect/src/internal/effect.ts scoped.
 function Scoped(self) {
   return withScope(self, NewScope());
 }
@@ -56,8 +55,7 @@ function withScope(self, scope) {
 }
 
 // AddFinalizer captures current services and registers cleanup for every exit.
-// Late registration runs immediately and masked, following Effect 4
-// internal/effect.ts addFinalizer and scopeAddFinalizerExit.
+// Late registration runs immediately and masked, following Effect 4.0.0 packages/effect/src/internal/effect.ts addFinalizer and scopeAddFinalizerExit.
 function AddFinalizer(finalizer) {
   return fromProgram(stepProgram((fiber) => {
     const context = [...fiber.provided];
@@ -78,7 +76,7 @@ function withServices(body, services, host) {
     return body;
   });
 }
-// Effect 4 OnExitImpl and combineFinalizerCause retain throwing cleanup (#8427).
+// Effect 4.0.0 packages/effect/src/internal/effect.ts OnExitImpl and combineFinalizerCause retain throwing cleanup (#8427).
 function OnExit(self, finalizer) {
   return fromProgram(bind(self.program,
     (value) => releaseThen(() => finalizer(Succeeded(value)).program, valueProgram(value)),
@@ -89,7 +87,7 @@ function OnExit(self, finalizer) {
 // release path; a release never reached is never built. A cleanup failure replaces
 // success and combines with failure, so neither cause is hidden. The body frame
 // is already popped, preventing cleanup from running twice on a later cause.
-// Effect 4 internal/effect.ts OnExitImpl and combineFinalizerCause (#8427).
+// Effect 4.0.0 packages/effect/src/internal/effect.ts OnExitImpl and combineFinalizerCause (#8427).
 function releaseThen(release, outcome) {
   return masked(bind(stepProgram(() => release()), () => outcome, (cause) => {
     return failureProgram(outcome.tag === 'failure' ? CombineCause(outcome.cause, cause) : cause);
@@ -97,12 +95,12 @@ function releaseThen(release, outcome) {
 }
 // Provide pushes a service for self and pops it on every outcome. A failed,
 // defective or interrupted body leaves the row as it found it; it uses the same
-// OnExit cleanup path as resources. Effect 4 internal/effect.ts provideService.
+// OnExit cleanup path as resources. Effect 4.0.0 packages/effect/src/internal/effect.ts provideService.
 function Provide(self, key, value) {
   return fromProgram(bind(pushService(key, value), () => OnExit(self, () => fromProgram(popService())).program, null));
 }
 
-// Effect 4 scopeCloseFinalizers runs every finalizer in reverse registration order.
+// Effect 4.0.0 packages/effect/src/Scope.ts scopeCloseFinalizers runs every finalizer in reverse registration order.
 const ScopeKey = Symbol('Scope');
 class Scope {
   constructor() {
@@ -111,8 +109,8 @@ class Scope {
     this.finalizers = [];
   }
   // addFinalizer registers the builder for close, or runs it immediately masked
-  // with the stored Exit after close. No late resource is stranded. Effect 4
-  // internal/effect.ts scopeAddFinalizerExit.
+  // with the stored Exit after close. No late resource is stranded.
+  // Effect 4.0.0 packages/effect/src/internal/effect.ts scopeAddFinalizerExit.
   addFinalizer(finalizer) { return fromProgram(this.addProgram(null, (exit) => finalizer(exit).program)); }
   addProgram(key, finalizer) {
     return stepProgram(() => {
@@ -122,8 +120,8 @@ class Scope {
     });
   }
   // close runs all finalizers LIFO and masked, preserving every cleanup failure.
-  // The first close owns the registry; later closes do nothing. Effect 4
-  // internal/effect.ts scopeCloseUnsafe and scopeCloseFinalizers.
+  // The first close owns the registry; later closes do nothing.
+  // Effect 4.0.0 packages/effect/src/internal/effect.ts scopeCloseUnsafe and scopeCloseFinalizers.
   close(exit) { return fromProgram(this.closeProgram(exit)); }
   closeProgram(exit) {
     return masked(stepProgram(() => {
@@ -149,7 +147,7 @@ class Scope {
   }
 }
 // NewScope creates an open resource and fiber registry which must be closed to
-// run cleanup. Effect 4 internal/effect.ts scopeMakeUnsafe.
+// run cleanup. Effect 4.0.0 packages/effect/src/internal/effect.ts scopeMakeUnsafe.
 function NewScope() { return new Scope(); }
 function withRootScope(self) {
   return fromProgram(stepProgram((fiber) => {
@@ -164,7 +162,7 @@ function withRootScope(self) {
   }));
 }
 
-// Effect 4.0.0 Layer.ts MemoMap: the table maps a service to (layer, pick); the
+// Effect 4.0.0 packages/effect/src/Layer.ts MemoMap: the table maps a service to (layer, pick); the
 // memo maps a layer to its Deferred, so one layer that provides two services is
 // built once. A completed failure stays in the Deferred (MemoMapImpl
 // getOrElseMemoize). Effect also tracks an observer count to release an entry
