@@ -71,7 +71,7 @@ describe("run", () => {
           {
             name: "main.quill",
             source: `import "lib.quill" { greeting }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 main = out.printLine(greeting)`,
           },
         ],

@@ -16,8 +16,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-service file : { readFile: string -> string } host
-service out : { printLine: string -> unit } host
+service file : { readFile: string -> string }
+service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),

@@ -1,8 +1,8 @@
 -- (c) a service declaration, a call to it, and a row written closed and open.
 -- Accepted fragment. Compare c-service-call-inferred.quill without annotations.
 
-service file : { readFile: string -> bytes } host
-service stat : { sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes }
+service stat : { sizeOf: bytes -> int }
 
 size : Effect<{ file: { readFile: string -> bytes }, stat: { sizeOf: bytes -> int } }, never, int>
 size = do {

@@ -15,4 +15,4 @@ work = do {
 
 error Stop { message: string }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }

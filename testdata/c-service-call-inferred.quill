@@ -1,9 +1,9 @@
 -- (c inferred) the same service calls without value annotations.
 -- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
--- Host service declarations remain: they are the promises supplied by the host.
+-- The service declarations remain: they are the labels and the shapes.
 
-service file : { readFile: string -> bytes } host
-service stat : { sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes }
+service stat : { sizeOf: bytes -> int }
 
 size = do {
   raw <- file.readFile("in.txt"),

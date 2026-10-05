@@ -63,7 +63,6 @@ type ServiceDecl struct {
 	Public  bool
 	Name    string
 	Type    types.Type
-	Host    bool
 	Default string
 }
 

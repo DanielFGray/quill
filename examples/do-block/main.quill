@@ -7,10 +7,10 @@
 -- finished line and main prints it:
 --   Ada has 3 chars
 
-service io : { getName: unit -> string } host
-service count : { countChars: string -> int } host
-service render : { describe: string -> int -> string } host
-service out : { printLine: string -> unit } host
+service io : { getName: unit -> string }
+service count : { countChars: string -> int }
+service render : { describe: string -> int -> string }
+service out : { printLine: string -> unit }
 
 badge = do {
   name <- io.getName(()),

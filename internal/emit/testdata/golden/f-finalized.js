@@ -11,9 +11,11 @@ export const main = gen(function* () {
 
 export function run($host = new Map()) {
   const $services = new Map($host);
+  const $missing = ["file", "out"].filter(($label) => !$services.has($label));
+  if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(", ")}`);
   const $host0 = $services.get("file");
-  if ($host0 !== undefined) $services.set("file", { "readFile": ($a0) => $host0["readFile"]($a0) });
+  $services.set("file", { "readFile": ($a0) => $host0["readFile"]($a0) });
   const $host1 = $services.get("out");
-  if ($host1 !== undefined) $services.set("out", { "printLine": ($a0) => $host1["printLine"]($a0) });
+  $services.set("out", { "printLine": ($a0) => $host1["printLine"]($a0) });
   return Run(main, $services);
 }

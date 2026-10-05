@@ -345,8 +345,8 @@ area = shape -> match shape {
 
 func TestDoBlockUsesGeneratorStatements(t *testing.T) {
 	program := checkSource(t, "doblock.quill", `
-service io : { getName: unit -> string } host
-service count : { countChars: string -> int } host
+service io : { getName: unit -> string }
+service count : { countChars: string -> int }
 
 title = do {
   name <- io.getName(()),
@@ -389,6 +389,42 @@ process.stdout.write(String(value));
 	}
 	if strings.TrimSpace(string(output)) != "42" {
 		t.Fatalf("qualified service result = %q, want 42", output)
+	}
+}
+
+// A missing host service is the embedder's bug, so the emitted run throws
+// before main runs, naming every contract label the host left out.
+func TestMissingHostServiceThrowsAtStartNamingEveryLabel(t *testing.T) {
+	program := checkSource(t, "host-contract.quill", `
+service db : { getDb: unit -> int }
+service out : { printLine: string -> unit }
+main = do { db.getDb(()), out.printLine("ready") }
+`)
+	src := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Two labels are missing and neither is passed, so the message names both and
+	// the order the checker handed them over is visible.
+	runner := `import { run } from './program.mjs';
+try {
+  run(new Map());
+} catch (thrown) {
+  console.log(thrown.message);
+  process.exit(0);
+}
+console.log('run did not throw');`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := "run: the host did not supply db, out"
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Fatalf("missing host service message = %q, want %q", got, want)
 	}
 }
 

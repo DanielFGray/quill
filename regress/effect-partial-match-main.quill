@@ -8,7 +8,7 @@
 -- note: a match that handles only some error tags leaves the others in E; they must not move into R, where the boundary cannot see them.
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {

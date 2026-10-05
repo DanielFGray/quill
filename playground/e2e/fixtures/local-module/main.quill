@@ -2,6 +2,6 @@ import foreign js "./fs.js" {
   greeting : string
 }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 main = out.printLine(greeting)

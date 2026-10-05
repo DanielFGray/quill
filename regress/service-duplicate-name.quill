@@ -5,6 +5,6 @@
 -- diagnostic: S7: duplicate declaration
 -- feature: service-declarations
 -- role: must-reject
-service network : { send: string -> int } host
-service network : { receive: bytes -> int } host
+service network : { send: string -> int }
+service network : { receive: bytes -> int }
 main = succeed(())

@@ -9,7 +9,7 @@
 error Stop { message: string }
 error Halt { code: int }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 main = match work {
   Stop { message: m } -> out.printLine(m)

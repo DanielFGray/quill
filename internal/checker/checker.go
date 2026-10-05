@@ -306,7 +306,6 @@ type Checker struct {
 }
 
 type serviceInfo struct {
-	host         bool
 	defaultLayer string
 	typ          types.Type
 	span         syntax.Span
@@ -523,7 +522,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.report(d.Span, d.Name, "S9: service surface must be a record of function methods", nil, nil)
 				continue
 			}
-			c.services[d.Name] = serviceInfo{host: d.Host, defaultLayer: d.Default, typ: serviceType, span: d.Span}
+			c.services[d.Name] = serviceInfo{defaultLayer: d.Default, typ: serviceType, span: d.Span}
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
 			c.rememberWrittenAliases(d.Name, d.Type)
@@ -772,7 +771,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
 	}
-	defaultSpecs, defaultFor, hostServices := c.serviceLayerSpecs(program.Bindings)
+	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}
 	if program.Main != nil {
@@ -786,7 +785,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 		}
 	}
-	program.DefaultLayers = c.checkDefaultLayers(defaultSpecs, defaultFor, hostServices, mainRequirements, mainSpan)
+	program.DefaultLayers = c.checkDefaultLayers(defaultSpecs, defaultFor, mainSpan)
 	// Main's error boundary applies to effects in its body. Default layer errors
 	// are rejected separately by checkDefaultLayers.
 	if program.Main != nil {
@@ -794,17 +793,57 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
 		}
 	}
-	for label, service := range c.services {
-		if !service.host {
-			continue
-		}
-		methods, valid := serviceSurface(service.typ)
-		if valid {
-			program.HostServices = append(program.HostServices, HostService{Label: label, Methods: methods})
+	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
+	return program, c.diagnostics
+}
+
+// hostContract is what main still needs after every provide around it and
+// every declaration default: the labels the embedding program must pass when it
+// runs main (D61.2). A default is built at first read from the run root, so the
+// needs of a default main reaches are in the contract too, and the walk follows
+// them to the label that supplies each one.
+func (c *Checker) hostContract(mainRequirements []string, defaultFor map[string]string, layers []Layer, mainSpan syntax.Span) []HostService {
+	defaultNeeds := map[string][]LayerService{}
+	for _, layer := range layers {
+		for _, provided := range layer.Provides {
+			defaultNeeds[provided.Label] = layer.Needs
 		}
 	}
-	sort.Slice(program.HostServices, func(i, j int) bool { return program.HostServices[i].Label < program.HostServices[j].Label })
-	return program, c.diagnostics
+	contract := []HostService{}
+	seen := map[string]bool{}
+	pending := append([]string(nil), mainRequirements...)
+	for len(pending) > 0 {
+		label := pending[0]
+		pending = pending[1:]
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		if _, defaulted := defaultFor[label]; defaulted {
+			pending = append(pending, labelsOf(defaultNeeds[label])...)
+			continue
+		}
+		service, declared := c.services[label]
+		if !declared {
+			// Nothing supplies this label and no declaration gives it a surface, so
+			// the host cannot pass one either.
+			c.report(mainSpan, label, "S18: undeclared service "+label+" at main", nil, nil)
+			continue
+		}
+		if methods, valid := serviceSurface(service.typ); valid {
+			contract = append(contract, HostService{Label: label, Methods: methods})
+		}
+	}
+	sort.Slice(contract, func(i, j int) bool { return contract[i].Label < contract[j].Label })
+	return contract
+}
+
+func labelsOf(services []LayerService) []string {
+	labels := make([]string, len(services))
+	for i, service := range services {
+		labels[i] = service.Label
+	}
+	return labels
 }
 
 // checkValue infers one value, let rec or main declaration against its
@@ -893,7 +932,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints}
 }
 
-func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string]string, map[string]bool) {
+func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string]string) {
 	byName := make(map[string]Binding, len(bindings))
 	for _, binding := range bindings {
 		byName[binding.Name] = binding
@@ -906,12 +945,8 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 	specs := []layerSpec{}
 	byLayer := map[string]bool{}
 	defaults := map[string]string{}
-	hosts := map[string]bool{}
 	for _, label := range labels {
 		service := c.services[label]
-		if service.host {
-			hosts[label] = true
-		}
 		if service.defaultLayer == "" {
 			continue
 		}
@@ -943,7 +978,7 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 		byLayer[service.defaultLayer] = true
 		defaults[label] = service.defaultLayer
 	}
-	return specs, defaults, hosts
+	return specs, defaults
 }
 
 func (c *Checker) buildLayerGraph(specs []layerSpec, span syntax.Span) layerGraph {
@@ -953,7 +988,7 @@ func (c *Checker) buildLayerGraph(specs []layerSpec, span syntax.Span) layerGrap
 	return graph
 }
 
-func (c *Checker) checkDefaultLayers(specs []layerSpec, defaultFor map[string]string, hosts map[string]bool, mainRequirements []string, mainSpan syntax.Span) []Layer {
+func (c *Checker) checkDefaultLayers(specs []layerSpec, defaultFor map[string]string, mainSpan syntax.Span) []Layer {
 	graph := c.defineLayerGraph(specs, "service default")
 	serviceLabels := make([]string, 0, len(defaultFor))
 	for label := range defaultFor {
@@ -976,12 +1011,6 @@ func (c *Checker) checkDefaultLayers(specs []layerSpec, defaultFor map[string]st
 	}
 	c.unifyLayerNeeds(graph, mainSpan)
 	c.orderLayerGraph(&graph, mainSpan, "S18: cyclic service default involving ")
-	for _, label := range mainRequirements {
-		if hosts[label] || defaultFor[label] != "" {
-			continue
-		}
-		c.report(mainSpan, label, "S18: missing service "+label+" at main", nil, nil)
-	}
 	return graph.layers
 }
 

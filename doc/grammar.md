@@ -47,7 +47,7 @@ This exception does not permit `main` in an expression, a type, or a field.
 
 ```
 do        provide   match     true      false
-type      alias     error     service   host     default  main
+type      alias     error     service   default  main
 let       rec       import    pub
 Effect    never     int       string   bool   float   unit   bytes
 ```
@@ -206,7 +206,7 @@ P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
                     | RecDecl
-P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "host" | "default" LowerName ]
+P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
                     ( BracedFields | "|" Constructor { "|" Constructor } )
@@ -544,13 +544,13 @@ grammar one - section 14 records the derivation that settled it.
 
 ## 4. Services and layers
 
-A service declaration names a label and its record surface. An optional suffix
-sets the default supply: `host` promises that the host provides the service;
-`default name` names a Quill layer. With no suffix, the service must be supplied
-by an enclosing `provide`. For example:
+A service declaration names a label and its record surface. An optional `default
+name` suffix names a Quill layer that supplies the service when nothing around it
+does. The declaration itself says nothing about the host: what the host must pass
+is derived from main's R, not written here. For example:
 
 ```
-service file : { readFile: string -> bytes, sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes, sizeOf: bytes -> int }
 service logger : { writeLog: string -> unit } default consoleLogger
 ```
 
@@ -563,15 +563,26 @@ service label identifies a service read. This gives service reads an explicit
 qualifier without adding a second selection grammar.
 
 A Quill default is an Effect whose R record lists its dependencies and whose A
-record provides one or more services. If main's inferred R needs the service, the checker requires a host, a
-provider, or a default (S18). The default is built the first time any fiber
-reads the service, once per run, and released when main ends. An untaken
-branch that never reads it builds nothing. Its dependencies can come from host
-services or other defaults, built on demand the same way. A `provide`
-layer has the same D60 shape, `Effect<{ needs }, e, { provides }>`; it is not a
-function. The checker wires layer requirements to matching output labels, orders
-those layers, and leaves other requirements in R. Explicitly provided services
-take precedence over declaration defaults.
+record provides one or more services. Supply is decided in this order: an enclosing
+`provide` first, then the declaration's default, then the host. The default is
+built the first time any fiber reads the service, once per run, and released when
+main ends. An untaken branch that never reads it builds nothing. Its dependencies
+can come from host services or other defaults, built on demand the same way. A
+`provide` layer has the same D60 shape, `Effect<{ needs }, e, { provides }>`; it is
+not a function. The checker wires layer requirements to matching output labels,
+orders those layers, and leaves other requirements in R. Explicitly provided
+services take precedence over declaration defaults.
+
+What is left in main's R after every `provide` and every default is the HOST
+CONTRACT (D61.2): the labels the embedding program passes when it runs main, each
+with the surface its service declaration states. The contract is derived, never
+declared, because a declaration cannot know which program it ends up in: a
+library's `db` is host-supplied in one application and provided in Quill in
+another. The emitter adapts every method of every contract label, and the emitted
+`run` checks before main runs that the host passed them all; a label the host
+missed is the embedder's mistake, so the check throws naming every missing label
+rather than failing the program in the typed channel. A label nothing supplies and
+no declaration names is rejected (S18): it has no surface for the host to pass.
 
 A default layer must have an empty error row. Handle its errors inside the layer
 before it becomes a default; otherwise S18 reports the service, layer and error
@@ -585,9 +596,8 @@ building its output; the release runs when the enclosing scope ends, in reverse
 registration order. The release callback accepts both the resource and the runtime Exit.
 `acquireRelease` is an ordinary curried builtin and may be passed as a value.
 
-The chosen suffixes follow D61.5's `host` and `default name` sketch, and omission
-means no declared default. The `default` keyword separates the layer name from
-the service record and leaves room for an explicit supply policy.
+The `default` keyword separates the layer name from the service record, and
+omission means no declared default.
 
 ## 5. Expressions
 
@@ -921,7 +931,7 @@ main = do {
 
 Now `main : Effect<{ file: { readFile: string -> bytes },
 out: { printLine: string -> unit } }, never, unit>`. Each requirement is supplied
-by an enclosing provide, a host service, or a Quill default. The error row is the
+by an enclosing provide, by the service's own default, or by the host contract. The error row is the
 programmer's, and in this grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
 this grammar does not have one.
@@ -1133,8 +1143,8 @@ S2   A match whose scrutinee is an Effect produces the union of its arms' error
      rows. Unhandled tags remain in the result. Partial handling is not an error.
 S3   The scrutinee of a match is a value of a closed ADT, an Array, or an Effect.
 S4   If a file declares main, its type is an Effect whose error row is empty. Each
-     requirement must be supplied by a surrounding provide, a host declaration,
-     or a Quill default.
+     requirement is supplied by a surrounding provide, by the service's own
+     default, or by the host contract.
 S5   Every arm's pattern is an inhabitant of the scrutinee's type. An arm that
      can never match is an error.
 S6   A field pattern may bind any subset of a constructor's fields. The rest are
@@ -1181,7 +1191,8 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      of provided services. Dependencies on services in the layer record create
      graph edges; the graph must be acyclic and layers build in dependency order.
      Matching services are removed from the provided Effect's R after types
-     unify. Other R requirements remain and must resolve at main.
+     unify. Other R requirements remain, and what remains in main's R is the host
+     contract; a remaining label no service declaration names is an error.
 S19  A function the foreign host CALLS cannot leave a typed error. Two positions
      count as crossing: a callback among a foreign member's ARGUMENTS, and a
      callback in a position nested inside the member's signature - a parameter the

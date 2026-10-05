@@ -11,7 +11,9 @@ export const main = CatchTag(work, "Stop", ($err) => { const m = $err.message; r
 
 export function run($host = new Map()) {
   const $services = new Map($host);
+  const $missing = ["out"].filter(($label) => !$services.has($label));
+  if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(", ")}`);
   const $host0 = $services.get("out");
-  if ($host0 !== undefined) $services.set("out", { "printLine": ($a0) => $host0["printLine"]($a0) });
+  $services.set("out", { "printLine": ($a0) => $host0["printLine"]($a0) });
   return Run(main, $services);
 }

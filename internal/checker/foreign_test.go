@@ -94,8 +94,8 @@ func TestForeignDeclarationIsGeneralisedAtEachUse(t *testing.T) {
 import foreign js global {
   effect fork : Effect<r, e, a> -> Effect<r, never, a>
 }
-service io : { read: string -> int } host
-service net : { fetch: string -> int } host
+service io : { read: string -> int }
+service net : { fetch: string -> int }
 error ReadFailed { }
 error FetchFailed { }
 readLeft : Effect<{ io: { read: string -> int } }, (ReadFailed), int> = do {

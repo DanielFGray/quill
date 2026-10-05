@@ -49,8 +49,8 @@ beforeAll(async () => {
       {
         name: "size.quill",
         // A capability comes from a service label, so this file declares two of them.
-        source: `service file : { readFile: string -> bytes } host
-service stat : { sizeOf: bytes -> int } host
+        source: `service file : { readFile: string -> bytes }
+service stat : { sizeOf: bytes -> int }
 size = do {
   raw <- file.readFile("in.txt"),
   stat.sizeOf(raw)
@@ -65,8 +65,7 @@ size = do {
     await compileFiles(specifier, [
       {
         name: "db.quill",
-        source:
-          'service db : { lookup: string -> { name: string } } host\nlookup = db.lookup("k")\n',
+        source: 'service db : { lookup: string -> { name: string } }\nlookup = db.lookup("k")\n',
       },
     ]),
     "lookup",

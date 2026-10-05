@@ -381,6 +381,7 @@ func (e *emitter) file(program *checker.Program) {
 		e.str("\n")
 		e.str("export function run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
+		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
 		e.emitDefaultTable(program.DefaultLayers)
 		e.str("}\n")
@@ -431,11 +432,31 @@ func (e *emitter) file(program *checker.Program) {
 	e.str(bodyText)
 }
 
+// emitHostContractCheck throws before main runs when the host did not pass a
+// label the contract needs. A missing host service is the embedder's mistake
+// rather than a program's typed failure, so it is a JS throw here and not an
+// Effect. The checker hands the labels over sorted and filter keeps that order,
+// so the message names the missing labels sorted.
+func (e *emitter) emitHostContractCheck(services []checker.HostService) {
+	if len(services) == 0 {
+		return
+	}
+	labels := make([]string, len(services))
+	for i, service := range services {
+		labels[i] = strconv.Quote(service.Label)
+	}
+	e.f("  const $missing = [%s].filter(($label) => !$services.has($label));\n", strings.Join(labels, ", "))
+	e.str("  if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n")
+}
+
 func (e *emitter) emitHostServices(services []checker.HostService) {
 	for i, service := range services {
 		capability := fmt.Sprintf("$host%d", i)
 		e.f("  const %s = $services.get(%s);\n", capability, strconv.Quote(service.Label))
-		e.f("  if (%s !== undefined) $services.set(%s, { ", capability, strconv.Quote(service.Label))
+		// The contract check has already thrown unless the host passed this label,
+		// so the adaptation is unconditional: there is no undefined case left to
+		// guard, and the test would cost every run to prove nothing.
+		e.f("  $services.set(%s, { ", strconv.Quote(service.Label))
 		for methodIndex, method := range service.Methods {
 			if methodIndex > 0 {
 				e.str(", ")

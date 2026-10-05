@@ -5,7 +5,7 @@
 -- role: must-compile
 -- note: the default catches its own typed error and builds a fallback service.
 error DefaultError { why: string }
-service observer : { record: string -> unit } host
+service observer : { record: string -> unit }
 service logger : { writeLog: string -> unit } default defaultLogger
 defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
 defaultLogger = do {

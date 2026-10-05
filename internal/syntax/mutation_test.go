@@ -181,13 +181,10 @@ func mutateSource(source string) ([]stringMutant, error) {
 	if first.Kind == syntax.Service && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
 		deleteDerivation = "removing the service keyword and optional supply clause leaves P17a TypeSig"
 		for i, token := range tokens {
-			if i <= 2 || (token.Kind != syntax.Host && token.Kind != syntax.Default) {
+			if i <= 2 || token.Kind != syntax.Default {
 				continue
 			}
-			clauseEnd := token.Span.End.Offset
-			if token.Kind == syntax.Default && i+1 < len(tokens) {
-				clauseEnd = tokens[i+1].Span.End.Offset
-			}
+			clauseEnd := tokens[i+1].Span.End.Offset
 			deleteSource = source[:start] + source[end:token.Span.Start.Offset] + source[clauseEnd:]
 			break
 		}

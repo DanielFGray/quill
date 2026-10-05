@@ -11,7 +11,7 @@ import foreign js global {
   method clear : Context -> int -> Effect<{}, never, unit>,
   property colorBit : Context -> int as "COLOR_BUFFER_BIT"
 }
-service gl : Context host
+service gl : Context
 clearTo : Context -> Effect<{}, never, unit>
 clearTo = g -> g.clear(g.colorBit)
 main = do {

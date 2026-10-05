@@ -4,4 +4,4 @@
 -- feature: capability-records
 -- role: must-compile
 -- note: D34 — a capability entry holds a record of functions
-service file : { readFile: string -> bytes, sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes, sizeOf: bytes -> int }

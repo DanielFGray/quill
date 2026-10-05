@@ -6,8 +6,9 @@ rules; it is not a claim that a compiler has run. Examples g and h deliberately
 violate static rules. The source blocks below are byte-identical to their files.
 
 Production numbers refer to [the grammar](grammar.md). Value annotations are
-optional checks under D9/D16. Host service declarations state host promises and remain
-explicit. None of these examples introduces a Layer or Context type constructor.
+optional checks under D9/D16. A service declaration states a label and its surface;
+what the host passes is derived from main's R, not written in the declaration.
+None of these examples introduces a Layer or Context type constructor.
 D19 defines a Layer as a function and a Context as a row value.
 
 ## a. Pure values and curried calls
@@ -49,9 +50,9 @@ in the type. F1 derives the uncurried emitted call without another source form.
 -- Accepted fragment. All three steps are total; compare j-do-failure.quill.
 -- The value of the block is the value of its last step.
 
-service io : { getName: unit -> string } host
-service count : { countChars: string -> int } host
-service render : { describe: string -> int -> string } host
+service io : { getName: unit -> string }
+service count : { countChars: string -> int }
+service render : { describe: string -> int -> string }
 
 title = do {
   name <- io.getName(()),
@@ -77,8 +78,8 @@ literal. This distinction matters when checking production coverage.
 -- (c) a service declaration, a call to it, and a row written closed and open.
 -- Accepted fragment. Compare c-service-call-inferred.quill without annotations.
 
-service file : { readFile: string -> bytes } host
-service stat : { sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes }
+service stat : { sizeOf: bytes -> int }
 
 size : Effect<{ file: { readFile: string -> bytes }, stat: { sizeOf: bytes -> int } }, never, int>
 size = do {
@@ -110,10 +111,10 @@ the method inside the `file` service requirement.
 ```quill
 -- (c inferred) the same service calls without value annotations.
 -- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
--- Host service declarations remain: they are the promises supplied by the host.
+-- The service declarations remain: they are the labels and the shapes.
 
-service file : { readFile: string -> bytes } host
-service stat : { sizeOf: bytes -> int } host
+service file : { readFile: string -> bytes }
+service stat : { sizeOf: bytes -> int }
 
 size = do {
   raw <- file.readFile("in.txt"),
@@ -132,8 +133,10 @@ stat: { sizeOf: bytes -> int } }]`. `measure` infers a string parameter followed
 that same closed Effect type.
 
 This pair supports D9's promise at the source level: ordinary composition writes
-no Effect parameters. Service declarations still write rows because those types
-specify the host interface. Removing them would remove the promise, not infer it.
+no Effect parameters. Service declarations still write rows because a declaration
+states a label's surface, and inference cannot produce a surface from nothing: the
+host contract's methods come from the declaration, so removing it would remove
+them rather than infer them.
 The pair does not prove that an eventual checker implements inference correctly.
 
 Excluding comments and blank lines, the annotated file is 441 bytes and the
@@ -186,7 +189,7 @@ alike, but these positions do not share a member production.
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-service file : { readFile: string -> string } host
+service file : { readFile: string -> string }
 
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
@@ -226,8 +229,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-service file : { readFile: string -> string } host
-service out : { printLine: string -> unit } host
+service file : { readFile: string -> string }
+service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),
@@ -272,8 +275,8 @@ error NoSuchFile { path: string }
 type Text =
   | Line { number: int, text: string }
 
-service file : { readFile: string -> string } host
-service out : { printLine: string -> unit } host
+service file : { readFile: string -> string }
+service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
   true -> fail(ParseError { message: "empty input", line: 1 }),
@@ -414,7 +417,7 @@ work = do {
 
 error Stop { message: string }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 ```
 
 `work` infers `Effect<{ out: { printLine: string -> unit } }, Stop, unit>`.

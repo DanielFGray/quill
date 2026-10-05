@@ -10,7 +10,9 @@ export const main = FlatMap(Service("array"), ($cap) => Succeed($cap.map(addInde
 
 export function run($host = new Map()) {
   const $services = new Map($host);
+  const $missing = ["array"].filter(($label) => !$services.has($label));
+  if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(", ")}`);
   const $host0 = $services.get("array");
-  if ($host0 !== undefined) $services.set("array", { "map": ($a0, $a1) => $host0["map"]($a0, $a1) });
+  $services.set("array", { "map": ($a0, $a1) => $host0["map"]($a0, $a1) });
   return Run(main, $services);
 }

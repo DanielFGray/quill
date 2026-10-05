@@ -6,7 +6,7 @@
 -- feature: service-declarations
 -- role: known-defect
 -- note: D42.11: a host service follows D42.4. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code.
-service file : { readFile: string -> Effect<{}, (JsError), string> } host
+service file : { readFile: string -> Effect<{}, (JsError), string> }
 read : string -> Effect<{ file: { readFile: string -> Effect<{}, (JsError), string> } }, never, string>
 read = path -> match file.readFile(path) {
   JsError { name: failure, message: why } -> succeed(failure ++ ": " ++ why)

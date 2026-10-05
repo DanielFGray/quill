@@ -5,4 +5,4 @@
 -- diagnostic: P17 ValueDecl
 -- feature: service-declarations
 -- role: must-reject
-foreign logger : { logger: { writeLog: string -> unit } } host
+foreign logger : { logger: { writeLog: string -> unit } }

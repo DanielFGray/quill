@@ -6,4 +6,4 @@
 -- feature: service-declarations
 -- role: must-reject
 -- note: FIX of P13 — UpperName service stays refused
-service ReadFile : { readFile: string -> bytes } host
+service ReadFile : { readFile: string -> bytes }

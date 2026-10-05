@@ -80,8 +80,8 @@ var productionCases = []productionCase{
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
-	{"P12", "service io:{getName:unit->string} host", "service io={getName:(unit -> string)|never}host"},
-	{"P13", "service file:{readFile:string->bytes} host", "service file={readFile:(string -> bytes)|never}host"},
+	{"P12", "service io:{getName:unit->string}", "service io={getName:(unit -> string)|never}"},
+	{"P13", "service file:{readFile:string->bytes}", "service file={readFile:(string -> bytes)|never}"},
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
 	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
 	{"P14b", "protocol Functor<f>{map:int}", "protocol Functor<f>{map:int}"},
@@ -993,9 +993,7 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub service "
 			}
 			suffix := ""
-			if d.Host {
-				suffix = "host"
-			} else if d.Default != "" {
+			if d.Default != "" {
 				suffix = "default " + d.Default
 			}
 			parts = append(parts, prefix+d.Name+"="+describeType(d.Type, file)+suffix)

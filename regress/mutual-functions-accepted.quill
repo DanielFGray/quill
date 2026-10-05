@@ -5,7 +5,7 @@
 -- feature: eager-value-cycle
 -- role: must-compile
 -- note: mutually recursive references inside function bodies are deferred.
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 f = x -> g(x)
 g = x -> f(x)
 main = out.printLine("ok")

@@ -9,7 +9,7 @@ import foreign js global {
   method fillRect : Ctx2d -> int -> int -> int -> int -> Effect<{}, never, unit>
 }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 main = do {
   match canvas("canvas") {

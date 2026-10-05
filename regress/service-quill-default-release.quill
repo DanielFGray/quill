@@ -4,7 +4,7 @@
 -- feature: service-declarations
 -- role: must-compile
 -- note: A default's acquireRelease resource is released after main's body, in reverse acquisition order.
-service observer : { record: string -> unit } host
+service observer : { record: string -> unit }
 service logger : { writeLog: string -> unit } default defaultLogger
 defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
 defaultLogger = do {

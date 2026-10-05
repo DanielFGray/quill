@@ -4,8 +4,8 @@
 -- feature: service-declarations
 -- role: must-compile
 -- note: A default first read inside provide still uses the host service from the run root, then the same memoized default is read outside provide.
-service config : { now: unit -> int } host
-service observer : { record: string -> unit } host
+service config : { now: unit -> int }
+service observer : { record: string -> unit }
 service clock : { now: unit -> int } default defaultClock
 
 defaultClock : Effect<{ config: { now: unit -> int }, observer: { record: string -> unit } }, never, { clock: { now: unit -> int } }>

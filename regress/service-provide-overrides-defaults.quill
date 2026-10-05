@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
-service logger : { writeLog: string -> unit } host
+service logger : { writeLog: string -> unit }
 service clock : { now: unit -> int } default defaultClock
 defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
 defaultClock = succeed({ clock: { now: ignored -> 0 } })

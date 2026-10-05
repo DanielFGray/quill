@@ -2,9 +2,9 @@
 -- Accepted fragment. All three steps are total; compare j-do-failure.quill.
 -- The value of the block is the value of its last step.
 
-service io : { getName: unit -> string } host
-service count : { countChars: string -> int } host
-service render : { describe: string -> int -> string } host
+service io : { getName: unit -> string }
+service count : { countChars: string -> int }
+service render : { describe: string -> int -> string }
 
 title = do {
   name <- io.getName(()),

@@ -25,7 +25,7 @@ main = do {
   succeed(bump(50)),
   out.printLine("c")
 }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 `)
 	src := Emit(program, absRuntime(t))
 	dir := t.TempDir()

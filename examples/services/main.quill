@@ -1,11 +1,11 @@
 -- A file-size reporter: services with the capability row written and inferred.
 --
--- file and count are host services: promises the host keeps, declared here so
--- the checker knows their shapes. size writes its Effect row by hand, closed
--- over the two labels it uses. measure takes a path and leaves the row open
--- with | r, so callers may use it beside other services. tallied shows the
--- same calls with no annotation at all: D9 infers the A, E and R rows. main
--- reports two files and their total:
+-- file, count and out are the labels main needs from the host: the contract is
+-- derived from main's R, so the declarations carry only their shapes. size
+-- writes its Effect row by hand, closed over the two labels it uses. measure
+-- takes a path and leaves the row open with | r, so callers may use it beside
+-- other services. tallied shows the same calls with no annotation at all: D9
+-- infers the A, E and R rows. main reports two files and their total:
 --   in.txt: 5
 --   notes.txt: 4
 --   total: 13
@@ -18,9 +18,9 @@
 
 import foreign js global { show : int -> string as "String" }
 
-service file : { readFile: string -> string } host
-service count : { countChars: string -> int } host
-service out : { printLine: string -> unit } host
+service file : { readFile: string -> string }
+service count : { countChars: string -> int }
+service out : { printLine: string -> unit }
 
 alias FileCountRows = { file: { readFile: string -> string }, count: { countChars: string -> int } }
 

@@ -7,7 +7,7 @@
 service db : { getDb: unit -> int }
 service users : { countUsers: unit -> int }
 service orders : { readOrders: unit -> int }
-service logger : { writeLog: string -> unit, writeDb: int -> unit } host
+service logger : { writeLog: string -> unit, writeDb: int -> unit }
 
 dbLayer : Effect<{ logger: { writeLog: string -> unit, writeDb: int -> unit } }, never, { db: { getDb: unit -> int } }>
 dbLayer = do {

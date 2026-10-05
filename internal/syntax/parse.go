@@ -118,10 +118,7 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 			span.Start = pubTok.Span.Start
 		}
 		decl := &ServiceDecl{Span: span, Public: public, Name: name.Text, Type: typ}
-		if p.token().Kind == Host {
-			p.pos++
-			decl.Host = true
-		} else if p.token().Kind == Default {
+		if p.token().Kind == Default {
 			p.pos++
 			defaultName, defaultErr := p.expect(LowerName, "P13 ServiceDecl")
 			if defaultErr != nil {

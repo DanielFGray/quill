@@ -1,7 +1,0 @@
--- quill-regress
--- id: service-host
--- outcome: ACCEPTED
--- feature: service-declarations
--- role: must-compile
-service logger : { writeLog: string -> unit } host
-main = logger.writeLog("ready")

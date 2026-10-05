@@ -95,7 +95,7 @@ func importedArityHelpers(js string) int {
 // is the length test; the slow path applies one argument group at a time.
 func TestApplyNCallsMeasureArityAtRunTime(t *testing.T) {
 	program := checkSource(t, "arity-helper.quill", `
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 higher = a -> b -> c -> a + b + c
 partly = higher(1)
 main = do {

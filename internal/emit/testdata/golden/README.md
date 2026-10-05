@@ -59,6 +59,11 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
   declared host methods in the same convention and lifts their plain results through
   `Sync(() => Ok(...))`; Quill-provided methods already return Effects. The host Map is
   installed at the external boundary; no module refers to a `host` global.
+- The methods `run` wraps are the HOST CONTRACT: what main's R still needs after every
+  `provide` and every declaration default (D61.2), not a suffix on the declaration. The
+  checker hands the labels over sorted, so `run` filters that one array to find what the
+  host left out and throws once naming all of them, before main runs. A module with no
+  contract emits no check at all.
 - The generator helper is named `gen`, matching the D40 generator form and keeping the
   sequencing code close to ordinary generator syntax. Runtime imports retain the public
   names already used by the JS runtime instead of introducing golden-only aliases.

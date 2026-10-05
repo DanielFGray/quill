@@ -5,7 +5,7 @@
 -- feature: ffi
 -- role: must-compile
 -- note: The service host callback receives both arguments in its positional convention.
-service array : { map: (int -> int -> int) -> Array<int> -> Array<int> } host
+service array : { map: (int -> int -> int) -> Array<int> -> Array<int> }
 addIndex = value -> index -> value + index
 xs : Array<int> = [4, 6]
 mapped = array.map(addIndex, xs)

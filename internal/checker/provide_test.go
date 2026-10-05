@@ -2,6 +2,7 @@ package checker
 
 import (
 	"os"
+	"reflect"
 	"testing"
 
 	"quill/internal/syntax"
@@ -45,7 +46,7 @@ func TestProvideOrdersLayersDischargesServicesAndKeepsOtherRequirements(t *testi
 		t.Errorf("provided main has errors %s and value %s, want never and unit", types.Print(errors), types.Print(value))
 	}
 
-	residualSource := `service logLine : { logLine: string -> unit } host
+	residualSource := `service logLine : { logLine: string -> unit }
 service svc : { value: unit -> int }
 svcLayer : Effect<{}, never, { svc: { value: unit -> int } }>
 svcLayer = succeed({ svc: { value: ignored -> 1 } })
@@ -61,5 +62,100 @@ main = provide { svcLayer } in logLine.logLine("ready")`
 	remaining, _, _, isEffect := types.EffectParts(residual.Main.Type)
 	if !isEffect || !RowHasLabel(remaining, "logLine") || RowHasLabel(remaining, "svc") {
 		t.Fatalf("requirements after partial provide = %s, want logLine and no svc", types.Print(remaining))
+	}
+}
+
+// The host contract is derived from main's R: every label no provide discharges
+// and no declaration defaults is one the embedding program must pass, with the
+// surface its declaration states (D61.2).
+func TestHostContractIsWhatNoProvideOrDefaultSupplies(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   []string
+	}{
+		{
+			name: "a service nothing supplies is the contract",
+			source: `service db : { getDb: unit -> int }
+service out : { printLine: string -> unit }
+main = do { db.getDb(()), out.printLine("ready") }`,
+			want: []string{"db", "out"},
+		},
+		{
+			name: "a provided service is not",
+			source: `service db : { getDb: unit -> int }
+dbLayer : Effect<{}, never, { db: { getDb: unit -> int } }>
+dbLayer = succeed({ db: { getDb: ignored -> 1 } })
+main = provide { dbLayer } in db.getDb(())`,
+			want: nil,
+		},
+		{
+			name: "a defaulted service is not",
+			source: `service clock : { now: unit -> int } default defaultClock
+defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
+defaultClock = succeed({ clock: { now: ignored -> 0 } })
+main = clock.now(())`,
+			want: nil,
+		},
+		{
+			name: "a service the default needs is, because the default is built at first read",
+			source: `service out : { printLine: string -> unit }
+service clock : { now: unit -> int } default defaultClock
+defaultClock : Effect<{ out: { printLine: string -> unit } }, never, { clock: { now: unit -> int } }>
+defaultClock = succeed({ clock: { now: ignored -> 0 } })
+main = clock.now(())`,
+			want: []string{"out"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			program, diagnostics := checkSource(t, tc.source)
+			if len(diagnostics) != 0 {
+				t.Fatalf("diagnostics: %v", diagnostics)
+			}
+			var got []string
+			for _, service := range program.HostServices {
+				got = append(got, service.Label)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("host contract = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The contract's surface comes from the declaration, so the emitter adapts the
+// methods the declaration names.
+func TestHostContractTakesItsSurfaceFromTheDeclaration(t *testing.T) {
+	program, diagnostics := checkSource(t, `service file : { readFile: string -> string, sizeOf: string -> int }
+main = do { raw <- file.readFile("in.txt"), file.sizeOf(raw) }`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
+	}
+	if len(program.HostServices) != 1 {
+		t.Fatalf("host contract = %v, want one entry", program.HostServices)
+	}
+	entry := program.HostServices[0]
+	if entry.Label != "file" {
+		t.Fatalf("host contract label = %q, want file", entry.Label)
+	}
+	methods := []string{}
+	for _, method := range entry.Methods {
+		methods = append(methods, method.Label)
+	}
+	if !reflect.DeepEqual(methods, []string{"readFile", "sizeOf"}) {
+		t.Fatalf("contract surface = %v, want [readFile sizeOf]", methods)
+	}
+}
+
+// A label nothing supplies and no declaration names cannot be supplied by
+// anyone, so it is an error rather than a contract entry with no surface.
+func TestUndeclaredLabelAtMainIsRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `service db : { getDb: unit -> int }
+strayLayer : Effect<{ mystery : { what : unit -> int } }, never, { db: { getDb: unit -> int } }>
+strayLayer = succeed({ db: { getDb: ignored -> 1 } })
+main = provide { strayLayer } in db.getDb(())`)
+	if !hasDiagnostic(diagnostics, "mystery", "undeclared service mystery") {
+		t.Fatalf("diagnostics = %v, want one naming the undeclared service", diagnostics)
 	}
 }

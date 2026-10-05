@@ -13,7 +13,7 @@
 
 import foreign js global { show : int -> string as "String" }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 greet = prefix -> name -> prefix ++ ", " ++ name ++ "!"
 

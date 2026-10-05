@@ -5,7 +5,7 @@
 -- role: must-compile
 service logger : { writeLog: string -> unit } default defaultLogger
 service audit : { record: string -> unit } default defaultAudit
-service observer : { record: string -> unit } host
+service observer : { record: string -> unit }
 defaultAudit : Effect<{ observer: { record: string -> unit } }, never, { audit: { record: string -> unit } }>
 defaultAudit = do {
   observer.record("build audit"),

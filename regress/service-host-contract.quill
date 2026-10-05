@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: service-host-contract
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: D61.2. logger is declared, nothing provides it and no default supplies it, so main's R names it and the host contract holds it. TestHostContractIsWhatNoProvideOrDefaultSupplies reads the contract entry, and TestMissingHostServiceThrowsAtStartNamingEveryLabel reads the throw the emitted run raises when the host leaves it out.
+service logger : { writeLog: string -> unit }
+main = logger.writeLog("ready")

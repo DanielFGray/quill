@@ -83,10 +83,10 @@ func TestStaticRules(t *testing.T) {
 		{"S8 accepts single constructor field", "type BoxType = | Box { value: int }\nbox = Box { value: 3 }\nvalue = box.value", "S8", false},
 		{"S8 accepts record argument field", "get : { value: int } -> int\nget = record -> record.value", "S8", false},
 		{"S8 rejects multi constructor field", "type T = | A { value: int } | B\nget = t -> t.value", "S8", true},
-		{"S9 accepts one service", "service network : { send: string -> int } host", "S9", false},
-		{"S9 accepts multiple methods in a surface", "service network : { send: string -> int, receive: bytes -> int } host", "S9", false},
-		{"S7 rejects duplicate service names", "service network : { send: string -> int } host\nservice network : { receive: bytes -> int } host", "S7", true},
-		{"S7 rejects a value with a service name", "service network : { send: string -> int } host\nnetwork = 1", "S7", true},
+		{"S9 accepts one service", "service network : { send: string -> int }", "S9", false},
+		{"S9 accepts multiple methods in a surface", "service network : { send: string -> int, receive: bytes -> int }", "S9", false},
+		{"S7 rejects duplicate service names", "service network : { send: string -> int }\nservice network : { receive: bytes -> int }", "S7", true},
+		{"S7 rejects a value with a service name", "service network : { send: string -> int }\nnetwork = 1", "S7", true},
 		{"S11 accepts declared application", "type Box<a> = | Wrap { value: a }\nx : Box<int> = Wrap { value: 1 }", "S11", false},
 		{"S11 rejects undeclared application", "x : Missing<int> = 1", "S11", true},
 		{"S11 rejects wrong arity", "type Box<a> = | Wrap { value: a }\nx : Box<int,string> = Wrap { value: 1 }", "S11", true},
@@ -116,7 +116,7 @@ func TestStaticRules(t *testing.T) {
 }
 
 func TestLocalValueShadowsServiceLabelInSelection(t *testing.T) {
-	program, diagnostics := checkSource(t, `service users : { count: unit -> int } host
+	program, diagnostics := checkSource(t, `service users : { count: unit -> int }
 count : { count: int } -> int
 count = users -> users.count
 main = succeed(count({ count: 7 }))`)
@@ -134,8 +134,8 @@ main = succeed(count({ count: 7 }))`)
 }
 
 func TestDuplicateServiceNameUsesS7Diagnostic(t *testing.T) {
-	_, diagnostics := checkSource(t, `service network : { send: string -> int } host
-service network : { receive: bytes -> int } host`)
+	_, diagnostics := checkSource(t, `service network : { send: string -> int }
+service network : { receive: bytes -> int }`)
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Message == "S7: duplicate declaration" {
 			return
@@ -207,7 +207,7 @@ main = load("missing")
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
@@ -227,7 +227,7 @@ main = match load("missing") {
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
@@ -269,7 +269,7 @@ func TestPartialMatchKeepsResidualInErrorRow(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-service file : { readFile: string -> string } host
+service file : { readFile: string -> string }
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> fail(NoSuchFile { path: path }),
@@ -414,7 +414,7 @@ up = n -> match n == 0 {
 func TestForwardReferenceKeepsEffectType(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 error Stop { message: string }
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 main = match work {
   Stop { message: m } -> out.printLine(m)
 }

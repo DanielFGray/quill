@@ -7,7 +7,7 @@
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-service file : { readFile: string -> string } host
+service file : { readFile: string -> string }
 
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {

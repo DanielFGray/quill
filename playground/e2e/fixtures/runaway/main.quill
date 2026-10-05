@@ -4,7 +4,7 @@ import foreign js "./spin.js" {
   spin : unit -> Effect<{}, never, unit>
 }
 
-service out : { printLine: string -> unit } host
+service out : { printLine: string -> unit }
 
 main = do {
   out.printLine("about to spin"),
