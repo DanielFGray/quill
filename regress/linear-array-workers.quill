@@ -1,0 +1,82 @@
+-- quill-regress
+-- id: linear-array-workers
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: emitter
+-- role: must-compile
+-- note: Tail array workers carry one input offset and one output array across recursive steps.
+sum : Array<int> -> int -> int
+sum = xs -> total -> match xs {
+  [] -> total,
+  [x, ...rest] -> sum(rest)(total + x)
+}
+
+mapValues : (int -> int) -> Array<int> -> Array<int>
+mapValues = f -> xs -> match xs {
+  [] -> [],
+  [x, ...rest] -> [f(x), ...mapValues(f)(rest)]
+}
+
+selectValues : (int -> bool) -> Array<int> -> Array<int>
+selectValues = keep -> xs -> match xs {
+  [] -> [],
+  [x, ...rest] -> if keep(x) then [x, ...selectValues(keep)(rest)] else selectValues(keep)(rest)
+}
+
+sumPairs : Array<Array<int>> -> int -> int
+sumPairs = pairs -> total -> match pairs {
+  [] -> total,
+  [[], ...rest] -> sumPairs(rest)(total),
+  [[x], ...rest] -> sumPairs(rest)(total + x),
+  [[x, y, ...tail], ...rest] -> sumPairs(rest)(total + x + y)
+}
+
+nonTailSum : Array<int> -> int
+nonTailSum = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> x + nonTailSum(rest)
+}
+
+sumPairsAligned : Array<int> -> Array<int> -> int
+sumPairsAligned = left -> right -> match left {
+  [] -> match right {
+    [] -> 1,
+    [y, ...rightRest] -> 0
+  },
+  [x, ...leftRest] -> match right {
+    [] -> 0,
+    [y, ...rightRest] -> match x == y {
+      true -> sumPairsAligned(leftRest)(rightRest),
+      false -> 0
+    }
+  }
+}
+
+removeFirstZero : Array<int> -> Array<int>
+removeFirstZero = xs -> match xs {
+  [] -> [],
+  [x, ...rest] -> match x == 0 {
+    true -> rest,
+    false -> [x, ...removeFirstZero(rest)]
+  }
+}
+
+-- The base case is the rest itself, which the worker pushes from its offset. A
+-- slice here would copy the whole tail on every step that kept an element, so
+-- the worker must hold none.
+removeMatching : (int -> bool) -> Array<int> -> Array<int>
+removeMatching = drop -> xs -> match xs {
+  [] -> [],
+  [h, ...rest] -> if drop(h) then rest else [h, ...removeMatching(drop)(rest)]
+}
+
+consumeNestedRest : Array<int> -> int
+consumeNestedRest = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> match rest {
+    [] -> x,
+    [y, ...tail] -> x + y + consumeNestedRest(tail)
+  }
+}
+
+

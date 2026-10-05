@@ -50,8 +50,10 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Mod
 		locals:      map[string]bool{},
 		topLevel:    map[string]int{},
 		definitions: map[string]checker.Binding{},
+		linear:      map[string]linearPlan{},
 		w:           newWriter(origin),
 	}
+	e.linear = analyzeLinear(program)
 	e.file(program)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap()}
 }
@@ -69,6 +71,7 @@ type emitter struct {
 	// definitions maps a top-level name to its binding, for the source
 	// parameter names of a partial application's closure.
 	definitions map[string]checker.Binding
+	linear      map[string]linearPlan
 	// stack maps the enclosing recursive functions to their parameter names, so
 	// a self tail call in tail position becomes a loop.
 	stack []tailContext
@@ -95,8 +98,45 @@ type emitter struct {
 }
 
 type tailContext struct {
-	name   string
-	params []string
+	name         string
+	params       []string
+	linear       bool
+	worker       string
+	output       string
+	arrayParam   string
+	restOffsets  map[string]arrayOffset
+	matchOffsets map[*checker.Match]arrayOffset
+	paramOffsets map[string]arrayOffset
+	restArrays   map[string]string
+}
+
+// array returns the array a consumed parameter's rest reads from: the name the
+// pattern matched, which for a rest of the root match is the parameter itself.
+func (c *tailContext) array(rest string) string {
+	if name, found := c.restArrays[rest]; found {
+		return name
+	}
+	return rest
+}
+
+// offsetOf returns the offset a match expression reads at, and the parameter
+// whose argument position that offset's base came from. A match on a consumed
+// parameter reads at that parameter's own current offset; a match on a rest
+// reads at the offset the enclosing pattern left it, and keeps the same
+// parameter, because a self call that continues the recursion passes the rest
+// at that parameter's position.
+func (c *tailContext) offsetOf(scrutinee checker.Expr) (arrayOffset, string, bool) {
+	name, isName := scrutinee.(*checker.Name)
+	if !isName {
+		return noOffset, "", false
+	}
+	if offset, found := c.restOffsets[name.Text]; found {
+		return offset, c.arrayParam, true
+	}
+	if offset, found := c.paramOffsets[name.Text]; found {
+		return offset, name.Text, true
+	}
+	return noOffset, "", false
 }
 
 func (e *emitter) str(s string) { e.write(s) }
@@ -521,6 +561,10 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 func (e *emitter) binding(bind checker.Binding) {
 	declaration := e.declaration(bind)
 	e.w.at(declaration)
+	if plan, optimized := e.linear[bind.Name]; optimized && plan.nonTail {
+		e.linearTopBinding(bind, plan)
+		return
+	}
 	e.initializer(bind)
 	e.str(";\n")
 }
@@ -567,6 +611,10 @@ func (e *emitter) writeStatements(stmts []string) {
 // over the remaining parameters, which keep the callee's source names where
 // the emitter can see them.
 func (e *emitter) topFunction(bind checker.Binding) {
+	if plan, ok := e.linear[bind.Name]; ok {
+		e.linearFunction(bind, plan)
+		return
+	}
 	if _, ok := bind.Value.(*checker.Lambda); !ok {
 		// A binding whose value is a USE of a foreign member emits that use, which
 		// already closes over the arguments the declaration leaves open. It is asked
@@ -727,7 +775,16 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	// arm. An Effect-typed arm is still a plain Effect value, because a value
 	// position keeps a description (D40.1).
 	if reachesValueMatch(body) {
-		stmts, _ := e.stmts(body, nil)
+		// Only a linear worker needs its arms bound as consts, because its
+		// arguments are evaluated in the caller's scope. Every other function
+		// reads its pattern fields through the scrutinee, which keeps each
+		// emitted frame small, and a match deep enough to overflow the stack is
+		// one frame per level.
+		var loop *tailContext
+		if len(e.stack) > 0 && e.stack[len(e.stack)-1].linear {
+			loop = &e.stack[len(e.stack)-1]
+		}
+		stmts, _ := e.stmts(body, loop)
 		e.str("{\n")
 		for _, stmt := range stmts {
 			e.str(indent(stmt, "  "))
@@ -817,19 +874,50 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
 	scrutinee := e.jsWith(n.Value, nil)
 	target, before := scrutinee, []string(nil)
+	if loop != nil {
+		if offset, param, found := loop.offsetOf(n.Value); found {
+			target = loop.array(n.Value.(*checker.Name).Text)
+			scrutinee = target
+			loop.matchOffsets[n] = offset
+			outer := loop.arrayParam
+			loop.arrayParam = param
+			defer func() {
+				loop.arrayParam = outer
+				delete(loop.matchOffsets, n)
+			}()
+		}
+	}
 	if _, isName := n.Value.(*checker.Name); !isName {
 		// A fresh name per match, for the reason switchStmts gives.
 		target = e.temp("v")
 		before = []string{"const " + target + " = " + scrutinee + ";"}
 	}
 	converted := false
-	chain := e.arrayMatch(n, target, func(arm checker.Arm) []string {
+	matchOffset, linear := arrayOffset{}, false
+	if loop != nil {
+		matchOffset, linear = loop.matchOffsets[n]
+	}
+	chain := e.arrayMatch(n, target, loop, func(arm checker.Arm) []string {
 		var body []string
 		e.withLocals(arm.Pattern.BoundNames(), func() {
-			body = append(body, patternBindings(arm.Pattern, target, arm.Body)...)
+			armBody := arm.Body
+			if linear {
+				if rest := restPattern(arm.Pattern); rest != nil && rest.Binding != nil {
+					fixed, _ := arm.Pattern.Shape()
+					restOffset := matchOffset.advance(fixed)
+					loop.restOffsets[rest.Binding.Name] = restOffset
+					loop.restArrays[rest.Binding.Name] = target
+					defer delete(loop.restOffsets, rest.Binding.Name)
+					defer delete(loop.restArrays, rest.Binding.Name)
+					armBody = linearRestSlices(armBody, rest.Binding.Name, target, restOffset, loop)
+				}
+				body = append(body, e.linearPatternBindings(matchOffset, arm.Pattern, target, arm.Body, loop)...)
+			} else {
+				body = append(body, patternBindings(arm.Pattern, target, arm.Body)...)
+			}
 			var inner []string
 			var armConverted bool
-			inner, armConverted = e.stmts(arm.Body, loop)
+			inner, armConverted = e.stmts(armBody, loop)
 			converted = converted || armConverted
 			body = append(body, inner...)
 		})
@@ -845,16 +933,26 @@ func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string
 // The last arm takes the rest of the chain with no test: S1 has proved the arms
 // cover every value of the scrutinee's type, so whatever reaches the last arm
 // matches it whatever its shape says.
-func (e *emitter) arrayMatch(n *checker.Match, target string, writeArm func(checker.Arm) []string) []string {
+func (e *emitter) arrayMatch(n *checker.Match, target string, loop *tailContext, writeArm func(checker.Arm) []string) []string {
+	offset, linear := arrayOffset{}, false
+	if loop != nil {
+		offset, linear = loop.matchOffsets[n]
+	}
 	out := make([]string, 0, 2*len(n.Arms)+1)
 	for i, arm := range n.Arms {
+		test := ""
+		if linear {
+			test = e.linearPatternTest(offset, arm.Pattern, target, arm.ElementRepresentation)
+		} else {
+			test = e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)
+		}
 		switch {
 		case i == len(n.Arms)-1:
 			out = append(out, "} else {")
 		case i == 0:
-			out = append(out, "if ("+e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)+") {")
+			out = append(out, "if ("+test+") {")
 		default:
-			out = append(out, "} else if ("+e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)+") {")
+			out = append(out, "} else if ("+test+") {")
 		}
 		for _, stmt := range writeArm(arm) {
 			out = append(out, "  "+stmt)
@@ -891,6 +989,150 @@ func patternBindings(pattern syntax.Pattern, target string, body checker.Expr) [
 		return out
 	}
 	return nil
+}
+
+// linearPatternTest tests a pattern against an array at an offset. The length
+// test is `length - offset === count`, and offset renders as one operand, so a
+// nested rest's offset does not change what the subtraction groups.
+func (e *emitter) linearPatternTest(offset arrayOffset, pattern syntax.Pattern, target string, representations map[*syntax.Pattern]checker.Representation) string {
+	if pattern.Kind != syntax.ArrayPattern {
+		return e.patternTest(&pattern, target, representations)
+	}
+	fixed, rest := pattern.Shape()
+	remaining := target + ".length - " + offset.operand()
+	length := remaining + " === " + strconv.Itoa(fixed)
+	if rest {
+		length = remaining + " >= " + strconv.Itoa(fixed)
+	}
+	tests := []string{length}
+	for i, element := range pattern.Elements {
+		if element.Kind == syntax.RestPattern {
+			continue
+		}
+		index := target + "[" + offset.advance(i).value() + "]"
+		if test := e.patternTest(&element, index, representations); test != "" {
+			tests = append(tests, test)
+		}
+	}
+	return strings.Join(tests, " && ")
+}
+
+// linearPatternBindings binds a pattern read at an offset. No rest ever gets a
+// binding here: a rest the arm carries onward travels as an offset, and a rest
+// the arm reads as a value is copied at that read by linearRestSlices. A loop
+// that emitted `const rest = xs.slice($offset + 1)` on every step would copy the
+// whole tail each time, which is the quadratic cost the worker exists to remove.
+func (e *emitter) linearPatternBindings(offset arrayOffset, pattern syntax.Pattern, target string, body checker.Expr, loop *tailContext) []string {
+	if pattern.Kind != syntax.ArrayPattern {
+		return patternBindings(pattern, target, body)
+	}
+	var out []string
+	for i, element := range pattern.Elements {
+		if element.Kind == syntax.RestPattern {
+			continue
+		}
+		index := target + "[" + offset.advance(i).value() + "]"
+		out = append(out, patternBindings(element, index, body)...)
+	}
+	return out
+}
+
+// linearRestSlices returns the arm body with each escaping read of a rest
+// binding rewritten to read the array at the rest's own offset, as
+// `xs.slice($offset + k)`. The copy lands where the source made it (D42.7) and
+// nowhere else, so a loop whose rest is only carried onward holds no slice at
+// all. A rest with no escaping read comes back unchanged.
+func linearRestSlices(body checker.Expr, rest, target string, offset arrayOffset, loop *tailContext) checker.Expr {
+	escaping := escapingUses(body, rest, loop, indexOf(loop.params, loop.arrayParam))
+	if len(escaping) == 0 {
+		return body
+	}
+	escapes := make(map[*checker.Name]bool, len(escaping))
+	for _, use := range escaping {
+		escapes[use] = true
+	}
+	return substituteNames(body, func(ref *checker.Name) bool { return escapes[ref] },
+		target+".slice("+offset.value()+")")
+}
+
+// escapingUses lists the Name nodes a rest binding is read at where the read is
+// a value the emitter must produce rather than an offset it can carry: the
+// array argument of a saturated self call and the scrutinee of a nested array
+// match both travel as an offset, and a bare rest standing as a whole branch is
+// the base case a building worker's loop pushes from the offset.
+func escapingUses(body checker.Expr, rest string, loop *tailContext, arrayIndex int) []*checker.Name {
+	nested := map[*checker.Name]bool{}
+	walk(body, func(expr checker.Expr) bool {
+		if match, ok := expr.(*checker.Match); ok && isArrayMatch(match) {
+			if scrutinee, ok := match.Value.(*checker.Name); ok {
+				nested[scrutinee] = true
+			}
+		}
+		return true
+	})
+	carried := map[*checker.Name]bool{}
+	for _, call := range maximalCalls(body) {
+		if call.name != loop.name || len(call.args) != len(loop.params) || arrayIndex >= len(call.args) {
+			continue
+		}
+		if ref, ok := call.args[arrayIndex].(*checker.Name); ok && ref.Text == rest {
+			carried[ref] = true
+		}
+	}
+	baseCase := baseCaseRests(body, rest, loop.output != "")
+	var escaping []*checker.Name
+	walk(body, func(expr checker.Expr) bool {
+		ref, ok := expr.(*checker.Name)
+		if !ok || ref.Text != rest || nested[ref] || carried[ref] || baseCase[ref] {
+			return true
+		}
+		escaping = append(escaping, ref)
+		return true
+	})
+	return escaping
+}
+
+// baseCaseRests lists the rest bindings that stand as a whole leaf branch in a
+// building worker, where the loop pushes the array from the offset and the
+// binding never exists.
+func baseCaseRests(body checker.Expr, rest string, builds bool) map[*checker.Name]bool {
+	out := map[*checker.Name]bool{}
+	if !builds {
+		return out
+	}
+	for _, leaf := range leafBranches(body) {
+		if ref, ok := leaf.(*checker.Name); ok && ref.Text == rest {
+			out[ref] = true
+		}
+	}
+	return out
+}
+
+func restPattern(pattern syntax.Pattern) *syntax.Pattern {
+	if pattern.Kind != syntax.ArrayPattern || len(pattern.Elements) == 0 {
+		return nil
+	}
+	last := &pattern.Elements[len(pattern.Elements)-1]
+	if last.Kind == syntax.RestPattern {
+		return last
+	}
+	return nil
+}
+
+func restPatterns(pattern syntax.Pattern) []*syntax.Pattern {
+	var rests []*syntax.Pattern
+	if pattern.Kind != syntax.ArrayPattern {
+		return rests
+	}
+	for i := range pattern.Elements {
+		element := &pattern.Elements[i]
+		if element.Kind == syntax.RestPattern {
+			rests = append(rests, element)
+			continue
+		}
+		rests = append(rests, restPatterns(*element)...)
+	}
+	return rests
 }
 
 // patternTest is the JavaScript condition a value must satisfy to match one
@@ -1044,83 +1286,134 @@ func armBodyThrough(arm checker.Arm, target string) checker.Expr {
 // rewriteNames copies x, replacing free references to the given names with
 // pre-emitted text.
 func rewriteNames(x checker.Expr, subst map[string]string) checker.Expr {
+	return rewriteAt(x, map[string]bool{}, func(n *checker.Name) (string, bool) {
+		text, ok := subst[n.Text]
+		return text, ok
+	})
+}
+
+// substituteNames copies x, replacing each Name the predicate chooses with
+// text. The predicate sees the node itself, so it can tell one occurrence of a
+// name from another.
+func substituteNames(x checker.Expr, choose func(*checker.Name) bool, text string) checker.Expr {
+	return rewriteAt(x, map[string]bool{}, func(n *checker.Name) (string, bool) {
+		if choose(n) {
+			return text, true
+		}
+		return "", false
+	})
+}
+
+// rewriteAt copies x, replacing each Name the callback claims with the text it
+// returns. shadowed holds the names bound inside x, so a reference to a name the
+// copy rebinds is left alone: that occurrence is a different binding, and for a
+// predicate over nodes it is not the node the caller chose.
+func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) (string, bool)) checker.Expr {
+	// bound extends shadowed with names for the region a subtree binds.
+	bound := func(extra map[string]bool) map[string]bool {
+		if len(extra) == 0 {
+			return shadowed
+		}
+		out := make(map[string]bool, len(shadowed)+len(extra))
+		for name := range shadowed {
+			out[name] = true
+		}
+		for name := range extra {
+			out[name] = true
+		}
+		return out
+	}
 	switch n := x.(type) {
 	case *checker.Name:
-		if _, ok := subst[n.Text]; ok {
-			return &rewrittenName{ExprInfo: n.ExprInfo, text: subst[n.Text]}
+		if shadowed[n.Text] {
+			return x
+		}
+		if text, ok := at(n); ok {
+			return &rewrittenName{ExprInfo: n.ExprInfo, text: text}
 		}
 		return x
 	case *checker.Lambda:
-		if _, shadowed := subst[n.Parameter]; shadowed {
+		if shadowed[n.Parameter] {
 			return x
 		}
-		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameter: n.Parameter, Body: rewriteNames(n.Body, subst)}
+		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameter: n.Parameter, Body: rewriteAt(n.Body, bound(map[string]bool{n.Parameter: true}), at)}
 	case *checker.Call:
-		out := &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteNames(n.Function, subst), Arguments: n.Arguments}
+		out := &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, at), Arguments: n.Arguments}
 		for i, arg := range n.Arguments {
-			out.Arguments[i] = rewriteNames(arg, subst)
+			out.Arguments[i] = rewriteAt(arg, shadowed, at)
 		}
 		return out
 	case *checker.Construct:
 		out := &checker.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Representation: n.Representation, Fields: n.Fields}
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteNames(f.Value, subst)
+			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
 		}
 		return out
 	case *checker.Record:
 		out := &checker.Record{ExprInfo: n.ExprInfo, Fields: n.Fields}
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteNames(f.Value, subst)
+			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
 		}
 		return out
 	case *checker.Update:
-		out := &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteNames(n.Base, subst), Fields: n.Fields}
+		out := &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteAt(n.Base, shadowed, at), Fields: n.Fields}
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteNames(f.Value, subst)
+			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
 		}
 		return out
 	case *checker.Select:
-		return &checker.Select{ExprInfo: n.ExprInfo, Value: rewriteNames(n.Value, subst), Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
+		return &checker.Select{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
 	case *checker.Unary:
-		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: rewriteNames(n.Operand, subst)}
+		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: rewriteAt(n.Operand, shadowed, at)}
 	case *checker.Binary:
-		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: rewriteNames(n.Left, subst), Right: rewriteNames(n.Right, subst)}
+		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: rewriteAt(n.Left, shadowed, at), Right: rewriteAt(n.Right, shadowed, at)}
 	case *checker.If:
-		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteNames(n.Condition, subst), Then: rewriteNames(n.Then, subst), Else: rewriteNames(n.Else, subst)}
+		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteAt(n.Condition, shadowed, at), Then: rewriteAt(n.Then, shadowed, at), Else: rewriteAt(n.Else, shadowed, at)}
 	case *checker.Match:
 		// A nested match's own arm bindings shadow the substitution, so its
 		// arms are rewritten without the outer names where they rebind.
-		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteNames(n.Value, subst), Arms: n.Arms, Representation: n.Representation}
+		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Arms: n.Arms, Representation: n.Representation}
 		out.Arms = make([]checker.Arm, len(n.Arms))
 		for i, arm := range n.Arms {
-			inner := subst
-			for _, f := range arm.Pattern.Fields {
-				if _, shadowed := inner[f.Binding.Name]; shadowed {
-					inner = copySubst(subst)
-					delete(inner, f.Binding.Name)
+			inner := shadowed
+			for _, name := range arm.Pattern.BoundNames() {
+				if !inner[name] {
+					inner = bound(map[string]bool{name: true})
 					break
 				}
 			}
-			out.Arms[i] = checker.Arm{Pattern: arm.Pattern, Body: rewriteNames(arm.Body, inner)}
+			out.Arms[i] = checker.Arm{Pattern: arm.Pattern, Body: rewriteAt(arm.Body, inner, at)}
 		}
 		return out
 	case *checker.Do:
 		out := &checker.Do{ExprInfo: n.ExprInfo, Steps: n.Steps}
 		out.Steps = make([]checker.Step, len(n.Steps))
+		inner := shadowed
+		for _, step := range n.Steps {
+			if step.Name != "" && !inner[step.Name] {
+				inner = bound(map[string]bool{step.Name: true})
+			}
+		}
 		for i, step := range n.Steps {
-			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteNames(step.Value, subst)}
+			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, at)}
 		}
 		return out
 	case *checker.Let:
-		out := &checker.Let{ExprInfo: n.ExprInfo, Bindings: n.Bindings, Body: rewriteNames(n.Body, subst)}
+		inner := shadowed
+		for _, binding := range n.Bindings {
+			if !inner[binding.Name] {
+				inner = bound(map[string]bool{binding.Name: true})
+			}
+		}
+		out := &checker.Let{ExprInfo: n.ExprInfo, Bindings: n.Bindings, Body: rewriteAt(n.Body, inner, at)}
 		for i, binding := range n.Bindings {
-			out.Bindings[i] = checker.LetBinding{Name: binding.Name, Value: rewriteNames(binding.Value, subst)}
+			out.Bindings[i] = checker.LetBinding{Name: binding.Name, Value: rewriteAt(binding.Value, shadowed, at)}
 		}
 		return out
 	case *checker.Array:
 		out := &checker.Array{ExprInfo: n.ExprInfo, Elements: make([]checker.ArrayElement, len(n.Elements))}
 		for i, element := range n.Elements {
-			out.Elements[i] = checker.ArrayElement{Value: rewriteNames(element.Value, subst), Spread: element.Spread}
+			out.Elements[i] = checker.ArrayElement{Value: rewriteAt(element.Value, shadowed, at), Spread: element.Spread}
 		}
 		return out
 	}
@@ -1182,7 +1475,26 @@ func indent(text, prefix string) string {
 func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	if loop != nil {
 		if args, ok := e.tailCall(x, loop.name); ok {
-			return append(e.assignTailArgs(args, loop.params), "continue;"), true
+			return append(e.linearTailArgs(args, loop), "continue;"), true
+		}
+		if loop.output != "" {
+			if rest, ok := x.(*checker.Name); ok {
+				if offset, found := loop.restOffsets[rest.Text]; found {
+					array, item := loop.array(rest.Text), e.temp("item")
+					return []string{
+						"for (let " + item + " = " + offset.value() + "; " + item + " < " + array + ".length; " + item + "++) " + loop.output + ".push(" + array + "[" + item + "]);",
+						"return " + loop.output + ";",
+					}, true
+				}
+			}
+			if array, ok := x.(*checker.Array); ok {
+				if stmts, converted := e.buildArrayStmts(array, loop); converted {
+					return stmts, true
+				}
+			} else if _, isArray := types.ArrayElement(x.Info().Type); isArray && !containsSelfCall(x, loop.name) {
+				value, item := e.jsWith(x, nil), e.temp("item")
+				return []string{"for (const " + item + " of " + value + ") " + loop.output + ".push(" + item + ");", "return " + loop.output + ";"}, true
+			}
 		}
 	}
 	switch n := x.(type) {
@@ -1219,6 +1531,67 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	var hoisted []string
 	text := e.jsWith(x, &hoisted)
 	return append(hoisted, "return "+text+";"), false
+}
+
+// linearCall rewrites a self call's arguments into the next loop step. A
+// consumed array parameter passed a rest keeps its own array and takes that
+// rest's offset; any other argument restarts that parameter at offset zero.
+// It returns the rewritten arguments and each consumed parameter's next offset.
+func (e *emitter) linearCall(args []checker.Expr, loop *tailContext) ([]checker.Expr, map[string]arrayOffset) {
+	values := append([]checker.Expr(nil), args...)
+	next := make(map[string]arrayOffset, len(loop.paramOffsets))
+	for param, current := range loop.paramOffsets {
+		arrayIndex := indexOf(loop.params, param)
+		if arrayIndex < 0 || arrayIndex >= len(values) {
+			continue
+		}
+		offset := noOffset
+		if sameName(values[arrayIndex], param) {
+			offset = current
+		}
+		if rest, ok := values[arrayIndex].(*checker.Name); ok {
+			if restOffset, found := loop.restOffsets[rest.Text]; found {
+				values[arrayIndex] = &rewrittenName{ExprInfo: *rest.Info(), text: loop.array(rest.Text)}
+				offset = restOffset
+			}
+		}
+		next[param] = offset
+	}
+	return values, next
+}
+
+// linearTailArgs turns a self tail call into the next loop step: the arguments
+// are reassigned and each changed offset is assigned, then the caller continues.
+func (e *emitter) linearTailArgs(args []checker.Expr, loop *tailContext) []string {
+	values, next := e.linearCall(args, loop)
+	stmts := e.assignTailArgs(values, loop.params)
+	for _, param := range loop.params {
+		if offset := next[param]; offset != loop.paramOffsets[param] {
+			stmts = append(stmts, loop.paramOffsets[param].value()+" = "+offset.value()+";")
+		}
+	}
+	return stmts
+}
+
+// buildArrayStmts pushes each element in source order. It uses a loop for spread
+// values, so a large array does not become a large argument list.
+func (e *emitter) buildArrayStmts(array *checker.Array, loop *tailContext) ([]string, bool) {
+	var out []string
+	for i, element := range array.Elements {
+		if call, ok := saturatedSelfCall(element.Value, loop.name, len(loop.params)); ok && element.Spread && i == len(array.Elements)-1 {
+			out = append(out, e.linearTailArgs(call, loop)...)
+			out = append(out, "continue;")
+			return out, true
+		}
+		value := e.jsWith(element.Value, nil)
+		if !element.Spread {
+			out = append(out, loop.output+".push("+value+");")
+			continue
+		}
+		item := e.temp("item")
+		out = append(out, "for (const "+item+" of "+value+") "+loop.output+".push("+item+");")
+	}
+	return append(out, "return "+loop.output+";"), true
 }
 
 // branchStmts emits a condition and its two results as an if/else. Each result
@@ -1300,9 +1673,22 @@ func (e *emitter) assignTailArgs(args []checker.Expr, params []string) []string 
 	}
 	out = append(out, hoisted...)
 	for i, param := range params {
-		out = append(out, param+" = "+values[i]+";")
+		if !sameName(args[i], param) {
+			out = append(out, param+" = "+values[i]+";")
+		}
 	}
 	return out
+}
+
+func sameName(expr checker.Expr, name string) bool {
+	switch identifier := expr.(type) {
+	case *checker.Name:
+		return identifier.Text == name
+	case *rewrittenName:
+		return identifier.text == name
+	default:
+		return false
+	}
 }
 
 // reachesValueMatch reports whether x's spine of matches and branches reaches a
@@ -1500,6 +1886,22 @@ var namespaceArity = map[string]map[string]int{
 func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 	head, args := flattenCall(n)
 	if name, ok := head.(*checker.Name); ok {
+		if len(e.stack) > 0 {
+			loop := &e.stack[len(e.stack)-1]
+			if name.Text == loop.name && loop.worker != "" && len(args) == len(loop.params) {
+				values, next := e.linearCall(args, loop)
+				callArgs := e.callArgs(values, stmts)
+				for _, param := range loop.params {
+					if offset, consumed := next[param]; consumed {
+						callArgs = append(callArgs, offset.value())
+					}
+				}
+				if loop.output != "" {
+					callArgs = append(callArgs, loop.output)
+				}
+				return loop.worker + "(" + strings.Join(callArgs, ", ") + ")"
+			}
+		}
 		// A foreign member comes first: its declaration is the promise the whole
 		// boundary is built on, so it outranks the intrinsics a program could
 		// shadow by declaring a member under a runtime name.
@@ -2011,7 +2413,7 @@ func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
 	}
 	var b strings.Builder
 	b.WriteString(before)
-	for _, line := range e.arrayMatch(n, target, func(arm checker.Arm) []string {
+	for _, line := range e.arrayMatch(n, target, nil, func(arm checker.Arm) []string {
 		value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
 		return append(patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
 	}) {

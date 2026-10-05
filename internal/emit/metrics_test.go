@@ -29,6 +29,8 @@ func TestEmitCorpusMetrics(t *testing.T) {
 	sort.Strings(paths)
 
 	var total metricCounts
+	var existing metricCounts
+	var linearProgram metricCounts
 	skipped := 0
 	fmt.Println("module\thelper_refs\tnesting\tbytes")
 	for _, path := range paths {
@@ -59,10 +61,25 @@ func TestEmitCorpusMetrics(t *testing.T) {
 			total.nesting = counts.nesting
 		}
 		total.bytes += counts.bytes
+		if filepath.Base(path) == "linear-array-workers.quill" {
+			linearProgram.bytes += counts.bytes
+			linearProgram.helpers += counts.helpers
+			if counts.nesting > linearProgram.nesting {
+				linearProgram.nesting = counts.nesting
+			}
+		} else {
+			existing.helpers += counts.helpers
+			existing.bytes += counts.bytes
+			if counts.nesting > existing.nesting {
+				existing.nesting = counts.nesting
+			}
+		}
 		fmt.Printf("%s\t%d\t%d\t%d\n", filepath.Base(path), counts.helpers, counts.nesting, counts.bytes)
 	}
 	t.Logf("skipped %d source files that do not parse or check", skipped)
 	fmt.Printf("TOTAL\t%d\t%d\t%d\n", total.helpers, total.nesting, total.bytes)
+	fmt.Printf("EXISTING-CORPUS\t%d\t%d\t%d\n", existing.helpers, existing.nesting, existing.bytes)
+	fmt.Printf("LINEAR-PROGRAM\t%d\t%d\t%d\n", linearProgram.helpers, linearProgram.nesting, linearProgram.bytes)
 }
 
 // TestD40PureGoldensRunUnderNode runs the goldens that today's runtime can already

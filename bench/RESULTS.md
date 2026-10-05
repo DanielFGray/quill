@@ -174,3 +174,96 @@ This synthetic workload measures the cost of the new list combinator, not applic
 | all-nullary type, string union | 12.9 | 28.0 | 8.0 |
 
 Flat values retain 3.7× fewer bytes and match 4.0× faster. The string union allocates nothing per value. The match site over three field-carrying constructors sees three hidden classes, so it is polymorphic; the flat figure already includes that cost.
+
+## Linear array rest workers (D42.7)
+
+The source is `regress/linear-array-workers.quill`. The compiler timing command
+was `go test ./program/ -run 'Compiler|Types' -count=1`. Node v26.3.0 ran the
+emitted array functions. Each cell below is the median of nine interleaved runs.
+The runner makes two warm-up calls before it times each case.
+
+### Compiler test time
+
+Three alternating runs per tree, so neither tree owns a quiet period. The load
+column lists the one, five, and fifteen minute averages from `uptime` before
+each run. The raw per-run logs are `rest-compiler-measure.log.*`.
+
+| Tree | Run 1 | Run 2 | Run 3 | Load averages by run |
+| --- | ---: | ---: | ---: | --- |
+| `af62bbd` | 15.9 s | 15.1 s | 18.5 s | 2.42, 2.52, 2.59; 3.51, 2.76, 2.66; 3.70, 2.86, 2.70 |
+| Updated | 15.4 s | 16.9 s | 16.0 s | 2.56, 2.54, 2.59; 3.32, 2.75, 2.66; 4.21, 3.04, 2.76 |
+
+Run 1 of the updated tree failed in `TestCompilerTypesRecursionMeasurements/descent`
+with `boundary was not repeatable: pass at 8943=false; pass at 8944=false`. That
+probe binary-searches the last depth a non-tail structural descent survives, then
+re-measures both sides of the boundary, and a depth near the edge of the stack
+passes or fails according to what else the process already holds. Run alone six
+times in each tree, it passed at 8,943 and failed at 8,944 in five of six runs per
+tree, and gave the same non-repeatable message once per tree. The boundary is
+8,943 in both trees, so the rewrite does not move it. The other two updated runs
+passed, and the later full Go gate passed.
+
+### Emitted array programs
+
+The runner checks the returned value for each case. A trial that produced no
+number is counted as failed and never folded into a median. One-minute load
+average ranged from 3.31 to 3.68 during these measurements.
+
+| Elements | Operation | HEAD median | Updated median |
+| ---: | --- | ---: | ---: |
+| 1,000 | sum | 0.637 ms | 0.006 ms |
+| 1,000 | map | 4.120 ms | 0.078 ms |
+| 1,000 | filter | 1.451 ms | 0.067 ms |
+| 1,000 | removeMatching | 3.806 ms | 0.068 ms |
+| 10,000 | sum | 37.045 ms | 0.027 ms |
+| 10,000 | map | stack overflow, 9/9 runs | 0.477 ms |
+| 10,000 | filter | 331.298 ms | 0.631 ms |
+| 10,000 | removeMatching | stack overflow, 9/9 runs | 0.471 ms |
+| 100,000 | sum | 12,343.4 ms | 0.215 ms |
+| 100,000 | map | heap limit, 9/9 runs | 3.332 ms |
+| 100,000 | filter | heap limit, 9/9 runs | 3.051 ms |
+| 100,000 | removeMatching | heap limit, 9/9 runs | 3.542 ms |
+
+HEAD map and removeMatching at 10,000 elements overflowed the stack in all nine
+runs, and every HEAD case at 100,000 aborted with a core dump, which is the
+out-of-memory kill of the array copy, not a JavaScript exception.
+
+`removeMatching` is `[h, ...rest] -> if drop(h) then rest else [h, ...go(rest)]`.
+Its base case is the rest itself, so every step that keeps an element used to copy
+the whole remaining tail: the result is one element shorter than the input, yet
+HEAD overflows the heap on it at 100,000. The worker pushes the base case from its
+offset and copies nothing. `bench/linear/check-remove-matching.mjs <module>` checks
+that on an emitted module, by reading the worker's text and by running it at
+100,000 against the source's result. Against the updated module it passes; against
+the HEAD module it reports the slice, the dead rest binding, and the missing
+offset push.
+
+Compile the source with `bench/linear/emit.go` from each tree, then pass both
+modules and `bench/linear/run.mjs` to `bench/linear/measure.sh` to repeat the
+matrix and `bench/linear/summarize.sh` to reduce the log to the table.
+
+### Emitted size
+
+`TestEmitCorpusMetrics` reports 52,651 bytes for the existing corpus and 4,107
+bytes for the new regression program, 56,758 bytes together. Both report 668
+helper references and maximum nesting depth 19. The existing corpus grew by 626
+bytes at `af62bbd`, and `program/compiler/types/types.quill` accounts for most of
+it: nine of its functions now compile to module-level workers, and each worker's
+wrapper is one line where the body used to be one function.
+
+The emitted types.quill is 86,026 bytes at HEAD and 89,354 after the rewrite.
+
+Dropping the eager rest binding left one `.slice(` in the emitted types.quill, in
+`entriesMatch`, which is the one function the rewrite does not take: it reads its
+scrutinee `a` at `arrayLen(a)`, so the worker would have no single array to walk.
+`removeMatching` and `removeEntry` hold none.
+
+### Unsupported array sites
+
+`internal/emit/testdata/linear-optimization-sites.txt` pins the remaining
+recursive rest sites in `program/compiler/types/types.quill` and
+`program/geometry/*.quill`. One site remains, in `entriesMatch`: the reason is
+that the scrutinee parameter is read outside the match scrutinee, at
+`arrayLen(a)`, so the worker has no single array to walk. The geometry files have
+checker diagnostics, so their functions are inventoried but not run; none of them
+holds a site.
