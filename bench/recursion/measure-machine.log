@@ -1,0 +1,463 @@
+{
+  "correctness": "pass",
+  "node": "v26.3.0"
+}
+{
+  "boundaries": {
+    "baselineConsumer": {
+      "lastPass": 4312,
+      "firstFail": 4313
+    },
+    "baselineBuilder": {
+      "lastPass": 10429,
+      "firstFail": 10430
+    }
+  }
+}
+rounds=9 samplesPerRound=3 cells=54 node=v26.3.0
+start: load average: 2.92/3.25/3.26
+round 1: load average: 2.77/3.21/3.25
+round 5: load average: 2.77/3.21/3.25
+round 9: load average: 2.95/3.24/3.26
+end: load average: 2.95/3.24/3.26
+{
+  "preflight": {
+    "baseline/consumerAgree/300": "pass",
+    "baseline/consumerAgree/2000": "pass",
+    "baseline/consumerAgree/20000": "overflows (see boundaries)",
+    "baseline/consumerAgree/200000": "overflows (see boundaries)",
+    "baseline/consumerRefuse/300": "pass",
+    "baseline/consumerRefuse/2000": "pass",
+    "baseline/consumerRefuse/20000": "overflows (see boundaries)",
+    "baseline/consumerRefuse/200000": "overflows (see boundaries)",
+    "baseline/build/300": "pass",
+    "baseline/build/2000": "pass",
+    "baseline/build/20000": "overflows (see boundaries)",
+    "baseline/build/200000": "overflows (see boundaries)",
+    "retry/consumerAgree/300": "pass",
+    "retry/consumerAgree/2000": "pass",
+    "retry/consumerAgree/20000": "pass",
+    "retry/consumerAgree/200000": "pass",
+    "retry/consumerRefuse/300": "pass",
+    "retry/consumerRefuse/2000": "pass",
+    "retry/consumerRefuse/20000": "pass",
+    "retry/consumerRefuse/200000": "pass",
+    "retry/build/300": "pass",
+    "retry/build/2000": "pass",
+    "retry/build/20000": "pass",
+    "retry/build/200000": "pass",
+    "cps/consumerAgree/300": "pass",
+    "cps/consumerAgree/2000": "pass",
+    "cps/consumerAgree/20000": "pass",
+    "cps/consumerAgree/200000": "pass",
+    "cps/consumerRefuse/300": "pass",
+    "cps/consumerRefuse/2000": "pass",
+    "cps/consumerRefuse/20000": "pass",
+    "cps/consumerRefuse/200000": "pass",
+    "cps/build/300": "pass",
+    "cps/build/2000": "pass",
+    "cps/build/20000": "pass",
+    "cps/build/200000": "pass",
+    "machine/consumerAgree/300": "pass",
+    "machine/consumerAgree/2000": "pass",
+    "machine/consumerAgree/20000": "pass",
+    "machine/consumerAgree/200000": "pass",
+    "machine/consumerRefuse/300": "pass",
+    "machine/consumerRefuse/2000": "pass",
+    "machine/consumerRefuse/20000": "pass",
+    "machine/consumerRefuse/200000": "pass",
+    "machine/build/300": "pass",
+    "machine/build/2000": "pass",
+    "machine/build/20000": "pass",
+    "machine/build/200000": "pass",
+    "depthCounter/consumerAgree/300": "pass",
+    "depthCounter/consumerAgree/2000": "pass",
+    "depthCounter/consumerAgree/20000": "pass",
+    "depthCounter/consumerAgree/200000": "pass",
+    "depthCounter/consumerRefuse/300": "pass",
+    "depthCounter/consumerRefuse/2000": "pass",
+    "depthCounter/consumerRefuse/20000": "pass",
+    "depthCounter/consumerRefuse/200000": "pass",
+    "depthCounter/build/300": "pass",
+    "depthCounter/build/2000": "pass",
+    "depthCounter/build/20000": "pass",
+    "depthCounter/build/200000": "pass"
+  },
+  "table": {
+    "baseline/consumerAgree/300": {
+      "n": 9,
+      "median": 0.033,
+      "min": 0.029,
+      "max": 0.043
+    },
+    "baseline/consumerAgree/2000": {
+      "n": 9,
+      "median": 0.235,
+      "min": 0.192,
+      "max": 0.387
+    },
+    "baseline/consumerRefuse/300": {
+      "n": 9,
+      "median": 0.032,
+      "min": 0.027,
+      "max": 0.062
+    },
+    "baseline/consumerRefuse/2000": {
+      "n": 9,
+      "median": 0.216,
+      "min": 0.184,
+      "max": 0.398
+    },
+    "baseline/build/300": {
+      "n": 9,
+      "median": 0.005,
+      "min": 0.004,
+      "max": 0.009
+    },
+    "baseline/build/2000": {
+      "n": 9,
+      "median": 0.035,
+      "min": 0.031,
+      "max": 0.059
+    },
+    "retry/consumerAgree/300": {
+      "n": 9,
+      "median": 0.033,
+      "min": 0.028,
+      "max": 0.064
+    },
+    "retry/consumerAgree/2000": {
+      "n": 9,
+      "median": 0.221,
+      "min": 0.186,
+      "max": 0.319
+    },
+    "retry/consumerAgree/20000": {
+      "n": 9,
+      "median": 3.314,
+      "min": 2.967,
+      "max": 4.074
+    },
+    "retry/consumerAgree/200000": {
+      "n": 9,
+      "median": 24.916,
+      "min": 21.432,
+      "max": 27.108
+    },
+    "retry/consumerRefuse/300": {
+      "n": 9,
+      "median": 0.033,
+      "min": 0.031,
+      "max": 0.041
+    },
+    "retry/consumerRefuse/2000": {
+      "n": 9,
+      "median": 0.228,
+      "min": 0.205,
+      "max": 0.258
+    },
+    "retry/consumerRefuse/20000": {
+      "n": 9,
+      "median": 3.161,
+      "min": 2.988,
+      "max": 3.536
+    },
+    "retry/consumerRefuse/200000": {
+      "n": 9,
+      "median": 22.341,
+      "min": 21.122,
+      "max": 29.858
+    },
+    "retry/build/300": {
+      "n": 9,
+      "median": 0.005,
+      "min": 0.005,
+      "max": 0.007
+    },
+    "retry/build/2000": {
+      "n": 9,
+      "median": 0.041,
+      "min": 0.032,
+      "max": 0.056
+    },
+    "retry/build/20000": {
+      "n": 9,
+      "median": 1.201,
+      "min": 1.005,
+      "max": 1.713
+    },
+    "retry/build/200000": {
+      "n": 9,
+      "median": 2.088,
+      "min": 1.849,
+      "max": 2.618
+    },
+    "cps/consumerAgree/300": {
+      "n": 9,
+      "median": 0.029,
+      "min": 0.028,
+      "max": 0.035
+    },
+    "cps/consumerAgree/2000": {
+      "n": 9,
+      "median": 0.198,
+      "min": 0.182,
+      "max": 0.237
+    },
+    "cps/consumerAgree/20000": {
+      "n": 9,
+      "median": 2.058,
+      "min": 1.897,
+      "max": 2.845
+    },
+    "cps/consumerAgree/200000": {
+      "n": 9,
+      "median": 21.875,
+      "min": 20.605,
+      "max": 29.466
+    },
+    "cps/consumerRefuse/300": {
+      "n": 9,
+      "median": 0.028,
+      "min": 0.026,
+      "max": 0.037
+    },
+    "cps/consumerRefuse/2000": {
+      "n": 9,
+      "median": 0.183,
+      "min": 0.166,
+      "max": 0.231
+    },
+    "cps/consumerRefuse/20000": {
+      "n": 9,
+      "median": 1.9,
+      "min": 1.836,
+      "max": 2.478
+    },
+    "cps/consumerRefuse/200000": {
+      "n": 9,
+      "median": 20.497,
+      "min": 18.328,
+      "max": 23.562
+    },
+    "cps/build/300": {
+      "n": 9,
+      "median": 0.001,
+      "min": 0.001,
+      "max": 0.006
+    },
+    "cps/build/2000": {
+      "n": 9,
+      "median": 0.009,
+      "min": 0.008,
+      "max": 0.035
+    },
+    "cps/build/20000": {
+      "n": 9,
+      "median": 0.097,
+      "min": 0.082,
+      "max": 0.161
+    },
+    "cps/build/200000": {
+      "n": 9,
+      "median": 1.017,
+      "min": 0.916,
+      "max": 1.136
+    },
+    "machine/consumerAgree/300": {
+      "n": 9,
+      "median": 0.03,
+      "min": 0.027,
+      "max": 0.049
+    },
+    "machine/consumerAgree/2000": {
+      "n": 9,
+      "median": 0.21,
+      "min": 0.181,
+      "max": 0.333
+    },
+    "machine/consumerAgree/20000": {
+      "n": 9,
+      "median": 2.219,
+      "min": 2.091,
+      "max": 3.013
+    },
+    "machine/consumerAgree/200000": {
+      "n": 9,
+      "median": 27.825,
+      "min": 23.773,
+      "max": 38.163
+    },
+    "machine/consumerRefuse/300": {
+      "n": 9,
+      "median": 0.032,
+      "min": 0.028,
+      "max": 0.049
+    },
+    "machine/consumerRefuse/2000": {
+      "n": 9,
+      "median": 0.213,
+      "min": 0.194,
+      "max": 0.244
+    },
+    "machine/consumerRefuse/20000": {
+      "n": 9,
+      "median": 2.323,
+      "min": 2.035,
+      "max": 2.534
+    },
+    "machine/consumerRefuse/200000": {
+      "n": 9,
+      "median": 27.343,
+      "min": 24.87,
+      "max": 32.337
+    },
+    "machine/build/300": {
+      "n": 9,
+      "median": 0.004,
+      "min": 0.003,
+      "max": 0.025
+    },
+    "machine/build/2000": {
+      "n": 9,
+      "median": 0.027,
+      "min": 0.024,
+      "max": 0.052
+    },
+    "machine/build/20000": {
+      "n": 9,
+      "median": 0.288,
+      "min": 0.259,
+      "max": 0.412
+    },
+    "machine/build/200000": {
+      "n": 9,
+      "median": 4.318,
+      "min": 3.363,
+      "max": 4.939
+    },
+    "depthCounter/consumerAgree/300": {
+      "n": 9,
+      "median": 0.038,
+      "min": 0.036,
+      "max": 0.113
+    },
+    "depthCounter/consumerAgree/2000": {
+      "n": 9,
+      "median": 0.18,
+      "min": 0.172,
+      "max": 0.31
+    },
+    "depthCounter/consumerAgree/20000": {
+      "n": 9,
+      "median": 1.611,
+      "min": 1.533,
+      "max": 2.374
+    },
+    "depthCounter/consumerAgree/200000": {
+      "n": 9,
+      "median": 16.659,
+      "min": 15.734,
+      "max": 18.665
+    },
+    "depthCounter/consumerRefuse/300": {
+      "n": 9,
+      "median": 0.036,
+      "min": 0.033,
+      "max": 0.04
+    },
+    "depthCounter/consumerRefuse/2000": {
+      "n": 9,
+      "median": 0.171,
+      "min": 0.16,
+      "max": 0.195
+    },
+    "depthCounter/consumerRefuse/20000": {
+      "n": 9,
+      "median": 1.574,
+      "min": 1.513,
+      "max": 1.687
+    },
+    "depthCounter/consumerRefuse/200000": {
+      "n": 9,
+      "median": 16.376,
+      "min": 15.461,
+      "max": 17.939
+    },
+    "depthCounter/build/300": {
+      "n": 9,
+      "median": 0.006,
+      "min": 0.005,
+      "max": 0.009
+    },
+    "depthCounter/build/2000": {
+      "n": 9,
+      "median": 0.039,
+      "min": 0.037,
+      "max": 0.059
+    },
+    "depthCounter/build/20000": {
+      "n": 9,
+      "median": 0.134,
+      "min": 0.126,
+      "max": 0.186
+    },
+    "depthCounter/build/200000": {
+      "n": 9,
+      "median": 1.108,
+      "min": 0.92,
+      "max": 1.272
+    }
+  },
+  "ratios": {
+    "retry/consumerAgree/300 vs baseline": 1,
+    "cps/consumerAgree/300 vs baseline": 0.88,
+    "machine/consumerAgree/300 vs baseline": 0.91,
+    "depthCounter/consumerAgree/300 vs baseline": 1.15,
+    "retry/consumerAgree/2000 vs baseline": 0.94,
+    "cps/consumerAgree/2000 vs baseline": 0.84,
+    "machine/consumerAgree/2000 vs baseline": 0.89,
+    "depthCounter/consumerAgree/2000 vs baseline": 0.77,
+    "retry/consumerAgree/20000 vs cps": 1.61,
+    "machine/consumerAgree/20000 vs cps": 1.08,
+    "depthCounter/consumerAgree/20000 vs cps": 0.78,
+    "retry/consumerAgree/200000 vs cps": 1.14,
+    "machine/consumerAgree/200000 vs cps": 1.27,
+    "depthCounter/consumerAgree/200000 vs cps": 0.76,
+    "retry/consumerRefuse/300 vs baseline": 1.03,
+    "cps/consumerRefuse/300 vs baseline": 0.88,
+    "machine/consumerRefuse/300 vs baseline": 1,
+    "depthCounter/consumerRefuse/300 vs baseline": 1.13,
+    "retry/consumerRefuse/2000 vs baseline": 1.06,
+    "cps/consumerRefuse/2000 vs baseline": 0.85,
+    "machine/consumerRefuse/2000 vs baseline": 0.99,
+    "depthCounter/consumerRefuse/2000 vs baseline": 0.79,
+    "retry/consumerRefuse/20000 vs cps": 1.66,
+    "machine/consumerRefuse/20000 vs cps": 1.22,
+    "depthCounter/consumerRefuse/20000 vs cps": 0.83,
+    "retry/consumerRefuse/200000 vs cps": 1.09,
+    "machine/consumerRefuse/200000 vs cps": 1.33,
+    "depthCounter/consumerRefuse/200000 vs cps": 0.8,
+    "retry/build/300 vs baseline": 1,
+    "cps/build/300 vs baseline": 0.2,
+    "machine/build/300 vs baseline": 0.8,
+    "depthCounter/build/300 vs baseline": 1.2,
+    "retry/build/2000 vs baseline": 1.17,
+    "cps/build/2000 vs baseline": 0.26,
+    "machine/build/2000 vs baseline": 0.77,
+    "depthCounter/build/2000 vs baseline": 1.11,
+    "retry/build/20000 vs cps": 12.38,
+    "machine/build/20000 vs cps": 2.97,
+    "depthCounter/build/20000 vs cps": 1.38,
+    "retry/build/200000 vs cps": 2.05,
+    "machine/build/200000 vs cps": 4.25,
+    "depthCounter/build/200000 vs cps": 1.09
+  },
+  "depths": [
+    300,
+    2000,
+    20000,
+    200000
+  ],
+  "rounds": 9
+}

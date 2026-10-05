@@ -1,0 +1,16 @@
+{
+  "sizes": {
+    "baseline": 113,
+    "machineBaseline": 133,
+    "depth": 502,
+    "trampoline": 337,
+    "cps": 304,
+    "machine": 749,
+    "machineBuilder": 381,
+    "trmcBuilder": 322,
+    "retry": 606,
+    "trmcBuilderPlain": 107
+  },
+  "machineBaselinePlusHalfBudget": 194,
+  "machineWithinPlusHalf": false
+}

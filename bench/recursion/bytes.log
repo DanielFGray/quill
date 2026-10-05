@@ -1,0 +1,9 @@
+{
+  "baseline": 113,
+  "depth": 502,
+  "trampoline": 337,
+  "cps": 304,
+  "trmcBuilder": 322,
+  "retry": 606,
+  "trmcBuilderPlain": 107
+}

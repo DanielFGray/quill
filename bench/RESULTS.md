@@ -267,3 +267,287 @@ that the scrutinee parameter is read outside the match scrutinee, at
 `arrayLen(a)`, so the worker has no single array to walk. The geometry files have
 checker diagnostics, so their functions are inventoried but not run; none of them
 holds a site.
+
+## D40b.1. Stack-safe recursion
+
+[D40b.1](doc/design.md) (lines 830–861) chooses a stack-safety strategy for pure non-tail
+recursion by measurement. Three candidates were measured in `bench/recursion/`: the
+**state machine** (defunctionalised continuations, D40b.1's first candidate), **retry-on-overflow**
+(plain recursion retried on the state machine, D40b.1's second candidate), and a **depth
+counter** (counter + iterative slow path, the basic Stopify shape without heap frame capture).
+A fourth candidate — Stopify capture (frames saved to the heap via exception unwind, Baxter et
+al. PLDI 2018) — was not built: item 2 showed the retry's try/catch is reliable in all three
+engines, so item 3's gate ("only add c-capture.mjs if item 2 shows catch unreliable") did
+not fire.
+
+### Candidates
+
+| Candidate | Mechanism | Shallow cost | Overflow behaviour |
+|---|---|---|---|
+| Baseline (plain recursion) | six mutually recursive functions, one frame per level | 1× | overflows at the host limit |
+| Mechanical machine | one switch driver and tagged continuation frames, directly translated from baseline | see correction run | never overflows |
+| Hand-optimised machine (`c-cps.mjs`) | stages merged and builder rewritten as a bottom-up loop | upper bound only | never overflows |
+| Retry-on-overflow | baseline wrapped in try/catch at entry; on overflow runs the hand-optimised machine | one extra entry frame | catches any overflow, re-runs on the machine |
+| Depth counter | counter per function; past LIMIT runs an iterative slow path | increment + compare + try/finally per call | switches to slow path before overflow in measured engines |
+
+The harness models the unifier's consumer (a six-stage descent with post-processing, 6 frames per
+level) and builder (one frame per level, one allocation constructed on return). See
+`bench/recursion/chain.mjs` for the shapes.
+
+### Node timing
+
+`bench/recursion/measure.mjs`. Node v26.3.0 on the same Intel Core i7-8665U laptop as the
+runtime benchmarks above. Interleaved median of 9 rounds, 3 samples per round; load average at
+start 0.71, 0.77, 1.47. Correctness gated before timing — every cell is checked against the
+baseline's accumulator hash (`h`) and level count. At depths where the baseline overflows, the
+cell is marked with an em-dash. The retry cell times the failed plain attempt plus the machine
+rerun, because that is the call the entry makes.
+
+The baseline overflows at 4,312 levels on the consumer (6 frames per level = 25,872 frames)
+and 10,429 on the builder (1 frame per level).
+
+#### consumerAgree (six-stage descent with post-processing)
+
+| Depth | Baseline | Retry | State machine | Depth counter |
+|---|---:|---:|---:|---:|
+| 300 | 0.023 (0.022–0.037) | 0.026 (0.022–0.043) | 0.020 (0.019–0.033) | 0.025 (0.024–0.063) |
+| 2,000 | 0.152 (0.149–0.322) | 0.163 (0.149–0.196) | 0.142 (0.133–0.175) | 0.130 (0.113–0.211) |
+| 20,000 | — | 2.403 (2.326–2.757) | 1.543 (1.439–2.048) | 1.150 (1.092–1.670) |
+| 200,000 | — | 19.169 (17.279–20.673) | 17.539 (16.857–20.288) | 12.401 (11.951–12.571) |
+
+At shallow depths the state machine is already faster than baseline (0.87× at 300, 0.93× at
+2,000). The depth counter overtakes it at overflow depths (0.75× at 20,000, 0.71× at 200,000)
+by iterating only the levels past its LIMIT (400). The retry re-runs the failed attempt first:
+1.56× the state machine at 20,000, narrowing to 1.09× at 200,000 as the machine run dominates.
+
+#### consumerRefuse (six-stage descent with mismatched leaf)
+
+| Depth | Baseline | Retry | State machine | Depth counter |
+|---|---:|---:|---:|---:|
+| 300 | 0.022 (0.022–0.029) | 0.026 (0.022–0.035) | 0.020 (0.019–0.028) | 0.027 (0.024–0.043) |
+| 2,000 | 0.152 (0.147–0.218) | 0.163 (0.147–0.217) | 0.134 (0.128–0.155) | 0.115 (0.112–0.190) |
+| 20,000 | — | 2.389 (2.305–2.628) | 1.522 (1.365–1.830) | 1.147 (1.103–1.311) |
+| 200,000 | — | 17.201 (15.948–18.981) | 16.259 (15.213–17.730) | 11.879 (11.689–13.464) |
+
+Same pattern as consumerAgree.
+
+#### build (one frame per level, objects constructed on return)
+
+| Depth | Baseline | Retry | State machine | Depth counter |
+|---|---:|---:|---:|---:|
+| 300 | 0.004 (0.003–0.004) | 0.003 (0.003–0.006) | 0.001 (0.001–0.001) | 0.004 (0.004–0.005) |
+| 2,000 | 0.024 (0.023–0.056) | 0.029 (0.023–0.041) | 0.007 (0.006–0.008) | 0.027 (0.026–0.031) |
+| 20,000 | — | 0.874 (0.807–1.063) | 0.073 (0.070–0.100) | 0.098 (0.095–0.189) |
+| 200,000 | — | 1.744 (1.574–1.903) | 0.835 (0.774–0.924) | 0.850 (0.805–0.870) |
+
+The state machine is 4× faster than baseline at depth 300 (0.001 ms vs. 0.004 ms, ratio 0.25×).
+This is the same algorithm — both build a chain of N nested `{ t:'F', d:BOOL, c:... }` nodes over
+INT, verified by `builderOk` — but the state machine uses a loop while baseline uses recursive
+calls. The 4× gap is the cost of frame allocation and return-address management on every level:
+at depth 300 the baseline performs 300 function calls; the state machine performs zero. The
+baseline build is not quadratic copying or any other algorithm; no harness fix is needed.
+
+At 20,000 the retry pays the full failed attempt (10,429 levels of recursion before the machine
+restarts) for 11.97× the state machine. The depth counter switches at its LIMIT and stays within
+1.34×, converging to 1.02× at 200,000.
+
+#### Speed summary
+
+At shallow depths (ratio vs. baseline, where baseline runs):
+
+| Candidate | consumerAgree 300 | consumerAgree 2,000 | consumerRefuse 300 | consumerRefuse 2,000 | build 300 | build 2,000 |
+|---|---|---|---|---|---|---|
+| Retry | 1.13× | 1.07× | 1.18× | 1.07× | 0.75× | 1.21× |
+| State machine | 0.87× | 0.93× | 0.91× | 0.88× | 0.25× | 0.29× |
+| Depth counter | 1.09× | 0.86× | 1.23× | 0.76× | 1.00× | 1.13× |
+
+At overflow depths (ratio vs. state machine, since baseline overflows):
+
+| Candidate | consumerAgree 20,000 | consumerAgree 200,000 | consumerRefuse 20,000 | consumerRefuse 200,000 | build 20,000 | build 200,000 |
+|---|---|---|---|---|---|---|
+| Retry | 1.56× | 1.09× | 1.57× | 1.06× | 11.97× | 2.09× |
+| Depth counter | 0.75× | 0.71× | 0.75× | 0.73× | 1.34× | 1.02× |
+
+The hand-optimised CPS upper bound is faster than baseline at every shallow depth. The depth
+counter is faster than that upper bound at overflow depths but slower at some shallow depths.
+The retry is slower than baseline at shallow consumer depths and far slower at overflow depths
+where the failed attempt dominates. These statements describe the earlier hand-optimised run;
+the mechanical correction run follows below.
+
+### CORRECTION ROUND 1: mechanical machine
+
+`c-machine.mjs` translates the baseline call stages into switch states. Each non-tail call saves
+its live values in a tagged frame; one value register carries returns. The builder also uses
+tagged frames and constructs each node while unwinding. It does not merge stages or replace the
+builder with a bottom-up loop. `c-cps.mjs` remains the hand-optimised upper bound. The earlier
+measurements above stand for that upper bound. The correction run adds the mechanical candidate
+beside baseline, retry, CPS and depth counter.
+
+Node v26.3.0, Intel Core i7-8665U, interleaved median of 9 rounds and 3 samples per round.
+Load average: 2.92/3.25/3.26 at start and 2.95/3.24/3.26 at end. Ratios are against the
+contemporaneous baseline at shallow depths, and against the hand-optimised machine at overflow
+depths. Values are milliseconds, with min–max in parentheses.
+
+| Workload / depth | Baseline | Retry | Hand CPS | Mechanical machine | Depth counter |
+|---|---:|---:|---:|---:|---:|
+| consumerAgree 300 | 0.033 | 0.033 | 0.029 | 0.030 | 0.038 |
+| consumerAgree 2,000 | 0.235 | 0.221 | 0.198 | 0.210 | 0.180 |
+| consumerAgree 20,000 | overflow | 3.314 | 2.058 | 2.219 | 1.611 |
+| consumerAgree 200,000 | overflow | 24.916 | 21.875 | 27.825 | 16.659 |
+| consumerRefuse 300 | 0.032 | 0.033 | 0.028 | 0.032 | 0.036 |
+| consumerRefuse 2,000 | 0.216 | 0.228 | 0.183 | 0.213 | 0.171 |
+| consumerRefuse 20,000 | overflow | 3.161 | 1.900 | 2.323 | 1.574 |
+| consumerRefuse 200,000 | overflow | 22.341 | 20.497 | 27.343 | 16.376 |
+| build 300 | 0.005 | 0.005 | 0.001 | 0.004 | 0.006 |
+| build 2,000 | 0.035 | 0.041 | 0.009 | 0.027 | 0.039 |
+| build 20,000 | overflow | 1.201 | 0.097 | 0.288 | 0.134 |
+| build 200,000 | overflow | 2.088 | 1.017 | 4.318 | 1.108 |
+
+The mechanical machine is not slower than baseline at the measured shallow depths. Consumer
+results are equal or modestly faster, while build is faster. At overflow depths it is slower
+than the hand-optimised upper bound, especially for build. This makes the earlier hand-machine
+recommendation invalid as an emitter choice; the correction data does not choose among the
+mechanical machine, retry, or plain recursion with the `rec` marker and warning.
+
+The correction run also gives the required shallow costs for the other options:
+
+| Candidate / workload | 300 | 2,000 |
+|---|---:|---:|
+| Retry / consumerAgree | 1.00× baseline | 0.94× baseline |
+| Retry / consumerRefuse | 1.03× baseline | 1.06× baseline |
+| Retry / build | 1.00× baseline | 1.17× baseline |
+| Depth counter / consumerAgree | 1.15× baseline | 0.77× baseline |
+| Depth counter / consumerRefuse | 1.13× baseline | 0.79× baseline |
+| Depth counter / build | 1.20× baseline | 1.11× baseline |
+| Plain recursion with `rec` warning path | 1.00× baseline | 1.00× baseline |
+
+### Browser reliability
+
+`bench/recursion/reliability.mjs` via Playwright 1.63.0, headless Chromium (V8), Firefox
+(SpiderMonkey), and WebKit (JavaScriptCore). The page script measures overflow depth, runs 1,000
+caught-overflow repetitions, tests catch reliability inside deep callees and builtin callbacks,
+checks post-overflow correctness, and verifies try/finally unwinding.
+
+#### Overflow depth per engine
+
+The harness has two frame shapes: the six-stage consumer (6 frames per level) and the builder
+(1 frame per level).
+
+| Engine | Consumer boundary | Builder boundary |
+|---|---:|---:|
+| V8 (Chromium) | 4,279 | 12,404 |
+| SpiderMonkey (Firefox) | 13,008 | 23,417 |
+| JavaScriptCore (WebKit) | 5,119 | 49,151 |
+
+V8 has the smallest consumer stack; SpiderMonkey the largest. The depth counter's LIMIT (400
+levels, 2,400 frames for the consumer) sits well below every boundary. Engine elapsed time:
+V8 4.4 s; SpiderMonkey 33.9 s; JavaScriptCore 11.5 s. Load: V8 0.59/0.70/1.56; SpiderMonkey
+1.25/0.87/1.58; JavaScriptCore 1.21/0.87/1.57.
+
+#### Catch reliability — 1,000 repetitions
+
+| Engine | Consumer caught | Consumer correct | Builder correct | Consumer test depth | Builder test depth |
+|---|---|---|---|---|---|
+| V8 | 1000/1000 | 1000/1000 | 1000/1000 | 12,837 | 37,212 |
+| SpiderMonkey | 1000/1000 | 1000/1000 | 1000/1000 | 39,024 | 70,251 |
+| JavaScriptCore | 1000/1000 | 1000/1000 | 1000/1000 | 15,357 | 147,453 |
+
+Every engine caught the overflow on the first try, 1,000 out of 1,000, with zero errors. Test
+depths are 3× the measured boundary (with doubling if needed) to confirm overflow after JIT
+warmup. Load at start of run is in the table above.
+
+#### Catch location reliability
+
+| Scenario | V8 | SpiderMonkey | JavaScriptCore |
+|---|---|---|---|
+| Deep callee (recursive descent) | ✓ | ✓ | ✓ |
+| Inside Array.prototype.map callback | ✓ | ✓ | ✓ |
+| Inside Array.prototype.sort callback | ✓ | ✓ | ✓ |
+| Inside a getter | ✓ | ✓ | ✓ |
+
+All three engines catch the overflow in every callback context. The retry candidate inherits
+this reliability: its try/catch wraps the entire group entry, so it fires whether the overflow
+originates in the group's own recursion or in a callback the group invokes.
+
+#### Post-overflow correctness
+
+After a caught overflow, the engine runs normal code:
+
+| Check | V8 | SpiderMonkey | JavaScriptCore |
+|---|---|---|---|
+| Integer arithmetic (1+2=3, 10×10=100, …) | ✓ | ✓ | ✓ |
+| Shallow consume (depth 300) | ✓ | ✓ | ✓ |
+| Shallow build (depth 200) | ✓ | ✓ | ✓ |
+| Recursive Fibonacci(20) = 6765 | ✓ | ✓ | ✓ |
+
+#### try/finally unwinding (2d)
+
+| Engine | Overflow caught | State correct | Final state |
+|---|---|---|---|
+| V8 | ✓ | ✓ | 0 |
+| SpiderMonkey | ✓ | ✗ | 1 |
+| JavaScriptCore | ✓ | ✓ | 0 |
+
+This test declares a local `state` at 0, defines `recWithFinally(n)` that increments `state` before
+the try and decrements it in a `finally`, then calls it at depth 200,000 (far past every engine's
+boundary). When the stack overflows, the engine unwinds the frames; each frame's finally should
+decrement `state`, returning it to 0. V8 and JavaScriptCore run every finally block during the
+unwind — `state` ends at 0. SpiderMonkey leaves `state` at 1, which implies one unmatched
+increment. The test does not identify which frame's `finally` did not run; the cause is
+unexplained.
+
+**What this means for the retry candidate:** nothing. The retry candidate uses try/catch at the
+group entry (the shallowest frame), not try/finally on every frame. When overflow happens deep in
+the recursion, the engine unwinds back to the entry's try/catch, which catches the error and runs
+the state machine. There are no finally blocks to skip. This is confirmed in the measurements:
+the retry's `catch1000` test shows 1000/1000 caught and correct in SpiderMonkey, including in
+Array.map and sort callbacks and getters. The try/finally issue is relevant only to the depth
+counter candidate, which uses try/finally on every frame to maintain its depth counter. The
+depth counter's LIMIT (400 levels) is below every measured boundary, so the slow path should
+switch before overflow — but the finding shows the mechanism is unsound if overflow does occur,
+and D40b.1 requires no overflow on any host (including smaller-stack hosts like Safari that were
+not measured here).
+
+### Byte sizes
+
+`bench/recursion/bytes.mjs` emits one recursive group (two mutually recursive functions) in each
+candidate's style. Shared helpers in a real emitter are counted once per module; these are
+per-group numbers that exclude that sharing.
+
+| Candidate | Bytes per group | vs baseline |
+|---|---:|---:|
+| Baseline (plain recursion) | 113 | 1.0× |
+| State machine (CPS) | 304 | 2.69× |
+| Mechanical machine | 749 | 5.63× matching 133-byte non-tail baseline |
+| Depth counter | 502 | 4.44× |
+| Retry-on-overflow | 606 | 5.36× |
+| Closure trampoline | 337 | 2.98× |
+| TRMC builder | 322 | 2.85× |
+
+The hand-optimised machine's per-group cost is 304 bytes. Its measured impact on the emit corpus
+is +7% and on a recursion-heavy module +31% (D40b.1's size estimate). The mechanical driver's
+consumer proxy is 749 bytes against a matching non-tail baseline of 133 bytes. Its plus-half
+proxy budget is 194 bytes, so this sample exceeds the budget. The machine builder proxy is 381
+bytes against the 107-byte plain builder. These are proxy comparisons; the mechanical machine's
+program-corpus size impact has not been measured.
+
+### Decision: open after mechanical correction
+
+[D40b.1's rule](doc/design.md) selects the fastest candidate that stays within the size estimate
+(+31% on a recursion-heavy module, plus half). The prior recommendation used `c-cps.mjs`, which
+hand-merges consumer stages and turns the builder into a bottom-up loop. It is an upper bound,
+not a mechanical emitter candidate.
+
+| Candidate | Depth 300 cost vs baseline | Depth 2,000 cost vs baseline | Size evidence |
+|---|---:|---:|---|
+| Mechanical machine | 0.80–1.00× across workloads | 0.77–0.99× | 749 bytes vs 133-byte matched sample; above 194-byte proxy budget |
+| Retry | 1.00–1.03× | 0.94–1.17× | 606 bytes in prior emitted-style proxy; above per-group budget |
+| Plain + `rec` warning | 1.00× | 1.00× | baseline code size; overflow remains possible without opting in |
+
+The mechanical machine is equal to or faster than baseline at these shallow depths, but it is
+well outside the byte proxy budget and slower than the hand-optimised upper bound at overflow
+depths. Retry is reliable in all three browsers and is near baseline at shallow depths, but it
+also exceeds the prior per-group proxy budget and pays for failed work at overflow. Plain code
+with the `rec` marker and warning has no shallow overhead and no added size, but a deep unmarked
+call can still overflow. The coordinator must choose among these costs; the measurements do not
+settle the production default.

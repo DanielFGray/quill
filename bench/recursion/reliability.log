@@ -1,0 +1,384 @@
+Reliability tests started at 2026-10-05T17:58:10.414Z
+node=v26.3.0 playwright=1.63.0
+
+=== Chromium (V8) ===
+{
+  "engine": "chromium/v8",
+  "elapsedMs": 4352,
+  "load": "12:58:14 up 4 days, 16:15,  1 user,  load average: 0.59, 0.70, 1.56",
+  "overflowDepth": {
+    "consumer": {
+      "lastPass": 4279,
+      "firstFail": 4280
+    },
+    "builder": {
+      "lastPass": 12404,
+      "firstFail": 12405
+    }
+  },
+  "catch1000": {
+    "consumer": {
+      "caught": 1000,
+      "missedOverflow": 0,
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "builder": {
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "testDepths": {
+      "consumer": 12837,
+      "builder": 37212
+    }
+  },
+  "reliability": {
+    "rawEngine": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "retryCandidate": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "testDepths": {
+      "consumer": 12837,
+      "rawHighDepth": 200000
+    }
+  },
+  "postOverflow": {
+    "arithmetic": true,
+    "shallowConsume": true,
+    "shallowBuild": true,
+    "shallowFib": true
+  },
+  "tryFinally": {
+    "overflowCaught": true,
+    "stateCorrect": true,
+    "state": 0
+  }
+}
+
+=== Firefox (SpiderMonkey) ===
+{
+  "engine": "firefox/spidermonkey",
+  "elapsedMs": 33940.8,
+  "load": "12:58:48 up 4 days, 16:16,  1 user,  load average: 1.25, 0.87, 1.58",
+  "overflowDepth": {
+    "consumer": {
+      "lastPass": 13008,
+      "firstFail": 13009
+    },
+    "builder": {
+      "lastPass": 23417,
+      "firstFail": 23418
+    }
+  },
+  "catch1000": {
+    "consumer": {
+      "caught": 1000,
+      "missedOverflow": 0,
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "builder": {
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "testDepths": {
+      "consumer": 39024,
+      "builder": 70251
+    }
+  },
+  "reliability": {
+    "rawEngine": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "retryCandidate": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "testDepths": {
+      "consumer": 39024,
+      "rawHighDepth": 200000
+    }
+  },
+  "postOverflow": {
+    "arithmetic": true,
+    "shallowConsume": true,
+    "shallowBuild": true,
+    "shallowFib": true
+  },
+  "tryFinally": {
+    "overflowCaught": true,
+    "stateCorrect": false,
+    "state": 1
+  }
+}
+
+=== WebKit (JavaScriptCore) ===
+{
+  "engine": "webkit/javascriptcore",
+  "elapsedMs": 11529.2,
+  "load": "12:59:00 up 4 days, 16:16,  1 user,  load average: 1.21, 0.87, 1.57",
+  "overflowDepth": {
+    "consumer": {
+      "lastPass": 5119,
+      "firstFail": 5120
+    },
+    "builder": {
+      "lastPass": 49151,
+      "firstFail": 49152
+    }
+  },
+  "catch1000": {
+    "consumer": {
+      "caught": 1000,
+      "missedOverflow": 0,
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "builder": {
+      "correct": 1000,
+      "total": 1000,
+      "errors": []
+    },
+    "testDepths": {
+      "consumer": 15357,
+      "builder": 147453
+    }
+  },
+  "reliability": {
+    "rawEngine": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "retryCandidate": {
+      "deepCallee": true,
+      "arrayMap": true,
+      "arraySort": true,
+      "getter": true
+    },
+    "testDepths": {
+      "consumer": 15357,
+      "rawHighDepth": 200000
+    }
+  },
+  "postOverflow": {
+    "arithmetic": true,
+    "shallowConsume": true,
+    "shallowBuild": true,
+    "shallowFib": true
+  },
+  "tryFinally": {
+    "overflowCaught": true,
+    "stateCorrect": true,
+    "state": 0
+  }
+}
+
+=== Summary ===
+{
+  "engines": [
+    "chromium/v8",
+    "firefox/spidermonkey",
+    "webkit/javascriptcore"
+  ],
+  "overflowDepth": {
+    "chromium/v8": {
+      "consumer": {
+        "lastPass": 4279,
+        "firstFail": 4280
+      },
+      "builder": {
+        "lastPass": 12404,
+        "firstFail": 12405
+      }
+    },
+    "firefox/spidermonkey": {
+      "consumer": {
+        "lastPass": 13008,
+        "firstFail": 13009
+      },
+      "builder": {
+        "lastPass": 23417,
+        "firstFail": 23418
+      }
+    },
+    "webkit/javascriptcore": {
+      "consumer": {
+        "lastPass": 5119,
+        "firstFail": 5120
+      },
+      "builder": {
+        "lastPass": 49151,
+        "firstFail": 49152
+      }
+    }
+  },
+  "catch1000": {
+    "chromium/v8": {
+      "consumer": {
+        "caught": 1000,
+        "missedOverflow": 0,
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "builder": {
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "testDepths": {
+        "consumer": 12837,
+        "builder": 37212
+      }
+    },
+    "firefox/spidermonkey": {
+      "consumer": {
+        "caught": 1000,
+        "missedOverflow": 0,
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "builder": {
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "testDepths": {
+        "consumer": 39024,
+        "builder": 70251
+      }
+    },
+    "webkit/javascriptcore": {
+      "consumer": {
+        "caught": 1000,
+        "missedOverflow": 0,
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "builder": {
+        "correct": 1000,
+        "total": 1000,
+        "errors": []
+      },
+      "testDepths": {
+        "consumer": 15357,
+        "builder": 147453
+      }
+    }
+  },
+  "reliability": {
+    "chromium/v8": {
+      "rawEngine": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "retryCandidate": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "testDepths": {
+        "consumer": 12837,
+        "rawHighDepth": 200000
+      }
+    },
+    "firefox/spidermonkey": {
+      "rawEngine": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "retryCandidate": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "testDepths": {
+        "consumer": 39024,
+        "rawHighDepth": 200000
+      }
+    },
+    "webkit/javascriptcore": {
+      "rawEngine": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "retryCandidate": {
+        "deepCallee": true,
+        "arrayMap": true,
+        "arraySort": true,
+        "getter": true
+      },
+      "testDepths": {
+        "consumer": 15357,
+        "rawHighDepth": 200000
+      }
+    }
+  },
+  "postOverflow": {
+    "chromium/v8": {
+      "arithmetic": true,
+      "shallowConsume": true,
+      "shallowBuild": true,
+      "shallowFib": true
+    },
+    "firefox/spidermonkey": {
+      "arithmetic": true,
+      "shallowConsume": true,
+      "shallowBuild": true,
+      "shallowFib": true
+    },
+    "webkit/javascriptcore": {
+      "arithmetic": true,
+      "shallowConsume": true,
+      "shallowBuild": true,
+      "shallowFib": true
+    }
+  },
+  "tryFinally": {
+    "chromium/v8": {
+      "overflowCaught": true,
+      "stateCorrect": true,
+      "state": 0
+    },
+    "firefox/spidermonkey": {
+      "overflowCaught": true,
+      "stateCorrect": false,
+      "state": 1
+    },
+    "webkit/javascriptcore": {
+      "overflowCaught": true,
+      "stateCorrect": true,
+      "state": 0
+    }
+  }
+}
