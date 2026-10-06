@@ -1755,7 +1755,7 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 			// of choosing one. Emitting it is dictionary-passing emission, which
 			// does not exist, so refuse by name rather than dereference the hole.
 			refuse("a protocol member call through a dictionary parameter has no callee: " +
-				"dictionary-passing emission is not built (ts-5d3524)")
+				"dictionary-passing emission is not built")
 		}
 		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
 	case *checker.Unary:

@@ -45,8 +45,8 @@ func corpusPaths(t *testing.T) []string {
 //
 // A module the emitter refuses is a row with the reason, not a skipped file and
 // not a crash. Emitting a protocol member call through a dictionary parameter has
-// no encoding yet (ts-5d3524), so one corpus module cannot be measured; hiding it
-// would make the totals read as complete when they are not.
+// no encoding yet, so one corpus module cannot be measured; hiding it would make
+// the totals read as complete when they are not.
 func TestEmitCorpusMetrics(t *testing.T) {
 	runtime := absRuntime(t)
 	paths := corpusPaths(t)
