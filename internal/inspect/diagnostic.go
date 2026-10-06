@@ -8,12 +8,19 @@ import (
 
 // Phase names the compiler phase that reported a Diagnostic.
 const (
-	PhaseParse = "parse"
-	PhaseCheck = "check"
+	PhaseParse    = "parse"
+	PhaseCheck    = "check"
+	PhaseInternal = "internal"
 )
 
-// Diagnostic is one parse or check error. Left and Right are the two types a
-// check diagnostic failed to unify; they are empty otherwise.
+// Diagnostic is one parse or check error, or a recovered panic. Left and Right
+// are the two types a check diagnostic failed to unify; they are empty otherwise.
+//
+// An "internal" diagnostic names no file and carries the zero Span, because a
+// crash is not attributable to one input. Its Message holds the panic value and
+// the Go stack, which is the only place that information can survive: there is no
+// second field for it, and a long message beats a second shape to keep in step
+// with the TypeScript contract.
 type Diagnostic struct {
 	Phase   string `json:"phase"`
 	File    string `json:"file"`

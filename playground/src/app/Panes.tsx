@@ -39,17 +39,25 @@ export function DiagnosticList(props: { diagnostics: ReadonlyArray<Diagnostic> }
     <Show when={props.diagnostics.length > 0}>
       <ul class="diagnostics" aria-label="Compile diagnostics">
         <For each={props.diagnostics}>
-          {(d) => (
-            <li>
-              <span class="badge">{d.phase}</span> {d.file}:{d.span.start.line}:{d.span.start.col}{" "}
-              <code>{d.message}</code>
-              <Show when={d.left !== undefined && d.right !== undefined}>
-                <div class="rows">
-                  {d.left} vs {d.right}
-                </div>
-              </Show>
-            </li>
-          )}
+          {(d) => {
+            // A recovered crash names no file and carries the zero span, so there is no
+            // position to show: "0:0" reads as a line that does not exist. Its message holds
+            // the Go stack, and inline text drops the line breaks, so it renders as a block.
+            const place = d.file === "" ? "" : `${d.file}:${d.span.start.line}:${d.span.start.col}`;
+            return (
+              <li>
+                <span class="badge">{d.phase}</span> {place}{" "}
+                <Show when={d.message.includes("\n")} fallback={<code>{d.message}</code>}>
+                  <pre>{d.message}</pre>
+                </Show>
+                <Show when={d.left !== undefined && d.right !== undefined}>
+                  <div class="rows">
+                    {d.left} vs {d.right}
+                  </div>
+                </Show>
+              </li>
+            );
+          }}
         </For>
       </ul>
     </Show>

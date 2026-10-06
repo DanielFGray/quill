@@ -75,7 +75,7 @@ export const Node: Schema.Codec<Node> = Schema.Struct({
 });
 
 export const Diagnostic = Schema.Struct({
-  phase: Schema.Literals(["parse", "check"]),
+  phase: Schema.Literals(["parse", "check", "internal"]),
   file: Schema.String,
   span: Span,
   message: Schema.String,

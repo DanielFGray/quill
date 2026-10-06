@@ -194,6 +194,15 @@ main {
   font-size: 0.85rem;
 }
 
+/* A recovered crash puts the Go stack in the message; keep it scrollable instead of
+   letting one long stack line stretch the diagnostics list. */
+.diagnostics pre {
+  margin: 0.25rem 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
 .toggle {
   display: flex;
   margin-bottom: 0.25rem;

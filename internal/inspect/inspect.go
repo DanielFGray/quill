@@ -15,7 +15,7 @@
 //
 //   - files: one FileResult per input file, in input order. Each has
 //     parse: the syntax tree as Nodes. An expression Node carries the type the
-//     parser gave it, so a hole prints as a type variable (D16, ep-03875b).
+//     parser gave it, so a hole prints as a type variable.
 //     checked: the checker's tree. Each top-level binding is a Node whose Type
 //     is its inferred type. Its children are the checked expressions.
 //     bindings: one Binding per top-level binding (main included): name, printed
@@ -34,7 +34,11 @@
 //     split {A, E, R} a Binding has, with E as an ErrorRow and R as a CapabilityRow.
 //   - diagnostics: every parse and check diagnostic, with phase ("parse" or
 //     "check"), file, span and message. A check diagnostic that unified two
-//     types also has left and right, printed.
+//     types also has left and right, printed. A panic anywhere in the phases
+//     becomes one diagnostic with phase "internal": no file, the zero span, and
+//     a message holding "the compiler crashed: <panic value>" followed by the Go
+//     stack. Its Result holds one empty FileResult per input, so a caller that
+//     always reads files and diagnostics keeps working after a crash.
 //
 // Files are checked only when every file parses. A check of a partial set would
 // report an import of a broken file as missing, which is noise, so a parse
@@ -51,7 +55,9 @@
 package inspect
 
 import (
+	"fmt"
 	"path/filepath"
+	"runtime/debug"
 
 	"quill/internal/checker"
 	"quill/internal/emit"
@@ -89,8 +95,51 @@ type FileResult struct {
 }
 
 // Compile runs every phase over in. It never fails: a problem in the source is
-// a Diagnostic in the Result.
+// a Diagnostic in the Result, and a panic anywhere in the phases becomes one
+// too, so one bad input cannot end the process for its caller.
 func Compile(in Input) Result {
+	return recovered(in, compile)
+}
+
+// recovered runs one compile step and turns a panic into a Result. It takes the
+// step as a parameter so the recovery is testable against a step that panics,
+// which no compiler would do on demand and a test-only hook in the compiler
+// could not do honestly.
+//
+// A panic stops the WASM build's Go program: every later compile in a browser
+// page then fails with "Go program has already exited". A Result is what every
+// consumer already reads, so a crash comes back as a Diagnostic and not as a
+// second error channel. The named result is what lets the deferred recover hand
+// a value back at all.
+func recovered(in Input, step func(Input) Result) (result Result) {
+	defer func() {
+		if value := recover(); value != nil {
+			result = crashResult(in, value)
+		}
+	}()
+	return step(in)
+}
+
+// crashResult is the Result for a panicking compile: one Diagnostic naming the
+// crash, and one empty FileResult per input so consumers keep the shape they
+// always read. The Go stack is in the message because a Diagnostic has no other
+// field for it.
+func crashResult(in Input, value any) Result {
+	files := make([]FileResult, len(in.Files))
+	for i, f := range in.Files {
+		files[i] = FileResult{Name: f.Name, Bindings: []Binding{}}
+	}
+	return Result{
+		Files: files,
+		Diagnostics: []Diagnostic{{
+			Phase:   PhaseInternal,
+			Message: fmt.Sprintf("the compiler crashed: %v\n\n%s", value, debug.Stack()),
+		}},
+	}
+}
+
+// compile is the real body of Compile, separated so recovered can wrap it.
+func compile(in Input) Result {
 	result := Result{Files: make([]FileResult, len(in.Files)), Diagnostics: []Diagnostic{}}
 	parsed := make([]*syntax.File, len(in.Files))
 	parseFailed := false
