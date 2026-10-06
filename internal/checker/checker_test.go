@@ -161,6 +161,22 @@ func TestOrderLayersPreservesAcyclicPrefixAndNamesCycleLabels(t *testing.T) {
 	}
 }
 
+func TestOrderKeepsMutualRecursionInsideIfBranchesInOneGroup(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+let rec isEven = n -> if n == 0 then 1 else isOdd(n - 1)
+let rec isOdd = n -> if n == 0 then 0 else isEven(n - 1)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
+	}
+	for _, group := range program.Order {
+		if len(group) == 2 && ((group[0] == "isEven" && group[1] == "isOdd") || (group[0] == "isOdd" && group[1] == "isEven")) {
+			return
+		}
+	}
+	t.Fatalf("recursive functions were not kept in one SCC: %v", program.Order)
+}
+
 func TestGenericConstructorSubstitution(t *testing.T) {
 	source := "type Chain<a> = | End | Link { head: a, tail: Chain<a> }\nfirst : Chain<int> -> int\nfirst = xs -> match xs { End -> 0, Link { head: h } -> h }\nvalue : Chain<int> = Link { head: 7, tail: End }"
 	_, diagnostics := checkSource(t, source)

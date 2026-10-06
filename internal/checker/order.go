@@ -257,6 +257,10 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 		return referencesAt(n.Operand, bound, deferred)
 	case *syntax.Binary:
 		return append(referencesAt(n.Left, bound, deferred), referencesAt(n.Right, bound, deferred)...)
+	case *syntax.IfExpr:
+		out := referencesAt(n.Condition, bound, deferred)
+		out = append(out, referencesAt(n.Then, bound, deferred)...)
+		return append(out, referencesAt(n.Else, bound, deferred)...)
 	case *syntax.MatchExpr:
 		out := referencesAt(n.Value, bound, deferred)
 		for _, arm := range n.Arms {
