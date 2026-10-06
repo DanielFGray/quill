@@ -2,3 +2,7 @@ playwright-mcp/
 .playwright-mcp/
 playground/test-results/
 playground/playwright-report/
+
+# A compiled Go test binary (go test -c) lands in the working directory when
+# named by its package, so a stray emit.test can sit at the root unignored.
+*.test
