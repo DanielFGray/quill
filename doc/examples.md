@@ -11,17 +11,17 @@ what the host passes is derived from main's R, not written in the declaration.
 None of these examples introduces a Layer or Context type constructor.
 D19 defines a Layer as a function and a Context as a row value.
 
-## a. Pure values and curried calls
+## a. Pure values and calls
 
 `testdata/a-pure-value-and-call.quill`
 
 ```quill
--- (a) a pure value and a curried call.
+-- (a) a pure value and a call.
 -- Accepted fragment. Annotations check inferred types; they are optional.
 -- No main, so this file is a fragment, and no boundary check applies.
 
-add : int -> int -> int
-add = x -> y -> x + y
+add : (int, int) -> int
+add = (x, y) -> x + y
 
 greeting : string
 greeting = "quill"
@@ -33,13 +33,21 @@ shouted : string
 shouted = shout(greeting)
 
 total : int
-total = add(1)(2)
+total = add(1, 2)
 ```
 
-`add` infers `int -> int -> int`, and `shout` infers `string -> string`.
+`add` infers `(int, int) -> int`, and `shout` infers `string -> string`.
 `shouted` is a string, and `total` is the integer 3. Each standalone signature
-checks one binding through P17a. The two calls in `add(1)(2)` follow the arrows
-in the type. F1 derives the uncurried emitted call without another source form.
+checks one binding through P17a.
+
+A function type and a lambda use the same parameter list (P22, P22a, P31).
+Parameter names in a type are optional. A written name is passed to the checker
+so a missing argument is reported by name (P22a), and the names do not change the
+type's identity. A call supplies every parameter in that list (P41), so
+`add(1, 2)` supplies both arguments in one call. `f (x)` and `f(x)` are
+the same call, and `f()` supplies one unit argument. A function that returns
+another function uses right-associative arrows, `int -> int -> int`; its first
+call returns a function, as in `make(2)(3)`.
 
 ## b. Successful sequencing
 
@@ -52,7 +60,7 @@ in the type. F1 derives the uncurried emitted call without another source form.
 
 service io : { getName: unit -> string }
 service count : { countChars: string -> int }
-service render : { describe: string -> int -> string }
+service render : { describe: (string, int) -> string }
 
 title = do {
   name <- io.getName(()),
@@ -62,7 +70,7 @@ title = do {
 ```
 
 `title` infers `Effect[string, never, { count: { countChars: string -> int },
-io: { getName: unit -> string }, render: { describe: string -> int -> string } }]`.
+io: { getName: unit -> string }, render: { describe: (string, int) -> string } }]`.
 Each step contributes its requirement; none contributes a typed error.
 The final step supplies the result, with no `return` or unwrapping operation.
 
@@ -128,7 +136,7 @@ measure = path -> do {
 ```
 
 The declarations and bodies are unchanged. Only the two value signatures are
-absent. `size` still infers `Effect[int, never, { file: { readFile: string -> bytes },
+absent. `size` still infers `Effect<int, never, { file: { readFile: string -> bytes },
 stat: { sizeOf: bytes -> int } }]`. `measure` infers a string parameter followed by
 that same closed Effect type.
 
@@ -449,7 +457,7 @@ were then derived through their enclosing productions, as described below.
 | P1 | Comment | a:1, `--` |
 | P2 | UpperName | d:4, `Shape` |
 | P3 | LowerName | a:5, `add` |
-| P4 | IntLit | a:18, `1` in `add(1)(2)` |
+| P4 | IntLit | a:18, `1` in `add(1, 2)` |
 | P5 | FloatLit | d:18, `2.0` |
 | P6 | StringLit | c:9, `"in.txt"` |
 | P7 | UnitLit | b:10, `()` inside `io.getName(())` |
@@ -468,9 +476,10 @@ were then derived through their enclosing productions, as described below.
 | P18 | BracedFields | d:5, declared `radius: float` |
 | P19 | Field | d:7, declared `width: float` |
 | P19a | PayloadField | d:18, constructed `width: 2.0` |
-| P20 | Type | a:5, `int -> int -> int` |
+| P20 | Type | a:5, `(int, int) -> int` |
 | P21 | LabelType | c:4, `file: { readFile: string -> bytes }` |
-| P22 | ArrowType | a:5, `int -> int -> int` |
+| P22 | ArrowType | a:5, `(int, int) -> int` |
+| P22a | Param | a:6, `(x, y) ->` |
 | P23 | SimpleType | a:8, `string` |
 | P24 | AppType | c:7, `Effect<...>` |
 | P25 | BracedType | c:4, `{ file: ... }` |
@@ -479,17 +488,16 @@ were then derived through their enclosing productions, as described below.
 | P28 | TypeName | d:9, `Shape` in a signature |
 | P29 | ReservedType | a:8, `string` in a signature |
 | P30 | Expr | ci:8, `do` expression |
-| P31 | Lambda | ci:13, `path -> do` |
-| P32 | Param | a:6, `x -> y ->` |
+| P31 | Lambda | a:6, `(x, y) -> x + y` |
 | P33 | Match | e:18, `match load(...)` |
 | P34 | Arm | e:19, `ParseError ... -> succeed(m)` |
 | P35 | DoBlock | j:10, `work = do` |
 | P36 | Step | c:9, `raw <- file.readFile(...)` |
 | P37 | OpExpr | i:7, `1 + 2` |
 | P38 | Unary | i:19, `-5` |
-| P39 | Postfix | a:18, `add(1)(2)` |
+| P39 | Postfix | a:18, `add(1, 2)` |
 | P40 | Suffix | f:27, call and field access |
-| P41 | Args | a:18, `(1)` and `(2)` |
+| P41 | Args | a:18, `(1, 2)` |
 | P42 | BracedPayload | d:18, `Rect { width: 2.0, height: 3.0 }` |
 | P43 | FieldAccess | f:27, `.text` |
 | P44 | Atom | a:9, `"quill"` |
@@ -515,7 +523,7 @@ rejected files are syntactically derivable; rejection is a static-rule result.
 
 | Files | Declarations and expression derivations |
 |---|---|
-| a | P11/P12 select P17a signatures and P17 bindings. Lambdas use P30/P31/P32; calls use P37/P38/P39/P40/P41; strings, integers, and names use P44. |
+| a | P11/P12 select P17a signatures and P17 bindings. Lambdas use P30/P31; calls use P37/P38/P39/P40/P41; strings, integers, and names use P44. Types use P20/P22/P22a. |
 | b | P13 signatures use P20/P22/P25/P21. P17's body selects P35; binds and the final bare step use P36. `io.getName(())` derives a P7 atom inside P41. |
 | c, ci | Service declarations use P13. c alone has P17a, whose Effect application is P24 and whose requirements are P25; the tail `r` is P27. Both bodies use P31/P35/P36/P41. |
 | d, h | P14/P15 declare constructors through P18/P19. Signatures use P17a and P22. Matching uses P33/P34 with P46/P47/P48/P49/P50. Multiplication uses P37. d's construction uses P39/P40/P42/P19a; its floats use P44/P5. |
@@ -527,8 +535,9 @@ rejected files are syntactically derivable; rejection is a static-rule result.
 Type derivations terminate through P23's simple forms. In c, for example,
 `readFile: string -> bytes` is P21 with a right Type selecting P22; its domain
 and final result are P23/P28/P29. P20 keeps P22 reachable. Arrow chains select
-P22 again on the right, so they associate to the right. Labels select P21
-first and receive the whole right-hand Type.
+P22 again on the right, so they associate to the right. A parenthesised parameter
+list selects P22's Param form (P22a), and a simple type or a union in parentheses
+selects P23/P26. Labels select P21 first and receive the whole right-hand Type.
 
 D26's entry point derives through P11/P12/P17b. An inline annotated entry point
 uses P17b's optional P20 Type before its expression. `x = main` cannot derive:
@@ -565,3 +574,6 @@ failures, and f/g's bytes-to-string mismatch. The earlier coverage table also
 mistook an empty call argument list for a unit literal. These were incorrect
 claims, not merely stale wording. No new defect builtin, catch-all handler,
 Layer constructor, or Context constructor was introduced.
+
+The [grammar](grammar.md) defines each production. The generated
+[feature table](features.md) maps regression files to the rules they exercise.

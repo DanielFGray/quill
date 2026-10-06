@@ -148,19 +148,19 @@ func TestUnifyConcreteTypes(t *testing.T) {
 		{"different named types", named("Io"), named("Log"), false},
 		{
 			"the same function",
-			Arrow(Int, String),
-			Arrow(Int, String),
+			Function([]Type{Int}, String),
+			Function([]Type{Int}, String),
 			true,
 		},
 		{
 			"a function domain and codomain are not interchangeable",
-			Arrow(Int, String),
-			Arrow(String, Int),
+			Function([]Type{Int}, String),
+			Function([]Type{String}, Int),
 			false,
 		},
 		{
 			"a function and a named type",
-			Arrow(Int, String),
+			Function([]Type{Int}, String),
 			named("Io"),
 			false,
 		},
@@ -231,38 +231,34 @@ func TestUnifyInsideFunctionTypes(t *testing.T) {
 	}{
 		{
 			name:  "the same function",
-			left:  Arrow(Int, String),
-			right: Arrow(Int, String),
+			left:  Function([]Type{Int}, String),
+			right: Function([]Type{Int}, String),
 		},
 		{
 			// A function's own parts are not named positions, so the message names
 			// no position here. It still has to name both types.
 			name:    "the domain differs",
-			left:    Arrow(Int, String),
-			right:   Arrow(Bool, String),
+			left:    Function([]Type{Int}, String),
+			right:   Function([]Type{Bool}, String),
 			wantErr: true,
 		},
 		{
 			name: "an open row inside a function unifies",
-			left: Arrow(
+			left: Function([]Type{
 				effect(Int, RowEmpty{}, RowVar{Name: "r"}),
-				Bool,
-			),
-			right: Arrow(
+			}, Bool),
+			right: Function([]Type{
 				effect(Int, RowEmpty{}, rec(member("io", named("Io")))),
-				Bool,
-			),
+			}, Bool),
 		},
 		{
 			name: "a row inside a function does not unify",
-			left: Arrow(
+			left: Function([]Type{
 				effect(Int, RowEmpty{}, rec(member("io", named("Io")))),
-				Bool,
-			),
-			right: Arrow(
+			}, Bool),
+			right: Function([]Type{
 				effect(Int, RowEmpty{}, rec(member("net", named("Net")))),
-				Bool,
-			),
+			}, Bool),
 			wantErr:  true,
 			wantPath: []string{"R"},
 		},
@@ -582,7 +578,7 @@ func TestPathologicalDoesNotHang(t *testing.T) {
 			}
 			for i := depth - 1; i >= 0; i-- {
 				next := Var{Name: name(i + 1)}
-				branch := Arrow(next, next)
+				branch := Function([]Type{next}, next)
 				if err := u.Unify(Var{Name: name(i)}, branch); err != nil {
 					t.Fatalf("the link at level %d did not bind: %v", i, err)
 				}
@@ -605,14 +601,14 @@ func TestPathologicalDoesNotHang(t *testing.T) {
 			outer := Var{Name: "outer", Level: 1}
 			var deepType Type = Var{Name: "bottom", Level: 1}
 			for range deep {
-				deepType = Arrow(Bool, deepType)
+				deepType = Function([]Type{Bool}, deepType)
 			}
 			if err := u.Unify(outer, deepType); err != nil {
 				t.Fatal("the outer variable did not accept the deep type")
 			}
 			for i := range many {
 				reacher := Var{Name: "x" + strconv.Itoa(i), Level: 2}
-				if err := u.Unify(reacher, Arrow(outer, Bool)); err != nil {
+				if err := u.Unify(reacher, Function([]Type{outer}, Bool)); err != nil {
 					t.Errorf("the binding at %d failed", i)
 					return
 				}
@@ -623,7 +619,7 @@ func TestPathologicalDoesNotHang(t *testing.T) {
 			if got := u.Resolve(Var{Name: "bottom", Level: 1}); !Equal(got, Var{Name: "bottom", Level: 1}) {
 				t.Errorf("the bottom variable resolved to %s, want ?bottom at level 1", Print(got))
 			}
-			want := Arrow(deepType, Bool)
+			want := Function([]Type{deepType}, Bool)
 			if !Equal(u.Resolve(Var{Name: "x0", Level: 2}), want) {
 				t.Fatal("a younger binding did not retain the outer type")
 			}
@@ -650,8 +646,8 @@ func TestDeepChainUnifies(t *testing.T) {
 		// reached along one path and the walk is proportional to the depth.
 		var left, right Type = Int, Int
 		for range depth {
-			left = Arrow(left, Bool)
-			right = Arrow(right, Bool)
+			left = Function([]Type{left}, Bool)
+			right = Function([]Type{right}, Bool)
 		}
 		if err := u.Unify(left, right); err != nil {
 			t.Errorf("unifying two chains of %d functions = %v", depth, err)
@@ -662,8 +658,8 @@ func TestDeepChainUnifies(t *testing.T) {
 		u := New()
 		var left, right Type = Int, Int
 		for range depth {
-			left = Arrow(left, Bool)
-			right = Arrow(right, String)
+			left = Function([]Type{left}, Bool)
+			right = Function([]Type{right}, String)
 		}
 		// The two chains differ at the bottom, which is where a checker finds out
 		// about a term that was built wrongly.
@@ -749,7 +745,7 @@ func sharedChain(d int, shared bool) Type {
 		return plainChain(d, Bool)
 	}
 	for range d {
-		typ = Arrow(typ, typ)
+		typ = Function([]Type{typ}, typ)
 	}
 	return typ
 }
@@ -759,13 +755,13 @@ func sharedChain(d int, shared bool) Type {
 func plainChain(d int, codomain Type) Type {
 	typ := Type(Int)
 	for range d {
-		typ = Arrow(typ, codomain)
+		typ = Function([]Type{typ}, codomain)
 	}
 	return typ
 }
 
 func TestUnifyOperandSymmetry(t *testing.T) {
-	for _, concrete := range []Type{Int, Arrow(Int, Bool), named("Io")} {
+	for _, concrete := range []Type{Int, Function([]Type{Int}, Bool), named("Io")} {
 		for _, reverse := range []bool{false, true} {
 			u := New()
 			v := Var{Name: "a"}
@@ -840,9 +836,9 @@ func TestUnifyCompressionRollback(t *testing.T) {
 	if err := u.Unify(c, io); err != nil {
 		t.Fatal(err)
 	}
-	// Resolving the open row compresses a -> b -> c before the codomain fails.
-	left := Arrow(Member("x", named("X"), a), String)
-	right := Arrow(rec(member("x", named("X")), member("io", named("Io"))), Bool)
+	// Resolving the open row compresses (a, b) -> c before the codomain fails.
+	left := Function([]Type{Member("x", named("X"), a)}, String)
+	right := Function([]Type{rec(member("x", named("X")), member("io", named("Io")))}, Bool)
 	if err := u.Unify(left, right); err == nil {
 		t.Fatal("different codomains unified")
 	}
@@ -858,7 +854,7 @@ func TestUnifyRollbackRestoresLevels(t *testing.T) {
 	deep := Var{Name: "deep", Level: 3}
 	_ = u.Resolve(deep)
 	left := effect(Var{Name: "outer"}, RowEmpty{}, rec(member("io", named("Io"))))
-	right := effect(Arrow(deep, Int), RowEmpty{}, rec(member("log", named("Log"))))
+	right := effect(Function([]Type{deep}, Int), RowEmpty{}, rec(member("log", named("Log"))))
 	if err := u.Unify(left, right); err == nil {
 		t.Fatal("different requirements rows unified")
 	}
@@ -894,8 +890,8 @@ func TestLacksRollbackWithTwoRows(t *testing.T) {
 
 func TestSharedArgumentsDoNotHideConstructorMismatch(t *testing.T) {
 	args, other := []Type{Int}, []Type{Int}
-	left := Arrow(Apply{Con: box, Args: args}, Apply{Con: NewCon("Other", Param{}), Args: args})
-	right := Arrow(Apply{Con: box, Args: other}, Apply{Con: box, Args: other})
+	left := Function([]Type{Apply{Con: box, Args: args}}, Apply{Con: NewCon("Other", Param{}), Args: args})
+	right := Function([]Type{Apply{Con: box, Args: other}}, Apply{Con: box, Args: other})
 	if err := New().Unify(left, right); err == nil {
 		t.Fatal("shared arguments hid different constructors")
 	}
@@ -943,7 +939,7 @@ func TestOccursCheckOnSharedSubterms(t *testing.T) {
 	v := Var{Name: "recursive"}
 	var typ Type = v
 	for range 500 {
-		typ = Arrow(typ, typ)
+		typ = Function([]Type{typ}, typ)
 	}
 	u := New()
 	if err := u.Unify(v, typ); err == nil {

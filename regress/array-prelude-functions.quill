@@ -4,12 +4,12 @@
 -- phase: check
 -- feature: arrays
 -- role: must-compile
--- note: the four Array functions are in scope in every module, data-last like Array.fold, and a value of one array type reaches each of them.
+-- note: the four Array functions are in scope in every module, data-first, and a value of one array type reaches each of them.
 xs : Array<int> = [1, 2, 3]
-total : int = Array.fold(a -> x -> a + x, 0, xs)
-joined : string = Array.fold(a -> x -> a ++ "!", "", xs)
-doubled : Array<int> = Array.map(x -> x * 2, xs)
-labels : Array<string> = Array.map(x -> "n", xs)
+total : int = Array.fold(xs, 0, (a, x) -> a + x)
+joined : string = Array.fold(xs, "", (a, x) -> a ++ "!")
+doubled : Array<int> = Array.map(xs, x -> x * 2)
+labels : Array<string> = Array.map(xs, x -> "n")
 size : int = Array.length(xs)
 first : Option<int> = Array.get(xs, 0)
 past : Option<int> = Array.get(xs, 9)

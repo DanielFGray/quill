@@ -51,7 +51,7 @@ func TestExampleCorpus(t *testing.T) {
 						continue
 					}
 					function := binding.Type.(types.Func)
-					requirements, errors, value, ok := types.EffectParts(function.Codomain())
+					requirements, errors, value, ok := types.EffectParts(function.Result())
 					if !ok || !types.Equal(errors, types.RowEmpty{}) || !types.Equal(value, types.Int) {
 						t.Fatalf("measure must still return an infallible int effect: %s", types.Print(binding.Type))
 					}
@@ -340,7 +340,7 @@ func TestMapOperationsUseDeclaredTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 table : Map<int,string> = Map.new(())
 write : unit = Map.set(table, 1, "found")
-read : string = Map.get(table)(1)("absent")
+read : string = Map.get(table, 1, "absent")
 present : bool = Map.has(table, 1)
 held : Ref<Map<int,string>> = Ref.new(table)
 `)
@@ -381,6 +381,43 @@ func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 		t.Fatalf("parse errors: %v", parseErrors)
 	}
 	return Check(file)
+}
+
+func TestParameterListCallsReportMissingAndExtraArguments(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+add : (left: int, right: int) -> int = (a, b) -> a + b
+tooFew = add(1)
+tooMany = add(1, 2, 3)
+`)
+	if !hasDiagnostic(diagnostics, "call", "missing argument right") {
+		t.Fatalf("missing named argument diagnostic: %v", diagnostics)
+	}
+	if !hasDiagnostic(diagnostics, "call", "extra argument 3") {
+		t.Fatalf("extra argument diagnostic: %v", diagnostics)
+	}
+}
+
+func TestFunctionTypeArityMustMatch(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+one : (a: int) -> int = x -> x
+two : (left: int, right: int) -> int = one
+`)
+	if !hasDiagnostic(diagnostics, "two", "function arity differs") {
+		t.Fatalf("different function arities unified: %v", diagnostics)
+	}
+}
+
+func TestArrowResultCanBeAFunction(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+add : int -> int -> int = x -> y -> x + y
+total : int = add(2)(3)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("function result did not remain a function: %v", diagnostics)
+	}
+	if got := types.Print(program.Bindings[0].Type); got != "int -> int -> int" {
+		t.Fatalf("type = %s", got)
+	}
 }
 
 func hasDiagnostic(ds []Diagnostic, name, part string) bool {

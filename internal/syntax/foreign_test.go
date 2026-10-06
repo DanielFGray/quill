@@ -16,7 +16,7 @@ func TestForeignDeclarationIsRead(t *testing.T) {
 import foreign js "date-fns" {
   type Date,
   type Table<a>,
-  format : Date -> string -> string as "formatISO",
+  format : (Date, string) -> string as "formatISO",
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
   effect fork : Effect<r, e, a> -> Effect<r, never, a>,
@@ -51,7 +51,7 @@ main = succeed(())
 	}{
 		{syntax.ForeignType, "Date", "", 0, ""},
 		{syntax.ForeignType, "Table", "", 1, ""},
-		{syntax.ForeignValue, "format", "formatISO", 0, "Date -> string -> string"},
+		{syntax.ForeignValue, "format", "formatISO", 0, "(Date, string) -> string"},
 		{syntax.ForeignMethod, "stamp", "", 0, "Date -> Date"},
 		{syntax.ForeignProperty, "epochMillis", "", 0, "Date -> int"},
 		{syntax.ForeignEffect, "fork", "", 0, "Effect<r, e, a> -> Effect<r, never, a>"},
@@ -197,8 +197,10 @@ func variables(t types.Type) []string {
 				walk(arg)
 			}
 		case types.Func:
-			walk(x.Domain())
-			walk(x.Codomain())
+			for _, parameter := range x.Parameters() {
+				walk(parameter)
+			}
+			walk(x.Result())
 		case types.RecordType:
 			walk(x.Row())
 		case types.RowExtend:

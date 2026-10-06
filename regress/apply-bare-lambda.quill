@@ -1,9 +1,0 @@
--- quill-regress
--- id: apply-bare-lambda
--- outcome: REJECTED
--- phase: parse
--- diagnostic: P12 Decl
--- feature: application
--- role: must-reject
--- note: Block and lambda arguments require parentheses.
-r = f x -> y

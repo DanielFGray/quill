@@ -243,7 +243,7 @@ func typeChildren(t types.Type) []types.Type {
 	case types.ApplyVar:
 		return append([]types.Type{x.Head}, x.Args...)
 	case types.Func:
-		return []types.Type{x.Domain(), x.Codomain()}
+		return append(x.Parameters(), x.Result())
 	case types.RecordType:
 		return []types.Type{x.Row()}
 	case types.RowExtend:
@@ -264,7 +264,7 @@ func rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
 	case types.ApplyVar:
 		return types.ApplyVar{Head: x.Head, Args: rebuildAll(x.Args, with)}
 	case types.Func:
-		return types.Arrow(with(x.Domain()), with(x.Codomain()))
+		return x.Map(with)
 	case types.RecordType:
 		return types.Record(with(x.Row()))
 	case types.RowExtend:

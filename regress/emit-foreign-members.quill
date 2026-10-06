@@ -7,7 +7,7 @@
 -- note: One module that uses every member kind and every conversion the boundary knows, so the emitted JavaScript can be read whole. internal/emit/testdata/golden/emit-foreign-members.js is the hand-written target; internal/emit TestPureGoldensMatchByteForByte requires the emitter to reproduce it byte for byte.
 import foreign js "host-kit" {
   type Counter,
-  add : int -> int -> int,
+  add : (int, int) -> int,
   rename : string -> string as "trim",
   default greet : string -> string,
   newCounter : unit -> Counter,
@@ -20,7 +20,7 @@ import foreign js "host-kit" {
   effect later : string -> Effect<r, e, string>
 }
 import foreign js global {
-  widest : float -> float -> float as "Math.max"
+  widest : (float, float) -> float as "Math.max"
 }
 sum : int = add(2, 3)
 padded : string = rename("  wide  ")

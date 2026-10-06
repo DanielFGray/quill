@@ -579,11 +579,13 @@ func (u *Unifier) SimplifyEffectRows(t Type) error {
 	protected := map[string]bool{}
 	walkType(t, func(node Type) {
 		if f, ok := node.(Func); ok {
-			walkType(f.Domain(), func(input Type) {
-				if v, ok := input.(RowVar); ok {
-					protected[v.Name] = true
-				}
-			})
+			for _, parameter := range f.Parameters() {
+				walkType(parameter, func(input Type) {
+					if v, ok := input.(RowVar); ok {
+						protected[v.Name] = true
+					}
+				})
+			}
 		}
 	})
 	return u.closeEffectTails(t, protected)

@@ -69,7 +69,7 @@ word = b -> match b {
   false -> "no"
 }
 
-checks = a -> b -> c -> d -> e -> f -> word(a) ++ " " ++ word(b) ++ " " ++ word(c) ++ " " ++ word(d) ++ " " ++ word(e) ++ " " ++ word(f)
+checks = (a, b, c, d, e, f) -> word(a) ++ " " ++ word(b) ++ " " ++ word(c) ++ " " ++ word(d) ++ " " ++ word(e) ++ " " ++ word(f)
 
 main = do {
   out.printLine("sum=" ++ show(sum) ++ " diff=" ++ show(diff)),

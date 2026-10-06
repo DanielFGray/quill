@@ -13,7 +13,7 @@ func TestForeignMembersBindTheirWrittenTypes(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 import foreign js "date-fns" {
   type Date,
-  format : Date -> string -> string,
+  format : (Date, string) -> string,
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
   effect fork : Effect<r, e, a> -> Effect<r, never, a>,
@@ -40,7 +40,7 @@ main = succeed(epochMillis(stamped))
 		jsName  string
 		printed string
 	}{
-		{"format", syntax.ForeignValue, "date-fns", "", "Date -> string -> string"},
+		{"format", syntax.ForeignValue, "date-fns", "", "(Date, string) -> string"},
 		{"stamp", syntax.ForeignMethod, "date-fns", "", "Date -> Date"},
 		{"epochMillis", syntax.ForeignProperty, "date-fns", "", "Date -> int"},
 		{"fork", syntax.ForeignEffect, "date-fns", "", "Effect<r, e, a> -> Effect<r, never, a>"},
@@ -176,12 +176,12 @@ import foreign js global { readFile : string -> Effect<{}, (JsError), bytes> }
 contents = readFile("x")
 main = succeed(())`, false},
 		{"a member whose own result carries a typed error after two parameters", `
-import foreign js global { lookup : string -> int -> Effect<{}, (ParseError), bytes> }
+import foreign js global { lookup : (string, int) -> Effect<{}, (ParseError), bytes> }
 contents = lookup("a", 1)
 error ParseError { }
 main = succeed(())`, false},
 		{"a callback that follows another parameter", `
-import foreign js global { pair : int -> (int -> Effect<{}, (ParseError), int>) -> Effect<{}, never, int> }
+import foreign js global { pair : (int, (int -> Effect<{}, (ParseError), int>)) -> Effect<{}, never, int> }
 error ParseError { }
 main = succeed(())`, true},
 		{"a callback nested inside the member's own result", `
@@ -189,20 +189,20 @@ import foreign js global { rebuild : int -> { cb: int -> Effect<{}, (ParseError)
 error ParseError { }
 main = succeed(())`, true},
 		{"a callback argument with a typed error", `
-import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> Effect<{}, never, int> }
+import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
 error ParseError { }
 main = pair(1, n -> fail(ParseError { }))`, true},
 		{"a callback argument that cannot fail", `
-import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> Effect<{}, never, int> }
+import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
 main = pair(1, n -> succeed(n))`, false},
 		{"a member that takes a plain value", `
 import foreign js global { log : string -> Effect<{}, never, unit> }
 main = log("hello")`, false},
 		{"an effect member's callback with a typed error", `
-import foreign js global { effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>> }
+import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
 main = succeed(())`, false},
 		{"an effect member called with a failing callback", `
-import foreign js global { effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>> }
+import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
 error ItemFailed { index: int }
 step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
 main = match forEach([1], step) {
@@ -231,7 +231,7 @@ main = match forEach([1], step) {
 func TestRefusedCallbackStillConsumesItsParameter(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global {
-  both : (int -> Effect<{}, never, int>) -> (string -> Effect<{}, never, string>) -> Effect<{}, never, int>
+  both : ((int -> Effect<{}, never, int>), (string -> Effect<{}, never, string>)) -> Effect<{}, never, int>
 }
 error ParseError { line: int }
 main = both(n -> fail(ParseError { line: n }), text -> succeed(text))

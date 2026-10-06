@@ -184,7 +184,7 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 		}
 		return t
 	case types.Func:
-		return types.Arrow(c.completeTypeConstructors(t.Domain()), c.completeTypeConstructors(t.Codomain()))
+		return t.Map(c.completeTypeConstructors)
 	case types.RecordType:
 		return types.Record(c.completeTypeConstructors(t.Row()))
 	case types.RowExtend:
@@ -519,8 +519,10 @@ func typeVariableNames(t types.Type) []string {
 				walk(a)
 			}
 		case types.Func:
-			walk(t.Domain())
-			walk(t.Codomain())
+			for _, p := range t.Parameters() {
+				walk(p)
+			}
+			walk(t.Result())
 		case types.RecordType:
 			walk(t.Row())
 		case types.RowExtend:
@@ -657,7 +659,12 @@ func typeMentionsVar(t types.Type, name string) bool {
 			}
 		}
 	case types.Func:
-		return typeMentionsVar(t.Domain(), name) || typeMentionsVar(t.Codomain(), name)
+		for _, p := range t.Parameters() {
+			if typeMentionsVar(p, name) {
+				return true
+			}
+		}
+		return typeMentionsVar(t.Result(), name)
 	case types.RecordType:
 		return typeMentionsVar(t.Row(), name)
 	case types.RowExtend:

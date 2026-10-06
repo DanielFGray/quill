@@ -148,12 +148,12 @@ func emitCompilerTypesSource(t *testing.T, name, source string) string {
 func TestCompilerTypesRecursionMeasurements(t *testing.T) {
 	var goChain types.Type = types.Int
 	for range 20000 {
-		goChain = types.Arrow(goChain, types.Bool)
+		goChain = types.Function([]types.Type{goChain}, types.Bool)
 	}
 	var walkGo func(types.Type) int
 	walkGo = func(typ types.Type) int {
 		if fn, ok := typ.(types.Func); ok {
-			return 1 + walkGo(fn.Domain())
+			return 1 + walkGo(fn.Parameters()[0])
 		}
 		return 0
 	}
@@ -309,72 +309,72 @@ func TestCompilerTypesUnifierOracle(t *testing.T) {
 	}{
 		{"TestUnifyEffectMismatchRollsBackEveryBinding", `
 u = makeUnifier(0)
-left = effect(row("io"))(union(one("ParseError")))(v("a"))
-e = unifyAll(u)(left)(effect(row("io"))(union(one("IOError")))(tyInt))
-ePass = both(refusedAt(e)(one("E")))(equal(resolve(u)(v("a")))(v("a")))
-eText = errorText(u)(e)
-rerr = unifyAll(u)(left)(effect(row("net"))(union(one("ParseError")))(tyInt))
-main = succeed(TestResult { pass: both(ePass)(both(refusedAt(rerr)(one("R")))(equal(resolve(u)(v("a")))(v("a")))), message: eText ++ errorText(u)(rerr) })`, []string{", at E:", ", at R:"}},
+left = effect(row("io"), union(one("ParseError")), v("a"))
+e = unifyAll(u, left, effect(row("io"), union(one("IOError")), tyInt))
+ePass = both(refusedAt(e, one("E")), equal(resolve(u, v("a")), v("a")))
+eText = errorText(u, e)
+rerr = unifyAll(u, left, effect(row("net"), union(one("ParseError")), tyInt))
+main = succeed(TestResult { pass: both(ePass, both(refusedAt(rerr, one("R")), equal(resolve(u, v("a")), v("a")))), message: eText ++ errorText(u, rerr) })`, []string{", at E:", ", at R:"}},
 		{"TestUnifyConcreteTypes", `
-cases = [testPair(tyInt)(tyInt)(yes), ...[testPair(tyInt)(tyString)(no), ...[testPair(tyInt)(named("Io"))(no), ...[testPair(named("Io"))(named("Log"))(no), ...[testPair(arrow(tyInt)(tyString))(arrow(tyInt)(tyString))(yes), ...[testPair(arrow(tyInt)(tyString))(arrow(tyString)(tyInt))(no), ...[testPair(arrow(tyInt)(tyString))(named("Io"))(no), ...[testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(yes), ...[testPair(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(applyOf(MkCon { name: "Other", params: [] })(three(tyInt)(TyRowEmpty)(TyRowEmpty)))(no), ...[testPair(applyOf(effectCon)(two(TyRowEmpty)(TyRowEmpty)))(effect(TyRowEmpty)(TyRowEmpty)(tyInt))(no)]]]]]]]]]]
+cases = [testPair(tyInt, tyInt, yes), ...[testPair(tyInt, tyString, no), ...[testPair(tyInt, named("Io"), no), ...[testPair(named("Io"), named("Log"), no), ...[testPair(arrow(tyInt, tyString), arrow(tyInt, tyString), yes), ...[testPair(arrow(tyInt, tyString), arrow(tyString, tyInt), no), ...[testPair(arrow(tyInt, tyString), named("Io"), no), ...[testPair(effect(TyRowEmpty, TyRowEmpty, tyInt), effect(TyRowEmpty, TyRowEmpty, tyInt), yes), ...[testPair(effect(TyRowEmpty, TyRowEmpty, tyInt), applyOf(MkCon { name: "Other", params: [] }, three(tyInt, TyRowEmpty, TyRowEmpty)), no), ...[testPair(applyOf(effectCon, two(TyRowEmpty, TyRowEmpty)), effect(TyRowEmpty, TyRowEmpty, tyInt), no)]]]]]]]]]]
 main = succeed(TestResult { pass: pairsPass(cases), message: pairsMessages(cases) })`, []string{"int", "string", "Io", "Log", "int -> string", "string -> int", "Effect<never, never, int>", "Effect<never, never>", "Other<int, never, never>"}},
 		{"TestUnifyEffectsThatAgree", `
-left = effect(member("io")(named("Io"))(row("log")))(union(two("ParseError")("NoSuchFile")))(tyInt)
-right = effect(member("log")(named("Log"))(row("io")))(union(two("NoSuchFile")("ParseError")))(tyInt)
-main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(left)(right)), message: "" })`, nil},
+left = effect(member("io", named("Io"), row("log")), union(two("ParseError", "NoSuchFile")), tyInt)
+right = effect(member("log", named("Log"), row("io")), union(two("NoSuchFile", "ParseError")), tyInt)
+main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0), left, right)), message: "" })`, nil},
 		{"TestUnifyInsideFunctionTypes", `
 u = makeUnifier(0)
-same = ok(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyInt)(tyString)))
-domain = refusedAt(unifyAll(u)(arrow(tyInt)(tyString))(arrow(tyBool)(tyString)))([])
-opened = ok(unifyAll(u)(arrow(effect(r("r"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool)))
-closed = refusedAt(unifyAll(u)(arrow(effect(row("io"))(TyRowEmpty)(tyInt))(tyBool))(arrow(effect(row("net"))(TyRowEmpty)(tyInt))(tyBool)))(one("R"))
-main = succeed(TestResult { pass: both(same)(both(domain)(both(opened)(closed))), message: "" })`, nil},
+same = ok(unifyAll(u, arrow(tyInt, tyString), arrow(tyInt, tyString)))
+domain = refusedAt(unifyAll(u, arrow(tyInt, tyString), arrow(tyBool, tyString)), [])
+opened = ok(unifyAll(u, arrow(effect(r("r"), TyRowEmpty, tyInt), tyBool), arrow(effect(row("io"), TyRowEmpty, tyInt), tyBool)))
+closed = refusedAt(unifyAll(u, arrow(effect(row("io"), TyRowEmpty, tyInt), tyBool), arrow(effect(row("net"), TyRowEmpty, tyInt), tyBool)), one("R"))
+main = succeed(TestResult { pass: both(same, both(domain, both(opened, closed))), message: "" })`, nil},
 		{"TestOccursCheckOnTypeVariable", `
 u = makeUnifier(0)
-result = unifyAll(u)(v("a"))(applyOf(boxCon)(one(v("a"))))
-main = succeed(TestResult { pass: both(refused(result))(equal(resolve(u)(v("a")))(v("a"))), message: errorText(u)(result) })`, []string{"?a"}},
+result = unifyAll(u, v("a"), applyOf(boxCon, one(v("a"))))
+main = succeed(TestResult { pass: both(refused(result), equal(resolve(u, v("a")), v("a"))), message: errorText(u, result) })`, []string{"?a"}},
 		{"TestOccursCheckOnRowVariable", `
 u = makeUnifier(0)
-result = unifyAll(u)(r("r"))(member("io")(named("Io"))(r("r")))
-main = succeed(TestResult { pass: both(refused(result))(equal(resolve(u)(r("r")))(r("r"))), message: "" })`, nil},
+result = unifyAll(u, r("r"), member("io", named("Io"), r("r")))
+main = succeed(TestResult { pass: both(refused(result), equal(resolve(u, r("r")), r("r"))), message: "" })`, nil},
 		{"TestUnifyRowVariableWithConcreteRow", `
-main = succeed(TestResult { pass: allRows([row("io"), ...[TyRowEmpty, ...[union(one("ParseError")), ...[member("io")(named("Io"))(row("log"))]]]]), message: "" })`, nil},
+main = succeed(TestResult { pass: allRows([row("io"), ...[TyRowEmpty, ...[union(one("ParseError")), ...[member("io", named("Io"), row("log"))]]]]), message: "" })`, nil},
 		{"TestUnifyRowVariableWithRowVariable", `
 young = TyRowVar { name: "r2", level: 1, lacks: [] }
 old = r("r1")
-main = succeed(TestResult { pass: both(rowOrder(young)(old)(old))(rowOrder(old)(young)(old)), message: "" })`, nil},
+main = succeed(TestResult { pass: both(rowOrder(young, old, old), rowOrder(old, young, old)), message: "" })`, nil},
 		{"TestMismatchedLabelsAreNamed", `
 u = makeUnifier(0)
-a = unifyAll(u)(row("io"))(row("net"))
-at = errorText(u)(a)
-b = unifyAll(u)(row("io"))(TyRowEmpty)
-bt = errorText(u)(b)
-c = unifyAll(u)(member("io")(named("Io"))(row("log")))(row("net"))
-main = succeed(TestResult { pass: both(refused(a))(both(refused(b))(refused(c))), message: at ++ "\n" ++ bt ++ "\n" ++ errorText(u)(c) })`, []string{"{ io: Io } and { net: Net }", "{ io: Io } and never", "{ io: Io, log: Log } and { net: Net }", "io", "log", "net"}},
+a = unifyAll(u, row("io"), row("net"))
+at = errorText(u, a)
+b = unifyAll(u, row("io"), TyRowEmpty)
+bt = errorText(u, b)
+c = unifyAll(u, member("io", named("Io"), row("log")), row("net"))
+main = succeed(TestResult { pass: both(refused(a), both(refused(b), refused(c))), message: at ++ "\n" ++ bt ++ "\n" ++ errorText(u, c) })`, []string{"{ io: Io } and { net: Net }", "{ io: Io } and never", "{ io: Io, log: Log } and { net: Net }", "io", "log", "net"}},
 		{"TestRowsUnifyWhateverTheMemberOrder", `
-main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(member("log")(named("Log"))(member("io")(named("Io"))(row("net"))))(member("net")(named("Net"))(member("log")(named("Log"))(row("io"))))), message: "" })`, nil},
+main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0), member("log", named("Log"), member("io", named("Io"), row("net"))), member("net", named("Net"), member("log", named("Log"), row("io"))))), message: "" })`, nil},
 		{"TestRowsWithSharedTail", `
 u = makeUnifier(0)
-result = unifyAll(u)(member("io")(named("Io"))(r("r")))(member("log")(named("Log"))(r("r")))
-main = succeed(TestResult { pass: both(sharedTailAt(0))(both(sharedTailAt(2))(refused(result))), message: errorText(u)(result) })`, []string{"io", "log"}},
+result = unifyAll(u, member("io", named("Io"), r("r")), member("log", named("Log"), r("r")))
+main = succeed(TestResult { pass: both(sharedTailAt(0), both(sharedTailAt(2), refused(result))), message: errorText(u, result) })`, []string{"io", "log"}},
 		{"TestRowVariableCannotHoldALabelItLacks", `
 u = makeUnifier(0)
-result = unifyAll(u)(TyRowVar { name: "r", level: 0, lacks: one("io") })(row("io"))
-main = succeed(TestResult { pass: refused(result), message: errorText(u)(result) })`, []string{"io"}},
+result = unifyAll(u, TyRowVar { name: "r", level: 0, lacks: one("io") }, row("io"))
+main = succeed(TestResult { pass: refused(result), message: errorText(u, result) })`, []string{"io"}},
 		{"TestLacksPassesOntoTheTail", `
 u = makeUnifier(0)
-result = unifyAll(u)(TyRowVar { name: "r", level: 0, lacks: one("io") })(member("log")(named("Log"))(r("t")))
-main = succeed(TestResult { pass: both(ok(result))(rowHasLacks(resolve(u)(r("t")))("t")(0)(two("io")("log"))), message: "" })`, nil},
+result = unifyAll(u, TyRowVar { name: "r", level: 0, lacks: one("io") }, member("log", named("Log"), r("t")))
+main = succeed(TestResult { pass: both(ok(result), rowHasLacks(resolve(u, r("t")), "t", 0, two("io", "log"))), message: "" })`, nil},
 		{"TestRowInsideABoundApplication", `
 u = makeUnifier(0)
-a = unifyAll(u)(v("t"))(effect(r("r"))(union(one("ParseError")))(tyInt))
-b = unifyAll(u)(v("t"))(effect(row("io"))(union(one("ParseError")))(tyInt))
-want = effect(row("io"))(union(one("ParseError")))(tyInt)
-before = equal(resolve(u)(v("t")))(want)
-c = unifyAll(u)(v("t"))(effect(row("net"))(union(one("ParseError")))(tyInt))
-main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(before)(both(refused(c))(equal(resolve(u)(v("t")))(want))))), message: "" })`, nil},
+a = unifyAll(u, v("t"), effect(r("r"), union(one("ParseError")), tyInt))
+b = unifyAll(u, v("t"), effect(row("io"), union(one("ParseError")), tyInt))
+want = effect(row("io"), union(one("ParseError")), tyInt)
+before = equal(resolve(u, v("t")), want)
+c = unifyAll(u, v("t"), effect(row("net"), union(one("ParseError")), tyInt))
+main = succeed(TestResult { pass: both(ok(a), both(ok(b), both(before, both(refused(c), equal(resolve(u, v("t")), want))))), message: "" })`, nil},
 		{"TestSharedSubtermsUnifyIsLinear", `
-main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(sharedChain(500)(tyInt))))(both(refused(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(plainChain(500)(tyInt)(tyBool))))(refused(unifyAll(makeUnifier(0))(sharedChain(500)(tyInt))(plainChain(500)(tyInt)(tyString))))), message: "" })`, nil},
+main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0), sharedChain(500, tyInt), sharedChain(500, tyInt))), both(refused(unifyAll(makeUnifier(0), sharedChain(500, tyInt), plainChain(500, tyInt, tyBool))), refused(unifyAll(makeUnifier(0), sharedChain(500, tyInt), plainChain(500, tyInt, tyString))))), message: "" })`, nil},
 		// The two cases below recurse purely at a depth past the JavaScript
 		// stack. D40.1 stopped routing pure code through the effect trampoline
 		// and D40b.1 sends everything but a self tail call to the JavaScript
@@ -383,90 +383,90 @@ main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0))(sharedChain(5
 		// TestD40bPureRecursionStackBoundaries: this one passes to 543 and fails
 		// at 544.
 		{"TestDeepChainUnifies", `
-main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0))(plainChain(2000)(tyInt)(tyBool))(plainChain(2000)(tyInt)(tyBool))))(refused(unifyAll(makeUnifier(0))(plainChain(2000)(tyInt)(tyBool))(plainChain(2000)(tyInt)(tyString)))), message: "" })`, nil},
+main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0), plainChain(2000, tyInt, tyBool), plainChain(2000, tyInt, tyBool))), refused(unifyAll(makeUnifier(0), plainChain(2000, tyInt, tyBool), plainChain(2000, tyInt, tyString)))), message: "" })`, nil},
 		// deepType recurses purely to 20000; the measured boundary is 1266 passing and
 		// 1267 overflowing (TestD40bPureRecursionStackBoundaries).
 		{"TestPathologicalDoesNotHang", `
 u = makeUnifier(0)
 let rec bindBranches = depth -> match depth == 0 {
- true -> ok(unifyAll(u)(v("v"))(sharedChain(60)(tyInt))),
- false -> both(ok(unifyAll(u)(v("v" ++ stones(depth - 1)))(duplicate(v("v" ++ stones(depth))))))(bindBranches(depth - 1))
+ true -> ok(unifyAll(u, v("v"), sharedChain(60, tyInt))),
+ false -> both(ok(unifyAll(u, v("v" ++ stones(depth - 1)), duplicate(v("v" ++ stones(depth))))), bindBranches(depth - 1))
 }
-bottom = unifyAll(u)(v("v" ++ stones(60)))(tyInt)
-branchPass = both(ok(bottom))(bindBranches(60))
+bottom = unifyAll(u, v("v" ++ stones(60)), tyInt)
+branchPass = both(ok(bottom), bindBranches(60))
 outerU = makeUnifier(0)
 outer = TyVar { name: "outer", level: 1 }
 bottomVar = TyVar { name: "bottom", level: 1 }
-let rec deepType = depth -> match depth == 0 { true -> bottomVar, false -> arrow(tyBool)(deepType(depth - 1)) }
+let rec deepType = depth -> match depth == 0 { true -> bottomVar, false -> arrow(tyBool, deepType(depth - 1)) }
 outerType = deepType(20000)
-outerBinding = unifyAll(outerU)(outer)(outerType)
+outerBinding = unifyAll(outerU, outer, outerType)
 let rec manyBindings = count -> match count == 0 {
  true -> yes,
- false -> both(ok(unifyAll(outerU)(TyVar { name: "x" ++ stones(count - 1), level: 2 })(arrow(outer)(tyBool))))(both(ok(unifyAll(outerU)(outer)(TyVar { name: "y" ++ stones(count - 1), level: 2 })))(manyBindings(count - 1)))
+ false -> both(ok(unifyAll(outerU, TyVar { name: "x" ++ stones(count - 1), level: 2 }, arrow(outer, tyBool))), both(ok(unifyAll(outerU, outer, TyVar { name: "y" ++ stones(count - 1), level: 2 })), manyBindings(count - 1)))
 }
 manyPass = manyBindings(2000)
-main = succeed(TestResult { pass: both(branchPass)(both(ok(outerBinding))(both(manyPass)(both(equal(resolve(outerU)(bottomVar))(bottomVar))(both(equal(resolve(outerU)(TyVar { name: "x", level: 2 }))(arrow(outerType)(tyBool)))(equal(resolve(outerU)(TyVar { name: "y", level: 2 }))(outerType)))))), message: "" })`, nil},
+main = succeed(TestResult { pass: both(branchPass, both(ok(outerBinding), both(manyPass, both(equal(resolve(outerU, bottomVar), bottomVar), both(equal(resolve(outerU, TyVar { name: "x", level: 2 }), arrow(outerType, tyBool)), equal(resolve(outerU, TyVar { name: "y", level: 2 }), outerType)))))), message: "" })`, nil},
 		{"TestUnifyOperandSymmetry", `
-main = succeed(TestResult { pass: symmetry([tyInt, ...[arrow(tyInt)(tyBool), ...[named("Io")]]]), message: "" })`, nil},
+main = succeed(TestResult { pass: symmetry([tyInt, ...[arrow(tyInt, tyBool), ...[named("Io")]]]), message: "" })`, nil},
 		{"TestUnifyVariableWithItself", `
-main = succeed(TestResult { pass: both(selfVariable(v("a")))(selfVariable(r("r"))), message: "" })`, nil},
+main = succeed(TestResult { pass: both(selfVariable(v("a")), selfVariable(r("r"))), message: "" })`, nil},
 		{"TestUnifyPreservesExistingRowBindings", `
 u = makeUnifier(0)
-a = unifyAll(u)(r("r"))(row("io"))
-b = unifyAll(u)(r("s"))(row("log"))
-c = unifyAll(u)(r("r"))(r("s"))
-main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(refused(c))(both(equal(resolve(u)(r("r")))(row("io")))(equal(resolve(u)(r("s")))(row("log")))))), message: "" })`, nil},
+a = unifyAll(u, r("r"), row("io"))
+b = unifyAll(u, r("s"), row("log"))
+c = unifyAll(u, r("r"), r("s"))
+main = succeed(TestResult { pass: both(ok(a), both(ok(b), both(refused(c), both(equal(resolve(u, r("r")), row("io")), equal(resolve(u, r("s")), row("log")))))), message: "" })`, nil},
 		{"TestUnifyClosedAndOpenRowTails", `
 u = makeUnifier(0)
-a = unifyAll(u)(member("io")(named("Io"))(r("r")))(row("io"))
-empty = equal(resolve(u)(r("r")))(TyRowEmpty)
-b = unifyAll(u)(r("r"))(row("log"))
-main = succeed(TestResult { pass: both(ok(a))(both(empty)(refused(b))), message: "" })`, nil},
+a = unifyAll(u, member("io", named("Io"), r("r")), row("io"))
+empty = equal(resolve(u, r("r")), TyRowEmpty)
+b = unifyAll(u, r("r"), row("log"))
+main = succeed(TestResult { pass: both(ok(a), both(empty, refused(b))), message: "" })`, nil},
 		{"TestUnifyCompressionRollback", `
 u = makeUnifier(0)
-a = unifyAll(u)(r("a"))(r("b"))
-b = unifyAll(u)(r("b"))(r("c"))
-c = unifyAll(u)(r("c"))(row("io"))
-failure = unifyAll(u)(arrow(member("x")(named("X"))(r("a")))(tyString))(arrow(member("x")(named("X"))(row("io")))(tyBool))
-main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(ok(c))(both(refused(failure))(both(equal(resolve(u)(r("a")))(row("io")))(both(equal(resolve(u)(r("b")))(row("io")))(equal(resolve(u)(r("c")))(row("io")))))))), message: "" })`, nil},
+a = unifyAll(u, r("a"), r("b"))
+b = unifyAll(u, r("b"), r("c"))
+c = unifyAll(u, r("c"), row("io"))
+failure = unifyAll(u, arrow(member("x", named("X"), r("a")), tyString), arrow(member("x", named("X"), row("io")), tyBool))
+main = succeed(TestResult { pass: both(ok(a), both(ok(b), both(ok(c), both(refused(failure), both(equal(resolve(u, r("a")), row("io")), both(equal(resolve(u, r("b")), row("io")), equal(resolve(u, r("c")), row("io")))))))), message: "" })`, nil},
 		{"TestUnifyRollbackRestoresLevels", `
 u = makeUnifier(0)
 deep = TyVar { name: "deep", level: 3 }
-registered = resolve(u)(deep)
-result = unifyAll(u)(effect(row("io"))(TyRowEmpty)(v("outer")))(effect(row("log"))(TyRowEmpty)(arrow(deep)(tyInt)))
-main = succeed(TestResult { pass: both(equal(registered)(deep))(both(refused(result))(equal(resolve(u)(deep))(deep))), message: "" })`, nil},
+registered = resolve(u, deep)
+result = unifyAll(u, effect(row("io"), TyRowEmpty, v("outer")), effect(row("log"), TyRowEmpty, arrow(deep, tyInt)))
+main = succeed(TestResult { pass: both(equal(registered, deep), both(refused(result), equal(resolve(u, deep), deep))), message: "" })`, nil},
 		{"TestRowTailLacksItsPrefix", `
 u = makeUnifier(0)
-a = unifyAll(u)(member("io")(named("Io"))(r("r")))(member("io")(named("Io"))(r("s")))
-b = unifyAll(u)(r("r"))(row("io"))
-main = succeed(TestResult { pass: both(ok(a))(refused(b)), message: "" })`, nil},
+a = unifyAll(u, member("io", named("Io"), r("r")), member("io", named("Io"), r("s")))
+b = unifyAll(u, r("r"), row("io"))
+main = succeed(TestResult { pass: both(ok(a), refused(b)), message: "" })`, nil},
 		{"TestLacksRollbackWithTwoRows", `
 u = makeUnifier(0)
-a = unifyAll(u)(effect(row("io"))(caseOf("ParseError")(named("ParseError"))(r("errors")))(v("a")))(effect(row("log"))(caseOf("ParseError")(named("ParseError"))(r("other")))(tyInt))
-b = unifyAll(u)(r("errors"))(union(one("ParseError")))
-main = succeed(TestResult { pass: both(refused(a))(ok(b)), message: "" })`, nil},
+a = unifyAll(u, effect(row("io"), caseOf("ParseError", named("ParseError"), r("errors")), v("a")), effect(row("log"), caseOf("ParseError", named("ParseError"), r("other")), tyInt))
+b = unifyAll(u, r("errors"), union(one("ParseError")))
+main = succeed(TestResult { pass: both(refused(a), ok(b)), message: "" })`, nil},
 		{"TestSharedArgumentsDoNotHideConstructorMismatch", `
 args = Ref.new(one(tyInt))
 other = Ref.new(one(tyInt))
-left = arrow(TyApply { con: boxCon, args: args })(TyApply { con: MkCon { name: "Other", params: one(MkParam { name: "", variance: Invariant, row: no }) }, args: args })
-right = arrow(TyApply { con: boxCon, args: other })(TyApply { con: boxCon, args: other })
-main = succeed(TestResult { pass: refused(unifyAll(makeUnifier(0))(left)(right)), message: "" })`, nil},
+left = arrow(TyApply { con: boxCon, args: args }, TyApply { con: MkCon { name: "Other", params: one(MkParam { name: "", variance: Invariant, row: no }) }, args: args })
+right = arrow(TyApply { con: boxCon, args: other }, TyApply { con: boxCon, args: other })
+main = succeed(TestResult { pass: refused(unifyAll(makeUnifier(0), left, right)), message: "" })`, nil},
 		{"TestFreshRowTailsCannotCaptureTheOtherEffectArgument", `
 u = makeUnifier(0)
-a = unifyAll(u)(effect(member("io")(named("Io"))(r("rx")))(caseOf("ParseError")(named("ParseError"))(r("errors")))(tyInt))(effect(row("io"))(caseOf("Other")(named("Other"))(r("otherErrors")))(tyInt))
-b = unifyAll(u)(r("errors"))(union(two("Other")("Third")))
-main = succeed(TestResult { pass: both(ok(a))(both(ok(b))(both(equal(resolve(u)(r("rx")))(TyRowEmpty))(equal(resolve(u)(r("errors")))(union(two("Other")("Third")))))), message: "" })`, nil},
+a = unifyAll(u, effect(member("io", named("Io"), r("rx")), caseOf("ParseError", named("ParseError"), r("errors")), tyInt), effect(row("io"), caseOf("Other", named("Other"), r("otherErrors")), tyInt))
+b = unifyAll(u, r("errors"), union(two("Other", "Third")))
+main = succeed(TestResult { pass: both(ok(a), both(ok(b), both(equal(resolve(u, r("rx")), TyRowEmpty), equal(resolve(u, r("errors")), union(two("Other", "Third")))))), message: "" })`, nil},
 		{"TestOccursCheckOnSharedSubterms", `
 u = makeUnifier(0)
 recursive = v("recursive")
-a = unifyAll(u)(recursive)(sharedChain(500)(recursive))
-main = succeed(TestResult { pass: both(refused(a))(equal(resolve(u)(recursive))(recursive)), message: "" })`, nil},
+a = unifyAll(u, recursive, sharedChain(500, recursive))
+main = succeed(TestResult { pass: both(refused(a), equal(resolve(u, recursive), recursive)), message: "" })`, nil},
 		{"TestUnifyKindsAreRefused", `
-main = succeed(TestResult { pass: both(refused(unifyAll(makeUnifier(0))(r("r"))(tyInt)))(both(refused(unifyAll(makeUnifier(0))(v("a"))(TyRowEmpty)))(both(refused(unifyAll(makeUnifier(0))(tyInt)(TyRowEmpty)))(refused(unifyAll(makeUnifier(0))(v("a"))(r("a")))))), message: "" })`, nil},
+main = succeed(TestResult { pass: both(refused(unifyAll(makeUnifier(0), r("r"), tyInt)), both(refused(unifyAll(makeUnifier(0), v("a"), TyRowEmpty)), both(refused(unifyAll(makeUnifier(0), tyInt, TyRowEmpty)), refused(unifyAll(makeUnifier(0), v("a"), r("a")))))), message: "" })`, nil},
 		{"TestClosedRowTailIsReadAsOneRow", `
-main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(member("io")(named("Io"))(row("log")))(member("io")(named("Io"))(row("log")))), message: "" })`, nil},
+main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0), member("io", named("Io"), row("log")), member("io", named("Io"), row("log")))), message: "" })`, nil},
 		{"TestRowStatesAreRefused", `
-main = succeed(TestResult { pass: invalidRows([member("io")(named("Io"))(member("io")(named("Other"))(TyRowEmpty)), ...[member("io")(named("Io"))(caseOf("ParseError")(named("ParseError"))(TyRowEmpty)), ...[member("io")(named("Io"))(tyInt)]]]), message: "" })`, nil},
+main = succeed(TestResult { pass: invalidRows([member("io", named("Io"), member("io", named("Other"), TyRowEmpty)), ...[member("io", named("Io"), caseOf("ParseError", named("ParseError"), TyRowEmpty)), ...[member("io", named("Io"), tyInt)]]]), message: "" })`, nil},
 	}
 	executed, passed := 0, 0
 	for _, c := range cases {
@@ -509,11 +509,11 @@ func TestCompilerTypesRollbackForgetsInventedVariables(t *testing.T) {
 	library := string(compilerTypesSource(t, "compiler/types/types.quill"))
 	got := runCompilerTypesSource(t, "forget.quill", library+"\n"+unifierCasePrelude+`
 u = makeUnifier(0)
-existing = resolve(u)(TyVar { name: "existing", level: 3 })
-failed = unifyAll(u)(effect(row("io"))(caseOf("ParseError")(named("ParseError"))(r("errors")))(tyInt))(effect(row("net"))(caseOf("Other")(named("Other"))(r("otherErrors")))(tyInt))
-freshReuse = unifyAll(u)(v("rx"))(tyInt)
-inputReuse = unifyAll(u)(v("errors"))(tyInt)
-main = succeed(TestResult { pass: both(refused(failed))(both(ok(freshReuse))(both(ok(inputReuse))(both(equal(resolve(u)(v("rx")))(tyInt))(both(equal(resolve(u)(v("errors")))(tyInt))(equal(resolve(u)(TyVar { name: "existing", level: 3 }))(existing)))))), message: "" })
+existing = resolve(u, TyVar { name: "existing", level: 3 })
+failed = unifyAll(u, effect(row("io"), caseOf("ParseError", named("ParseError"), r("errors")), tyInt), effect(row("net"), caseOf("Other", named("Other"), r("otherErrors")), tyInt))
+freshReuse = unifyAll(u, v("rx"), tyInt)
+inputReuse = unifyAll(u, v("errors"), tyInt)
+main = succeed(TestResult { pass: both(refused(failed), both(ok(freshReuse), both(ok(inputReuse), both(equal(resolve(u, v("rx")), tyInt), both(equal(resolve(u, v("errors")), tyInt), equal(resolve(u, TyVar { name: "existing", level: 3 }), existing)))))), message: "" })
 `)
 	if got["pass"] != true {
 		t.Fatalf("rollback retained an invented name or lost existing state: %s", mustJSON(t, got))
@@ -525,9 +525,9 @@ func TestCompilerTypesApplicationContracts(t *testing.T) {
 	badFunc := "TyFunc { parts: Ref.new(EmptyPair) }"
 	badExtend := "TyRowExtend { label: \"x\", variance: Invariant, parts: Ref.new(EmptyPair) }"
 	badCase := "TyRowCase { label: \"X\", variance: Invariant, parts: Ref.new(EmptyPair) }"
-	badBox := "applyOf(boxCon)(two(tyInt)(tyBool))"
-	badEffectRow := "effect(TyRowEmpty)(tyInt)(tyInt)"
-	badEffectType := "effect(TyRowEmpty)(TyRowEmpty)(TyRowEmpty)"
+	badBox := "applyOf(boxCon, two(tyInt, tyBool))"
+	badEffectRow := "effect(TyRowEmpty, tyInt, tyInt)"
+	badEffectType := "effect(TyRowEmpty, TyRowEmpty, TyRowEmpty)"
 	cases := []struct{ name, typ, left, reason string }{
 		{"func_left", badFunc, "typ", "incomplete function or row node"},
 		{"func_right", badFunc, "v(\"a\")", "incomplete function or row node"},
@@ -547,8 +547,8 @@ func TestCompilerTypesApplicationContracts(t *testing.T) {
 			got := runCompilerTypesSource(t, c.name+".quill", library+"\n"+unifierCasePrelude+`
 typ = `+c.typ+`
 left = `+c.left+`
-result = unifyAll(makeUnifier(0))(left)(typ)
-main = succeed(TestResult { pass: refused(result), message: errorText(makeUnifier(0))(result) })
+result = unifyAll(makeUnifier(0), left, typ)
+main = succeed(TestResult { pass: refused(result), message: errorText(makeUnifier(0), result) })
 `)
 			if got["pass"] != true {
 				t.Fatalf("%s was accepted: %s", c.name, mustJSON(t, got))
@@ -561,8 +561,8 @@ main = succeed(TestResult { pass: refused(result), message: errorText(makeUnifie
 	t.Run("valid_application_negative_control", func(t *testing.T) {
 		got := runCompilerTypesSource(t, "valid-application.quill", library+"\n"+unifierCasePrelude+`
 validCon = MkCon { name: "Box", params: one(MkParam { name: "T", variance: Invariant, row: no }) }
-valid = applyOf(validCon)(one(tyInt))
-main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0))(valid)(valid)), message: "" })
+valid = applyOf(validCon, one(tyInt))
+main = succeed(TestResult { pass: ok(unifyAll(makeUnifier(0), valid, valid)), message: "" })
 `)
 		if got["pass"] != true {
 			t.Fatalf("well-formed application rejected: %s", mustJSON(t, got))
@@ -595,16 +595,16 @@ type PairCheckResult = | PairCheck { pass: bool, message: string }
 parts = Ref.new(` + shape.pair + `)
 node = ` + node + `
 readerText = printType(rowValue(parts)) ++ "|" ++ printType(rowTail(parts)) ++ "|" ++ printType(funcDomain(parts)) ++ "|" ++ printType(funcCodomain(parts))
-mappedText = printType(resolve(makeUnifier(0))(node))
-instantiatedText = printType(instantiate(makeUnifier(0))(node))
+mappedText = printType(resolve(makeUnifier(0), node))
+instantiatedText = printType(instantiate(makeUnifier(0), node))
 printerText = printType(node)
 				readerExpected = "` + strings.Join(map[string][]string{
 					"zero": {"<missing>", "<missing>", "<missing>", "<missing>"},
 					"one":  {"int", "<missing>", "int", "<missing>"},
 					"two":  {"int", "bool", "int", "bool"},
 				}[shape.name], "|") + `"
-both = a -> b -> match a { true -> b, false -> no }
-main = succeed(PairCheck { pass: both(readerText == readerExpected)(both(mappedText == printerText)(both(instantiatedText == printerText)(printerText != ""))), message: readerText ++ "|" ++ mappedText ++ "|" ++ instantiatedText ++ "|" ++ printerText })
+both = (a, b) -> match a { true -> b, false -> no }
+main = succeed(PairCheck { pass: both(readerText == readerExpected, both(mappedText == printerText, both(instantiatedText == printerText, printerText != ""))), message: readerText ++ "|" ++ mappedText ++ "|" ++ instantiatedText ++ "|" ++ printerText })
 `
 				got := runCompilerTypesSource(t, nodeKind+"-"+shape.name+".quill", source)
 				if got["pass"] != true {
@@ -619,68 +619,68 @@ const unifierCasePrelude = `
 type CaseResult = | TestResult { pass: bool, message: string }
 type CasePair = | PairTest { left: Type, right: Type, expected: bool }
 one = a -> [a]
-two = a -> b -> [a, ...one(b)]
-three = a -> b -> c -> [a, ...two(b)(c)]
+two = (a, b) -> [a, ...one(b)]
+three = (a, b, c) -> [a, ...two(b, c)]
 v = name -> TyVar { name: name, level: 0 }
 r = name -> TyRowVar { name: name, level: 0, lacks: [] }
-row = label -> member(label)(named(match label == "io" { true -> "Io", false -> match label == "log" { true -> "Log", false -> match label == "net" { true -> "Net", false -> "X" } } }))(TyRowEmpty)
+row = label -> member(label, named(match label == "io" { true -> "Io", false -> match label == "log" { true -> "Log", false -> match label == "net" { true -> "Net", false -> "X" } } }), TyRowEmpty)
 boxCon = MkCon { name: "Box", params: one(MkParam { name: "T", variance: Invariant, row: no }) }
-both = a -> b -> match a { true -> b, false -> no }
+both = (a, b) -> match a { true -> b, false -> no }
 ok = result -> match result { Ok -> yes, Mismatch { reason: reason, path: path } -> no }
 refused = result -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> yes }
-refusedAt = result -> expected -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> arrayEqString(path)(expected) }
-testPair = left -> right -> expected -> PairTest { left: left, right: right, expected: expected }
+refusedAt = (result, expected) -> match result { Ok -> no, Mismatch { reason: reason, path: path } -> arrayEqString(path, expected) }
+testPair = (left, right, expected) -> PairTest { left: left, right: right, expected: expected }
 let rec pairsPass = cases -> match cases {
  [] -> yes,
  [c, ...rest] -> match c {
-  PairTest { left: left, right: right, expected: expected } -> both(ok(unifyAll(makeUnifier(0))(left)(right)) == expected)(pairsPass(rest))
+  PairTest { left: left, right: right, expected: expected } -> both(ok(unifyAll(makeUnifier(0), left, right)) == expected, pairsPass(rest))
  }
 }
 let rec pairsMessages = cases -> match cases {
  [] -> "",
  [c, ...rest] -> match c {
-  PairTest { left: left, right: right, expected: expected } -> pairMessage(makeUnifier(0))(left)(right) ++ "\n" ++ pairsMessages(rest)
+  PairTest { left: left, right: right, expected: expected } -> pairMessage(makeUnifier(0), left, right) ++ "\n" ++ pairsMessages(rest)
  }
 }
-pairMessage = u -> left -> right -> errorText(u)(unifyAll(u)(left)(right))
+pairMessage = (u, left, right) -> errorText(u, unifyAll(u, left, right))
 let rec allRows = rows -> match rows {
  [] -> yes,
- [row, ...rest] -> both(bindRowTest(makeUnifier(0))(row))(allRows(rest))
+ [row, ...rest] -> both(bindRowTest(makeUnifier(0), row), allRows(rest))
 }
-bindRowTest = u -> row -> both(ok(unifyAll(u)(r("r"))(row)))(equal(resolve(u)(r("r")))(row))
-rowOrder = left -> right -> want -> rowOrderTest(makeUnifier(0))(left)(right)(want)
-rowOrderTest = u -> left -> right -> want -> both(ok(unifyAll(u)(left)(right)))(both(equal(resolve(u)(left))(want))(equal(resolve(u)(right))(want)))
-sharedTailAt = level -> sharedTailTest(makeUnifier(0))(TyRowVar { name: "r", level: level, lacks: [] })(level)
-sharedTailTest = u -> tail -> level -> both(ok(unifyAll(u)(member("io")(named("Io"))(tail))(member("io")(named("Io"))(tail))))(rowHasLacks(resolve(u)(tail))("r")(level)(one("io")))
-let rec labelsContainAll = actual -> expected -> match expected {
+bindRowTest = (u, row) -> both(ok(unifyAll(u, r("r"), row)), equal(resolve(u, r("r")), row))
+rowOrder = (left, right, want) -> rowOrderTest(makeUnifier(0), left, right, want)
+rowOrderTest = (u, left, right, want) -> both(ok(unifyAll(u, left, right)), both(equal(resolve(u, left), want), equal(resolve(u, right), want)))
+sharedTailAt = level -> sharedTailTest(makeUnifier(0), TyRowVar { name: "r", level: level, lacks: [] }, level)
+sharedTailTest = (u, tail, level) -> both(ok(unifyAll(u, member("io", named("Io"), tail), member("io", named("Io"), tail))), rowHasLacks(resolve(u, tail), "r", level, one("io")))
+let rec labelsContainAll = (actual, expected) -> match expected {
  [] -> yes,
- [h, ...t] -> both(arrayContainsString(actual)(h))(labelsContainAll(actual)(t))
+ [h, ...t] -> both(arrayContainsString(actual, h), labelsContainAll(actual, t))
 }
-rowHasLacks = row -> name -> level -> expected -> match row {
- TyRowVar { name: n, level: lv, lacks: lacks } -> both(n == name)(both(lv == level)(both(arrayLen(lacks) == arrayLen(expected))(labelsContainAll(lacks)(expected)))),
+rowHasLacks = (row, name, level, expected) -> match row {
+ TyRowVar { name: n, level: lv, lacks: lacks } -> both(n == name, both(lv == level, both(arrayLen(lacks) == arrayLen(expected), labelsContainAll(lacks, expected)))),
  TyPrim { name: n } -> no, TyVar { name: n, level: lv } -> no, TyRowEmpty -> no,
  TyRowExtend { label: lab, variance: variance, parts: parts } -> no,
  TyRowCase { label: lab, variance: variance, parts: parts } -> no,
  TyFunc { parts: parts } -> no, TyApply { con: con, args: args } -> no
 }
-let rec sharedChain = depth -> bottom -> match depth == 0 {
- true -> bottom, false -> duplicate(sharedChain(depth - 1)(bottom))
+let rec sharedChain = (depth, bottom) -> match depth == 0 {
+ true -> bottom, false -> duplicate(sharedChain(depth - 1, bottom))
 }
-duplicate = next -> arrow(next)(next)
-let rec plainChain = depth -> bottom -> codomain -> match depth == 0 {
- true -> bottom, false -> arrow(plainChain(depth - 1)(bottom)(codomain))(codomain)
+duplicate = next -> arrow(next, next)
+let rec plainChain = (depth, bottom, codomain) -> match depth == 0 {
+ true -> bottom, false -> arrow(plainChain(depth - 1, bottom, codomain), codomain)
 }
 let rec symmetry = types -> match types {
  [] -> yes,
- [concrete, ...rest] -> both(symmetryTest(makeUnifier(0))(symmetryVar)(concrete)(concrete))(both(symmetryTest(makeUnifier(0))(concrete)(symmetryVar)(concrete))(symmetry(rest)))
+ [concrete, ...rest] -> both(symmetryTest(makeUnifier(0), symmetryVar, concrete, concrete), both(symmetryTest(makeUnifier(0), concrete, symmetryVar, concrete), symmetry(rest)))
 }
 symmetryVar = v("a")
-symmetryTest = u -> left -> right -> want -> both(ok(unifyAll(u)(left)(right)))(equal(resolve(u)(v("a")))(want))
-selfVariable = variable -> selfTest(makeUnifier(0))(variable)
-selfTest = u -> variable -> both(ok(unifyAll(u)(variable)(variable)))(equal(resolve(u)(variable))(variable))
+symmetryTest = (u, left, right, want) -> both(ok(unifyAll(u, left, right)), equal(resolve(u, v("a")), want))
+selfVariable = variable -> selfTest(makeUnifier(0), variable)
+selfTest = (u, variable) -> both(ok(unifyAll(u, variable, variable)), equal(resolve(u, variable), variable))
 let rec invalidRows = rows -> match rows {
  [] -> yes,
- [row, ...rest] -> seq(printType(row))(seq(equal(row)(row))(both(refused(unifyAll(makeUnifier(0))(row)(r("r"))))(invalidRows(rest))))
+ [row, ...rest] -> seq(printType(row), seq(equal(row, row), both(refused(unifyAll(makeUnifier(0), row, r("r"))), invalidRows(rest))))
 }
 `
 

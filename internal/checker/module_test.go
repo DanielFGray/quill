@@ -204,9 +204,9 @@ func TestFileWithoutImportsStillChecks(t *testing.T) {
 
 func TestPublicProtocolAndImplementationCrossModule(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-pub protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 pub type Box<a> = | MkBox{ value: a }
-implement Functor<Box> { map = f -> xs -> xs }
+implement Functor<Box> { map = (f, xs) -> xs }
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { Functor, Box, MkBox }
@@ -230,7 +230,7 @@ concrete = Functor.map(id, MkBox{value: 1})
 
 func TestProtocolImplementationOrphanAndGlobalCoherence(t *testing.T) {
 	protocol := parseModule(t, "protocol.quill", `
-pub protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 `)
 	typesModule := parseModule(t, "types.quill", `
 pub type Box<a> = | MkBox{ value: a }
@@ -239,7 +239,7 @@ pub type Box<a> = | MkBox{ value: a }
 		return parseModule(t, path, `
 import "protocol.quill" { Functor }
 import "types.quill" { Box, MkBox }
-implement Functor<Box> { map = f -> xs -> xs }
+implement Functor<Box> { map = (f, xs) -> xs }
 `)
 	}
 	_, diagnostics := CheckAll([]*syntax.File{protocol, typesModule, instance("one.quill"), instance("two.quill")})

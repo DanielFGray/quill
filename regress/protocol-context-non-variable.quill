@@ -5,5 +5,5 @@
 -- diagnostic: context predicate must use only type variables of the head
 -- feature: implementation-contexts
 -- role: must-reject
-protocol NonvariableEq<a> { eq: a -> a -> bool }
-implement NonvariableEq<Option<a>> => NonvariableEq<Option<a>> { eq = x -> y -> 0 == 0 }
+protocol NonvariableEq<a> { eq: (a, a) -> bool }
+implement NonvariableEq<Option<a>> => NonvariableEq<Option<a>> { eq = (x, y) -> 0 == 0 }

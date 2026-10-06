@@ -25,8 +25,8 @@ func TestQuillEqualAgreesWithGoEqual(t *testing.T) {
 		types.Entry{Label: "log", Type: named("Log")},
 	)
 	sharedArgs := []types.Type{types.RowEmpty{}, types.RowEmpty{}, types.Int}
-	sharedFn := types.Arrow(
-		types.Apply{Con: types.Effect, Args: sharedArgs},
+	sharedFn := types.Function(
+		[]types.Type{types.Apply{Con: types.Effect, Args: sharedArgs}},
 		types.Apply{Con: types.Effect, Args: sharedArgs},
 	)
 
@@ -45,8 +45,8 @@ func TestQuillEqualAgreesWithGoEqual(t *testing.T) {
 		{"closed row not open", rowsA, types.Member("io", named("Io"), types.Member("log", named("Log"), types.RowVar{Name: "r"})), false, ""},
 		{"same named type", named("Io"), named("Io"), true, ""},
 		{"different named types", named("Io"), named("Log"), false, ""},
-		{"same function", types.Arrow(types.Int, types.String), types.Arrow(types.Int, types.String), true, ""},
-		{"function domain/codomain swapped", types.Arrow(types.Int, types.String), types.Arrow(types.String, types.Int), false, ""},
+		{"same function", types.Function([]types.Type{types.Int}, types.String), types.Function([]types.Type{types.Int}, types.String), true, ""},
+		{"function domain/codomain swapped", types.Function([]types.Type{types.Int}, types.String), types.Function([]types.Type{types.String}, types.Int), false, ""},
 	}
 
 	quill := runQuillMain(t, "compiler/types/run_cases.quill")

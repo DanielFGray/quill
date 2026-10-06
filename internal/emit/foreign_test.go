@@ -39,7 +39,6 @@ func TestForeignRegressionsRunUnderNode(t *testing.T) {
 		{"foreign-effect-adopted-promise", `"ENOENT: no such file: missing"`},
 		{"foreign-effect-member-value", `"text:quill.txt"`},
 		{"foreign-js-string-name", `"tagged:quill"`},
-		{"foreign-partial-application", `"text:quill.txt"`},
 		// A module value, a global value and a nullary performing member, all read
 		// rather than called.
 		{"foreign-value-no-parameters", `{"limit":9007199254740991,"reading":7,"version":"1.0"}`},
@@ -86,49 +85,15 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name, payload.message
 	}
 }
 
-// A callback-taking member applied PARTIALLY reads the dispatcher when the
-// application is saturated, which is inside the host's call rather than where the
-// closure was built. What the callback's Effect did is read from the fixture,
-// because a dispatched call runs after the program that passed it has moved on.
-func TestForeignPartialCallbackReadsTheDispatcherWhenSaturated(t *testing.T) {
-	src := foreignModule(t, "../../regress/foreign-callback-partial-application.quill")
-	// The dispatcher is read when the partial application is SATURATED, and the
-	// callback is wrapped where it is bound rather than where it was supplied, so a
-	// deferred use still hands the host a function that RUNS the callback.
-	assertContains(t, src, "($p1) => FlatMap(CurrentDispatcher()")
-	assertContains(t, src, "Perform(() => retry(($x2) => $d0($p1($x2))), true)")
-	// A callback that is itself a partial application is an arrow, applied whole.
-	assertContains(t, src, "$d4((($p5) => tagged(\"re-\", $p5))($x6))")
-	dir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
-import { ran } from "./foreign-fixture.mjs";
-// The program never settles, by construction, so the call the host made from it
-// is read after the turn it arrived on rather than after its exit.
-run();
-await new Promise((resolve) => { setTimeout(resolve, 20); });
-process.stdout.write(JSON.stringify(ran));`
-	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runNode(t, dir)
-	if err != nil {
-		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
-	}
-	if got, want := strings.TrimSpace(out), `["late","re-late"]`; got != want {
-		t.Errorf("the partially applied callback did %s, want %s\nmodule:\n%s", got, want, src)
-	}
-}
-
-// A top-level binding's foreign arguments get no hoist buffer, so a local let in
-// one becomes an IIFE rather than a const lifted past the end of the line. The run
-// is what proves the binding was not lost: an IIFE that computed nothing would
-// settle on a different value.
+// A local let in a foreign argument in a position with no hoist target becomes an
+// IIFE rather than a const lifted out of place. The run is what proves the binding
+// was not lost: an IIFE that computed nothing would settle on a different value.
 func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-binding-let-argument.quill")
-	assertContains(t, src, "add((() => { const a = 1; const b = a + 1; return b; })(), $p0)")
+	assertContains(t, src, "add((() => { const a = 1; const b = a + 1; return b; })(), 2)")
 	// Nothing was hoisted out of the binding: there is no const between the imports
 	// and the first export.
-	between := src[strings.Index(src, "\n\n"):strings.Index(src, "export const plusOne")]
+	between := src[strings.Index(src, "\n\n"):strings.Index(src, "export const total")]
 	if strings.Contains(between, "const ") {
 		t.Errorf("a statement was hoisted out of a one-line binding:\n%s", src)
 	}
@@ -405,13 +370,13 @@ func TestForeignImportsOnlyWhatIsUsed(t *testing.T) {
 func TestForeignMemberAsAValue(t *testing.T) {
 	program := checkSource(t, "foreign-value.quill", `
 import foreign js "./foreign-fixture.mjs" {
-  add : int -> int -> int,
+  add : (int, int) -> int,
   type Bag,
   newBag : unit -> Bag,
   method bumpBag : Bag -> int as "bump",
   property size : Bag -> int
 }
-twice : (int -> int -> int) -> int = f -> f(3, 4)
+twice : ((int, int) -> int) -> int = f -> f(3, 4)
 through : (Bag -> int) -> int = f -> f(newBag(()))
 read : (Bag -> int) -> int = f -> f(newBag(()))
 main = succeed(twice(add) + through(bumpBag) + read(size))
@@ -445,30 +410,6 @@ main = match carried(lift) {
 	// boundary (D64.1).
 	assertContains(t, src, "carried(($p0) => lift($p0))")
 	assertContains(t, src, "Perform(() => readText(\"quill.txt\"), true)")
-}
-
-// A partial application of a plain member is the operation over the arguments it is
-// missing, so the host call happens ONCE where the application happens rather than
-// on every application of the result.
-func TestForeignPartialApplicationIsTheOperationOverTheRest(t *testing.T) {
-	program := checkSource(t, "foreign-partial.quill", `
-import foreign js "./foreign-fixture.mjs" {
-  add : int -> int -> int,
-  readText : string -> Effect<{}, never, string>
-}
-plusOne : int -> int = add(1)
-start : string -> Effect<{}, never, string> = readText
-main = do {
-  total <- succeed(plusOne(2)),
-  succeed(total)
-}
-`)
-	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "export const plusOne = ($p0) => add(1, $p0);")
-	assertContains(t, src, "export const start = ($p1) => Perform(() => readText($p1), false);")
-	if strings.Contains(src, "apply2(add(1)") || strings.Contains(src, "apply1(Perform") {
-		t.Errorf("a partial foreign application re-enters the host through an arity helper:\n%s", src)
-	}
 }
 
 // A pure member cannot take a callback returning Effect, because registering that

@@ -18,8 +18,6 @@ export const table = /* @__PURE__ */ MapNew();
 
 export const stored = /* @__PURE__ */ MapSet(table, round, 5);
 
-export const reader = ($p0, $p1) => MapGet(table, $p0, $p1);
-
 export const work = (n) => (n === 0) ? ((Fail({ _tag: "Clash", tag: "Other", fields: "Other" }))) : (((n === 1) ? ((Fail({ _tag: "Other", why: "other" }))) : ((Succeed("fine")))));
 
 export const failed = work(0);
@@ -28,7 +26,7 @@ export const afterClash = CatchTag(CatchTag(failed, "Other", ($err) => { const w
 
 export const main = gen(function* () {
   const c = yield* afterClash;
-  return Succeed({ discriminated: name(round) + "," + name(flat), caught: c, same: DataEqual(round, twin), different: !DataEqual(round, flat), keyed: reader(twin, (-1)) });
+  return Succeed({ discriminated: name(round) + "," + name(flat), caught: c, same: DataEqual(round, twin), different: !DataEqual(round, flat), keyed: MapGet(table, twin, (-1)) });
 });
 
 export function run($host = new Map()) {

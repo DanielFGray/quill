@@ -116,23 +116,12 @@ func (e *emitter) bindForeignMembers(program *checker.Program) {
 	}
 }
 
-// helperLocals are the module-scope names an emitted module can hold that are not
-// its own: the prelude namespaces, which keep their source names (emitterAlias),
-// and the arity helpers, whose names are the fixed arities the emitter writes.
-//
-// The list is DERIVED rather than kept by hand, because a name added here and
-// forgotten is a name a foreign member would shadow and every other use of it
-// would read the wrong value. emitterAlias is the one place a namespace name is
-// decided, and the arity helper names are decided in arityHelper by their arity;
-// those are the two places there are to read. A runtime name cannot collide:
-// every one the emitter imports is UpperCamel and a foreign member is a LowerName.
+// helperLocals returns prelude namespace names that emitted code may use.
 func helperLocals() []string {
 	names := map[string]bool{}
 	for _, alias := range emitterAlias {
 		names[alias] = true
 	}
-	names["apply"+strconv.Itoa(maxArityHelper)] = true
-	names["applyN"] = true
 	out := make([]string, 0, len(names))
 	for name := range names {
 		out = append(out, name)
@@ -255,27 +244,13 @@ func (e *emitter) foreignLocal(binding checker.ForeignBinding) string {
 	return imp.Local
 }
 
-// foreignUse emits ONE rule for every use of a member: the member's whole
-// operation - the call or the read, the conversion, the boundary, the dispatcher
-// - applied to the arguments this use supplies, and a closure over the parameters
-// it does not.
-//
-// That is all a use of a foreign member can be. A saturated call supplies every
-// argument and reads as the operation. A partial application supplies some, and
-// the closure is the operation over the rest, so the host call happens ONCE where
-// the application happens rather than on every application of the result. A bare
-// name supplies none, which is why a performing member used as a value is
-// `(p) => Perform(...)`: its declared type is `A -> Effect<...>` and that is what
-// its value is. A method and a property take their receiver first, so a use of
-// one supplies it and the same rule closes over the rest.
-//
-// There is no case here that wants a different answer, and none that refuses.
+// foreignUse emits a member operation with its full declared parameter list. A member value
+// with parameters is represented by a function of that full arity.
 func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, given []checker.Expr, stmts *[]string) string {
 	declared := checker.DeclaredParams(binding.Type)
 	arity := len(declared)
 	if len(given) > arity {
-		// Over-saturated: the member's own result is a function, so the extra
-		// arguments apply to it one at a time as they would to any other value.
+		// The member's result is a function, so the later call applies to that result.
 		extra := e.callArgs(given[arity:], stmts)
 		return e.foreignUse(mark, binding, given[:arity], stmts) + applySingly(extra)
 	}
@@ -286,13 +261,8 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 			break
 		}
 	}
-	// The operation takes every declared parameter, and the ones this use does not
-	// supply are the closure's own parameters. Both kinds are in ONE list before the
-	// callbacks are wrapped, and that is what makes a partial application work: the
-	// wrapping is by POSITION over the declaration, so a callback this use leaves open
-	// is wrapped as the closure's parameter rather than missed. Wrapping the supplied
-	// argument instead would only ever reach a saturated call, and a partial
-	// application of a callback-taking member would hand JavaScript the raw arrow.
+	// Callback wrapping follows declared parameter positions, including when a member value
+	// is passed as a function.
 	values := e.callArgs(given, stmts)
 	rest := make([]string, arity-len(given))
 	for i := range rest {
@@ -314,7 +284,7 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		// of it: a dispatcher is an Effect, so reading one inside the thunk a Perform
 		// calls hands Perform a description of the read rather than the host's answer,
 		// and the run settles on the description. It goes outside the CLOSURE too, or a
-		// partial application would read one per application rather than once.
+		// a callback invocation reads one dispatcher for that call.
 		operation = "(" + dispatch + ") => " + operation
 		operation = e.marked(e.use("FlatMap"), mark) + "(" + e.use("CurrentDispatcher") + "(), " + operation + ")"
 	}
@@ -364,9 +334,7 @@ func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []stri
 // the fiber that passed the function (D64.2). Every other argument crosses
 // unchanged, which is what D40's shapes already agree on.
 //
-// The list holds this use's arguments and, after them, the closure's own parameters
-// for the ones it left open, so one positional pass covers a saturated call and a
-// partial application alike.
+// The list holds this use's complete argument list.
 func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch string) []string {
 	if dispatch == "" {
 		return values

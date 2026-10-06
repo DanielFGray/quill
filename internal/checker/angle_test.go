@@ -108,8 +108,8 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 				t.Errorf("higher-order type parsed as %T", checker.u.Resolve(signature.Type))
 				continue
 			}
-			if _, ok := function.Domain().(types.Func); !ok {
-				t.Errorf("higher-order function domain parsed as %T", function.Domain())
+			if _, ok := function.Parameters()[0].(types.Func); !ok {
+				t.Errorf("higher-order function domain parsed as %T", function.Parameters()[0])
 			}
 		case cases[2]:
 			_, errorRow, _, ok := types.EffectParts(checker.u.Resolve(signature.Type))
@@ -163,8 +163,8 @@ func TestOptionIsReserved(t *testing.T) {
 func TestArrayFoldTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 ints : Array<int> = [1]
-total : int = Array.fold(a -> x -> a + x, 0, ints)
-shown : string = Array.fold(a -> x -> a ++ "!", "", ints)
+total : int = Array.fold(ints, 0, (a, x) -> a + x)
+shown : string = Array.fold(ints, "", (a, x) -> a ++ "!")
 first : Array<int> -> int
 first = xs -> match xs { [] -> 0, [h, ...rest] -> h }
 `)
@@ -173,7 +173,7 @@ first = xs -> match xs { [] -> 0, [h, ...rest] -> h }
 	}
 	_, diagnostics = checkSource(t, `
 ints : Array<int> = [1]
-bad = Array.fold(a -> x -> a ++ x, "", ints)
+bad = Array.fold(ints, "", (a, x) -> a ++ x)
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("folding a string append over Array<int> was accepted")
@@ -196,8 +196,8 @@ first = xs -> match xs { [h, ...rest] -> h }
 func TestOptionMethodTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 fallback : int = Option.getOrElse(None, 0)
-mapped : Option<int> = Option.map(x -> x + 1, Some { value: 2 })
-chained : Option<int> = Option.andThen(x -> Some { value: x }, Some { value: 3 })
+mapped : Option<int> = Option.map(Some { value: 2 }, x -> x + 1)
+chained : Option<int> = Option.andThen(Some { value: 3 }, x -> Some { value: x })
 opened : Option<int> -> int
 opened = opt -> match opt { None -> 0, Some { value: v } -> v }
 `)
@@ -211,7 +211,7 @@ bad = Option.getOrElse(Some { value: 1 }, "no")
 		t.Fatal("getOrElse with a string fallback for Option<int> was accepted")
 	}
 	_, diagnostics = checkSource(t, `
-bad = Option.map(x -> x ++ "!", Some { value: 1 })
+bad = Option.map(Some { value: 1 }, x -> x ++ "!")
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("mapping a string append over Option<int> was accepted")

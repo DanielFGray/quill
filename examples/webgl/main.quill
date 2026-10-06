@@ -9,36 +9,36 @@ import foreign js global {
   type Float32Buffer,
   type Uint32Buffer,
   canvas : string -> Option<Canvas> as "document.querySelector",
-  method getContext : Canvas -> string -> { alpha: bool, depth: bool, stencil: bool, antialias: bool, powerPreference: string, preserveDrawingBuffer: bool } -> Effect<{}, never, Option<GL>>,
-  method getParameter : GL -> int -> int,
+  method getContext : (Canvas, string, { alpha: bool, depth: bool, stencil: bool, antialias: bool, powerPreference: string, preserveDrawingBuffer: bool }) -> Effect<{}, never, Option<GL>>,
+  method getParameter : (GL, int) -> int,
   property stencilBits : GL -> int as "STENCIL_BITS",
-  method createShader : GL -> int -> Effect<{}, never, Option<ShaderHandle>>,
-  method shaderSource : GL -> ShaderHandle -> string -> Effect<{}, never, unit>,
-  method compileShaderRaw : GL -> ShaderHandle -> Effect<{}, never, unit> as "compileShader",
-  method getShaderParameter : GL -> ShaderHandle -> int -> bool,
+  method createShader : (GL, int) -> Effect<{}, never, Option<ShaderHandle>>,
+  method shaderSource : (GL, ShaderHandle, string) -> Effect<{}, never, unit>,
+  method compileShaderRaw : (GL, ShaderHandle) -> Effect<{}, never, unit> as "compileShader",
+  method getShaderParameter : (GL, ShaderHandle, int) -> bool,
   method createProgram : GL -> Effect<{}, never, Option<ProgramHandle>>,
-  method attachShader : GL -> ProgramHandle -> ShaderHandle -> Effect<{}, never, unit>,
-  method linkProgram : GL -> ProgramHandle -> Effect<{}, never, unit>,
-  method getProgramParameter : GL -> ProgramHandle -> int -> bool,
-  method getUniformLocation : GL -> ProgramHandle -> string -> Option<UniformHandle>,
-  method uniform1f : GL -> UniformHandle -> float -> Effect<{}, never, unit>,
-  method deleteShader : GL -> ShaderHandle -> Effect<{}, never, unit>,
+  method attachShader : (GL, ProgramHandle, ShaderHandle) -> Effect<{}, never, unit>,
+  method linkProgram : (GL, ProgramHandle) -> Effect<{}, never, unit>,
+  method getProgramParameter : (GL, ProgramHandle, int) -> bool,
+  method getUniformLocation : (GL, ProgramHandle, string) -> Option<UniformHandle>,
+  method uniform1f : (GL, UniformHandle, float) -> Effect<{}, never, unit>,
+  method deleteShader : (GL, ShaderHandle) -> Effect<{}, never, unit>,
   method createVertexArray : GL -> Effect<{}, never, Option<VertexArrayHandle>>,
   method createBuffer : GL -> Effect<{}, never, Option<BufferHandle>>,
-  method deleteVertexArray : GL -> VertexArrayHandle -> Effect<{}, never, unit>,
-  method deleteBuffer : GL -> BufferHandle -> Effect<{}, never, unit>,
-  method bindVertexArray : GL -> VertexArrayHandle -> Effect<{}, never, unit>,
-  method bindBuffer : GL -> int -> BufferHandle -> Effect<{}, never, unit>,
-  method bufferDataFloat : GL -> int -> Float32Buffer -> int -> Effect<{}, never, unit> as "bufferData",
-  method bufferDataIndex : GL -> int -> Uint32Buffer -> int -> Effect<{}, never, unit> as "bufferData",
+  method deleteVertexArray : (GL, VertexArrayHandle) -> Effect<{}, never, unit>,
+  method deleteBuffer : (GL, BufferHandle) -> Effect<{}, never, unit>,
+  method bindVertexArray : (GL, VertexArrayHandle) -> Effect<{}, never, unit>,
+  method bindBuffer : (GL, int, BufferHandle) -> Effect<{}, never, unit>,
+  method bufferDataFloat : (GL, int, Float32Buffer, int) -> Effect<{}, never, unit> as "bufferData",
+  method bufferDataIndex : (GL, int, Uint32Buffer, int) -> Effect<{}, never, unit> as "bufferData",
   property indexBufferLength : Uint32Buffer -> int as "length",
-  method enableVertexAttribArray : GL -> int -> Effect<{}, never, unit>,
-  method vertexAttribPointer : GL -> int -> int -> int -> bool -> int -> int -> Effect<{}, never, unit>,
-  method useProgram : GL -> ProgramHandle -> Effect<{}, never, unit>,
-  method viewport : GL -> int -> int -> int -> int -> Effect<{}, never, unit>,
-  method clearColor : GL -> float -> float -> float -> float -> Effect<{}, never, unit>,
-  method clear : GL -> int -> Effect<{}, never, unit>,
-  method drawElements : GL -> int -> int -> int -> int -> Effect<{}, never, unit>,
+  method enableVertexAttribArray : (GL, int) -> Effect<{}, never, unit>,
+  method vertexAttribPointer : (GL, int, int, int, bool, int, int) -> Effect<{}, never, unit>,
+  method useProgram : (GL, ProgramHandle) -> Effect<{}, never, unit>,
+  method viewport : (GL, int, int, int, int) -> Effect<{}, never, unit>,
+  method clearColor : (GL, float, float, float, float) -> Effect<{}, never, unit>,
+  method clear : (GL, int) -> Effect<{}, never, unit>,
+  method drawElements : (GL, int, int, int, int) -> Effect<{}, never, unit>,
   property arrayBuffer : GL -> int as "ARRAY_BUFFER",
   property elementArrayBuffer : GL -> int as "ELEMENT_ARRAY_BUFFER",
   property staticDraw : GL -> int as "STATIC_DRAW",
@@ -86,8 +86,8 @@ createContext = node -> do {
   }
 }
 
-compileShader : GL -> int -> string -> Effect<{}, never, Option<ShaderHandle>>
-compileShader = gl -> kind -> source -> do {
+compileShader : (GL, int, string) -> Effect<{}, never, Option<ShaderHandle>>
+compileShader = (gl, kind, source) -> do {
   shaderOption <- createShader(gl, kind),
   match shaderOption {
     None -> succeed(None),
@@ -105,8 +105,8 @@ compileShader = gl -> kind -> source -> do {
 type Shader = { program: ProgramHandle, angle: UniformHandle }
 
 -- Friction F6: nested Option matches handle nullable WebGL resources; see FRICTION.md.
-createShaderProgram : GL -> string -> string -> Effect<{}, never, Option<Shader>>
-createShaderProgram = gl -> vertexSource -> fragmentSource -> do {
+createShaderProgram : (GL, string, string) -> Effect<{}, never, Option<Shader>>
+createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
   vertexOption <- compileShader(gl, vertexShaderType(gl), vertexSource),
   match vertexOption {
     None -> succeed(None),
@@ -188,8 +188,8 @@ createMesh = gl -> do {
   }
 }
 
-drawMesh : GL -> Shader -> Mesh -> float -> Effect<{}, never, unit>
-drawMesh = gl -> shader -> mesh -> timestamp -> match shader {
+drawMesh : (GL, Shader, Mesh, float) -> Effect<{}, never, unit>
+drawMesh = (gl, shader, mesh, timestamp) -> match shader {
   Shader { program: program, angle: angle } -> match mesh {
     Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
       useProgram(gl, program),
@@ -200,8 +200,8 @@ drawMesh = gl -> shader -> mesh -> timestamp -> match shader {
   }
 }
 
-disposeMesh : GL -> Mesh -> Effect<{}, never, unit>
-disposeMesh = gl -> mesh -> match mesh {
+disposeMesh : (GL, Mesh) -> Effect<{}, never, unit>
+disposeMesh = (gl, mesh) -> match mesh {
   Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
     deleteVertexArray(gl, vao),
     deleteBuffer(gl, vertexBuffer),
@@ -209,8 +209,8 @@ disposeMesh = gl -> mesh -> match mesh {
   }
 }
 
-renderFrame : GL -> Shader -> Mesh -> Effect<{}, never, unit>
-renderFrame = gl -> shader -> mesh -> do {
+renderFrame : (GL, Shader, Mesh) -> Effect<{}, never, unit>
+renderFrame = (gl, shader, mesh) -> do {
   timestamp <- nextFrame(()),
   viewport(gl, 0, 0, 256, 256),
   clearColor(gl, 0.02, 0.03, 0.06, 1.0),

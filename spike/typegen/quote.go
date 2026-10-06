@@ -111,7 +111,7 @@ func expression(t types.Type, next *int) (syntax.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &syntax.Lambda{ExprInfo: info(next), Parameter: syntax.Binding{Name: name, Type: fresh(next)}, Body: body}, nil
+		return &syntax.Lambda{ExprInfo: info(next), Parameters: []syntax.Binding{{Name: name, Type: fresh(next)}}, Body: body}, nil
 	case "Binary+":
 		if err := arity(app, 2); err != nil {
 			return nil, err

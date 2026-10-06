@@ -93,11 +93,11 @@ type Tree =
   | Leaf
   | Fork { left: Tree, right: Tree }
 
-let rec seenHas = seen -> key -> match seen {
+let rec seenHas = (seen, key) -> match seen {
   Leaf -> 0,
   Fork { left: l, right: r } -> match l == r {
     true -> 1,
-    false -> seenHas(l)(key)
+    false -> seenHas(l, key)
   }
 }
 main = succeed(seenHas)
@@ -174,11 +174,11 @@ type Tree =
   | Leaf
   | Fork { left: Tree, right: Tree, tag: int }
 
-let rec seenHas = seen -> key -> match seen {
+let rec seenHas = (seen, key) -> match seen {
   Leaf -> 0,
   Fork { left: l, right: r, tag: t } -> match t == key {
     true -> 1,
-    false -> seenHas(l)(key)
+    false -> seenHas(l, key)
   }
 }
 main = succeed(0)

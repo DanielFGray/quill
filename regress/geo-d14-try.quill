@@ -2,7 +2,7 @@
 -- id: geo-d14-try
 -- outcome: REJECTED
 -- phase: parse
--- diagnostic: write a record field as name: value or a pun as name
+-- diagnostic: expected P19a PayloadField
 -- feature: exceptions
 -- role: known-defect
 -- note: geometry D14 — try/catch handler braces are unsupported syntax.

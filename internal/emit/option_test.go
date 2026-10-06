@@ -26,10 +26,10 @@ halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
 main = succeed(Result {
   noneFallback: Option.getOrElse(None, 0),
   someValue: Option.getOrElse(Some { value: 7 }, 0),
-  mappedSome: Option.getOrElse(Option.map(x -> x + x, Some { value: 3 }), -1),
-  mappedNone: Option.getOrElse(Option.map(x -> x + x, None), -1),
-  andThenSome: Option.getOrElse(Option.andThen(halve, Some { value: 4 }), -1),
-  andThenNone: Option.getOrElse(Option.andThen(halve, None), -1)
+  mappedSome: Option.getOrElse(Option.map(Some { value: 3 }, x -> x + x), -1),
+  mappedNone: Option.getOrElse(Option.map(None, x -> x + x), -1),
+  andThenSome: Option.getOrElse(Option.andThen(Some { value: 4 }, halve), -1),
+  andThenNone: Option.getOrElse(Option.andThen(None, halve), -1)
 })
 `)
 	dir := t.TempDir()

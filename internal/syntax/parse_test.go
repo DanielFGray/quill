@@ -113,7 +113,8 @@ var productionCases = []productionCase{
 	{"P19j", `import foreign js global { cosh : float -> float as "Math.cosh" }`, `foreign js global{cosh:(float -> float) as "Math.cosh"}`},
 	{"P20", "x:int", "signature x=int"},
 	{"P21", "x:readFile:string->bytes", "signature x={readFile:(string -> bytes)|never}"},
-	{"P22", "x:int->int->int", "signature x=(int -> (int -> int))"},
+	{"P22", "x:(int, string)->bool", "signature x=(int, string) -> bool"},
+	{"P22a", "x:(left:int, string)->bool", "signature x=(int, string) -> bool"},
 	{"P23", "x:string", "signature x=string"},
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
@@ -127,7 +128,6 @@ var productionCases = []productionCase{
 	{"P30c", "x=if 1==1 then 2 else 3", "value x=if(==(int(1),int(1)),int(2),int(3))"},
 	{"P30d", "x=provide layers in effect", "value x=provide(name(layers),name(effect))"},
 	{"P31", "x=a->b", "value x=lambda(a,name(b))"},
-	{"P32", "x=a->a", "value x=lambda(a,name(a))"},
 	{"P33", "x=match a{}", "value x=match(name(a),)"},
 	{"P34", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
 	{"P35", "x=do{}", "value x=do[]"},
@@ -136,7 +136,6 @@ var productionCases = []productionCase{
 	{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
 	{"P38", "x=-5", "value x=-(int(5))"},
 	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
-	{"P39a", "x=add 1 2", "value x=call(call(name(add),int(1)),int(2))"},
 	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
 	{"P41", "x=getName()", "value x=call(name(getName),unit)"},
 	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
@@ -165,8 +164,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 93 {
-		t.Fatalf("have %d cases, want 93", len(productionCases))
+	if len(productionCases) != 92 {
+		t.Fatalf("have %d cases, want 92", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -258,11 +257,11 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 		t.Fatal(diagnostics)
 	}
 	sig := file.Declarations[0].(*syntax.TypeSig).Type.(types.Func)
-	if sig.Domain().(types.Var).Name != sig.Codomain().(types.Var).Name {
+	if sig.Parameters()[0].(types.Var).Name != sig.Result().(types.Var).Name {
 		t.Fatal("repeated type variables lost their identity")
 	}
 	other := file.Declarations[2].(*syntax.TypeSig).Type.(types.Func)
-	if sig.Domain().(types.Var).Name == other.Domain().(types.Var).Name {
+	if sig.Parameters()[0].(types.Var).Name == other.Parameters()[0].(types.Var).Name {
 		t.Fatal("unrelated annotations captured each other's variables")
 	}
 	value := file.Declarations[1].(*syntax.ValueDecl)
@@ -270,10 +269,10 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 		t.Fatalf("an unannotated binding has type %s, want nil", types.Print(value.Type))
 	}
 	lambda := value.Body.(*syntax.Lambda)
-	if lambda.Parameter.Type.Name == "" || lambda.Body.Info().Type == nil {
+	if lambda.Parameters[0].Type.Name == "" || lambda.Body.Info().Type == nil {
 		t.Fatal("a lambda parameter or body has a missing type")
 	}
-	if lambda.Parameter.Type.Name == lambda.Body.Info().Type.(types.Var).Name {
+	if lambda.Parameters[0].Type.Name == lambda.Body.Info().Type.(types.Var).Name {
 		t.Fatal("a name reference was resolved before inference")
 	}
 	row := file.Declarations[3].(*syntax.TypeSig).Type.(types.RecordType).Row().(types.RowExtend)
@@ -522,10 +521,10 @@ func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
 	if !ok {
 		t.Fatalf("the annotation is %s, want a function type", types.Print(rec.Type))
 	}
-	if got := types.Print(written.Domain()); got != "Items" {
+	if got := types.Print(written.Parameters()[0]); got != "Items" {
 		t.Fatalf("the annotation's domain is %s, want Items", got)
 	}
-	if got := types.Print(written.Codomain()); got != "int" {
+	if got := types.Print(written.Result()); got != "int" {
 		t.Fatalf("the annotation's codomain is %s, want int", got)
 	}
 
@@ -1131,7 +1130,15 @@ func describeType(typ types.Type, file *syntax.File) string {
 	case types.Var:
 		return "var(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"
 	case types.Func:
-		return "(" + describeType(node.Domain(), file) + " -> " + describeType(node.Codomain(), file) + ")"
+		parameters := node.Parameters()
+		if len(parameters) == 1 {
+			return "(" + describeType(parameters[0], file) + " -> " + describeType(node.Result(), file) + ")"
+		}
+		parts := make([]string, len(parameters))
+		for i, parameter := range parameters {
+			parts[i] = describeType(parameter, file)
+		}
+		return "(" + strings.Join(parts, ", ") + ") -> " + describeType(node.Result(), file)
 	case types.RecordType:
 		if _, empty := node.Row().(types.RowEmpty); empty {
 			return "{}"
@@ -1168,7 +1175,11 @@ func describeExpr(expr syntax.Expr) string {
 			return "unit"
 		}
 	case *syntax.Lambda:
-		return "lambda(" + e.Parameter.Name + "," + describeExpr(e.Body) + ")"
+		names := make([]string, len(e.Parameters))
+		for i, p := range e.Parameters {
+			names[i] = p.Name
+		}
+		return "lambda(" + strings.Join(names, ",") + "," + describeExpr(e.Body) + ")"
 	case *syntax.Call:
 		parts := []string{describeExpr(e.Function)}
 		for _, arg := range e.Arguments {

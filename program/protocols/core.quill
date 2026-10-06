@@ -3,16 +3,16 @@
 -- and then used with Option, Result, Tree and Effect where their shapes permit.
 
 protocol Functor<f> {
-  map: (a -> b) -> f<a> -> f<b>
+  map: (a -> b, f<a>) -> f<b>
 }
 
 protocol Foldable<f> {
-  fold: (b -> a -> b) -> b -> f<a> -> b
+  fold: ((b, a) -> b, b, f<a>) -> b
 }
 
 protocol Monad<m> requires Functor<m> {
   pure: a -> m<a>,
-  flatMap: (a -> m<b>) -> m<a> -> m<b>
+  flatMap: (a -> m<b>, m<a>) -> m<b>
 }
 
 type Result<failure, value> =
@@ -24,14 +24,14 @@ type Tree<value> =
   | Fork { left: Tree<value>, right: Tree<value> }
 
 implement Functor<Option> {
-  map = f -> option -> match option {
+  map = (f, option) -> match option {
     None -> None,
     Some { value: x } -> Some { value: f(x) }
   }
 }
 
 implement Foldable<Option> {
-  fold = step -> initial -> option -> match option {
+  fold = (step, initial, option) -> match option {
     None -> initial,
     Some { value: x } -> step(initial, x)
   }
@@ -39,21 +39,21 @@ implement Foldable<Option> {
 
 implement Monad<Option> {
   pure = value -> Some { value: value },
-  flatMap = f -> option -> match option {
+  flatMap = (f, option) -> match option {
     None -> None,
     Some { value: x } -> f(x)
   }
 }
 
 implement Functor<Result<failure>> {
-  map = f -> result -> match result {
+  map = (f, result) -> match result {
     Failure { cause: failure } -> Failure { cause: failure },
     Success { value: value } -> Success { value: f(value) }
   }
 }
 
 implement Foldable<Result<failure>> {
-  fold = step -> initial -> result -> match result {
+  fold = (step, initial, result) -> match result {
     Failure { cause: failure } -> initial,
     Success { value: value } -> step(initial, value)
   }
@@ -61,14 +61,14 @@ implement Foldable<Result<failure>> {
 
 implement Monad<Result<failure>> {
   pure = value -> Success { value: value },
-  flatMap = f -> result -> match result {
+  flatMap = (f, result) -> match result {
     Failure { cause: failure } -> Failure { cause: failure },
     Success { value: value } -> f(value)
   }
 }
 
 implement Functor<Tree> {
-  map = f -> tree -> match tree {
+  map = (f, tree) -> match tree {
     Tip { value: value } -> Tip { value: f(value) },
     Fork { left: left, right: right } -> Fork {
       left: Functor.map(f, left),
@@ -78,7 +78,7 @@ implement Functor<Tree> {
 }
 
 implement Foldable<Tree> {
-  fold = step -> initial -> tree -> match tree {
+  fold = (step, initial, tree) -> match tree {
     Tip { value: value } -> step(initial, value),
     Fork { left: left, right: right } -> Foldable.fold(
       step,
@@ -89,7 +89,7 @@ implement Foldable<Tree> {
 }
 
 implement Functor<Effect<requirements, errors>> {
-  map = f -> effect -> do {
+  map = (f, effect) -> do {
     value <- effect,
     succeed(f(value))
   }
@@ -97,21 +97,21 @@ implement Functor<Effect<requirements, errors>> {
 
 implement Monad<Effect<requirements, errors>> {
   pure = value -> succeed(value),
-  flatMap = f -> effect -> do {
+  flatMap = (f, effect) -> do {
     value <- effect,
     f(value)
   }
 }
 
-sum = values -> Foldable.fold(acc -> value -> acc + value, 0, values)
+sum = values -> Foldable.fold((acc, value) -> acc + value, 0, values)
 
-mapThenFold = f -> seed -> values -> Foldable.fold(
-  acc -> value -> acc + value,
+mapThenFold = (f, seed, values) -> Foldable.fold(
+  (acc, value) -> acc + value,
   seed,
   Functor.map(f, values)
 )
 
-sequencePair = first -> second -> Monad.flatMap(
+sequencePair = (first, second) -> Monad.flatMap(
   left -> Monad.flatMap(right -> Monad.pure({ left: left, right: right }), second),
   first
 )
@@ -133,15 +133,15 @@ effectPair = sequencePair(succeed("effect"), succeed(37))
 updatedRecordPair = let pair = { left: "before", right: 41 } in { ...pair, left: "after" }
 
 -- Contextual equality and rendering compose through nested containers.
-protocol Eq<a> { eq: a -> a -> bool }
+protocol Eq<a> { eq: (a, a) -> bool }
 protocol Show<a> { show: a -> string }
 
-implement Eq<int> { eq = left -> right -> left == right }
-implement Eq<string> { eq = left -> right -> left == right }
+implement Eq<int> { eq = (left, right) -> left == right }
+implement Eq<string> { eq = (left, right) -> left == right }
 implement Show<string> { show = value -> value }
 
 implement Eq<a> => Eq<Option<a>> {
-  eq = left -> right -> match left {
+  eq = (left, right) -> match left {
     None -> match right { None -> 0 == 0, Some { value: ignored } -> 0 == 1 },
     Some { value: x } -> match right {
       None -> 0 == 1,
@@ -157,7 +157,7 @@ implement Show<a> => Show<Option<a>> {
 }
 
 implement Eq<failure>, Eq<value> => Eq<Result<failure, value>> {
-  eq = left -> right -> match left {
+  eq = (left, right) -> match left {
     Failure { cause: x } -> match right {
       Failure { cause: y } -> Eq.eq(x, y),
       Success { value: ignored } -> 0 == 1
@@ -176,7 +176,7 @@ implement Show<failure>, Show<value> => Show<Result<failure, value>> {
 }
 
 implement Eq<a> => Eq<Tree<a>> {
-  eq = left -> right -> match left {
+  eq = (left, right) -> match left {
     Tip { value: x } -> match right {
       Tip { value: y } -> Eq.eq(x, y),
       Fork { left: ignoredLeft, right: ignoredRight } -> 0 == 1
@@ -196,7 +196,7 @@ implement Show<a> => Show<Tree<a>> {
   }
 }
 
-equalOptions = left -> right -> Eq.eq(Some { value: left }, Some { value: right })
+equalOptions = (left, right) -> Eq.eq(Some { value: left }, Some { value: right })
 nestedEqual = equalOptions(Tip { value: 7 }, Tip { value: 7 })
 nestedDescription = Show.show(Some { value: Fork {
   left: Tip { value: "left" }, right: Tip { value: "right" }

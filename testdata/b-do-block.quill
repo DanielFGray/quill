@@ -4,7 +4,7 @@
 
 service io : { getName: unit -> string }
 service count : { countChars: string -> int }
-service render : { describe: string -> int -> string }
+service render : { describe: (string, int) -> string }
 
 title = do {
   name <- io.getName(()),

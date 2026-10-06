@@ -2,9 +2,8 @@
 -- id: apply-unit
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Empty explicit calls and unit juxtaposition mean the same argument.
+-- note: Empty parentheses supply one unit argument.
 f = x -> 1
 a = f()
-b = f ()

@@ -2,13 +2,13 @@
 -- id: apply-parens
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: A spaced parenthesis is an argument; an adjacent parenthesis is a call suffix.
+-- note: A space before the call suffix does not change the call.
 f = x -> x
 spaced = f (1)
 adjacent = f(1)
 g = x -> x + 1
-postfix = f g(1)
-apply = fn -> value -> fn value
-parenthesisedArgument = apply g (1)
+postfix = f(g(1))
+apply = (fn, value) -> fn(value)
+parenthesisedArgument = apply(g, 1)

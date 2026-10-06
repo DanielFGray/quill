@@ -24,7 +24,7 @@ func TestPrint(t *testing.T) {
 		{"primitive unit", Unit, "unit"},
 
 		{"type variable", Var{Name: "a"}, "a"},
-		{"variable aliases reserve existing names", Arrow(Var{Name: "a"}, Arrow(Var{Name: "first/a"}, Var{Name: "second/a"})), "a -> a_ -> a__"},
+		{"variable aliases reserve existing names", Function([]Type{Var{Name: "a"}}, Function([]Type{Var{Name: "first/a"}}, Var{Name: "second/a"})), "a -> a_ -> a__"},
 		{"named type", named("Io"), "Io"},
 
 		{"empty row is never", RowEmpty{}, "never"},
@@ -66,12 +66,18 @@ func TestPrint(t *testing.T) {
 			"Effect<{}, never, int>",
 		},
 
-		// The arrow is right-associative, so the codomain takes the rest.
-		{"arrow associates to the right", Arrow(Int, Arrow(String, Bool)), "int -> string -> bool"},
-		{"arrow in the domain is parenthesised", Arrow(Arrow(Int, String), Bool), "(int -> string) -> bool"},
+		// The arrow is right-associative, so the result takes the rest.
+		{"arrow associates to the right", Function([]Type{Int}, Function([]Type{String}, Bool)), "int -> string -> bool"},
+		{"arrow in the domain is parenthesised", Function([]Type{Function([]Type{Int}, String)}, Bool), "(int -> string) -> bool"},
+		{"parameter list prints in parentheses", Function([]Type{Int, String}, Bool), "(int, string) -> bool"},
+		{
+			"union parameter is one parameter",
+			Function([]Type{Union("Stop", "Go")}, named("C")),
+			"(Go | Stop) -> C",
+		},
 		{
 			"arrow argument is parenthesised",
-			EffectOf(Record(RowEmpty{}), RowEmpty{}, Arrow(Int, String)),
+			EffectOf(Record(RowEmpty{}), RowEmpty{}, Function([]Type{Int}, String)),
 			"Effect<{}, never, (int -> string)>",
 		},
 
@@ -87,7 +93,7 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"arrow in a row entry is parenthesised",
-			Row(Entry{Label: "f", Type: Arrow(Int, String)}),
+			Row(Entry{Label: "f", Type: Function([]Type{Int}, String)}),
 			"{ f: (int -> string) }",
 		},
 	}
@@ -128,7 +134,7 @@ func TestPrintDeeplyNested(t *testing.T) {
 	const depth = 5000
 	typ := Type(String)
 	for range depth {
-		typ = Arrow(typ, Bool)
+		typ = Function([]Type{typ}, Bool)
 	}
 
 	// Each level wraps the one below it: `(string -> bool)` is the innermost
@@ -188,8 +194,8 @@ func TestPrintRepeatsSharedArguments(t *testing.T) {
 	// The same arguments under two applications is a type that appears twice,
 	// not a loop, and the printer must show it twice.
 	args := []Type{Record(RowEmpty{}), RowEmpty{}, Int}
-	typ := Arrow(
-		Apply{Con: Effect, Args: args},
+	typ := Function(
+		[]Type{Apply{Con: Effect, Args: args}},
 		Apply{Con: Effect, Args: args},
 	)
 	if got, want := Print(typ), "Effect<{}, never, int> -> Effect<{}, never, int>"; got != want {
@@ -202,8 +208,8 @@ func TestPrintRepeatsSharedArguments(t *testing.T) {
 // and a printer that called it one would report a cycle where the type has none.
 // The codomain takes no parentheses, which is the arrow's own rule.
 func TestPrintRepeatsASharedFunction(t *testing.T) {
-	shared := Arrow(Int, String)
-	typ := Arrow(shared, shared)
+	shared := Function([]Type{Int}, String)
+	typ := Function([]Type{shared}, shared)
 	if got, want := Print(typ), "(int -> string) -> int -> string"; got != want {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}

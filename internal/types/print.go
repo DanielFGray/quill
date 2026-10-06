@@ -24,10 +24,12 @@ func Print(t Type) string {
 // Precedence, loosest first.
 //
 // The arrow is the only operator with an order, and it associates to the right,
-// so `int -> string -> bool` is `int -> (string -> bool)`: the codomain takes the
-// rest of the expression, and a function in the domain is therefore the one
-// function that needs parentheses. Everything else is delimited by its own
-// brackets or braces, which end where they end.
+// so `a -> b -> c` is `a -> (b -> c)`: the result takes the rest of the
+// expression, and a function in the parameter position is therefore the one
+// function that needs parentheses. A parameter list prints as a parenthesised,
+// comma-separated list, so `(int, string) -> bool` is one function of two
+// parameters. Everything else is delimited by its own brackets or braces, which
+// end where they end.
 const (
 	precArrow = iota
 	precApply
@@ -107,11 +109,23 @@ func (p *printer) typeString(t Type, need int) string {
 			return cycleMarker
 		}
 		defer p.leave(key)
-		// The domain binds tighter than the codomain, so a function in the
-		// domain takes parentheses and the codomain takes none.
-		return parenthesise(
-			p.typeString(t.Domain(), precApply)+" -> "+p.typeString(t.Codomain(), precArrow),
-			precArrow, need)
+		form := ""
+		if parameters := t.Parameters(); len(parameters) == 1 {
+			form = p.typeString(parameters[0], precApply) + " -> " + p.typeString(t.Result(), precArrow)
+		} else {
+			var b strings.Builder
+			b.WriteByte('(')
+			for i, parameter := range t.Parameters() {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(p.typeString(parameter, precArrow))
+			}
+			b.WriteString(") -> ")
+			b.WriteString(p.typeString(t.Result(), precArrow))
+			form = b.String()
+		}
+		return parenthesise(form, precArrow, need)
 	}
 	// Type is closed, so no other case exists. The printer still has to return
 	// something, because a message with a hole in it is worse than one that says

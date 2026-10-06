@@ -73,10 +73,10 @@ func TestArrayIsReserved(t *testing.T) {
 func TestArrayFunctionTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 xs : Array<int> = [1, 2, 3]
-total : int = Array.fold(a -> x -> a + x, 0, xs)
-joined : string = Array.fold(a -> x -> a ++ "!", "", xs)
-doubled : Array<int> = Array.map(x -> x * 2, xs)
-labels : Array<string> = Array.map(x -> "n", xs)
+total : int = Array.fold(xs, 0, (a, x) -> a + x)
+joined : string = Array.fold(xs, "", (a, x) -> a ++ "!")
+doubled : Array<int> = Array.map(xs, x -> x * 2)
+labels : Array<string> = Array.map(xs, x -> "n")
 size : int = Array.length(xs)
 first : Option<int> = Array.get(xs, 0)
 past : Option<int> = Array.get(xs, 99)
@@ -85,8 +85,8 @@ past : Option<int> = Array.get(xs, 99)
 		t.Fatalf("the four Array functions were refused: %v", diagnostics)
 	}
 	for _, c := range []struct{ source, part string }{
-		{`bad = Array.fold(a -> x -> a ++ x, "", [1, 2])`, "do not unify"},
-		{`bad : Array<string> = Array.map(x -> x + 1, [1, 2])`, "do not unify"},
+		{`bad = Array.fold([1, 2], "", (a, x) -> a ++ x)`, "do not unify"},
+		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "do not unify"},
 		{`bad : string = Array.length([1, 2])`, "do not unify"},
 		{`bad : Option<string> = Array.get([1, 2], 0)`, "do not unify"},
 		{`bad : Array<int> = Array.get([1, 2], 0)`, "do not unify"},
@@ -371,9 +371,9 @@ tail = xs -> match xs { [] -> [], [x, ...rest] -> rest }
 	if !ok {
 		t.Fatalf("head is not a function: %s", types.Print(program.Bindings[0].Type))
 	}
-	parameter, ok := types.ArrayElement(head.Domain())
+	parameter, ok := types.ArrayElement(head.Parameters()[0])
 	if !ok || !types.Equal(parameter, types.Int) {
-		t.Fatalf("the parameter did not become an Array of int: %s", types.Print(head.Domain()))
+		t.Fatalf("the parameter did not become an Array of int: %s", types.Print(head.Parameters()[0]))
 	}
 }
 

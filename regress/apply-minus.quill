@@ -2,11 +2,11 @@
 -- id: apply-minus
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Bare minus is subtraction; negative arguments require parentheses.
+-- note: Bare minus is subtraction; a negative argument is written in a parameter-list call.
 f = 10
 x = 2
-subtraction = f -x
+subtraction = f - x
 identity = x -> x
-negative = identity (-x)
+negative = identity(-x)

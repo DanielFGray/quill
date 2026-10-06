@@ -24,7 +24,7 @@ service out : { printLine: string -> unit }
 
 alias FileCountRows = { file: { readFile: string -> string }, count: { countChars: string -> int } }
 
-add = x -> y -> x + y
+add = (x, y) -> x + y
 
 size : Effect<FileCountRows, never, int>
 size = do {

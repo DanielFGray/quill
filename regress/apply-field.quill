@@ -2,10 +2,10 @@
 -- id: apply-field
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Field selection binds tighter than application.
+-- note: Field selection binds inside a call argument.
 type Box = | MkBox { value: int }
 f = x -> x + 1
 x = MkBox { value: 2 }
-result = f x.value
+result = f(x.value)

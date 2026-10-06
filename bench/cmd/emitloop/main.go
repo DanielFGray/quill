@@ -22,14 +22,14 @@ func main() {
 	// The step count lives in the host, so the emitted loop cannot be folded:
 	// a literal bound makes V8 constant-fold the whole thing away.
 	source := `
-let rec loop = remaining -> total -> match remaining == 0 {
+let rec loop = (remaining, total) -> match remaining == 0 {
   true -> total,
-  false -> loop(remaining - 1)(total + 1)
+  false -> loop(remaining - 1, total + 1)
 }
 service clock : { now: unit -> int }
 main = do {
   bound <- clock.now(()),
-  succeed(loop(bound)(0))
+  succeed(loop(bound, 0))
 }
 `
 	path := "/tmp/pure-loop-source.quill"

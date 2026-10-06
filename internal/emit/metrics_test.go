@@ -133,7 +133,7 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		{"emit-constructor-field-collision.js", `import { main } from "./emit-constructor-field-collision.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(main); console.log(JSON.stringify(exit.value()[0]));`, `{"discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`},
 		{"consumer.js", "", "20"},
 		{"d-adt-match.js", `import * as m from "./d-adt-match.js"; console.log(JSON.stringify([m.area({_tag:"Square",side:4}),m.total,m.pi]));`, `[16,6,3.141592653589793]`},
-		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.partial(5),m.overSaturated]));`, `[5,15,15]`},
+		{"emit-call-conventions.js", `import * as m from "./emit-call-conventions.js"; console.log(JSON.stringify([m.combine(2,3),m.sum,m.spaced,m.nested]));`, `[5,15,3,7]`},
 		{"effect-mutual-recursion.js", `import * as m from "./effect-mutual-recursion.js"; console.log(JSON.stringify([m.down(4),m.up(3)]));`, `[0,0]`},
 		{"emit-hazard-order.js", `import * as m from "./emit-hazard-order.js"; console.log(JSON.stringify([typeof m.v.h,m.v.h(0)===m.v]));`, `["function",true]`},
 		{"emit-array-prelude.js", `import * as m from "./emit-array-prelude.js"; console.log(JSON.stringify([m.shape([]),m.shape([1]),m.shape([1,2]),m.total,m.size,m.head]));`, `["empty","one","many",6,3,{"_tag":"Some","value":1}]`},
@@ -199,7 +199,7 @@ func measureJS(js string) metricCounts {
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
 		// runtime/js/emitter.js
-		"applyN", "Array", "Option",
+		"Array", "Option",
 		// runtime/js/index.js
 		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
 		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",

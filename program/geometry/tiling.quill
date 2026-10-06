@@ -94,14 +94,14 @@ genKey = g -> match g {
 }
 
 -- Join generator keys with dots. Source: canonicalSteps.join('.').
-joinKeys = steps -> prefix ->
-  Array.fold(joined -> h -> match (joined == "") {
+joinKeys = (steps, prefix) ->
+  Array.fold(steps, prefix, (joined, h) -> match (joined == "") {
     true -> genKey(h),
     false -> joined ++ "." ++ genKey(h)
-  }, prefix, steps)
+  })
 
 keyOf : Array<CoxeterGenerator> -> string
-keyOf = steps -> joinKeys(steps)("")
+keyOf = steps -> joinKeys(steps, "")
 
 -- moveCoxeterWord: for turn in 0..move push (0,1); then push (0,2,0,1,0,1).
 -- Expressible as a match on TileStep producing an array. No bigint yet.
@@ -117,14 +117,14 @@ moveCoxeterWord = step -> match step {
   S3 -> [G0, ...[G1, ...[G0, ...[G1, ...[G0, ...[G1, ...append02([])]]]]]]
 }
 
-let rec append = xs -> ys ->
+let rec append = (xs, ys) ->
   match xs {
     [] -> ys,
-    [h, ...t] -> [h, ...append(t)(ys)]
+    [h, ...t] -> [h, ...append(t, ys)]
   }
 
 -- compareWords: shortlex. Fully expressible.
-let rec compareWords = a -> b ->
+let rec compareWords = (a, b) ->
   match a {
     [] -> match b {
       [] -> 0,
@@ -133,7 +133,7 @@ let rec compareWords = a -> b ->
     [ah, ...at] -> match b {
       [] -> 1,
       [bh, ...bt] -> match (genOrd(ah) == genOrd(bh)) {
-        true -> compareWords(at)(bt),
+        true -> compareWords(at, bt),
         false -> genOrd(ah) - genOrd(bh)
       }
     }
@@ -155,17 +155,17 @@ genOrd = g -> match g {
 addressFromCoxeterWord : Array<CoxeterGenerator> -> TileAddress
 addressFromCoxeterWord = word -> TileAddress { steps: word, key: keyOf(word) }
 
-childAddress : TileAddress -> TileStep -> TileAddress
-childAddress = parent -> step ->
-  addressFromCoxeterWord(append(parent.steps)(moveCoxeterWord(step)))
+childAddress : (TileAddress, TileStep) -> TileAddress
+childAddress = (parent, step) ->
+  addressFromCoxeterWord(append(parent.steps, moveCoxeterWord(step)))
 
 -- GAP D1+D3: frameOf folds coxeterMirrors (cosh/sinh/cos/sin) then renormalizeLorentz.
-frameOf : TileAddress -> TilingGeometry -> M4
-frameOf = address -> geometry -> identity
+frameOf : (TileAddress, TilingGeometry) -> M4
+frameOf = (address, geometry) -> identity
 
 -- GAP D1+D3: directStep = renormalizeLorentz(chain(frame, tileRotation, boost(...))).
-directStep : M4 -> TileStep -> TilingGeometry -> M4
-directStep = frame -> move -> geometry -> frame
+directStep : (M4, TileStep, TilingGeometry) -> M4
+directStep = (frame, move, geometry) -> frame
 
 -- GAP D6 seed: FNV-1a over address.key needs charCodeAt, XOR, Math.imul, >>>.
 -- None are in P9/P51. Closest: constant. Cost: every tile shares one seed; content is not
@@ -182,8 +182,8 @@ tileCenterKey = p -> ""
 -- GAP D8 assoc-list registry: source mutates Map and an array queue in a while loop.
 -- Closest expressible shape: let rec over Array queue + Assoc. Still blocked on childAddress
 -- canonicalisation and tileCenterKey. Skeleton returns the origin only.
-buildRegistry : TilingGeometry -> float -> TileRegistry
-buildRegistry = geometry -> radiusR -> TileRegistry {
+buildRegistry : (TilingGeometry, float) -> TileRegistry
+buildRegistry = (geometry, radiusR) -> TileRegistry {
   geometry: geometry,
   tiles: [originTile],
   byCenter: AssocCons { key: "", value: originTile, rest: AssocNil },
@@ -191,15 +191,15 @@ buildRegistry = geometry -> radiusR -> TileRegistry {
 }
 
 hyperbolicTiles : float -> TileRegistry
-hyperbolicTiles = radiusR -> buildRegistry(tiling45)(radiusR)
+hyperbolicTiles = radiusR -> buildRegistry(tiling45, radiusR)
 
 -- neighboursOf: four edge-adjacent tiles. Source returns (TileAddress | undefined)[].
 -- Closest: Array of optional addresses. The four-None shape is faithful to the
 -- source array length; a variable-length Array<TileAddress> would say it better.
-neighboursOf : TileAddress -> TileRegistry -> Array<Option<TileAddress>>
-neighboursOf = address -> registry ->
+neighboursOf : (TileAddress, TileRegistry) -> Array<Option<TileAddress>>
+neighboursOf = (address, registry) ->
   [None, ...[None, ...[None, ...[None, ...[]]]]]
 
 -- centerOf = apply(frameOf(address), ORIGIN). Blocked while frameOf is.
-centerOf : TileAddress -> TilingGeometry -> V4
-centerOf = address -> geometry -> originV4
+centerOf : (TileAddress, TilingGeometry) -> V4
+centerOf = (address, geometry) -> originV4

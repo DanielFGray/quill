@@ -2,16 +2,17 @@
 -- id: apply-newline
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Application crosses lines in arms and steps; commas still delimit them.
+-- note: Calls can span lines in arms and steps; commas still delimit them.
 result = match Some { value: 1 } {
- Some { value: x } -> succeed
-  x,
- None -> do {
-  x <- succeed
-    2,
-  succeed
+  Some { value: x } -> succeed(
     x
- }
+  ),
+  None -> do {
+    x <- succeed(
+      2
+    ),
+    succeed(x)
+  }
 }

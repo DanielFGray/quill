@@ -21,12 +21,11 @@ distinct = KeyValue { label: "a", cell: Ref.new(1) }
 table : Map<Key,int> = Map.new(())
 held = Ref.new(table)
 write = Map.set(Ref.get(held), left, 7)
-before = Map.get(table)(equal)(-1)
+before = Map.get(table, equal, -1)
 mutate = Ref.set(cell, 2)
-overwrite = Map.set(table)(equal)(9)
-reader = Map.get(table)
+overwrite = Map.set(table, equal, 9)
 main = succeed(Result {
-  before: before, after: reader(left)(-1), absent: reader(distinct)(-1),
+  before: before, after: Map.get(table, left, -1), absent: Map.get(table, distinct, -1),
   equal: left == equal, distinct: left == distinct, different: left != distinct,
   present: Map.has(table, equal), missing: Map.has(table, distinct), ctorEqual: DataEqual == DataEqual
 })

@@ -168,25 +168,48 @@ func IsRow(t Type) bool {
 	return false
 }
 
-// Func is a function type. Its domain and its codomain live in one slice, for the
-// reason a row member's parts do: it gives the type an identity, so a walk can
-// recognise one it has already seen instead of walking into it again.
+// Func is a function type. All parameters and the result share one slice.
 type Func struct {
 	parts []Type
+	names []string
 }
 
 func (Func) isType() {}
 
-// Arrow builds a function type from a domain and a codomain.
-func Arrow(domain, codomain Type) Func {
-	return Func{parts: []Type{domain, codomain}}
+// Function builds one function type from its parameters and result.
+func Function(parameters []Type, result Type) Func {
+	parts := append([]Type(nil), parameters...)
+	return Func{parts: append(parts, result)}
 }
 
-// Domain is what the function takes.
-func (f Func) Domain() Type { return typePart(f.parts, 0) }
+// NamedFunction builds one function type and retains declared parameter names for diagnostics.
+func NamedFunction(parameters []Type, names []string, result Type) Func {
+	f := Function(parameters, result)
+	if len(names) == len(parameters) {
+		f.names = append([]string(nil), names...)
+	}
+	return f
+}
 
-// Codomain is what the function gives.
-func (f Func) Codomain() Type { return typePart(f.parts, 1) }
+// Map rebuilds the function with with applied to every parameter and to the
+// result, keeping the declared parameter names. It is the one place a walk over
+// every position of a function type lives.
+func (f Func) Map(with func(Type) Type) Func {
+	parts := make([]Type, len(f.parts))
+	for i, part := range f.parts {
+		parts[i] = with(part)
+	}
+	return Func{parts: parts, names: append([]string(nil), f.names...)}
+}
+
+// Parameters returns the parameter types in declaration order.
+func (f Func) Parameters() []Type { return append([]Type(nil), f.parts[:len(f.parts)-1]...) }
+
+// ParameterNames returns declared parameter names. Empty names mean unnamed parameters.
+func (f Func) ParameterNames() []string { return append([]string(nil), f.names...) }
+
+// Result is the value returned by the function.
+func (f Func) Result() Type { return typePart(f.parts, len(f.parts)-1) }
 
 // Entry keeps a row label, its type, and its variance declaration together.
 // Record, substitution, and unification must preserve all three.
@@ -400,7 +423,11 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 			}
 		}
 	case Func:
-		return containsConstructor(t.Domain(), wanted, seen) || containsConstructor(t.Codomain(), wanted, seen)
+		for _, part := range t.parts {
+			if containsConstructor(part, wanted, seen) {
+				return true
+			}
+		}
 	case RecordType:
 		return containsConstructor(t.Row(), wanted, seen)
 	case RowExtend:
@@ -463,7 +490,7 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 		return ok && a.Head == o.Head && sameArgs(a.Args, o.Args, seen)
 	case Func:
 		o, ok := b.(Func)
-		return ok && sameArgs(a.parts, o.parts, seen)
+		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen)
 	default:
 		// The only value that reaches here is a nil Type, which is not a type.
 		// Equal answers for it rather than leaving the caller to find out.

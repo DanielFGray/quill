@@ -19,17 +19,11 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - Top-level bindings are plain `export const name = <expr>;` in the hazard order
   (D40a): no IIFE, not even for a recursive group. A call initializer carries
   `/* @__PURE__ */`; a literal, lambda or constructor value does not.
-- Functions emit at their DEFINITION arity (D40.2). `f = a -> b -> body` is
-  `(a, b) => body`, a saturated call is `f(a, b)`, a partial application is a closure at
-  its site that keeps the callee's source parameter names, and an over-saturated call
-  applies the definition arity and then the remaining arguments one at a time.
-- A call through a function value whose definition the emitter cannot see (a parameter, a
-  record field, a call's result) goes through a runtime arity helper (D40b.2): `apply1` ..
-  `apply4` take their arguments directly, and `applyN` is the fallback above them. Each
-  tests `f.length === n` and calls directly, else applies one argument group at a time,
-  recording the awaited arity on the partial it builds. Prior art: OCaml's caml_call1 ..
-  caml_callN and js_of_ocaml's caml_call_gen. They appear only at such calls: one call
-  across the whole source corpus at the time of writing.
+- Functions take one declared parameter list. `(a, b) -> body` emits as `(a, b) => body`;
+  `f(a, b)` supplies every parameter in one call. A function that returns a function keeps
+  a nested arrow type and is called in two steps, such as `make(2)(3)`. The emitter uses the
+  declared arity directly for calls through any function value. It does not inspect
+  `Function.length` at run time.
 - A self tail call becomes a `while (true)` loop with parameter reassignment, so pure
   tail recursion is not bounded by the JavaScript stack (D40b.1). The rewrite finds a
   self call in every tail position — its own shape, a match arm, a branch, a let body —
@@ -51,11 +45,9 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
   `_tag`, and returns a re-failure unchanged if the source match is partial. This avoids a
   second handler catching an error raised from the first handler. The match in
   `emit-constructor-field-collision.js` is exhaustive, so it needs no default branch.
-- Functions emit at their definition arity. A partial call creates a closure at the call
-  site. An over-saturated call first applies the defined arity, then applies remaining
-  arguments to the returned function.
 - Service methods are read at qualified call sites. `Service(label)` yields the
-  capability, and the method is applied in Quill's curried convention. `run` wraps
+- Service methods are read at qualified call sites. `Service(label)` yields the
+  capability, and each method call supplies its full parameter list. `run` wraps
   declared host methods in the same convention and lifts their plain results through
   `Sync(() => Ok(...))`; Quill-provided methods already return Effects. The host Map is
   installed at the external boundary; no module refers to a `host` global.
@@ -108,12 +100,8 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
     the bare call. A callback that returns Effect is handed over as a function that runs it
     through the dispatcher (D64.2), and the dispatcher read sits OUTSIDE the `Perform` thunk,
     because a dispatcher is an Effect.
-  - A USE of a member is one thing. The operation is always the member's whole shape applied
-    to the arguments the use supplies, and a use that supplies fewer is a closure over the
-    rest. `add(1)` as a value is `($p0) => add(1, $p0)`, a performing member as a value is
-    `($p0) => Perform(...)`, and a method as a value is `($p0) => $p0.bump()`. A callback is
-    wrapped where it is BOUND, so a partial application of a member that takes one still
-    hands the host a function that runs it.
+  - A member call supplies its whole declared parameter list. A callback parameter is
+    wrapped where it is bound, so the host receives a function that runs it.
   - A member with NO declared parameter is a READ: `Math.PI`, not `Math.PI()`, which would
     throw. A member whose result is an Effect is the exception, because an Effect is
     deferred and the read must happen when it runs, so it stays a call inside the thunk.
@@ -137,9 +125,8 @@ All imports below come from the two named modules; every import in a golden is l
 | `MapGet` | `runtime/js/index.js` | `(table, key, fallback) => value` | Exists today |
 | `DataEqual` | `runtime/js/index.js` | `(left, right) => boolean` | Exists today |
 | `gen` | `runtime/js/emitter.js` | `(generatorFactory) => Effect` | New in D40.4; drives a single-shot generator through Effect nodes |
-| `apply1` .. `apply4`, `applyN` | `runtime/js/emitter.js` | `applyK(fn, a, b, ...) => value` | New in D40.2; the arity helpers for calls through an unknown function value. `applyN(fn, args)` is the fallback above arity 4 |
-| `option as Option` | `runtime/js/emitter.js` | `Option.map(f, option) => option` | Definition arity over flat option values |
-| `array as Array` | `runtime/js/emitter.js` | `Array.fold(f, initial, array) => value` | Definition arity over plain JavaScript arrays |
+| `option as Option` | `runtime/js/emitter.js` | `Option.map(option, f) => option` | Data first over flat option values |
+| `array as Array` | `runtime/js/emitter.js` | `Array.fold(array, initial, f) => value` | Data first over plain JavaScript arrays |
 | `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | D42.6, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
 | `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | D64.1, D42.4, D42.5; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
 | `CurrentDispatcher` | `runtime/js/index.js` | `() => Effect<(Effect) => Promise>` | D64.2; read off the running fiber for a member that took a callback returning Effect |
@@ -213,13 +200,6 @@ statement-position rule costs bytes rather than saving them: a match in a functi
 a switch arm is a switch statement, and a switch statement is longer than the IIFE it
 replaced.
 Over all 85 checked modules the total is 560 helper references and 32,884 bytes.
-`TestArityHelpersAreRareInTheCorpus` counts the arity helpers: one call across 85 modules,
-so D40b.2's runtime helpers are not a hot path. Their per-call cost when used, measured
-against a direct call that V8 inlines: a direct arity-2 call runs at 646M/s, the fixed-arity
-`apply2` fast path at 50M/s, and the array-taking `applyN` at 35M/s. The fixed-arity form is
-what the emitter emits, for the fast path's allocation and for V8's ability to see through
-it.
-
 ### What the statement-position rule costs on the stack
 
 The type unifier's recursion cycle is six Quill functions calling each other: `unifyNodes`

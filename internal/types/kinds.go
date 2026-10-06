@@ -197,21 +197,15 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 		err = e
 		result = starKind()
 	case Func:
-		var d *kindTerm
-		d, err = u.typeKindSeen(t.Domain(), seen)
-		if err != nil {
-			return nil, err
-		}
-		if err = u.kinds.unify(d, starKind()); err != nil {
-			return nil, err
-		}
-		var c *kindTerm
-		c, err = u.typeKindSeen(t.Codomain(), seen)
-		if err != nil {
-			return nil, err
-		}
-		if err = u.kinds.unify(c, starKind()); err != nil {
-			return nil, err
+		for _, part := range t.parts {
+			var k *kindTerm
+			k, err = u.typeKindSeen(part, seen)
+			if err != nil {
+				return nil, err
+			}
+			if err = u.kinds.unify(k, starKind()); err != nil {
+				return nil, err
+			}
 		}
 		result = starKind()
 	case Apply:
@@ -364,10 +358,11 @@ func (u *Unifier) DefaultKinds(t Type) error {
 				}
 			}
 		case Func:
-			if err := walk(t.Domain()); err != nil {
-				return err
+			for _, part := range t.parts {
+				if err := walk(part); err != nil {
+					return err
+				}
 			}
-			return walk(t.Codomain())
 		case RecordType:
 			return walk(t.Row())
 		case RowExtend:

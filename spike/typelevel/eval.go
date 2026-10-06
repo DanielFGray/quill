@@ -250,8 +250,10 @@ func walk(t types.Type, seen map[any]bool, out *WalkOutcome, fuel *Fuel) {
 		walk(t.Value(), seen, out, fuel)
 		walk(t.Tail(), seen, out, fuel)
 	case types.Func:
-		walk(t.Domain(), seen, out, fuel)
-		walk(t.Codomain(), seen, out, fuel)
+		for _, parameter := range t.Parameters() {
+			walk(parameter, seen, out, fuel)
+		}
+		walk(t.Result(), seen, out, fuel)
 	case types.Primitive, types.Var, types.RowVar, types.RowEmpty:
 		return
 	}
@@ -291,7 +293,11 @@ func countApplyNodes(t types.Type, seen map[any]bool) int {
 	case types.RowCase:
 		return countApplyNodes(t.Value(), seen) + countApplyNodes(t.Tail(), seen)
 	case types.Func:
-		return countApplyNodes(t.Domain(), seen) + countApplyNodes(t.Codomain(), seen)
+		n := countApplyNodes(t.Result(), seen)
+		for _, parameter := range t.Parameters() {
+			n += countApplyNodes(parameter, seen)
+		}
+		return n
 	default:
 		return 0
 	}

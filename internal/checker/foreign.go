@@ -225,10 +225,12 @@ func firstOption(t types.Type) types.Type {
 			}
 		}
 	case types.Func:
-		if found := firstOption(x.Domain()); found != nil {
-			return found
+		for _, parameter := range x.Parameters() {
+			if found := firstOption(parameter); found != nil {
+				return found
+			}
 		}
-		return firstOption(x.Codomain())
+		return firstOption(x.Result())
 	case types.RecordType:
 		return firstOption(x.Row())
 	case types.RowExtend:
@@ -262,7 +264,10 @@ func optionSites(t types.Type) int {
 			count += optionSites(arg)
 		}
 	case types.Func:
-		count += optionSites(x.Domain()) + optionSites(x.Codomain())
+		for _, parameter := range x.Parameters() {
+			count += optionSites(parameter)
+		}
+		count += optionSites(x.Result())
 	case types.RecordType:
 		count += optionSites(x.Row())
 	case types.RowExtend:
@@ -286,10 +291,12 @@ func foreignEffectCallbackParameter(t types.Type) (types.Type, bool) {
 	if !isFunction {
 		return nil, false
 	}
-	if ReturnsEffect(fn.Domain()) {
-		return fn.Domain(), true
+	for _, parameter := range fn.Parameters() {
+		if ReturnsEffect(parameter) {
+			return parameter, true
+		}
 	}
-	return foreignEffectCallbackParameter(fn.Codomain())
+	return foreignEffectCallbackParameter(fn.Result())
 }
 
 // foreignCallee names the member a call calls, when it calls one. A local binding
@@ -318,13 +325,15 @@ func (c *Checker) foreignCallee(function syntax.Expr, local map[string]types.Typ
 func foreignCallbackHazard(t types.Type, isHazard func(errorRow types.Type) bool) (types.Type, bool) {
 	switch x := t.(type) {
 	case types.Func:
-		if _, errorRow, _, ok := types.EffectParts(x.Codomain()); ok && isHazard(errorRow) {
-			return x.Codomain(), true
+		if _, errorRow, _, ok := types.EffectParts(x.Result()); ok && isHazard(errorRow) {
+			return x.Result(), true
 		}
-		if hazard, found := foreignCallbackHazard(x.Domain(), isHazard); found {
-			return hazard, true
+		for _, parameter := range x.Parameters() {
+			if hazard, found := foreignCallbackHazard(parameter, isHazard); found {
+				return hazard, true
+			}
 		}
-		return foreignCallbackHazard(x.Codomain(), isHazard)
+		return foreignCallbackHazard(x.Result(), isHazard)
 	case types.Apply:
 		for _, arg := range x.Args {
 			if hazard, found := foreignCallbackHazard(arg, isHazard); found {
@@ -375,10 +384,12 @@ func foreignCallbackInMember(t types.Type) (types.Type, bool) {
 		// by anyone, so it is not judged as a function; what it holds is.
 		return foreignCallbackHazard(t, writesOtherThanNever)
 	}
-	if hazard, found := foreignCallbackHazard(fn.Domain(), writesOtherThanNever); found {
-		return hazard, true
+	for _, parameter := range fn.Parameters() {
+		if hazard, found := foreignCallbackHazard(parameter, writesOtherThanNever); found {
+			return hazard, true
+		}
 	}
-	return foreignCallbackInMember(fn.Codomain())
+	return foreignCallbackInMember(fn.Result())
 }
 
 // writesOtherThanNever accepts the empty row and nothing else. A signature is a
@@ -464,34 +475,25 @@ func IsEffectResult(t types.Type) bool {
 			_, _, _, ok := types.EffectParts(t)
 			return ok
 		}
-		t = fn.Codomain()
+		t = fn.Result()
 	}
 }
 
-// DeclaredParams are the parameters a member's written signature names, which is
-// where P22's arrow chain puts everything but the result. Emission reads the chain
-// positionally, so the walk is here rather than written twice.
+// DeclaredParams are the parameters a member's written signature names. A
+// signature is a parameter list (D12), so the list is the function's own
+// parameters rather than the stages of an arrow chain.
 func DeclaredParams(declared types.Type) []types.Type {
-	var out []types.Type
-	for {
-		fn, isFunction := declared.(types.Func)
-		if !isFunction {
-			return out
-		}
-		out = append(out, fn.Domain())
-		declared = fn.Codomain()
+	if fn, isFunction := declared.(types.Func); isFunction {
+		return fn.Parameters()
 	}
+	return nil
 }
 
-// DeclaredResult is a member's own result: the end of its arrow chain, which is
-// where it sits however many parameters came before it. A declaration is a promise,
-// and this is where the promise keeps its answer.
+// DeclaredResult is a member's own result: the value after its parameter list. A
+// declaration is a promise, and this is where the promise keeps its answer.
 func DeclaredResult(declared types.Type) types.Type {
-	for {
-		fn, isFunction := declared.(types.Func)
-		if !isFunction {
-			return declared
-		}
-		declared = fn.Codomain()
+	if fn, isFunction := declared.(types.Func); isFunction {
+		return fn.Result()
 	}
+	return declared
 }

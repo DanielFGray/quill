@@ -80,7 +80,7 @@ type NodeKey =
 type SeenPair =
   | MkSeenPair { left: NodeKey, right: NodeKey }
 
-seenPairKey = left -> right -> MkSeenPair { left: left, right: right }
+seenPairKey = (left, right) -> MkSeenPair { left: left, right: right }
 
 type RowNotation =
   | RecordNotation
@@ -104,24 +104,24 @@ effectCon = MkCon {
 yes = 0 == 0
 no = 0 == 1
 
-arrayLen = xs -> Array.fold(n -> h -> n + 1, 0, xs)
+arrayLen = xs -> Array.fold(xs, 0, (n, h) -> n + 1)
 
-let rec arrayAppend = xs -> ys ->
+let rec arrayAppend = (xs, ys) ->
   match xs {
     [] -> ys,
-    [h, ...t] -> [h, ...arrayAppend(t)(ys)]
+    [h, ...t] -> [h, ...arrayAppend(t, ys)]
   }
 
-let rec arrayContainsString = xs -> label ->
+let rec arrayContainsString = (xs, label) ->
   match xs {
     [] -> no,
     [h, ...t] -> match h == label {
       true -> yes,
-      false -> arrayContainsString(t)(label)
+      false -> arrayContainsString(t, label)
     }
   }
 
-let rec arrayEqString = a -> b ->
+let rec arrayEqString = (a, b) ->
   match a {
     [] -> match b {
       [] -> yes,
@@ -130,18 +130,18 @@ let rec arrayEqString = a -> b ->
     [ah, ...at] -> match b {
       [] -> no,
       [bh, ...bt] -> match ah == bh {
-        true -> arrayEqString(at)(bt),
+        true -> arrayEqString(at, bt),
         false -> no
       }
     }
   }
 
-let rec unionLabels = a -> b ->
+let rec unionLabels = (a, b) ->
   match a {
     [] -> b,
-    [h, ...t] -> match arrayContainsString(b)(h) {
-      true -> unionLabels(t)(b),
-      false -> [h, ...unionLabels(t)(b)]
+    [h, ...t] -> match arrayContainsString(b, h) {
+      true -> unionLabels(t, b),
+      false -> [h, ...unionLabels(t, b)]
     }
   }
 
@@ -159,7 +159,7 @@ let rec stones = n ->
     false -> "x" ++ stones(n - 1)
   }
 
-mkPair = left -> right -> MkPair { left: left, right: right }
+mkPair = (left, right) -> MkPair { left: left, right: right }
 missingPairType = TyPrim { name: "<missing>" }
 pairLen = parts -> match Ref.get(parts) {
   EmptyPair -> 0,
@@ -177,59 +177,59 @@ pairRight = pair -> match pair {
   MkPair { left: left, right: right } -> right
 }
 
-member = label -> value -> tail ->
+member = (label, value, tail) ->
   TyRowExtend {
     label: label,
     variance: Invariant,
-    parts: Ref.new(mkPair(value)(tail))
+    parts: Ref.new(mkPair(value, tail))
   }
 
-memberVar = label -> variance -> value -> tail ->
+memberVar = (label, variance, value, tail) ->
   TyRowExtend {
     label: label,
     variance: variance,
-    parts: Ref.new(mkPair(value)(tail))
+    parts: Ref.new(mkPair(value, tail))
   }
 
-caseOf = label -> value -> tail ->
+caseOf = (label, value, tail) ->
   TyRowCase {
     label: label,
     variance: Invariant,
-    parts: Ref.new(mkPair(value)(tail))
+    parts: Ref.new(mkPair(value, tail))
   }
 
-arrow = domain -> codomain ->
-  TyFunc { parts: Ref.new(mkPair(domain)(codomain)) }
+arrow = (domain, codomain) ->
+  TyFunc { parts: Ref.new(mkPair(domain, codomain)) }
 
 named = name ->
   TyApply { con: MkCon { name: name, params: [] }, args: Ref.new([]) }
 
-applyOf = con -> args -> TyApply { con: con, args: Ref.new(args) }
+applyOf = (con, args) -> TyApply { con: con, args: Ref.new(args) }
 
-effect = r -> e -> a ->
-  applyOf(effectCon)([r, ...[e, ...[a, ...[]]]])
+effect = (r, e, a) ->
+  applyOf(effectCon, [r, ...[e, ...[a, ...[]]]])
 
-reverseEntries = xs -> acc -> Array.fold(rest -> h -> [h, ...rest], acc, xs)
+reverseEntries = (xs, acc) -> Array.fold(xs, acc, (rest, h) -> [h, ...rest])
 
 let rec recordFrom = members ->
   match members {
     [] -> TyRowEmpty,
     [e, ...t] -> match e {
-      MkEntry { label: lab, valueType: vt, variance: variance } -> memberVar(lab)(variance)(vt)(recordFrom(t))
+      MkEntry { label: lab, valueType: vt, variance: variance } -> memberVar(lab, variance, vt, recordFrom(t))
     }
   }
 
-record = members -> recordFrom(reverseEntries(members)([]))
+record = members -> recordFrom(reverseEntries(members, []))
 
-reverseStrings = xs -> acc -> Array.fold(rest -> h -> [h, ...rest], acc, xs)
+reverseStrings = (xs, acc) -> Array.fold(xs, acc, (rest, h) -> [h, ...rest])
 
 let rec unionFrom = cases ->
   match cases {
     [] -> TyRowEmpty,
-    [label, ...t] -> caseOf(label)(named(label))(unionFrom(t))
+    [label, ...t] -> caseOf(label, named(label), unionFrom(t))
   }
 
-union = cases -> unionFrom(reverseStrings(cases)([]))
+union = cases -> unionFrom(reverseStrings(cases, []))
 
 rowValue = parts ->
   pairLeft(Ref.get(parts))
@@ -270,7 +270,7 @@ nodeKey = t ->
     }
   }
 
-keyEq = a -> b ->
+keyEq = (a, b) ->
   match a {
     NoKey -> no,
     KeyPair { parts: ap, kind: ak, label: al, variance: av } -> match b {
@@ -279,7 +279,7 @@ keyEq = a -> b ->
         false -> no,
         true -> match ak == bk {
           false -> no,
-          true -> match al == bl { false -> no, true -> sameVariance(av)(bv) }
+          true -> match al == bl { false -> no, true -> sameVariance(av, bv) }
         }
       },
       KeyApply { args: ba } -> no
@@ -289,7 +289,7 @@ keyEq = a -> b ->
       KeyPair { parts: bp } -> no,
       KeyApply { args: ba, con: bc } -> match Ref.eq(aa, ba) {
         false -> no,
-        true -> sameCon(ac)(bc)
+        true -> sameCon(ac, bc)
       }
     }
   }
@@ -298,29 +298,29 @@ keyEq = a -> b ->
 -- are: Go's adjustSeen and splitRow keep theirs in a hash map, and a linear scan
 -- over a 20000-deep type makes every walk quadratic. markSeen records the key and
 -- says whether it was new. A NoKey node has no identity, so it is always new.
-markSeen = seen -> key -> match key {
+markSeen = (seen, key) -> match key {
   NoKey -> yes,
-  KeyPair { parts: parts } -> markKey(seen)(key),
-  KeyApply { args: args } -> markKey(seen)(key)
+  KeyPair { parts: parts } -> markKey(seen, key),
+  KeyApply { args: args } -> markKey(seen, key)
 }
 
-markKey = seen -> key -> match Map.has(seen)(key) {
+markKey = (seen, key) -> match Map.has(seen, key) {
   true -> no,
-  false -> seq(Map.set(seen)(key)(yes))(yes)
+  false -> seq(Map.set(seen, key, yes), yes)
 }
 
 -- The printer's visiting array is path-scoped (an entry leaves when the walk
 -- returns), which a grow-only Map cannot express.
-let rec seenHas = seen -> key ->
+let rec seenHas = (seen, key) ->
   match seen {
     [] -> no,
-    [h, ...t] -> match keyEq(h)(key) {
+    [h, ...t] -> match keyEq(h, key) {
       true -> yes,
-      false -> seenHas(t)(key)
+      false -> seenHas(t, key)
     }
   }
 
-sameVariance = a -> b ->
+sameVariance = (a, b) ->
   match a {
     Invariant -> match b {
       Invariant -> yes,
@@ -339,7 +339,7 @@ sameVariance = a -> b ->
     }
   }
 
-let rec sameParams = a -> b ->
+let rec sameParams = (a, b) ->
   match a {
     [] -> match b {
       [] -> yes,
@@ -350,9 +350,9 @@ let rec sameParams = a -> b ->
       [bh, ...bt] -> match ah {
         MkParam { name: an, variance: av, row: ar } -> match bh {
           MkParam { name: bn, variance: bv, row: br } -> match an == bn {
-            true -> match sameVariance(av)(bv) {
+            true -> match sameVariance(av, bv) {
               true -> match ar == br {
-                true -> sameParams(at)(bt),
+                true -> sameParams(at, bt),
                 false -> no
               },
               false -> no
@@ -364,25 +364,25 @@ let rec sameParams = a -> b ->
     }
   }
 
-sameCon = a -> b ->
+sameCon = (a, b) ->
   match a {
     MkCon { name: an, params: ap } -> match b {
       MkCon { name: bn, params: bp } -> match an == bn {
-        true -> sameParams(ap)(bp),
+        true -> sameParams(ap, bp),
         false -> no
       }
     }
   }
 
-let rec collectEntries = t -> seen ->
+let rec collectEntries = (t, seen) ->
   match t {
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen, nodeKey(t)) {
       false -> [],
-      true -> [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...collectEntries(rowTail(parts))(seen)]
+      true -> [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...collectEntries(rowTail(parts), seen)]
     },
-    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen, nodeKey(t)) {
       false -> [],
-      true -> [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...collectEntries(rowTail(parts))(seen)]
+      true -> [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...collectEntries(rowTail(parts), seen)]
     },
     TyRowEmpty -> [],
     TyPrim { name: n } -> [],
@@ -392,15 +392,15 @@ let rec collectEntries = t -> seen ->
     TyApply { con: con, args: args } -> []
   }
 
-let rec collectRest = t -> seen ->
+let rec collectRest = (t, seen) ->
   match t {
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> match markSeen(seen, nodeKey(t)) {
       false -> t,
-      true -> collectRest(rowTail(parts))(seen)
+      true -> collectRest(rowTail(parts), seen)
     },
-    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen)(nodeKey(t)) {
+    TyRowCase { label: lab, variance: variance, parts: parts } -> match markSeen(seen, nodeKey(t)) {
       false -> t,
-      true -> collectRest(rowTail(parts))(seen)
+      true -> collectRest(rowTail(parts), seen)
     },
     TyRowEmpty -> TyRowEmpty,
     TyPrim { name: n } -> t,
@@ -410,15 +410,15 @@ let rec collectRest = t -> seen ->
     TyApply { con: con, args: args } -> t
   }
 
-flattenMembers = t -> collectEntries(t)(Map.new(()))
-flattenRest = t -> collectRest(t)(Map.new(()))
+flattenMembers = t -> collectEntries(t, Map.new(()))
+flattenRest = t -> collectRest(t, Map.new(()))
 
-let rec entryMatches = e -> other ->
+let rec entryMatches = (e, other) ->
   match e {
     MkEntry { label: el, valueType: et, variance: ev } -> match other {
       MkEntry { label: ol, valueType: ot, variance: ov } -> match el == ol {
-        true -> match sameVariance(ev)(ov) {
-          true -> equal(et)(ot),
+        true -> match sameVariance(ev, ov) {
+          true -> equal(et, ot),
           false -> no
         },
         false -> no
@@ -426,31 +426,31 @@ let rec entryMatches = e -> other ->
     }
   }
 
-let rec removeMatching = e -> entries ->
+let rec removeMatching = (e, entries) ->
   match entries {
     [] -> [],
-    [h, ...t] -> match entryMatches(e)(h) {
+    [h, ...t] -> match entryMatches(e, h) {
       true -> t,
-      false -> [h, ...removeMatching(e)(t)]
+      false -> [h, ...removeMatching(e, t)]
     }
   }
 
-let rec entriesMatch = a -> b ->
+let rec entriesMatch = (a, b) ->
   match a {
     [] -> match b {
       [] -> yes,
       [bh, ...bt] -> no
     },
     [ah, ...at] -> match arrayLen(a) == arrayLen(b) {
-      true -> match arrayLen(removeMatching(ah)(b)) == arrayLen(b) - 1 {
-        true -> entriesMatch(at)(removeMatching(ah)(b)),
+      true -> match arrayLen(removeMatching(ah, b)) == arrayLen(b) - 1 {
+        true -> entriesMatch(at, removeMatching(ah, b)),
         false -> no
       },
       false -> no
     }
   }
 
-restBothEmpty = a -> b ->
+restBothEmpty = (a, b) ->
   match a {
     TyRowEmpty -> match b {
       TyRowEmpty -> yes,
@@ -462,22 +462,22 @@ restBothEmpty = a -> b ->
       TyFunc { parts: parts } -> no,
       TyApply { con: con, args: args } -> no
     },
-    TyPrim { name: n } -> equal(a)(b),
-    TyVar { name: n, level: lv } -> equal(a)(b),
-    TyRowVar { name: n, level: lv, lacks: lacks } -> equal(a)(b),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> equal(a)(b),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> equal(a)(b),
-    TyFunc { parts: parts } -> equal(a)(b),
-    TyApply { con: con, args: args } -> equal(a)(b)
+    TyPrim { name: n } -> equal(a, b),
+    TyVar { name: n, level: lv } -> equal(a, b),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> equal(a, b),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> equal(a, b),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> equal(a, b),
+    TyFunc { parts: parts } -> equal(a, b),
+    TyApply { con: con, args: args } -> equal(a, b)
   }
 
-sameRow = a -> b ->
-  match entriesMatch(flattenMembers(a))(flattenMembers(b)) {
-    true -> restBothEmpty(flattenRest(a))(flattenRest(b)),
+sameRow = (a, b) ->
+  match entriesMatch(flattenMembers(a), flattenMembers(b)) {
+    true -> restBothEmpty(flattenRest(a), flattenRest(b)),
     false -> no
   }
 
-let rec sameArgs = a -> b ->
+let rec sameArgs = (a, b) ->
   match a {
     [] -> match b {
       [] -> yes,
@@ -485,30 +485,30 @@ let rec sameArgs = a -> b ->
     },
     [ah, ...at] -> match b {
       [] -> no,
-      [bh, ...bt] -> match equal(ah)(bh) {
-        true -> sameArgs(at)(bt),
+      [bh, ...bt] -> match equal(ah, bh) {
+        true -> sameArgs(at, bt),
         false -> no
       }
     }
   }
 
 -- equal remembers node keys so shared/cyclic graphs terminate.
-seq = ignored -> result -> result
+seq = (ignored, result) -> result
 
-rememberPair = a -> b -> seen -> pairSeen(seen)(a)(b)
+rememberPair = (a, b, seen) -> pairSeen(seen, a, b)
 
-extendSeen = a -> b -> seen -> match nodeKey(a) {
+extendSeen = (a, b, seen) -> match nodeKey(a) {
   NoKey -> seen,
-  KeyPair { parts: ap, kind: ak, label: al, variance: av } -> extendSeenRight(a)(b)(seen),
-  KeyApply { args: aa, con: ac } -> extendSeenRight(a)(b)(seen)
+  KeyPair { parts: ap, kind: ak, label: al, variance: av } -> extendSeenRight(a, b, seen),
+  KeyApply { args: aa, con: ac } -> extendSeenRight(a, b, seen)
 }
-extendSeenRight = a -> b -> seen -> match nodeKey(b) {
+extendSeenRight = (a, b, seen) -> match nodeKey(b) {
   NoKey -> seen,
-  KeyPair { parts: bp, kind: bk, label: bl, variance: bv } -> seq(Map.set(seen)(MkSeenPair { left: nodeKey(a), right: nodeKey(b) })(yes))(seen),
-  KeyApply { args: ba, con: bc } -> seq(Map.set(seen)(MkSeenPair { left: nodeKey(a), right: nodeKey(b) })(yes))(seen)
+  KeyPair { parts: bp, kind: bk, label: bl, variance: bv } -> seq(Map.set(seen, MkSeenPair { left: nodeKey(a), right: nodeKey(b) }, yes), seen),
+  KeyApply { args: ba, con: bc } -> seq(Map.set(seen, MkSeenPair { left: nodeKey(a), right: nodeKey(b) }, yes), seen)
 }
 
-let rec sameArgsSeen = a -> b -> seen ->
+let rec sameArgsSeen = (a, b, seen) ->
   match a {
     [] -> match b {
       [] -> yes,
@@ -516,20 +516,20 @@ let rec sameArgsSeen = a -> b -> seen ->
     },
     [ah, ...at] -> match b {
       [] -> no,
-      [bh, ...bt] -> match equalSeen(ah)(bh)(seen) {
-        true -> sameArgsSeen(at)(bt)(seen),
+      [bh, ...bt] -> match equalSeen(ah, bh, seen) {
+        true -> sameArgsSeen(at, bt, seen),
         false -> no
       }
     }
   }
 
-let rec equalSeen = a -> b -> seen ->
-  match rememberPair(a)(b)(seen) {
+let rec equalSeen = (a, b, seen) ->
+  match rememberPair(a, b, seen) {
     true -> yes,
-    false -> equalBody(a)(b)(extendSeen(a)(b)(seen))
+    false -> equalBody(a, b, extendSeen(a, b, seen))
   }
 
-equalBody = a -> b -> seen ->
+equalBody = (a, b, seen) ->
   match a {
     TyPrim { name: an } -> match b {
       TyPrim { name: bn } -> an == bn,
@@ -557,7 +557,7 @@ equalBody = a -> b -> seen ->
     TyRowVar { name: an, level: al, lacks: alacks } -> match b {
       TyRowVar { name: bn, level: bl, lacks: blacks } -> match an == bn {
         true -> match al == bl {
-          true -> arrayEqString(alacks)(blacks),
+          true -> arrayEqString(alacks, blacks),
           false -> no
         },
         false -> no
@@ -581,7 +581,7 @@ equalBody = a -> b -> seen ->
       TyApply { con: con, args: args } -> no
     },
     TyRowExtend { label: lab, variance: variance, parts: parts } -> match b {
-      TyRowExtend { label: lab2, variance: variance2, parts: parts2 } -> sameRow(a)(b),
+      TyRowExtend { label: lab2, variance: variance2, parts: parts2 } -> sameRow(a, b),
       TyPrim { name: n } -> no,
       TyVar { name: n, level: lv } -> no,
       TyRowVar { name: n, level: lv, lacks: lacks } -> no,
@@ -591,7 +591,7 @@ equalBody = a -> b -> seen ->
       TyApply { con: con, args: args } -> no
     },
     TyRowCase { label: lab, variance: variance, parts: parts } -> match b {
-      TyRowCase { label: lab2, variance: variance2, parts: parts2 } -> sameRow(a)(b),
+      TyRowCase { label: lab2, variance: variance2, parts: parts2 } -> sameRow(a, b),
       TyPrim { name: n } -> no,
       TyVar { name: n, level: lv } -> no,
       TyRowVar { name: n, level: lv, lacks: lacks } -> no,
@@ -601,8 +601,8 @@ equalBody = a -> b -> seen ->
       TyApply { con: con, args: args } -> no
     },
     TyFunc { parts: parts } -> match b {
-      TyFunc { parts: parts2 } -> match equalSeen(funcDomain(parts))(funcDomain(parts2))(seen) {
-        true -> equalSeen(funcCodomain(parts))(funcCodomain(parts2))(seen),
+      TyFunc { parts: parts2 } -> match equalSeen(funcDomain(parts), funcDomain(parts2), seen) {
+        true -> equalSeen(funcCodomain(parts), funcCodomain(parts2), seen),
         false -> no
       },
       TyPrim { name: n } -> no,
@@ -614,8 +614,8 @@ equalBody = a -> b -> seen ->
       TyApply { con: con, args: args } -> no
     },
     TyApply { con: ac, args: aa } -> match b {
-      TyApply { con: bc, args: ba } -> match sameCon(ac)(bc) {
-        true -> sameArgsSeen(Ref.get(aa))(Ref.get(ba))(seen),
+      TyApply { con: bc, args: ba } -> match sameCon(ac, bc) {
+        true -> sameArgsSeen(Ref.get(aa), Ref.get(ba), seen),
         false -> no
       },
       TyPrim { name: n } -> no,
@@ -628,102 +628,106 @@ equalBody = a -> b -> seen ->
     }
   }
 
-pub equal = a -> b -> equalSeen(a)(b)(Map.new(()))
+pub equal = (a, b) -> equalSeen(a, b, Map.new(()))
 
 -- Print: cycle marker is <cycle>; Apply of Loop with self arg prints Loop<<cycle>>.
 cycleMarker = "<cycle>"
 
-parenthesise = s -> prec -> need ->
+parenthesise = (s, prec, need) ->
   match prec < need {
     true -> "(" ++ s ++ ")",
     false -> s
   }
 
-let rec joinSep = parts -> sep ->
+let rec joinSep = (parts, sep) ->
   match parts {
     [] -> "",
     [h, ...t] -> match t {
       [] -> h,
-      [h2, ...t2] -> h ++ sep ++ joinSep(t)(sep)
+      [h2, ...t2] -> h ++ sep ++ joinSep(t, sep)
     }
   }
 
-let rec printArgs = args -> visiting ->
+let rec printArgs = (args, visiting) ->
   match args {
     [] -> "",
     [h, ...t] -> match t {
-      [] -> printTypeSeen(h)(1)(visiting),
-      [h2, ...t2] -> printTypeSeen(h)(1)(visiting) ++ ", " ++ printArgs(t)(visiting)
+      [] -> printTypeSeen(h, 1, visiting),
+      [h2, ...t2] -> printTypeSeen(h, 1, visiting) ++ ", " ++ printArgs(t, visiting)
     }
   }
 
-let rec printMembers = members -> values -> visiting ->
+let rec printMembers = (members, values, visiting) ->
   match members {
     [] -> [],
     [e, ...t] -> match e {
       MkEntry { label: lab, valueType: vt, variance: variance } -> match values {
-        true -> [lab ++ ": " ++ printTypeSeen(vt)(1)(visiting), ...printMembers(t)(values)(visiting)],
-        false -> [lab, ...printMembers(t)(values)(visiting)]
+        true -> [lab ++ ": " ++ printTypeSeen(vt, 1, visiting), ...printMembers(t, values, visiting)],
+        false -> [lab, ...printMembers(t, values, visiting)]
       }
     }
   }
 
-rowTailText = rest -> tailSep -> visiting ->
+rowTailText = (rest, tailSep, visiting) ->
   match rest {
     TyRowEmpty -> "",
-    TyPrim { name: n } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyVar { name: n, level: lv } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyRowVar { name: n, level: lv, lacks: lacks } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyFunc { parts: parts } -> tailSep ++ printTypeSeen(rest)(2)(visiting),
-    TyApply { con: con, args: args } -> tailSep ++ printTypeSeen(rest)(2)(visiting)
+    TyPrim { name: n } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyVar { name: n, level: lv } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyFunc { parts: parts } -> tailSep ++ printTypeSeen(rest, 2, visiting),
+    TyApply { con: con, args: args } -> tailSep ++ printTypeSeen(rest, 2, visiting)
   }
 
-enterKey = key -> visiting ->
+enterKey = (key, visiting) ->
   match key {
     NoKey -> yes,
-    KeyPair { parts: parts } -> match seenHas(visiting)(key) {
+    KeyPair { parts: parts } -> match seenHas(visiting, key) {
       true -> no,
       false -> yes
     },
-    KeyApply { args: args } -> match seenHas(visiting)(key) {
+    KeyApply { args: args } -> match seenHas(visiting, key) {
       true -> no,
       false -> yes
     }
   }
 
-printRowBody = t -> left -> right -> sep -> tailSep -> values -> need -> visiting ->
+printRowBody = (t, left, right, sep, tailSep, values, need, visiting) ->
   match flattenMembers(t) {
     [] -> match flattenRest(t) {
-      TyRowEmpty -> parenthesise("never")(2)(need),
-      TyPrim { name: n } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyVar { name: n, level: lv } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyRowVar { name: n, level: lv, lacks: lacks } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyRowExtend { label: lab, variance: variance, parts: parts } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyRowCase { label: lab, variance: variance, parts: parts } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyFunc { parts: parts } -> printTypeSeen(flattenRest(t))(2)(visiting),
-      TyApply { con: con, args: args } -> printTypeSeen(flattenRest(t))(2)(visiting)
+      TyRowEmpty -> parenthesise("never", 2, need),
+      TyPrim { name: n } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyVar { name: n, level: lv } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyRowVar { name: n, level: lv, lacks: lacks } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyRowExtend { label: lab, variance: variance, parts: parts } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyRowCase { label: lab, variance: variance, parts: parts } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyFunc { parts: parts } -> printTypeSeen(flattenRest(t), 2, visiting),
+      TyApply { con: con, args: args } -> printTypeSeen(flattenRest(t), 2, visiting)
     },
     [e, ...tl] -> parenthesise(
       left
-      ++ joinSep(printMembers(flattenMembers(t))(values)(visiting))(sep)
-      ++ rowTailText(flattenRest(t))(tailSep)(visiting)
-      ++ right
-    )(2)(need)
+      ++ joinSep(printMembers(flattenMembers(t), values, visiting), sep)
+      ++ rowTailText(flattenRest(t), tailSep, visiting)
+      ++ right,
+      2,
+      need
+    )
   }
 
-printApply = t -> need -> visiting ->
+printApply = (t, need, visiting) ->
   match t {
     TyApply { con: con, args: args } -> match Ref.get(args) {
       [] -> match con {
-        MkCon { name: n, params: params } -> parenthesise(n)(1)(need)
+        MkCon { name: n, params: params } -> parenthesise(n, 1, need)
       },
-      [h, ...tl] -> match enterKey(nodeKey(t))(visiting) {
+      [h, ...tl] -> match enterKey(nodeKey(t), visiting) {
         true -> match con {
           MkCon { name: n, params: params } -> parenthesise(
-            n ++ "<" ++ printArgs(Ref.get(args))([nodeKey(t), ...visiting]) ++ ">"
-          )(1)(need)
+            n ++ "<" ++ printArgs(Ref.get(args), [nodeKey(t), ...visiting]) ++ ">",
+            1,
+            need
+          )
         },
         false -> cycleMarker
       }
@@ -737,41 +741,43 @@ printApply = t -> need -> visiting ->
     TyFunc { parts: parts } -> cycleMarker
   }
 
-let rec printTypeSeen = t -> need -> visiting ->
+let rec printTypeSeen = (t, need, visiting) ->
   match t {
     TyPrim { name: n } -> n,
     TyVar { name: n, level: lv } -> "?" ++ n,
-    TyRowEmpty -> parenthesise("never")(2)(need),
-    TyRowVar { name: n, level: lv, lacks: lacks } -> parenthesise(n)(2)(need),
+    TyRowEmpty -> parenthesise("never", 2, need),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> parenthesise(n, 2, need),
     TyRowExtend { label: lab, variance: variance, parts: parts } -> match pairLen(parts) == 2 {
       false -> "<incomplete row>",
-      true -> match enterKey(nodeKey(t))(visiting) {
-        true -> printRowBody(t)("{ ")(" }")(", ")(" | ")(yes)(need)([nodeKey(t), ...visiting]),
+      true -> match enterKey(nodeKey(t), visiting) {
+        true -> printRowBody(t, "{ ", " }", ", ", " | ", yes, need, [nodeKey(t), ...visiting]),
         false -> cycleMarker
       }
     },
     TyRowCase { label: lab, variance: variance, parts: parts } -> match pairLen(parts) == 2 {
       false -> "<incomplete row>",
-      true -> match enterKey(nodeKey(t))(visiting) {
-        true -> printRowBody(t)("(")(")")(" | ")(" | ")(no)(need)([nodeKey(t), ...visiting]),
+      true -> match enterKey(nodeKey(t), visiting) {
+        true -> printRowBody(t, "(", ")", " | ", " | ", no, need, [nodeKey(t), ...visiting]),
         false -> cycleMarker
       }
     },
     TyFunc { parts: parts } -> match pairLen(parts) == 2 {
       false -> "<incomplete function>",
-      true -> match enterKey(nodeKey(t))(visiting) {
+      true -> match enterKey(nodeKey(t), visiting) {
         true -> parenthesise(
-          printTypeSeen(funcDomain(parts))(1)([nodeKey(t), ...visiting])
+          printTypeSeen(funcDomain(parts), 1, [nodeKey(t), ...visiting])
           ++ " -> "
-          ++ printTypeSeen(funcCodomain(parts))(0)([nodeKey(t), ...visiting])
-        )(0)(need),
+          ++ printTypeSeen(funcCodomain(parts), 0, [nodeKey(t), ...visiting]),
+          0,
+          need
+        ),
         false -> cycleMarker
       }
     },
-    TyApply { con: con, args: args } -> printApply(t)(need)(visiting)
+    TyApply { con: con, args: args } -> printApply(t, need, visiting)
   }
 
-pub printType = t -> printTypeSeen(t)(0)([])
+pub printType = t -> printTypeSeen(t, 0, [])
 
 -- Unifier: trail is a Ref holding undo steps; failure rewinds by applying them.
 makeUnifier = ignored -> MkUnifier {
@@ -781,10 +787,10 @@ makeUnifier = ignored -> MkUnifier {
   supply: Ref.new(0),
   level: Ref.new(0),
   seen: Ref.new(Map.new(())),
-  outer: Ref.new(mkPair(tyInt)(tyInt))
+  outer: Ref.new(mkPair(tyInt, tyInt))
 }
 
-pushUndo = u -> step ->
+pushUndo = (u, step) ->
   match u {
     MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } ->
       Ref.set(trail, [step, ...Ref.get(trail)])
@@ -796,24 +802,24 @@ applyUndo = step ->
     UndoSetBound { cell: cell, prior: prior } -> Ref.set(cell, prior),
     UndoSetLevel { cell: cell, prior: prior } -> Ref.set(cell, prior),
     UndoSetLacks { cell: cell, prior: prior } -> Ref.set(cell, prior),
-    UndoForget { vars: vars, name: name } -> Map.set(vars)(name)(NoVar)
+    UndoForget { vars: vars, name: name } -> Map.set(vars, name, NoVar)
   }
 
 let rec rewindSteps = steps ->
   match steps {
     [] -> yes,
-    [step, ...t] -> seq(applyUndo(step))(rewindSteps(t))
+    [step, ...t] -> seq(applyUndo(step), rewindSteps(t))
   }
 
 rewind = u ->
   match u {
     MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } ->
-      seq(rewindSteps(Ref.get(trail)))(Ref.set(trail, []))
+      seq(rewindSteps(Ref.get(trail)), Ref.set(trail, []))
   }
 
-getVar = vars -> name -> Map.get(vars)(name)(NoVar)
+getVar = (vars, name) -> Map.get(vars, name, NoVar)
 
-mkFreshVar = name -> row -> lvl -> lacks ->
+mkFreshVar = (name, row, lvl, lacks) ->
   MkVar {
     name: name,
     row: row,
@@ -822,18 +828,18 @@ mkFreshVar = name -> row -> lvl -> lacks ->
     lacks: Ref.new(lacks)
   }
 
-ensureVar = u -> name -> row -> lvl -> lacks ->
+ensureVar = (u, name, row, lvl, lacks) ->
   match u {
-    MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(name) {
-      SomeVar { cell: existing } -> seq(addCellLacks(u)(existing)(lacks))(existing),
-      NoVar -> insertVar(u)(vars)(mkFreshVar(name)(row)(lvl)(lacks))
+    MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars, name) {
+      SomeVar { cell: existing } -> seq(addCellLacks(u, existing, lacks), existing),
+      NoVar -> insertVar(u, vars, mkFreshVar(name, row, lvl, lacks))
     }
   }
 
 -- The trail owns new names as well as mutations. Supply does not rewind.
-insertVar = u -> vars -> cell -> match cell {
-  MkVar { name: name } -> seq(pushUndo(u)(UndoForget { vars: vars, name: name }))(
-    seq(Map.set(vars)(name)(SomeVar { cell: cell }))(cell)
+insertVar = (u, vars, cell) -> match cell {
+  MkVar { name: name } -> seq(pushUndo(u, UndoForget { vars: vars, name: name }),
+    seq(Map.set(vars, name, SomeVar { cell: cell }), cell)
   )
 }
 
@@ -845,32 +851,32 @@ varAsType = cell ->
     }
   }
 
-bindCell = u -> cell -> typ ->
+bindCell = (u, cell, typ) ->
   match cell {
     MkVar { name: n, row: row, level: level, bound: bound, lacks: lacks } ->
-      seq(pushUndo(u)(UndoClearBound { cell: bound }))(Ref.set(bound, SomeType { typ: typ }))
+      seq(pushUndo(u, UndoClearBound { cell: bound }), Ref.set(bound, SomeType { typ: typ }))
   }
 
-let rec deref = u -> t ->
+let rec deref = (u, t) ->
   match t {
     TyVar { name: n, level: lv } -> match u {
-      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(n) {
+      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars, n) {
         NoVar -> t,
         SomeVar { cell: cell } -> match cell {
           MkVar { name: cn, row: row, level: clevel, bound: bound, lacks: lacks } -> match Ref.get(bound) {
             NoType -> varAsType(cell),
-            SomeType { typ: typ } -> deref(u)(typ)
+            SomeType { typ: typ } -> deref(u, typ)
           }
         }
       }
     },
     TyRowVar { name: n, level: lv, lacks: lacks } -> match u {
-      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars)(n) {
+      MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } -> match getVar(vars, n) {
         NoVar -> t,
         SomeVar { cell: cell } -> match cell {
           MkVar { name: cn, row: row, level: clevel, bound: bound, lacks: clacks } -> match Ref.get(bound) {
             NoType -> varAsType(cell),
-            SomeType { typ: typ } -> deref(u)(typ)
+            SomeType { typ: typ } -> deref(u, typ)
           }
         }
       }
@@ -885,10 +891,10 @@ let rec deref = u -> t ->
 
 mismatch = reason -> Mismatch { reason: reason, path: [] }
 
-bindNamed = u -> name -> row -> lvl -> lacks -> typ ->
-  bindChecked(u)(ensureVar(u)(name)(row)(lvl)(lacks))(typ)
+bindNamed = (u, name, row, lvl, lacks, typ) ->
+  bindChecked(u, ensureVar(u, name, row, lvl, lacks), typ)
 
-let rec unifyArgs = u -> params -> a -> b ->
+let rec unifyArgs = (u, params, a, b) ->
   match a {
     [] -> match b {
       [] -> Ok,
@@ -899,8 +905,8 @@ let rec unifyArgs = u -> params -> a -> b ->
       [bh, ...bt] -> match params {
         [] -> mismatch("invalid arity"),
         [param, ...pt] -> match param {
-          MkParam { name: name } -> match unify(u)(ah)(bh) {
-            Ok -> unifyArgs(u)(pt)(at)(bt),
+          MkParam { name: name } -> match unify(u, ah, bh) {
+            Ok -> unifyArgs(u, pt, at, bt),
             Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: [name, ...path] }
           }
         }
@@ -908,31 +914,31 @@ let rec unifyArgs = u -> params -> a -> b ->
     }
   }
 
-unifyNodes = u -> left -> right ->
-  match deref(u)(left) {
-    TyVar { name: n, level: lv } -> match deref(u)(right) {
+unifyNodes = (u, left, right) ->
+  match deref(u, left) {
+    TyVar { name: n, level: lv } -> match deref(u, right) {
       TyVar { name: n2, level: lv2 } -> match n == n2 {
         true -> Ok,
         false -> match lv < lv2 {
-          true -> bindNamed(u)(n2)(no)(lv2)([])(left),
-          false -> bindNamed(u)(n)(no)(lv)([])(right)
+          true -> bindNamed(u, n2, no, lv2, [], left),
+          false -> bindNamed(u, n, no, lv, [], right)
         }
       },
       TyRowVar { name: n2, level: lv2, lacks: lacks } -> mismatch("a row cannot stand for a type"),
-      TyPrim { name: pn } -> bindNamed(u)(n)(no)(lv)([])(TyPrim { name: pn }),
+      TyPrim { name: pn } -> bindNamed(u, n, no, lv, [], TyPrim { name: pn }),
       TyRowEmpty -> mismatch("a row cannot stand for a type"),
       TyRowExtend { label: lab, variance: variance, parts: parts } -> mismatch("a row cannot stand for a type"),
       TyRowCase { label: lab, variance: variance, parts: parts } -> mismatch("a row cannot stand for a type"),
-      TyFunc { parts: parts } -> bindNamed(u)(n)(no)(lv)([])(TyFunc { parts: parts }),
-      TyApply { con: con, args: args } -> bindNamed(u)(n)(no)(lv)([])(TyApply { con: con, args: args })
+      TyFunc { parts: parts } -> bindNamed(u, n, no, lv, [], TyFunc { parts: parts }),
+      TyApply { con: con, args: args } -> bindNamed(u, n, no, lv, [], TyApply { con: con, args: args })
     },
-    TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u)(left)(right),
-    TyPrim { name: an } -> match deref(u)(right) {
+    TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u, left, right),
+    TyPrim { name: an } -> match deref(u, right) {
       TyPrim { name: bn } -> match an == bn {
         true -> Ok,
         false -> mismatch("different built-in types")
       },
-      TyVar { name: n, level: lv } -> bindNamed(u)(n)(no)(lv)([])(TyPrim { name: an }),
+      TyVar { name: n, level: lv } -> bindNamed(u, n, no, lv, [], TyPrim { name: an }),
       TyRowVar { name: n, level: lv, lacks: lacks } -> mismatch("one is a built-in type and the other is not"),
       TyRowEmpty -> mismatch("one is a built-in type and the other is not"),
       TyRowExtend { label: lab, variance: variance, parts: parts } -> mismatch("one is a built-in type and the other is not"),
@@ -940,9 +946,9 @@ unifyNodes = u -> left -> right ->
       TyFunc { parts: parts } -> mismatch("one is a built-in type and the other is not"),
       TyApply { con: con, args: args } -> mismatch("one is a built-in type and the other is not")
     },
-    TyRowEmpty -> match deref(u)(right) {
+    TyRowEmpty -> match deref(u, right) {
       TyRowEmpty -> Ok,
-      TyRowVar { name: n, level: lv, lacks: lacks } -> bindNamed(u)(n)(yes)(lv)(lacks)(TyRowEmpty),
+      TyRowVar { name: n, level: lv, lacks: lacks } -> bindNamed(u, n, yes, lv, lacks, TyRowEmpty),
       TyRowExtend { label: lab, variance: variance, parts: parts } -> mismatch("row labels differ"),
       TyRowCase { label: lab, variance: variance, parts: parts } -> mismatch("row labels differ"),
       TyPrim { name: n } -> mismatch("not a row"),
@@ -950,14 +956,14 @@ unifyNodes = u -> left -> right ->
       TyFunc { parts: parts } -> mismatch("not a row"),
       TyApply { con: con, args: args } -> mismatch("not a row")
     },
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyOpenRow(u)(left)(right),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> unifyOpenRow(u)(left)(right),
-    TyFunc { parts: parts } -> match deref(u)(right) {
-      TyFunc { parts: parts2 } -> match unify(u)(funcDomain(parts))(funcDomain(parts2)) {
-        Ok -> unify(u)(funcCodomain(parts))(funcCodomain(parts2)),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyOpenRow(u, left, right),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> unifyOpenRow(u, left, right),
+    TyFunc { parts: parts } -> match deref(u, right) {
+      TyFunc { parts: parts2 } -> match unify(u, funcDomain(parts), funcDomain(parts2)) {
+        Ok -> unify(u, funcCodomain(parts), funcCodomain(parts2)),
         Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
       },
-      TyVar { name: n, level: lv } -> bindNamed(u)(n)(no)(lv)([])(TyFunc { parts: parts }),
+      TyVar { name: n, level: lv } -> bindNamed(u, n, no, lv, [], TyFunc { parts: parts }),
       TyPrim { name: n } -> mismatch("one is a function type and the other is not"),
       TyRowVar { name: n, level: lv, lacks: lacks } -> mismatch("one is a function type and the other is not"),
       TyRowEmpty -> mismatch("one is a function type and the other is not"),
@@ -965,16 +971,16 @@ unifyNodes = u -> left -> right ->
       TyRowCase { label: lab, variance: variance, parts: p2 } -> mismatch("one is a function type and the other is not"),
       TyApply { con: con, args: args } -> mismatch("one is a function type and the other is not")
     },
-    TyApply { con: ac, args: aa } -> match deref(u)(right) {
-      TyApply { con: bc, args: ba } -> match sameCon(ac)(bc) {
-        true -> match ac { MkCon { params: params } -> unifyArgs(u)(params)(Ref.get(aa))(Ref.get(ba)) },
+    TyApply { con: ac, args: aa } -> match deref(u, right) {
+      TyApply { con: bc, args: ba } -> match sameCon(ac, bc) {
+        true -> match ac { MkCon { params: params } -> unifyArgs(u, params, Ref.get(aa), Ref.get(ba)) },
         false -> match ac {
           MkCon { name: an, params: ap } -> match bc {
             MkCon { name: bn, params: bp } -> mismatch(an ++ " and " ++ bn ++ " are different constructors")
           }
         }
       },
-      TyVar { name: n, level: lv } -> bindNamed(u)(n)(no)(lv)([])(TyApply { con: ac, args: aa }),
+      TyVar { name: n, level: lv } -> bindNamed(u, n, no, lv, [], TyApply { con: ac, args: aa }),
       TyPrim { name: n } -> mismatch("one is a type constructor applied to arguments and the other is not"),
       TyRowVar { name: n, level: lv, lacks: lacks } -> mismatch("one is a type constructor applied to arguments and the other is not"),
       TyRowEmpty -> mismatch("one is a type constructor applied to arguments and the other is not"),
@@ -984,19 +990,19 @@ unifyNodes = u -> left -> right ->
     }
   }
 
-unifyOpenRow = u -> left -> right -> unifyRows(u)(left)(right)
+unifyOpenRow = (u, left, right) -> unifyRows(u, left, right)
 
-pub unifyAll = u -> left -> right ->
+pub unifyAll = (u, left, right) ->
   match u {
     MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level, seen: seen, outer: outer } ->
-      seq(Ref.set(outer, mkPair(left)(right)))(seq(Ref.set(trail, []))(seq(Ref.set(seen, Map.new(())))(
-        finishUnify(u)(registerBoth(u)(left)(right))(left)(right)
+      seq(Ref.set(outer, mkPair(left, right)), seq(Ref.set(trail, []), seq(Ref.set(seen, Map.new(())),
+        finishUnify(u, registerBoth(u, left, right), left, right)
       )))
   }
 
-pub resolve = u -> t -> resolveSeen(u)(t)(Map.new(()))
+pub resolve = (u, t) -> resolveSeen(u, t, Map.new(()))
 
-pub errorText = u -> result -> match result {
+pub errorText = (u, result) -> match result {
   Ok -> "",
   Mismatch { reason: reason, path: path } -> match u {
     MkUnifier { outer: outer } -> match Ref.get(outer) {
@@ -1012,141 +1018,141 @@ let rec pathText = path -> match path {
   [h, ...t] -> ", at " ++ h ++ pathText(t)
 }
 
-addCellLacks = u -> cell -> labels ->
+addCellLacks = (u, cell, labels) ->
   match cell {
     MkVar { row: row, lacks: lacks } -> match row {
       false -> yes,
-      true -> match arrayLen(unionLabels(Ref.get(lacks))(labels)) == arrayLen(Ref.get(lacks)) {
+      true -> match arrayLen(unionLabels(Ref.get(lacks), labels)) == arrayLen(Ref.get(lacks)) {
         true -> yes,
-        false -> seq(pushUndo(u)(UndoSetLacks { cell: lacks, prior: Ref.get(lacks) }))(
-          seq(Ref.set(lacks, unionLabels(Ref.get(lacks))(labels)))(yes)
+        false -> seq(pushUndo(u, UndoSetLacks { cell: lacks, prior: Ref.get(lacks) }),
+          seq(Ref.set(lacks, unionLabels(Ref.get(lacks), labels)), yes)
         )
       }
     }
   }
 
-let rec constrain = u -> t -> labels ->
-  match deref(u)(t) {
+let rec constrain = (u, t, labels) ->
+  match deref(u, t) {
     TyRowEmpty -> Ok,
     TyRowVar { name: n, level: lv, lacks: lacks } ->
-      seq(addCellLacks(u)(ensureVar(u)(n)(yes)(lv)(lacks))(labels))(Ok),
+      seq(addCellLacks(u, ensureVar(u, n, yes, lv, lacks), labels), Ok),
     TyPrim { name: n } -> mismatch("not a row"),
     TyVar { name: n, level: lv } -> mismatch("not a row"),
     TyFunc { parts: parts } -> mismatch("not a row"),
     TyApply { con: con, args: args } -> mismatch("not a row"),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> constrainMember(u)(lab)(rowTail(parts))(labels),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> constrainMember(u)(lab)(rowTail(parts))(labels)
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> constrainMember(u, lab, rowTail(parts), labels),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> constrainMember(u, lab, rowTail(parts), labels)
   }
 
-constrainMember = u -> label -> tail -> labels ->
-  match arrayContainsString(labels)(label) {
+constrainMember = (u, label, tail, labels) ->
+  match arrayContainsString(labels, label) {
     true -> mismatch("row label " ++ label ++ " is forbidden in this tail"),
-    false -> constrain(u)(tail)(unionLabels(labels)([label]))
+    false -> constrain(u, tail, unionLabels(labels, [label]))
   }
 
-registerVariable = u -> n -> row -> lv -> lacks ->
-  match ensureVar(u)(n)(row)(lv)(lacks) {
+registerVariable = (u, n, row, lv, lacks) ->
+  match ensureVar(u, n, row, lv, lacks) {
     MkVar { row: kind, bound: bound, lacks: constraints } -> match kind == row {
       false -> mismatch("variable " ++ n ++ " is used as both a type and a row"),
       true -> match row {
         false -> Ok,
         true -> match Ref.get(bound) {
           NoType -> Ok,
-          SomeType { typ: typ } -> constrain(u)(typ)(Ref.get(constraints))
+          SomeType { typ: typ } -> constrain(u, typ, Ref.get(constraints))
         }
       }
     }
   }
 
-registerBoth = u -> left -> right -> registerInputs(u)(left)(right)(Map.new(()))
-registerInputs = u -> left -> right -> nodes ->
-  match registerType(u)(left)(nodes) {
-    Ok -> registerType(u)(right)(nodes),
+registerBoth = (u, left, right) -> registerInputs(u, left, right, Map.new(()))
+registerInputs = (u, left, right, nodes) ->
+  match registerType(u, left, nodes) {
+    Ok -> registerType(u, right, nodes),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 
-let rec registerType = u -> t -> nodes -> match nodeKey(t) {
-  NoKey -> registerNode(u)(t)(nodes),
-  KeyPair { parts: parts, kind: kind, label: label, variance: variance } -> registerKey(u)(t)(nodeKey(t))(nodes),
-  KeyApply { args: args, con: con } -> registerKey(u)(t)(nodeKey(t))(nodes)
+let rec registerType = (u, t, nodes) -> match nodeKey(t) {
+  NoKey -> registerNode(u, t, nodes),
+  KeyPair { parts: parts, kind: kind, label: label, variance: variance } -> registerKey(u, t, nodeKey(t), nodes),
+  KeyApply { args: args, con: con } -> registerKey(u, t, nodeKey(t), nodes)
 }
-registerKey = u -> t -> key -> nodes -> match Map.get(nodes)(key)(0) == 1 {
+registerKey = (u, t, key, nodes) -> match Map.get(nodes, key, 0) == 1 {
   true -> mismatch("type contains a structural cycle"),
-  false -> match Map.get(nodes)(key)(0) == 2 {
+  false -> match Map.get(nodes, key, 0) == 2 {
     true -> Ok,
-    false -> seq(Map.set(nodes)(key)(1))(match registerNode(u)(t)(nodes) {
-      Ok -> seq(Map.set(nodes)(key)(2))(Ok),
+    false -> seq(Map.set(nodes, key, 1), match registerNode(u, t, nodes) {
+      Ok -> seq(Map.set(nodes, key, 2), Ok),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     })
   }
 }
 
-registerNode = u -> t -> nodes ->
+registerNode = (u, t, nodes) ->
   match t {
-    TyVar { name: n, level: lv } -> registerVariable(u)(n)(no)(lv)([]),
-    TyRowVar { name: n, level: lv, lacks: lacks } -> registerVariable(u)(n)(yes)(lv)(lacks),
+    TyVar { name: n, level: lv } -> registerVariable(u, n, no, lv, []),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> registerVariable(u, n, yes, lv, lacks),
     TyPrim { name: n } -> Ok,
     TyRowEmpty -> Ok,
-    TyFunc { parts: parts } -> registerPair(u)(t)(parts)(nodes),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(nodes),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> registerPair(u)(t)(parts)(nodes),
-    TyApply { con: con, args: args } -> registerArgs(u)(Ref.get(args))(nodes)
+    TyFunc { parts: parts } -> registerPair(u, t, parts, nodes),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> registerPair(u, t, parts, nodes),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> registerPair(u, t, parts, nodes),
+    TyApply { con: con, args: args } -> registerArgs(u, Ref.get(args), nodes)
   }
 
-registerPair = u -> t -> parts -> nodes ->
+registerPair = (u, t, parts, nodes) ->
   match pairLen(parts) == 2 {
     false -> mismatch("incomplete function or row node"),
-    true -> match registerType(u)(rowValue(parts))(nodes) {
-      Ok -> registerType(u)(rowTail(parts))(nodes),
+    true -> match registerType(u, rowValue(parts), nodes) {
+      Ok -> registerType(u, rowTail(parts), nodes),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     }
   }
 
-let rec registerArgs = u -> args -> nodes ->
+let rec registerArgs = (u, args, nodes) ->
   match args {
     [] -> Ok,
-    [h, ...t] -> match registerType(u)(h)(nodes) {
-      Ok -> registerArgs(u)(t)(nodes),
+    [h, ...t] -> match registerType(u, h, nodes) {
+      Ok -> registerArgs(u, t, nodes),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     }
   }
 
-finishUnify = u -> registered -> left -> right ->
+finishUnify = (u, registered, left, right) ->
   match registered {
-    Ok -> finishTransaction(u)(unify(u)(left)(right)),
-    Mismatch { reason: reason, path: path } -> finishTransaction(u)(registered)
+    Ok -> finishTransaction(u, unify(u, left, right)),
+    Mismatch { reason: reason, path: path } -> finishTransaction(u, registered)
   }
-finishTransaction = u -> result -> match u {
+finishTransaction = (u, result) -> match u {
   MkUnifier { trail: trail } -> match result {
-    Ok -> seq(Ref.set(trail, []))(Ok),
-    Mismatch { reason: reason, path: path } -> seq(rewind(u))(result)
+    Ok -> seq(Ref.set(trail, []), Ok),
+    Mismatch { reason: reason, path: path } -> seq(rewind(u), result)
   }
 }
 
 -- Constructor checks precede memoization: a shared argument store can have
 -- different constructor headers.
-pairSeen = pairs -> left -> right -> match nodeKey(left) {
+pairSeen = (pairs, left, right) -> match nodeKey(left) {
   NoKey -> no,
-  KeyPair { parts: lp, kind: lk, label: ll, variance: lv } -> pairSeenLeft(pairs)(left)(right),
-  KeyApply { args: la, con: lc } -> pairSeenLeft(pairs)(left)(right)
+  KeyPair { parts: lp, kind: lk, label: ll, variance: lv } -> pairSeenLeft(pairs, left, right),
+  KeyApply { args: la, con: lc } -> pairSeenLeft(pairs, left, right)
 }
-pairSeenLeft = pairs -> left -> right -> match nodeKey(right) {
+pairSeenLeft = (pairs, left, right) -> match nodeKey(right) {
   NoKey -> no,
-  KeyPair { parts: rp, kind: rk, label: rl, variance: rv } -> Map.has(pairs)(MkSeenPair { left: nodeKey(left), right: nodeKey(right) }),
-  KeyApply { args: ra, con: rc } -> Map.has(pairs)(MkSeenPair { left: nodeKey(left), right: nodeKey(right) })
+  KeyPair { parts: rp, kind: rk, label: rl, variance: rv } -> Map.has(pairs, MkSeenPair { left: nodeKey(left), right: nodeKey(right) }),
+  KeyApply { args: ra, con: rc } -> Map.has(pairs, MkSeenPair { left: nodeKey(left), right: nodeKey(right) })
 }
 
-unify = u -> left -> right -> unifyPrepared(u)(left)(right)(deref(u)(left))(deref(u)(right))
-unifyPrepared = u -> originalLeft -> originalRight -> left -> right ->
-  match checkNode(u)(left) {
-    Ok -> match checkNode(u)(right) {
-      Ok -> unifyMemo(u)(originalLeft)(originalRight)(left)(right),
+unify = (u, left, right) -> unifyPrepared(u, left, right, deref(u, left), deref(u, right))
+unifyPrepared = (u, originalLeft, originalRight, left, right) ->
+  match checkNode(u, left) {
+    Ok -> match checkNode(u, right) {
+      Ok -> unifyMemo(u, originalLeft, originalRight, left, right),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     },
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 
-unifyMemo = u -> originalLeft -> originalRight -> left -> right ->
+unifyMemo = (u, originalLeft, originalRight, left, right) ->
   match left {
     TyVar { name: n, level: lv } -> match isRow(right) {
       true -> mismatch("a row cannot stand for a type"),
@@ -1154,68 +1160,68 @@ unifyMemo = u -> originalLeft -> originalRight -> left -> right ->
         TyVar { name: rn, level: rlv } -> match n == rn {
           true -> Ok,
           false -> match lv < rlv {
-            true -> bindNamed(u)(rn)(no)(rlv)([])(originalLeft),
-            false -> bindNamed(u)(n)(no)(lv)([])(originalRight)
+            true -> bindNamed(u, rn, no, rlv, [], originalLeft),
+            false -> bindNamed(u, n, no, lv, [], originalRight)
           }
         },
-        TyPrim { name: pn } -> bindNamed(u)(n)(no)(lv)([])(originalRight),
-        TyFunc { parts: parts } -> bindNamed(u)(n)(no)(lv)([])(originalRight),
-        TyApply { con: con, args: args } -> bindNamed(u)(n)(no)(lv)([])(originalRight),
+        TyPrim { name: pn } -> bindNamed(u, n, no, lv, [], originalRight),
+        TyFunc { parts: parts } -> bindNamed(u, n, no, lv, [], originalRight),
+        TyApply { con: con, args: args } -> bindNamed(u, n, no, lv, [], originalRight),
         TyRowEmpty -> mismatch("a row cannot stand for a type"),
         TyRowVar { name: rn, level: rlv, lacks: lacks } -> mismatch("a row cannot stand for a type"),
         TyRowExtend { label: lab, variance: variance, parts: parts } -> mismatch("a row cannot stand for a type"),
         TyRowCase { label: lab, variance: variance, parts: parts } -> mismatch("a row cannot stand for a type")
       }
     },
-    TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u)(left)(right),
-    TyPrim { name: n } -> unifyRightVariable(u)(originalLeft)(left)(right),
-    TyRowEmpty -> unifyRightVariable(u)(originalLeft)(left)(right),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right),
-    TyFunc { parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u, left, right),
+    TyPrim { name: n } -> unifyRightVariable(u, originalLeft, left, right),
+    TyRowEmpty -> unifyRightVariable(u, originalLeft, left, right),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u, originalLeft, left, right),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u, originalLeft, left, right),
+    TyFunc { parts: parts } -> unifyRightVariable(u, originalLeft, left, right),
     TyApply { con: con, args: args } -> match right {
-      TyApply { con: rc, args: ra } -> match sameCon(con)(rc) {
-        true -> unifyRemember(u)(left)(right),
+      TyApply { con: rc, args: ra } -> match sameCon(con, rc) {
+        true -> unifyRemember(u, left, right),
         false -> mismatch("different constructors")
       },
-      TyPrim { name: rn } -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyVar { name: rn, level: rlv } -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyRowVar { name: rn, level: rlv, lacks: lacks } -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyRowEmpty -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right),
-      TyFunc { parts: parts } -> unifyRightVariable(u)(originalLeft)(left)(right)
+      TyPrim { name: rn } -> unifyRightVariable(u, originalLeft, left, right),
+      TyVar { name: rn, level: rlv } -> unifyRightVariable(u, originalLeft, left, right),
+      TyRowVar { name: rn, level: rlv, lacks: lacks } -> unifyRightVariable(u, originalLeft, left, right),
+      TyRowEmpty -> unifyRightVariable(u, originalLeft, left, right),
+      TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u, originalLeft, left, right),
+      TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRightVariable(u, originalLeft, left, right),
+      TyFunc { parts: parts } -> unifyRightVariable(u, originalLeft, left, right)
     }
   }
 
-unifyRightVariable = u -> originalLeft -> left -> right -> match right {
+unifyRightVariable = (u, originalLeft, left, right) -> match right {
   TyVar { name: n, level: lv } -> match isRow(left) {
     true -> mismatch("a row cannot stand for a type"),
-    false -> bindNamed(u)(n)(no)(lv)([])(originalLeft)
+    false -> bindNamed(u, n, no, lv, [], originalLeft)
   },
-  TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u)(right)(left),
-  TyPrim { name: n } -> unifyRemember(u)(left)(right),
-  TyRowEmpty -> unifyRemember(u)(left)(right),
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRemember(u)(left)(right),
-  TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRemember(u)(left)(right),
-  TyFunc { parts: parts } -> unifyRemember(u)(left)(right),
-  TyApply { con: con, args: args } -> unifyRemember(u)(left)(right)
+  TyRowVar { name: n, level: lv, lacks: lacks } -> unifyRowVariable(u, right, left),
+  TyPrim { name: n } -> unifyRemember(u, left, right),
+  TyRowEmpty -> unifyRemember(u, left, right),
+  TyRowExtend { label: lab, variance: variance, parts: parts } -> unifyRemember(u, left, right),
+  TyRowCase { label: lab, variance: variance, parts: parts } -> unifyRemember(u, left, right),
+  TyFunc { parts: parts } -> unifyRemember(u, left, right),
+  TyApply { con: con, args: args } -> unifyRemember(u, left, right)
 }
 
-unifyRemember = u -> left -> right -> match u {
-  MkUnifier { seen: seen } -> match pairSeen(Ref.get(seen))(left)(right) {
+unifyRemember = (u, left, right) -> match u {
+  MkUnifier { seen: seen } -> match pairSeen(Ref.get(seen), left, right) {
     true -> Ok,
-    false -> seq(Map.set(Ref.get(seen))(MkSeenPair { left: nodeKey(left), right: nodeKey(right) })(yes))(
-      unifyNodes(u)(left)(right)
+    false -> seq(Map.set(Ref.get(seen), MkSeenPair { left: nodeKey(left), right: nodeKey(right) }, yes),
+      unifyNodes(u, left, right)
     )
   }
 }
 
-checkNode = u -> t -> match t {
+checkNode = (u, t) -> match t {
   TyApply { con: con, args: args } -> match con {
     MkCon { name: n, params: params } -> match arrayLen(params) == arrayLen(Ref.get(args)) {
       false -> mismatch(n ++ " has invalid arity"),
-      true -> checkKinds(u)(params)(Ref.get(args))
+      true -> checkKinds(u, params, Ref.get(args))
     }
   },
   TyPrim { name: n } -> Ok,
@@ -1231,140 +1237,140 @@ checkPairContract = parts -> match pairLen(parts) == 2 {
   false -> mismatch("incomplete function or row node")
 }
 
-let rec checkKinds = u -> params -> args -> match params {
+let rec checkKinds = (u, params, args) -> match params {
   [] -> Ok,
   [p, ...pt] -> match args {
     [] -> mismatch("invalid arity"),
     [a, ...at] -> match p {
-      MkParam { name: n, row: row } -> match isRow(deref(u)(a)) == row {
+      MkParam { name: n, row: row } -> match isRow(deref(u, a)) == row {
         false -> Mismatch { reason: "argument kind does not match constructor", path: [n] },
-        true -> checkKinds(u)(pt)(at)
+        true -> checkKinds(u, pt, at)
       }
     }
   }
 }
 
-let rec adjust = u -> cell -> t -> seen ->
-  match markSeen(seen)(nodeKey(t)) {
+let rec adjust = (u, cell, t, seen) ->
+  match markSeen(seen, nodeKey(t)) {
     false -> Ok,
-    true -> adjustNode(u)(cell)(t)(seen)
+    true -> adjustNode(u, cell, t, seen)
   }
 
-adjustNode = u -> cell -> t -> seen -> match t {
-  TyVar { name: n, level: lv } -> adjustVariable(u)(cell)(ensureVar(u)(n)(no)(lv)([]))(seen),
-  TyRowVar { name: n, level: lv, lacks: lacks } -> adjustVariable(u)(cell)(ensureVar(u)(n)(yes)(lv)(lacks))(seen),
+adjustNode = (u, cell, t, seen) -> match t {
+  TyVar { name: n, level: lv } -> adjustVariable(u, cell, ensureVar(u, n, no, lv, []), seen),
+  TyRowVar { name: n, level: lv, lacks: lacks } -> adjustVariable(u, cell, ensureVar(u, n, yes, lv, lacks), seen),
   TyPrim { name: n } -> Ok,
   TyRowEmpty -> Ok,
-  TyFunc { parts: parts } -> match adjust(u)(cell)(rowValue(parts))(seen) {
-    Ok -> adjust(u)(cell)(rowTail(parts))(seen),
+  TyFunc { parts: parts } -> match adjust(u, cell, rowValue(parts), seen) {
+    Ok -> adjust(u, cell, rowTail(parts), seen),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   },
-  TyApply { con: con, args: args } -> match checkNode(u)(t) {
-    Ok -> adjustArgs(u)(cell)(Ref.get(args))(seen),
+  TyApply { con: con, args: args } -> match checkNode(u, t) {
+    Ok -> adjustArgs(u, cell, Ref.get(args), seen),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   },
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> adjustRow(u)(cell)(t)(seen),
-  TyRowCase { label: lab, variance: variance, parts: parts } -> adjustRow(u)(cell)(t)(seen)
+  TyRowExtend { label: lab, variance: variance, parts: parts } -> adjustRow(u, cell, t, seen),
+  TyRowCase { label: lab, variance: variance, parts: parts } -> adjustRow(u, cell, t, seen)
 }
 
-adjustVariable = u -> target -> cell -> seen -> match target {
+adjustVariable = (u, target, cell, seen) -> match target {
   MkVar { name: tn, level: tl } -> match cell {
     MkVar { name: n, level: lv, bound: bound } -> match n == tn {
       true -> mismatch(n ++ " occurs in its binding"),
       false -> match Ref.get(lv) < Ref.get(tl) {
         true -> Ok,
-        false -> seq(lowerCell(u)(cell)(Ref.get(tl)))(match Ref.get(bound) {
+        false -> seq(lowerCell(u, cell, Ref.get(tl)), match Ref.get(bound) {
           NoType -> Ok,
-          SomeType { typ: typ } -> adjust(u)(target)(typ)(seen)
+          SomeType { typ: typ } -> adjust(u, target, typ, seen)
         })
       }
     }
   }
 }
 
-lowerCell = u -> cell -> level -> match cell {
+lowerCell = (u, cell, level) -> match cell {
   MkVar { level: lv } -> match Ref.get(lv) > level {
     false -> yes,
-    true -> seq(pushUndo(u)(UndoSetLevel { cell: lv, prior: Ref.get(lv) }))(
-      seq(Ref.set(lv, level))(yes)
+    true -> seq(pushUndo(u, UndoSetLevel { cell: lv, prior: Ref.get(lv) }),
+      seq(Ref.set(lv, level), yes)
     )
   }
 }
 
-let rec adjustArgs = u -> cell -> args -> seen -> match args {
+let rec adjustArgs = (u, cell, args, seen) -> match args {
   [] -> Ok,
-  [h, ...t] -> match adjust(u)(cell)(h)(seen) {
-    Ok -> adjustArgs(u)(cell)(t)(seen),
+  [h, ...t] -> match adjust(u, cell, h, seen) {
+    Ok -> adjustArgs(u, cell, t, seen),
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 }
 
-adjustRow = u -> cell -> t -> seen -> match splitRow(t) {
+adjustRow = (u, cell, t, seen) -> match splitRow(t) {
   RowBad { reason: reason } -> mismatch(reason),
-  RowOk { entries: entries, rest: rest, notation: notation } -> match constrain(u)(rest)(labelsOf(entries)) {
-    Ok -> match adjust(u)(cell)(rest)(seen) {
-      Ok -> adjustEntries(u)(cell)(entries)(seen),
+  RowOk { entries: entries, rest: rest, notation: notation } -> match constrain(u, rest, labelsOf(entries)) {
+    Ok -> match adjust(u, cell, rest, seen) {
+      Ok -> adjustEntries(u, cell, entries, seen),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     },
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
   }
 }
 
-let rec adjustEntries = u -> cell -> entries -> seen -> match entries {
+let rec adjustEntries = (u, cell, entries, seen) -> match entries {
   [] -> Ok,
   [e, ...t] -> match e {
-    MkEntry { valueType: vt } -> match adjust(u)(cell)(vt)(seen) {
-      Ok -> adjustEntries(u)(cell)(t)(seen),
+    MkEntry { valueType: vt } -> match adjust(u, cell, vt, seen) {
+      Ok -> adjustEntries(u, cell, t, seen),
       Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
     }
   }
 }
 
-bindChecked = u -> cell -> t -> match adjust(u)(cell)(t)(Map.new(())) {
+bindChecked = (u, cell, t) -> match adjust(u, cell, t, Map.new(())) {
   Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path },
   Ok -> match cell {
     MkVar { row: row, lacks: lacks } -> match row {
-      false -> seq(bindCell(u)(cell)(t))(Ok),
-      true -> bindRowChecked(u)(cell)(resolve(u)(t))
+      false -> seq(bindCell(u, cell, t), Ok),
+      true -> bindRowChecked(u, cell, resolve(u, t))
     }
   }
 }
 
-bindRowChecked = u -> cell -> t -> match splitRow(t) {
+bindRowChecked = (u, cell, t) -> match splitRow(t) {
   RowBad { reason: reason } -> mismatch(reason),
   RowOk { entries: entries, rest: rest, notation: notation } -> match cell {
-    MkVar { lacks: lacks } -> match forbiddenEntry(entries)(Ref.get(lacks)) {
+    MkVar { lacks: lacks } -> match forbiddenEntry(entries, Ref.get(lacks)) {
       SomeType { typ: typ } -> mismatch("row cannot hold " ++ printType(typ)),
-      NoType -> match constrain(u)(rest)(unionLabels(Ref.get(lacks))(labelsOf(entries))) {
-        Ok -> seq(bindCell(u)(cell)(t))(Ok),
+      NoType -> match constrain(u, rest, unionLabels(Ref.get(lacks), labelsOf(entries))) {
+        Ok -> seq(bindCell(u, cell, t), Ok),
         Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path }
       }
     }
   }
 }
 
-let rec forbiddenEntry = entries -> labels -> match entries {
+let rec forbiddenEntry = (entries, labels) -> match entries {
   [] -> NoType,
   [e, ...t] -> match e {
-    MkEntry { label: lab } -> match arrayContainsString(labels)(lab) {
+    MkEntry { label: lab } -> match arrayContainsString(labels, lab) {
       true -> SomeType { typ: TyPrim { name: lab } },
-      false -> forbiddenEntry(t)(labels)
+      false -> forbiddenEntry(t, labels)
     }
   }
 }
 
-unifyRowVariable = u -> left -> right -> match left {
+unifyRowVariable = (u, left, right) -> match left {
   TyRowVar { name: n, level: lv, lacks: lacks } -> match right {
     TyRowVar { name: rn, level: rlv, lacks: rlacks } -> match n == rn {
       true -> Ok,
       false -> match lv < rlv {
-        true -> bindRowVariables(u)(right)(left),
-        false -> bindRowVariables(u)(left)(right)
+        true -> bindRowVariables(u, right, left),
+        false -> bindRowVariables(u, left, right)
       }
     },
-    TyRowEmpty -> bindNamed(u)(n)(yes)(lv)(lacks)(right),
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> bindNamed(u)(n)(yes)(lv)(lacks)(right),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> bindNamed(u)(n)(yes)(lv)(lacks)(right),
+    TyRowEmpty -> bindNamed(u, n, yes, lv, lacks, right),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> bindNamed(u, n, yes, lv, lacks, right),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> bindNamed(u, n, yes, lv, lacks, right),
     TyPrim { name: pn } -> mismatch("a type cannot stand for a row"),
     TyVar { name: vn, level: vl } -> mismatch("a type cannot stand for a row"),
     TyFunc { parts: parts } -> mismatch("a type cannot stand for a row"),
@@ -1379,10 +1385,10 @@ unifyRowVariable = u -> left -> right -> match left {
   TyApply { con: con, args: args } -> mismatch("not a row variable")
 }
 
-bindRowVariables = u -> young -> old -> match young {
+bindRowVariables = (u, young, old) -> match young {
   TyRowVar { name: yn, level: yl, lacks: yk } -> match old {
     TyRowVar { name: on, level: ol, lacks: ok } ->
-      bindRowCells(u)(ensureVar(u)(yn)(yes)(yl)(yk))(ensureVar(u)(on)(yes)(ol)(ok)),
+      bindRowCells(u, ensureVar(u, yn, yes, yl, yk), ensureVar(u, on, yes, ol, ok)),
     TyPrim { name: n } -> mismatch("not a row variable"),
     TyVar { name: n, level: lv } -> mismatch("not a row variable"),
     TyRowEmpty -> mismatch("not a row variable"),
@@ -1400,22 +1406,22 @@ bindRowVariables = u -> young -> old -> match young {
   TyApply { con: con, args: args } -> mismatch("not a row variable")
 }
 
-bindRowCells = u -> young -> old -> match young {
+bindRowCells = (u, young, old) -> match young {
   MkVar { level: yl, lacks: yk } -> match old {
-    MkVar { level: ol } -> seq(addCellLacks(u)(old)(Ref.get(yk)))(
-      seq(lowerCell(u)(young)(Ref.get(ol)))(seq(bindCell(u)(young)(varAsType(old)))(Ok))
+    MkVar { level: ol } -> seq(addCellLacks(u, old, Ref.get(yk)),
+      seq(lowerCell(u, young, Ref.get(ol)), seq(bindCell(u, young, varAsType(old)), Ok))
     )
   }
 }
 
-splitRow = t -> splitRowSeen(t)(RecordNotation)([])(Map.new(()))
-let rec splitRowSeen = t -> notation -> entries -> seen -> match markSeen(seen)(nodeKey(t)) {
+splitRow = t -> splitRowSeen(t, RecordNotation, [], Map.new(()))
+let rec splitRowSeen = (t, notation, entries, seen) -> match markSeen(seen, nodeKey(t)) {
   false -> RowBad { reason: "row contains a cycle" },
   true -> match t {
     TyRowEmpty -> RowOk { entries: entries, rest: t, notation: notation },
     TyRowVar { name: n, level: lv, lacks: lacks } -> RowOk { entries: entries, rest: t, notation: notation },
-    TyRowExtend { label: lab, variance: variance, parts: parts } -> splitMember(t)(lab)(variance)(parts)(RecordNotation)(notation)(entries)(seen),
-    TyRowCase { label: lab, variance: variance, parts: parts } -> splitMember(t)(lab)(variance)(parts)(UnionNotation)(notation)(entries)(seen),
+    TyRowExtend { label: lab, variance: variance, parts: parts } -> splitMember(t, lab, variance, parts, RecordNotation, notation, entries, seen),
+    TyRowCase { label: lab, variance: variance, parts: parts } -> splitMember(t, lab, variance, parts, UnionNotation, notation, entries, seen),
     TyPrim { name: n } -> RowBad { reason: "not a row" },
     TyVar { name: n, level: lv } -> RowBad { reason: "not a row" },
     TyFunc { parts: parts } -> RowBad { reason: "not a row" },
@@ -1423,62 +1429,62 @@ let rec splitRowSeen = t -> notation -> entries -> seen -> match markSeen(seen)(
   }
 }
 
-notationEq = a -> b -> match a {
+notationEq = (a, b) -> match a {
   RecordNotation -> match b { RecordNotation -> yes, UnionNotation -> no },
   UnionNotation -> match b { RecordNotation -> no, UnionNotation -> yes }
 }
 
-splitMember = t -> lab -> variance -> parts -> form -> notation -> entries -> seen ->
-  match arrayContainsString(labelsOf(entries))(lab) {
+splitMember = (t, lab, variance, parts, form, notation, entries, seen) ->
+  match arrayContainsString(labelsOf(entries), lab) {
     true -> RowBad { reason: "duplicate row label " ++ lab },
     false -> match arrayLen(entries) == 0 {
-      true -> splitNext(t)(lab)(variance)(parts)(form)(entries)(seen),
-      false -> match notationEq(form)(notation) {
+      true -> splitNext(t, lab, variance, parts, form, entries, seen),
+      false -> match notationEq(form, notation) {
         false -> RowBad { reason: "mixed record and union notation" },
-        true -> splitNext(t)(lab)(variance)(parts)(form)(entries)(seen)
+        true -> splitNext(t, lab, variance, parts, form, entries, seen)
       }
     }
   }
-splitNext = t -> lab -> variance -> parts -> form -> entries -> seen ->
-  splitRowSeen(rowTail(parts))(form)(
-    [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...entries]
-  )(seen)
+splitNext = (t, lab, variance, parts, form, entries, seen) ->
+  splitRowSeen(rowTail(parts), form,
+    [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...entries],
+    seen)
 
 type MergeResult =
   | Merged { onlyLeft: Array<Entry>, onlyRight: Array<Entry> }
   | MergeBad { failure: UnifyErr }
 
-let rec findEntry = entries -> label -> match entries {
+let rec findEntry = (entries, label) -> match entries {
   [] -> [],
   [e, ...t] -> match e {
     MkEntry { label: lab } -> match lab == label {
       true -> [e],
-      false -> findEntry(t)(label)
+      false -> findEntry(t, label)
     }
   }
 }
-let rec removeEntry = entries -> label -> match entries {
+let rec removeEntry = (entries, label) -> match entries {
   [] -> [],
   [e, ...t] -> match e {
     MkEntry { label: lab } -> match lab == label {
       true -> t,
-      false -> [e, ...removeEntry(t)(label)]
+      false -> [e, ...removeEntry(t, label)]
     }
   }
 }
 
 -- Quill has no string ordering. Label lookup replaces Go's sorted merge;
 -- the common entries and both growth sets are unchanged.
-let rec mergeEntries = u -> a -> b -> onlyLeft -> match a {
+let rec mergeEntries = (u, a, b, onlyLeft) -> match a {
   [] -> Merged { onlyLeft: onlyLeft, onlyRight: b },
   [e, ...rest] -> match e {
-    MkEntry { label: lab, valueType: vt, variance: variance } -> match findEntry(b)(lab) {
-      [] -> mergeEntries(u)(rest)(b)([e, ...onlyLeft]),
+    MkEntry { label: lab, valueType: vt, variance: variance } -> match findEntry(b, lab) {
+      [] -> mergeEntries(u, rest, b, [e, ...onlyLeft]),
       [other, ...ignored] -> match other {
-        MkEntry { valueType: ot, variance: ov } -> match sameVariance(variance)(ov) {
+        MkEntry { valueType: ot, variance: ov } -> match sameVariance(variance, ov) {
           false -> MergeBad { failure: mismatch("row label " ++ lab ++ " has different variance") },
-          true -> match unify(u)(vt)(ot) {
-            Ok -> mergeEntries(u)(rest)(removeEntry(b)(lab))(onlyLeft),
+          true -> match unify(u, vt, ot) {
+            Ok -> mergeEntries(u, rest, removeEntry(b, lab), onlyLeft),
             Mismatch { reason: reason, path: path } -> MergeBad { failure: Mismatch { reason: reason, path: [lab, ...path] } }
           }
         }
@@ -1487,29 +1493,29 @@ let rec mergeEntries = u -> a -> b -> onlyLeft -> match a {
   }
 }
 
-unifyRows = u -> left -> right -> match splitRow(resolve(u)(left)) {
+unifyRows = (u, left, right) -> match splitRow(resolve(u, left)) {
   RowBad { reason: reason } -> mismatch(reason),
-  RowOk { entries: a, rest: ar, notation: an } -> match splitRow(resolve(u)(right)) {
+  RowOk { entries: a, rest: ar, notation: an } -> match splitRow(resolve(u, right)) {
     RowBad { reason: reason } -> mismatch(reason),
-    RowOk { entries: b, rest: br, notation: bn } -> match notationEq(an)(bn) {
-      true -> unifyRowViews(u)(a)(ar)(an)(b)(br)(bn),
+    RowOk { entries: b, rest: br, notation: bn } -> match notationEq(an, bn) {
+      true -> unifyRowViews(u, a, ar, an, b, br, bn),
       false -> match arrayLen(a) == 0 {
-        true -> unifyRowViews(u)(a)(ar)(an)(b)(br)(bn),
+        true -> unifyRowViews(u, a, ar, an, b, br, bn),
         false -> match arrayLen(b) == 0 {
-          true -> unifyRowViews(u)(a)(ar)(an)(b)(br)(bn),
+          true -> unifyRowViews(u, a, ar, an, b, br, bn),
           false -> mismatch("one row is a record and the other is a union")
         }
       }
     }
   }
 }
-unifyRowViews = u -> a -> ar -> an -> b -> br -> bn -> match constrain(u)(ar)(labelsOf(a)) {
+unifyRowViews = (u, a, ar, an, b, br, bn) -> match constrain(u, ar, labelsOf(a)) {
   Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path },
-  Ok -> match constrain(u)(br)(labelsOf(b)) {
+  Ok -> match constrain(u, br, labelsOf(b)) {
     Mismatch { reason: reason, path: path } -> Mismatch { reason: reason, path: path },
-    Ok -> match mergeEntries(u)(a)(b)([]) {
+    Ok -> match mergeEntries(u, a, b, []) {
       MergeBad { failure: failure } -> failure,
-      Merged { onlyLeft: al, onlyRight: bl } -> unifyRowGrowth(u)(ar)(br)(an)(bn)(al)(bl)
+      Merged { onlyLeft: al, onlyRight: bl } -> unifyRowGrowth(u, ar, br, an, bn, al, bl)
     }
   }
 }
@@ -1523,24 +1529,24 @@ rowCanGrow = t -> match t {
   TyFunc { parts: parts } -> no,
   TyApply { con: con, args: args } -> no
 }
-growthAllowed = rest -> entries -> match arrayLen(entries) == 0 {
+growthAllowed = (rest, entries) -> match arrayLen(entries) == 0 {
   true -> yes,
   false -> rowCanGrow(rest)
 }
-unifyRowGrowth = u -> ar -> br -> an -> bn -> al -> bl -> match growthAllowed(ar)(bl) {
-  false -> mismatch("row labels differ: " ++ joinSep(labelsOf(al))( ", ") ++ " / " ++ joinSep(labelsOf(bl))(", ")),
-  true -> match growthAllowed(br)(al) {
-    false -> mismatch("row labels differ: " ++ joinSep(labelsOf(al))(", ") ++ " / " ++ joinSep(labelsOf(bl))(", ")),
-    true -> match sameTailVariable(ar)(br) {
+unifyRowGrowth = (u, ar, br, an, bn, al, bl) -> match growthAllowed(ar, bl) {
+  false -> mismatch("row labels differ: " ++ joinSep(labelsOf(al), ", ") ++ " / " ++ joinSep(labelsOf(bl), ", ")),
+  true -> match growthAllowed(br, al) {
+    false -> mismatch("row labels differ: " ++ joinSep(labelsOf(al), ", ") ++ " / " ++ joinSep(labelsOf(bl), ", ")),
+    true -> match sameTailVariable(ar, br) {
       true -> match arrayLen(al) + arrayLen(bl) == 0 {
         true -> Ok,
-        false -> mismatch("shared tail would repeat " ++ joinSep(labelsOf(arrayAppend(al)(bl)))(", "))
+        false -> mismatch("shared tail would repeat " ++ joinSep(labelsOf(arrayAppend(al, bl)), ", "))
       },
-      false -> growBoth(u)(ar)(br)(an)(bn)(al)(bl)
+      false -> growBoth(u, ar, br, an, bn, al, bl)
     }
   }
 }
-sameTailVariable = a -> b -> match a {
+sameTailVariable = (a, b) -> match a {
   TyRowVar { name: n, level: lv, lacks: lacks } -> match b {
     TyRowVar { name: rn, level: rlv, lacks: rlacks } -> n == rn,
     TyRowEmpty -> no,
@@ -1562,16 +1568,16 @@ sameTailVariable = a -> b -> match a {
 type Growth =
   | Grown { tail: Type }
   | GrowBad { failure: UnifyErr }
-growBoth = u -> ar -> br -> an -> bn -> al -> bl -> match grow(u)(ar)(bl)(bn) {
+growBoth = (u, ar, br, an, bn, al, bl) -> match grow(u, ar, bl, bn) {
   GrowBad { failure: failure } -> failure,
-  Grown { tail: at } -> match grow(u)(br)(al)(an) {
+  Grown { tail: at } -> match grow(u, br, al, an) {
     GrowBad { failure: failure } -> failure,
-    Grown { tail: bt } -> unify(u)(at)(bt)
+    Grown { tail: bt } -> unify(u, at, bt)
   }
 }
-grow = u -> rest -> entries -> notation -> match entries {
+grow = (u, rest, entries, notation) -> match entries {
   [] -> Grown { tail: rest },
-  [h, ...t] -> growFresh(u)(rest)(entries)(notation)(freshRow(u)(unionLabels(tailLacks(rest))(labelsOf(entries))))
+  [h, ...t] -> growFresh(u, rest, entries, notation, freshRow(u, unionLabels(tailLacks(rest), labelsOf(entries))))
 }
 tailLacks = t -> match t {
   TyRowVar { name: n, level: lv, lacks: lacks } -> lacks,
@@ -1583,75 +1589,75 @@ tailLacks = t -> match t {
   TyFunc { parts: parts } -> [],
   TyApply { con: con, args: args } -> []
 }
-growFresh = u -> rest -> entries -> notation -> fresh -> match unify(u)(rest)(joinRow(notation)(entries)(fresh)) {
+growFresh = (u, rest, entries, notation, fresh) -> match unify(u, rest, joinRow(notation, entries, fresh)) {
   Ok -> Grown { tail: fresh },
   Mismatch { reason: reason, path: path } -> GrowBad { failure: Mismatch { reason: reason, path: path } }
 }
-let rec joinRow = notation -> entries -> tail -> match entries {
+let rec joinRow = (notation, entries, tail) -> match entries {
   [] -> tail,
   [e, ...rest] -> match e {
     MkEntry { label: lab, valueType: vt, variance: variance } -> match notation {
-      RecordNotation -> memberVar(lab)(variance)(vt)(joinRow(notation)(rest)(tail)),
-      UnionNotation -> TyRowCase { label: lab, variance: variance, parts: Ref.new(mkPair(vt)(joinRow(notation)(rest)(tail))) }
+      RecordNotation -> memberVar(lab, variance, vt, joinRow(notation, rest, tail)),
+      UnionNotation -> TyRowCase { label: lab, variance: variance, parts: Ref.new(mkPair(vt, joinRow(notation, rest, tail))) }
     }
   }
 }
-let rec freshRow = u -> lacks -> match u {
-  MkUnifier { supply: supply, level: level, vars: vars } -> seq(Ref.set(supply, Ref.get(supply) + 1))(
-    freshRowName(u)(lacks)("r" ++ stones(Ref.get(supply)))
+let rec freshRow = (u, lacks) -> match u {
+  MkUnifier { supply: supply, level: level, vars: vars } -> seq(Ref.set(supply, Ref.get(supply) + 1),
+    freshRowName(u, lacks, "r" ++ stones(Ref.get(supply)))
   )
 }
-freshRowName = u -> lacks -> name -> match u {
-  MkUnifier { vars: vars, level: level } -> match getVar(vars)(name) {
-    SomeVar { cell: h } -> freshRow(u)(lacks),
-    NoVar -> varAsType(ensureVar(u)(name)(yes)(Ref.get(level))(lacks))
+freshRowName = (u, lacks, name) -> match u {
+  MkUnifier { vars: vars, level: level } -> match getVar(vars, name) {
+    SomeVar { cell: h } -> freshRow(u, lacks),
+    NoVar -> varAsType(ensureVar(u, name, yes, Ref.get(level), lacks))
   }
 }
 
 -- resolve memoises each pair or application node by its nodeKey in a Map; a NoKey
 -- node has no identity and is never memoised.
-memoLookup = memo -> key -> match key {
+memoLookup = (memo, key) -> match key {
   NoKey -> NoType,
-  KeyPair { parts: parts } -> Map.get(memo)(key)(NoType),
-  KeyApply { args: args } -> Map.get(memo)(key)(NoType)
+  KeyPair { parts: parts } -> Map.get(memo, key, NoType),
+  KeyApply { args: args } -> Map.get(memo, key, NoType)
 }
-memoRemember = memo -> key -> result -> match key {
+memoRemember = (memo, key, result) -> match key {
   NoKey -> memo,
-  KeyPair { parts: parts } -> seq(Map.set(memo)(key)(SomeType { typ: result }))(memo),
-  KeyApply { args: args } -> seq(Map.set(memo)(key)(SomeType { typ: result }))(memo)
+  KeyPair { parts: parts } -> seq(Map.set(memo, key, SomeType { typ: result }), memo),
+  KeyApply { args: args } -> seq(Map.set(memo, key, SomeType { typ: result }), memo)
 }
-let rec resolveSeen = u -> t -> memo -> match memoLookup(memo)(nodeKey(t)) {
+let rec resolveSeen = (u, t, memo) -> match memoLookup(memo, nodeKey(t)) {
   SomeType { typ: typ } -> typ,
-  NoType -> resolveNode(u)(t)(memo)
+  NoType -> resolveNode(u, t, memo)
 }
-resolveNode = u -> t -> memo -> match t {
-  TyVar { name: n, level: lv } -> resolveCell(u)(ensureVar(u)(n)(no)(lv)([]))(memo),
-  TyRowVar { name: n, level: lv, lacks: lacks } -> resolveCell(u)(ensureVar(u)(n)(yes)(lv)(lacks))(memo),
+resolveNode = (u, t, memo) -> match t {
+  TyVar { name: n, level: lv } -> resolveCell(u, ensureVar(u, n, no, lv, []), memo),
+  TyRowVar { name: n, level: lv, lacks: lacks } -> resolveCell(u, ensureVar(u, n, yes, lv, lacks), memo),
   TyPrim { name: n } -> t,
   TyRowEmpty -> t,
-  TyFunc { parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
-  TyRowCase { label: lab, variance: variance, parts: parts } -> resolvePair(u)(t)(parts)(memo)(Ref.new(pairShape(Ref.get(parts)))),
-  TyApply { con: con, args: args } -> resolveApplication(u)(t)(con)(args)(memo)(Ref.new([]))
+  TyFunc { parts: parts } -> resolvePair(u, t, parts, memo, Ref.new(pairShape(Ref.get(parts)))),
+  TyRowExtend { label: lab, variance: variance, parts: parts } -> resolvePair(u, t, parts, memo, Ref.new(pairShape(Ref.get(parts)))),
+  TyRowCase { label: lab, variance: variance, parts: parts } -> resolvePair(u, t, parts, memo, Ref.new(pairShape(Ref.get(parts)))),
+  TyApply { con: con, args: args } -> resolveApplication(u, t, con, args, memo, Ref.new([]))
 }
 pairShape = pair -> match pair {
   EmptyPair -> EmptyPair,
   SinglePair { left: left } -> SinglePair { left: left },
   MkPair { left: left, right: right } -> MkPair { left: left, right: right }
 }
-resolveCell = u -> cell -> memo -> match cell {
+resolveCell = (u, cell, memo) -> match cell {
   MkVar { bound: bound } -> match Ref.get(bound) {
     NoType -> varAsType(cell),
-    SomeType { typ: typ } -> resolvePoint(u)(cell)(resolveSeen(u)(typ)(memo))
+    SomeType { typ: typ } -> resolvePoint(u, cell, resolveSeen(u, typ, memo))
   }
 }
-resolvePoint = u -> cell -> target -> match cell {
-  MkVar { bound: bound } -> seq(pushUndo(u)(UndoSetBound { cell: bound, prior: Ref.get(bound) }))(
-    seq(Ref.set(bound, SomeType { typ: target }))(target)
+resolvePoint = (u, cell, target) -> match cell {
+  MkVar { bound: bound } -> seq(pushUndo(u, UndoSetBound { cell: bound, prior: Ref.get(bound) }),
+    seq(Ref.set(bound, SomeType { typ: target }), target)
   )
 }
-resolvePair = u -> t -> source -> memo -> parts -> resolvePairResult(u)(t)(source)(memo)(parts)(copyPairNode(t)(parts))
-copyPairNode = t -> parts -> match t {
+resolvePair = (u, t, source, memo, parts) -> resolvePairResult(u, t, source, memo, parts, copyPairNode(t, parts))
+copyPairNode = (t, parts) -> match t {
   TyFunc { parts: old } -> TyFunc { parts: parts },
   TyRowExtend { label: lab, variance: variance, parts: old } -> TyRowExtend { label: lab, variance: variance, parts: parts },
   TyRowCase { label: lab, variance: variance, parts: old } -> TyRowCase { label: lab, variance: variance, parts: parts },
@@ -1661,96 +1667,96 @@ copyPairNode = t -> parts -> match t {
   TyRowEmpty -> t,
   TyApply { con: con, args: args } -> t
 }
-resolvePairResult = u -> t -> source -> memo -> parts -> result ->
-  seq(memoRemember(memo)(nodeKey(t))(result))(
-    seq(Ref.set(parts, resolvePairParts(u)(Ref.get(source))(memo)))(result)
+resolvePairResult = (u, t, source, memo, parts, result) ->
+  seq(memoRemember(memo, nodeKey(t), result),
+    seq(Ref.set(parts, resolvePairParts(u, Ref.get(source), memo)), result)
   )
-let rec resolvePairParts = u -> pair -> memo -> match pair {
+let rec resolvePairParts = (u, pair, memo) -> match pair {
   EmptyPair -> EmptyPair,
-  SinglePair { left: left } -> SinglePair { left: resolveSeen(u)(left)(memo) },
+  SinglePair { left: left } -> SinglePair { left: resolveSeen(u, left, memo) },
   MkPair { left: left, right: right } -> MkPair {
-    left: resolveSeen(u)(left)(memo),
-    right: resolveSeen(u)(right)(memo)
+    left: resolveSeen(u, left, memo),
+    right: resolveSeen(u, right, memo)
   }
 }
-resolveApplication = u -> t -> con -> source -> memo -> args ->
-  resolveApplicationResult(u)(t)(source)(memo)(args)(TyApply { con: con, args: args })
-resolveApplicationResult = u -> t -> source -> memo -> args -> result ->
-  seq(memoRemember(memo)(nodeKey(t))(result))(
-    seq(Ref.set(args, resolveArgs(u)(Ref.get(source))(memo)))(result)
+resolveApplication = (u, t, con, source, memo, args) ->
+  resolveApplicationResult(u, t, source, memo, args, TyApply { con: con, args: args })
+resolveApplicationResult = (u, t, source, memo, args, result) ->
+  seq(memoRemember(memo, nodeKey(t), result),
+    seq(Ref.set(args, resolveArgs(u, Ref.get(source), memo)), result)
   )
-let rec resolveArgs = u -> args -> memo -> match args {
+let rec resolveArgs = (u, args, memo) -> match args {
   [] -> [],
-  [h, ...t] -> [resolveSeen(u)(h)(memo), ...resolveArgs(u)(t)(memo)]
+  [h, ...t] -> [resolveSeen(u, h, memo), ...resolveArgs(u, t, memo)]
 }
 
 type FreshMap =
   | FreshNil
   | FreshCons { name: string, typ: Type, rest: FreshMap }
 
-let rec freshLookup = m -> name ->
+let rec freshLookup = (m, name) ->
   match m {
     FreshNil -> NoType,
     FreshCons { name: n, typ: typ, rest: rest } -> match n == name {
       true -> SomeType { typ: typ },
-      false -> freshLookup(rest)(name)
+      false -> freshLookup(rest, name)
     }
   }
 
-mkFreshName = row -> supply -> lvl -> lacks ->
+mkFreshName = (row, supply, lvl, lacks) ->
   let suffix = stones(supply) in
   if row then
     TyRowVar { name: "r" ++ suffix, level: lvl, lacks: lacks }
   else
     TyVar { name: "a" ++ suffix, level: lvl }
 
-freshCopy = u -> name -> row -> lacks -> freshMap ->
-  match freshLookup(Ref.get(freshMap))(name) {
+freshCopy = (u, name, row, lacks, freshMap) ->
+  match freshLookup(Ref.get(freshMap), name) {
     SomeType { typ: typ } -> typ,
     NoType -> match u {
       MkUnifier { vars: vars, trail: trail, pos: pos, supply: supply, level: level } ->
-        seq(Ref.set(supply, Ref.get(supply) + 1))(
-          seq(Ref.set(freshMap, FreshCons {
+        seq(Ref.set(supply, Ref.get(supply) + 1),
+        seq(Ref.set(freshMap, FreshCons {
             name: name,
-            typ: mkFreshName(row)(Ref.get(supply))(Ref.get(level))(lacks),
+            typ: mkFreshName(row, Ref.get(supply), Ref.get(level), lacks),
             rest: Ref.get(freshMap)
-          }))(
-            match freshLookup(Ref.get(freshMap))(name) {
+          }),
+            match freshLookup(Ref.get(freshMap), name) {
               SomeType { typ: typ } -> typ,
-              NoType -> mkFreshName(row)(Ref.get(supply))(Ref.get(level))(lacks)
+              NoType -> mkFreshName(row, Ref.get(supply), Ref.get(level), lacks)
             }
           )
         )
     }
   }
 
-let rec instantiateArgs = u -> args -> freshMap ->
+let rec instantiateArgs = (u, args, freshMap) ->
   match args {
     [] -> [],
-    [h, ...t] -> [instantiateType(u)(h)(freshMap), ...instantiateArgs(u)(t)(freshMap)]
+    [h, ...t] -> [instantiateType(u, h, freshMap), ...instantiateArgs(u, t, freshMap)]
   }
 
-let rec instantiateType = u -> t -> freshMap ->
-  match deref(u)(t) {
-    TyVar { name: n, level: lv } -> freshCopy(u)(n)(no)([])(freshMap),
-    TyRowVar { name: n, level: lv, lacks: lacks } -> freshCopy(u)(n)(yes)(lacks)(freshMap),
+let rec instantiateType = (u, t, freshMap) ->
+  match deref(u, t) {
+    TyVar { name: n, level: lv } -> freshCopy(u, n, no, [], freshMap),
+    TyRowVar { name: n, level: lv, lacks: lacks } -> freshCopy(u, n, yes, lacks, freshMap),
     TyPrim { name: n } -> t,
     TyRowEmpty -> t,
     TyRowExtend { label: lab, variance: variance, parts: parts } ->
-      TyRowExtend { label: lab, variance: variance, parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
+      TyRowExtend { label: lab, variance: variance, parts: Ref.new(instantiatePair(u, Ref.get(parts), freshMap)) },
     TyRowCase { label: lab, variance: variance, parts: parts } ->
-      TyRowCase { label: lab, variance: variance, parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
+      TyRowCase { label: lab, variance: variance, parts: Ref.new(instantiatePair(u, Ref.get(parts), freshMap)) },
     TyFunc { parts: parts } ->
-      TyFunc { parts: Ref.new(instantiatePair(u)(Ref.get(parts))(freshMap)) },
-    TyApply { con: con, args: args } -> applyOf(con)(instantiateArgs(u)(Ref.get(args))(freshMap))
+      TyFunc { parts: Ref.new(instantiatePair(u, Ref.get(parts), freshMap)) },
+    TyApply { con: con, args: args } -> applyOf(con, instantiateArgs(u, Ref.get(args), freshMap))
   }
-let rec instantiatePair = u -> pair -> freshMap -> match pair {
+let rec instantiatePair = (u, pair, freshMap) -> match pair {
   EmptyPair -> EmptyPair,
-  SinglePair { left: left } -> SinglePair { left: instantiateType(u)(left)(freshMap) },
+  SinglePair { left: left } -> SinglePair { left: instantiateType(u, left, freshMap) },
   MkPair { left: left, right: right } -> MkPair {
-    left: instantiateType(u)(left)(freshMap),
-    right: instantiateType(u)(right)(freshMap)
+    left: instantiateType(u, left, freshMap),
+    right: instantiateType(u, right, freshMap)
   }
 }
 
-pub instantiate = u -> t -> instantiateType(u)(t)(Ref.new(FreshNil))
+pub instantiate = (u, t) -> instantiateType(u, t, Ref.new(FreshNil))

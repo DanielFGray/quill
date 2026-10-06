@@ -12,7 +12,7 @@ export const shape = (xs) => {
   }
 };
 
-export const total = /* @__PURE__ */ Array.fold((a, x) => a + x, 0, [1, 2, 3]);
+export const total = /* @__PURE__ */ Array.fold([1, 2, 3], 0, (a, x) => a + x);
 
 export const size = /* @__PURE__ */ Array.length([1, 2, 3]);
 

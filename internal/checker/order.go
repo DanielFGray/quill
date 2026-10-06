@@ -228,7 +228,11 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 		}
 		return []reference{{name: n.Text, deferred: deferred}}
 	case *syntax.Lambda:
-		return referencesAt(n.Body, with(n.Parameter.Name), true)
+		names := make([]string, len(n.Parameters))
+		for i, p := range n.Parameters {
+			names[i] = p.Name
+		}
+		return referencesAt(n.Body, with(names...), true)
 	case *syntax.Call:
 		out := referencesAt(n.Function, bound, deferred)
 		for _, a := range n.Arguments {

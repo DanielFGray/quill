@@ -10,8 +10,8 @@ import (
 // A function-typed argument holds arrows of its own. Peeling from the structure keeps it one
 // argument; a split of the printed type at arrows would cut it in two.
 func TestFieldOfKeepsAFunctionArgumentWhole(t *testing.T) {
-	step := types.Arrow(types.Int, types.Int)
-	each := types.Arrow(step, types.Arrow(types.String, types.Unit))
+	step := types.Function([]types.Type{types.Int}, types.Int)
+	each := types.Function([]types.Type{step, types.String}, types.Unit)
 
 	f := fieldOf("each", each)
 	if want := []string{types.Print(step), "string"}; !slices.Equal(f.Params, want) {

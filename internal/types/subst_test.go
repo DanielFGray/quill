@@ -24,7 +24,11 @@ func levelsOf(t Type) []int {
 		}
 		return levels
 	case Func:
-		return append(levelsOf(t.Domain()), levelsOf(t.Codomain())...)
+		var levels []int
+		for _, parameter := range t.Parameters() {
+			levels = append(levels, levelsOf(parameter)...)
+		}
+		return append(levels, levelsOf(t.Result())...)
 	}
 	return nil
 }
@@ -32,10 +36,10 @@ func levelsOf(t Type) []int {
 // TestResolveReplacesBoundVariables is the whole job of a substitution.
 func TestResolveReplacesBoundVariables(t *testing.T) {
 	u := New()
-	if err := u.Unify(Var{Name: "a"}, Arrow(Int, String)); err != nil {
+	if err := u.Unify(Var{Name: "a"}, Function([]Type{Int}, String)); err != nil {
 		t.Fatalf("Unify = %v", err)
 	}
-	want := Arrow(Int, String)
+	want := Function([]Type{Int}, String)
 	if got := u.Resolve(Var{Name: "a"}); !Equal(got, want) {
 		t.Errorf("Resolve(?a) = %s, want %s", Print(got), Print(want))
 	}
@@ -114,7 +118,7 @@ func TestResolveIsStable(t *testing.T) {
 // one binding must not share their variables.
 func TestInstantiateMakesFreshVariables(t *testing.T) {
 	u := New()
-	scheme := Arrow(Var{Name: "a"}, Var{Name: "a"})
+	scheme := Function([]Type{Var{Name: "a"}}, Var{Name: "a"})
 
 	first := u.Instantiate(scheme)
 	second := u.Instantiate(scheme)
@@ -134,15 +138,15 @@ func TestInstantiateMakesFreshVariables(t *testing.T) {
 // the codomain are unrelated, which is a different type.
 func TestInstantiateKeepsOneVariableShared(t *testing.T) {
 	u := New()
-	got := u.Instantiate(Arrow(Var{Name: "a"}, Var{Name: "a"}))
+	got := u.Instantiate(Function([]Type{Var{Name: "a"}}, Var{Name: "a"}))
 
 	fn, ok := got.(Func)
 	if !ok {
 		t.Fatalf("Instantiate = %s, want a function type", Print(got))
 	}
-	if !Equal(fn.Domain(), fn.Codomain()) {
+	if !Equal(fn.Parameters()[0], fn.Result()) {
 		t.Errorf("the two uses of ?a came back as %s and %s, which are two variables",
-			Print(fn.Domain()), Print(fn.Codomain()))
+			Print(fn.Parameters()[0]), Print(fn.Result()))
 	}
 }
 
@@ -154,17 +158,17 @@ func TestInstantiateResolvesFirst(t *testing.T) {
 	if err := u.Unify(Var{Name: "a"}, Int); err != nil {
 		t.Fatalf("Unify(?a, int) = %v", err)
 	}
-	got := u.Instantiate(Arrow(Var{Name: "a"}, Var{Name: "b"}))
+	got := u.Instantiate(Function([]Type{Var{Name: "a"}}, Var{Name: "b"}))
 
 	fn, ok := got.(Func)
 	if !ok {
 		t.Fatalf("Instantiate = %s, want a function type", Print(got))
 	}
-	if !Equal(fn.Domain(), Int) {
-		t.Errorf("the domain came back as %s, want int", Print(fn.Domain()))
+	if !Equal(fn.Parameters()[0], Int) {
+		t.Errorf("the domain came back as %s, want int", Print(fn.Parameters()[0]))
 	}
-	if _, isVar := fn.Codomain().(Var); !isVar {
-		t.Errorf("the free variable came back as %s, want a fresh variable", Print(fn.Codomain()))
+	if _, isVar := fn.Result().(Var); !isVar {
+		t.Errorf("the free variable came back as %s, want a fresh variable", Print(fn.Result()))
 	}
 }
 
@@ -173,7 +177,7 @@ func TestInstantiateResolvesFirst(t *testing.T) {
 // general enough to satisfy a use it was never written for.
 func TestInstantiateRespectsLevels(t *testing.T) {
 	u := New()
-	scheme := Arrow(Var{Name: "a"}, RowVar{Name: "r"})
+	scheme := Function([]Type{Var{Name: "a"}}, RowVar{Name: "r"})
 
 	outer := u.Instantiate(scheme)
 	for _, level := range levelsOf(outer) {
@@ -208,13 +212,12 @@ func TestInstantiateRespectsLevels(t *testing.T) {
 // binding had already accounted for.
 func TestInstantiateCarriesLacks(t *testing.T) {
 	u := New()
-	scheme := Arrow(
+	scheme := Function([]Type{
 		effect(Int, Union("ParseError"), RowVar{Name: "r"}),
-		RowVar{Name: "s", Lacks: []string{"log", "io"}},
-	)
+	}, RowVar{Name: "s", Lacks: []string{"log", "io"}})
 	got := u.Instantiate(scheme)
 
-	domain := got.(Func).Codomain()
+	domain := got.(Func).Result()
 	if err := u.Unify(domain, Row(Entry{Label: "io", Type: Int})); err == nil {
 		t.Fatal("instantiation lost the io lacks constraint")
 	}
@@ -230,7 +233,7 @@ func TestInstantiatePreservesSharedSubterms(t *testing.T) {
 	u := New()
 	var scheme Type = Var{Name: "original"}
 	for range 500 {
-		scheme = Arrow(scheme, scheme)
+		scheme = Function([]Type{scheme}, scheme)
 	}
 	instance := u.Instantiate(scheme)
 	whole := instance
@@ -240,8 +243,8 @@ func TestInstantiatePreservesSharedSubterms(t *testing.T) {
 		if !ok {
 			t.Fatal("instantiation changed the function structure")
 		}
-		instance = f.Domain()
-		other = other.(Func).Domain()
+		instance = f.Parameters()[0]
+		other = other.(Func).Parameters()[0]
 	}
 	if Equal(instance, Var{Name: "original"}) || Equal(instance, other) {
 		t.Fatal("instantiation did not make an independent fresh variable for each use")
@@ -281,6 +284,23 @@ func TestRowMemberVarianceSurvivesSubstitution(t *testing.T) {
 	}
 }
 
+// SimplifyEffectRows closes unconstrained tails at generalisation but keeps rows
+// reachable from a function's parameters open. A row variable in a later
+// parameter is such a row: closing it would narrow a parameter the caller is
+// still free to instantiate.
+func TestSimplifyEffectRowsKeepsALaterParameterRowOpen(t *testing.T) {
+	u := New()
+	parameter := effect(Int, RowEmpty{}, Member("io", named("Io"), RowVar{Name: "r"}))
+	fn := Function([]Type{Int, parameter}, Bool)
+	before := Print(u.Resolve(parameter))
+	if err := u.SimplifyEffectRows(fn); err != nil {
+		t.Fatalf("SimplifyEffectRows = %v", err)
+	}
+	if after := Print(u.Resolve(parameter)); after != before {
+		t.Fatalf("the second parameter's open row was closed: %s became %s", before, after)
+	}
+}
+
 func countVars(t Type) int {
 	switch t := t.(type) {
 	case Var, RowVar:
@@ -296,7 +316,11 @@ func countVars(t Type) int {
 		}
 		return total
 	case Func:
-		return countVars(t.Domain()) + countVars(t.Codomain())
+		total := countVars(t.Result())
+		for _, parameter := range t.Parameters() {
+			total += countVars(parameter)
+		}
+		return total
 	}
 	return 0
 }

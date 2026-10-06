@@ -269,8 +269,8 @@ type Literal struct {
 }
 type Lambda struct {
 	ExprInfo
-	Parameter Binding
-	Body      Expr
+	Parameters []Binding
+	Body       Expr
 }
 type Call struct {
 	ExprInfo

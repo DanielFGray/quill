@@ -9,7 +9,7 @@ func TestQualifiedTypeKeepsPredicatesSeparateFromUnificationType(t *testing.T) {
 	argument := Var{Name: "a", Level: 1}
 	qualified := Qualified{
 		Predicates: []Predicate{{Protocol: "Functor", Args: []Type{Apply{Con: NewCon("Option"), Args: []Type{argument}}}}},
-		Type:       Arrow(argument, argument),
+		Type:       Function([]Type{argument}, argument),
 	}
 	if got := Print(qualified.Type); got != "a -> a" {
 		t.Fatalf("qualified type = %q", got)
@@ -19,12 +19,24 @@ func TestQualifiedTypeKeepsPredicatesSeparateFromUnificationType(t *testing.T) {
 	}
 }
 
+func TestFunctionArityIsIdentityButParameterNamesAreNot(t *testing.T) {
+	a, b := Var{Name: "a"}, Var{Name: "b"}
+	unnamed := Function([]Type{a, b}, Int)
+	named := NamedFunction([]Type{a, b}, []string{"left", "right"}, Int)
+	if !Equal(unnamed, named) {
+		t.Fatal("parameter names changed function type identity")
+	}
+	if Equal(unnamed, Function([]Type{a}, Function([]Type{b}, Int))) {
+		t.Fatal("one two-parameter function equals a function returning a function")
+	}
+}
+
 func TestSubstituteQualifiedKeepsPredicateAndTypeVariableLinked(t *testing.T) {
 	parameter := Var{Name: "f", Level: 1}
 	argument := Var{Name: "a", Level: 1}
 	scheme := Qualified{
 		Predicates: []Predicate{{Protocol: "Functor", Args: []Type{ApplyVar{Head: parameter, Args: []Type{argument}}}}},
-		Type:       Arrow(argument, ApplyVar{Head: parameter, Args: []Type{argument}}),
+		Type:       Function([]Type{argument}, ApplyVar{Head: parameter, Args: []Type{argument}}),
 	}
 	array := Apply{Con: NewCon("Array")}
 	got := SubstituteQualified(scheme, map[string]Type{"f": array})
@@ -40,11 +52,11 @@ func TestInstantiateQualifiedSharesFreshVariablesAcrossPredicateAndType(t *testi
 	parameter := Var{Name: "a", Level: 1}
 	scheme := Qualified{
 		Predicates: []Predicate{{Protocol: "Eq", Args: []Type{parameter}}},
-		Type:       Arrow(parameter, parameter),
+		Type:       Function([]Type{parameter}, parameter),
 	}
 	instance := New().InstantiateQualified(scheme)
 	function := instance.Type.(Func)
-	if !Equal(function.Domain(), instance.Predicates[0].Args[0]) || !Equal(function.Domain(), function.Codomain()) {
+	if !Equal(function.Parameters()[0], instance.Predicates[0].Args[0]) || !Equal(function.Parameters()[0], function.Result()) {
 		t.Fatalf("qualified instantiation split shared variable: %#v", instance)
 	}
 }
@@ -176,14 +188,14 @@ func TestEqual(t *testing.T) {
 
 		{
 			"same function",
-			Arrow(Int, String),
-			Arrow(Int, String),
+			Function([]Type{Int}, String),
+			Function([]Type{Int}, String),
 			true,
 		},
 		{
 			"function domain and codomain are not interchangeable",
-			Arrow(Int, String),
-			Arrow(String, Int),
+			Function([]Type{Int}, String),
+			Function([]Type{String}, Int),
 			false,
 		},
 	}
@@ -272,7 +284,7 @@ func TestIsRow(t *testing.T) {
 		{"primitive", Int, false},
 		{"type variable", Var{Name: "a"}, false},
 		{"application", EffectOf(Record(RowEmpty{}), RowEmpty{}, Int), false},
-		{"function", Arrow(Int, String), false},
+		{"function", Function([]Type{Int}, String), false},
 	}
 
 	for _, c := range cases {

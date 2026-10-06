@@ -67,7 +67,7 @@ main = do {
   succeed(Result {
     literal: Array.length([7, 8, 9]),
     empty: Array.length([]),
-    mapped: Array.map(x -> x * x, xs),
+    mapped: Array.map(xs, x -> x * x),
     length: Array.length(xs),
     first: Array.get(xs, 0),
     past: Array.get(xs, 3),
@@ -124,10 +124,10 @@ func TestArrayFoldUnderNode(t *testing.T) {
 	program := checkSource(t, "array-fold.quill", `
 import foreign js global { range : int -> Array<int> }
 type Out = | Result { count: int, sum: int, joined: string, mapped: int }
-count : int -> int = n -> Array.fold(a -> x -> a + 1, 0, range(n))
-sum : int -> int = n -> Array.fold(a -> x -> a + x, 0, range(n))
-joined : int -> string = n -> Array.fold(a -> x -> a ++ "x", "", range(n))
-mapped : int -> int = n -> Array.length(Array.map(x -> x * 2, range(n)))
+count : int -> int = n -> Array.fold(range(n), 0, (a, x) -> a + 1)
+sum : int -> int = n -> Array.fold(range(n), 0, (a, x) -> a + x)
+joined : int -> string = n -> Array.fold(range(n), "", (a, x) -> a ++ "x")
+mapped : int -> int = n -> Array.length(Array.map(range(n), x -> x * 2))
 main = do {
   big <- succeed(count(1000000)),
   total <- succeed(sum(1000000)),
@@ -276,12 +276,12 @@ sizes : Array<int> -> int = xs -> match xs { [] -> 0, [x, ...rest] -> Array.leng
 // sits, so the chain reads the same value in every arm.
 func TestArrayMatchBindsItsScrutineeOnceInBothPositions(t *testing.T) {
 	program := checkSource(t, "array-scrutinee.quill", `
-inExpression : Array<int> -> string = xs -> "n=" ++ (match Array.map(x -> x, xs) { [] -> "0", [x, ...rest] -> "1" })
-inBody : Array<int> -> int = xs -> match Array.map(x -> x, xs) { [] -> 0, [x, ...rest] -> x }
+inExpression : Array<int> -> string = xs -> "n=" ++ (match Array.map(xs, x -> x) { [] -> "0", [x, ...rest] -> "1" })
+inBody : Array<int> -> int = xs -> match Array.map(xs, x -> x) { [] -> 0, [x, ...rest] -> x }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `const $v0 = Array.map((x) => x, xs);`)
+	assertContains(t, src, `const $v0 = Array.map(xs, (x) => x);`)
 	assertContains(t, src, `if ($v0.length === 0) {`)
-	assertContains(t, src, `const $v1 = Array.map((x) => x, xs);`)
+	assertContains(t, src, `const $v1 = Array.map(xs, (x) => x);`)
 	assertContains(t, src, `if ($v1.length === 0) {`)
 }

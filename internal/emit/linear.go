@@ -277,7 +277,7 @@ func spreadFailureReason(expr checker.Expr, index, length int, function string, 
 		return "spread is not last in its array literal"
 	}
 	if self {
-		_, args := flattenCall(call)
+		args := call.Arguments
 		if len(args) != arity {
 			return "self call is not saturated"
 		}
@@ -294,7 +294,7 @@ func callName(expr checker.Expr) string {
 	if !ok {
 		return ""
 	}
-	head, _ := flattenCall(call)
+	head := call.Function
 	name, ok := head.(*checker.Name)
 	if !ok {
 		return ""
@@ -641,7 +641,7 @@ func maximalCalls(root checker.Expr) []callCandidate {
 		if !ok {
 			return true
 		}
-		head, args := flattenCall(call)
+		head, args := call.Function, call.Arguments
 		name, ok := head.(*checker.Name)
 		if !ok {
 			return true
@@ -745,7 +745,7 @@ func saturatedSelfCall(expr checker.Expr, name string, arity int) ([]checker.Exp
 	if !ok {
 		return nil, false
 	}
-	_, args := flattenCall(call)
+	args := call.Arguments
 	return args, len(args) == arity
 }
 
@@ -754,7 +754,7 @@ func selfCall(expr checker.Expr, name string) (*checker.Call, bool) {
 	if !ok {
 		return nil, false
 	}
-	head, _ := flattenCall(call)
+	head := call.Function
 	callee, ok := head.(*checker.Name)
 	return call, ok && callee.Text == name
 }

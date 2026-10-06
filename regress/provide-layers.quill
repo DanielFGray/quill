@@ -11,27 +11,27 @@ service logger : { writeLog: string -> unit, writeDb: int -> unit }
 
 dbLayer : Effect<{ logger: { writeLog: string -> unit, writeDb: int -> unit } }, never, { db: { getDb: unit -> int } }>
 dbLayer = do {
-  dbResource <- acquireRelease(succeed(1), ignored -> exit -> logger.writeLog("release db")),
+  dbResource <- acquireRelease(succeed(1), (ignored, exit) -> logger.writeLog("release db")),
   succeed({ db: { getDb: ignored -> 1 } })
 }
 
 userLayer : Effect<{ db: { getDb: unit -> int }, logger: { writeLog: string -> unit, writeDb: int -> unit } }, never, { users: { countUsers: unit -> int } }>
 userLayer = do {
   dbId <- db.getDb(()),
-  userResource <- acquireRelease(succeed(dbId), ignored -> exit -> logger.writeLog("release users")),
+  userResource <- acquireRelease(succeed(dbId), (ignored, exit) -> logger.writeLog("release users")),
   succeed({ users: { countUsers: ignored -> dbId } })
 }
 
 orderLayer : Effect<{ users: { countUsers: unit -> int }, logger: { writeLog: string -> unit, writeDb: int -> unit } }, never, { orders: { readOrders: unit -> int } }>
 orderLayer = do {
   count <- users.countUsers(()),
-  orderResource <- acquireRelease(succeed(count), ignored -> exit -> logger.writeLog("release orders")),
+  orderResource <- acquireRelease(succeed(count), (ignored, exit) -> logger.writeLog("release orders")),
   succeed({ orders: { readOrders: ignored -> count } })
 }
 
 fakeDbLayer : Effect<{ logger: { writeLog: string -> unit, writeDb: int -> unit } }, never, { db: { getDb: unit -> int } }>
 fakeDbLayer = do {
-  dbResource <- acquireRelease(succeed(7), ignored -> exit -> logger.writeLog("release db")),
+  dbResource <- acquireRelease(succeed(7), (ignored, exit) -> logger.writeLog("release db")),
   succeed({ db: { getDb: ignored -> dbResource } })
 }
 

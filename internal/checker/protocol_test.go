@@ -13,7 +13,7 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 	}{
 		{
 			name:       "duplicate method",
-			source:     `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b>, map: a -> f<a> }`,
+			source:     `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b>, map: a -> f<a> }`,
 			diagnostic: "duplicate method",
 		},
 		{
@@ -33,25 +33,25 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 		},
 		{
 			name:       "missing implementation method",
-			source:     "protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }\nimplement Functor<Option> {}",
+			source:     "protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> {}",
 			diagnostic: "missing implementation method",
 		},
 		{
 			name:       "extra implementation method",
-			source:     "protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
+			source:     "protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
 			diagnostic: "extra implementation method",
 		},
 		{
 			name: "duplicate implementation",
-			source: `protocol Eq<a> { eq: a -> a -> bool }
-implement Eq<int> { eq = x -> y -> x == y }
-implement Eq<int> { eq = x -> y -> x == y }`,
+			source: `protocol Eq<a> { eq: (a, a) -> bool }
+implement Eq<int> { eq = (x, y) -> x == y }
+implement Eq<int> { eq = (x, y) -> x == y }`,
 			diagnostic: "duplicate implementation",
 		},
 		{
 			name: "implementation kind mismatch",
-			source: `protocol Eq<a> { eq: a -> a -> bool }
-implement Eq<Option> { eq = x -> y -> x == y }`,
+			source: `protocol Eq<a> { eq: (a, a) -> bool }
+implement Eq<Option> { eq = (x, y) -> x == y }`,
 			diagnostic: "implementation head kind mismatch",
 		},
 		{
@@ -62,10 +62,10 @@ implement P<{ read: int }> { use = x -> x }`,
 		},
 		{
 			name: "missing superclass implementation",
-			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 type Box<a> = | MkBox{ value: a }
-implement Monad<Box> { flatMap = f -> xs -> xs }`,
+implement Monad<Box> { flatMap = (f, xs) -> xs }`,
 			diagnostic: "missing superclass implementation Functor",
 		},
 	}
@@ -87,8 +87,8 @@ implement Monad<Box> { flatMap = f -> xs -> xs }`,
 }
 
 func TestQualifiedMethodInfersConstraintOnFunctionBinding(t *testing.T) {
-	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
-implement Functor<Option> { map = f -> xs -> xs }
+	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+implement Functor<Option> { map = (f, xs) -> xs }
 id = x -> x
 mapped = x -> Functor.map(id, x)
 forwarded = xs -> mapped(xs)`
@@ -139,21 +139,21 @@ func TestProtocolConstraintRules(t *testing.T) {
 	}{
 		{
 			name: "superclass entails method requirement",
-			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 id = x -> x
 mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`,
 		},
 		{
 			name: "signature missing inferred constraint",
-			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 id = x -> x
 bad : f<int> -> f<int> = xs -> Functor.map(id, xs)`,
 			diagnostic: "missing constraint Functor",
 		},
 		{
 			name: "unresolved value binding",
-			source: `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 value = Functor.map`,
 			diagnostic: "value binding has unresolved constraint",
 		},
@@ -192,8 +192,8 @@ func TestProtocolFaultsReportOnceAndSkipInvalidImplementationBodies(t *testing.T
 	}{
 		{
 			name: "missing concrete implementation",
-			source: `protocol Eq<a> { eq: a -> a -> bool }
-implement Eq<int> { eq = x -> y -> x == y }
+			source: `protocol Eq<a> { eq: (a, a) -> bool }
+implement Eq<int> { eq = (x, y) -> x == y }
 same = x -> Eq.eq(x, x)
 n = same("s")`,
 			diagnostic: "no implementation for Eq<string>",
@@ -232,8 +232,8 @@ implement P<int> { use = x -> 1 }`,
 }
 
 func TestSuperclassElaboratesToProjectionOfConstraintParameter(t *testing.T) {
-	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: (a -> m<b>) -> m<a> -> m<b> }
+	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 id = x -> x
 mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 	file, parseDiagnostics := syntax.Parse("protocol-projection.quill", source)
@@ -262,9 +262,9 @@ mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 }
 
 func TestConcreteQualifiedUseResolvesItsImplementation(t *testing.T) {
-	source := `protocol Functor<f> { map: (a -> b) -> f<a> -> f<b> }
+	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 type Box<a> = | MkBox{ value: a }
-implement Functor<Box> { map = f -> xs -> xs }
+implement Functor<Box> { map = (f, xs) -> xs }
 id = x -> x
 result = Functor.map(id, MkBox{value: 1})`
 	file, parseDiagnostics := syntax.Parse("protocol-concrete.quill", source)

@@ -2,9 +2,9 @@
 -- id: apply-operators
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Application binds tighter than arithmetic and comparison.
+-- note: Calls bind tighter than arithmetic and comparison.
 f = x -> x + 1
 g = x -> x * 2
-result = f 1 + g 2 * 3 == 14
+result = f(1) + g(2) * 3 == 14

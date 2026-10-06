@@ -4,8 +4,8 @@
 -- phase: check
 -- feature: parametric-types
 -- role: must-compile
--- note: Option.andThen is data-last; the continuation returns Option and None short-circuits.
+-- note: Option.andThen is data-first; the continuation returns Option and None short-circuits.
 halve : int -> Option<int>
 halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
-kept : Option<int> = Option.andThen(halve, Some { value: 4 })
-dropped : Option<int> = Option.andThen(halve, None)
+kept : Option<int> = Option.andThen(Some { value: 4 }, halve)
+dropped : Option<int> = Option.andThen(None, halve)

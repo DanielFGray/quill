@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-const contextEquality = `protocol Eq<a> { eq: a -> a -> bool }
-implement Eq<int> { eq = x -> y -> x == y }
-implement Eq<a> => Eq<Option<a>> { eq = x -> y -> 0 == 0 }
+const contextEquality = `protocol Eq<a> { eq: (a, a) -> bool }
+implement Eq<int> { eq = (x, y) -> x == y }
+implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }
 `
 
 func TestContextReductionAndDeclaredNonReducedSignature(t *testing.T) {
-	file := parseModule(t, "reduction.quill", contextEquality+`compare : Eq<Option<a>> => a -> a -> bool = x -> y -> Eq.eq(x, y)
-wrapped = x -> y -> Eq.eq(Some { value: x }, Some { value: y })`)
+	file := parseModule(t, "reduction.quill", contextEquality+`compare : Eq<Option<a>> => (a, a) -> bool = (x, y) -> Eq.eq(x, y)
+wrapped = (x, y) -> Eq.eq(Some { value: x }, Some { value: y })`)
 	program, diagnostics := Check(file)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
@@ -28,16 +28,16 @@ wrapped = x -> y -> Eq.eq(Some { value: x }, Some { value: y })`)
 			t.Fatalf("constraint did not reduce: %#v", binding.Dictionaries)
 		}
 	}
-	use := program.Bindings[0].Value.(*Lambda).Body.(*Lambda).Body.(*Call).Function
+	use := program.Bindings[0].Value.(*Lambda).Body.(*Call).Function
 	if source, ok := use.Info().Dictionaries[0].(ParameterDictionary); !ok || source.Index != 0 {
 		t.Fatalf("declared reduced dictionary = %#v", use.Info().Dictionaries)
 	}
 }
 
 func TestImplementationContextIsMethodDictionaryParameter(t *testing.T) {
-	file := parseModule(t, "body-context.quill", `protocol Eq<a> { eq: a -> a -> bool }
+	file := parseModule(t, "body-context.quill", `protocol Eq<a> { eq: (a, a) -> bool }
 type Box<a> = | MkBox { value: a }
-implement Eq<a> => Eq<Box<a>> { eq = x -> y -> Eq.eq(x.value, y.value) }`)
+implement Eq<a> => Eq<Box<a>> { eq = (x, y) -> Eq.eq(x.value, y.value) }`)
 	program, diagnostics := Check(file)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
@@ -47,7 +47,7 @@ implement Eq<a> => Eq<Box<a>> { eq = x -> y -> Eq.eq(x.value, y.value) }`)
 		t.Fatalf("implementation context = %#v", implementation)
 	}
 	method := implementation.Methods[0]
-	use := method.Value.(*Lambda).Body.(*Lambda).Body.(*Call).Function
+	use := method.Value.(*Lambda).Body.(*Call).Function
 	source, ok := use.Info().Dictionaries[0].(ParameterDictionary)
 	if !ok || source.Index != 0 {
 		t.Fatalf("method context source = %#v", use.Info().Dictionaries)
@@ -55,9 +55,9 @@ implement Eq<a> => Eq<Box<a>> { eq = x -> y -> Eq.eq(x.value, y.value) }`)
 }
 
 func TestImplementationContextsCrossModulesAndApplyRecursively(t *testing.T) {
-	lib := parseModule(t, "lib.quill", `pub protocol Eq<a> { eq: a -> a -> bool }
-implement Eq<int> { eq = x -> y -> x == y }
-implement Eq<a> => Eq<Option<a>> { eq = x -> y -> 0 == 0 }`)
+	lib := parseModule(t, "lib.quill", `pub protocol Eq<a> { eq: (a, a) -> bool }
+implement Eq<int> { eq = (x, y) -> x == y }
+implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }`)
 	app := parseModule(t, "app.quill", `import "lib.quill" { Eq }
 nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 } })`)
 	programs, diagnostics := CheckAll([]*syntax.File{lib, app})
@@ -80,10 +80,10 @@ nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 
 }
 
 func TestSuperclassContextEntailedThroughProjection(t *testing.T) {
-	file := parseModule(t, "superclass-context.quill", `protocol Eq<a> { eq: a -> a -> bool }
-protocol Ord<a> requires Eq<a> { less: a -> a -> bool }
-implement Eq<a> => Eq<Option<a>> { eq = x -> y -> 0 == 0 }
-implement Ord<a> => Ord<Option<a>> { less = x -> y -> match x {
+	file := parseModule(t, "superclass-context.quill", `protocol Eq<a> { eq: (a, a) -> bool }
+protocol Ord<a> requires Eq<a> { less: (a, a) -> bool }
+implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }
+implement Ord<a> => Ord<Option<a>> { less = (x, y) -> match x {
 None -> 0 == 0,
 Some { value: left } -> match y { None -> 0 == 1, Some { value: right } -> Eq.eq(left, right) }
 } }`)
@@ -92,7 +92,7 @@ Some { value: left } -> match y { None -> 0 == 1, Some { value: right } -> Eq.eq
 		t.Fatal(diagnostics)
 	}
 	method := program.Implementations[1].Methods[0]
-	use := method.Value.(*Lambda).Body.(*Lambda).Body.(*Match).Arms[1].Body.(*Match).Arms[1].Body.(*Call).Function
+	use := method.Value.(*Lambda).Body.(*Match).Arms[1].Body.(*Match).Arms[1].Body.(*Call).Function
 	projection, ok := use.Info().Dictionaries[0].(ProjectionDictionary)
 	if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != "Eq" {
 		t.Fatalf("projection = %#v", use.Info().Dictionaries)

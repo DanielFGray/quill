@@ -18,14 +18,14 @@ import foreign js global { range : int -> Array<int> }
 type Out = | Result { sum: int, joined: string, count: int, empty: int, mapped: int, long: int }
 small = [1, 2, 3]
 long = range(200000)
-add = a -> x -> a + x
+add = (a, x) -> a + x
 main = succeed(Result {
-  sum: Array.fold(add, 0, small),
-  joined: Array.fold(a -> x -> a ++ "-", "", small),
-  count: Array.fold(a -> x -> a + 1, 0, long),
-  empty: Array.fold(add, 7, []),
-  mapped: Array.fold(add, 0, Array.map(x -> x, small)),
-  long: Array.fold(add, 0, long)
+  sum: Array.fold(small, 0, add),
+  joined: Array.fold(small, "", (a, x) -> a ++ "-"),
+  count: Array.fold(long, 0, (a, x) -> a + 1),
+  empty: Array.fold([], 7, add),
+  mapped: Array.fold(Array.map(small, x -> x), 0, add),
+  long: Array.fold(long, 0, add)
 })
 `)
 	dir := t.TempDir()

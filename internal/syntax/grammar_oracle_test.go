@@ -547,9 +547,7 @@ func render(tokens []string) string {
 			out[i] = t
 		}
 	}
-	// D57 makes a gap before '(' significant. Token derivations have no trivia,
-	// so render their call suffixes adjacent; grouped expressions need no gap.
-	return strings.ReplaceAll(strings.Join(out, " "), " (", "(")
+	return strings.Join(out, " ")
 }
 
 func tokensOf(fragment string) []string {
@@ -616,7 +614,7 @@ func TestGeneratorAgreesWithRecognizer(t *testing.T) {
 	}
 	call := tokensOf("<LowerName> = <LowerName> ( <IntLit> , <IntLit> )")
 	if !doc.derives(call) || !parserAccepts(render(call)) {
-		t.Error("a generated multi-argument call must derive and parse with an adjacent call suffix")
+		t.Error("a generated multi-argument call must derive and parse with either spacing")
 	}
 }
 

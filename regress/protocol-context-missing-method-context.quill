@@ -5,6 +5,6 @@
 -- diagnostic: missing context BodyEq<
 -- feature: implementation-contexts
 -- role: must-reject
-protocol BodyEq<a> { eq: a -> a -> bool }
+protocol BodyEq<a> { eq: (a, a) -> bool }
 type BodyBox<a> = | MkBodyBox { value: a }
-implement BodyEq<BodyBox<a>> { eq = x -> y -> BodyEq.eq(x.value, y.value) }
+implement BodyEq<BodyBox<a>> { eq = (x, y) -> BodyEq.eq(x.value, y.value) }

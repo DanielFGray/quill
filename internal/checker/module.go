@@ -323,7 +323,7 @@ func requirementOf(t types.Type) (types.Type, bool) {
 		if !ok {
 			break
 		}
-		t = f.Codomain()
+		t = f.Result()
 	}
 	r, _, _, ok := types.EffectParts(t)
 	if !ok {

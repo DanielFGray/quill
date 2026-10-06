@@ -4,8 +4,9 @@
 -- phase: check
 -- feature: emitter
 -- role: must-compile
--- note: Source currying is preserved while the emitted function is specialized to its definition arity.
-combine = a -> b -> a + b
-partial = combine(10)
+-- note: A call supplies its whole parameter list, so the emitted function is called at its definition arity; a space before the parentheses changes nothing.
+combine = (a, b) -> a + b
 identity = value -> value
-overSaturated = identity(partial, 5)
+sum = combine(10, 5)
+spaced = identity (combine(1, 2))
+nested = identity(identity(7))

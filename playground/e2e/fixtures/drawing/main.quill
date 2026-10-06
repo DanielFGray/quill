@@ -5,8 +5,8 @@ import foreign js global {
   type Canvas,
   type Ctx2d,
   canvas : string -> Option<Canvas> as "document.querySelector",
-  method getContext : Canvas -> string -> Option<Ctx2d>,
-  method fillRect : Ctx2d -> int -> int -> int -> int -> Effect<{}, never, unit>
+  method getContext : (Canvas, string) -> Option<Ctx2d>,
+  method fillRect : (Ctx2d, int, int, int, int) -> Effect<{}, never, unit>
 }
 
 service out : { printLine: string -> unit }

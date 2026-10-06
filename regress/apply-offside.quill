@@ -2,13 +2,14 @@
 -- id: apply-offside
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: Following value declarations and signatures remain separate.
+-- note: Calls do not merge adjacent declarations, including declarations on the same line.
 identity = x -> x
 x = identity
 y : int
 y = 2
-result = x y
-    indented = identity y
-sameLine = identity y next = 3
+result = x(y)
+indented = identity(y)
+sameLine = identity(y)
+next = 3

@@ -52,8 +52,8 @@ arrivalLandmark : float -> bool
 arrivalLandmark = centerDistanceR -> centerDistanceR <= landmarkMaxCenterDistanceR
 
 -- landmarkKinds: source pushes into an array and dedupes. Closest: Array build by match.
-landmarkKinds : TileAddress -> float -> Array<LandmarkKind>
-landmarkKinds = address -> centerDistanceR -> match (arrivalLandmark(centerDistanceR)) {
+landmarkKinds : (TileAddress, float) -> Array<LandmarkKind>
+landmarkKinds = (address, centerDistanceR) -> match (arrivalLandmark(centerDistanceR)) {
   true -> [ArmillaryKind],
   false -> match (worldwideLandmark(address)) {
     true -> [ArmillaryKind],
@@ -71,9 +71,9 @@ let rec hasArmillary = kinds ->
 
 -- describeTile: pure in address + centre distance. RNG and trig blocked (D1, D10).
 -- Shape of the result is preserved; numeric fields are placeholders where blocked.
-describeTile : TileAddress -> float -> TileDescription
-describeTile = address -> centerDistanceR ->
-  match (hasArmillary(landmarkKinds(address)(centerDistanceR))) {
+describeTile : (TileAddress, float) -> TileDescription
+describeTile = (address, centerDistanceR) ->
+  match (hasArmillary(landmarkKinds(address, centerDistanceR))) {
     true -> TileDescription {
       shade: 0.2 + 0.07 * mulberry32Next(tileSeed(address)),
       armillary: WithArmillary {

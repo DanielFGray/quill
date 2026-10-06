@@ -82,7 +82,8 @@ Lexer rules a parser needs:
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
-P22  ArrowType   ::= SimpleType "->" Type
+P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type
+P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
@@ -192,7 +193,7 @@ Two consequences, and both shrink the grammar instead of growing it:
 - **An unwritten type is a variable from the start, not a hole.** Inference fills
   in what is already a variable in the tree, so there is no "missing type" to
   represent and no syntax for one. A lambda parameter carries no annotation
-  anywhere in this grammar (P32), so its type is a variable and there is nothing
+  in the lambda's parameter list, so its type is a variable and there is nothing
   to parse.
 - **The checker's type representation is the parser's output type.** One set of
   types serves the parser, the checker, the type-level interpreter (D4), and the
@@ -334,18 +335,10 @@ type determines a conversion. There are two:
   variable alike. A bare `e` is a defect on purpose: the member promises whatever the
   caller instantiates `e` to, and the caller chose it.
 
-A USE of a member is one thing whatever it looks like. The operation is always the
-member's whole shape - the call or the read, the conversion, the boundary, the
-dispatcher - applied to the arguments the use supplies, and a use that supplies fewer
-is a closure over the parameters it does not. A saturated call reads as the
-operation, so a partial application `add 1` is `($p) => add(1, $p)` and the host call
-happens once where the application happens rather than on every application of the
-result. A bare name supplies none, which is why a performing member used as a value
-is `($p) => Perform(...)`: its declared type is `A -> Effect<...>` and that is what
-its value is. A method and a property take their receiver first. A callback that
-returns Effect is wrapped where it is BOUND rather than where it was supplied, so a
-partial application of a member that takes one still hands the host a function that
-runs it.
+A USE of a member applies its whole declared parameter list. The call or read,
+conversion, boundary, and dispatcher all follow that declaration. A call supplies
+every parameter; a bare name is a function value. A method takes its receiver as
+its first parameter. A callback that returns Effect is wrapped where it is bound.
 
 **A member with NO declared parameter is a READ, whatever its kind.** `pi : float as
 "Math.PI"` is the constant `Math.PI`, and calling it would throw. The exception is a
@@ -591,10 +584,10 @@ row and asks that the default handle its errors or the service be supplied with
 or is supplied explicitly.
 
 Inside a scoped `provide` or program `main`, `acquireRelease(acquire, release)`
-registers `release(resource)(exit)` with the current Scope. A layer can use it while
+registers `release(resource, exit)` with the current Scope. A layer can use it while
 building its output; the release runs when the enclosing scope ends, in reverse
 registration order. The release callback accepts both the resource and the runtime Exit.
-`acquireRelease` is an ordinary curried builtin and may be passed as a value.
+`acquireRelease` is an ordinary function and may be passed as a value.
 
 The `default` keyword separates the layer name from the service record, and
 omission means no declared default.
@@ -607,17 +600,15 @@ P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
 P30d Provide       ::= "provide" Expr "in" Expr
-P31  Lambda        ::= Param "->" Expr
-P32  Param         ::= LowerName
+P31  Lambda        ::= ( "(" LowerName { "," LowerName } [ "," ] ")" | LowerName ) "->" Expr
 P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
 P37  OpExpr        ::= Unary { BinOp Unary }
 P37a BinOp         ::= "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<" | "<=" | ">=" | ">"
-P38  Unary         ::= "-" Unary | Application
+P38  Unary         ::= "-" Unary | Postfix
 P39  Postfix       ::= Atom { Suffix }
-P39a Application   ::= Postfix { Postfix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
@@ -645,68 +636,38 @@ Expression precedence, tightest first:
 | rank | form | assoc |
 |---|---|---|
 | 1 | suffix: `(...)`, `{...}`, `.f` — P40 | left |
-| 2 | application: `f x` — P39a | left |
-| 3 | unary `-` — P38 | right |
-| 4 | `*` `/` — P9 | left |
-| 5 | `+` `-` `++` — P9 | left |
-| 6 | `==` `!=` `<` `<=` `>` `>=` — P9 | left |
-| 7 | `->` lambda — P31 | right |
+| 2 | unary `-` — P38 | right |
+| 3 | `*` `/` — P9 | left |
+| 4 | `+` `-` `++` — P9 | left |
+| 5 | `==` `!=` `<` `<=` `>` `>=` — P9 | left |
+| 6 | `->` lambda — P31 | right |
 
 P37 is a flat operator list on purpose: it is resolved by this table, and every
 row says left or right. No form is left to a reader's guess. Comparison does not
 chain: `a < b < c` parses as `(a < b) < c`, which is a type error unless the
 middle is a `bool`.
 
-A suffix chains left to right, so `f(a)(b).x` is `((f(a))(b)).x`. Source is curried,
-so `f(a)(b)` and `f(a, b)` are the same call (D12), and F1 emits it as one call.
+A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
+not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a
+braced payload either, so `C { x: 1 }` is the payload `C{x: 1}`; the parser
+accepts the spaced form and the checker refuses a payload on a non-constructor.
+A suffix chains left to right, so
+`f(a)(b).x` is `((f(a))(b)).x`; this calls a function returned by the first call.
+Parenthesise a lambda, match or do argument: `f(x -> y)`, `f(match x { ... })`,
+`f(do { ... })`. A function with no parameters takes one unit argument and uses
+`f()`.
 
-P39a adds juxtaposition across whitespace or a comment. Each repeated Postfix
-requires a source gap before its first token. Adjacent tokens such as `1n`
-do not form application. `f x y` is `f(x)(y)`, with the same calling meaning
-as `f(x, y)`. Each argument is a complete Postfix, so `f x.y` is `f(x.y)`
-and `f Some { value: 1 }` is `f(Some { value: 1 })`. `f x + g y` is
-`f(x) + g(y)`. `-f x` negates `f(x)`. A minus after an operand is always
-subtraction: `f -x` is `f - x`; pass a negative argument with `f (-x)`.
-
-An Args suffix in P40 requires its opening `(` to be adjacent to the preceding
-token. A space, newline or comment before `(` starts a parenthesised argument
-in P39a instead. Thus `f x(y)` means `f(x(y))`, while `f x (y)` means
-`f(x)(y)`. `map f (filter p xs)` is `map(f)(filter(p)(xs))`. `f (x)` and
-`f(x)` still mean the same call, but `f(x).y` selects from the call result
-and `f (x).y` passes `x.y` to `f`.
-
-Quill has no tuples: `f (x, y)` is a parse error with the hint
-"no tuples; write f(x, y)". For two arguments, write `f x y` or `f(x, y)`.
-Parenthesise a lambda,
-match or do argument: `f (x -> y)`, `f (match x { ... })`, `f (do { ... })`.
-Bare `f x -> y`, `f match ...`, and `f do ...` are not productions.
-
-Application can cross a newline, including inside a match arm or do step.
-A lowercase name followed by `=` or `:` cannot continue a Postfix argument,
-so it starts the next declaration. Application reuses recovery's declaration-head
-recognition; declaration keywords cannot start an argument. Thus `x = f`
-followed by `y = 2` does not apply `f` to `y`. This boundary is independent of
-indentation because P11 also permits same-line and indented declarations.
-Commas still separate arms and steps; a newline alone does not separate them.
-
-Prior art: [Haskell 2010, sections 3.3 and 3.4](https://www.haskell.org/onlinereport/haskell2010/haskellch3.html)
-supplies left association, tighter application than infix operators, and the
-negative-argument trap. Quill retains its tighter unary precedence relative
-to multiplication. [Section 2.7](https://www.haskell.org/onlinereport/haskell2010/haskellch2.html#sect2.7)
+Prior art: [Haskell 2010, section 3.3](https://www.haskell.org/onlinereport/haskell2010/haskellch3.html)
+describes the negative-argument trap. Quill retains its tighter unary precedence
+relative to multiplication. [Section 2.7](https://www.haskell.org/onlinereport/haskell2010/haskellch2.html#sect2.7)
 supplies the offside model used for error recovery; Quill uses indentation
 only to find a later declaration head during recovery, without inserting
-layout braces and semicolons. Valid application uses declaration-head lookahead.
+layout braces and semicolons. Declaration recovery uses declaration-head lookahead.
 [GHC BlockArguments](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/block_arguments.html)
 documents the extension that permits bare block arguments; Quill follows the
 base grammar's parenthesis requirement.
-[F# specification, section 15.2](https://fsharp.github.io/fslang-spec/lexical-filtering/#152-high-precedence-application)
-supplies the adjacency distinction, adopted by the user in D57. Quill permits
-an adjacent call as an argument without F#'s additional parenthesis restriction.
-The reading trap is that adding a space before `(` changes which expression
-receives the argument or a following field selection. A spaced comma list
-does not become a tuple; use an adjacent multi-argument call.
 
-`let a = e, b = f a in body` evaluates bindings in order, so `b` sees `a`.
+`let a = e, b = f(a) in body` evaluates bindings in order, so `b` sees `a`.
 Local bindings are monomorphic: uses share the one inferred type. The choice
 follows Kennedy and Vytiniotis et al., ["Let should not be generalised"](https://dl.acm.org/doi/10.1145/1863543.1863548)
 (TLDI 2010); it keeps local inference predictable and avoids introducing
@@ -716,8 +677,8 @@ protocol constraint (D46.4), just as a top-level value binding does not.
 `if condition then yes else no` requires a bool condition and both branches;
 the branches have one type. It is always an expression. Pure conditions emit
 as JavaScript ternaries, and effectful conditions select between effect values.
-The `in`, `if`, `then`, and `else` tokens are reserved words. Application ends
-before these tokens, so `let x = f a in g x` and `if p x then f a else g b`
+The `in`, `if`, `then`, and `else` tokens are reserved words. A call's arguments
+end before these tokens, so `let x = f(a) in g(x)` and `if p(x) then f(a) else g(b)`
 parse without parentheses around calls.
 
 P44 includes record literals and otherwise consists of leaf tokens plus `Paren`;
@@ -746,10 +707,8 @@ element type the literal could build and the file does not compile. The type is
 `Array<a>`, an ordinary applied type, so `xs : Array<int> = [1, 2]` states it and
 an empty literal takes the element type from its annotation.
 
-P39a does not distinguish an array literal from any other atom, so it may be
-applied as a spaced argument like one: `f [1, 2]` is `f([1, 2])`. Adjacency is
-the same rule as everywhere else, so `xs[0]` is not an application and not an
-index either (D44.3).
+Array literals are expressions in argument lists: `f([1, 2])`. `xs[0]` is not
+an application and not an index (D44.3).
 
 `f()` and `f(())` are the same call. There is no zero-argument function; a
 `unit` argument may be left out, and `io.getName : unit -> string` is called
@@ -943,26 +902,6 @@ unconstrained at the exact point where it is about to be erased, and a failure
 leaves the type system as a `Promise` rejection. S4 is the rule that says no such
 function is written here.
 
-## 9. Deriving the uncurried form
-
-```
-F1   For a call chain f(a)(b), the compiler emits one call of f with both
-     arguments. The uncurried form is derived and is never written.
-```
-
-D12: the curried form is the one a hand writes, because the type is a chain of
-arrows and a chain of arrows is what the reader is reading. One calling
-convention means no runtime arity dispatch, no `isDataFirst` branch, and no
-wrapper that exists only to look like the other calling convention. The
-data-last adapter in Effect v4 (Function.ts:102) exists because TypeScript has
-one calling convention and the library needs both, and it needs an
-`isDataFirst: (args: IArguments) => boolean` predicate at run time to tell the
-two apart (Function.ts:108). Here the compiler makes the second one, so the
-predicate is not written.
-
-F1 is a codegen rule, not syntax, which is why it is in the grammar document: the
-surface has exactly one call form (P41) and a parser needs no second one.
-
 ## 10. Builtins
 
 The initial environment holds the primitives below before any declaration is
@@ -976,10 +915,10 @@ P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
 |---|---|---|
 | `succeed` | `a -> Effect<{}, never, a>` | lifts a value |
 | `fail` | `e -> Effect<{}, e, never>` | lifts a typed failure |
-| `+` `-` `*` | `int -> int -> int` and `float -> float -> float` | |
-| `/` | `float -> float -> float` | no integer division; `div` is not in this grammar |
-| `++` | `string -> string -> string` | |
-| `==` `!=` | `a -> a -> bool` | structural data equality; Ref cells compare by identity |
+| `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
+| `/` | `(float, float) -> float` | no integer division; `div` is not in this grammar |
+| `++` | `(string, string) -> string` | |
+| `==` `!=` | `(a, a) -> bool` | structural data equality; Ref cells compare by identity |
 | `<` `<=` `>` `>=` | on `int` and `float` | |
 | `bool` | `true` or `false` | an ADT with two nullary constructors, so it is matchable |
 
@@ -994,19 +933,19 @@ reserved-upper-name parsing as `Ref`. It adds no expression production.
 | Operation | Type |
 |---|---|
 | `Map.new` | `unit -> Map<k,v>` |
-| `Map.has` | `Map<k,v> -> k -> bool` |
-| `Map.get` | `Map<k,v> -> k -> v -> v` |
-| `Map.set` | `Map<k,v> -> k -> v -> unit` |
+| `Map.has` | `(Map<k,v>, k) -> bool` |
+| `Map.get` | `(Map<k,v>, k, v) -> v` |
+| `Map.set` | `(Map<k,v>, k, v) -> unit` |
 
 The last argument of `Map.get` is the fallback for an absent key. A stored zero,
 false, or unit value is present. `Map.set` replaces an equal key's value.
-Calls can use one argument list or curried application. Operations can be passed
-as values. A `Ref<Map<k,v>>` can hold a map.
+Calls use one parameter list. Operations can be passed as values. A `Ref<Map<k,v>>`
+can hold a map.
 
 ```quill
 table : Map<int,string> = Map.new(())
 write = Map.set(table, 7, "found")
-answer = Map.get(table)(7)("absent")
+answer = Map.get(table, 7, "absent")
 ```
 
 Keys are data values, not quoted language types or printed text. Constructor
@@ -1084,13 +1023,12 @@ The spread expression must have type `Array<a>` for the literal's element type
 
 | Operation | Type | note |
 |---|---|---|
-| `Array.fold` | `(b -> a -> b) -> b -> Array<a> -> b` | the left fold; compiles to a JavaScript loop, so its stack use does not grow with the array |
-| `Array.map` | `(a -> b) -> Array<a> -> Array<b>` | a new array; nothing is changed in place |
+| `Array.fold` | `(Array<a>, b, (b, a) -> b) -> b` | the left fold; compiles to a JavaScript loop, so its stack use does not grow with the array |
+| `Array.map` | `(Array<a>, a -> b) -> Array<b>` | a new array; nothing is changed in place |
 | `Array.length` | `Array<a> -> int` | |
-| `Array.get` | `Array<a> -> int -> Option<a>` | `None` for an index below zero or at the length |
+| `Array.get` | `(Array<a>, int) -> Option<a>` | `None` for an index below zero or at the length |
 
-They are data-last, and a partial application closes
-over the arguments it was not given. There is no index syntax (D44.3): reading an
+They take the data first. There is no index syntax (D44.3): reading an
 element is a match over `Array.get`, or one of the two pattern forms above, which
 reads an element without a bounds check.
 
@@ -1206,9 +1144,9 @@ S19  A function the foreign host CALLS cannot leave a typed error. Two positions
      The member's OWN RESULT is exempt, and only as an Effect: `readFile : string ->
      Effect<{}, (JsError), bytes>` is D42.4's shape, and the exemption holds after
      any number of parameters, because P22's arrow chain puts the result at its end
-     and every domain along the way is a parameter. `A -> (B -> C)` and `A -> B ->
-     C` are one type, so a parenthesised tail is a further parameter, not a
-     different arity.
+     and every parameter in its list is a parameter. `A -> B -> C` is a function
+     of one parameter that returns a function of one parameter; `(A, B) -> C` is
+     one function with two parameters.
      S19 does not reach an `effect` member. It returns a runtime Effect VALUE rather
      than performing, so the callbacks it takes are called by QUILL'S runtime, which
      is what the runtime prelude's combinators are declared with: a typed error in

@@ -1,9 +1,0 @@
--- quill-regress
--- id: apply-do
--- outcome: ACCEPTED
--- phase: check
--- feature: application
--- role: must-compile
--- note: A do argument is parenthesised.
-identity = x -> x
-result = identity (do { succeed 1 })

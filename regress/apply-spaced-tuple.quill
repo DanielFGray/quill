@@ -1,9 +1,11 @@
 -- quill-regress
 -- id: apply-spaced-tuple
--- outcome: REJECTED
--- phase: parse
--- diagnostic: no tuples; write f(x, y)
--- feature: application
--- role: must-reject
--- note: A spaced parenthesis cannot introduce a multi-argument call.
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: calls
+-- role: must-compile
+-- note: A parenthesis after a space is the call suffix; this call supplies two arguments.
+f = (left, right) -> left + right
+x = 1
+y = 2
 r = f (x, y)

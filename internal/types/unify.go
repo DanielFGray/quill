@@ -113,7 +113,10 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	if _, ok := t.(RecordType); ok {
 		expectedParts = 1
 	}
-	if !namedApp && !variableApp && len(parts) != expectedParts {
+	if _, ok := t.(Func); ok {
+		expectedParts = 2
+	}
+	if !namedApp && !variableApp && len(parts) < expectedParts {
 		return u.mismatch("incomplete function or row node")
 	}
 	for _, part := range parts {
@@ -307,10 +310,16 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 		if !ok {
 			return u.mismatch("one is a function type and the other is not")
 		}
-		if err := u.unify(left.Domain(), o.Domain()); err != nil {
-			return err
+		leftParameters, rightParameters := left.Parameters(), o.Parameters()
+		if len(leftParameters) != len(rightParameters) {
+			return u.mismatch("function arity differs")
 		}
-		return u.unify(left.Codomain(), o.Codomain())
+		for i, parameter := range leftParameters {
+			if err := u.unify(parameter, rightParameters[i]); err != nil {
+				return err
+			}
+		}
+		return u.unify(left.Result(), o.Result())
 	case Primitive:
 		o, ok := right.(Primitive)
 		if !ok {
@@ -778,10 +787,12 @@ func (u *Unifier) adjustSeen(target *variable, t Type, seen map[any]bool) error 
 		}
 		return nil
 	case Func:
-		if err := u.adjustSeen(target, t.Domain(), seen); err != nil {
-			return err
+		for _, part := range t.parts {
+			if err := u.adjustSeen(target, part, seen); err != nil {
+				return err
+			}
 		}
-		return u.adjustSeen(target, t.Codomain(), seen)
+		return nil
 	}
 	return nil
 }

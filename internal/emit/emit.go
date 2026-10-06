@@ -28,11 +28,9 @@ type Module struct {
 // Lowering is type-directed (D40.1): an expression whose type is not Effect
 // emits as plain JavaScript, and only Effect-typed expressions build runtime
 // nodes. An Effect value is a plain JS value and is never run because of where
-// it sits, so a generic function carries one through unchanged. Functions are
-// emitted at their definition arity (D40.2): a saturated call to a known
-// definition is direct, a partial application is a closure at its site, and a
-// call through a function value of unknown definition goes through a runtime
-// arity helper (D40b.2). Top-level bindings are plain exported consts in
+// it sits, so a generic function carries one through unchanged. Functions use
+// their declared parameter list (D12, D40.2), and each call supplies that list in
+// one JavaScript call. Top-level bindings are plain exported consts in
 // the hazard order the checker's Program.Order carries (D40a): no IIFE.
 func Emit(program *checker.Program, runtimeSpecifier string) string {
 	return emit(program, runtimeSpecifier, nil).JS
@@ -46,12 +44,11 @@ func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Module {
 	e := &emitter{
-		runtime:     runtimeSpecifier,
-		locals:      map[string]bool{},
-		topLevel:    map[string]int{},
-		definitions: map[string]checker.Binding{},
-		linear:      map[string]linearPlan{},
-		w:           newWriter(origin),
+		runtime:  runtimeSpecifier,
+		locals:   map[string]bool{},
+		topLevel: map[string]bool{},
+		linear:   map[string]linearPlan{},
+		w:        newWriter(origin),
 	}
 	e.linear = analyzeLinear(program)
 	e.file(program)
@@ -61,17 +58,11 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Mod
 type emitter struct {
 	runtime string
 	// locals holds every name the current scope binds: parameters, match
-	// bindings, lifted let bindings, imports. The arity table treats a name in
-	// locals as unknown, because parameters and match bindings can hold a
-	// function of any arity behind a type variable (D40b.2).
+	// bindings, lifted let bindings, imports.
 	locals map[string]bool
-	// topLevel is the definition arity of each top-level binding: the count of
-	// leading arrows of its (resolved) type.
-	topLevel map[string]int
-	// definitions maps a top-level name to its binding, for the source
-	// parameter names of a partial application's closure.
-	definitions map[string]checker.Binding
-	linear      map[string]linearPlan
+	// topLevel reserves module names while foreign members are bound.
+	topLevel map[string]bool
+	linear   map[string]linearPlan
 	// stack maps the enclosing recursive functions to their parameter names, so
 	// a self tail call in tail position becomes a loop.
 	stack []tailContext
@@ -339,18 +330,15 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 func (e *emitter) file(program *checker.Program) {
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	for _, bind := range program.Bindings {
-		// Imported names are known definitions of the other module: the arity
-		// is the arrow count of the type the importer's binding carries.
-		e.topLevel[bind.Name] = arrowArity(bind.Type)
+		e.topLevel[bind.Name] = true
 		if bind.Imported {
 			continue
 		}
 		bindings[bind.Name] = bind
-		e.definitions[bind.Name] = bind
 	}
 	if program.Main != nil {
 		bindings["main"] = *program.Main
-		e.topLevel["main"] = arrowArity(program.Main.Type)
+		e.topLevel["main"] = true
 	}
 	// After the top-level names, because a foreign member's local must not
 	// shadow one of them.
@@ -626,11 +614,7 @@ func (e *emitter) writeStatements(stmts []string) {
 	}
 }
 
-// topFunction emits a top-level function binding at its definition arity. A
-// lambda-valued binding emits its parameter chain; any other function-typed
-// value (a partial application, a call result) is applied inside a closure
-// over the remaining parameters, which keep the callee's source names where
-// the emitter can see them.
+// topFunction emits a top-level function binding with the parameter list in its type.
 func (e *emitter) topFunction(bind checker.Binding) {
 	if plan, ok := e.linear[bind.Name]; ok {
 		e.linearFunction(bind, plan)
@@ -645,35 +629,8 @@ func (e *emitter) topFunction(bind checker.Binding) {
 			e.str(text)
 			return
 		}
-		arity := arrowArity(bind.Type)
-		if call, ok := bind.Value.(*checker.Call); ok {
-			if text, ok := e.partialCallBinding(call, arity); ok {
-				e.str(text)
-				return
-			}
-		}
-		// Any other function-typed value: apply it to fresh parameters through
-		// the arity helper for that many arguments.
-		params := make([]string, arity)
-		for i := range params {
-			params[i] = e.temp("p")
-		}
 		var stmts []string
-		var body string
-		e.withLocals(params, func() {
-			inner := e.jsWith(bind.Value, &stmts)
-			body = fmt.Sprintf("%s(%s)", e.arityHelper(arity), inner+", "+strings.Join(params, ", "))
-		})
-		e.f("(%s) => ", strings.Join(params, ", "))
-		if len(stmts) == 0 {
-			e.str(body)
-			return
-		}
-		e.str("{\n")
-		for _, stmt := range stmts {
-			e.str(indent(stmt, "  "))
-		}
-		e.str("  return " + body + ";\n}")
+		e.str(e.jsWith(bind.Value, &stmts))
 		return
 	}
 	params, body := lambdaChain(bind.Value)
@@ -683,75 +640,6 @@ func (e *emitter) topFunction(bind checker.Binding) {
 		e.f("(%s) => ", strings.Join(params, ", "))
 		e.blockBody(body)
 	})
-}
-
-// partialCallBinding emits `name = f(given...)` as a closure over the
-// definition's remaining parameters: `(b) => combine(10, b)`. The head may be
-// a top-level definition (the closure keeps its source parameter names) or a
-// prelude namespace member (fresh parameters).
-func (e *emitter) partialCallBinding(call *checker.Call, arity int) (string, bool) {
-	head, args := flattenCall(call)
-	var target string
-	var rest []string
-	switch h := head.(type) {
-	case *checker.Name:
-		defArity, known := e.knownArity(h.Text)
-		if !known || len(args) >= defArity {
-			return "", false
-		}
-		def, ok := e.definitions[h.Text]
-		if !ok {
-			return "", false
-		}
-		defParams, _ := lambdaChain(def.Value)
-		if len(defParams) != defArity {
-			return "", false
-		}
-		target = h.Text
-		rest = defParams[len(args):]
-	case *checker.Select:
-		base, isName := h.Value.(*checker.Name)
-		if !isName || e.locals[base.Text] {
-			return "", false
-		}
-		// A Ref or Map member is the runtime function itself at definition arity;
-		// a prelude namespace member is the emitter helper object.
-		if runtimeFunction, isIntrinsic := runtimeIntrinsic(base.Text, h.Field); isIntrinsic {
-			arities := namespaceArity[base.Text]
-			defArity, known := arities[h.Field]
-			if !known || len(args) >= defArity {
-				return "", false
-			}
-			target = e.use(runtimeFunction)
-			rest = make([]string, defArity-len(args))
-			for i := range rest {
-				rest[i] = e.temp("p")
-			}
-			break
-		}
-		arities, isNamespace := namespaceArity[base.Text]
-		if !isNamespace {
-			return "", false
-		}
-		defArity, known := arities[h.Field]
-		if !known || len(args) >= defArity {
-			return "", false
-		}
-		target = e.name(base) + "." + h.Field
-		rest = make([]string, defArity-len(args))
-		for i := range rest {
-			rest[i] = e.temp("p")
-		}
-	default:
-		return "", false
-	}
-	values := e.callArgs(args, nil)
-	all := append(append([]string{}, values...), rest...)
-	var text string
-	e.withLocals(rest, func() {
-		text = "(" + strings.Join(rest, ", ") + ") => " + target + "(" + strings.Join(all, ", ") + ")"
-	})
-	return text, true
 }
 
 // lambdaChain flattens nested lambdas into the parameter list and the
@@ -764,8 +652,8 @@ func lambdaChain(x checker.Expr) ([]string, checker.Expr) {
 		if !ok {
 			return params, x
 		}
-		params = append(params, lambda.Parameter)
-		x = lambda.Body
+		params = append(params, lambda.Parameters...)
+		return params, lambda.Body
 	}
 }
 
@@ -1263,7 +1151,11 @@ func capturedByLambda(x checker.Expr) map[string]bool {
 		if !ok {
 			return true
 		}
-		free := freeNames(lambda.Body, map[string]bool{lambda.Parameter: true})
+		bound := map[string]bool{}
+		for _, name := range lambda.Parameters {
+			bound[name] = true
+		}
+		free := freeNames(lambda.Body, bound)
 		for name := range free {
 			captured[name] = true
 		}
@@ -1374,10 +1266,16 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		}
 		return x
 	case *checker.Lambda:
-		if shadowed[n.Parameter] {
-			return x
+		for _, name := range n.Parameters {
+			if shadowed[name] {
+				return x
+			}
 		}
-		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameter: n.Parameter, Body: rewriteAt(n.Body, bound(map[string]bool{n.Parameter: true}), at)}
+		boundNames := map[string]bool{}
+		for _, name := range n.Parameters {
+			boundNames[name] = true
+		}
+		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: n.Parameters, Body: rewriteAt(n.Body, bound(boundNames), at)}
 	case *checker.Call:
 		out := &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, at), Arguments: n.Arguments}
 		for i, arg := range n.Arguments {
@@ -1671,13 +1569,12 @@ func (e *emitter) tailCall(x checker.Expr, name string) ([]checker.Expr, bool) {
 	if !ok {
 		return nil, false
 	}
-	head, args := flattenCall(call)
+	head, args := call.Function, call.Arguments
 	fn, ok := head.(*checker.Name)
 	if !ok || fn.Text != name {
 		return nil, false
 	}
-	arity, known := e.knownArity(name)
-	if !known || arity != len(args) {
+	if len(e.stack) == 0 || len(e.stack[len(e.stack)-1].params) != len(args) {
 		return nil, false
 	}
 	return args, true
@@ -1776,7 +1673,7 @@ func exprReads(x checker.Expr, name string) bool {
 			found = n.Text == name
 			return false
 		case *checker.Lambda:
-			return n.Parameter != name
+			return !slices.Contains(n.Parameters, name)
 		case *checker.Match:
 			for _, arm := range n.Arms {
 				if slices.Contains(arm.Pattern.BoundNames(), name) {
@@ -1900,32 +1797,9 @@ func objectLiteralBody(x checker.Expr) bool {
 	return false
 }
 
-// knownArity resolves a name to its definition arity when the emitter can see
-// the definition: a top-level binding (local or imported) or a let-lifted
-// lambda. Parameters and match bindings are unknown (D40b.2).
-func (e *emitter) knownArity(name string) (int, bool) {
-	if e.locals[name] {
-		return 0, false
-	}
-	arity, ok := e.topLevel[name]
-	return arity, ok
-}
-
-// namespaceArity is the definition arity of a prelude helper selected off its
-// namespace, at the D40 definition-arity convention.
-var namespaceArity = map[string]map[string]int{
-	"Option": {"map": 2, "andThen": 2, "getOrElse": 2},
-	"Array":  {"fold": 3, "map": 2, "length": 1, "get": 2},
-	"Map":    {"new": 0, "has": 2, "get": 3, "set": 3},
-	"Ref":    {"new": 1, "get": 1, "set": 2, "eq": 2},
-}
-
-// call emits a call. A saturated call to a known definition is direct; a
-// partial application is a closure at its site; an over-saturated call applies
-// the definition arity and then the remaining arguments one at a time (source
-// currying). A call through an unknown function value goes through an arity helper.
+// call emits one direct call with every checked argument.
 func (e *emitter) call(n *checker.Call, stmts *[]string) string {
-	head, args := flattenCall(n)
+	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
 		if len(e.stack) > 0 {
 			loop := &e.stack[len(e.stack)-1]
@@ -1952,89 +1826,27 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
 			return text
 		}
-		if arity, known := e.knownArity(name.Text); known {
-			return e.knownCall(name.Text, arity, args, stmts, nil)
-		}
 	}
 	if selected, ok := head.(*checker.Select); ok {
 		if selected.ServiceLabel != "" {
 			return e.serviceCall(selected, args, stmts)
 		}
 		if base, isName := selected.Value.(*checker.Name); isName && !e.locals[base.Text] {
-			if arities, isNamespace := namespaceArity[base.Text]; isNamespace {
-				if base.Text == "Ref" {
-					if text, ok := e.refCall(selected.Field, args, stmts); ok {
-						return text
-					}
+			if base.Text == "Ref" {
+				if text, ok := e.refCall(selected.Field, args, stmts); ok {
+					return text
 				}
-				if base.Text == "Map" {
-					if text, ok := e.mapCall(selected.Field, args, stmts); ok {
-						return text
-					}
-				}
-				if arity, known := arities[selected.Field]; known {
-					namespace := e.name(base)
-					if len(args) < arity {
-						// A partial application of a helper closes over the rest.
-						rest := make([]string, arity-len(args))
-						for i := range rest {
-							rest[i] = e.temp("p")
-						}
-						values := e.callArgs(args, stmts)
-						all := append(append([]string{}, values...), rest...)
-						return "(" + strings.Join(rest, ", ") + ") => " + namespace + "." + selected.Field + "(" + strings.Join(all, ", ") + ")"
-					}
-					return e.knownCall(namespace+"."+selected.Field, arity, args, stmts, nil)
+			}
+			if base.Text == "Map" {
+				if text, ok := e.mapCall(selected.Field, args, stmts); ok {
+					return text
 				}
 			}
 		}
 	}
 	fn := e.jsOperand(head, stmts)
 	values := e.callArgs(args, stmts)
-	return fmt.Sprintf("%s(%s)", e.arityHelper(len(values)), fn+", "+strings.Join(values, ", "))
-}
-
-// maxArityHelper is the highest arity a fixed-arity helper exists for. It is
-// where the names helperLocals comes from, so a helper added here is reserved for
-// a foreign local in the same change that adds it.
-const maxArityHelper = 4
-
-// arityHelper names the runtime helper that applies fn to n arguments. The
-// fixed-arity helpers take their arguments directly and allocate nothing on the
-// fast path; applyN is the fallback above them.
-func (e *emitter) arityHelper(n int) string {
-	if n >= 1 && n <= maxArityHelper {
-		return e.useEmitter("apply"+strconv.Itoa(n), "apply"+strconv.Itoa(n))
-	}
-	return e.useEmitter("applyN", "applyN")
-}
-
-// knownCall applies a known definition. defParams names the definition's
-// parameter names for a partial application's closure, when known.
-func (e *emitter) knownCall(name string, arity int, args []checker.Expr, stmts *[]string, defParams []string) string {
-	values := e.callArgs(args, stmts)
-	switch {
-	case len(args) == arity:
-		return name + "(" + strings.Join(values, ", ") + ")"
-	case arity == 0:
-		// A value binding whose value is a call result that is then applied:
-		// apply the result one argument at a time.
-		return name + applySingly(values)
-	case len(args) < arity:
-		rest := make([]string, arity-len(args))
-		for i := range rest {
-			if defParams != nil && len(args)+i < len(defParams) {
-				rest[i] = defParams[len(args)+i]
-			} else {
-				rest[i] = e.temp("p")
-			}
-		}
-		all := append(append([]string{}, values...), rest...)
-		return "(" + strings.Join(rest, ", ") + ") => " + name + "(" + strings.Join(all, ", ") + ")"
-	default:
-		applied := name + "(" + strings.Join(values[:arity], ", ") + ")"
-		return applied + applySingly(values[arity:])
-	}
+	return fmt.Sprintf("%s(%s)", fn, strings.Join(values, ", "))
 }
 
 // foreignBindingUse emits a function-typed binding whose value is a USE of a
@@ -2050,7 +1862,7 @@ func (e *emitter) knownCall(name string, arity int, args []checker.Expr, stmts *
 func (e *emitter) foreignBindingUse(bind checker.Binding) (string, bool) {
 	head, args := bind.Value, []checker.Expr(nil)
 	if call, isCall := bind.Value.(*checker.Call); isCall {
-		head, args = flattenCall(call)
+		head, args = call.Function, call.Arguments
 	}
 	name, isName := head.(*checker.Name)
 	if !isName {
@@ -2079,19 +1891,6 @@ func (e *emitter) callArgs(args []checker.Expr, stmts *[]string) []string {
 		values[i] = e.jsWith(arg, stmts)
 	}
 	return values
-}
-
-func flattenCall(n *checker.Call) (checker.Expr, []checker.Expr) {
-	args := n.Arguments
-	head := n.Function
-	for {
-		inner, ok := head.(*checker.Call)
-		if !ok {
-			return head, args
-		}
-		args = append(inner.Arguments, args...)
-		head = inner.Function
-	}
 }
 
 // intrinsicCall emits the calls whose heads name prelude or runtime
@@ -2188,8 +1987,6 @@ func (e *emitter) serviceValue(n *checker.Select) string {
 func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stmts *[]string) string {
 	label := selected.ServiceLabel
 	method := selected.Field
-	domains := funcDomains(serviceCallType(selected.Info().Type))
-	arity := len(domains)
 	values := e.callArgs(args, stmts)
 	apply := func(callArgs []string) string {
 		result := "$cap." + method + "(" + strings.Join(callArgs, ", ") + ")"
@@ -2198,19 +1995,7 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 		}
 		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(label) + "), ($cap) => " + result + ")"
 	}
-	switch {
-	case len(args) == arity:
-		return apply(values)
-	case len(args) < arity:
-		rest := make([]string, arity-len(args))
-		for i := range rest {
-			rest[i] = e.temp("a")
-		}
-		return "(" + strings.Join(rest, ", ") + ") => " + apply(append(append([]string{}, values...), rest...))
-	default:
-		// Over-saturated: the method returns a function; apply the rest singly.
-		return apply(values[:arity]) + applySingly(values[arity:])
-	}
+	return apply(values)
 }
 
 func (e *emitter) construct(n *checker.Construct, stmts *[]string) string {
@@ -2355,28 +2140,46 @@ func (e *emitter) update(n *checker.Update, stmts *[]string) string {
 	return b.String()
 }
 
+// hoistLet appends one const per binding of n to stmts, under a fresh numbered
+// temp from e.temp(binding.Name) (`$shared3`). `$` cannot appear in a Quill
+// identifier, so a temp never meets a source name and two bindings never share
+// one const. The emitted name reaches the body and every later binding through
+// the rewriteAt/rewrittenName mechanism, so a reference follows the binding it
+// means. emitValue emits one right-hand side (pure for jsLet, Effect-aware for
+// effLet).
+func (e *emitter) hoistLet(n *checker.Let, stmts *[]string, emitValue func(checker.Expr) string) (checker.Expr, []string) {
+	subst := map[string]string{}
+	names := make([]string, 0, len(n.Bindings))
+	for _, binding := range n.Bindings {
+		value := rewriteNames(binding.Value, subst)
+		// A hoisted binding leaves the let's scope and lands in the enclosing
+		// body, so it always takes a fresh numbered name. The source name would
+		// collide with an enclosing declaration, and two sibling lets that
+		// reuse one name would emit two consts of it into the same buffer.
+		emitted := e.temp(binding.Name)
+		subst[binding.Name] = emitted
+		*stmts = append(*stmts, "const "+emitted+" = "+emitValue(value)+";")
+		names = append(names, emitted)
+	}
+	return rewriteNames(n.Body, subst), names
+}
+
 // jsLet emits a let. With a hoist buffer the bindings become consts of the
 // enclosing body: in pure code they are referentially transparent, so evaluation
-// order is preserved along a straight-line stretch. Without a buffer (inside a
-// conditional branch) the bindings belong to the branch, so the let stays an
-// IIFE. A let that is the function's result reaches statement position instead
-// (stmts).
+// order is preserved along a straight-line stretch. Every binding lifts under a
+// fresh temp name, so it never collides with a declaration already there or with
+// a sibling binding. Without a buffer (inside a conditional branch) the bindings
+// belong to the branch, so the let stays an IIFE.
 func (e *emitter) jsLet(n *checker.Let, stmts *[]string) string {
 	if stmts == nil {
 		return e.letIIFE(n)
 	}
-	names := make([]string, len(n.Bindings))
-	for i, binding := range n.Bindings {
-		names[i] = binding.Name
-	}
-	for _, binding := range n.Bindings {
-		*stmts = append(*stmts, "const "+binding.Name+" = "+e.js(binding.Value)+";")
-	}
-	var body string
+	body, names := e.hoistLet(n, stmts, e.js)
+	var out string
 	e.withLocals(names, func() {
-		body = e.jsWith(n.Body, stmts)
+		out = e.jsWith(body, stmts)
 	})
-	return body
+	return out
 }
 
 // letIIFE emits a let in expression position, where its bindings cannot become
@@ -2749,7 +2552,7 @@ func (e *emitter) effWith(x checker.Expr, stmts *[]string) string {
 // effCall emits a call whose type is Effect. The call itself is plain JS: the
 // callee returns the Effect value.
 func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
-	head, args := flattenCall(n)
+	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
 		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
 			return text
@@ -2762,41 +2565,39 @@ func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
 	return e.call(n, stmts)
 }
 
-// effLet emits a let whose body is an Effect. Bindings are plain values and
-// lift to consts exactly as in pure code.
+// effLet emits a let whose body is an Effect. A binding hoists to a const of the
+// enclosing body exactly as in pure code, Effect-typed values included, because
+// an Effect value is a plain value (D40.1). Every binding lifts under a temp
+// name, as in jsLet.
 func (e *emitter) effLet(n *checker.Let, stmts *[]string) string {
-	return e.effLetFrom(n, 0, stmts)
+	if stmts == nil {
+		return e.effLetFrom(n, 0, nil)
+	}
+	body, names := e.hoistLet(n, stmts, e.effValue)
+	var out string
+	e.withLocals(names, func() {
+		out = e.effWith(body, stmts)
+	})
+	return out
 }
 
-// effLetFrom emits the let from binding index i. Every binding lifts to a const
-// of the enclosing body, Effect-typed values included, because an Effect value
-// is a plain value (D40.1).
+// effLetFrom emits the IIFE form of an effect let, one nested closure per binding.
+// It is used only when the let has no hoist target (stmts == nil); with a target
+// its bindings hoist as consts in effLet. Sequencing a binding instead of storing
+// it would run the description at the binding, which is what a generic function
+// returning its Effect argument used to do.
 func (e *emitter) effLetFrom(n *checker.Let, i int, stmts *[]string) string {
 	if i == len(n.Bindings) {
 		return e.effWith(n.Body, stmts)
 	}
 	binding := n.Bindings[i]
-	// Every binding is a value binding: an Effect-typed right-hand side builds
-	// a description and building one runs nothing, so it lifts to a const of the
-	// enclosing body exactly as a pure one does. Sequencing it instead would run
-	// the description at the binding, which is what a generic function returning
-	// its Effect argument used to do.
 	value := e.effValue(binding.Value)
-	if stmts == nil {
-		// No hoist target: the binding stays an IIFE around the rest.
-		var b strings.Builder
-		b.WriteString("(() => { const " + binding.Name + " = " + value + "; ")
-		e.withLocals([]string{binding.Name}, func() {
-			b.WriteString("return " + e.effLetFrom(n, i+1, nil) + "; })()")
-		})
-		return b.String()
-	}
-	*stmts = append(*stmts, "const "+binding.Name+" = "+value+";")
-	var rest string
+	var b strings.Builder
+	b.WriteString("(() => { const " + binding.Name + " = " + value + "; ")
 	e.withLocals([]string{binding.Name}, func() {
-		rest = e.effLetFrom(n, i+1, stmts)
+		b.WriteString("return " + e.effLetFrom(n, i+1, nil) + "; })()")
 	})
-	return rest
+	return b.String()
 }
 
 // effValue emits a binding's right-hand side, which may itself be an Effect
@@ -2996,7 +2797,7 @@ func recordShape(t types.Type) ([]string, bool) {
 
 func serviceCallType(declared types.Type) types.Type {
 	if function, ok := declared.(types.Func); ok {
-		return types.Arrow(function.Domain(), serviceCallType(function.Codomain()))
+		return types.Function(function.Parameters(), serviceCallType(function.Result()))
 	}
 	_, _, value, ok := types.EffectParts(declared)
 	if !ok {
@@ -3006,16 +2807,11 @@ func serviceCallType(declared types.Type) types.Type {
 }
 
 func funcDomains(t types.Type) []types.Type {
-	var domains []types.Type
-	cur := t
-	for {
-		f, ok := cur.(types.Func)
-		if !ok {
-			return domains
-		}
-		domains = append(domains, f.Domain())
-		cur = f.Codomain()
+	function, ok := t.(types.Func)
+	if !ok {
+		return nil
 	}
+	return function.Parameters()
 }
 
 func arrowArity(t types.Type) int {

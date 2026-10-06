@@ -6,6 +6,6 @@
 -- note: a user-defined two-effect combinator accepts different capabilities
 service left : { find: unit -> int }
 service right : { find: unit -> int }
-both : Effect<r, e, a> -> Effect<r, e, b> -> Effect<r, e, b>
-both = first -> second -> do { ignored <- first, second }
+both : (Effect<r, e, a>, Effect<r, e, b>) -> Effect<r, e, b>
+both = (first, second) -> do { ignored <- first, second }
 main = both(left.find(()), right.find(()))

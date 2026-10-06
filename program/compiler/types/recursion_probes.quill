@@ -1,23 +1,23 @@
 -- Diagnostic inputs. Full-size oracle assertions remain in the Go harness.
-let rec countTail = remaining -> total -> match remaining == 0 {
+let rec countTail = (remaining, total) -> match remaining == 0 {
   true -> total,
-  false -> countTail(remaining - 1)(total + 1)
+  false -> countTail(remaining - 1, total + 1)
 }
-tailProbe = depth -> countTail(depth)(0) == depth
+tailProbe = depth -> countTail(depth, 0) == depth
 
 -- Binding delays the recursive call until the fiber has returned to its loop.
-let rec countTailEffect : int -> int -> Effect<{}, never, int> = remaining -> total -> match remaining == 0 {
+let rec countTailEffect : (int, int) -> Effect<{}, never, int> = (remaining, total) -> match remaining == 0 {
   true -> succeed(total),
   false -> do {
     ready <- succeed(()),
-    countTailEffect(remaining - 1)(total + 1)
+    countTailEffect(remaining - 1, total + 1)
   }
 }
 
 -- Go constructs this chain with a loop. This is the port's current builder.
 let rec buildFunctions = depth -> match depth == 0 {
   true -> tyInt,
-  false -> arrow(tyBool)(buildFunctions(depth - 1))
+  false -> arrow(tyBool, buildFunctions(depth - 1))
 }
 
 -- The arrow construction remains after recursion, on the fiber's continuation
@@ -27,7 +27,7 @@ let rec buildFunctionsEffect : int -> Effect<{}, never, Type> = depth -> match d
   false -> do {
     ready <- succeed(()),
     next <- buildFunctionsEffect(depth - 1),
-    succeed(arrow(tyBool)(next))
+    succeed(arrow(tyBool, next))
   }
 }
 
@@ -47,13 +47,13 @@ let rec sharedFunctions = depth -> match depth == 0 {
   true -> tyInt,
   false -> duplicateFunction(sharedFunctions(depth - 1))
 }
-duplicateFunction = next -> arrow(next)(next)
+duplicateFunction = next -> arrow(next, next)
 let rec plainFunctions = depth -> match depth == 0 {
   true -> tyInt,
-  false -> arrow(plainFunctions(depth - 1))(tyBool)
+  false -> arrow(plainFunctions(depth - 1), tyBool)
 }
-sharedProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0))(sharedFunctions(depth))(sharedFunctions(depth)))
-deepProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0))(plainFunctions(depth))(plainFunctions(depth)))
+sharedProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0), sharedFunctions(depth), sharedFunctions(depth)))
+deepProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0), plainFunctions(depth), plainFunctions(depth)))
 unifySucceeded = result -> match result {
   Ok -> yes,
   Mismatch { reason: reason, path: path } -> no

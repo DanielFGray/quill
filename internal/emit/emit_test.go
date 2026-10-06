@@ -68,7 +68,7 @@ func TestCleanExamplesEmit(t *testing.T) {
 
 func TestEmittedModuleIsESMWithPurity(t *testing.T) {
 	program := checkSource(t, "pure.quill", `
-add = x -> y -> x + y
+add = (x, y) -> x + y
 total = add(1, 2)
 literal = 42
 described = succeed(literal)
@@ -103,7 +103,7 @@ described = succeed(literal)
 // it (D40, item 4).
 func TestPureModuleImportsNoRuntime(t *testing.T) {
 	program := checkSource(t, "pure.quill", `
-add = x -> y -> x + y
+add = (x, y) -> x + y
 total = add(1, 2)
 `)
 	src := Emit(program, absRuntime(t))
@@ -123,8 +123,8 @@ inBranch = c -> if c then let a = 1 in a + 1 else 0
 `)
 	src := Emit(program, absRuntime(t))
 	for _, want := range []string{
-		"export const functionBody = (x) => {\n  const y = x + 1;\n  return y * 2;\n};",
-		"const first = 4;\nconst second = first + 1;\nexport const nestedArg = /* @__PURE__ */ identity(second);",
+		"export const functionBody = (x) => {\n  const $y0 = x + 1;\n  return $y0 * 2;\n};",
+		"const $first1 = 4;\nconst $second2 = $first1 + 1;\nexport const nestedArg = /* @__PURE__ */ identity($second2);",
 		// Inside a branch the let keeps its own scope: it may not run, so it
 		// cannot hoist above the condition.
 		"export const inBranch = (c) => c ? (() => { const a = 1; return a + 1; })() : 0;",
@@ -230,11 +230,10 @@ shouted = shout(greeting)
 	assertContains(t, src, `export const shouted = /* @__PURE__ */ shout(greeting);`)
 }
 
-// Functions emit at their definition arity (D40.2): `add = x -> y -> body` is
-// `(x, y) => body`, and a saturated call is direct.
+// A parameter list emits one JavaScript function with the same parameter count.
 func TestFunctionsEmitAtDefinitionArity(t *testing.T) {
 	program := checkSource(t, "arity.quill", `
-add = x -> y -> x + y
+add = (x, y) -> x + y
 total = add(1, 2)
 `)
 	src := Emit(program, absRuntime(t))
@@ -247,21 +246,18 @@ total = add(1, 2)
 	}
 }
 
-// A call through an unknown function value tests arity at run time (D40b.2),
-// through the fixed-arity helper for its argument count so the fast path
-// allocates nothing.
-func TestUnknownCallUsesTheArityHelper(t *testing.T) {
+// A call through a function parameter uses its declared parameter list directly.
+func TestUnknownCallUsesItsDeclaredParameterList(t *testing.T) {
 	program := checkSource(t, "unknown-call.quill", `
-apply = f -> x -> f(x)
-applyThree = f -> x -> y -> z -> f(x, y, z)
+apply = (f, x) -> f(x)
+applyThree = (f, x, y, z) -> f(x, y, z)
 main = succeed(apply)
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "apply1(f, x)")
-	assertContains(t, src, "apply3(f, x, y, z)")
-	assertContains(t, src, `import { apply1, apply3 } from "`)
-	if strings.Contains(src, "applyN") {
-		t.Errorf("a call of arity 1 or 3 must not go through the general fallback:\n%s", src)
+	assertContains(t, src, "f(x)")
+	assertContains(t, src, "f(x, y, z)")
+	if strings.Contains(src, "apply1") || strings.Contains(src, "applyN") {
+		t.Errorf("runtime arity helper remains:\n%s", src)
 	}
 }
 
@@ -501,14 +497,14 @@ scalarDiff = "a" != "b"
 // definition arity rather than through the arity helper.
 func TestPreludeNamespaceCallsAreKnownDefinitions(t *testing.T) {
 	program := checkSource(t, "prelude-arity.quill", `
-doubled = Option.map(x -> x + x, Some { value: 3 })
-total = Array.fold(a -> x -> a + x, 0, [])
-reader = Map.get(Map.new(()))
+doubled = Option.map(Some { value: 3 }, x -> x + x)
+total = Array.fold([], 0, (a, x) -> a + x)
+got = Map.get(Map.new(()), 0, "x")
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `Option.map((x) => x + x, { _tag: "Some", value: 3 })`)
-	assertContains(t, src, `Array.fold((a, x) => a + x, 0, [])`)
-	assertContains(t, src, `($p0, $p1) => MapGet(MapNew(), $p0, $p1)`)
+	assertContains(t, src, `Option.map({ _tag: "Some", value: 3 }, (x) => x + x)`)
+	assertContains(t, src, `Array.fold([], 0, (a, x) => a + x)`)
+	assertContains(t, src, `MapGet(MapNew(), 0, "x")`)
 }
 
 func TestMainRunsUnderNode(t *testing.T) {
@@ -1004,7 +1000,7 @@ func TestDoStepNameShadowsATopLevelFunctionInLaterSteps(t *testing.T) {
 type Out =
   | Got { got: int }
 
-pick = a -> b -> a + b
+pick = (a, b) -> a + b
 
 main = do {
   pick <- succeed(x -> x * 10),
@@ -1013,5 +1009,45 @@ main = do {
 `)
 	if got := runEmittedResult(t, program); got["got"] != float64(10) {
 		t.Fatalf("got %v, want got: 10", got)
+	}
+}
+
+// A let binding whose source name the enclosing scope already declares lifts
+// under a temp name instead of falling back to an IIFE. `$` cannot appear in a
+// Quill identifier, so the temp can never meet a source name.
+func TestCollidingHoistedLetEmitsATempConstNotAnIIFE(t *testing.T) {
+	program := checkSource(t, "hoist-collision.quill", `
+type Out = | Result { got: int }
+double = n -> n + n
+first : int = double(let shared = 4 in shared)
+shared : int = 99
+main = succeed(Result { got: first + shared })
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, "const $shared") {
+		t.Fatalf("a colliding let binding did not hoist under a temp name:\n%s", src)
+	}
+	if strings.Contains(src, "(() => { const shared") {
+		t.Fatalf("a colliding let binding still emitted an IIFE:\n%s", src)
+	}
+}
+
+// Two sibling lets that reuse one source name are two bindings, so each must
+// hoist under its own numbered temp. Emitting both as `const x` would be a
+// duplicate declaration in one buffer, which is a JavaScript syntax error.
+func TestSiblingHoistedLetsTakeDistinctNamesAndRun(t *testing.T) {
+	program := checkSource(t, "sibling-hoist.quill", `
+type Out = | Result { got: int }
+add = (a, b) -> a + b
+first : int = add(let x = 1 in x, let x = 2 in x)
+main = succeed(Result { got: first })
+`)
+	src := Emit(program, absRuntime(t))
+	if strings.Contains(src, "const x =") {
+		t.Fatalf("a sibling let hoisted under its source name:\n%s", src)
+	}
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(3) {
+		t.Fatalf("got %v, want got: 3", got)
 	}
 }

@@ -6,7 +6,7 @@
 -- note: One import foreign block carries every member form: an opaque type, a value, a method, a property, a default export, and an `as` that names the JS target.
 import foreign js "date-fns" {
   type Date,
-  format : Date -> string -> string as "formatISO",
+  format : (Date, string) -> string as "formatISO",
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
   default parse : string -> Date,

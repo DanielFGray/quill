@@ -1,9 +1,9 @@
--- (a) a pure value and a curried call.
+-- (a) a pure value and a call.
 -- Accepted fragment. Annotations check inferred types; they are optional.
 -- No main, so this file is a fragment, and no boundary check applies.
 
-add : int -> int -> int
-add = x -> y -> x + y
+add : (int, int) -> int
+add = (x, y) -> x + y
 
 greeting : string
 greeting = "quill"
@@ -15,4 +15,4 @@ shouted : string
 shouted = shout(greeting)
 
 total : int
-total = add(1)(2)
+total = add(1, 2)

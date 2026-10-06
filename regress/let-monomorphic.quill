@@ -6,4 +6,4 @@
 -- feature: local-let
 -- role: must-reject
 -- note: Local let bindings are monomorphic and cannot instantiate at two types.
-result = let identity = x -> x in identity 1 ++ identity "x"
+result = let identity = x -> x in identity(1) ++ identity("x")

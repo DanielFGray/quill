@@ -97,8 +97,11 @@ func exprNode(e syntax.Expr, role string) *Node {
 			n.Text = "()"
 		}
 	case *syntax.Lambda:
-		n.Kind, n.Text = "lambda", e.Parameter.Name
-		n.Children = []*Node{exprNode(e.Body, "body")}
+		n.Kind = "lambda"
+		for _, parameter := range e.Parameters {
+			n.Children = append(n.Children, &Node{Kind: "parameter", Text: parameter.Name, Span: spanOf(parameter.Span)})
+		}
+		n.Children = append(n.Children, exprNode(e.Body, "body"))
 	case *syntax.Call:
 		n.Kind = "call"
 		n.Children = []*Node{exprNode(e.Function, "function")}
@@ -216,8 +219,11 @@ func checkedExpr(e checker.Expr, role string) *Node {
 	case *checker.Literal:
 		n.Kind, n.Text = "literal", e.Value
 	case *checker.Lambda:
-		n.Kind, n.Text = "lambda", e.Parameter
-		n.Children = []*Node{checkedExpr(e.Body, "body")}
+		n.Kind = "lambda"
+		for _, parameter := range e.Parameters {
+			n.Children = append(n.Children, &Node{Kind: "parameter", Text: parameter})
+		}
+		n.Children = append(n.Children, checkedExpr(e.Body, "body"))
 	case *checker.Call:
 		n.Kind = "call"
 		n.Children = []*Node{checkedExpr(e.Function, "function")}

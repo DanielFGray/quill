@@ -2,8 +2,8 @@
 -- id: apply-payload
 -- outcome: ACCEPTED
 -- phase: check
--- feature: application
+-- feature: calls
 -- role: must-compile
--- note: A constructor payload belongs to the argument.
+-- note: A constructor payload can be a call argument.
 f = x -> x
-result = f Some { value: 1 }
+result = f(Some { value: 1 })

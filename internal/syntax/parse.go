@@ -823,6 +823,17 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		}
 		return types.Record(types.Member(label.Text, value, types.RowEmpty{})), nil
 	}
+	if p.token().Kind == LParen {
+		if params, names, ok, err := p.readFunctionTypeParams(row); err != nil {
+			return nil, err
+		} else if ok {
+			codomain, err := p.readType(false)
+			if err != nil {
+				return nil, err
+			}
+			return types.NamedFunction(params, names, codomain), nil
+		}
+	}
 	domain, err := p.readSimpleType(row)
 	if err != nil {
 		return nil, err
@@ -832,7 +843,7 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		return types.Arrow(domain, codomain), nil
+		return types.Function([]types.Type{domain}, codomain), nil
 	}
 	if row {
 		if variable, ok := domain.(types.Var); ok {
@@ -840,6 +851,48 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		}
 	}
 	return domain, nil
+}
+
+func (p *parser) readFunctionTypeParams(row bool) ([]types.Type, []string, bool, *Diagnostic) {
+	mark := p.pos
+	p.pos++
+	params := []types.Type{}
+	if p.token().Kind == RParen {
+		p.pos = mark
+		return nil, nil, false, nil
+	}
+	var names []string
+	for {
+		start := p.pos
+		name := ""
+		if p.token().Kind == LowerName && p.peek(1).Kind == Colon {
+			name = p.token().Text
+			p.pos += 2
+		}
+		t, err := p.readType(row)
+		if err != nil {
+			p.pos = mark
+			return nil, nil, false, nil
+		}
+		params = append(params, t)
+		names = append(names, name)
+		if p.match(Comma) {
+			continue
+		}
+		if _, err := p.expect(RParen, "P22 ArrowType"); err != nil {
+			p.pos = mark
+			return nil, nil, false, nil
+		}
+		if !p.match(Arrow) {
+			p.pos = mark
+			return nil, nil, false, nil
+		}
+		if p.pos == start {
+			p.pos = mark
+			return nil, nil, false, nil
+		}
+		return params, names, true, nil
+	}
 }
 
 func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
@@ -1037,6 +1090,19 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return nil, err
 	}
 	defer p.leave()
+	if p.token().Kind == LParen {
+		if parameters, ok := p.readLambdaParams(); ok {
+			body, err := p.readExpr()
+			if err != nil {
+				return nil, err
+			}
+			parameterTypes := make([]types.Type, len(parameters))
+			for i := range parameters {
+				parameterTypes[i] = parameters[i].Type
+			}
+			return &Lambda{ExprInfo: ExprInfo{Span: p.info(parameters[0].Span.Start, body.Info().Span.End).Span, Type: types.Function(parameterTypes, body.Info().Type)}, Parameters: parameters, Body: body}, nil
+		}
+	}
 	if p.token().Kind == LowerName && p.peek(1).Kind == Arrow {
 		name := p.take()
 		p.pos++
@@ -1045,8 +1111,8 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		info := ExprInfo{Span: p.span(name), Type: types.Arrow(parameter.Type, body.Info().Type)}
-		return &Lambda{ExprInfo: info, Parameter: parameter, Body: body}, nil
+		info := ExprInfo{Span: p.span(name), Type: types.Function([]types.Type{parameter.Type}, body.Info().Type)}
+		return &Lambda{ExprInfo: info, Parameters: []Binding{parameter}, Body: body}, nil
 	}
 	switch p.token().Kind {
 	case Let:
@@ -1061,6 +1127,28 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return p.readProvide()
 	}
 	return p.readBinary(1)
+}
+
+func (p *parser) readLambdaParams() ([]Binding, bool) {
+	mark := p.pos
+	p.pos++
+	var params []Binding
+	for {
+		t, err := p.expect(LowerName, "P31 Lambda")
+		if err != nil {
+			p.pos = mark
+			return nil, false
+		}
+		params = append(params, p.binding(t))
+		if p.match(Comma) {
+			continue
+		}
+		if _, err = p.expect(RParen, "P31 Lambda"); err != nil || !p.match(Arrow) {
+			p.pos = mark
+			return nil, false
+		}
+		return params, true
+	}
 }
 
 func (p *parser) readProvide() (Expr, *Diagnostic) {
@@ -1169,7 +1257,7 @@ func (p *parser) readUnary() (Expr, *Diagnostic) {
 	for p.token().Kind == Minus {
 		operators = append(operators, p.take())
 	}
-	value, err := p.readApplication()
+	value, err := p.readPostfix()
 	if err != nil {
 		return nil, err
 	}
@@ -1177,34 +1265,6 @@ func (p *parser) readUnary() (Expr, *Diagnostic) {
 		value = &Unary{ExprInfo: p.info(operators[i].Span.Start, value.Info().Span.End), Operator: Minus, Operand: value}
 	}
 	return value, nil
-}
-
-func (p *parser) readApplication() (Expr, *Diagnostic) {
-	value, err := p.readPostfix()
-	if err != nil {
-		return nil, err
-	}
-	for {
-		if p.token().Span.Start.Offset == p.previous().Span.End.Offset {
-			return value, nil
-		}
-		if p.token().Kind == LowerName && p.declarationHead() {
-			return value, nil
-		}
-		switch p.token().Kind {
-		case LowerName, UpperName, IntLit, FloatLit, StringLit, LParen, LBrace, LBracket:
-			if p.token().Kind == LBrace && p.stops[p.pos] {
-				return value, nil
-			}
-			argument, err := p.readPostfix()
-			if err != nil {
-				return nil, err
-			}
-			value = &Call{ExprInfo: p.info(value.Info().Span.Start, argument.Info().Span.End), Function: value, Arguments: []Expr{argument}}
-		default:
-			return value, nil
-		}
-	}
 }
 
 func (p *parser) readPostfix() (Expr, *Diagnostic) {
@@ -1215,19 +1275,12 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 	for {
 		switch p.token().Kind {
 		case LParen:
-			if p.token().Span.Start.Offset != p.previous().Span.End.Offset {
-				return value, nil
-			}
 			args, err := p.readArguments()
 			if err != nil {
 				return nil, err
 			}
 			value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
 		case LBrace:
-			name, isName := value.(*Name)
-			if p.token().Span.Start.Offset != p.previous().Span.End.Offset && (!isName || name.Kind != UpperName) {
-				return value, nil
-			}
 			if p.stops[p.pos] || (p.peek(1).Kind != LowerName && p.peek(1).Kind != RBrace) {
 				return value, nil
 			}

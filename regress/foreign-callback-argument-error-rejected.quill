@@ -7,7 +7,7 @@
 -- role: must-reject
 -- note: The same rule at a call: a function handed to a foreign member is called by JavaScript, and its typed error would be erased there.
 import foreign js global {
-  pair : int -> (int -> Effect<{}, never, int>) -> Effect<{}, never, int>
+  pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int>
 }
 error ParseError { line: int }
 main = pair(1, n -> fail(ParseError { line: n }))

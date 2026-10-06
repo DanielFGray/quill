@@ -5,7 +5,7 @@
 -- role: must-compile
 -- note: An `effect` member returns a runtime Effect value, so the callbacks it takes are called by Quill's own runtime and a typed error in one is ordinary. This is what the runtime prelude's combinators are declared with.
 import foreign js global {
-  effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>>
+  effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
 }
 error ItemFailed { index: int }
 step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })

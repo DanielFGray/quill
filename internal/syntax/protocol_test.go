@@ -11,13 +11,13 @@ func TestProtocolSyntaxRetainsDeclarationsAndConstraints(t *testing.T) {
 	source := `protocol Functor<f> requires Witness<f> { map: (a -> b) -> f<a> -> f<b>, fold: (a -> b) -> f<a> -> b }
 protocol Traversable<t> { traverse: Applicative<g> => (a -> g<b>) -> t<a> -> g<t<b>> }
 protocol Monad<m> requires Functor<m> { pure: a -> m<a>, flatMap: (a -> m<b>) -> m<a> -> m<b> }
-protocol Foldable<f> { fold: (b -> a -> b) -> b -> f<a> -> b }
-implement Functor<Array> { map = f -> xs -> xs }
-implement Functor<Option> { map = f -> xs -> xs }
-implement Functor<Map<string>> { map = f -> xs -> xs }
-implement Functor<Map<k, k>> { map = f -> xs -> xs }
-implement Monad<Array> { pure = x -> x, flatMap = f -> xs -> xs }
-implement Foldable<Array> { fold = f -> z -> xs -> z }
+protocol Foldable<f> { fold: ((b, a) -> b) -> b -> f<a> -> b }
+implement Functor<Array> { map = (f, xs) -> xs }
+implement Functor<Option> { map = (f, xs) -> xs }
+implement Functor<Map<string>> { map = (f, xs) -> xs }
+implement Functor<Map<k, k>> { map = (f, xs) -> xs }
+implement Monad<Array> { pure = x -> x, flatMap = (f, xs) -> xs }
+implement Foldable<Array> { fold = (f, z, xs) -> z }
 single : Foldable<f> => f<int> -> int
 multiple : (Functor<f>, Foldable<f>) => f<int> -> int
 inline: Foldable<f> => f<int> = xs -> xs
@@ -41,7 +41,7 @@ qualified = Functor.map(f, xs)`
 	}
 	for _, methodIndex := range []int{0, 1} {
 		methodType := protocol.Methods[methodIndex].Type.(types.Func)
-		methodArgument := methodType.Codomain().(types.Func).Domain().(types.ApplyVar)
+		methodArgument := methodType.Result().(types.Func).Parameters()[0].(types.ApplyVar)
 		if methodArgument.Head != parameter {
 			t.Errorf("method %s uses %#v, want declaration variable %#v", protocol.Methods[methodIndex].Name, methodArgument.Head, parameter)
 		}
@@ -137,8 +137,8 @@ func TestImplementationContextSyntaxSharesHeadVariablesAndDefersRules(t *testing
 		}
 	}
 	for _, source := range []string{
-		`implement Eq<Option<a>> => Eq<Option<a>> { eq = x -> y -> x }`,
-		`implement Missing<b> => Eq<Option<a>> { eq = x -> y -> x }`,
+		`implement Eq<Option<a>> => Eq<Option<a>> { eq = (x, y) -> x }`,
+		`implement Missing<b> => Eq<Option<a>> { eq = (x, y) -> x }`,
 	} {
 		if _, diagnostics := syntax.Parse("invalid-context.quill", source); len(diagnostics) != 0 {
 			t.Fatalf("checker rule was enforced by parser: %v", diagnostics)

@@ -10,6 +10,6 @@ shape : Array<int> -> string = xs -> match xs {
   [x] -> "one",
   [x, ...rest] -> "many"
 }
-total : int = Array.fold(a -> x -> a + x, 0, [1, 2, 3])
+total : int = Array.fold([1, 2, 3], 0, (a, x) -> a + x)
 size : int = Array.length([1, 2, 3])
 head : Option<int> = Array.get([1, 2, 3], 0)

@@ -95,8 +95,10 @@ func effectOfValue(t types.Type) *Effect {
 	return nil
 }
 
-// effectOf peels arrows, as the checker does when it finds a binding's
-// requirements, and splits the Effect it ends in.
+// effectOf peels a function's results, as the checker does when it finds a
+// binding's requirements, and splits the Effect it ends in. Arity is the number
+// of parameters the peeled functions declare, so a parameter list contributes
+// every parameter it names.
 func effectOf(t types.Type) *Effect {
 	arity := 0
 	for {
@@ -104,8 +106,8 @@ func effectOf(t types.Type) *Effect {
 		if !ok {
 			break
 		}
-		t = f.Codomain()
-		arity++
+		arity += len(f.Parameters())
+		t = f.Result()
 	}
 	r, e, a, ok := types.EffectParts(t)
 	if !ok {
@@ -173,18 +175,15 @@ func sortEntries(m []types.Entry) []types.Entry {
 	return m
 }
 
-// fieldOf peels the arrows of a field's type from the structure, so an argument
-// that is itself a function type stays one argument.
+// fieldOf reports a field's declared parameter list, so every parameter is one
+// entry and a parameter that is itself a function stays one parameter.
 func fieldOf(name string, t types.Type) Field {
-	out := Field{Name: name, Type: types.Print(t), Params: []string{}}
-	for {
-		f, ok := t.(types.Func)
-		if !ok {
-			break
+	out := Field{Name: name, Type: types.Print(t), Params: []string{}, Result: types.Print(t)}
+	if f, ok := t.(types.Func); ok {
+		for _, parameter := range f.Parameters() {
+			out.Params = append(out.Params, types.Print(parameter))
 		}
-		out.Params = append(out.Params, types.Print(f.Domain()))
-		t = f.Codomain()
+		out.Result = types.Print(f.Result())
 	}
-	out.Result = types.Print(t)
 	return out
 }

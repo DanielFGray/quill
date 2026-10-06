@@ -61,6 +61,31 @@ main = match work {
 	})
 }
 
+// A let in argument position lifts its bindings to the enclosing scope, and the
+// lifted const keeps the SOURCE name. A later top-level binding of that name is
+// then a second declaration of the same module-scope identifier, and node rejects
+// the module before main ever runs.
+//
+// The IIFE form has no such problem, because its bindings are self-contained. That
+// is why this case sits beside the emitter-name cases: both are the emitter
+// inventing a name in a scope the source did not choose.
+func TestHoistedLetBindingsCannotCollideWithTopLevelBindings(t *testing.T) {
+	program := checkSource(t, "hoist-collision.quill", `
+type Out = | Result { got: int }
+double = n -> n + n
+first : int = double(let shared = 4 in shared)
+shared : int = 99
+main = succeed(Result { got: first + shared })
+`)
+	// The value alone proves the const was not silently unified: a hoisted
+	// `const shared = 4` shadowing the later `const shared = 99` settles on a
+	// different number, and a module that fails to parse reports nothing at all.
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(107) {
+		t.Fatalf("got %v, want literal got: 107", got)
+	}
+}
+
 func runEmittedResult(t *testing.T, program *checker.Program) map[string]any {
 	t.Helper()
 	dir := t.TempDir()
