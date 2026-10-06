@@ -15,6 +15,7 @@ pre-push:
         fi
         go vet ./...
         ./script/safe-go-test.sh ./...
+        ./script/lint.sh
         cd playground
         bun run typecheck
         bun run lint

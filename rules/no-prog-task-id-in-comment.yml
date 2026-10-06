@@ -1,0 +1,72 @@
+# A prog task id in a comment is an address for the tool, not a name a reader
+# can act on. The id says where to look up the task; it says nothing about why
+# the line exists. Reference the task in the commit that lands the work, where
+# the id is recorded, and keep the comment to the constraint the code cannot
+# show.
+#
+# To read a task: prog show ts-883a30
+#
+# The message is a sentence with a slot for the id, not a rule to enforce per
+# file, so it names the action: find the task, then say what the code does.
+#
+# Do not write a bare $ID in a message here. ast-grep expands metavariables in
+# message, note and title, so a literal id placeholder renders as empty text.
+id: no-prog-task-id-in-comment
+language: Go
+severity: error
+message: >-
+  This comment cites a prog task id. The id is the tool's address for the task,
+  not a name for what the code does. Read the task with prog show, then rewrite
+  the comment to state the constraint. Record the id in the commit message for
+  the change that introduced the line.
+note: >-
+  A comment with no id still has to earn its place: state the constraint the
+  code cannot show, and delete the comment if it only restates the code.
+rule:
+  kind: comment
+  regex: '\b(ep|ts)-[0-9a-f]{6}\b'
+---
+id: no-prog-task-id-in-comment-ts
+language: TypeScript
+severity: error
+message: >-
+  This comment cites a prog task id. The id is the tool's address for the task,
+  not a name for what the code does. Read the task with prog show, then rewrite
+  the comment to state the constraint. Record the id in the commit message for
+  the change that introduced the line.
+note: >-
+  A comment with no id still has to earn its place: state the constraint the
+  code cannot show, and delete the comment if it only restates the code.
+rule:
+  kind: comment
+  regex: '\b(ep|ts)-[0-9a-f]{6}\b'
+---
+id: no-prog-task-id-in-comment-tsx
+language: Tsx
+severity: error
+message: >-
+  This comment cites a prog task id. The id is the tool's address for the task,
+  not a name for what the code does. Read the task with prog show, then rewrite
+  the comment to state the constraint. Record the id in the commit message for
+  the change that introduced the line.
+note: >-
+  A comment with no id still has to earn its place: state the constraint the
+  code cannot show, and delete the comment if it only restates the code.
+rule:
+  kind: comment
+  regex: '\b(ep|ts)-[0-9a-f]{6}\b'
+---
+id: no-prog-task-id-in-comment-js
+language: JavaScript
+severity: error
+message: >-
+  This comment cites a prog task id. The id is the tool's address for the task,
+  not a name for what the code does. Read the task with prog show, then rewrite
+  the comment to state the constraint. Record the id in the commit message for
+  the change that introduced the line.
+note: >-
+  A comment with no id still has to earn its place: state the constraint the
+  code cannot show, and delete the comment if it only restates the code.
+rule:
+  kind: comment
+  regex: '\b(ep|ts)-[0-9a-f]{6}\b'

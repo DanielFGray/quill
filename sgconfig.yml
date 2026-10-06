@@ -1,0 +1,12 @@
+# ast-grep project configuration.
+#
+# Only the rule under rules/ lives here. `ast-grep scan` from any directory
+# below the repository root picks it up, and script/lint.sh puts it in the gate.
+#
+# testConfigs points at rule-tests/, where each file is the test case for the
+# rule of the same id. `ast-grep test` runs them. script/lint.sh runs both, so a
+# rule whose test file has drifted from the rule fails the push.
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests

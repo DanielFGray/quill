@@ -1,0 +1,30 @@
+id: no-prog-task-id-in-comment
+valid:
+  # An ordinary comment with no id.
+  - |
+    // The emitter must not close a bracket it did not open.
+  # A hex word that is not a prog id: wrong prefix.
+  - |
+    // See ts-12345, only five digits.
+  # Leading boundary: a word ending in the prefix is not an id. Without \b at
+  # the front of the pattern this line matches, so the test fails when the
+  # boundary is dropped.
+  - |
+    // The cache key is xep-03875b, not a task id.
+  # Trailing boundary: a longer hex run is not a six-digit id.
+  - |
+    // The checksum is ts-883a30ab, not a task id.
+  # A prog id in a string is not a comment. ast-grep matches the comment
+  # node only, so this line must not match.
+  - |
+    task := "ts-883a30"
+invalid:
+  # A comment naming a ts task.
+  - |
+    // Wired up in ts-883a30.
+  # A comment naming an ep.
+  - |
+    // See ep-03875b for the earlier design.
+  # A block comment.
+  - |
+    /* Fixed in ts-883a30. */
