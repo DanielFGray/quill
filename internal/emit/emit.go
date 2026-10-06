@@ -1277,29 +1277,38 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		}
 		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: n.Parameters, Body: rewriteAt(n.Body, bound(boundNames), at)}
 	case *checker.Call:
-		out := &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, at), Arguments: n.Arguments}
+		// Every list below is copied rather than shared. A rewrite that writes into
+		// a slice it shares with its input mutates the caller's checked tree, and
+		// the emitter may run over the same program more than once.
+		args := make([]checker.Expr, len(n.Arguments))
 		for i, arg := range n.Arguments {
-			out.Arguments[i] = rewriteAt(arg, shadowed, at)
+			args[i] = rewriteAt(arg, shadowed, at)
 		}
-		return out
+		return &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, at), Arguments: args}
 	case *checker.Construct:
-		out := &checker.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Representation: n.Representation, Fields: n.Fields}
+		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
+			copied := f
+			copied.Value = rewriteAt(f.Value, shadowed, at)
+			fields[i] = copied
 		}
-		return out
+		return &checker.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Representation: n.Representation, Fields: fields}
 	case *checker.Record:
-		out := &checker.Record{ExprInfo: n.ExprInfo, Fields: n.Fields}
+		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
+			copied := f
+			copied.Value = rewriteAt(f.Value, shadowed, at)
+			fields[i] = copied
 		}
-		return out
+		return &checker.Record{ExprInfo: n.ExprInfo, Fields: fields}
 	case *checker.Update:
-		out := &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteAt(n.Base, shadowed, at), Fields: n.Fields}
+		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
-			out.Fields[i].Value = rewriteAt(f.Value, shadowed, at)
+			copied := f
+			copied.Value = rewriteAt(f.Value, shadowed, at)
+			fields[i] = copied
 		}
-		return out
+		return &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteAt(n.Base, shadowed, at), Fields: fields}
 	case *checker.Select:
 		return &checker.Select{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
 	case *checker.Unary:
@@ -1344,11 +1353,13 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 				inner = bound(map[string]bool{binding.Name: true})
 			}
 		}
-		out := &checker.Let{ExprInfo: n.ExprInfo, Bindings: n.Bindings, Body: rewriteAt(n.Body, inner, at)}
+		letBindings := make([]checker.LetBinding, len(n.Bindings))
 		for i, binding := range n.Bindings {
-			out.Bindings[i] = checker.LetBinding{Name: binding.Name, Value: rewriteAt(binding.Value, shadowed, at)}
+			copied := binding
+			copied.Value = rewriteAt(binding.Value, shadowed, at)
+			letBindings[i] = copied
 		}
-		return out
+		return &checker.Let{ExprInfo: n.ExprInfo, Bindings: letBindings, Body: rewriteAt(n.Body, inner, at)}
 	case *checker.Array:
 		out := &checker.Array{ExprInfo: n.ExprInfo, Elements: make([]checker.ArrayElement, len(n.Elements))}
 		for i, element := range n.Elements {
