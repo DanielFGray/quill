@@ -149,8 +149,8 @@ size.
 - <a id="js-callers-get-plain-functions"></a>An exported pure function stays a plain
   JavaScript function at [its type's arity](#arity-from-type), and it returns a plain
   value.
-- [Stack safety](#stack-safe-recursion) is a requirement on emitted code, met within
-  this budget.
+- [Bounded stack](#stack-safe-recursion): a `let bounded` binding runs in constant
+  stack; other recursion is proportional to depth, as in OCaml.
 
 ---
 
@@ -472,7 +472,7 @@ that the checker knows to hold at a point in the program.
     `provide` of a service rebinds the service's label, so a fact that names the label
     is not known inside the provide. A fact from a check means that the check returned
     true when it ran. The state the check read can change before the fact is used, and
-    when such a fact stops holding is [an open question](#open-questions).
+    when such a fact stops holding is [a prog design round](#open-questions).
 11. <a id="no-forged-facts"></a>**Forgery.** Running a check is the only way to
     introduce a fact. A foreign signature, a service member and a derived decoder
     cannot state an effectful fact in a result, and they may carry a
@@ -1282,28 +1282,53 @@ a code generator for TypeScript.
 
 <a id="stack-safe-recursion"></a>
 
-### Recursion is stack-safe
+### Recursion is bounded by agreement, not by default
 
-A recursive group that keeps a non-tail call or a mutual call must not overflow on any
-host. The stack limit differs by host, Safari's is the smallest, and a programmer cannot
-know it. Each function keeps its signature and its [calling
-convention](#arity-from-type). Self tail calls become loops, and the [linear rest
-rewrites](#arrays) make builders into loops.
+**The rule.** The emitter turns the recursion it can into loops, and emits the rest as
+calls on the JavaScript stack. A self tail call becomes a loop, and the [linear rest
+rewrites](#arrays) make builders into loops: constant stack, no marker, no size cost. Any
+other recursive call is emitted as a call. The stack limit differs by host, Safari's is
+the smallest, and a programmer cannot know it, so deep recursion overflows. This is the
+language as it ships; OCaml ships the same fragment behind an opt-in, and its own manual
+says it "is not necessary for basic correctness" (below), so Quill does not promise what
+OCaml does not keep either.
 
-The mechanism for the remaining groups must fit [the size
-budget](#speed-and-size-first), and none is chosen. The measured candidates
-(`bench/RESULTS.md`, and `bench/recursion/`):
+**The promise.** `let bounded f` promises that f and the members of its recursive group
+run in constant stack: every call from a member to a member is a saturated tail call or a
+tail-modulo-constructor call, so the group can run as one loop. The checker verifies the
+promise and rejects the binding when it cannot hold. The emitter runs the group as one
+driver over the union of its parameters, with one wrapper per member; the mutual case is
+measured at +3.9% gzip on `types.quill` (12,791 to 13,292 bytes), `bench/RESULTS.md`. The
+promise is opt-in because [speed and size come first](#speed-and-size-first): the driver
+costs where it runs, and nothing outside the fragment pays.
+
+**The constructor case is tail-modulo-cons** (Bour, Clément and Scherer, arXiv
+2102.09823; OCaml 4.14). OCaml keeps it on demand rather than automatic because a
+constructor with two recursive-call fields is ambiguous and the machine cannot choose; and
+because it preserves the original performance where a continuation-passing transformation
+"incurs a measurable constant-factor overhead" (the OCaml manual). OCaml 5 moved calls off
+the system stack onto a runtime-managed limit of at least 512 MiB, which is why its manual
+calls the fragment optional. Quill cannot grow the host stack, so the fragment is the
+whole of the guarantee.
+
+The measured candidates (`bench/RESULTS.md`, and `bench/recursion/`):
 
 | Candidate | Speed against plain recursion | Size | Status |
 |---|---|---|---|
-| Hand-optimised state machine (`c-cps.mjs`) | faster at depths 300 and 2,000 | +7% on the corpus, +31% on a recursion-heavy module | the target; not a translation an emitter makes yet |
+| `let bounded`, a tail or TMC group as one driver | 1.00 times | mutual driver +3.9% gzip on `types.quill`, opt-in | never overflows where the checker accepted |
+| Hand-optimised state machine (`c-cps.mjs`) | faster at depths 300 and 2,000 | 304 bytes per group; the corpus impact was never measured | the target shape; not a translation an emitter makes yet |
 | Mechanical state machine (`c-machine.mjs`) | 0.77 to 1.00 times | `types.quill` gzip 12,815 to 27,407 bytes | rejected: compressed size doubles |
 | Plain code, retried on overflow | 0.94 to 1.17 times | a fallback machine per group | the catch is reliable in Chromium, Firefox and WebKit |
-| Plain code with a `rec` marker | 1.00 times | none | a deep group without the marker overflows |
 | Depth counter (Stopify, PLDI 2018) | 0.77 to 1.20 times | +345% per group | its `try`/`finally` was unsound in Firefox |
 | Closure trampolines | 1.6 to 26 times slower | — | rejected on speed |
 | Pure recursion on the effect runtime | the 13.1 s oracle | — | rejected on speed |
 | Growing the stacks | — | — | Node only, and fails at depth 20,000 |
+
+Measured on the emit corpus (`bench/RESULTS.md`): 501 of 514 recursive groups emit with no
+self call, and of the 13 that still do, 11 are in `program/compiler/types/types.quill`.
+The target program's deep groups (unify, resolve, print, entriesMatch, adjust, freshRow)
+are post-work recursion, so the promise does not make them constant-stack: the program
+rewrites them (an explicit worklist) or pays for a frame stack.
 
 WebAssembly tail calls cover tail calls only, and Wasm stack switching (WasmFX) is not
 yet standard. Sources: Stopify (Baxter et al., PLDI 2018); js_of_ocaml's double
@@ -1405,30 +1430,7 @@ compensation; storage.
 
 <a id="open-questions"></a>
 
-### Open design questions
-
-Each gets its own design round:
-
-- Patterns: nested and literal patterns, guards, or-patterns, and decision-tree
-  emission (Maranget 2008).
-- Core and prelude: the language items, and a program that omits the prelude.
-- Record-field defaults: the details of [field defaults](#field-defaults).
-- Opaque types, and tests written in Quill.
-- Pipe, and the surface of Schedule, Random and Config.
-- Observability.
-- Wasm kernels, under [WebAssembly](#wasm-where-measured).
-- Lazy parameters and type placeholders such as `Effect<_, E, R>`.
-- Partial signatures, settled with the other uses of `_`, including a [capture
-  form](#no-partial-application) for partial application.
-- A warning channel for array-rest sites that stay quadratic.
-- Lazy sequences, Seq as a pull iterator.
-- An Effect-TS adapter written as a library.
-- Host props generated from WebIDL, for [markup](#markup).
-- [Stack-safe recursion](#stack-safe-recursion): a mechanism within the size budget.
-- When a fact from an effectful check stops holding. Ghosts of Departed Proofs states
-  facts about named values, which cannot change, so its facts never go stale. Quill
-  states facts about checks ([lifetime](#fact-lifetime)), and the state a check read
-  can change before the fact is used.
+The queued design rounds live in prog, one task each.
 
 ---
 

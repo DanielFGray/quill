@@ -524,33 +524,35 @@ per-group numbers that exclude that sharing.
 | Closure trampoline | 337 | 2.98× |
 | TRMC builder | 322 | 2.85× |
 
-The hand-optimised machine's per-group cost is 304 bytes. Its measured impact on the emit corpus
-is +7% and on a recursion-heavy module +31% (design.md#stack-safe-recursion's size estimate). The mechanical driver's
-consumer proxy is 749 bytes against a matching non-tail baseline of 133 bytes. Its plus-half
-proxy budget is 194 bytes, so this sample exceeds the budget. The machine builder proxy is 381
-bytes against the 107-byte plain builder. These are proxy comparisons; the mechanical machine's
-program-corpus size impact has not been measured.
+The hand-optimised machine's per-group cost is 304 bytes, from `bytes.mjs`'s one-group sample.
+Its corpus impact is unmeasured: the "+7% on the corpus, +31% on a recursion-heavy module" figures
+that an earlier version of this file carried have no derivation in the repository or in prog, and
+doc/design.md no longer carries them. The mechanical driver's consumer proxy is 749 bytes against a
+matching non-tail baseline of 133 bytes. Its plus-half proxy budget is 194 bytes, so this sample
+exceeds the budget. The machine builder proxy is 381 bytes against the 107-byte plain builder.
 
-### Decision: open after mechanical correction
+### Decision: bounded is opt-in, and the machine stays rejected
 
-[design.md#stack-safe-recursion's rule](doc/design.md) selects the fastest candidate that stays within the size estimate
-(+31% on a recursion-heavy module, plus half). The prior recommendation used `c-cps.mjs`, which
-hand-merges consumer stages and turns the builder into a bottom-up loop. It is an upper bound,
-not a mechanical emitter candidate.
+[doc/design.md#stack-safe-recursion](doc/design.md) makes the stack-safe fragment opt-in: `let bounded`
+covers tail and tail-modulo-constructor groups as one driver loop, and every other recursive call
+uses the JavaScript stack, as in OCaml. The mechanical machine stays rejected on size: at parity on
+execution it doubles the compressed bundle (below). The mutual tail driver was measured at +3.9% gzip
+on `types.quill` (12,791 to 13,292 bytes, `gzip -9`), which is why the promise is opt-in rather than
+the default.
 
 | Candidate | Depth 300 cost vs baseline | Depth 2,000 cost vs baseline | Size evidence |
 |---|---:|---:|---|
 | Mechanical machine | 0.80–1.00× across workloads | 0.77–0.99× | 749 bytes vs 133-byte matched sample; above 194-byte proxy budget |
 | Retry | 1.00–1.03× | 0.94–1.17× | 606 bytes in prior emitted-style proxy; above per-group budget |
-| Plain + `rec` warning | 1.00× | 1.00× | baseline code size; overflow remains possible without opting in |
+| Plain code + `bounded` on a tail or TMC group | 1.00× | mutual driver +3.9% gzip on `types.quill`; opt-in | never overflows where the checker accepted |
 
 The mechanical machine is equal to or faster than baseline at these shallow depths, but it is
 well outside the byte proxy budget and slower than the hand-optimised upper bound at overflow
 depths. Retry is reliable in all three browsers and is near baseline at shallow depths, but it
 also exceeds the prior per-group proxy budget and pays for failed work at overflow. Plain code
-with the `rec` marker and warning has no shallow overhead and no added size, but a deep unmarked
-call can still overflow. The coordinator must choose among these costs; the measurements do not
-settle the production default.
+outside `bounded` has no shallow overhead and no added size, and a deep call overflow is a
+programmer bug, as it is in OCaml. The choice that settles the production default is
+`bounded`, measured above.
 
 ### Mechanical machine on a real program
 
@@ -573,3 +575,26 @@ load 2.8.
 Decision: the mechanical machine is rejected on size. Execution is at parity, so its only
 effect is to double the compressed bundle, against `doc/design.md#speed-and-size-first`. See
 `doc/design.md#stack-safe-recursion`.
+
+### The emit corpus, measured in the emitted code
+
+The design record's corpus number ("501 of 514 recursive groups emit with no self call",
+`doc/design.md#stack-safe-recursion`) comes from a sweep that checks, in the emitted
+JavaScript, whether a recursive group's members still call each other. A group whose calls
+became loops leaves no self call; the check counts the ones that do.
+
+- 514 groups examined; 501 emit with no self call; 13 still call themselves, 147 calls.
+- Of the 13, 11 are in `program/compiler/types/types.quill`; the other two are the regress
+  exercises `mutual-functions-accepted.quill` (f,g) and `effect-mutual-recursion.quill`
+  (down,up).
+- The 11 in the target program break down as: post-work groups that need a frame stack for
+  full safety (`unify` 15 members / 41 calls, `print` 6 / 23, `entriesMatch` cycle 9 / 21,
+  `resolve` 9 / 16, `adjust` 6 / 13, `freshRow` 2 / 2), mutual tail groups the driver covers
+  (`split` 3 / 5, `constrain` 2 / 3), a mirror-constructor builder (`instantiate` 3 / 8 →
+  TMC), a register walk (`register` 5 / 10), and one string accumulator (`stones`).
+- The mutual tail driver was measured on `types.quill`: 84,172 to 87,153 raw bytes and
+  12,791 to 13,292 at `gzip -9`, +3.9%. That number is why the promise is opt-in.
+
+The sweep is a probe run on the emitter's own corpus walk; it prints and asserts nothing,
+so it is a tool, not a gate. Rebuild it as a small Go command under bench/ if the inventory
+needs to be part of the gate.

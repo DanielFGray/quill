@@ -30,6 +30,8 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
   and the walk that decides is the walk that rewrites, so a body with no self call in
   tail position never gets a loop. Every other pure recursion, mutual and non-tail alike,
   uses the JavaScript stack; Effect-typed recursion stays on the runtime's trampoline.
+  That stack can overflow; the stack-safe fragment is opt-in
+  (design.md#stack-safe-recursion).
 - A match in STATEMENT position is a switch or an if/else chain: a function body, a
   switch arm, a let body that is the function's result, a branch. The corpus emits no
   IIFE over a switch (`TestNoIIFEOverASwitchInTheCorpus`). An IIFE remains only where a
@@ -45,7 +47,6 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
   `_tag`, and returns a re-failure unchanged if the source match is partial. This avoids a
   second handler catching an error raised from the first handler. The match in
   `emit-constructor-field-collision.js` is exhaustive, so it needs no default branch.
-- Service methods are read at qualified call sites. `Service(label)` yields the
 - Service methods are read at qualified call sites. `Service(label)` yields the
   capability, and each method call supplies its full parameter list. `run` wraps
   declared host methods in the same convention and lifts their plain results through
@@ -182,10 +183,14 @@ nothing. So:
 ## Metrics baseline
 
 `go test -v ./internal/emit -run TestEmitCorpusMetrics` prints, per accepted source module
-in `testdata/`, `examples/`, and `regress/`, runtime-helper reference count, maximum delimiter nesting,
-and emitted byte size, followed by totals (helper references and bytes summed; maximum
-depth is the maximum across modules). Files that do not parse or check are counted as
-skipped because they have no emitted module today.
+in `testdata/`, `regress/`, and `program/`, runtime-helper reference count, maximum delimiter nesting,
+and emitted byte size, followed by totals
+(helper references and bytes summed; maximum depth is the maximum across modules). Files
+that do not parse or check are counted as skipped because they have no emitted module today.
+A module the emitter has no encoding for prints as a REFUSED row carrying the reason, so the
+totals never read as complete when they are not. One such module exists: a protocol member
+call whose dictionary is a parameter of its binding has no callee to emit, because
+dictionary-passing emission does not exist yet.
 
 Measured over the same 83 modules before and after design.md#type-directed-emission's type-directed lowering:
 
