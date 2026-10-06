@@ -1737,6 +1737,15 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		if n.ServiceLabel != "" {
 			return e.serviceValue(n)
 		}
+		if n.Value == nil {
+			// A protocol member use whose dictionary is a parameter of the binding
+			// has no callee: the implementation is a value the program has not got
+			// yet, and the checker records it as a predicate on the binding instead
+			// of choosing one. Emitting it is dictionary-passing emission, which
+			// does not exist, so refuse by name rather than dereference the hole.
+			refuse("a protocol member call through a dictionary parameter has no callee: " +
+				"dictionary-passing emission is not built (ts-5d3524)")
+		}
 		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
 	case *checker.Unary:
 		return "(-" + e.parenthesize(e.jsOperand(n.Operand, stmts)) + ")"

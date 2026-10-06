@@ -13,11 +13,10 @@ import (
 	"quill/internal/syntax"
 )
 
-// TestEmitCorpusMetrics prints a stable baseline for the complete source corpus.
-// It is intentionally an output-producing test so the coordinator can capture
-// numbers alongside the package gate.
-func TestEmitCorpusMetrics(t *testing.T) {
-	runtime := absRuntime(t)
+// corpusPaths lists every Quill source the emitter measures: the two flat
+// directories plus the whole program/ tree.
+func corpusPaths(t *testing.T) []string {
+	t.Helper()
 	paths := make([]string, 0)
 	for _, dir := range []string{"../../testdata", "../../regress"} {
 		matches, err := filepath.Glob(filepath.Join(dir, "*.quill"))
@@ -26,12 +25,38 @@ func TestEmitCorpusMetrics(t *testing.T) {
 		}
 		paths = append(paths, matches...)
 	}
+	if err := filepath.WalkDir("../../program", func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && filepath.Ext(path) == ".quill" {
+			paths = append(paths, path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+// TestEmitCorpusMetrics prints a stable baseline for the complete source corpus.
+// It is intentionally an output-producing test so the coordinator can capture
+// numbers alongside the package gate.
+//
+// A module the emitter refuses is a row with the reason, not a skipped file and
+// not a crash. Emitting a protocol member call through a dictionary parameter has
+// no encoding yet (ts-5d3524), so one corpus module cannot be measured; hiding it
+// would make the totals read as complete when they are not.
+func TestEmitCorpusMetrics(t *testing.T) {
+	runtime := absRuntime(t)
+	paths := corpusPaths(t)
 	sort.Strings(paths)
 
 	var total metricCounts
 	var existing metricCounts
 	var linearProgram metricCounts
 	skipped := 0
+	var refused []string
 	fmt.Println("module\thelper_refs\tnesting\tbytes")
 	for _, path := range paths {
 		source, err := os.ReadFile(path)
@@ -54,7 +79,16 @@ func TestEmitCorpusMetrics(t *testing.T) {
 			}
 			continue
 		}
-		js := Emit(program, runtime)
+		js, reason := emitOrRefuse(program, runtime)
+		if reason != "" {
+			name, err := filepath.Rel("../..", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused = append(refused, name+": "+reason)
+			fmt.Printf("%s\t-\t-\t-\tREFUSED: %s\n", filepath.ToSlash(name), reason)
+			continue
+		}
 		counts := measureJS(js)
 		total.helpers += counts.helpers
 		if counts.nesting > total.nesting {
@@ -74,12 +108,20 @@ func TestEmitCorpusMetrics(t *testing.T) {
 				existing.nesting = counts.nesting
 			}
 		}
-		fmt.Printf("%s\t%d\t%d\t%d\n", filepath.Base(path), counts.helpers, counts.nesting, counts.bytes)
+		name, err := filepath.Rel("../..", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("%s\t%d\t%d\t%d\n", filepath.ToSlash(name), counts.helpers, counts.nesting, counts.bytes)
 	}
 	t.Logf("skipped %d source files that do not parse or check", skipped)
+	for _, refusal := range refused {
+		t.Logf("refused %s", refusal)
+	}
 	fmt.Printf("TOTAL\t%d\t%d\t%d\n", total.helpers, total.nesting, total.bytes)
 	fmt.Printf("EXISTING-CORPUS\t%d\t%d\t%d\n", existing.helpers, existing.nesting, existing.bytes)
 	fmt.Printf("LINEAR-PROGRAM\t%d\t%d\t%d\n", linearProgram.helpers, linearProgram.nesting, linearProgram.bytes)
+	fmt.Printf("REFUSED\t%d module(s) the emitter has no encoding for\n", len(refused))
 }
 
 // TestD40PureGoldensRunUnderNode runs the goldens that today's runtime can already
@@ -285,4 +327,20 @@ func maxDelimiterDepth(js string) int {
 		}
 	}
 	return maximum
+}
+
+// emitOrRefuse emits a checked program, or returns the reason the emitter
+// refused it. Only a deliberate refusal is caught: a defect in the emitter still
+// panics, so a corpus sweep cannot pass by swallowing a bug.
+func emitOrRefuse(program *checker.Program, runtime string) (js string, reason string) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case Unlowerable:
+			reason = r.Error()
+		default:
+			panic(r)
+		}
+	}()
+	return Emit(program, runtime), ""
 }
