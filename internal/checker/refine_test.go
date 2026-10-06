@@ -1,0 +1,308 @@
+package checker
+
+import (
+	"testing"
+
+	"quill/internal/types"
+)
+
+// A refined value is its base at run time, so it flows into the base freely; a
+// bare base value does not flow into the refined type. These are the two halves
+// of design.md#no-silent-casts's subtyping rule.
+func TestRefinedValueFlowsIntoItsBase(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+double : int -> int
+double = n -> n + n
+
+main = do {
+  x <- succeed(80),
+  match Port.check(x) {
+    Some { value: p } -> succeed(double(p)),
+    None -> succeed(0)
+  }
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a refined value must flow into its base: %v", diagnostics)
+	}
+}
+
+func TestUnrefinedValueRejectedIntoRefinedType(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+main = succeed(accept(3000))
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an int must not flow into a refined Port")
+	}
+	if !hasDiagnostic(diagnostics, "call", "Port needs p >= 0 and p < 65536") {
+		t.Fatalf("want the refinement diagnostic, got %v", diagnostics)
+	}
+}
+
+// Two refined types over the same base are different declarations: a value of
+// one does not flow into the other.
+func TestDistinctRefinedTypesDoNotFlowIntoEachOther(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Low = int where p -> p >= 0
+type High = int where p -> p <= 100
+
+useHigh : High -> int
+useHigh = p -> p
+
+main = do {
+  x <- succeed(80),
+  match Low.check(x) {
+    Some { value: p } -> succeed(useHigh(p)),
+    None -> succeed(0)
+  }
+}
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("a Low value must not flow into a High parameter")
+	}
+	if !hasDiagnostic(diagnostics, "call", "High needs p <= 100") {
+		t.Fatalf("want the refinement diagnostic naming High, got %v", diagnostics)
+	}
+}
+
+// The predicate must be bool: a non-bool predicate is rejected.
+func TestRefinedPredicateMustBeBool(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Bad = int where p -> p + 1
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("a non-bool refinement predicate must be rejected")
+	}
+	if !hasDiagnostic(diagnostics, "p", "must be bool") {
+		t.Fatalf("want the predicate type diagnostic, got %v", diagnostics)
+	}
+}
+
+// A refined parameter runs as its base inside an operator: `p + 1` with
+// p : Port is int arithmetic, so the one-line binding below checks (design.md#refined-types-are-nominal).
+func TestRefinedOperandWidensInOperators(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+next : Port -> int = p -> p + 1
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a refined operand must widen to its base: %v", diagnostics)
+	}
+}
+
+// A bare base value in a refined branch is refused, even when the other branch
+// is checked. The two branches join without direction, so the if is int, and
+// int meets the Port result at the lambda body: the diagnostic names the whole
+// if, which is neither a name nor a literal, as `this value`.
+func TestUncheckableBranchRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+pick : (bool, Port) -> Port
+pick = (b, p) -> if b then p else 70000
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an int branch into a Port result must be refused")
+	}
+	if !hasDiagnostic(diagnostics, "result", "this value is int, and Port needs p >= 0 and p < 65536. Check it: Port.check(n) returns Option<Port>.") {
+		t.Fatalf("want the value-naming diagnostic, got %v", diagnostics)
+	}
+}
+
+// Two checked branches keep the refinement: the if has type Port.
+func TestRefinedBranchesAccepted(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+choose : (bool, Port, Port) -> Port
+choose = (b, p, q) -> if b then p else q
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("two Port branches must keep the refinement: %v", diagnostics)
+	}
+}
+
+// A constructor field of refined type refuses a bare base value.
+func TestConstructorFieldRefusedWithoutCheck(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+type Conf = | MkConf { port: Port }
+
+bad : Conf = MkConf { port: 70000 }
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an int constructor field into a Port field must be refused")
+	}
+	if !hasDiagnostic(diagnostics, "port", "Port needs p >= 0 and p < 65536") {
+		t.Fatalf("want the refinement diagnostic, got %v", diagnostics)
+	}
+	if !hasDiagnostic(diagnostics, "port", "70000 is int, and Port needs p >= 0 and p < 65536. Check it: Port.check(70000) returns Option<Port>.") {
+		t.Fatalf("want the value-naming diagnostic, got %v", diagnostics)
+	}
+}
+
+// An array literal of bare base values is not an array of the refinement, and
+// a refinement inside a type argument is invariant (design.md#refined-types-are-nominal).
+func TestArrayElementRefusedWithoutCheck(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+ports : Array<Port> = [70000]
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an int element into Array<Port> must be refused")
+	}
+}
+
+func TestRefinedArraysAreInvariant(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+one : Array<Port> = []
+xs : Array<int> = one
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("Array<Port> must not flow into Array<int>")
+	}
+}
+
+// The checked value of Port.check flows into a Port parameter.
+func TestMatchOnCheckAccepted(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+main = succeed(match Port.check(80) {
+  Some { value: p } -> accept(p),
+  None -> 0
+})
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a checked Port must flow into a Port parameter: %v", diagnostics)
+	}
+}
+
+// Siblings join without direction: the order of array elements never decides
+// the verdict. A mixed array is Array<int> either way round; two Ports keep
+// the refinement.
+func TestArrayElementsJoinSymmetrically(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+forward : Port -> Array<int>
+forward = p -> [p, 1]
+
+backward : Port -> Array<int>
+backward = p -> [1, p]
+
+both : (Port, Port) -> Array<Port>
+both = (p, q) -> [p, q]
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("sibling elements must join the same type in any order: %v", diagnostics)
+	}
+	want := map[string]string{
+		"forward":  "Port -> Array<int>",
+		"backward": "Port -> Array<int>",
+		"both":     "(Port, Port) -> Array<Port>",
+	}
+	for _, binding := range program.Bindings {
+		wantType, ok := want[binding.Name]
+		if !ok {
+			continue
+		}
+		if got := types.Print(binding.Type); got != wantType {
+			t.Fatalf("%s : %s, want %s", binding.Name, got, wantType)
+		}
+		delete(want, binding.Name)
+	}
+	for name := range want {
+		t.Fatalf("no binding for %s", name)
+	}
+}
+
+// Siblings join without direction: an if with one refined and one bare branch
+// is int whichever branch comes first.
+func TestIfBranchesJoinSymmetrically(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+first : (bool, Port) -> int
+first = (b, p) -> if b then p else 70000
+
+second : (bool, Port) -> int
+second = (b, p) -> if b then 70000 else p
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("sibling branches must join the same type in any order: %v", diagnostics)
+	}
+}
+
+// The join is int in both branch orders, so the reversed pick is refused at
+// the Port result exactly like the original order.
+func TestReversedPickRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+pick : (bool, Port) -> Port
+pick = (b, p) -> if b then 70000 else p
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an int branch into a Port result must be refused in either order")
+	}
+	if !hasDiagnostic(diagnostics, "result", "this value is int, and Port needs p >= 0 and p < 65536. Check it: Port.check(n) returns Option<Port>.") {
+		t.Fatalf("want the value-naming diagnostic, got %v", diagnostics)
+	}
+}
+
+// Match arms join without direction: Port then int is int in both arm orders,
+// and a Port result refuses the joined int.
+func TestMatchArmsJoinSymmetrically(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+first : (bool, Port) -> int
+first = (b, p) -> match b {
+  true -> p,
+  false -> 0
+}
+
+second : (bool, Port) -> int
+second = (b, p) -> match b {
+  false -> 0,
+  true -> p
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("sibling arms must join the same type in any order: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+refused : (bool, Port) -> Port
+refused = (b, p) -> match b {
+  true -> p,
+  false -> 0
+}
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("joined int arms into a Port result must be refused")
+	}
+	if !hasDiagnostic(diagnostics, "result", "this value is int, and Port needs p >= 0 and p < 65536. Check it: Port.check(n) returns Option<Port>.") {
+		t.Fatalf("want the value-naming diagnostic, got %v", diagnostics)
+	}
+}

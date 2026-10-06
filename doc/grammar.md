@@ -48,9 +48,12 @@ This exception does not permit `main` in an expression, a type, or a field.
 ```
 do        provide   match     true      false
 type      alias     error     service   default  main
-let       rec       import    pub
+let       rec       import    pub       where    and      or       not
 Effect    never     int       string   bool   float   unit   bytes
 ```
+
+`where` is a reserved word and the refinement operator (P23a). `and`, `or` and
+`not` are reserved words and the boolean operators (P37a, P38).
 
 `foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
 reserved words. Each is a LowerName token that one production reads by its
@@ -85,6 +88,7 @@ P21  LabelType   ::= LowerName ":" Type
 P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type
 P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
+P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
 P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
                              [ "|" VarName ] "}"
@@ -94,6 +98,20 @@ P28  TypeName    ::= UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
                     | "unit" | "bytes" | "Ref" | "Map"
 ```
+
+A refined type is declared as the right side of a named type declaration (P14,
+P23a): `type Port = int where p -> p >= 0 and p < 65536`. The base `T` is a
+simple type, `x` is a binder, and the predicate `e` is an ordinary pure
+expression (`and`, `or`, `not`, comparisons, calls) over `x`. The binder `x` is
+in scope inside `e` and nowhere else, and it does not reach the base `T`. A
+function or union base is parenthesised, because the base is one simple type:
+`type F = (int -> int) where f -> f(0) > 0`. The checker binds the name `Port`
+to the refinement and gives the name a `check` value (design.md#no-silent-casts).
+
+`where` stands nowhere else. An inline refinement has no value that can enter
+it before the decider and facts slices, so `where` in any other type position
+is refused by the parser. Inline refinement returns with the facts slices
+(`bool where b -> b => P`).
 
 An application head may be a type variable (`f<a>`). At unification, matching
 `f<a>` with a declared constructor application binds `f` to that constructor
@@ -210,7 +228,7 @@ P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | Alias
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
-                    ( BracedFields | "|" Constructor { "|" Constructor } )
+                    ( BracedFields | "|" Constructor { "|" Constructor } | RefinedDecl )
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
@@ -603,9 +621,15 @@ P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
-P37  OpExpr        ::= Unary { BinOp Unary }
-P37a BinOp         ::= "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<" | "<=" | ">=" | ">"
-P38  Unary         ::= "-" Unary | Postfix
+P37  OpExpr        ::= OrExpr
+P37e OrExpr         ::= AndExpr { "or" AndExpr }
+P37a AndExpr        ::= NotExpr { "and" NotExpr }
+P37b NotExpr        ::= "not" NotExpr | CmpExpr
+P37c CmpExpr        ::= AddExpr { CmpOp AddExpr }
+P37d CmpOp          ::= "==" | "!=" | "<" | "<=" | ">" | ">="
+P37f AddExpr        ::= MulExpr { ("+" | "-" | "++") MulExpr }
+P37g MulExpr        ::= Unary { ("*" | "/") Unary }
+P38  Unary          ::= "-" NotExpr | Postfix
 P39  Postfix       ::= Atom { Suffix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
@@ -635,15 +659,25 @@ Expression precedence, tightest first:
 |---|---|---|
 | 1 | suffix: `(...)`, `{...}`, `.f` — P40 | left |
 | 2 | unary `-` — P38 | right |
-| 3 | `*` `/` — P9 | left |
-| 4 | `+` `-` `++` — P9 | left |
-| 5 | `==` `!=` `<` `<=` `>` `>=` — P9 | left |
-| 6 | `->` lambda — P31 | right |
+| 3 | `*` `/` — P37g | left |
+| 4 | `+` `-` `++` — P37f | left |
+| 5 | `==` `!=` `<` `<=` `>` `>=` — P37c | left |
+| 6 | `not` — P37b | right |
+| 7 | `and` — P37a | left |
+| 8 | `or` — P37e | left |
+| 9 | `->` lambda — P31 | right |
 
-P37 is a flat operator list on purpose: it is resolved by this table, and every
-row says left or right. No form is left to a reader's guess. Comparison does not
-chain: `a < b < c` parses as `(a < b) < c`, which is a type error unless the
+The cascade in P37 to P38 *is* the precedence: each level reads its operands
+from the level above it, so no row is left to a reader's guess. Comparison does
+not chain: `a < b < c` parses as `(a < b) < c`, which is a type error unless the
 middle is a `bool`.
+
+`and`, `or` and `not` are the boolean operators (design.md#fact-atoms). `or` binds loosest,
+`and` tighter, and `not` tighter still but looser than comparison: `not a == b`
+is `not (a == b)`, while `not a and b` is `(not a) and b`. They take `bool`
+operands and produce a `bool`. A `-` applies to a `not` expression, so
+`- not x` reads as `-(not x)`. They exist for refinement predicates but are
+ordinary operators anywhere an expression is written.
 
 A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
 not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a
@@ -1205,7 +1239,9 @@ one; a parser must not expect one.
 
 - **No `&&`, `||`, `!`.** A short-circuiting operator over Effects is a
   control-flow construct, and the language has one control-flow construct. Putting
-  it in the operator table would put semantics next to precedence.
+  it in the operator table would put semantics next to precedence. The word
+  operators `and`, `or` and `not` (P37a, P38) are pure boolean operators, not
+  short-circuiting: they evaluate both sides and take `bool` operands only.
 - **No positional payloads.** A constructor has named fields (P18, P19). One
   payload syntax serves ADTs, errors, records, and construction.
 - **No tuple types.** Two values travel as a record.
@@ -1498,7 +1534,7 @@ application; this amendment adds no parser-side arity rule.
 
 P24 and P14a use `<` and `>`; `[` and `]` stay punctuation (P8) with no production, so `m[0]` is
 still rejected at P12. Types and expressions are separate nonterminals: no production reaches both
-`Type` and `BinOp`, so `<` is never read two ways. There is no shift operator, so `>>` is not a
+`Type` and `CmpOp`, so `<` is never read two ways. There is no shift operator, so `>>` is not a
 token and nested applications need no space. `>=` is one token; P14a and P24 accept it as `>`
 followed by `=`, which `type T<a>= | Empty` needs. Witnesses are asserted in
 `internal/syntax/angle_test.go`.

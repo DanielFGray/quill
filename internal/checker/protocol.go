@@ -580,7 +580,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 			c.activePredicates = nil
 			expected := scheme.Type
 			body := c.inferExpected(method.Body, nil, expected)
-			c.unify(method.Span, method.Name, expected, body.Info().Type)
+			c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
 			unresolved := c.resolvePredicates(c.activePredicates, method.Span)
 			for _, predicate := range unresolved {
 				if !c.predicateEntailed(scheme.Predicates, predicate) {

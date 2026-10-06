@@ -47,6 +47,10 @@ const (
 	Do
 	Provide
 	Match
+	Where
+	And
+	Or
+	Not
 	True
 	False
 	Effect
@@ -120,7 +124,8 @@ var vocabulary = map[string]Kind{
 	"service": Service, "default": Default, "type": Type, "alias": Alias, "error": Error, "main": Main,
 	"let": Let, "rec": Rec, "in": In, "if": If, "then": Then, "else": Else, "import": Import, "pub": Pub,
 	"protocol": Protocol, "implement": Implement, "requires": Requires,
-	"do": Do, "provide": Provide, "match": Match, "true": True, "false": False,
+	"do": Do, "provide": Provide, "match": Match, "where": Where, "and": And, "or": Or, "not": Not,
+	"true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,

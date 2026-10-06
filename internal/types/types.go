@@ -350,6 +350,19 @@ type Apply struct {
 
 func (Apply) isType() {}
 
+// Refined is a nominal refined type (design.md#refined-types-are-nominal): a name the checker gives a base
+// type guarded by a predicate, `type Port = int where p -> p >= 0`. A value of a
+// refined type is its base at run time, and the only run-time check is inside
+// the refined type's check function, so the type itself carries only the name
+// and the base. The name is the nominal identity: unifying `Port` with `int`
+// fails, and a refinement inside a type argument is invariant.
+type Refined struct {
+	Name string
+	Base Type
+}
+
+func (Refined) isType() {}
+
 // ApplyVar is an application whose head is a type variable. Its arguments are
 // stored together, just like a named Apply, so f<a, b> has one representation.
 // Named constructors continue to use Apply, which retains declaration metadata.
@@ -434,6 +447,8 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
 	case RowCase:
 		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
+	case Refined:
+		return containsConstructor(t.Base, wanted, seen)
 	}
 	return false
 }
@@ -488,6 +503,9 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 	case ApplyVar:
 		o, ok := b.(ApplyVar)
 		return ok && a.Head == o.Head && sameArgs(a.Args, o.Args, seen)
+	case Refined:
+		o, ok := b.(Refined)
+		return ok && a.Name == o.Name && equal(a.Base, o.Base, seen)
 	case Func:
 		o, ok := b.(Func)
 		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen)

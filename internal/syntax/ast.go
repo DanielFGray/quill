@@ -7,6 +7,7 @@ import "quill/internal/types"
 // Every member remains a types.Type; there is no second tree of type syntax.
 type File struct {
 	Name         string
+	Source       string
 	Declarations []Decl
 	Unions       []Union
 }
@@ -213,6 +214,22 @@ type AliasDecl struct {
 	Params []types.Param
 	Target types.Type
 }
+
+// RefinedDecl is a named refined type: `type Port = int where p -> p >= 0`. The
+// base, binder and predicate are the refined type's own; the checker binds the
+// name to a Refined type carrying the base, and gives the name a `check` value,
+// `Port.check : int -> Option<Port>`, whose body is the predicate. The predicate
+// is an ordinary expression in the AST; the checker checks it once with the
+// binder bound to the base (design.md#no-silent-casts).
+type RefinedDecl struct {
+	Span      Span
+	Public    bool
+	Name      string
+	Params    []types.Param
+	Base      types.Type
+	Binder    string
+	Predicate Expr
+}
 type ErrorDecl struct {
 	Span   Span
 	Public bool
@@ -237,6 +254,7 @@ func (*TypeSig) declaration()       {}
 func (*ServiceDecl) declaration()   {}
 func (*TypeDecl) declaration()      {}
 func (*AliasDecl) declaration()     {}
+func (*RefinedDecl) declaration()   {}
 func (*ErrorDecl) declaration()     {}
 func (*ImportDecl) declaration()    {}
 func (*ForeignDecl) declaration()   {}

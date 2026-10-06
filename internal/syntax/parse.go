@@ -26,7 +26,7 @@ func parse(name, source string, reserved map[string][]types.Param) (*File, []Dia
 	}
 	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics,
 		stops: map[int]bool{}, constructors: constructors}
-	file := &File{Name: name}
+	file := &File{Name: name, Source: source}
 	for p.token().Kind != EOF {
 		start := p.mark()
 		p.scope++
@@ -702,6 +702,40 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		constructor := Constructor{Span: name.Span, Name: name.Text, Fields: fields}
 		return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{constructor}}, nil
 	}
+	if p.token().Kind != Pipe {
+		// A refined type declaration: `type Port = int where p -> p >= 0`. The
+		// base is a simple type read here, and the binder and predicate follow
+		// the `where`; this is the only place `where` stands (P14, P23a). A bare
+		// `type Port = int` names no constructors and no refinement, so it is
+		// not a declaration.
+		if startsSimpleType(p.token().Kind) {
+			base, err := p.readSimpleType(false)
+			if err != nil {
+				return nil, err
+			}
+			if p.token().Kind != Where {
+				return nil, p.fail("P14 TypeDecl", "a type declaration is a record, a constructor list, or a refined type")
+			}
+			p.pos++
+			binder, err := p.expect(LowerName, "P23a RefinedDecl")
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(Arrow, "P23a RefinedDecl"); err != nil {
+				return nil, err
+			}
+			predicate, err := p.readExpr()
+			if err != nil {
+				return nil, err
+			}
+			span := p.span(start)
+			if public {
+				span.Start = pubTok.Span.Start
+			}
+			return &RefinedDecl{Span: span, Public: public, Name: name.Text, Params: params, Base: base, Binder: binder.Text, Predicate: predicate}, nil
+		}
+		return nil, p.fail("P14 TypeDecl", "a type declaration is a record, a constructor list, or a refined type")
+	}
 	if _, err = p.expect(Pipe, "P14 TypeDecl"); err != nil {
 		return nil, err
 	}
@@ -838,6 +872,12 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
+	// `where` stands only on the right side of a named type declaration (P14,
+	// P23a): an inline refinement has no value that can enter it before the
+	// decider and facts slices, so one is refused wherever a type is written.
+	if p.token().Kind == Where {
+		return nil, p.fail("P14 TypeDecl", "where stands only on the right side of a named type declaration: write `type Name = T where x -> e`")
+	}
 	if p.match(Arrow) {
 		codomain, err := p.readType(false)
 		if err != nil {
@@ -893,6 +933,16 @@ func (p *parser) readFunctionTypeParams(row bool) ([]types.Type, []string, bool,
 		}
 		return params, names, true, nil
 	}
+}
+
+// startsSimpleType reports whether a token can begin a simple type, which is
+// what tells a type declaration apart from the refined-type alternative of P14.
+func startsSimpleType(kind Kind) bool {
+	switch kind {
+	case LBrace, LParen, LowerName, UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
+		return true
+	}
+	return false
 }
 
 func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
@@ -1126,7 +1176,7 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 	case Provide:
 		return p.readProvide()
 	}
-	return p.readBinary(1)
+	return p.readBinary(0)
 }
 
 func (p *parser) readLambdaParams() ([]Binding, bool) {
@@ -1221,7 +1271,7 @@ func (p *parser) readIfExpr() (Expr, *Diagnostic) {
 }
 
 func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
-	left, err := p.readUnary()
+	left, err := p.readUnaryOrNot(minimum)
 	if err != nil {
 		return nil, err
 	}
@@ -1242,29 +1292,49 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 
 func binaryRank(kind Kind) int {
 	switch kind {
-	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
+	case Or:
+		return 0
+	case And:
 		return 1
-	case Plus, Minus, Concat:
+	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
 		return 2
-	case Star, Slash:
+	case Plus, Minus, Concat:
 		return 3
+	case Star, Slash:
+		return 4
 	}
-	return 0
+	return -1
 }
 
 func (p *parser) readUnary() (Expr, *Diagnostic) {
-	var operators []Token
-	for p.token().Kind == Minus {
-		operators = append(operators, p.take())
+	if p.token().Kind == Minus {
+		operator := p.take()
+		// `-` stays a tight prefix over whatever follows, including a `not`
+		// expression, so `- not x` still reads as `-(not x)`.
+		operand, err := p.readUnaryOrNot(binaryRank(Equal))
+		if err != nil {
+			return nil, err
+		}
+		return &Unary{ExprInfo: p.info(operator.Span.Start, operand.Info().Span.End), Operator: Minus, Operand: operand}, nil
 	}
-	value, err := p.readPostfix()
-	if err != nil {
-		return nil, err
+	return p.readPostfix()
+}
+
+// readUnaryOrNot parses one operand of a binary operator: a unary expression,
+// or a `not` expression when the surrounding precedence admits one. `not` is
+// looser than comparison and tighter than `and` (design.md#fact-atoms), so an operand read at
+// comparison level or looser takes a `not`, while an arithmetic or comparison
+// operand does not: `not a == b` is `not (a == b)`, and `a - not b` is refused.
+func (p *parser) readUnaryOrNot(minimum int) (Expr, *Diagnostic) {
+	if p.token().Kind == Not && minimum <= binaryRank(Equal) {
+		operator := p.take()
+		operand, err := p.readBinary(binaryRank(Equal))
+		if err != nil {
+			return nil, err
+		}
+		return &Unary{ExprInfo: p.info(operator.Span.Start, operand.Info().Span.End), Operator: Not, Operand: operand}, nil
 	}
-	for i := len(operators) - 1; i >= 0; i-- {
-		value = &Unary{ExprInfo: p.info(operators[i].Span.Start, value.Info().Span.End), Operator: Minus, Operand: value}
-	}
-	return value, nil
+	return p.readUnary()
 }
 
 func (p *parser) readPostfix() (Expr, *Diagnostic) {

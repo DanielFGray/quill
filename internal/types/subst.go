@@ -360,6 +360,8 @@ func (m *typeMapper) mapType(t Type) Type {
 		source = node.parts
 		node.parts = make([]Type, len(source))
 		parts, result = node.parts, node
+	case Refined:
+		return Refined{Name: node.Name, Base: m.mapType(node.Base)}
 	default:
 		return t
 	}
@@ -647,6 +649,8 @@ func walkType(t Type, visit func(Type)) {
 			children = node.parts
 		case RowCase:
 			children = node.parts
+		case Refined:
+			children = []Type{node.Base}
 		}
 		for _, child := range children {
 			walk(child)

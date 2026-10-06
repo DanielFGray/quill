@@ -353,6 +353,13 @@ func (e *emitter) file(program *checker.Program) {
 	e.emitterImports = map[string]bool{}
 
 	first := true
+	for _, refined := range program.RefinedTypes {
+		if !first {
+			e.str("\n")
+		}
+		first = false
+		e.emitRefinedType(refined)
+	}
 	for _, group := range program.Order {
 		for _, name := range group {
 			if bind, ok := bindings[name]; ok && bind.Value != nil {
@@ -1759,6 +1766,9 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		}
 		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
 	case *checker.Unary:
+		if n.Operator == syntax.Not {
+			return "!" + e.parenthesize(e.jsOperand(n.Operand, stmts))
+		}
 		return "(-" + e.parenthesize(e.jsOperand(n.Operand, stmts)) + ")"
 	case *checker.Binary:
 		return e.binary(n, stmts)
@@ -2443,6 +2453,10 @@ func jsBinaryOperator(op syntax.Kind) (string, int, bool) {
 		return ">", 1, true
 	case syntax.GreaterEqual:
 		return ">=", 1, true
+	case syntax.And:
+		return "&&", 0, true
+	case syntax.Or:
+		return "||", -1, true
 	}
 	return "", 0, false
 }

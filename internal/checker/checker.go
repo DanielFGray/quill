@@ -195,6 +195,18 @@ type Program struct {
 	Foreign         []ForeignBinding // every `import foreign` member, in source order
 	DefaultLayers   []Layer
 	HostServices    []HostService
+	// RefinedTypes are the named refined types the emitter writes a `check`
+	// function for, in declaration order.
+	RefinedTypes []RefinedType
+}
+
+// RefinedType is one named refined type handed to the emitter: its name, its
+// base, and the predicate already checked with the binder bound to the base.
+type RefinedType struct {
+	Name      string
+	Base      types.Type
+	Binder    string
+	Predicate Expr // checked predicate, binder as a free name
 }
 
 // CheckedImplementation contains method bodies after type checking and
@@ -276,6 +288,7 @@ func fieldOrder(fields []syntax.TypeField) []string {
 
 type Checker struct {
 	file                    string
+	source                  string // the file's text, for value and predicate source spans
 	u                       *types.Unifier
 	fresh                   int
 	env                     map[string]types.Type
@@ -289,6 +302,7 @@ type Checker struct {
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
 	aliases                 map[string]aliasInfo
+	refinements             map[string]refinementInfo
 	writtenAliases          map[string][]string
 	unionMembers            map[string][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
@@ -309,6 +323,19 @@ type serviceInfo struct {
 	defaultLayer string
 	typ          types.Type
 	span         syntax.Span
+}
+
+// refinementInfo is one named refined type collected before checking: its base,
+// the binder the predicate reads, and the parser's predicate expression. The
+// checker checks the predicate once and keeps the checked form for the
+// emitter's check function; diagnostics print the predicate from its source
+// span, keyed here by the type's name.
+type refinementInfo struct {
+	base      types.Type
+	binder    string
+	predicate syntax.Expr
+	checked   Expr // predicate checked with the binder bound to the base
+	span      syntax.Span
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
@@ -332,7 +359,7 @@ func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{},
@@ -370,6 +397,149 @@ func (c *Checker) unifyRule(span syntax.Span, name, rule string, a, b types.Type
 		return false
 	}
 	return true
+}
+
+// flow checks that the value v, of inferred type actual, meets the expected
+// type (design.md#refined-types-are-nominal). A refined type is nominal during inference: unifying `Port`
+// with `int` fails, and a refinement inside a type argument is invariant. The
+// subtype rule lives here, and every point where a value meets an expected
+// type calls here: a call argument, an operator operand, a binding's declared
+// type, a constructor field, and a lambda body against its declared result.
+// Two sibling values with no direction between them combine with join instead.
+// Symmetric unification, where either side is still unknown, stays unify. A
+// refined actual R against its expected base widens, because a refined value
+// is its base at run time. Any other actual against an expected refined R is
+// the refinement diagnostic, which names the value, the predicate from its
+// source span, and the `R.check` escape.
+func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
+	expected, actual = c.u.Resolve(expected), c.u.Resolve(actual)
+	if _, ok := expected.(types.Var); ok {
+		return c.unify(span, name, expected, actual)
+	}
+	if _, ok := actual.(types.Var); ok {
+		return c.unify(span, name, expected, actual)
+	}
+	if r, ok := expected.(types.Refined); ok {
+		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
+			return true
+		}
+		c.report(span, name, c.refinementMessage(r, actual, value), nil, nil)
+		return false
+	}
+	if a, ok := actual.(types.Refined); ok {
+		return c.unify(span, name, expected, c.u.Resolve(a.Base))
+	}
+	return c.unify(span, name, expected, actual)
+}
+
+// join combines the types of two sibling values with no direction between
+// them: two if branches, two match arms, two array elements (design.md#refined-types-are-nominal). It is
+// symmetric: join(a, b) and join(b, a) give the same type and the same
+// diagnostics. Two refined types with the same name give that refined type.
+// If either side is refined and the two are not the same refined type, the
+// result is the join of their bases: the bases unify, and the result is the
+// base, because a refined value is its base at run time, so widening siblings
+// to their common base is sound. Otherwise the two unify, and the result is
+// the unified type.
+func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Type {
+	a, b = c.u.Resolve(a), c.u.Resolve(b)
+	// Symmetric unification, where either side is still unknown, stays unify:
+	// the unknown takes the other's type, refinement included.
+	if _, ok := a.(types.Var); ok {
+		c.unify(span, name, a, b)
+		return c.u.Resolve(a)
+	}
+	if _, ok := b.(types.Var); ok {
+		c.unify(span, name, a, b)
+		return c.u.Resolve(a)
+	}
+	if ar, ok := a.(types.Refined); ok {
+		if br, ok := b.(types.Refined); ok && br.Name == ar.Name {
+			return a
+		}
+		other := b
+		if br, ok := b.(types.Refined); ok {
+			other = c.u.Resolve(br.Base)
+		}
+		c.unify(span, name, c.u.Resolve(ar.Base), other)
+		return c.u.Resolve(ar.Base)
+	}
+	if br, ok := b.(types.Refined); ok {
+		c.unify(span, name, a, c.u.Resolve(br.Base))
+		return c.u.Resolve(br.Base)
+	}
+	c.unify(span, name, a, b)
+	return c.u.Resolve(a)
+}
+
+// refinementBase reads through a refined type to its base: a refined operand
+// runs as its base value, so an operator reads the base to decide the result.
+func (c *Checker) refinementBase(t types.Type) types.Type {
+	if r, ok := c.u.Resolve(t).(types.Refined); ok {
+		return c.u.Resolve(r.Base)
+	}
+	return c.u.Resolve(t)
+}
+
+// widenedOperands reads two operator operands through any refinement: a
+// refined operand runs as its base value, so the pair is decided on bases.
+// Operands without a refinement pass through untouched, keeping the exact
+// types unification reports on.
+func (c *Checker) widenedOperands(left, right types.Type) (types.Type, types.Type) {
+	if _, ok := c.u.Resolve(left).(types.Refined); ok {
+		left = c.refinementBase(left)
+	}
+	if _, ok := c.u.Resolve(right).(types.Refined); ok {
+		right = c.refinementBase(right)
+	}
+	return left, right
+}
+
+// valueText names the value a diagnostic is about: the expression's source
+// text when it is a name or a literal, else "this value". The check argument is
+// the same text, or "n" when the value has no text to reuse.
+func (c *Checker) valueText(value syntax.Expr) (naming, check string) {
+	if value != nil {
+		switch v := value.(type) {
+		case *syntax.Name:
+			return v.Text, v.Text
+		case *syntax.Literal:
+			if text := c.sourceSlice(v.Info().Span); text != "" {
+				return text, text
+			}
+			return v.Value, v.Value
+		}
+	}
+	return "this value", "n"
+}
+
+// sourceSlice reads one span back out of the file being checked. Spans outside
+// the source read as empty, so a diagnostic never slices out of range.
+func (c *Checker) sourceSlice(span syntax.Span) string {
+	start, end := span.Start.Offset, span.End.Offset
+	if start < 0 || end < start || end > len(c.source) {
+		return ""
+	}
+	return c.source[start:end]
+}
+
+// predicateText prints one named refined type's predicate from its source
+// span, which the refinement table holds keyed by the type's name.
+func (c *Checker) predicateText(name string) string {
+	info, ok := c.refinements[name]
+	if !ok || info.predicate == nil {
+		return ""
+	}
+	return c.sourceSlice(info.predicate.Info().Span)
+}
+
+// refinementMessage names the refined type, its predicate and the check escape:
+// `70000 is int, and Port needs p >= 0 and p < 65536. Check it:
+// Port.check(70000) returns Option<Port>.`
+func (c *Checker) refinementMessage(r types.Refined, actual types.Type, value syntax.Expr) string {
+	naming, check := c.valueText(value)
+	predicate := c.predicateText(r.Name)
+	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
 }
 func (c *Checker) installBuiltins() {
 	refParameter := types.Param{}
@@ -450,6 +620,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	withPrelude := *file
 	withPrelude.Declarations = append(slices.Clone(syntax.Prelude()), file.Declarations...)
 	file = &withPrelude
+	c.source = file.Source
 	c.currentDeclarations = file.Declarations
 	for _, declaration := range file.Declarations {
 		if alias, ok := declaration.(*syntax.AliasDecl); ok {
@@ -501,6 +672,22 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				seenParams[p.Name] = true
 			}
+		case *syntax.RefinedDecl:
+			c.declare(d.Name, d.Span)
+			c.typeParams[d.Name] = d.Params
+			seenParams := map[string]bool{}
+			for _, p := range d.Params {
+				if seenParams[p.Name] {
+					c.report(d.Span, p.Name, "S12: duplicate type parameter", nil, nil)
+				}
+				seenParams[p.Name] = true
+			}
+			base := c.expandAliases(d.Base)
+			refined := types.Refined{Name: d.Name, Base: base}
+			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, span: d.Span}
+			c.env[d.Name] = types.Record(types.Row(
+				types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{refined}})},
+			))
 		case *syntax.ValueDecl:
 			c.declare(d.Name, d.Span)
 			if d.Type != nil {
@@ -581,6 +768,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Type, d.Span)
 		case *syntax.AliasDecl:
 			c.validateType(d.Target, d.Span)
+		case *syntax.RefinedDecl:
+			c.validateType(d.Base, d.Span)
+			c.checkRefinedDecl(d)
 		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
 		case *syntax.ForeignDecl:
@@ -723,6 +913,17 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
 	}
 	program := &Program{Implementations: implementations, Foreign: c.resolvedForeign()}
+	for _, d := range file.Declarations {
+		refined, ok := d.(*syntax.RefinedDecl)
+		if !ok {
+			continue
+		}
+		info := c.refinements[refined.Name]
+		if info.checked != nil {
+			c.resolveTypes(info.checked)
+		}
+		program.RefinedTypes = append(program.RefinedTypes, RefinedType{Name: refined.Name, Base: info.base, Binder: info.binder, Predicate: info.checked})
+	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
 	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)
@@ -851,13 +1052,13 @@ func labelsOf(services []LayerService) []string {
 func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.activePredicates = nil
 	if m, ok := decl.(*syntax.MainDecl); ok {
-		c.env["main"] = m.Type
-		e := c.inferExpected(m.Body, nil, m.Type)
-		if !c.unify(m.Span, "main", m.Type, e.Info().Type) {
+		c.env["main"] = c.expandAliases(m.Type)
+		e := c.inferExpected(m.Body, nil, c.env["main"])
+		if !c.flow(m.Span, "main", c.env["main"], e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
 		}
-		c.closeEffects(m.Span, "main", m.Type)
-		t := c.u.Resolve(m.Type)
+		c.closeEffects(m.Span, "main", c.env["main"])
+		t := c.u.Resolve(c.env["main"])
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
 		}
@@ -885,8 +1086,11 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if sig, ok := c.signatures[name]; ok {
 		t = sig
 	}
+	// Declared types name refinements through their constructors; expand them
+	// here so inference meets Refined, not the unexpanded application.
+	t = c.expandAliases(t)
 	e := c.inferExpected(body, nil, t)
-	if !c.unify(span, name, t, e.Info().Type) {
+	if !c.flow(span, name, t, e.Info().Type, body) {
 		c.retainWrittenAliases(name)
 	}
 	c.simplifyEffects(span, name, t)
@@ -1314,6 +1518,10 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 			c.validateTypeStructureWithArity(part, span, allowPartial)
 		}
 		c.validateTypeStructureWithArity(x.Result(), span, allowPartial)
+	case types.Refined:
+		// A use of a named refined type validates its base here; the predicate
+		// is checked once at the declaration, not again at every use.
+		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
 	case types.RecordType:
 		c.validateTypeStructureWithArity(x.Row(), span, allowPartial)
 	case types.RowExtend:
@@ -1356,6 +1564,27 @@ func flattenRecordType(row types.RowExtend) ([]types.Entry, types.Type) {
 	}
 }
 
+// checkPredicate checks one named refined type's predicate with the binder
+// bound to the base type. The predicate is the parser's expression, held in
+// the AST and checked once here; it must have type bool, which also rules out
+// an Effect atom in this slice. It returns the checked predicate expression,
+// whose binder is a free name; the emitter's check function keeps it.
+func (c *Checker) checkPredicate(base types.Type, binder string, predicate syntax.Expr, span syntax.Span) Expr {
+	checked := c.infer(predicate, map[string]types.Type{binder: base})
+	if !types.Equal(c.u.Resolve(checked.Info().Type), types.Bool) {
+		c.report(span, binder, "refinement predicate must be bool, got "+types.Print(c.u.Resolve(checked.Info().Type)), nil, nil)
+	}
+	return checked
+}
+
+// checkRefinedDecl checks a named refined type's predicate and keeps the checked
+// form so the emitter can write the type's check function.
+func (c *Checker) checkRefinedDecl(d *syntax.RefinedDecl) {
+	info := c.refinements[d.Name]
+	info.checked = c.checkPredicate(info.base, info.binder, info.predicate, d.Span)
+	c.refinements[d.Name] = info
+}
+
 func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[string]types.Type) {
 	replacements := map[string]types.Type{}
 	for _, p := range c.typeParams[con.parent] {
@@ -1389,6 +1618,8 @@ func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Typ
 		return types.Member(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
 	case types.RowCase:
 		return types.Case(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
+	case types.Refined:
+		return types.Refined{Name: x.Name, Base: replaceTypeVars(x.Base, replacements)}
 	}
 	return t
 }
@@ -1414,6 +1645,8 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 		return types.Member(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
 	case types.RowCase:
 		return types.Case(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
+	case types.Refined:
+		return types.Refined{Name: x.Name, Base: c.rigid(x.Base, owner, params)}
 	}
 	return t
 }
@@ -1475,7 +1708,18 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expe
 			names[i] = p.Name
 		}
 		body := c.inferExpected(lambda.Body, child, bodyExpected)
-		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: types.NamedFunction(parameterTypes, names, body.Info().Type)}, Parameters: names, Body: body}
+		// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
+		// widens to a base result, and any other value meets a refined result
+		// only through R.check. On either verdict the node's result is the
+		// declared one, so the binding's own flow reports nothing twice.
+		resultType := body.Info().Type
+		if bodyExpected != nil {
+			if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
+				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
+				resultType = c.u.Resolve(bodyExpected)
+			}
+		}
+		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: types.NamedFunction(parameterTypes, names, resultType)}, Parameters: names, Body: body}
 	}
 	return c.infer(x, local)
 }
@@ -1579,7 +1823,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					continue
 				}
 			}
-			c.unify(arg.Info().Span, "call", parameters[i], av.Info().Type)
+			c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg)
 		}
 		return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 	case *syntax.Construct:
@@ -1621,7 +1865,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			if ft == nil {
 				c.report(f.Span, f.Name, "unknown constructor field", nil, nil)
 			} else {
-				c.unify(f.Span, f.Name, ft, v.Info().Type)
+				c.flow(f.Span, f.Name, ft, v.Info().Type, f.Value)
 			}
 		}
 		ordered := make([]RecordField, 0, len(fields))
@@ -1771,9 +2015,13 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 	case *syntax.Unary:
 		v := c.infer(n.Operand, local)
-		out := c.u.Resolve(v.Info().Type)
+		if n.Operator == syntax.Not {
+			c.flow(n.Span, "not", types.Bool, v.Info().Type, n.Operand)
+			return &Unary{ExprInfo: info(types.Bool), Operator: n.Operator, Operand: v}
+		}
+		out := c.refinementBase(v.Info().Type)
 		if !types.Equal(out, types.Float) {
-			c.unify(n.Span, "unary", out, types.Int)
+			c.flow(n.Span, "unary", types.Int, v.Info().Type, n.Operand)
 			out = types.Int
 		}
 		return &Unary{ExprInfo: info(out), Operator: n.Operator, Operand: v}
@@ -1783,28 +2031,36 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		var out types.Type = c.freshType()
 		switch n.Operator {
 		case syntax.Plus, syntax.Minus, syntax.Star:
-			c.unify(n.Span, "operator", l.Info().Type, r.Info().Type)
-			lt := c.u.Resolve(l.Info().Type)
-			if types.Equal(lt, types.Float) {
+			// A refined operand runs as its base, so the pair is read through
+			// the refinement before it is unified (design.md#refined-types-are-nominal).
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			if types.Equal(c.u.Resolve(lt), types.Float) {
 				out = types.Float
 			} else {
 				c.unify(n.Span, "operator", lt, types.Int)
 				out = types.Int
 			}
 		case syntax.Slash:
-			c.unify(n.Span, "operator", l.Info().Type, types.Float)
-			c.unify(n.Span, "operator", r.Info().Type, types.Float)
+			c.flow(n.Span, "operator", types.Float, l.Info().Type, n.Left)
+			c.flow(n.Span, "operator", types.Float, r.Info().Type, n.Right)
 			out = types.Float
 		case syntax.Concat:
-			c.unify(n.Span, "operator", l.Info().Type, types.String)
-			c.unify(n.Span, "operator", r.Info().Type, types.String)
+			c.flow(n.Span, "operator", types.String, l.Info().Type, n.Left)
+			c.flow(n.Span, "operator", types.String, r.Info().Type, n.Right)
 			out = types.String
 		case syntax.Equal, syntax.NotEqual:
-			c.unify(n.Span, "operator", l.Info().Type, r.Info().Type)
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			out = types.Bool
+		case syntax.And, syntax.Or:
+			c.flow(n.Span, "operator", types.Bool, l.Info().Type, n.Left)
+			c.flow(n.Span, "operator", types.Bool, r.Info().Type, n.Right)
 			out = types.Bool
 		default:
-			c.unify(n.Span, "operator", l.Info().Type, r.Info().Type)
-			left := c.u.Resolve(l.Info().Type)
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			left := c.u.Resolve(lt)
 			if !types.Equal(left, types.Float) && !types.Equal(left, types.Int) {
 				c.unify(n.Span, "operator", left, types.Int)
 			}
@@ -1857,10 +2113,12 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		c.unify(n.Condition.Info().Span, "if condition", condition.Info().Type, types.Bool)
 		thenBranch := c.infer(n.Then, local)
 		elseBranch := c.infer(n.Else, local)
-		c.unify(n.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
-		return &If{ExprInfo: info(thenBranch.Info().Type), Condition: condition, Then: thenBranch, Else: elseBranch}
+		// Two branches are siblings with no direction between them: their
+		// types join, and the joined type is the if's (design.md#refined-types-are-nominal).
+		joined := c.join(n.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
+		return &If{ExprInfo: info(joined), Condition: condition, Then: thenBranch, Else: elseBranch}
 	case *syntax.Array:
-		element := c.freshType()
+		var element types.Type = c.freshType()
 		values := make([]ArrayElement, 0, len(n.Elements))
 		for _, item := range n.Elements {
 			value := c.infer(item.Value, local)
@@ -1868,7 +2126,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			if item.Spread {
 				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
 			} else {
-				c.unify(item.Value.Info().Span, "array element", element, value.Info().Type)
+				// Elements are siblings with no direction between them: each
+				// one joins the accumulated element type (design.md#refined-types-are-nominal).
+				element = c.join(item.Value.Info().Span, "array element", element, value.Info().Type)
 			}
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
@@ -2271,7 +2531,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 			if result == nil {
 				result = ba
 			} else {
-				c.unify(arm.Span, "match result", result, ba)
+				result = c.join(arm.Span, "match result", result, ba)
 			}
 			errRows = append(errRows, be)
 			reqRows = append(reqRows, br)
@@ -2284,11 +2544,11 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) E
 		lr, le, la, leftEffect := c.effectRows(result)
 		rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
 		if leftEffect && rightEffect {
-			c.unify(arm.Span, "match result", la, ra)
-			result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), la)
+			joined := c.join(arm.Span, "match result", la, ra)
+			result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), joined)
 			return
 		}
-		c.unify(arm.Span, "match result", result, body.Info().Type)
+		result = c.join(arm.Span, "match result", result, body.Info().Type)
 	}
 	// Coverage is decided once every arm's pattern is a case of the scrutinee's
 	// type. A pattern the checker has already refused is not a case of anything, so

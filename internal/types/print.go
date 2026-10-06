@@ -103,6 +103,8 @@ func (p *printer) typeString(t Type, need int) string {
 		}
 		b.WriteByte('>')
 		return parenthesise(b.String(), precApply, need)
+	case Refined:
+		return parenthesise(t.Name, precApply, need)
 	case Func:
 		key := nodeKey(t)
 		if !p.enter(key) {

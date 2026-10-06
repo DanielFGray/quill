@@ -116,6 +116,7 @@ var productionCases = []productionCase{
 	{"P22", "x:(int, string)->bool", "signature x=(int, string) -> bool"},
 	{"P22a", "x:(left:int, string)->bool", "signature x=(int, string) -> bool"},
 	{"P23", "x:string", "signature x=string"},
+	{"P23a", "type Port = int where p -> p >= 0", "refined Port=int where p -> >=(name(p),int(0))"},
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
@@ -133,7 +134,13 @@ var productionCases = []productionCase{
 	{"P35", "x=do{}", "value x=do[]"},
 	{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
 	{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
-	{"P37a", "x=a*b", "value x=*(name(a),name(b))"},
+	{"P37a", "x=a and b", "value x=and(name(a),name(b))"},
+	{"P37b", "x=not a", "value x=not(name(a))"},
+	{"P37c", "x=a==b", "value x===(name(a),name(b))"},
+	{"P37d", "x=a<b", "value x=<(name(a),name(b))"},
+	{"P37e", "x=a or b", "value x=or(name(a),name(b))"},
+	{"P37f", "x=a-b", "value x=-(name(a),name(b))"},
+	{"P37g", "x=a*b", "value x=*(name(a),name(b))"},
 	{"P38", "x=-5", "value x=-(int(5))"},
 	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
 	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
@@ -164,8 +171,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 92 {
-		t.Fatalf("have %d cases, want 92", len(productionCases))
+	if len(productionCases) != 99 {
+		t.Fatalf("have %d cases, want 99", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1018,6 +1025,12 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub alias "
 			}
 			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+describeType(d.Target, file))
+		case *syntax.RefinedDecl:
+			prefix := "refined "
+			if d.Public {
+				prefix = "pub refined "
+			}
+			parts = append(parts, prefix+d.Name+"="+describeType(d.Base, file)+" where "+d.Binder+" -> "+describeExpr(d.Predicate))
 		case *syntax.ProtocolDecl:
 			var params []string
 			for _, param := range d.Params {

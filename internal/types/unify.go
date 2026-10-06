@@ -102,6 +102,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		parts = node.parts
 	case RowCase:
 		parts = node.parts
+	case Refined:
+		parts = []Type{node.Base}
 	case Primitive, RowEmpty:
 		return nil
 	default:
@@ -115,6 +117,9 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	}
 	if _, ok := t.(Func); ok {
 		expectedParts = 2
+	}
+	if _, ok := t.(Refined); ok {
+		expectedParts = 1
 	}
 	if !namedApp && !variableApp && len(parts) < expectedParts {
 		return u.mismatch("incomplete function or row node")
@@ -196,6 +201,19 @@ func (u *Unifier) unify(left, right Type) error {
 		if other, ok := right.(Apply); ok {
 			return u.unifyApply(app, other)
 		}
+	}
+	// A refined type is nominal (design.md#refined-types-are-nominal): it unifies only with itself, the same
+	// name, and never with its base. Widening to the base is the checker's flow
+	// rule, not unification.
+	if refined, ok := left.(Refined); ok {
+		other, ok := right.(Refined)
+		if ok && other.Name == refined.Name {
+			return nil
+		}
+		return u.mismatch(refined.Name + " is a refined type and does not unify with " + Print(right))
+	}
+	if _, ok := right.(Refined); ok {
+		return u.mismatch("one is a refined type and the other is not")
 	}
 	if u.seenPair(left, right) {
 		return nil

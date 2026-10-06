@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: refine-unchecked
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Port needs p >= 0 and p < 65536
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#no-silent-casts. An int read from a host service flows into a function that takes Port without a check, which the checker refuses and names the escape.
+
+type Port = int where p -> p >= 0 and p < 65536
+
+service network : { nextPort: unit -> int }
+
+accept : Port -> int
+accept = p -> p
+
+main = do {
+  n <- network.nextPort(),
+  succeed(accept(n))
+}

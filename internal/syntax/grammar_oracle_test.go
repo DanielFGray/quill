@@ -296,7 +296,7 @@ func sortedHostNames(m map[string]hostContext) []string {
 // To keep the count finite and small, an alternation of single tokens stands for
 // all its members with its first member plus any member a mutation added. That is
 // a bound on the language explored, recorded here rather than hidden: the members
-// of P29 ReservedType, P37a BinOp and P48 PatternName past the first are not
+// of P29 ReservedType, P37d CmpOp and P48 PatternName past the first are not
 // separately enumerated.
 type generator struct {
 	rules  map[string]*ebnf
