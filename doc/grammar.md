@@ -667,7 +667,7 @@ base grammar's parenthesis requirement.
 
 `let a = e, b = f(a) in body` evaluates bindings in order, so `b` sees `a`.
 Local bindings are monomorphic: uses share the one inferred type. The choice
-follows Kennedy and Vytiniotis et al., ["Let should not be generalised"](https://dl.acm.org/doi/10.1145/1863543.1863548)
+follows Vytiniotis, Peyton Jones and Schrijvers, ["Let should not be generalised"](https://doi.org/10.1145/1708016.1708023)
 (TLDI 2010); it keeps local inference predictable and avoids introducing
 polymorphic schemes for every expression scope. A local value does not carry a
 protocol constraint (design.md#bare-method-binding), just as a top-level value binding does not.

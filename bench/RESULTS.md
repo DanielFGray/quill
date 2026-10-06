@@ -570,5 +570,6 @@ load 2.8.
   machine, and `node --check` shows the difference is not parsing. `types.quill` has 11 groups
   and 202 states.
 
-Decision (project lead): the mechanical machine is rejected on size. See
+Decision: the mechanical machine is rejected on size. Execution is at parity, so its only
+effect is to double the compressed bundle, against `doc/design.md#speed-and-size-first`. See
 `doc/design.md#stack-safe-recursion`.

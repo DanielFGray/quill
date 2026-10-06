@@ -14,16 +14,22 @@ An entry holds three things:
 
 1. **The rule:** what the language does.
 2. **The reason:** why, in the fewest sentences that still convince.
-3. **The source:** the paper, language or measurement it rests on.
+3. **The evidence:** a paper, a shipped implementation in another language (named by
+   its file or version), or a measurement of ours in `bench/`. A person's preference is
+   not evidence, whoever holds it.
 
 Other content goes where it belongs. A measurement keeps its headline number here and
 its full record in `bench/RESULTS.md`. A rejected alternative stays only when a reader
 would otherwise propose it again. What is built, blocked or next is in prog and in the
 generated `doc/features.md`, never here.
 
-"(project lead)" marks a decision that the project lead chose. AI coding agents write
-most of Quill, and an entry without the mark records a choice that an agent derived
-from a rule it was authorised to apply.
+An entry with no evidence says **Unsourced** and names the paper or measurement that
+would settle it. Such an entry is provisional (AGENTS.md, "A feature nobody has
+stress-tested is not load-bearing"), and prog tracks the work to source it. An entry
+that follows from other entries names them; it is as strong as they are.
+
+Section 1 is different. It states the goals, which are not argued: every other entry is
+judged against them.
 
 Each entry has a name anchor, such as `#refined-types-are-nominal`. Code, tests and
 other documents cite an entry as `design.md#refined-types-are-nominal`. A name stays
@@ -68,7 +74,8 @@ The evidence, read from the Effect repository at tag effect@4.0.0:
 
 Pure data belongs to Quill: exact types, ADTs and exhaustive matching. Everything that
 touches the host crosses a typed declaration, so the cost of interop is paid once for
-each declaration, not once for each value. [Type-directed
+each declaration, not once for each value, as Gleam's `@external`, ReScript's `external`
+and PureScript's `foreign import` each type a host value once. [Type-directed
 emission](#type-directed-emission) and [the JavaScript import rules](#import-javascript)
 let most shapes cross unchanged.
 
@@ -77,7 +84,7 @@ string-keyed Context) and some of its good design.
 
 <a id="target-programs"></a>
 
-### Target programs measure the language (project lead)
+### Target programs measure the language
 
 The goal is a language that matches Effect 4 in semantics and performance, so that
 Effect-TS in the playground can be replaced with Quill. Three programs measure it:
@@ -99,7 +106,7 @@ Effect-TS in the playground can be replaced with Quill. Three programs measure i
 
 The game's renderer and `examples/webgl` measure the designs for foreign imports and
 services: opaque handles, methods, constants, nullable returns, overloads, typed arrays,
-and hundreds of effectful calls per frame (project lead).
+and hundreds of effectful calls per frame.
 
 <a id="acceptance-test"></a>
 
@@ -130,7 +137,7 @@ row and the checked boundary. Gleam's error messages set the bar for ours.
 
 <a id="speed-and-size-first"></a>
 
-### The emitter optimises for speed and size first (project lead)
+### The emitter optimises for speed and size first
 
 The order is: runtime speed and bundle size, then readable and writable Quill source,
 then readable emitted JavaScript. Readable output is given up whenever it costs speed or
@@ -200,13 +207,17 @@ type](#r-is-a-record).
 ### R is contravariant where an effect consumes it
 
 R is covariant only where an effect produces it, as a layer produces its services. E is
-covariant.
+covariant. R is an input, and a function type is contravariant in its argument (Pierce,
+_Types and Programming Languages_, 2002, chapter 15); Effect 4's `Context<in Services>`
+states the same variance.
 
 <a id="rows-are-inferred"></a>
 
 ### All three effect parameters are inferred
 
 A place where a user must write a row by hand is a place where the design has failed.
+Koka infers its effect rows with no annotation (Leijen, arXiv 1406.2061), so full
+inference of rows is known to be possible.
 
 <a id="parser-produces-types"></a>
 
@@ -219,16 +230,23 @@ start, and inference fills it. One representation serves the parser, the checker
 this representation cannot express is a design wall, not a reason for a second
 representation.
 
+**Unsourced.** No measurement compares this with a front end that elaborates an untyped
+AST. Poulsen and van der Rest, "Hefty Algebras" (POPL 2023), describe what a separate
+surface syntax buys; a count of the source forms this representation refused would
+settle it.
+
 <a id="r-lacks-set"></a>
 
 ### R holds each label once
 
 Binding an R row variable copies the set of labels it must lack into a fresh tail
-(Rémy, AlgorithmW_Effects.hs). So a capability cannot appear twice in R.
+(Rémy, AlgorithmW_Effects.hs). So a capability cannot appear twice in R. Lacks
+constraints on row variables are from Gaster and Jones, "A Polymorphic Type System for
+Extensible Records and Variants" (Nottingham NOTTCS-TR-96-3, 1996).
 
 <a id="e-scoped-labels"></a>
 
-### The error row uses scoped labels (project lead)
+### The error row uses scoped labels
 
 E may hold a label more than once, and a handler removes one occurrence, so a handler
 that re-raises the tag it caught type-checks (Leijen 2005, "Extensible records with
@@ -239,7 +257,7 @@ R rows, 39 that differed only in variable names, and 11 with an extra open tail.
 
 <a id="rows-open-at-use"></a>
 
-### Effect rows open at each use (project lead)
+### Effect rows open at each use
 
 When an Effect type is instantiated, a closed R or E row in it gets a fresh tail
 variable. A tail is closed at `main`, in layer dependency graphs, in module requirement
@@ -266,7 +284,8 @@ never normalise without saying so. Equal rows print identically.
 ### A union holds at most one row variable
 
 `(e | f)` parses, and the checker refuses it. A row has one tail, so the union of two
-open rows is not a row. The useful form is named cases plus one tail:
+open rows is not a row. This follows from [R holds each label once](#r-lacks-set) and
+the row model it cites. The useful form is named cases plus one tail:
 `(ParseError | f)`.
 
 <a id="type-parameters"></a>
@@ -274,12 +293,13 @@ open rows is not a row. The useful form is named cases plus one tail:
 ### Type declarations take type parameters
 
 `type Stack<a> = | Empty | Push {...}`. Parameters are rigid in constructor field types.
-Quill has both declared type parameters and inferred let-polymorphism. A reserved
+Quill has both declared type parameters and inferred let-polymorphism, as Standard ML
+and Haskell do. A reserved
 applied type carries its declared arity to the parser.
 
 <a id="protocols"></a>
 
-### Protocols take higher-kinded parameters (project lead)
+### Protocols take higher-kinded parameters
 
 - A protocol may have parameters that are type constructors. Kinds are inferred in the
   style of Jones 1995, "A system of constructor classes": a declared type states its
@@ -301,11 +321,15 @@ applied type carries its declared arity to the parser.
 
 <a id="protocol-declarations"></a>
 
-### Protocol declarations are record-shaped (project lead)
+### Protocol declarations are record-shaped
 
 - `protocol Functor<f> { map: (f<a>, a -> b) -> f<b> }`
 - `protocol Monad<m> requires Functor<m> { ... }`
 - `implement Functor<Array> { map = ... }`
+
+A protocol compiles to a dictionary, which is a record of its methods (Wadler and Blott,
+"How to make ad-hoc polymorphism less ad hoc", POPL 1989), so its declaration is written
+as a record type and its implementation as a record value.
 
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
@@ -318,7 +342,7 @@ diagnostic says "add a signature or a parameter".
 
 <a id="braces-are-records"></a>
 
-### Braces in a type always mean a record type (project lead)
+### Braces in a type always mean a record type
 
 In a type position, `{ x: int | r }` is a record type of value kind: the record
 constructor applied to a row, as PureScript's `Record :: Row Type -> Type` is. Only the
@@ -332,7 +356,7 @@ Modal Effects" (POPL 2026).
 
 <a id="record-types"></a>
 
-### Record types are either distinct or aliases (project lead)
+### Record types are either distinct or aliases
 
 - <a id="distinct-record-types"></a>**Distinct.** `type V4 = { x: float, y: float, z:
   float, w: float }` declares a new type. `V4 { x: ..., ... }` builds a value, and a dot
@@ -382,7 +406,7 @@ decider](#refinement-decider). [Derived decoders](#derived-decoders) do not need
 
 <a id="refinement-types"></a>
 
-### Refinement types and checked facts (project lead)
+### Refinement types and checked facts
 
 An example: `type Port = int where p -> p >= 0 and p < 65536`. A _fact_ is a predicate
 that the checker knows to hold at a point in the program.
@@ -396,7 +420,7 @@ that the checker knows to hold at a point in the program.
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
    Refinement Types with Inference" (arXiv 2607.00824).
-3. <a id="refined-types-are-nominal"></a>**A refined type is nominal** (project lead).
+3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`.
    The subtype rule lives in one place, _flow_. Every point where a value meets an
@@ -406,6 +430,9 @@ that the checker knows to hold at a point in the program.
    proves the predicate at that point. At run time, a refined value is its base value.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
+   **Unsourced.** The cost of nominal refinements is the conversions a program writes.
+   A count of them in `program/facts/services.quill` and in the geometry port settles
+   it.
 4. <a id="fact-atoms"></a>**Atoms.** A predicate is `and`, `or` and `not` over atoms. An
    atom is an expression of type `bool`, or of type `Effect<r, e, bool>`. An atom of the
    second kind, a _check_, holds when that effect ran and returned true:
@@ -464,7 +491,7 @@ Types" (PLDI 2008); rauchg/gdp-ts (2026).
 
 <a id="preconditions"></a>
 
-### Preconditions are checked (project lead)
+### Preconditions are checked
 
 `requires P` after a function type demands the fact P at every call:
 `measure : (user: string, path: string) -> Effect<r, never, int> requires
@@ -489,7 +516,8 @@ Contracts" (POPL 2024). Liquid Haskell's dependent function types.
 [Derived decoders](#derived-decoders) and [automatic protocols](#automatic-protocols)
 are the derived implementations. They are opt-in, and dead-code elimination removes the
 ones a program does not use. Runtime reflection is not chosen, because it puts metadata
-in every value and costs bundle size in every program.
+in every value and costs bundle size in every program. TypeScript, Gleam and PureScript
+also erase types.
 
 ---
 
@@ -505,7 +533,7 @@ array lengths as Rust's `rustc_pattern_analysis` splits slice patterns. An arm t
 not useful is unreachable. A match on an effect's failures removes the cases it handles
 and leaves the rest of E.
 
-A wildcard `_` is allowed and free, as in Rust, Elm, Gleam and Haskell (project lead).
+A wildcard `_` is allowed and free, as in Rust, Elm, Gleam and Haskell.
 Tooling reports a wildcard that absorbs a newly added constructor, as OCaml's warning 4
 and clippy's `wildcard_enum_match_arm` do.
 
@@ -522,7 +550,8 @@ function. A typed error that a program does not handle stops the build at
 ### The error row of main must be empty
 
 A file that declares `main` is a program. The rule reads the inferred E of `main`, so
-nothing is annotated. `testdata/f-finalized` and `testdata/g-rejected` are the matched
+nothing is annotated. It follows from [the checked error
+boundary](#checked-error-boundary). `testdata/f-finalized` and `testdata/g-rejected` are the matched
 pair.
 
 <a id="main-is-reserved"></a>
@@ -539,11 +568,12 @@ satisfy the boundary by binding a `main` that does nothing.
 A defect is a bug, and an interruption is cancellation, so neither is a failure to
 recover from. Effect's catchAll and catchAllDefects have no Quill counterpart. Clojure's
 culture of catching Throwable is the warning. A `die` in ordinary code is a finding
-about the design.
+about the design. Midori separated bugs, which abandon, from recoverable errors, which
+are checked, and found that the split made both cheaper (Duffy, "The Error Model", 2016).
 
 <a id="layer-is-an-effect"></a>
 
-### A layer is an effect, and its dependencies travel only in R (project lead)
+### A layer is an effect, and its dependencies travel only in R
 
 There is no Layer type constructor. A layer is `Effect<{ needs }, e, { provides }>`.
 Everything it needs, whether a sibling service or a host capability, is in R. `provide`
@@ -552,7 +582,7 @@ Effect's `Layer.effect`, and ZIO's `ZLayer` built from an effect.
 
 <a id="layer-wiring"></a>
 
-### Layers are wired by label and built once per provide (project lead)
+### Layers are wired by label and built once per provide
 
 Services are built once, and a user does not manage that. The checker builds the
 dependency graph from what each layer needs and provides. The runtime builds the
@@ -563,7 +593,7 @@ here.
 
 <a id="provide-over-records"></a>
 
-### Provide works over records (project lead)
+### Provide works over records
 
 `provide <record> in <effect>`:
 
@@ -571,7 +601,8 @@ here.
     main = provide appLayers in server
     testMain = provide { ...appLayers, dbLayer: fakeDb } in server
 
-Substitution in tests needs the set of layers to be a value. Wiring by label is a
+Substitution in tests needs the set of layers to be a value, as ZIO 2's `provide`
+takes its layers as values. Wiring by label is a
 checker rule whatever the syntax, so a special form is honest about being special.
 
 <a id="record-update"></a>Record update is `{ ...base, f: e }`. An update replaces
@@ -597,7 +628,7 @@ coherent surface, and adding a function does not add a capability.
 
 <a id="services"></a>
 
-### One service declaration, and the host or Quill may give a default (project lead)
+### One service declaration, and the host or Quill may give a default
 
     service clock  : { now: unit -> Instant }
     service logger : { log: string -> unit } default consoleLogger
@@ -624,12 +655,13 @@ coherent surface, and adding a function does not add a capability.
    and released when `main` ends. Concurrent first reads wait on one Deferred, as the
    MemoMap in Effect 4.0.0's Layer.ts does. Effect's `Context.Reference` default is a
    synchronous `() => Shape`, which cannot read services, fail or hold a resource.
-6. <a id="defaults-cannot-fail"></a>**A service default cannot fail** (project lead). The
+6. <a id="defaults-cannot-fail"></a>**A service default cannot fail.** The
    checker rejects a default whose error row is not empty. The author handles the error
    inside the default, makes it a defect with `orDie`, or supplies the service with
    `provide`, where the layer's error enters the type of the provide. Typing a lazy
    default's failure on every read would charge reads that a provide never routes to
-   the default.
+   the default. **Unsourced.** No program yet has a default that can fail; one would
+   show whether `orDie` or a provide is what its author wants.
 
 <a id="clock-capability"></a>
 
@@ -656,7 +688,8 @@ A function may mutate the arrays and typed arrays it creates, in loops. The chec
 proves that no mutable value escapes, so callers see a pure function and the emitter
 writes a plain JavaScript loop. Long-lived buffers live in Effect state, and a frame
 step runs a kernel on them. Reusing immutable updates in place would need reference
-counts or linear types. Sources: Haskell's ST (`runST`) and Koka's local variables.
+counts or linear types. Sources: Launchbury and Peyton Jones, "Lazy Functional State
+Threads" (PLDI 1994), which is Haskell's `runST`, and Koka's local variables.
 
 <a id="kernels"></a>A kernel is `local do { ... }`: a do block in a Local monad, through
 do over [any Monad](#protocols). Mutable arrays exist only inside it, and the result
@@ -665,7 +698,7 @@ straight JavaScript statements and for-loops, never closures.
 
 <a id="concurrency"></a>
 
-### Concurrency takes Effect 4's semantics (project lead)
+### Concurrency takes Effect 4's semantics
 
 The reference is the released effect@4.0.0 tag. Read it with
 `git show effect@4.0.0:<path>`, because a checkout's working tree may be ahead. Cite
@@ -673,7 +706,8 @@ Effect by name, not by line number.
 
 1. <a id="fibers"></a>**Fibers, combinators and Cause:**
    - `forkChild` attaches the child to the parent's scope and interrupts it when the
-     parent ends (structured concurrency, as in Kotlin, Trio and Java). `forkIn(scope)`,
+     parent ends (structured concurrency: Smith, "Notes on structured concurrency, or:
+     Go statement considered harmful", 2018; Kotlin, Trio and Java). `forkIn(scope)`,
      `forkScoped` and `forkDetach` opt out. A child's failure stays in its exit until
      `join` or `await` observes it.
    - `Fiber.join`, `Fiber.await`, `Fiber.interrupt` (which waits for finalizers) and
@@ -717,7 +751,7 @@ Effect by name, not by line number.
 
 <a id="runtime-kernel"></a>
 
-### The runtime is a kernel, and coordination types are Quill library code (project lead)
+### The runtime is a kernel, and coordination types are Quill library code
 
 The runtime keeps `callback` (which parks a fiber and hands out resume, and whose
 registration may return a cleanup Effect that runs on interruption), Ref, masks, fork,
@@ -739,11 +773,12 @@ library modules over a few internals.
 ### Quill has its own syntax
 
 Quill takes Effect's types, not TypeScript's grammar. `Effect.fn` is gone, and `do`
-replaces generator syntax.
+replaces generator syntax. The evidence is [Effect's own
+workarounds](#effect-ts-in-the-language) for TypeScript's grammar.
 
 <a id="parameter-lists"></a>
 
-### A function takes a parameter list, and there is no currying (project lead)
+### A function takes a parameter list, and there is no currying
 
 1. <a id="function-types"></a>**Function types.** `(a, b) -> c`. Parameter names are
    optional, and they erase: `(user: string, path: string) -> bool`. A name is in scope
@@ -808,7 +843,7 @@ generalised (`doc/grammar.md`, the value restriction).
 
 <a id="operators"></a>
 
-### Operators (project lead)
+### Operators
 
 - Declared symbol operators (`|>`, `<>`, `.*`) are made of punctuation only. A module
   may export operators (see [the prelude](#prelude)), and an importer sees what a
@@ -824,8 +859,8 @@ generalised (`doc/grammar.md`, the value restriction).
 ### Local bindings use let and in, not a braced block
 
 `let a = e, b = f(a) in body`. Braces mean records, so `{ x }` is the punned record, not
-a block. Local bindings are monomorphic (Kennedy, Vytiniotis et al., "Let should not be
-generalised", TLDI 2010). A local recursive helper is a top-level [`let
+a block. Local bindings are monomorphic (Vytiniotis, Peyton Jones and Schrijvers, "Let should
+not be generalised", TLDI 2010). A local recursive helper is a top-level [`let
 rec`](#let-rec).
 
 <a id="record-puns"></a>
@@ -836,12 +871,14 @@ rec`](#let-rec).
 
 <a id="numbers-and-conditions"></a>
 
-### Numbers and conditions (project lead)
+### Numbers and conditions
 
 1. `int` is a JavaScript number that holds an integer, exact to 2^53. Bit-level code
    uses `Int32` and `UInt32`, whose operators wrap as C does (`(a + b) | 0`,
-   `Math.imul`, `>>> 0`). They are ordinary types, through the [operator
-   protocols](#operator-protocols).
+   `Math.imul`, `>>> 0`), as asm.js does (Herman, Wagner and Zakai, the asm.js
+   specification, 2013). They are ordinary types, through the [operator
+   protocols](#operator-protocols). **Unsourced:** what `int` does past 2^53. A
+   program that overflows it, and the cost of a check, settle it.
 2. Every operator goes through an operator protocol. Integer `div` and `%` (truncating)
    work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
@@ -851,17 +888,19 @@ rec`](#let-rec).
 
 <a id="boolean-words"></a>
 
-### Boolean operators are words (project lead)
+### Boolean operators are words
 
-`and`, `or` and `not` are keywords. They take bool only, they short-circuit, and no
-protocol overloads them, because no protocol can keep short-circuit evaluation. They are
+`and`, `or` and `not` are keywords, as in Python and Lua. They take bool only, they
+short-circuit, and no protocol overloads them, because no protocol can keep
+short-circuit evaluation; Rust's `std::ops` has no trait for `&&` or `||` for the same
+reason. They are
 [core language items](#prelude), because short-circuit evaluation is control flow, as
 `if` and `match` are. Lazy (by-name) parameters wait until a program other than `and`
 and `or` needs them, because a function form costs a thunk per call.
 
 <a id="strict-evaluation"></a>
 
-### Evaluation is strict by default and lazy by opt-in (project lead)
+### Evaluation is strict by default and lazy by opt-in
 
 Laziness lives in Effect values, in Seq pull iterators, and in lazy parameters if they
 arrive. Lazy by default costs a thunk for each expression not yet evaluated, leaks
@@ -877,7 +916,8 @@ Koka, OCaml and Scala.
 Use `Array.get(xs, i) : Option<a>`, plus [array patterns](#arrays).
 `match Array.get(xs, i)` compiles to a bounds check and allocates no Some. Kernels read
 and write with the forms of [local do blocks](#kernels). A [proved
-index](#refinement-types) needs no Option.
+index](#refinement-types) needs no Option. **Unsourced.** The geometry port's count of
+`Array.get` calls, and of the ones the decider proves, settles whether syntax pays.
 
 <a id="range-folds"></a>
 
@@ -889,7 +929,7 @@ loop with two pieces of state folds over a record.
 
 <a id="automatic-protocols"></a>
 
-### Derived and automatic protocols (project lead)
+### Derived and automatic protocols
 
 - Eq, Ord, Hash, Show and the test generator are automatic, by structure, for every type
   that holds no function and no foreign value, as in Roc. Equality compares structure
@@ -902,7 +942,7 @@ loop with two pieces of state folds over a record.
 
 <a id="prelude"></a>
 
-### The prelude is an ordinary module that a program may omit or replace (project lead)
+### The prelude is an ordinary module that a program may omit or replace
 
 `|>` is a prelude operator. The compiler knows only a _core_: the declarations that
 syntax or the host boundary gives meaning to, marked as language items. The core holds
@@ -916,7 +956,7 @@ Elm.
 
 <a id="markup"></a>
 
-### Markup is syntax, and the rendering model is a library (project lead)
+### Markup is syntax, and the rendering model is a library
 
 Quill has JSX-style markup, and the compiler knows nothing about reactivity.
 
@@ -952,6 +992,7 @@ Quill has JSX-style markup, and the compiler knows nothing about reactivity.
 8. **Measured, not argued.** The js-framework-benchmark app is written in both
    libraries and measured for size and speed against the published Solid and Elm
    numbers. The playground UI is then written in Quill, with the library that wins.
+   Until that measurement exists, this entry is **unsourced** beyond its prior art.
 
 Sources: fibrae (`~/build/fibrae`, its `doc/design/`), Solid's compiler, Elm's Html, and
 Ur/Web for typed XML.
@@ -971,11 +1012,12 @@ it. So no capability that a caller runs is hidden. A module's requirement summar
 public row, plus the public row of each module it imports, plus the R of `main`. Tools
 show the summary. The [host contract](#host-contract) comes from the R of `main` alone.
 Module rows are inferred, not declared, because a declared row is a promise that the
-compiler does not check against use. The grammar states the import syntax.
+compiler does not check against use. This follows from [rows are
+inferred](#rows-are-inferred). The grammar states the import syntax.
 
 <a id="import-javascript"></a>
 
-### Importing JavaScript (project lead)
+### Importing JavaScript
 
 A declaration is its author's promise that a JavaScript value has a Quill type. The
 compiler cannot check JavaScript. A call is direct wherever the JavaScript shape and the
@@ -1009,8 +1051,8 @@ the conversion.
    `{ _tag: "Some", value }`, as Effect 4's Option is. A declared `Option<T>` at the
    boundary converts from null and undefined. A nullable Option would break on
    `Option<Option<a>>`.
-7. <a id="arrays"></a>**The sequence type is an immutable JavaScript array, `Array<a>`**
-   (project lead). There is no list type.
+7. <a id="arrays"></a>**The sequence type is an immutable JavaScript array, `Array<a>`.**
+   There is no list type.
    - The builtins are `Array.fold`, `map`, `length` and `get`. The rest is written with
      them, with spread and with recursion.
    - A literal is `[1, 2, 3]`, and it may hold spread elements. `[x, ...xs]`,
@@ -1062,11 +1104,12 @@ accessors, Bluefin and Roc.
 `property` declares a read, which is pure when the value is constant and an Effect when
 it changes. A method is called receiver-first, or with a [dot on a foreign
 value](#foreign-value-dot). JavaScript objects are not records, because a Quill field
-read is pure and constant, and host properties change.
+read is pure and constant, and host properties change. ReScript's `@send` binds methods
+in the same way.
 
 <a id="ffi-architecture"></a>
 
-### The FFI architecture (project lead)
+### The FFI architecture
 
 1. <a id="effect-members"></a>**An `effect` member returns an Effect value.** A foreign
    member whose type returns Effect performs when it is called. The boundary [captures
@@ -1101,7 +1144,7 @@ to narrow by label.
 
 <a id="no-effect-ts-bridge"></a>
 
-### There is no first-class Effect-TS bridge (project lead)
+### There is no first-class Effect-TS bridge
 
 Interop with Effect-TS, as with any JavaScript library, is an adapter: a JavaScript
 module plus an `import foreign` declaration, written as a library. A sketch:
@@ -1109,7 +1152,8 @@ module plus an `import foreign` declaration, written as a library. A sketch:
 a>`, on [effect callbacks](#effect-callbacks) and [host
 scheduling](#host-drives-scheduler). The language's duty is to make adapters easy to
 write, and writing one measures that. Quill does not [compile to
-Effect-TS](#pure-annotations).
+Effect-TS](#pure-annotations). **Unsourced** until that adapter is written and its size
+and cost are measured.
 
 <a id="foreign-names-its-host"></a>
 
@@ -1151,7 +1195,7 @@ a stack.
   FFI and JSON with no conversion.
 - <a id="field-order"></a>Each record type has one canonical field order. Every value
   of one type is emitted with its fields in that order, so V8 gives them one hidden
-  class and reads stay monomorphic.
+  class and reads stay monomorphic ("Fast properties in V8", v8.dev, 2017).
 - A `type` with one constructor, including a [distinct record
   type](#distinct-record-types), emits as a plain object with no `_tag`. An `error`
   declaration keeps `_tag` whatever its count of constructors, because error rows and
@@ -1163,7 +1207,7 @@ type](#automatic-protocols) and a match is compiled from types.
 
 <a id="derived-decoders"></a>
 
-### Decoders are derived from the type (project lead)
+### Decoders are derived from the type
 
 Effect's Schema makes the schema value the source, because TypeScript erases types.
 Owning the compiler inverts that: the type declaration is the one source, and the
@@ -1191,7 +1235,8 @@ ppx_deriving_yojson.
 ### The emitter produces JavaScript text
 
 Emitted text imports npm libraries directly, as any JavaScript file does, and a `.js`
-file plus a `.html` file runs in a browser with no toolchain. A wasm artifact would put
+file plus a `.html` file runs in a browser with no toolchain, as the output of Gleam,
+ReScript and PureScript does. A wasm artifact would put
 a boundary between the program and npm. WebAssembly is open only [where it measurably
 serves speed or size](#wasm-where-measured).
 
@@ -1208,7 +1253,7 @@ a code generator for TypeScript.
 
 <a id="type-directed-emission"></a>
 
-### Emission is directed by types (project lead)
+### Emission is directed by types
 
 1. <a id="plain-js-for-pure-code"></a>An expression whose type is not Effect emits as
    plain JavaScript. Only Effect-typed expressions build runtime nodes, and effects stay
@@ -1237,7 +1282,7 @@ a code generator for TypeScript.
 
 <a id="stack-safe-recursion"></a>
 
-### Recursion is stack-safe (project lead)
+### Recursion is stack-safe
 
 A recursive group that keeps a non-tail call or a mutual call must not overflow on any
 host. The stack limit differs by host, Safari's is the smallest, and a programmer cannot
@@ -1252,7 +1297,7 @@ budget](#speed-and-size-first), and none is chosen. The measured candidates
 | Candidate | Speed against plain recursion | Size | Status |
 |---|---|---|---|
 | Hand-optimised state machine (`c-cps.mjs`) | faster at depths 300 and 2,000 | +7% on the corpus, +31% on a recursion-heavy module | the target; not a translation an emitter makes yet |
-| Mechanical state machine (`c-machine.mjs`) | 0.77 to 1.00 times | `types.quill` gzip 12,815 to 27,407 bytes | rejected on size (project lead) |
+| Mechanical state machine (`c-machine.mjs`) | 0.77 to 1.00 times | `types.quill` gzip 12,815 to 27,407 bytes | rejected: compressed size doubles |
 | Plain code, retried on overflow | 0.94 to 1.17 times | a fallback machine per group | the catch is reliable in Chromium, Firefox and WebKit |
 | Plain code with a `rec` marker | 1.00 times | none | a deep group without the marker overflows |
 | Depth counter (Stopify, PLDI 2018) | 0.77 to 1.20 times | +345% per group | its `try`/`finally` was unsound in Firefox |
@@ -1280,10 +1325,12 @@ type to implement every operator to get one.
 
 <a id="own-runtime"></a>
 
-### Quill has its own runtime, and runtime/js is the only one (project lead)
+### Quill has its own runtime, and runtime/js is the only one
 
 Quill's runtime has its own fibers, Cause, scopes and scheduler, and it shares no state
-with Effect's. `runtime/js` is both the specification and the shipped code. Its contract
+with Effect's. [Measured against Effect 4](#runtime-performance), it is faster on
+every workload measured, at 4% of the bundle size. `runtime/js` is both the specification and
+the shipped code. Its contract
 is `runtime/conformance/cases.json`, whose cases carry their expected results. An
 Effect 4 runner is added as an independent oracle only if a disagreement comes up that
 nobody can settle.
@@ -1305,6 +1352,9 @@ before the feature that causes it ships.
 ### The compiler is in Go
 
 It compiles the standard library, which is written in [Quill](#runtime-kernel).
+**Unsourced.** No measurement compares it with a compiler written in another language;
+the playground runs it as WebAssembly, and its size and start time there would settle
+it.
 
 ---
 
@@ -1323,18 +1373,18 @@ It compiles the standard library, which is written in [Quill](#runtime-kernel).
 
 <a id="durable-workflows"></a>
 
-### Durable workflows wait until a program needs them (project lead)
+### Durable workflows wait until a program needs them
 
 Neither target program uses Effect's workflow package. When a program needs workflows,
 these rules hold:
 
-1. **Determinism is checked through R** (project lead). The R of a workflow body may
+1. **Determinism is checked through R.** The R of a workflow body may
    hold only durable labels: activities, durable sleep and durable signals. A read of
    the real clock, of randomness, or of IO outside an activity is a type error. This is
    checkable because a [defaulted service stays visible in R](#defaults-stay-in-r).
    Effect leaves the rule to convention, and Temporal's TypeScript SDK checks it in a
    sandbox at run time.
-2. **Recovery is replay from a journal** (project lead). After a crash or a suspension,
+2. **Recovery is replay from a journal.** After a crash or a suspension,
    the body runs again from the start, and each activity returns its recorded exit, as
    in Effect, Temporal and Restate. Snapshotting a continuation, as Golem does, breaks
    every execution in flight when the code changes.
