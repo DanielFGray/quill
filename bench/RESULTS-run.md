@@ -23,7 +23,7 @@ Parameters: sequence/loop/services N=100,000; tagged failures N=10,000; unmatche
 
 | Variant | Bytes | Gzip bytes |
 |---|---:|---:|
-| D40 flatMap | 10262 | 3737 |
-| D40 generator | 10409 | 3787 |
+| design.md#type-directed-emission flatMap | 10262 | 3737 |
+| design.md#type-directed-emission generator | 10409 | 3787 |
 | Effect 4 generator | 85143 | 30575 |
 | current emitter | 375733 | 62749 |

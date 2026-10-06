@@ -97,7 +97,7 @@ The poll cost the run one `setImmediate` turn per resumed fiber, so a workload o
 does not need: the wake schedules a microtask, which is inside the turn the promise
 already occupies. The after median is about 30% below the before median across
 three rounds each, and the ranges do not overlap. This is a poll-elimination figure,
-not a general claim about the runtime: it prices the shape D64.3 changes, which is
+not a general claim about the runtime: it prices the shape design.md#host-drives-scheduler changes, which is
 one host wait per fiber step.
 
 The benchmark no longer polls. `bench/programs.mjs` adopts each host promise with
@@ -109,7 +109,7 @@ For the run recorded in RESULTS-run.md, Effect's 100,000-step FlatMap chain meas
 
 Command: `node --expose-gc bench/profile-generator.mjs`. It runs five warmups and 31 samples per runtime and workload, for 100,000 steps. It reports the median and range for generator sequencing, FlatMap sequencing, and the recursive Effect loop. This focused command avoids compiling the 20,000-step module used by `bench/run.mjs`.
 
-The latest run measured generator sequencing at 13.26 ms for Effect.gen and 17.17 ms for Quill gen (1.29×). This is within the D50.1 limit of 1.5×. FlatMap sequencing measured 20.12 ms for Effect 4 and 26.55 ms for Quill. The recursive Effect loop measured 27.11 ms for Effect 4 and 21.66 ms for Quill.
+The latest run measured generator sequencing at 13.26 ms for Effect.gen and 17.17 ms for Quill gen (1.29×). This is within the design.md#runtime-performance limit of 1.5×. FlatMap sequencing measured 20.12 ms for Effect 4 and 26.55 ms for Quill. The recursive Effect loop measured 27.11 ms for Effect 4 and 21.66 ms for Quill.
 
 At HEAD before this change, `RESULTS.md` recorded Effect.gen at 10.08 ms and the old Quill generator driver at 138.43 ms. `RESULTS-run.md` recorded the old FlatMap row at 19.49 ms for Effect and 61.48 ms for Quill, and the recursive Effect loop at 19.99 ms and 11.55 ms. The current `node --expose-gc bench/profile-generator.mjs` run measured:
 
@@ -162,7 +162,7 @@ Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids inte
 
 This synthetic workload measures the cost of the new list combinator, not application latency. Quill is about 10.8× slower at the medians, and both ranges are wide. The required benchmark validates the path and exposes a substantial runtime gap; it does not establish performance parity.
 
-## Flat tagged data (D40.3, D45.1)
+## Flat tagged data
 
 `node --expose-gc bench/data.mjs` builds one million constructor values and matches each one, in the old emitted shape (`{ tag, fields, Tag() }`: an outer object, a nested `fields` object and a `Tag` closure per value) and in the flat shape (`{ _tag, ...fields }`; an all-nullary type is a string). Node v26.3.0; two warmups and nine timed samples; each cell is the median. Bytes per value are retained heap after a forced collection, divided by N, and include the 8-byte array slot.
 
@@ -175,7 +175,7 @@ This synthetic workload measures the cost of the new list combinator, not applic
 
 Flat values retain 3.7× fewer bytes and match 4.0× faster. The string union allocates nothing per value. The match site over three field-carrying constructors sees three hidden classes, so it is polymorphic; the flat figure already includes that cost.
 
-## Linear array rest workers (D42.7)
+## Linear array rest workers
 
 The source is `regress/linear-array-workers.quill`. The compiler timing command
 was `go test ./program/ -run 'Compiler|Types' -count=1`. Node v26.3.0 ran the
@@ -268,12 +268,12 @@ that the scrutinee parameter is read outside the match scrutinee, at
 checker diagnostics, so their functions are inventoried but not run; none of them
 holds a site.
 
-## D40b.1. Stack-safe recursion
+## Stack-safe recursion
 
-[D40b.1](doc/design.md) (lines 830–861) chooses a stack-safety strategy for pure non-tail
+[design.md#stack-safe-recursion](doc/design.md) (lines 830–861) chooses a stack-safety strategy for pure non-tail
 recursion by measurement. Three candidates were measured in `bench/recursion/`: the
-**state machine** (defunctionalised continuations, D40b.1's first candidate), **retry-on-overflow**
-(plain recursion retried on the state machine, D40b.1's second candidate), and a **depth
+**state machine** (defunctionalised continuations, design.md#stack-safe-recursion's first candidate), **retry-on-overflow**
+(plain recursion retried on the state machine, design.md#stack-safe-recursion's second candidate), and a **depth
 counter** (counter + iterative slow path, the basic Stopify shape without heap frame capture).
 A fourth candidate — Stopify capture (frames saved to the heap via exception unwind, Baxter et
 al. PLDI 2018) — was not built: item 2 showed the retry's try/catch is reliable in all three
@@ -505,7 +505,7 @@ Array.map and sort callbacks and getters. The try/finally issue is relevant only
 counter candidate, which uses try/finally on every frame to maintain its depth counter. The
 depth counter's LIMIT (400 levels) is below every measured boundary, so the slow path should
 switch before overflow — but the finding shows the mechanism is unsound if overflow does occur,
-and D40b.1 requires no overflow on any host (including smaller-stack hosts like Safari that were
+and design.md#stack-safe-recursion requires no overflow on any host (including smaller-stack hosts like Safari that were
 not measured here).
 
 ### Byte sizes
@@ -525,7 +525,7 @@ per-group numbers that exclude that sharing.
 | TRMC builder | 322 | 2.85× |
 
 The hand-optimised machine's per-group cost is 304 bytes. Its measured impact on the emit corpus
-is +7% and on a recursion-heavy module +31% (D40b.1's size estimate). The mechanical driver's
+is +7% and on a recursion-heavy module +31% (design.md#stack-safe-recursion's size estimate). The mechanical driver's
 consumer proxy is 749 bytes against a matching non-tail baseline of 133 bytes. Its plus-half
 proxy budget is 194 bytes, so this sample exceeds the budget. The machine builder proxy is 381
 bytes against the 107-byte plain builder. These are proxy comparisons; the mechanical machine's
@@ -533,7 +533,7 @@ program-corpus size impact has not been measured.
 
 ### Decision: open after mechanical correction
 
-[D40b.1's rule](doc/design.md) selects the fastest candidate that stays within the size estimate
+[design.md#stack-safe-recursion's rule](doc/design.md) selects the fastest candidate that stays within the size estimate
 (+31% on a recursion-heavy module, plus half). The prior recommendation used `c-cps.mjs`, which
 hand-merges consumer stages and turns the builder into a bottom-up loop. It is an upper bound,
 not a mechanical emitter candidate.
@@ -551,3 +551,24 @@ also exceeds the prior per-group proxy budget and pays for failed work at overfl
 with the `rec` marker and warning has no shallow overhead and no added size, but a deep unmarked
 call can still overflow. The coordinator must choose among these costs; the measurements do not
 settle the production default.
+
+### Mechanical machine on a real program
+
+The real measurement is `program/compiler/types/types.quill`, the Quill port of the type
+unifier, driven by `TestCompilerTypesUnifierOracle` over 34 unification cases. Node v26.3.0,
+load 2.8.
+
+- **Execution is at parity.** Two hundred rounds of the heaviest case (`sharedChain 500`), in
+  one process: plain recursion 19.08 s (σ 1.00), the machine 18.60 s (σ 0.72). A CPU profile
+  puts the hottest machine function at 1.4% of samples; 72% is the runtime's structural hashing
+  in `data.js` (`compositeData` 49%, `hashTokens` 15%, `dataTokens` 7%).
+- **Size, on the whole corpus.** 104 of 107 modules are byte-identical. Three change:
+  `types.quill` 84,222 to 147,911 bytes (+76%), `regress/mutual-functions-accepted.quill` 642 to
+  1,167, and `regress/effect-mutual-recursion.quill` 105 to 783. Compressed, `types.quill` is
+  12,815 to 27,407 bytes at `gzip -9` and 10,736 to 19,015 at brotli quality 11.
+- **Load.** A near-empty case loads its emitted module in 41.5 ms plain and 50.4 ms with the
+  machine, and `node --check` shows the difference is not parsing. `types.quill` has 11 groups
+  and 202 states.
+
+Decision (project lead): the mechanical machine is rejected on size. See
+`doc/design.md#stack-safe-recursion`.

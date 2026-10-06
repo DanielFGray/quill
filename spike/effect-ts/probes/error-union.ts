@@ -65,7 +65,7 @@ export const handledBySwitch = (error: ProgramError): string => {
  * Delete the `default` arm and the file still compiles; keep it and `error` is
  * `never`, which is the only evidence the function is complete.
  *
- * This is the shape D7 makes a language feature. Here it is four lines a person
+ * This is the shape design.md#exhaustiveness makes a language feature. Here it is four lines a person
  * remembers to write, in every handler, forever.
  */
 export const handledBySwitchAsserted = (error: ProgramError): string => {

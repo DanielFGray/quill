@@ -83,7 +83,7 @@ func TestEmitCorpusMetrics(t *testing.T) {
 }
 
 // TestD40PureGoldensRunUnderNode runs the goldens that today's runtime can already
-// run. A golden that calls a runtime or helper API D40 changes (gen, the flat-tag
+// run. A golden that calls a runtime or helper API design.md#type-directed-emission changes (gen, the flat-tag
 // runtime, the prelude helpers at definition arity) joins this list in the slice that
 // changes that API.
 func TestD40PureGoldensRunUnderNode(t *testing.T) {

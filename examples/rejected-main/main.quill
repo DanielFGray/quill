@@ -2,7 +2,7 @@
 --
 -- parse can fail with ParseError or NoSuchFile, and main sequences parse(raw)
 -- with no match around it, so main's inferred error row still names both
--- tags. Rule D8/D24 (S4) requires main's error row to be empty: a program may
+-- tags. Rule design.md#checked-error-boundary/design.md#main-error-row-empty (S4) requires main's error row to be empty: a program may
 -- fail inside, but what it promises at the boundary must be handled, because
 -- there is no caller left to handle it. Compare finalize, where a match names
 -- both tags and the same program builds. Building this file reports:

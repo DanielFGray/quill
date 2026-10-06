@@ -1,9 +1,9 @@
-// D40 measurement: a pure loop's cost under plain-JS emission against the old
+// design.md#type-directed-emission measurement: a pure loop's cost under plain-JS emission against the old
 // trampoline, and the unifier oracle's wall time. Run with:
 //
 //	go run ./bench/cmd/emitloop > /tmp/pure-loop.mjs && node /tmp/pure-loop.mjs
 //
-// The emitted loop is the shape a person would write for D40: a tail call that
+// The emitted loop is the shape a person would write for design.md#type-directed-emission: a tail call that
 // becomes a JavaScript while loop.
 package main
 

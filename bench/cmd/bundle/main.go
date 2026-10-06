@@ -17,7 +17,7 @@ func main() {
 		os.Exit(2)
 	}
 	files := []string{"bench/bundle-effect.mjs", "bench/bundle-flatmap.mjs", "bench/bundle-generator.mjs", os.Args[1]}
-	labels := []string{"Effect 4 generator", "D40 flatMap", "D40 generator", "current emitter"}
+	labels := []string{"Effect 4 generator", "type-directed flatMap", "type-directed generator", "current emitter"}
 	moduleRoot, err := filepath.Abs("playground/node_modules")
 	if err != nil {
 		panic(err)

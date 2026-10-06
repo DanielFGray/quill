@@ -110,7 +110,7 @@ type Arm struct {
 	// ElementRepresentation says how each constructor element of an array pattern is
 	// represented in the target, keyed by that element's own pattern: a tagged
 	// object, or the tag itself for a type whose constructors are all nullary
-	// (D45.1). The emitter needs it to write a tag test and cannot work it out,
+	// (design.md#string-literal-unions). The emitter needs it to write a tag test and cannot work it out,
 	// because a representation is read from a type declaration and the emitter
 	// reads no declarations.
 	ElementRepresentation map[*syntax.Pattern]Representation
@@ -248,7 +248,7 @@ const (
 	// constructor, and every error declaration.
 	TaggedObject
 	// StringLiteral is the constructor's name as a string: a type whose constructors are all
-	// nullary (D45.1).
+	// nullary (design.md#string-literal-unions).
 	StringLiteral
 	PlainObject
 )
@@ -799,7 +799,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 
 // hostContract is what main still needs after every provide around it and
 // every declaration default: the labels the embedding program must pass when it
-// runs main (D61.2). A default is built at first read from the run root, so the
+// runs main (design.md#host-contract). A default is built at first read from the run root, so the
 // needs of a default main reaches are in the contract too, and the walk follows
 // them to the label that supplies each one.
 func (c *Checker) hostContract(mainRequirements []string, defaultFor map[string]string, layers []Layer, mainSpan syntax.Span) []HostService {
@@ -1566,7 +1566,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		callee, crosses := c.foreignCallee(n.Function, local)
 		// S19 does not reach an `effect` member: it returns a runtime Effect value,
 		// so the callbacks it takes are called by Quill's own runtime and a typed
-		// error in one is ordinary (D64.1).
+		// error in one is ordinary (design.md#effect-members).
 		if callee.Kind == syntax.ForeignEffect {
 			crosses = false
 		}
@@ -2504,7 +2504,7 @@ func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Typ
 // elementRepresentations records how each constructor element of an array pattern
 // is represented in the target. The emitter needs it to write a tag test and
 // cannot work it out, because a representation is read from a type declaration and
-// the emitter reads no declarations (D45.1).
+// the emitter reads no declarations (design.md#string-literal-unions).
 func (c *Checker) elementRepresentations(pattern syntax.Pattern) map[*syntax.Pattern]Representation {
 	if pattern.Kind != syntax.ArrayPattern {
 		return nil

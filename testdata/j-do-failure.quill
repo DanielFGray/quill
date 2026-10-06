@@ -1,6 +1,6 @@
 -- (j) a typed failure stops sequencing and reaches the handler outside the block.
 -- Accepted program. Output is "before", then "stopped: middle step", never "after".
--- A defect is not a typed error and this match cannot catch it (D22).
+-- A defect is not a typed error and this match cannot catch it (design.md#no-catch-for-defects).
 -- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
 
 main = match work {

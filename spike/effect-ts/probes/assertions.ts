@@ -39,7 +39,7 @@ export const successIsVoid: Same<Effect.Success<ReturnType<typeof program>>, voi
  *   - an `if` that narrows and then touches a property only the other cases have is
  *     TS2339, "Property 'members' does not exist on type".
  *
- * Both are asserted below by adding the third case and watching both fire. So D7
+ * Both are asserted below by adding the third case and watching both fire. So design.md#exhaustiveness
  * is cheaper for tag-dispatched ADTs than the record believes, and
  * `analyse.leavesOf` in the shipped program carries neither an assertion nor a
  * `default` arm and is still exhaustive.

@@ -1,4 +1,4 @@
-// Interleaved median-of-9 runner for the D40b.1 stack-safety candidates:
+// Interleaved median-of-9 runner for the design.md#stack-safe-recursion stack-safety candidates:
 // baseline (plain recursion), retry (plain, overflow retried on the hand-
 // optimised state machine), cps (hand-optimised upper bound), machine
 // (mechanical switch-driven defunctionalisation), and depthCounter.

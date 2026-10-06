@@ -65,7 +65,7 @@ different set (shell + store + RPC).
 
 ## Each boundary site under a checked error row
 
-Premise: the handler may only name cases present in the residual error row (Quill D8 /
+Premise: the handler may only name cases present in the residual error row (Quill design.md#checked-error-boundary /
 checked catch). Judgement: clearer / the same / worse.
 
 ### 1–2. `main.ts:160` and `main.ts:166` — page entry

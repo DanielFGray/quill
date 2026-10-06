@@ -1,5 +1,5 @@
 -- (c inferred) the same service calls without value annotations.
--- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
+-- Accepted fragment. design.md#rows-are-inferred infers A, E and R, so both handwritten Effect rows vanish.
 -- The service declarations remain: they are the labels and the shapes.
 
 service file : { readFile: string -> bytes }

@@ -12,9 +12,9 @@ import (
 
 // A foreign member is DIRECT wherever the JavaScript shape and the Quill
 // representation already agree, and converted only where the declared type says
-// so (D42). D40 made most shapes agree, so the conversions here are two: a
-// declared Option result (D42.6), and the boundary every Effect-returning member
-// is wrapped in (D64.1, D42.4, D42.5). S23 is what makes that last sentence
+// so (design.md#import-javascript). design.md#type-directed-emission made most shapes agree, so the conversions here are two: a
+// declared Option result (design.md#nullable-option), and the boundary every Effect-returning member
+// is wrapped in (design.md#effect-members, design.md#js-error, design.md#sync-or-async). S23 is what makes that last sentence
 // checkable: the checker refuses any declaration that would need a conversion
 // this file does not have.
 
@@ -180,7 +180,7 @@ func (e *emitter) foreignMember(name string) (checker.ForeignBinding, bool) {
 }
 
 // memberName is a member's name on the other side: the `as` target when the
-// declaration gave one and the member's own name when it did not (D64.4). A
+// declaration gave one and the member's own name when it did not (design.md#js-names). A
 // default member's `as` names the local its default import binds, because a
 // default export has no name to overload.
 func memberName(binding checker.ForeignBinding) string {
@@ -272,11 +272,11 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 	performs := binding.Kind != syntax.ForeignEffect && checker.IsEffectResult(checker.DeclaredResult(binding.Type))
 	if performs {
 		// Both boundary steps on one call: a throw captured on the channel the
-		// declared E picks, and the answer adopted on the same channel (D42.4, D42.5).
+		// declared E picks, and the answer adopted on the same channel (design.md#js-error, design.md#sync-or-async).
 		operation = e.use("Perform") + "(() => " + e.foreignConversion(binding, operation) + ", " + strconv.FormatBool(typedChannel(binding.Type)) + ")"
 	} else {
 		// An `effect` member returns a runtime Effect value and a pure member returns
-		// its own, so neither is wrapped (D64.1).
+		// its own, so neither is wrapped (design.md#effect-members).
 		operation = e.foreignConversion(binding, operation)
 	}
 	if dispatch != "" {
@@ -302,7 +302,7 @@ func deferredResult(binding checker.ForeignBinding) bool {
 
 // foreignOperation is the JavaScript the call makes, before any boundary: the
 // member applied to its arguments, or the receiver read through. A method is a
-// member of its receiver and the receiver is its first argument (D44.4), so the
+// member of its receiver and the receiver is its first argument (design.md#foreign-methods), so the
 // member is applied to what is left; a property is a read of the receiver and
 // takes nothing else.
 //
@@ -331,8 +331,8 @@ func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []stri
 // declaration says the host CALLS. A parameter whose type is a function returning
 // an Effect is handed over as a function that RUNS it: the host calls a callback
 // from outside the machine, and each call runs as a fiber in the Scope and row of
-// the fiber that passed the function (D64.2). Every other argument crosses
-// unchanged, which is what D40's shapes already agree on.
+// the fiber that passed the function (design.md#effect-callbacks). Every other argument crosses
+// unchanged, which is what design.md#type-directed-emission's shapes already agree on.
 //
 // The list holds this use's complete argument list.
 func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch string) []string {
@@ -356,7 +356,7 @@ func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch s
 
 // foreignConversion applies the one conversion a declared result can ask for. An
 // Option is Quill's tagged node and JavaScript's is a nullable, so a declared
-// Option reads null and undefined as None (D42.6); every other shape crosses as it
+// Option reads null and undefined as None (design.md#nullable-option); every other shape crosses as it
 // stands. S23 is what guarantees this is the only conversion a declaration can need,
 // so there is no table of conversions here and no case that refuses.
 func (e *emitter) foreignConversion(binding checker.ForeignBinding, operation string) string {
@@ -367,7 +367,7 @@ func (e *emitter) foreignConversion(binding checker.ForeignBinding, operation st
 }
 
 // typedChannel reports whether a host failure in this member is a typed failure
-// or a defect, which D42.4 gives to the member's DECLARED error row: a host
+// or a defect, which design.md#js-error gives to the member's DECLARED error row: a host
 // failure is typed when that row holds the JsError case, and a defect otherwise.
 // The row read here is the author's, with P26's union holes already filled in
 // (checker.resolvedForeign), so `(JsError)` is that case and `e` is not.

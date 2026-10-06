@@ -63,7 +63,7 @@ process.stdout.write(JSON.stringify(lines));
 }
 
 // A self tail call becomes a loop, so pure tail recursion is not limited by the
-// JavaScript stack (D40b.1). Depth 200000 is far past Node's ~10k frames: a
+// JavaScript stack (design.md#stack-safe-recursion). Depth 200000 is far past Node's ~10k frames: a
 // direct call would RangeError, so completing is the assertion.
 func TestSelfTailRecursionIsStackSafeAtDepth200000(t *testing.T) {
 	program := checkSource(t, "tail-depth.quill", `
@@ -211,7 +211,7 @@ process.stdout.write(String(q.seenHas(chain, -1)));
 }
 
 // Non-tail pure recursion uses the JavaScript stack, as Elm, ReScript and
-// PureScript do (D40b.1). This test records where that boundary is, so a change
+// PureScript do (design.md#stack-safe-recursion). This test records where that boundary is, so a change
 // in it is a measured fact rather than a surprise.
 func TestNonTailPureRecursionUsesTheJavaScriptStack(t *testing.T) {
 	program := checkSource(t, "non-tail-depth.quill", `

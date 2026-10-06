@@ -1,7 +1,7 @@
 # Checked facts: what the target program needs
 
 Program: `services.quill` beside this file, examples/services with one access rule.
-Design: D49.4-D49.11, D18 and D12 in doc/design.md. Each construct
+Design: design.md#refinement-types (from fact-atoms to no-forged-facts), design.md#preconditions and design.md#parameter-lists. Each construct
 below is one the program uses and Quill cannot yet parse or check. When all of them
 land, the program moves to `examples/services/main.quill` and runs in the playground
 e2e with a host that answers `policy`.
@@ -10,15 +10,15 @@ e2e with a host that answers `policy`.
 
 | # | Construct | Where the program uses it | Today |
 |---|---|---|---|
-| C1 | Parameter lists (D12): the type `(user: string, path: string) -> bool`, the lambda `(user, path) -> body`, the call that supplies every parameter | every service member, `ensure`, `canRead`, `measure`, `report` | source is curried: P22 is `SimpleType "->" Type`, P31 takes one parameter, and juxtaposition is application |
+| C1 | Parameter lists (design.md#parameter-lists): the type `(user: string, path: string) -> bool`, the lambda `(user, path) -> body`, the call that supplies every parameter | every service member, `ensure`, `canRead`, `measure`, `report` | source is curried: P22 is `SimpleType "->" Type`, P31 takes one parameter, and juxtaposition is application |
 | C2 | `requires P` after a function type, on a binding or a service member | `file.readFile`, `measure` | no syntax |
 | C3 | A predicate alias with parameters: `alias mayRead(user, path) = P` | `mayRead` | P14i's `alias` names a type only |
-| C4 | A refined `bool` result with implication: `bool where b -> b => P` | `canRead` | D49 has `where`; `=>` is new |
-| C5 | A call in a predicate names a check: `policy.isPublic(path)` holds when that call returned true | `mayRead`, `canRead` | D49.4 predicates are pure functions |
+| C4 | A refined `bool` result with implication: `bool where b -> b => P` | `canRead` | design.md#refinement-types has `where`; `=>` is new |
+| C5 | A call in a predicate names a check: `policy.isPublic(path)` holds when that call returned true | `mayRead`, `canRead` | design.md#fact-atoms predicates are pure functions |
 | C6 | `Proof<P>` (shorthand for `unit where _ -> P`) and the `proof` value | `ensure` | none |
-| C7 | A predicate that names a parameter of Effect type: `Proof<check>`, with the argument substituted at the call | `ensure` | D49 lets a predicate name an in-scope variable; substitution at a call is new |
+| C7 | A predicate that names a parameter of Effect type: `Proof<check>`, with the argument substituted at the call | `ensure` | design.md#refinement-types lets a predicate name an in-scope variable; substitution at a call is new |
 | C8 | Narrowing: `if ok` makes the fact known in the then-branch; a do step whose result is a Proof makes it known for the rest of the block, bound or not | `ensure`, `canRead`, `report` | none |
-| C9 | Implication between facts: `Proof<canRead(u, p)>` meets `requires mayRead(u, p)` because canRead's result implies it; an alias expands to `or` over checks | `report` | D49.2's decider has no propositional atoms |
+| C9 | Implication between facts: `Proof<canRead(u, p)>` meets `requires mayRead(u, p)` because canRead's result implies it; an alias expands to `or` over checks | `report` | design.md#refinement-decider's decider has no propositional atoms |
 
 ## Ergonomic costs found by writing it
 
@@ -28,7 +28,7 @@ e2e with a host that answers `policy`.
   its body (Liquid Haskell does). Open.
 - F2. `ReadRows` repeats `readFile`'s surface by hand and drops its `requires`. A row
   written by hand either repeats the clause or names the declared service; which one
-  is open. Repeating it is the duplication D34's record surface was meant to avoid.
+  is open. Repeating it is the duplication design.md#capability-record-surface's record surface was meant to avoid.
 - F3. Every `report` handles `Denied`, through `reportOrDeny`: the checker cannot know
   which user the host allows. This is correct, not a cost to remove.
 - F4. A `Proof` parameter and `requires` demanded the same thing. Decision

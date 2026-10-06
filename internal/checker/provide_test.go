@@ -67,7 +67,7 @@ main = provide { svcLayer } in logLine.logLine("ready")`
 
 // The host contract is derived from main's R: every label no provide discharges
 // and no declaration defaults is one the embedding program must pass, with the
-// surface its declaration states (D61.2).
+// surface its declaration states (design.md#host-contract).
 func TestHostContractIsWhatNoProvideOrDefaultSupplies(t *testing.T) {
 	cases := []struct {
 		name   string

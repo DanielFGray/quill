@@ -13,8 +13,9 @@ prog show <id>                   # goal, scope, decisions, definition of done
 git log --oneline                # what landed, and where to revert to
 ```
 
-The design record is `doc/design.md`: the current design, numbered D1..Dn.
-`git log doc/design.md` says why a decision changed.
+The design record is `doc/design.md`: the current design, one entry per decision, each
+with a name anchor. A change rewrites the entry into its new current state, and
+`git log doc/design.md` says why it changed. Cite an entry as `design.md#name`.
 
 `prog ready` over-reports. prog cannot tell an unauthorised idea from an authorised
 slice, so a filed proposal appears beside real work. Each such task says so in its first
@@ -69,8 +70,8 @@ next reader can check it rather than trust it.
 **Credit what you borrow, by kind.** Code copied or translated from another project names
 the project, file and version in a comment, and the project gets an entry in
 `THIRD_PARTY_NOTICES.md` with its license text, in the same commit. An algorithm or a
-design taken from a paper or a language is cited in the decision that uses it and listed
-in `doc/design.md` section 11.
+design taken from a paper or a language is cited in the decision that uses it and listed in
+the Acknowledgements of `README.md`.
 
 ## Rules for this codebase
 
@@ -89,7 +90,7 @@ in `doc/design.md` section 11.
 - **Emitted code optimises for speed and size first.** Runtime speed and bundle size
   come first, then readable and writable Quill source. Readable emitted code is an
   ideal, given up whenever it costs speed or size; a WebAssembly target is open where
-  it measurably serves those two (D69).
+  it measurably serves those two (design.md#speed-and-size-first).
 
 ## Go specifics
 

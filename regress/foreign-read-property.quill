@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A property is a read of the receiver and nothing else, so `size(bag)` is `bag.size`. D44.4 separates it from a method because a Quill field read is pure and constant while a host property changes, which is why the two forms are two members.
+-- note: A property is a read of the receiver and nothing else, so `size(bag)` is `bag.size`. design.md#foreign-methods separates it from a method because a Quill field read is pure and constant while a host property changes, which is why the two forms are two members.
 import foreign js "./foreign-fixture.mjs" {
   type Bag,
   newBag : unit -> Bag,

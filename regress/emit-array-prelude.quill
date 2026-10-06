@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: emitter
 -- role: must-compile
--- note: D42 acceptance example. An array match emits as a chain of length tests, one per arm, and an Array call as the helper at its definition arity.
+-- note: design.md#import-javascript acceptance example. An array match emits as a chain of length tests, one per arm, and an Array call as the helper at its definition arity.
 shape : Array<int> -> string = xs -> match xs {
   [] -> "empty",
   [x] -> "one",

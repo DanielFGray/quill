@@ -15,7 +15,7 @@ import (
 // about and the compiler has to know that world before it can read anything the
 // declaration promises. Which hosts exist is a decision about the world rather
 // than about the shape of a declaration, so the parser reads the name and the
-// checker requires it (D66).
+// checker requires it (design.md#foreign-names-its-host).
 const jsHost = "js"
 
 // ForeignBinding is one member of an `import foreign` block, recorded as the
@@ -131,7 +131,7 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	// host does call: a callback the member takes, or a function it hands back for
 	// someone else to call.
 	//
-	// An `effect` member is the exception, and it is the exception D64.1 is for. It
+	// An `effect` member is the exception, and it is the exception design.md#effect-members is for. It
 	// returns a runtime Effect VALUE rather than performing, which is what lets the
 	// runtime prelude declare operations whose callbacks QUILL'S runtime calls. A
 	// callback there is called by us, so its typed error is ordinary and travels in
@@ -148,7 +148,7 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 // puts the registration inside the boundary, so a member qualifies when its own
 // result is an Effect: that boundary is the thing running when the host calls
 // back. An `effect` member always qualifies, because the callbacks it takes are
-// called by Quill's own runtime (D64.1) and its result crosses as a value.
+// called by Quill's own runtime (design.md#effect-members) and its result crosses as a value.
 func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
 	if kind == syntax.ForeignEffect {
 		return true
@@ -171,7 +171,7 @@ func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
 // So the test is a count and a position: a signature with no Option needs nothing,
 // one with exactly one at the result needs the one conversion there is, and
 // anything else needs a conversion that does not exist. A nested
-// `Option<Option<a>>` is refused by that count, which is the same reason D42.6
+// `Option<Option<a>>` is refused by that count, which is the same reason design.md#nullable-option
 // keeps Option tagged rather than nullable.
 //
 // The walk covers every position a type can sit in, which is the same set of cases
@@ -370,7 +370,7 @@ func foreignCallbackHazard(t types.Type, isHazard func(errorRow types.Type) bool
 // Every domain along the chain is therefore a parameter the callee gets, and a
 // function there is one the callee calls. Only the chain's final codomain is
 // exempt, and only as an Effect: a member whose own result carries a typed error is
-// D42.4's shape, which is the whole point of declaring E. A callback nested inside
+// design.md#js-error's shape, which is the whole point of declaring E. A callback nested inside
 // that result is still judged, because a record or an argument the member returns
 // hands it back for someone to call.
 //
@@ -414,7 +414,7 @@ func holdsTag(errorRow types.Type) bool {
 
 // HoldsCase reports whether a row names the case a name. The declared error row of
 // a foreign member is read for one thing by emission: whether a host failure is a
-// typed failure or a defect (D42.4), which it decides by asking exactly this.
+// typed failure or a defect (design.md#js-error), which it decides by asking exactly this.
 func HoldsCase(errorRow types.Type, name string) bool {
 	switch row := errorRow.(type) {
 	case types.RowCase:
@@ -462,7 +462,7 @@ func ReturnsEffect(t types.Type) bool {
 
 // IsEffectResult reports whether t's own result is an Effect. The result is the end
 // of an arrow chain, so the walk follows codomains until the type is not a function
-// any more. A plain member whose result is one PERFORMS when called (D64.1), which
+// any more. A plain member whose result is one PERFORMS when called (design.md#effect-members), which
 // is what gives it a boundary.
 //
 // This walks a chain because a DECLARATION is a chain. It is not the emitter's
@@ -480,7 +480,7 @@ func IsEffectResult(t types.Type) bool {
 }
 
 // DeclaredParams are the parameters a member's written signature names. A
-// signature is a parameter list (D12), so the list is the function's own
+// signature is a parameter list (design.md#parameter-lists), so the list is the function's own
 // parameters rather than the stages of an arrow chain.
 func DeclaredParams(declared types.Type) []types.Type {
 	if fn, isFunction := declared.(types.Func); isFunction {

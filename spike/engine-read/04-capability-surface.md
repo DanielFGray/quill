@@ -6,7 +6,7 @@ Program: `~/build/gametests/noneuclid`. Two hosts in production use:
 2. **Bun server** — HTML front door, SQLite store, Levels RPC, Vite proxy or static
    play (`src/server/main.ts`).
 
-Quill D34: a capability is a **row label whose value is a record of functions**;
+Quill design.md#capability-record-surface: a capability is a **row label whose value is a record of functions**;
 browser and server may provide different implementations of the same surface.
 
 ## Where the program crosses a host boundary
@@ -61,7 +61,7 @@ application service, not a host capability. Same for `ServerUpdates`,
 
 ### Fits well
 
-**Filesystem / path / config-shaped** server needs map cleanly onto D34:
+**Filesystem / path / config-shaped** server needs map cleanly onto design.md#capability-record-surface:
 
 ```quill
 foreign bunHost : {
@@ -78,7 +78,7 @@ foreign bunHost : {
 ```
 
 Effect's `FileSystem` is already a surface of functions. A Bun vs Node vs test
-implementation of the same record is exactly the D33/D34 story.
+implementation of the same record is exactly the design.md#target-neutral-host/design.md#capability-record-surface story.
 
 **RPC as pure protocol** is shared without being a host capability: both sides
 speak the same schemas. The *transport* differs (browser WebSocket constructor vs
@@ -96,11 +96,11 @@ functions with types like `string -> bytes`. Encoding WebGL that way means eithe
    hiding mutable GPU state behind an opaque world), or
 2. An opaque handle (`glContext`) plus a smaller record of operations — but the
    grammar's foreign story is "capability label → record of functions", and the
-   handle's *identity* / lifetime is scope territory (D10), not illustrated as a
+   handle's *identity* / lifetime is scope territory (design.md#no-linear-types), not illustrated as a
    first-class opaque non-function value in the capability record.
 
 The engine's actual shape is: **service holding a mutable host object**. That is
-Effect `Context.Service<AppGL, GL>`, not D34.
+Effect `Context.Service<AppGL, GL>`, not design.md#capability-record-surface.
 
 Same mismatch, smaller:
 
@@ -109,9 +109,9 @@ Same mismatch, smaller:
 - `acquireFrameLoop` closes over `requestAnimationFrame` (host scheduler), not a
   pure `tick: float -> unit` the program owns.
 
-### Cross-host sameness (D33 test)
+### Cross-host sameness
 
-D33/D34 anticipate **one** capability surface with two host implementations. This
+design.md#target-neutral-host/design.md#capability-record-surface anticipate **one** capability surface with two host implementations. This
 program does **not** share a capability surface across browser and server:
 
 | Concern | Browser | Server |
@@ -160,5 +160,5 @@ twice.
 
 Weak: a redesigned Quill client might wrap GL behind a tiny capability
 (`drawFrame`, `resize`, …) and keep GPU details in the runtime. That would fit
-D34 but is not this program's shape — unverified as a port strategy, only noted
+design.md#capability-record-surface but is not this program's shape — unverified as a port strategy, only noted
 as an escape hatch.

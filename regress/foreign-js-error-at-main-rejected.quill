@@ -5,7 +5,7 @@
 -- diagnostic: S4
 -- feature: ffi
 -- role: must-reject
--- note: D42.4's rule follows the declared E: a member whose E includes JsError fails in a typed way, so main cannot leave that error unhandled.
+-- note: design.md#js-error's rule follows the declared E: a member whose E includes JsError fails in a typed way, so main cannot leave that error unhandled.
 import foreign js global {
   readFile : string -> Effect<{}, (JsError), string>
 }

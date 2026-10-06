@@ -1,4 +1,4 @@
-// Candidate A: baseline. Plain JS recursion, exactly what D40b.1 emits
+// Candidate A: baseline. Plain JS recursion, exactly what design.md#stack-safe-recursion emits
 // today: six mutually recursive functions holding one frame each per level,
 // with post-processing on the way back (non-tail overall).
 import { BOOL, INT, mix } from './chain.mjs';

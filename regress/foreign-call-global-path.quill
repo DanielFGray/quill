@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A global import names no package, so its members are read where they live: the dotted path is written in place and the module imports nothing at all. D64.4 is what makes a path expressible as a member name.
+-- note: A global import names no package, so its members are read where they live: the dotted path is written in place and the module imports nothing at all. design.md#js-names is what makes a path expressible as a member name.
 import foreign js global {
   largest : (float, float) -> float as "Math.max",
   root : float -> float as "Math.sqrt"

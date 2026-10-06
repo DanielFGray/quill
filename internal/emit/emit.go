@@ -25,13 +25,13 @@ type Module struct {
 // path of runtime/js/index.js. The one import form runs under node and in a
 // browser, so the output names no node built-in.
 //
-// Lowering is type-directed (D40.1): an expression whose type is not Effect
+// Lowering is type-directed (design.md#plain-js-for-pure-code): an expression whose type is not Effect
 // emits as plain JavaScript, and only Effect-typed expressions build runtime
 // nodes. An Effect value is a plain JS value and is never run because of where
 // it sits, so a generic function carries one through unchanged. Functions use
-// their declared parameter list (D12, D40.2), and each call supplies that list in
+// their declared parameter list (design.md#parameter-lists, design.md#arity-from-type), and each call supplies that list in
 // one JavaScript call. Top-level bindings are plain exported consts in
-// the hazard order the checker's Program.Order carries (D40a): no IIFE.
+// the hazard order the checker's Program.Order carries (design.md#top-level-order): no IIFE.
 func Emit(program *checker.Program, runtimeSpecifier string) string {
 	return emit(program, runtimeSpecifier, nil).JS
 }
@@ -460,8 +460,8 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 			}
 			e.f("(%s) => ", strings.Join(args, ", "))
 			// The host value crosses raw: the declared method type decides at the
-			// call site whether the result is an Effect (D42.3). No run-time test
-			// of the value here, which is what D40 removes.
+			// call site whether the result is an Effect (design.md#foreign-purity). No run-time test
+			// of the value here, which is what design.md#type-directed-emission removes.
 			e.f("%s[%s](%s)", capability, strconv.Quote(method.Label), strings.Join(args, ", "))
 		}
 		e.str(" });\n")
@@ -566,7 +566,7 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 // binding emits `export const name = <expr>;`. A call initializer carries the
 // purity annotation; literals, lambdas and constructor values do not (golden
 // convention). Recursive groups need no wrapper: the hazard order never reads
-// a const before its line (D40a).
+// a const before its line (design.md#top-level-order).
 func (e *emitter) binding(bind checker.Binding) {
 	declaration := e.declaration(bind)
 	e.w.at(declaration)
@@ -585,7 +585,7 @@ func (e *emitter) binding(bind checker.Binding) {
 // module rather than a wrapper the reader has to look through. A call initializer
 // carries the purity annotation; literals, lambdas and constructor values do not
 // (golden convention). Recursive groups need no wrapper: the hazard order never
-// reads a const before its line (D40a).
+// reads a const before its line (design.md#top-level-order).
 func (e *emitter) initializer(bind checker.Binding) {
 	switch {
 	case isEffectType(bind.Type):
@@ -662,7 +662,7 @@ func lambdaChain(x checker.Expr) ([]string, checker.Expr) {
 // arrow expression otherwise. It reports whether it wrote a block.
 func (e *emitter) blockBody(body checker.Expr) bool {
 	// A self tail call in any tail position becomes a loop, so pure tail
-	// recursion is not bounded by the JavaScript stack (D40b.1). The trial run
+	// recursion is not bounded by the JavaScript stack (design.md#stack-safe-recursion). The trial run
 	// is the same walk that rewrites, so `while (true)` appears only around a
 	// body where a call was actually converted. Only a plain body qualifies:
 	// Effect-typed recursion stays on the runtime's trampoline.
@@ -682,7 +682,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	// A match is a statement position whatever it returns: its arms are
 	// expressions, and a switch dispatches on the tag without a comparison per
 	// arm. An Effect-typed arm is still a plain Effect value, because a value
-	// position keeps a description (D40.1).
+	// position keeps a description (design.md#plain-js-for-pure-code).
 	if reachesValueMatch(body) {
 		// Only a linear worker needs its arms bound as consts, because its
 		// arguments are evaluated in the caller's scope. Every other function
@@ -966,7 +966,7 @@ func (e *emitter) linearPatternBindings(offset arrayOffset, pattern syntax.Patte
 
 // linearRestSlices returns the arm body with each escaping read of a rest
 // binding rewritten to read the array at the rest's own offset, as
-// `xs.slice($offset + k)`. The copy lands where the source made it (D42.7) and
+// `xs.slice($offset + k)`. The copy lands where the source made it (design.md#arrays) and
 // nowhere else, so a loop whose rest is only carried onward holds no slice at
 // all. A rest with no escaping read comes back unchanged.
 func linearRestSlices(body checker.Expr, rest, target string, offset arrayOffset, loop *tailContext) checker.Expr {
@@ -1066,7 +1066,7 @@ func restPatterns(pattern syntax.Pattern) []*syntax.Pattern {
 // pattern, and "" when the pattern is irrefutable and so tests nothing. A
 // constructor element tests its tag through the type's own representation: a
 // tagged object carries _tag, and a type whose constructors are all nullary is
-// its tag as a string (D45.1). `true` and `false` are the values themselves. A
+// its tag as a string (design.md#string-literal-unions). `true` and `false` are the values themselves. A
 // nested array pattern states its own length and the tests of its own elements.
 func (e *emitter) patternTest(pattern *syntax.Pattern, target string, representations map[*syntax.Pattern]checker.Representation) string {
 	switch pattern.Kind {
@@ -1700,7 +1700,7 @@ func exprReads(x checker.Expr, name string) bool {
 
 // --- pure expressions -------------------------------------------------------
 
-// js emits a non-Effect expression as plain JavaScript (D40.1).
+// js emits a non-Effect expression as plain JavaScript (design.md#plain-js-for-pure-code).
 func (e *emitter) js(x checker.Expr) string {
 	return e.jsWith(x, nil)
 }
@@ -1714,7 +1714,7 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		return rewritten.text
 	}
 	// A value position may hold an Effect: a do block or a layer passed as a
-	// value is a description, and a description is a value (D40.1).
+	// value is a description, and a description is a value (design.md#plain-js-for-pure-code).
 	if isEffectType(x.Info().Type) {
 		return e.effWith(x, nil)
 	}
@@ -1934,7 +1934,7 @@ func runtimeIntrinsic(namespace, field string) (string, bool) {
 
 // refCall emits a Ref operation at definition arity. The runtime functions are
 // plain, so the result is never lifted: an Effect value is a value, and a do
-// step runs whatever value it is given (D40.1).
+// step runs whatever value it is given (design.md#plain-js-for-pure-code).
 func (e *emitter) refCall(field string, args []checker.Expr, stmts *[]string) (string, bool) {
 	runtimeFunction, known := runtimeIntrinsic("Ref", field)
 	if !known {
@@ -2105,7 +2105,7 @@ func (e *emitter) update(n *checker.Update, stmts *[]string) string {
 		b.WriteString(" }")
 		return b.String()
 	}
-	// A closed update emits an explicit literal over the canonical order (D51.2):
+	// A closed update emits an explicit literal over the canonical order (design.md#record-update):
 	// no property iteration, one fixed shape. An expression base is bound once.
 	base := func() string { return e.jsWith(n.Base, stmts) }
 	baseText := ""
@@ -2273,7 +2273,7 @@ func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
 }
 
 // armValue emits an arm body in expression position: through the effect form when
-// effect says so, because an Effect value stays a value (D40.1).
+// effect says so, because an Effect value stays a value (design.md#plain-js-for-pure-code).
 func (e *emitter) armValue(body checker.Expr, effect bool) string {
 	if effect {
 		return e.eff(body)
@@ -2567,7 +2567,7 @@ func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
 
 // effLet emits a let whose body is an Effect. A binding hoists to a const of the
 // enclosing body exactly as in pure code, Effect-typed values included, because
-// an Effect value is a plain value (D40.1). Every binding lifts under a temp
+// an Effect value is a plain value (design.md#plain-js-for-pure-code). Every binding lifts under a temp
 // name, as in jsLet.
 func (e *emitter) effLet(n *checker.Let, stmts *[]string) string {
 	if stmts == nil {

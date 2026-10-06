@@ -11,7 +11,7 @@ import (
 // TestEffectDescriptionsInValuePositionsUnderNode reads the value-position
 // regression the way a host does: every Effect-typed value in a value position
 // is stored and used, and selecting it twice runs the description twice. Under
-// D40 an Effect value is a plain value, so nothing lifts it early.
+// design.md#type-directed-emission an Effect value is a plain value, so nothing lifts it early.
 func TestEffectDescriptionsInValuePositionsUnderNode(t *testing.T) {
 	program := checkFile(t, "../../regress/effect-value-positions.quill")
 	dir := t.TempDir()
@@ -45,7 +45,7 @@ console.log(JSON.stringify(events));`
 
 // A pure binding is a plain JavaScript value and an Effect-typed binding is an
 // Effect description. That is the shape a JS consumer sees when it imports an
-// emitted module, and it is what D40.1 fixes: before, every binding carried a
+// emitted module, and it is what design.md#plain-js-for-pure-code fixes: before, every binding carried a
 // program property, so a consumer could not tell a value from an Effect.
 func TestPureBindingIsAPlainValueAndAnEffectBindingIsNot(t *testing.T) {
 	program := checkSource(t, "shapes.quill", `

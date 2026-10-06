@@ -1,7 +1,7 @@
 /**
  * WORKAROUND 3 - type-level programming to get a decoder from a type.
  *
- * The spike deliberately has no Schema (D18 is undecided), so `src/domain.ts` reads
+ * The spike deliberately has no Schema (design.md#preconditions is undecided), so `src/domain.ts` reads
  * every field by hand. This file is the other side of that trade: the smallest
  * decoder-from-a-type that TypeScript accepts, written to measure the workaround
  * rather than to ship it. It works - `demo()` at the bottom runs it against the

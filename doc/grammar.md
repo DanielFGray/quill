@@ -143,7 +143,7 @@ shared and the binding is the checker's.
 
 ### Rows by hand
 
-Braces in a type always denote a record type (D58). Its fields form a row; the
+Braces in a type always denote a record type (design.md#braces-are-records). Its fields form a row; the
 tail after `|` has row kind. Effect's first parameter is the same record type
 as a record value, so the capability requirements describe the record supplied
 by `provide`.
@@ -157,13 +157,13 @@ by `provide`.
 never                                    -- the empty row
 ```
 
-`Io` and `Log` above are placeholders (D13). Nothing else in the language is a
+`Io` and `Log` above are placeholders (design.md#names-change). Nothing else in the language is a
 row, and there is no second spelling of one.
 
-**An open row's tail carries a lacks-set (D17).** Every row variable has a set of
+**An open row's tail carries a lacks-set (design.md#r-lacks-set).** Every row variable has a set of
 labels it must not contain, and in `{ io: Io | r }` that set is `{ io }`: the
 labels to the left of the tail. The user never writes it. The parser builds it
-while reading the row left to right, because under D16 the row it is building *is*
+while reading the row left to right, because under design.md#parser-produces-types the row it is building *is*
 the type, so there is no later pass in which the constraint could be filled in.
 The open-row form costs one `|` and no syntax for the constraint.
 
@@ -175,11 +175,11 @@ The reason the check cannot be left to the reader is the mechanism underneath it
 row variable is bound to rows during unification, so binding one to a row that
 already holds a label it lacks is exactly how a row ends up with two entries under
 one name. Every row system with a typed error channel needs that check, which is
-why D17 puts the lacks-set on the variable. A parser that reads a row left to
+why design.md#r-lacks-set puts the lacks-set on the variable. A parser that reads a row left to
 right can reject the repeat at the second `io`, because the labels to the left are
 already known.
 
-### Types are values, not syntax waiting to be converted (D16)
+### Types are values, not syntax waiting to be converted
 
 A `Type` in this grammar is a type value. `service fileOps : { readFile:
 string -> bytes }` parses to a type, not to a syntax node that a later pass
@@ -196,7 +196,7 @@ Two consequences, and both shrink the grammar instead of growing it:
   in the lambda's parameter list, so its type is a variable and there is nothing
   to parse.
 - **The checker's type representation is the parser's output type.** One set of
-  types serves the parser, the checker, the type-level interpreter (D4), and the
+  types serves the parser, the checker, the type-level interpreter (design.md#type-level-interpreter), and the
   printer. If a type that this grammar can write cannot be represented there, that
   is a wall to report, not a reason to add a second representation.
 
@@ -318,16 +318,16 @@ take a callback returning Effect at all (S22).
 read where the call is, and the call is emitted from what the declaration says. A
 member is DIRECT wherever the JavaScript shape and the Quill representation already
 agree - numbers, strings, booleans, arrays, records and functions of an arity the
-declaration gives all cross unchanged (D42) - and CONVERTED only where the declared
+declaration gives all cross unchanged (design.md#import-javascript) - and CONVERTED only where the declared
 type determines a conversion. There are two:
 
 - a declared `Option<a>` RESULT converts a host answer that is null or undefined
   into `None`, because Quill's Option is a tagged node and JavaScript's is a
-  nullable value (D42.6). Any other shape crosses as it stands, and S23 refuses a
+  nullable value (design.md#nullable-option). Any other shape crosses as it stands, and S23 refuses a
   declaration that would need a conversion this one is not.
 - a plain member whose declared result is an Effect PERFORMS: the call is wrapped in
   the boundary, which captures a synchronous throw and adopts a thenable, each on the
-  channel the declared E picks (D42.4, D42.5). The declared E decides, and it is
+  channel the declared E picks (design.md#js-error, design.md#sync-or-async). The declared E decides, and it is
   READABLE: a bare name in an error position is the closed row the author wrote,
   because P26 leaves one row-variable hole per union and the checker binds each hole
   to that union. So a host failure is a typed failure when the declared row HOLDS the
@@ -352,9 +352,9 @@ runtime calls.
 |---|---|
 | `type Name [ TypeParams ]` | an opaque type of that host. No constructor, so a program cannot build a value of it; the parameters are the type's arity and nothing more |
 | `name : Type` | a value or a function, called directly. A member with NO parameter is a READ of the JavaScript value: `Math.PI` is a number and `Math.PI()` throws |
-| `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()`. The receiver is the first parameter, so the declaration names no package for it (D44.4) |
+| `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()`. The receiver is the first parameter, so the declaration names no package for it (design.md#foreign-methods) |
 | `property name : Recv -> T` | read through the receiver: `length(xs)` reads `xs.length`. A read, so it takes nothing but its receiver |
-| `effect name : Type` | a member whose Effect-typed result is a runtime Effect VALUE, used as is. A plain member whose type is an Effect PERFORMS when called, so a typed error in it is the boundary's to report (D42.4), while an `effect` member's callbacks are called by Quill's own runtime and their typed errors are ordinary (S19, D64.1) |
+| `effect name : Type` | a member whose Effect-typed result is a runtime Effect VALUE, used as is. A plain member whose type is an Effect PERFORMS when called, so a typed error in it is the boundary's to report (design.md#js-error), while an `effect` member's callbacks are called by Quill's own runtime and their typed errors are ordinary (S19, design.md#effect-members) |
 | `default name : Type` | the module's default export |
 | `... as "js.name"` | the name on the other side, which is what overloads, reserved words, string names and paths need. For a `method` or a `property` it names the member; for a `default` member it names the local its import binds, since a default export has no name to overload |
 
@@ -365,7 +365,7 @@ JavaScript identifier is a STRING name (ES2022), so `as "data-tag"` binds it and
 import spells it as one, and a global path is quoted per segment because each segment
 is a property of the object before it. Only a member a program uses is imported. A
 callback that returns Effect is handed to the host as a function that RUNS it through
-the dispatcher (D64.2), and only a member that performs may take one (S22).
+the dispatcher (design.md#effect-callbacks), and only a member that performs may take one (S22).
 
 A marker is always followed by the member's own name, so `method : int` is a
 marker with nothing after it rather than a member named `method`. A member whose
@@ -384,7 +384,7 @@ import foreign js global { effect fork : Effect<r, e, a> -> Effect<r, never, a> 
 main = do { n <- fork(left), m <- fork(right), succeed(m) }
 ```
 
-**The error boundary is the declared E (D42.4).** JavaScript has one failure
+**The error boundary is the declared E (design.md#js-error).** JavaScript has one failure
 channel for both an expected failure and a bug, and only the author knows which
 one a function means. The prelude's `JsError` carries the name, message, stack and
 original value, and it is an error TAG, so it can sit in an E row: a member whose
@@ -396,7 +396,7 @@ right for both, so there is none.
 one fact: the name is bound inside its own body. Everything else about P17c is
 P17, so the two forms differ in scope and in nothing else. Decoding a nested
 structure is a recursive descent, so without P17c the first real program cannot
-be written at all (D35).
+be written at all (design.md#let-rec).
 
 A type declaration is a type name plus a list of constructors, and an error
 declaration is a name plus its fields. Both take named fields (P18, P19): a
@@ -429,7 +429,7 @@ not refer to itself, directly or through another alias, and an alias cannot be
 the target of an implementation. Diagnostics at a use site retain the alias
 name that the source uses. An alias does not declare a new type.
 
-### A type declaration may take type parameters (D38)
+### A type declaration may take type parameters
 
 ```
 type Chain<a> = | Empty | Link { head: a, tail: Chain<a> }
@@ -469,7 +469,7 @@ two types are unified, as "argument kind does not match the constructor's row
 declaration". That cost is named in advance and accepted rather than papered over.
 
 **An applied type constructor carries its DECLARED parameters, not a bare name.**
-This is the part of D38 that is not a new production, and it is load-bearing.
+This is the part of design.md#type-parameters that is not a new production, and it is load-bearing.
 `Chain<int>` is P24 and P24 always was, but a parser that reads an applied name
 without consulting the declarations builds a constructor of ZERO arguments and
 applies it to one, which the unifier rejects:
@@ -485,13 +485,13 @@ depend on which comes first.
 `TypeName "<" ... ">"` and already builds an application. What changed is which
 constructor it builds. The arity and the row-versus-plain claim come from the
 declaration, so the checker receives a constructor that agrees with its own
-arguments. That is forced by two settled decisions rather than chosen: D16 leaves
-no elaborator to repair it afterwards, and D38's claim that the representation
+arguments. That is forced by two settled decisions rather than chosen: design.md#parser-produces-types leaves
+no elaborator to repair it afterwards, and design.md#type-parameters's claim that the representation
 already works is true only when the constructor is the declared one.
 
 A type annotation is optional on a value binding and is a check, not a
-requirement (D9). When it is absent the binding's type is a variable from the
-start, so "optional" does not mean "filled in later" (D16). With `service` and
+requirement (design.md#rows-are-inferred). When it is absent the binding's type is a variable from the
+start, so "optional" does not mean "filled in later" (design.md#parser-produces-types). With `service` and
 the fields of a constructor or an error, it is the only place a type is written
 by hand.
 
@@ -507,7 +507,7 @@ as a value, and P17c will not take it either: the reserved-word exception is
 granted to the head of P17b and to nothing else, so `let rec main` has no
 derivation.
 
-### `let rec` is monomorphic (D35)
+### `let rec` has one type inside its body
 
 ```
 let rec go = xs -> match xs {
@@ -516,14 +516,12 @@ let rec go = xs -> match xs {
 }
 ```
 
-The binding is MONOMORPHIC. Infer the body's type with `go : t` assumed, then
-unify that with the type of the whole binding. Inference still happens; the
-binding's own type is merely fixed while its body is inferred, which is what
-composes with D9.
+Infer the body's type with `go : t` assumed, then unify that with the type of
+the whole binding. The binding's own type is fixed while its body is inferred,
+which needs no signature and so composes with design.md#rows-are-inferred. After that, the binding
+generalises as any binding does. design.md#let-rec gives the reason.
 
-Monomorphic is the principled choice rather than a small one: generalising a
-binding whose body performs effects is unsound, because the binding can then be
-duplicated at two different effect rows. The alternative forms were rejected for
+The alternative forms were rejected for
 reasons that belong here rather than in the epic. A dedicated `rec f x = e`
 costs more productions and says again what the lambda already says. A
 fix-point combinator needs no grammar change at all, but a user who writes
@@ -561,13 +559,13 @@ record provides one or more services. Supply is decided in this order: an enclos
 built the first time any fiber reads the service, once per run, and released when
 main ends. An untaken branch that never reads it builds nothing. Its dependencies
 can come from host services or other defaults, built on demand the same way. A
-`provide` layer has the same D60 shape, `Effect<{ needs }, e, { provides }>`; it is
+`provide` layer has the same design.md#layer-is-an-effect shape, `Effect<{ needs }, e, { provides }>`; it is
 not a function. The checker wires layer requirements to matching output labels,
 orders those layers, and leaves other requirements in R. Explicitly provided
 services take precedence over declaration defaults.
 
 What is left in main's R after every `provide` and every default is the HOST
-CONTRACT (D61.2): the labels the embedding program passes when it runs main, each
+CONTRACT (design.md#host-contract): the labels the embedding program passes when it runs main, each
 with the surface its service declaration states. The contract is derived, never
 declared, because a declaration cannot know which program it ends up in: a
 library's `db` is host-supplied in one application and provided in Quill in
@@ -672,7 +670,7 @@ Local bindings are monomorphic: uses share the one inferred type. The choice
 follows Kennedy and Vytiniotis et al., ["Let should not be generalised"](https://dl.acm.org/doi/10.1145/1863543.1863548)
 (TLDI 2010); it keeps local inference predictable and avoids introducing
 polymorphic schemes for every expression scope. A local value does not carry a
-protocol constraint (D46.4), just as a top-level value binding does not.
+protocol constraint (design.md#bare-method-binding), just as a top-level value binding does not.
 
 `if condition then yes else no` requires a bool condition and both branches;
 the branches have one type. It is always an expression. Pure conditions emit
@@ -693,7 +691,7 @@ Records are structural values: `{ x: 1, y }` is a plain object and `{}` is the
 empty record. Braces in type position always denote a record type of value kind,
 with its shape as a row. Only the tail after `|` has row kind. Effect's first
 parameter is this same record type: the requirements are the record supplied
-by `provide` (D58).
+by `provide` (design.md#braces-are-records).
 Field expressions run in source order. Their object keys emit in sorted label
 order. An update `{ ...base, x: "new" }` requires every updated label to exist;
 it may change that field's type and leaves the row tail intact. Closed updates
@@ -708,7 +706,7 @@ element type the literal could build and the file does not compile. The type is
 an empty literal takes the element type from its annotation.
 
 Array literals are expressions in argument lists: `f([1, 2])`. `xs[0]` is not
-an application and not an index (D44.3).
+an application and not an index (design.md#no-index-syntax).
 
 `f()` and `f(())` are the same call. There is no zero-argument function; a
 `unit` argument may be left out, and `io.getName : unit -> string` is called
@@ -716,7 +714,7 @@ an application and not an index (D44.3).
 
 ## 6. `do` blocks
 
-`do` replaces the generator form (D11). There is no generator object, no
+`do` replaces the generator form (design.md#own-syntax). There is no generator object, no
 iteration protocol, and no `yield` delegation operator.
 
 ```
@@ -740,7 +738,7 @@ a value" a question about types instead of a question about the grammar.
 
 ## 7. `match`
 
-`match` is the only control flow and the only pattern form (D7).
+`match` is the only control flow and the only pattern form (design.md#exhaustiveness).
 
 ```
 area = shape ->
@@ -981,16 +979,14 @@ whose types contain `Ref` or `Map` are covered as well. An unannotated
 with string values. An inferred Ref has the same stability. Ordinary pure
 bindings retain the existing per-use instantiation. Users pay by losing
 multi-type reuse for a binding whose type contains a mutable value; separate
-bindings can hold values at separate types. General let-generalisation remains
-declined because it can instantiate effectful types at different effect rows.
-An unresolved forward reference keeps its placeholder shared until the binding
+bindings can hold values at separate types. An unresolved forward reference keeps its placeholder shared until the binding
 is inferred, so a use before the declaration constrains the eventual mutable
 value too. Imported bindings use the same resolved-type rule. The checker
 regression tests pin both mutable constructors, a mutable type inside a function
 type, the forward-reference case, and the pure case.
 
 This map does not add iteration. The sequence type is `Array<a>`, and its
-builtin fold and map are the iteration (D42.7, D46.2).
+builtin fold and map are the iteration (design.md#arrays, design.md#range-folds).
 
 ### Pure recursion and the effect trampoline
 
@@ -1011,7 +1007,7 @@ around trampolined pure calls is preserved (interleave test in `internal/emit`).
 
 ### `Array`
 
-`Array<a>` is the sequence type: a JavaScript array, immutable from Quill (D42.7).
+`Array<a>` is the sequence type: a JavaScript array, immutable from Quill (design.md#arrays).
 It is in scope in every module, so a file that declares `Array` reports S7. It has
 no constructor, because its values are built by the array literal (P52) and by the
 four functions below; a constructor would claim a shape no value has.
@@ -1028,7 +1024,7 @@ The spread expression must have type `Array<a>` for the literal's element type
 | `Array.length` | `Array<a> -> int` | |
 | `Array.get` | `(Array<a>, int) -> Option<a>` | `None` for an index below zero or at the length |
 
-They take the data first. There is no index syntax (D44.3): reading an
+They take the data first. There is no index syntax (design.md#no-index-syntax): reading an
 element is a match over `Array.get`, or one of the two pattern forms above, which
 reads an element without a bounds check.
 
@@ -1142,7 +1138,7 @@ S19  A function the foreign host CALLS cannot leave a typed error. Two positions
      holds a tag is refused and an unresolved row variable is not: it is a row that
      unification may yet close to never.
      The member's OWN RESULT is exempt, and only as an Effect: `readFile : string ->
-     Effect<{}, (JsError), bytes>` is D42.4's shape, and the exemption holds after
+     Effect<{}, (JsError), bytes>` is design.md#js-error's shape, and the exemption holds after
      any number of parameters, because P22's arrow chain puts the result at its end
      and every parameter in its list is a parameter. `A -> B -> C` is a function
      of one parameter that returns a function of one parameter; `(A, B) -> C` is
@@ -1150,7 +1146,7 @@ S19  A function the foreign host CALLS cannot leave a typed error. Two positions
      S19 does not reach an `effect` member. It returns a runtime Effect VALUE rather
      than performing, so the callbacks it takes are called by QUILL'S runtime, which
      is what the runtime prelude's combinators are declared with: a typed error in
-     one is ordinary and travels in the member's own E (D64.1).
+     one is ordinary and travels in the member's own E (design.md#effect-members).
 S20  A `method` or a `property` member's type is a function, and its domain is
      the receiver it is read through. A type with no arrow names no receiver.
 S21  A foreign declaration's host is `js`. A host the compiler does not know is
@@ -1164,21 +1160,21 @@ S22  A PURE foreign member cannot take a function returning Effect. Registering
      instead of a run, and no handler could tell the difference. Only a member
      that PERFORMS - a plain member whose own result is an Effect - and an
      `effect` member have somewhere to put the registration, and both take such a
-     callback today (D64.1, D64.2).
+     callback today (design.md#effect-members, design.md#effect-callbacks).
      The rule is about PARAMETERS. A function in the position of a member's own
      RESULT is a value Quill holds, and the caller decides what to do with it.
 S23  An Option in a foreign member's signature is allowed only as the member's own
      RESULT, or as the value of an Effect result. Those are the two positions the
      boundary converts, because those are the two where a host answer is the value
      Quill receives: a declared Option promises that answer may be absent, and the
-     boundary reads a host null or undefined as None (D42.6). Everywhere else an
+     boundary reads a host null or undefined as None (design.md#nullable-option). Everywhere else an
      Option crosses as a tagged node where JavaScript has no such shape, or a host
      null arrives where Quill expects a node, and no conversion exists for either.
      An `effect` member is not exempt: its result crosses as a value, so an Option
      under it is in no position to be converted.
      A NESTED `Option<Option<a>>` is refused by the same rule, because a host
      answer cannot distinguish "absent" from "a value that is itself absent". That
-     is the reason D42.6 keeps Option tagged rather than a nullable value.
+     is the reason design.md#nullable-option keeps Option tagged rather than a nullable value.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -1195,7 +1191,7 @@ language can satisfy it by erasing `E`.
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
 | `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
-| `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (D25/D27). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
+| `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (design.md#grammar-rules-found-by-derivation/design.md#grammar-rules-found-by-derivation). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 
 Two of these are worth a second line. A record entry and a labelled type are the
 same production (P21), which is why `{ file: { readFile: string -> bytes } }`
@@ -1240,7 +1236,7 @@ one; a parser must not expect one.
   this grammar's to add; a later slice that wants it adds one line to P51.
   Handling every tag in a `match` is not an escape from S4. It is S4.
 
-## 14. Derivation record: D34, D35 and D38
+## 14. Derivation record: capability records, `let rec` and type parameters
 
 Six defects were found in this grammar before a parser existed, and every one was
 found by DERIVING an example rather than by reading a production. One was
@@ -1253,7 +1249,7 @@ One claim failed, and it was not a claim of any amendment. It was a claim the
 amendments were going to be TESTED with, and it is the reason this section
 exists.
 
-### D34, services expose a record surface
+### Services expose a record surface
 
 **The new shape already derives.** Checked against the shipped parser with no
 amendment applied:
@@ -1261,8 +1257,8 @@ amendment applied:
     service fileOps : { readFile: string -> bytes, sizeOf: bytes -> int }
 
 parses directly to a record of methods. `fileOps` is the service label supplied
-by this declaration; it is not repeated as a record key. This follows D34's
-record surface while avoiding the duplicate key in the Effect API that D34
+by this declaration; it is not repeated as a record key. This follows design.md#capability-record-surface's
+record surface while avoiding the duplicate key in the Effect API that design.md#capability-record-surface
 removed.
 
 **Reachability survives the nesting.** `{ file: { a: int } | r }` keeps `r` as the
@@ -1274,7 +1270,7 @@ that has broken it twice before.
 **Every constraint on a row entry's value was found by SEARCHING for one, not by
 reading the production list.** Five places constrained or illustrated the old
 one-function entry: S9, the "not expressible in this grammar" limit in section 4,
-the worked `main` row in section 8, the D16 example in section 2 and the header
+the worked `main` row in section 8, the design.md#parser-produces-types example in section 2 and the header
 example in section 4. No PRODUCTION constrained the value at all, which is why
 the search returned five prose sites and zero grammar sites. Reading P21 would
 have found none of them, because there is nothing there to find.
@@ -1283,7 +1279,7 @@ have found none of them, because there is nothing there to find.
 P21 already takes any type. Making a new production here would have been the
 second dialect the amendment was supposed to avoid.
 
-### D35, `let rec`
+### `let rec`
 
 **`let rec` introduces no ambiguity.** P12's alternatives are separated by their
 first token, and `let rec` is the declaration form. In P30 expression position,
@@ -1330,10 +1326,10 @@ So a test asserting that a `let` which is not `let rec` and references itself is
 REJECTED cannot be written, and a parser that rejected it would be enforcing a
 semantic rule, which this grammar forbids: a file with a semantic error still
 parses. What P17 and P17c distinguish is the FORM, and that is the fact a checker
-needs in order to apply the monomorphic rule to one binding and not the other.
+needs in order to give a recursive body one type (design.md#let-rec) for one binding and not the other.
 The two nodes say so, and the checker decides what a self-reference means.
 
-### D38, type parameters
+### Type parameters
 
 **The blocker is confirmed, and it fails at one token.** Checked against the
 shipped parser before the amendment: `type Box<a> = | Box { value: a }` was
@@ -1342,7 +1338,7 @@ an empty parameter list, a trailing comma, an UpperName in the parameter list,
 and a parameter used in a field. That is what a missing optional production looks
 like from the outside.
 
-**P24 was already broken, and D38 made it visible.** `x: Box<int>` parsed before
+**P24 was already broken, and design.md#type-parameters made it visible.** `x: Box<int>` parsed before
 the amendment because P24 reads `TypeName "<" ... ">"`. But it produced
 `Con{Name:"Box", Params:[]} Args:1`: a constructor with zero arguments applied
 to one. Unification rejected `Box<int>` with `Box<string>`, and the two
@@ -1353,8 +1349,8 @@ typecheck. The fix was to resolve type applications against declarations in the
 token stream before parsing the first declaration. P11 puts no order on
 declarations, so a use may precede its declaration.
 
-The fix is forced rather than chosen, by two settled decisions: D16 leaves no
-elaborator to repair it afterwards, and D38's claim that the representation
+The fix is forced rather than chosen, by two settled decisions: design.md#parser-produces-types leaves no
+elaborator to repair it afterwards, and design.md#type-parameters's claim that the representation
 already works is true only when the constructor is the declared one. So a type
 application carries its declaration's parameters, resolved from the token stream
 before the first declaration is parsed.
@@ -1507,7 +1503,7 @@ token and nested applications need no space. `>=` is one token; P14a and P24 acc
 followed by `=`, which `type T<a>= | Empty` needs. Witnesses are asserted in
 `internal/syntax/angle_test.go`.
 
-## 18. Protocol syntax (D39/D39b)
+## 18. Protocol syntax
 
 Protocol and implementation declarations are syntax only. The parser retains names,
 parameters, requirements, method signatures (including method-local constraints),

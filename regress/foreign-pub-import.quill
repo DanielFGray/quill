@@ -5,7 +5,7 @@
 -- diagnostic: S16: import module not found
 -- feature: ffi
 -- role: known-defect
--- note: D42.10: an importer names exported foreign members and foreign types in an ordinary import list, and calls them as if declared locally.
+-- note: design.md#foreign-export: an importer names exported foreign members and foreign types in an ordinary import list, and calls them as if declared locally.
 import "foreign-pub-export-lib.quill" { Context, clear, colorBit }
 clearAll : Context -> Effect<{}, never, unit>
 clearAll = context -> clear(context, colorBit(context))

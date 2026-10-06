@@ -247,7 +247,7 @@ const { Run } = runtime;
 const [name, text] = process.argv.slice(2);
 const depth = Number(text);
 let result;
-// Under D40 a pure function returns a plain value and an Effect is a plain
+// Under design.md#type-directed-emission a pure function returns a plain value and an Effect is a plain
 // value, so a probe needs no application helper: a call is a call, and the run
 // helper is only for a description the probe asks to run.
 const run = async effect => {
@@ -376,8 +376,8 @@ main = succeed(TestResult { pass: both(ok(a), both(ok(b), both(before, both(refu
 		{"TestSharedSubtermsUnifyIsLinear", `
 main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0), sharedChain(500, tyInt), sharedChain(500, tyInt))), both(refused(unifyAll(makeUnifier(0), sharedChain(500, tyInt), plainChain(500, tyInt, tyBool))), refused(unifyAll(makeUnifier(0), sharedChain(500, tyInt), plainChain(500, tyInt, tyString))))), message: "" })`, nil},
 		// The two cases below recurse purely at a depth past the JavaScript
-		// stack. D40.1 stopped routing pure code through the effect trampoline
-		// and D40b.1 sends everything but a self tail call to the JavaScript
+		// stack. design.md#plain-js-for-pure-code stopped routing pure code through the effect trampoline
+		// and design.md#stack-safe-recursion sends everything but a self tail call to the JavaScript
 		// stack, so they now overflow and overflowsPureStack skips them. Their
 		// depths are left exactly as ported and the measured boundary is
 		// TestD40bPureRecursionStackBoundaries: this one passes to 543 and fails
@@ -472,7 +472,7 @@ main = succeed(TestResult { pass: invalidRows([member("io", named("Io"), member(
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if overflowsPureStack[c.name] {
-				t.Skip("overflows the JavaScript stack: pure non-tail recursion has no stack-safe form under D40b, and that design is reopened")
+				t.Skip("overflows the JavaScript stack: pure non-tail recursion has no stack-safe form under design.md#stack-safe-recursion, and that design is reopened")
 			}
 			executed++
 			got := runCompilerTypesSource(t, c.name+".quill", library+"\n"+unifierCasePrelude+"\n"+c.body)

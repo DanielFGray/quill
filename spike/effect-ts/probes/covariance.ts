@@ -57,7 +57,7 @@ export const rowIsAStringUnion: Effect.Services<typeof genuinelyNeeds> = Nothing
  * A NEGATIVE RESULT about `Layer`, recorded because the design record asserts the
  * opposite and this is the probe that checked it.
  *
- * `Layer.ts:54` declares `in ROut, out E = never, out RIn = never`. D19 calls that
+ * `Layer.ts:54` declares `in ROut, out E = never, out RIn = never`. design.md#row-entry-variance calls that
  * backwards on both row arguments. The substitution a program actually performs -
  * "this layer stands in for that one" - is REFUSED. If Effect ever starts
  * accepting it, the `@ts-expect-error` below stops being an error and this file

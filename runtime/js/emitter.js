@@ -34,8 +34,8 @@ const array = {
 
 // fromNullable is the one conversion the boundary performs on a value: a
 // declared Option<a> reads a host answer that may be null or undefined, and
-// Quill's Option is a tagged node rather than a nullable value (D42.6). Every
-// other shape crosses unchanged (D40), which is why there is one function and
+// Quill's Option is a tagged node rather than a nullable value (design.md#nullable-option). Every
+// other shape crosses unchanged (design.md#type-directed-emission), which is why there is one function and
 // not a table of shapes.
 function fromNullable(value) {
   return value === null || value === undefined ? { _tag: "None" } : { _tag: "Some", value };

@@ -407,7 +407,7 @@ main = match carried(lift) {
 `)
 	src := Emit(program, absRuntime(t))
 	// An effect member returns a runtime Effect value, so its own closure carries no
-	// boundary (D64.1).
+	// boundary (design.md#effect-members).
 	assertContains(t, src, "carried(($p0) => lift($p0))")
 	assertContains(t, src, "Perform(() => readText(\"quill.txt\"), true)")
 }

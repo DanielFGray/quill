@@ -1,4 +1,4 @@
-// An alias is a name for a type: `alias Name<params> = Type` (D68.3). The checker
+// An alias is a name for a type: `alias Name<params> = Type` (design.md#type-aliases). The checker
 // expands every application away, so unification, kinds and emission never see
 // the alias. Validation keeps names visible where they were written.
 package checker

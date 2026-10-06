@@ -1,4 +1,4 @@
-// Reliability test runner for D40b.1 stack-safety candidates.
+// Reliability test runner for design.md#stack-safe-recursion stack-safety candidates.
 // Launches Chromium, Firefox, and WebKit via Playwright,
 // injects the browser-side test code, and collects results.
 // Run with: node bench/recursion/reliability.mjs

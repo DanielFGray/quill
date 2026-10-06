@@ -5,7 +5,7 @@
 -- diagnostic: S19
 -- feature: ffi
 -- role: must-reject
--- note: A signature promises a value the compiler cannot see, so the Effect of a callback JavaScript calls must be written `never` there. A tag in that row is the hole D8 forbids.
+-- note: A signature promises a value the compiler cannot see, so the Effect of a callback JavaScript calls must be written `never` there. A tag in that row is the hole design.md#checked-error-boundary forbids.
 import foreign js global {
   onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit>
 }

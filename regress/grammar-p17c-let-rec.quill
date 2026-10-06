@@ -3,5 +3,5 @@
 -- outcome: ACCEPTED
 -- feature: let-rec
 -- role: must-compile
--- note: D35 — let rec is a distinct monomorphic binding
+-- note: design.md#let-rec — let rec is a distinct monomorphic binding
 let rec go = x -> go(x)

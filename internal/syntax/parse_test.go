@@ -507,7 +507,7 @@ func children(expr syntax.Expr) []syntax.Expr {
 }
 
 // A written annotation is a type value, not a string that a later pass turns
-// into one (D16). An unwritten recursive binding retains its absence directly.
+// into one (design.md#parser-produces-types). An unwritten recursive binding retains its absence directly.
 func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
 	file, diagnostics := syntax.Parse("rec.quill", "let rec go : Items -> int = xs -> 1")
 	if len(diagnostics) != 0 {
@@ -543,7 +543,7 @@ func TestRecursiveBindingAnnotationIsATypeValue(t *testing.T) {
 // doc/grammar.md section 14 is why: the grammar has no scoping rule, so P17
 // derives `f = x -> f(x)` exactly as P17c derives `let rec f = x -> f(x)`.
 // Whether the plain binding's reference resolves is the checker's question. What
-// the parser carries, and what a checker needs to apply D35's monomorphic rule
+// the parser carries, and what a checker needs to apply design.md#let-rec's monomorphic rule
 // to one binding and not the other, is which form was written.
 func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 	for _, source := range []string{"f = x -> f(x)", "f = f", "f = g"} {
@@ -590,7 +590,7 @@ func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 	}
 }
 
-// The blocker D38 removes: a type declaration that takes a parameter, and an
+// The blocker design.md#type-parameters removes: a type declaration that takes a parameter, and an
 // application of it. A typed wrapper is the smallest source shape that needs it.
 func TestParametricTypeDeclaration(t *testing.T) {
 	source := `type Box<a> = | Box { value: a }
@@ -613,7 +613,7 @@ first : Box<int> = Box { value: 1 }`
 	}
 	// Every parameter is invariant and is a plain type. The programmer wrote
 	// neither, so the grammar claims nothing beyond "a type" and the
-	// conservative reading stands. See doc/grammar.md, D38.
+	// conservative reading stands. See doc/grammar.md, design.md#type-parameters.
 	if declaration.Params[0].Variance != types.Invariant || declaration.Params[0].Row {
 		t.Fatalf("parameter a is %s/row=%v, want invariant and not a row",
 			declaration.Params[0].Variance, declaration.Params[0].Row)
@@ -650,7 +650,7 @@ func TestRecordTypeDeclaresItsOwnConstructor(t *testing.T) {
 	}
 }
 
-// The load-bearing part of D38, and the reason it was not only a new production.
+// The load-bearing part of design.md#type-parameters, and the reason it was not only a new production.
 // An applied type name must carry the constructor its DECLARATION states. A bare
 // name claims zero arguments and is applied to one, and the unifier rejects
 // that, so the moment a parametric type exists every legal use of it is a
@@ -821,7 +821,7 @@ func TestNesting5000(t *testing.T) {
 	}
 }
 
-// A capability record nests through P25 (D34), and P25 is not an expression, so
+// A capability record nests through P25 (design.md#capability-record-surface), and P25 is not an expression, so
 // the three cases above never reach P20's guard. Nesting therefore gets its own
 // pair: 5000 levels parse, and excess is a located diagnostic rather than a
 // stack overflow.

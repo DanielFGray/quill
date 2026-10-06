@@ -125,7 +125,7 @@ export function retry(callback) {
   return 3;
 }
 
-// watch calls the callback it is given, which is the shape D64.2 is about: the
+// watch calls the callback it is given, which is the shape design.md#effect-callbacks is about: the
 // host calls a function from outside the machine.
 export function watch(callback) {
   callback("first");

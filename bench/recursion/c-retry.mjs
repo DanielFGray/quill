@@ -1,4 +1,4 @@
-// Candidate: plain code, retried on overflow (D40b.1's second candidate).
+// Candidate: plain code, retried on overflow (design.md#stack-safe-recursion's second candidate).
 //
 // Fast path: the baseline's plain recursion, unchanged — the group is
 // emitted exactly as today, and a call that fits the stack pays only one

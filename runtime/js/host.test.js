@@ -1,5 +1,5 @@
-// The host drives the scheduler, and the boundary operations D64.2, D42.4 and
-// D42.5 sit under it. Everything here is about the edge between a computation and
+// The host drives the scheduler, and the boundary operations design.md#effect-callbacks, design.md#js-error and
+// design.md#sync-or-async sit under it. Everything here is about the edge between a computation and
 // the world outside it: a wake, a dispatched run, a throw, a promise.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +42,7 @@ const PARKED_FOREVER = 'the computation parked and nothing woke it';
 
 // A wake arrives on a later turn of the event loop, after the drain that began the
 // run has already finished. The host has to bring the machine back, which is the
-// whole of D64.3 and the shape a setImmediate poll used to paper over.
+// whole of design.md#host-drives-scheduler and the shape a setImmediate poll used to paper over.
 test('a wake after the first drain finishes the run', async () => {
   let resolveHost;
   const hostAnswer = new Promise((resolve) => { resolveHost = resolve; });

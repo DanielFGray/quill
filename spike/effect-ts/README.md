@@ -107,6 +107,6 @@ asserted in prose that the build does not check.
 - **`src/host-globals.d.ts` declares `process` and `node:fs/promises`** because
   `@types/node` is not reachable. Browser globals come from `lib.dom`, which is the
   real thing.
-- **No Schema.** D18 is undecided, so every field is read by hand and the
+- **No Schema.** design.md#preconditions is undecided, so every field is read by hand and the
   repetition is measured in `WORKAROUNDS.md` rather than designed away.
 - **Nothing here is version-controlled.** No commit, no stage, no `jj`.

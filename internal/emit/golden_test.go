@@ -9,7 +9,7 @@ import (
 	"quill/internal/syntax"
 )
 
-// pureGoldens pairs each hand-written D40 target with the source it mirrors.
+// pureGoldens pairs each hand-written design.md#type-directed-emission target with the source it mirrors.
 // The emitter must reproduce these byte for byte: each golden pins the JavaScript
 // a program gets, and emitted code is chosen for runtime speed and bundle size
 // first, so a diff here is a change in what a program costs and not only in how it

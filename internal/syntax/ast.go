@@ -28,12 +28,12 @@ type ValueDecl struct {
 	Body        Expr
 }
 
-// RecDecl is P17c, the recursive binding of D35. It is a distinct node and not
+// RecDecl is P17c, the recursive binding of design.md#let-rec. It is a distinct node and not
 // a ValueDecl carrying a flag, so a checker that switches over declarations
 // cannot omit the case where the name is bound inside its own body - which is
 // the whole difference between this binding and a ValueDecl.
 //
-// Type is the binding's own annotation, or nil when it is absent (D16). The
+// Type is the binding's own annotation, or nil when it is absent (design.md#parser-produces-types). The
 // checker creates the inferred type variable. How a checker uses it is
 // stated and not implemented here: assume Name : Type, infer Body, then unify
 // with Type. The binding is monomorphic, so it is never generalised.
@@ -180,7 +180,7 @@ type ForeignMember struct {
 	JSName string
 }
 
-// TypeDecl is P14 and may declare type parameters (D38). Params holds them in
+// TypeDecl is P14 and may declare type parameters (design.md#type-parameters). Params holds them in
 // declaration order, and it is what makes the declaration a constructor of that
 // arity: an application of this name elsewhere in the file is resolved against
 // these, so the checker is handed a constructor that agrees with its own
@@ -197,7 +197,7 @@ type TypeDecl struct {
 	Params       []types.Param
 	Constructors []Constructor
 	// Record says the declaration was written as a record type, `type Name = { … }`.
-	// Its one constructor takes the type's name, so the pair shares a name (D68.2).
+	// Its one constructor takes the type's name, so the pair shares a name (design.md#type-and-constructor-share-a-name).
 	// A type written with P15's `| Constructor` list has Record false, and S7 applies
 	// to it as to every other pair of names.
 	Record bool
@@ -205,7 +205,7 @@ type TypeDecl struct {
 
 // AliasDecl is P14i. An alias is a type-level name for a type: `alias Name<a> = Type`.
 // The checker expands it away wherever a type is written, so nothing else reads Target
-// except the checker (D68.3).
+// except the checker (design.md#type-aliases).
 type AliasDecl struct {
 	Span   Span
 	Public bool

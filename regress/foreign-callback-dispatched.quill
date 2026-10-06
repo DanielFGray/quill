@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A callback that returns Effect crosses through the dispatcher (D64.2): the host calls it from outside the machine, so each call runs as a fiber in the Scope and row of the fiber that passed it. What the callbacks did is read from the fixture rather than from main's value, because a dispatched call runs after the program that passed it has moved on: that is what the dispatcher is for, and a value read inside the run would be read too early to see it. The run ends on a host operation nobody answers, which is what keeps the captured Scope open long enough for those fibers to run.
+-- note: A callback that returns Effect crosses through the dispatcher (design.md#effect-callbacks): the host calls it from outside the machine, so each call runs as a fiber in the Scope and row of the fiber that passed it. What the callbacks did is read from the fixture rather than from main's value, because a dispatched call runs after the program that passed it has moved on: that is what the dispatcher is for, and a value read inside the run would be read too early to see it. The run ends on a host operation nobody answers, which is what keeps the captured Scope open long enough for those fibers to run.
 import foreign js "./foreign-fixture.mjs" {
   record : string -> Effect<{}, never, unit>,
   park : unit -> Effect<{}, never, unit>,

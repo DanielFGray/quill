@@ -4,7 +4,7 @@
 -- derived from main's R, so the declarations carry only their shapes. size
 -- writes its Effect row by hand, closed over the two labels it uses. measure
 -- takes a path and leaves the row open with | r, so callers may use it beside
--- other services. tallied shows the same calls with no annotation at all: D9
+-- other services. tallied shows the same calls with no annotation at all: design.md#rows-are-inferred
 -- infers the A, E and R rows. main reports two files and their total:
 --   in.txt: 5
 --   notes.txt: 4

@@ -4731,7 +4731,7 @@
     },
     {
       "name": "a dispatcher handed to the harness runs a call after main parked",
-      "why": "The program leaves its dispatcher behind and parks, and JS calls it afterwards, which is the shape D64.2 describes: a function handed to JS runs each call on the caller's scheduler. The call is made from outside the scheduler and its value is reported as dispatched, separately from main's own exit, because the dispatched run is a different fiber.",
+      "why": "The program leaves its dispatcher behind and parks, and JS calls it afterwards, which is the shape design.md#effect-callbacks describes: a function handed to JS runs each call on the caller's scheduler. The call is made from outside the scheduler and its value is reported as dispatched, separately from main's own exit, because the dispatched run is a different fiber.",
       "program": {
         "tag": "flatMap",
         "of": {

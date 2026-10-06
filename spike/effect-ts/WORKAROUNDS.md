@@ -62,13 +62,13 @@ number is not 5 in the library; it is the 1170 above.
    ceremony.** `analyse.leavesOf(samples, prefix)` and `domain.decodeSample(json,
    path, bounds)` are both natural `.pipe` targets and neither is, because making
    one dual means importing a helper whose entire purpose is to work around the
-   host. Quill's D12 (curried-canonical with derived uncurried forms) deletes this
+   host. Quill's design.md#parameter-lists (curried-canonical with derived uncurried forms) deletes this
    file rather than this choice.
 3. **`Effect.forEach` is ambiguous at the call site.** Three call sites in
    `src/domain.ts` (162, 197, 213) each have the compiler pick between two
    overloads to work out whether `raw, fn` means `(self, f)` or `(f, options)`.
 
-**Verdict: a pass for Quill.** D12 makes one convention canonical and derives the
+**Verdict: a pass for Quill.** design.md#parameter-lists makes one convention canonical and derives the
 other, so no API carries two, and `Function.dual` has nothing left to fix.
 
 ---
@@ -117,7 +117,7 @@ That is the shape of the whole hole: the guarantee is a type-level fiction that
 `mapUnsafe` does not enforce, and it is exactly the abstraction the language is
 being asked to trust.
 
-**Verdict: a pass for Quill.** D5 derives the key from the declaration's type, so
+**Verdict: a pass for Quill.** design.md#service-keys derives the key from the declaration's type, so
 there is no string to get wrong and no runtime map that can disagree with the type.
 
 ---
@@ -126,7 +126,7 @@ there is no string to get wrong and no runtime map that can disagree with the ty
 
 **NOT needed. 169 lines for ten field descriptions.**
 
-The spike has no Schema, deliberately: D18 is undecided and building against Schema
+The spike has no Schema, deliberately: design.md#preconditions is undecided and building against Schema
 would assume the answer. So `src/domain.ts` reads every field by hand. This is
 what that costs, and it is the number S1 exists to collect.
 
@@ -186,10 +186,10 @@ ascending range, value inside the enclosing window's range) are not derivable fr
 the types, and the ADT split above is not either.
 
 **Verdict: a pass for Quill, and the largest single number in this document.**
-D4 makes a decoder-from-a-type an ordinary function of ordinary data. In
+design.md#type-level-interpreter makes a decoder-from-a-type an ordinary function of ordinary data. In
 `probes/derived-decoder.ts` the reader, the combinators, the refinements, the
 discriminating dispatch and the error type are already plain functions; the two
-type-level constructs are the whole remainder, and under D4 both become checks the
+type-level constructs are the whole remainder, and under design.md#type-level-interpreter both become checks the
 compiler runs. The two costs that surprised me above are costs Quill pays too, and
 saying so is more useful than pretending the number is zero.
 
@@ -266,10 +266,10 @@ call at every exit from the typed world, and nothing enforces that you did it -
 The honest form is available and cheap (`probes/e-erased.ts:80-92`): catch by tag
 first, so what reaches `runPromise` has an error channel of `never`. The cost is
 that the guarantee lives in a convention a person follows, not in a rule the
-compiler applies - which is D8's whole point and the one thing this gets wrong.
+compiler applies - which is design.md#checked-error-boundary's whole point and the one thing this gets wrong.
 
-**Verdict: a pass for Quill on both halves.** D3 makes `R` contravariant where
-consumed; D8 says no function takes `Effect<A, E>` for arbitrary `E` and returns a
+**Verdict: a pass for Quill on both halves.** design.md#r-contravariant makes `R` contravariant where
+consumed; design.md#checked-error-boundary says no function takes `Effect<A, E>` for arbitrary `E` and returns a
 value that forgets it. Neither exists here in any form.
 
 ---
@@ -306,7 +306,7 @@ completeness check, and it compiles; a fifth error type added by one person in o
 decoder would reach it and be dropped.
 
 **What Quill does not get free.** Row-polymorphic `E` does not make a union easy
-to *construct* either. But the completeness half is free, because D7 makes `match`
+to *construct* either. But the completeness half is free, because design.md#exhaustiveness makes `match`
 on an ADT exhaustive by construction rather than by a mapped type per call site.
 
 ---
@@ -327,23 +327,23 @@ and watching both fire, so the file stops compiling if TypeScript ever stops doi
 it. The shipped `analyse.leavesOf` uses the second mechanism and carries neither an
 assertion nor a `default` arm.
 
-**So D7 is cheaper for tag-dispatched ADTs than the record believes.** What is not
+**So design.md#exhaustiveness is cheaper for tag-dispatched ADTs than the record believes.** What is not
 free is exhaustiveness over a *shape* rather than a tag, which is what
 `Match.exhaustive` is for. The spike does not exercise that, so it is unmeasured
 either way - and an unexercised feature is not evidence.
 
-**A second negative result, about `Layer`.** D19 states that
+**A second negative result, about `Layer`.** design.md#row-entry-variance states that
 `Layer<in ROut, out E, out RIn>` (Layer.ts:54) is "backwards on both row
 arguments". `probes/covariance.ts:66-67` asserts the substitution a program
 actually performs - "this layer stands in for that one" - and the compiler
 **refuses** it, with an `@ts-expect-error` that stops the build if it ever stops
 refusing. So the `ROut` half at least behaves correctly under structural
-comparison. This spike does not settle the rest of the claim, and D19's reasoning
+comparison. This spike does not settle the rest of the claim, and design.md#row-entry-variance's reasoning
 about variance rather than assignability may be the disagreement.
 
 ---
 
-## D33: one source, two hosts
+## One source, two hosts
 
 The brief asks whether this needs two interfaces. It does not, and the shape that
 avoids it is worth recording because it is forced rather than chosen.

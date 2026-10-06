@@ -46,7 +46,7 @@ function attachInScope(scope, fiber, by) {
 // scheduler, its current Scope (the ScopeKey service, read the way ForkScoped reads
 // it), its host row and its provided services. Every call is then a fiber of the
 // same scheduler, forked into that Scope with those services, so a dispatched run
-// lives and dies with the fiber that made the dispatcher. D64.2.
+// lives and dies with the fiber that made the dispatcher. design.md#effect-callbacks.
 function CurrentDispatcher() {
   return fromProgram(stepProgram((fiber) => bind(
     Service(ScopeKey).program,

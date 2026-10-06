@@ -1,4 +1,4 @@
-// Browser-side reliability tests for D40b.1 stack-safety candidates.
+// Browser-side reliability tests for design.md#stack-safe-recursion stack-safety candidates.
 // This file is loaded as a classic script via Playwright addScriptTag.
 // It defines functions in the global scope and stores results in window.__reliabilityResults.
 

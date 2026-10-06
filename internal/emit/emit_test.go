@@ -77,7 +77,7 @@ described = succeed(literal)
 	if !strings.Contains(src, "} from \""+absRuntime(t)+"\";") {
 		t.Fatalf("want one named import of the runtime:\n%s", src)
 	}
-	// A module imports only the names it uses (D40, item 4).
+	// A module imports only the names it uses (design.md#type-directed-emission, item 4).
 	if !strings.Contains(src, "import { Succeed } from \""+absRuntime(t)+"\";") {
 		t.Fatalf("want only the used runtime name imported:\n%s", src)
 	}
@@ -100,7 +100,7 @@ described = succeed(literal)
 }
 
 // A pure module imports nothing: the runtime is named only where a module uses
-// it (D40, item 4).
+// it (design.md#type-directed-emission, item 4).
 func TestPureModuleImportsNoRuntime(t *testing.T) {
 	program := checkSource(t, "pure.quill", `
 add = (x, y) -> x + y
@@ -261,7 +261,7 @@ main = succeed(apply)
 	}
 }
 
-// A self tail call becomes a loop (D40b.1); a non-tail recursive call keeps the
+// A self tail call becomes a loop (design.md#stack-safe-recursion); a non-tail recursive call keeps the
 // JavaScript stack.
 func TestSelfTailCallBecomesALoop(t *testing.T) {
 	program := checkSource(t, "tail-loop.quill", `

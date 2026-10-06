@@ -127,7 +127,7 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 // linearTopBinding emits a module-level worker and a wrapper that calls it. The
 // worker is module-level because a closure rebuilt on every wrapper call costs
 // an allocation per call, and the wrapper keeps the source arity the module's
-// own callers see (D40.2, D69.4).
+// own callers see (design.md#arity-from-type, design.md#js-callers-get-plain-functions).
 func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 	worker := e.temp("linear")
 	paramOffsets := plan.offsets(e)
@@ -432,7 +432,7 @@ func parameterUsedOnlyAsMatchScrutinee(body checker.Expr, name string) bool {
 // copying the rest. A rest reaches that bar in two ways: it is the argument at
 // the array parameter's position of a saturated self call, or it is the
 // scrutinee of a nested array match. A third use, escaping the arm, copies once
-// (D42.7) and is allowed only where the arm makes no self call, because an arm
+// (design.md#arrays) and is allowed only where the arm makes no self call, because an arm
 // that both escapes and recurses would copy at every step.
 func consumingMatch(match *checker.Match, name string, arity, arrayIndex int, bindings map[string]checker.Binding) bool {
 	if arrayIndex < 0 {
@@ -463,7 +463,7 @@ func consumingMatch(match *checker.Match, name string, arity, arrayIndex int, bi
 // escapingBranchRecurses reports whether a branch that uses a rest any other
 // way than as an offset also recurses. Such a branch copies the rest at every
 // step it takes, so the rewrite would still be quadratic. A branch that escapes
-// and returns copies once (D42.7), which the slice at that use pays for.
+// and returns copies once (design.md#arrays), which the slice at that use pays for.
 func escapingBranchRecurses(body checker.Expr, rest, function string, arity, arrayIndex int, bindings map[string]checker.Binding) bool {
 	for _, leaf := range leafBranches(body) {
 		uses, offsets := restUses(leaf, rest, function, arity, arrayIndex)

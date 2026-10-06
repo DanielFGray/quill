@@ -1,5 +1,5 @@
 -- (f) a program that finalizes. main handles every typed error it can meet.
--- Accepted by D8/D24: declaring main requires an inferred empty error row.
+-- Accepted by design.md#checked-error-boundary/design.md#main-error-row-empty: declaring main requires an inferred empty error row.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }

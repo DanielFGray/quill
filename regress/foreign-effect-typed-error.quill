@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A plain member whose declared result is an Effect PERFORMS when called (D64.1), and its declared E decides what a host failure is (D42.4). A declared E holding JsError makes a throw a typed failure, so it is handled here as ordinary Quill code, carrying the name the host gave it. Handling every tag is what lets the handler's own type be never.
+-- note: A plain member whose declared result is an Effect PERFORMS when called (design.md#effect-members), and its declared E decides what a host failure is (design.md#js-error). A declared E holding JsError makes a throw a typed failure, so it is handled here as ordinary Quill code, carrying the name the host gave it. Handling every tag is what lets the handler's own type be never.
 import foreign js "./foreign-fixture.mjs" {
   readText : string -> Effect<{}, (JsError), string>
 }

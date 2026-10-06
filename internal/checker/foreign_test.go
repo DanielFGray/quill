@@ -395,9 +395,9 @@ main = succeed(makeWatcher)`, false},
 }
 
 // The declared error row a member promises is READABLE, which is what lets
-// emission apply D42.4 literally: P26 leaves a row-variable hole per union it
+// emission apply design.md#js-error literally: P26 leaves a row-variable hole per union it
 // reads and the union loop fills it in, so a binding recorded before that loop
-// carries a hole where the author wrote a case. These are the four rows D42.4 has
+// carries a hole where the author wrote a case. These are the four rows design.md#js-error has
 // to tell apart, and each one is a different boundary behaviour.
 func TestDeclaredErrorRowIsReadableAfterTheUnionLoop(t *testing.T) {
 	program, diagnostics := checkSource(t, `
@@ -451,7 +451,7 @@ main = succeed(0)
 // S23: an Option crosses only as the member's own result, or as the value of an
 // Effect result. Everywhere else the boundary has no conversion, and a declaration
 // that needs one is refused rather than emitted as a lie. The count is what makes
-// a nested Option<Option<a>> refuse too, which is the reason D42.6 keeps Option
+// a nested Option<Option<a>> refuse too, which is the reason design.md#nullable-option keeps Option
 // tagged.
 func TestOptionCrossesOnlyAsTheResult(t *testing.T) {
 	cases := []struct {

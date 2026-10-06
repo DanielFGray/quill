@@ -305,8 +305,8 @@ function Callback(operation) {
 }
 
 // JsError is the prelude error a host throw or rejection becomes, carrying the
-// name, the message and the stack the host gave it beside the value itself. D40.3
-// gives every constructed value a _tag, and D42.4 names this one.
+// name, the message and the stack the host gave it beside the value itself. design.md#flat-data
+// gives every constructed value a _tag, and design.md#js-error names this one.
 function JsError(thrown) {
   const error = thrown !== null && (typeof thrown === 'object' || typeof thrown === 'function') ? thrown : null;
   return {
@@ -321,7 +321,7 @@ function JsError(thrown) {
 // CaptureSync calls a host member and turns a throw into a JsError. Which channel
 // it lands on is the caller's to say, because only the declared error type knows:
 // a declared E holding JsError makes it a typed failure a program can handle, and
-// E of never makes it a defect. D42.4.
+// E of never makes it a defect. design.md#js-error.
 function CaptureSync(thunk, typed = true) {
   return fromProgram(stepProgram(() => {
     try { return valueProgram(thunk()); }
@@ -340,7 +340,7 @@ function isThenable(value) {
 // Adopt waits for a host answer: a value that is already in hand is a success and
 // costs nothing, and a thenable is a Callback. It registers no cleanup, because a
 // promise cannot be cancelled and there is nothing to release; an interruption
-// ends the wait and the generation in Callback drops the late answer. D42.5.
+// ends the wait and the generation in Callback drops the late answer. design.md#sync-or-async.
 function Adopt(value, typed = true) {
   if (!isThenable(value)) {
     return Succeed(value);
@@ -378,7 +378,7 @@ function Adopt(value, typed = true) {
 //
 // The typed flag chooses the channel for BOTH halves, because the two halves
 // report one failure: a throw and a rejection are the same host failure seen
-// from two sides, and D42.4 says the member's declared E decides where it
+// from two sides, and design.md#js-error says the member's declared E decides where it
 // lands. A thunk that returns a value already in hand costs one step and no
 // wait, which is what makes a synchronous call no more than a plain one.
 function Perform(thunk, typed = true) {

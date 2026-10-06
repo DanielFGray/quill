@@ -12,7 +12,7 @@ import (
 // these declarations already in scope, so a file that declares the same name
 // reports a duplicate (S7).
 //
-// Unknown and JsError are the FFI's own types (D47.1, D42.4). Unknown is declared
+// Unknown and JsError are the FFI's own types (design.md#pure-decode, design.md#js-error). Unknown is declared
 // the way it is used: an opaque JavaScript value with no Quill constructor, which
 // is what a P19g member states. JsError is an error tag because it has to be one
 // to sit in an E row, which is what makes a foreign throw a typed failure rather
@@ -35,7 +35,7 @@ var prelude = sync.OnceValue(func() *File {
 })
 
 // reservedConstructors gives the parser the parameters the prelude states, so an
-// applied prelude name such as Option<int> carries its declared arity (D38).
+// applied prelude name such as Option<int> carries its declared arity (design.md#type-parameters).
 //
 // Array is here rather than in preludeSource because P14 states a type by its
 // constructors and Array has none: its values are built by the array literal and

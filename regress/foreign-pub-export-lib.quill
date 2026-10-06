@@ -5,7 +5,7 @@
 -- diagnostic: import cannot be marked pub
 -- feature: ffi
 -- role: known-defect
--- note: D42.10: a foreign block exports like any definition. Support module for foreign-pub-import. Today the parser refuses pub before import foreign.
+-- note: design.md#foreign-export: a foreign block exports like any definition. Support module for foreign-pub-import. Today the parser refuses pub before import foreign.
 pub import foreign js global {
   type Context,
   method clear : Context -> int -> Effect<{}, never, unit>,

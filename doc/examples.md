@@ -1,15 +1,15 @@
 # Worked examples
 
-These files show the source forms and the types the design expects to infer.
-There is no parser or checker yet. "Accepted" means the file meets the written
-rules; it is not a claim that a compiler has run. Examples g and h deliberately
-violate static rules. The source blocks below are byte-identical to their files.
+These files show the source forms and the types the checker infers. Each one is
+in `testdata/`, and the test suite compiles it. Examples g and h must be rejected.
+The source blocks below are byte-identical to their files.
 
 Production numbers refer to [the grammar](grammar.md). Value annotations are
-optional checks under D9/D16. A service declaration states a label and its surface;
-what the host passes is derived from main's R, not written in the declaration.
-None of these examples introduces a Layer or Context type constructor.
-D19 defines a Layer as a function and a Context as a row value.
+optional checks ([rows are inferred](design.md#rows-are-inferred)). A service
+declaration states a label and its surface; what the host passes is derived from
+main's R, not written in the declaration. There is no Layer or Context type
+constructor: [a layer is an effect](design.md#layer-is-an-effect), and the services
+an effect needs are [a record](design.md#r-is-a-record).
 
 ## a. Pure values and calls
 
@@ -108,7 +108,7 @@ The closed annotation checks that row. In the open annotation, unification binds
 `r` to `never`; the body does not require an additional capability. This example
 shows row syntax, not a proof of subtyping or generalization.
 
-The tail's implicit lacks-set contains `file` and `stat` under D17. Neither the
+The tail's implicit lacks-set contains `file` and `stat` under design.md#r-lacks-set. Neither the
 source nor the signature writes that set. The nested label `readFile` identifies
 the method inside the `file` service requirement.
 
@@ -118,7 +118,7 @@ the method inside the `file` service requirement.
 
 ```quill
 -- (c inferred) the same service calls without value annotations.
--- Accepted fragment. D9 infers A, E and R, so both handwritten Effect rows vanish.
+-- Accepted fragment. design.md#rows-are-inferred infers A, E and R, so both handwritten Effect rows vanish.
 -- The service declarations remain: they are the labels and the shapes.
 
 service file : { readFile: string -> bytes }
@@ -140,7 +140,7 @@ absent. `size` still infers `Effect<int, never, { file: { readFile: string -> by
 stat: { sizeOf: bytes -> int } }]`. `measure` infers a string parameter followed by
 that same closed Effect type.
 
-This pair supports D9's promise at the source level: ordinary composition writes
+This pair supports design.md#rows-are-inferred's promise at the source level: ordinary composition writes
 no Effect parameters. Service declarations still write rows because a declaration
 states a label's surface, and inference cannot produce a surface from nothing: the
 host contract's methods come from the declaration, so removing it would remove
@@ -229,7 +229,7 @@ There is no `main`, so S4 does not reject this fragment.
 
 ```quill
 -- (f) a program that finalizes. main handles every typed error it can meet.
--- Accepted by D8/D24: declaring main requires an inferred empty error row.
+-- Accepted by design.md#checked-error-boundary/design.md#main-error-row-empty: declaring main requires an inferred empty error row.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
@@ -264,7 +264,7 @@ The service returns a string, matching `parse`'s input.
 
 `main` infers `Effect[unit, never, { file: { readFile: string -> string },
 out: { printLine: string -> unit } }]`. The two recovery arms produce `Text` and
-name both tags. D8/D24 makes S4 a static obligation of P17b `MainDecl`, not an
+name both tags. design.md#checked-error-boundary/design.md#main-error-row-empty makes S4 a static obligation of P17b `MainDecl`, not an
 annotation on a value. The inferred empty error row satisfies it. The host still
 supplies the requirements. Field access is permitted because `Text` has one
 constructor, as S8 requires.
@@ -275,7 +275,7 @@ constructor, as S8 requires.
 
 ```quill
 -- (g) REJECTED. main leaves a typed error unhandled.
--- D8/D24 checks main's inferred error row. Compare f's match naming both tags.
+-- design.md#checked-error-boundary/design.md#main-error-row-empty checks main's inferred error row. Compare f's match naming both tags.
 
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
@@ -410,7 +410,7 @@ names, with no separate conditional construct.
 ```quill
 -- (j) a typed failure stops sequencing and reaches the handler outside the block.
 -- Accepted program. Output is "before", then "stopped: middle step", never "after".
--- A defect is not a typed error and this match cannot catch it (D22).
+-- A defect is not a typed error and this match cannot catch it (design.md#no-catch-for-defects).
 -- P51 has no defect-producing builtin, so a defect contrast cannot be written here.
 
 main = match work {
@@ -441,7 +441,7 @@ The output trace specified by these operations is:
 
 The distinct `after` operation makes non-execution observable when an eventual
 runner executes the file. This is a semantic derivation, not an execution result.
-P51 has no defect-producing builtin, and D22 prohibits defect-catching
+P51 has no defect-producing builtin, and design.md#no-catch-for-defects prohibits defect-catching
 combinators. No new syntax or host behavior is invented to simulate a defect.
 
 ## Production coverage
@@ -539,12 +539,12 @@ P22 again on the right, so they associate to the right. A parenthesised paramete
 list selects P22's Param form (P22a), and a simple type or a union in parentheses
 selects P23/P26. Labels select P21 first and receive the whole right-hand Type.
 
-D26's entry point derives through P11/P12/P17b. An inline annotated entry point
+design.md#main-is-reserved's entry point derives through P11/P12/P17b. An inline annotated entry point
 uses P17b's optional P20 Type before its expression. `x = main` cannot derive:
 P17 would require a P44 atom for the body, and the reserved `main` token is not
 a permitted LowerName there. The exception applies only to P17b's literal head.
 
-D27's payload derivations were checked before the amendment:
+design.md#grammar-rules-found-by-derivation's payload derivations were checked before the amendment:
 
 - `Rect { width: 2.0, height: 3.0 }` uses a P44 UpperName followed by
   P40/P42. Each P19a field selects P30/P37/P38/P39/P44/P5 for its float.

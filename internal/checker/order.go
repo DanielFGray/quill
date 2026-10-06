@@ -13,7 +13,7 @@ type reference struct {
 
 // valueOrders derives typing and initialization-hazard graphs from one reference
 // walk. Signatures remove edges only from the typing view. The emission order is
-// the hazard view (D40a): an accepted program's hazard graph is acyclic except
+// the hazard view (design.md#top-level-order): an accepted program's hazard graph is acyclic except
 // for function-only cycles, and a function's definition reads nothing while the
 // module initializes, so that order never reads a const before its line.
 func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]string) {

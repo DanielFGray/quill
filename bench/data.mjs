@@ -1,6 +1,6 @@
 // Builds and matches N constructor values in the old emitted shape ({ tag, fields, Tag() },
 // one outer object, one nested fields object and one closure per value) and in the flat
-// shape D40.3 describes ({ _tag, ...fields }; an all-nullary type is a string, D45.1).
+// shape design.md#flat-data describes ({ _tag, ...fields }; an all-nullary type is a string, design.md#string-literal-unions).
 // Run: node --expose-gc bench/data.mjs
 import { performance } from "node:perf_hooks"
 

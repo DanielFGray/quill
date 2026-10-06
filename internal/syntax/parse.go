@@ -610,7 +610,7 @@ func (p *parser) recordAnnotation(name Token, inline bool) {
 
 // declaredConstructors reads every P14 head in the token stream before any
 // declaration is parsed, so that an applied type name can be resolved to the
-// constructor its declaration states (D38). A P19g foreign type head is read too:
+// constructor its declaration states (design.md#type-parameters). A P19g foreign type head is read too:
 // it states parameters and no constructor, and an application of its name has to
 // agree with them.
 //
@@ -689,7 +689,7 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	// P14 offers a field list where a constructor list begins. A record type is
 	// shorthand for the one-constructor type whose constructor takes the type's own
 	// name, so the two forms reach the checker as one AST and only Record tells
-	// them apart (D68.1, D68.2).
+	// them apart (design.md#distinct-record-types, design.md#type-and-constructor-share-a-name).
 	if p.token().Kind == LBrace {
 		fields, err := p.readTypeFields()
 		if err != nil {
@@ -923,13 +923,13 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 // readNamedType resolves the head of an application. A name declared by P14
 // carries THAT declaration's parameters, so the constructor agrees with the
 // arguments it is about to be applied to and the unifier's arity check sees the
-// truth (D38).
+// truth (design.md#type-parameters).
 // readNamedType reads a TypeName and, after it, an optional application.
 //
 // An application carries the parameters its DECLARATION states, so the
 // constructor agrees with the arguments it is applied to and the unifier's arity
 // check sees the truth. A bare `NewCon(name)` would claim zero arguments and be
-// applied to one, which the unifier rejects (D38).
+// applied to one, which the unifier rejects (design.md#type-parameters).
 func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
 	// resolved means this constructor is a real one: a reserved type, or a name a
 	// P14 declaration states. Only an unresolved name gets parameters invented for
