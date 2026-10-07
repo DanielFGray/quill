@@ -749,16 +749,14 @@ func (c *Checker) installBuiltins() {
 	c.env["Seq"] = types.Record(types.Row(
 		types.Entry{Label: "fold", Type: types.Function([]types.Type{seq, seqAccumulator, types.Function([]types.Type{seqAccumulator, seqElement}, seqAccumulator)}, seqAccumulator)},
 	))
-	for _, n := range []string{"succeed", "fail"} {
-		a := c.freshType()
-		var result types.Type
-		if n == "succeed" {
-			result = types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a)
-		} else {
-			result = types.EffectOf(types.Record(types.RowEmpty{}), a, c.freshType())
-		}
-		c.env[n] = types.Function([]types.Type{a}, result)
-	}
+	a := c.freshType()
+	c.env["succeed"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
+	// fail is an ordinary name resolved through scope, so a local binding shadows
+	// it like any other. Its result E is a row, never a value: the call site in
+	// infer replaces it with the argument's type as one Case, so this open row is
+	// only what a fail passed around as a value stands for.
+	failArg := c.freshType()
+	c.env["fail"] = types.Function([]types.Type{failArg}, types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), c.freshType()))
 	resource := c.freshType()
 	r, e := c.freshRow(), c.freshRow()
 	exit := types.Apply{Con: types.NewCon("Exit", types.Param{}), Args: []types.Type{c.freshType()}}
@@ -2184,6 +2182,35 @@ func declarationTypes(d syntax.Decl) []types.Type {
 	return nil
 }
 
+// isBuiltinFailCall reports whether a call's callee is the un-shadowed builtin
+// fail: a bare name spelled "fail" that neither a local binding nor a top-level
+// declaration has taken over. The special E-row rule applies only here, because a
+// shadowed fail is an ordinary function and its call must use its own type.
+func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]types.Type) bool {
+	name, ok := fn.(*syntax.Name)
+	if !ok || name.Text != "fail" {
+		return false
+	}
+	if _, shadowed := local["fail"]; shadowed {
+		return false
+	}
+	return !c.names["fail"]
+}
+
+// headName is the label a fail's error row takes for its argument's resolved
+// type: the type's own name when it has one, and "unknown" when it does not
+// (a primitive, a bare variable, a record). "unknown" is what a syntax match
+// produced before the type-driven rule, so it keeps `fail("x")` and `fail(1)`.
+func headName(t types.Type) string {
+	switch t := t.(type) {
+	case types.Apply:
+		return t.Con.Name
+	case types.Refined:
+		return t.Name
+	}
+	return "unknown"
+}
+
 func findCase(row types.Type, label string) (types.Type, bool) {
 	for {
 		switch x := row.(type) {
@@ -2311,15 +2338,11 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
 		fn := c.infer(n.Function, local)
-		if named, ok := n.Function.(*syntax.Name); ok && named.Text == "fail" && len(n.Arguments) == 1 {
+		if c.isBuiltinFailCall(n.Function, local) && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
-			label := "unknown"
-			if cn, ok := n.Arguments[0].(*syntax.Construct); ok {
-				if nn, ok := cn.Constructor.(*syntax.Name); ok {
-					label = nn.Text
-				}
-			}
-			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, types.Apply{Con: types.NewCon(label)}, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
+			argType := c.u.Resolve(arg.Info().Type)
+			label := headName(argType)
+			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, 0, len(n.Arguments))
 		function, knownFunction := c.u.Resolve(fn.Info().Type).(types.Func)

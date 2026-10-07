@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: effect-fail-variable-raise
+-- outcome: ACCEPTED
+-- feature: error-rows
+-- role: must-compile
+-- note: fail's error label is the argument's resolved type name, not the argument's syntax, so an error held in a variable raises and catches by its type.
+
+error Boom { why: string }
+
+boom = Boom { why: "x" }
+
+raise : Boom -> Effect<{}, (Boom), a> = e -> fail(e)
+
+main = match raise(boom) {
+  Boom { why: w } -> succeed(0)
+}

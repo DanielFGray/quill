@@ -515,6 +515,68 @@ work = do {
 	}
 }
 
+// TestFailIsScopedAndTypedByArgument pins the fail rules from design.md#e-scoped-labels:
+// the builtin fail resolves through scope like any name, and its error row is the
+// argument's resolved type as one Case whose label is that type's name. A local or
+// top-level fail shadows the builtin, so a call to it is the shadowing function.
+func TestFailIsScopedAndTypedByArgument(t *testing.T) {
+	cases := []struct {
+		name, source string
+	}{
+		{
+			name: "error held in a variable is raised and caught",
+			source: `
+error Boom { why: string }
+boom = Boom { why: "x" }
+main = match fail(boom) {
+  Boom { why: w } -> succeed(0)
+}
+`,
+		},
+		{
+			name: "raise is a function over the error type",
+			source: `
+error Boom { why: string }
+raise : Boom -> Effect<{}, (Boom), a> = e -> fail(e)
+boom = Boom { why: "x" }
+main = match raise(boom) {
+  Boom { why: w } -> succeed(0)
+}
+`,
+		},
+		{
+			name: "a top-level fail shadows the builtin",
+			source: `
+fail = x -> succeed(x)
+main = fail(1)
+`,
+		},
+		{
+			name: "a local fail shadows the builtin",
+			source: `
+main = let fail = x -> succeed(x) in fail(1)
+`,
+		},
+		{
+			name: "an expression argument raises and catches",
+			source: `
+error Boom { why: string }
+main = match fail(Boom { why: "x" }) {
+  Boom { why: w } -> succeed(0)
+}
+`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, tc.source)
+			if len(diagnostics) > 0 {
+				t.Fatalf("unexpected diagnostics: %v", diagnostics)
+			}
+		})
+	}
+}
+
 func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
 	source, err := os.ReadFile("../../regress/service-default-tag-error-unhandled.quill")
 	if err != nil {
