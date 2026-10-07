@@ -2052,17 +2052,25 @@ func containsVarText(name, p string) bool { return len(name) >= len(p) && name[l
 // constructors use it; a foreign type has no body, so its parameters' kinds come
 // from the applications of its name in the file.
 func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
+	var declared []*syntax.TypeDecl
 	for _, d := range declarations {
-		td, ok := d.(*syntax.TypeDecl)
-		if !ok {
-			continue
+		if td, ok := d.(*syntax.TypeDecl); ok {
+			declared = append(declared, td)
 		}
-		params := c.typeParams[td.Name]
-		rows := adtRowParams(td, params)
-		for i := range params {
-			params[i].Row = rows[params[i].Name]
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, td := range declared {
+			params := c.typeParams[td.Name]
+			rows := adtRowParams(td, params, c.typeParams)
+			for i := range params {
+				if rows[params[i].Name] && !params[i].Row {
+					params[i].Row = true
+					changed = true
+				}
+			}
+			c.typeParams[td.Name] = params
 		}
-		c.typeParams[td.Name] = params
 	}
 	foreignTypes := map[string]bool{}
 	for _, binding := range c.foreign {
@@ -2097,17 +2105,17 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 // adtRowParams names the parameters a Quill type's constructors use as rows: an
 // Effect error slot or a record tail reads a bare name as a RowVar, so a RowVar
 // bearing a parameter's name marks that parameter a row.
-func adtRowParams(d *syntax.TypeDecl, params []types.Param) map[string]bool {
+func adtRowParams(d *syntax.TypeDecl, params []types.Param, typeParams map[string][]types.Param) map[string]bool {
 	rows := map[string]bool{}
 	for _, ctor := range d.Constructors {
 		for _, field := range ctor.Fields {
-			markRowParams(field.Type, params, rows)
+			markRowParams(field.Type, params, typeParams, rows)
 		}
 	}
 	return rows
 }
 
-func markRowParams(t types.Type, params []types.Param, rows map[string]bool) {
+func markRowParams(t types.Type, params []types.Param, typeParams map[string][]types.Param, rows map[string]bool) {
 	if v, ok := t.(types.RowVar); ok {
 		for _, p := range params {
 			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
@@ -2116,8 +2124,19 @@ func markRowParams(t types.Type, params []types.Param, rows map[string]bool) {
 		}
 		return
 	}
+	if app, ok := t.(types.Apply); ok {
+		for i, arg := range app.Args {
+			if i < len(typeParams[app.Con.Name]) && typeParams[app.Con.Name][i].Row {
+				for _, param := range params {
+					if isParameter(arg, param.Name) {
+						rows[param.Name] = true
+					}
+				}
+			}
+		}
+	}
 	for _, child := range typeChildren(t) {
-		markRowParams(child, params, rows)
+		markRowParams(child, params, typeParams, rows)
 	}
 }
 

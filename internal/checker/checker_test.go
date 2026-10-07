@@ -606,3 +606,44 @@ func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
 	}
 	t.Fatalf("missing S18 default error diagnostic: %v", diagnostics)
 }
+
+func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
+	tests := []struct {
+		name    string
+		source  string
+		wantErr string
+	}{
+		{
+			name: "nested declared type",
+			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
+				"type Wrapper<e> = | W { handler: Handler<e> }\n" +
+				"wrapped : Wrapper<never> = W { handler: H { run: succeed(()) } }\n" +
+				"main = succeed(())",
+		},
+		{
+			name: "declaration order",
+			source: "type Wrapper<e> = | W { handler: Handler<e> }\n" +
+				"type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
+				"wrapped : Wrapper<never> = W { handler: H { run: succeed(()) } }\n" +
+				"main = succeed(())",
+		},
+		{
+			name: "value type for row parameter",
+			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
+				"wrong : Handler<int> = H { run: succeed(()) }\n" +
+				"main = succeed(())",
+			wantErr: "kind mismatch",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, tc.source)
+			if tc.wantErr == "" && len(diagnostics) > 0 {
+				t.Fatalf("unexpected diagnostics: %v", diagnostics)
+			}
+			if tc.wantErr != "" && !checkDiagHas(diagnostics, tc.wantErr) {
+				t.Fatalf("expected %q diagnostic, got %v", tc.wantErr, diagnostics)
+			}
+		})
+	}
+}
