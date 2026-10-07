@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-row-parameter-misused
+-- outcome: REJECTED
+-- phase: check
+-- feature: ffi
+-- role: must-reject
+-- diagnostic: kind mismatch
+-- note: A foreign type's row parameter, inferred from a row use, refuses a plain type supplied to it: Fiber<int, string> passes int to the row parameter e.
+import foreign js global {
+  type Fiber<e, a>,
+  effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>
+}
+wrong : Effect<{}, never, Fiber<int, string>>

@@ -658,3 +658,33 @@ func walkType(t Type, visit func(Type)) {
 	}
 	walk(t)
 }
+
+// NormalizeRowVariables returns t with every type variable that also appears as
+// a row variable elsewhere in t rewritten to a row variable. A name used as a
+// row is a row everywhere (design.md#protocols): the parser reads a declared
+// constructor's argument as a plain variable before its kind is known, so the
+// same name can reach the checker once as Var (in `Fiber<e, a>`) and once as
+// RowVar (in Effect's E slot). This pass makes the two spellings one variable,
+// so the unifier sees one kind per name. It preserves node sharing, and returns
+// t unchanged when no row variable is present.
+func NormalizeRowVariables(t Type) Type {
+	rows := map[string]RowVar{}
+	walkType(t, func(n Type) {
+		if v, ok := n.(RowVar); ok {
+			rows[v.Name] = v
+		}
+	})
+	if len(rows) == 0 {
+		return t
+	}
+	m := typeMapper{nodes: map[any]Type{}}
+	m.variable = func(v Type) Type {
+		if variable, ok := v.(Var); ok {
+			if row, found := rows[variable.Name]; found {
+				return RowVar{Name: variable.Name, Level: variable.Level, Lacks: row.Lacks}
+			}
+		}
+		return v
+	}
+	return m.mapType(t)
+}

@@ -194,9 +194,11 @@ type ForeignMember struct {
 // these, so the checker is handed a constructor that agrees with its own
 // arguments.
 //
-// Every parameter is invariant and is a plain type. The programmer writes no
-// variance and no row marker, so the grammar claims nothing beyond "a type", and
-// the conservative reading stands. A variance annotation on P14a is a separate
+// Every parameter is invariant, and the programmer writes no variance and no row
+// marker, so the grammar claims nothing beyond "a type". The parameter's kind —
+// a plain type or a row — is not fixed here: the checker infers it from the
+// declaration's body or its uses (design.md#protocols), so a row parameter such as
+// `Fiber<e, a>`'s `e` is possible. A variance annotation on P14a is a separate
 // amendment.
 type TypeDecl struct {
 	Span         Span

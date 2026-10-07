@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: foreign-row-parameter
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A foreign type declares a row parameter inferred from use: the same e is the Effect error row and Fiber's first argument, so Fiber<e, a> takes a row. design.md#protocols states a type parameter may be a row.
+import foreign js global {
+  type Fiber<e, a>,
+  effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>
+}
+main = do {
+  f <- fork(succeed(1)),
+  succeed(f)
+}

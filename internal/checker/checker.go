@@ -892,6 +892,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			// validation runs after protocol and type declarations are collected.
 		}
 	}
+	c.inferParamKinds(file.Declarations)
 	c.checkAliasCycles()
 	for name, signature := range c.signatures {
 		c.signatures[name] = c.expandAliases(signature)
@@ -988,11 +989,19 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
-			con := types.NewCon(d.Name, d.Params...)
+			// The inferred params, not the parser's, state the kind of each
+			// parameter: a row parameter is rigid as a RowVar so its kind and
+			// lacks-set survive quantification (design.md#protocols).
+			params := c.typeParams[d.Name]
+			con := types.NewCon(d.Name, params...)
 			app := types.Apply{Con: con}
-			if len(d.Params) > 0 {
-				app.Args = make([]types.Type, len(d.Params))
-				for i, p := range d.Params {
+			if len(params) > 0 {
+				app.Args = make([]types.Type, len(params))
+				for i, p := range params {
+					if p.Row {
+						app.Args[i] = types.RowVar{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
+						continue
+					}
 					app.Args[i] = types.Var{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
 				}
 			}
@@ -1000,7 +1009,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			for _, ctor := range d.Constructors {
 				fields := map[string]types.Type{}
 				for _, f := range ctor.Fields {
-					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, d.Params)
+					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, params)
 				}
 				ct := types.Type(app)
 				if len(ctor.Fields) > 0 {
@@ -1946,6 +1955,10 @@ func (c *Checker) checkRefinedDecl(d *syntax.RefinedDecl) {
 func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[string]types.Type) {
 	replacements := map[string]types.Type{}
 	for _, p := range c.typeParams[con.parent] {
+		if p.Row {
+			replacements["rigid/"+con.parent+"/"+p.Name] = c.freshRow()
+			continue
+		}
 		replacements["rigid/"+con.parent+"/"+p.Name] = c.freshType()
 	}
 	fields := make(map[string]types.Type, len(con.fields))
@@ -1958,6 +1971,10 @@ func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[strin
 func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Type {
 	switch x := t.(type) {
 	case types.Var:
+		if replacement, ok := replacements[x.Name]; ok {
+			return replacement
+		}
+	case types.RowVar:
 		if replacement, ok := replacements[x.Name]; ok {
 			return replacement
 		}
@@ -1989,6 +2006,16 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 			}
 		}
 	}
+	if v, ok := t.(types.RowVar); ok {
+		for _, p := range params {
+			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
+				// A row parameter carries its lacks-set through quantification:
+				// the labels it must not hold are a fact about the declaration, not
+				// about one use, so the rigid variable keeps them.
+				return types.RowVar{Name: "rigid/" + owner + "/" + p.Name, Level: -1, Lacks: v.Lacks}
+			}
+		}
+	}
 	switch x := t.(type) {
 	case types.Apply:
 		for i, a := range x.Args {
@@ -2009,6 +2036,153 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 	return t
 }
 func containsVarText(name, p string) bool { return len(name) >= len(p) && name[len(name)-len(p):] == p }
+
+// inferParamKinds sets each declared type parameter's Row flag from its kind,
+// which the declaration's body or its uses determine (design.md#protocols: a type
+// parameter may be a row). A Quill `type` states a parameter's kind by how its
+// constructors use it; a foreign type has no body, so its parameters' kinds come
+// from the applications of its name in the file.
+func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
+	for _, d := range declarations {
+		td, ok := d.(*syntax.TypeDecl)
+		if !ok {
+			continue
+		}
+		params := c.typeParams[td.Name]
+		rows := adtRowParams(td, params)
+		for i := range params {
+			params[i].Row = rows[params[i].Name]
+		}
+		c.typeParams[td.Name] = params
+	}
+	foreignTypes := map[string]bool{}
+	for _, binding := range c.foreign {
+		if binding.Kind == syntax.ForeignType {
+			foreignTypes[binding.Name] = true
+		}
+	}
+	if len(foreignTypes) == 0 {
+		return
+	}
+	for _, d := range declarations {
+		for _, t := range declarationTypes(d) {
+			walkApplies(types.NormalizeRowVariables(t), func(app types.Apply) {
+				if !foreignTypes[app.Con.Name] {
+					return
+				}
+				params := c.typeParams[app.Con.Name]
+				for i, arg := range app.Args {
+					if i >= len(params) {
+						break
+					}
+					if types.IsRow(arg) {
+						params[i].Row = true
+					}
+				}
+				c.typeParams[app.Con.Name] = params
+			})
+		}
+	}
+}
+
+// adtRowParams names the parameters a Quill type's constructors use as rows: an
+// Effect error slot or a record tail reads a bare name as a RowVar, so a RowVar
+// bearing a parameter's name marks that parameter a row.
+func adtRowParams(d *syntax.TypeDecl, params []types.Param) map[string]bool {
+	rows := map[string]bool{}
+	for _, ctor := range d.Constructors {
+		for _, field := range ctor.Fields {
+			markRowParams(field.Type, params, rows)
+		}
+	}
+	return rows
+}
+
+func markRowParams(t types.Type, params []types.Param, rows map[string]bool) {
+	if v, ok := t.(types.RowVar); ok {
+		for _, p := range params {
+			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
+				rows[p.Name] = true
+			}
+		}
+		return
+	}
+	for _, child := range typeChildren(t) {
+		markRowParams(child, params, rows)
+	}
+}
+
+// walkApplies visits every Apply in t, including inside function and row types.
+func walkApplies(t types.Type, visit func(types.Apply)) {
+	switch x := t.(type) {
+	case types.Apply:
+		for _, arg := range x.Args {
+			walkApplies(arg, visit)
+		}
+		visit(x)
+	case types.ApplyVar:
+		for _, arg := range x.Args {
+			walkApplies(arg, visit)
+		}
+	case types.Func:
+		for _, part := range x.Parameters() {
+			walkApplies(part, visit)
+		}
+		walkApplies(x.Result(), visit)
+	case types.RecordType:
+		walkApplies(x.Row(), visit)
+	case types.RowExtend:
+		walkApplies(x.Value(), visit)
+		walkApplies(x.Tail(), visit)
+	case types.RowCase:
+		walkApplies(x.Value(), visit)
+		walkApplies(x.Tail(), visit)
+	case types.Refined:
+		walkApplies(x.Base, visit)
+	}
+}
+
+// declarationTypes lists the types one declaration writes, for the foreign-type
+// kind inference pass to scan.
+func declarationTypes(d syntax.Decl) []types.Type {
+	switch d := d.(type) {
+	case *syntax.ValueDecl:
+		if d.Type != nil {
+			return []types.Type{d.Type}
+		}
+	case *syntax.RecDecl:
+		if d.Type != nil {
+			return []types.Type{d.Type}
+		}
+	case *syntax.MainDecl:
+		return []types.Type{d.Type}
+	case *syntax.TypeSig:
+		return []types.Type{d.Type}
+	case *syntax.ServiceDecl:
+		return []types.Type{d.Type}
+	case *syntax.AliasDecl:
+		return []types.Type{d.Target}
+	case *syntax.RefinedDecl:
+		return []types.Type{d.Base}
+	case *syntax.TypeDecl:
+		var out []types.Type
+		for _, ctor := range d.Constructors {
+			for _, field := range ctor.Fields {
+				out = append(out, field.Type)
+			}
+		}
+		return out
+	case *syntax.ForeignDecl:
+		var out []types.Type
+		for _, member := range d.Members {
+			if member.Type != nil {
+				out = append(out, member.Type)
+			}
+		}
+		return out
+	}
+	return nil
+}
 
 func findCase(row types.Type, label string) (types.Type, bool) {
 	for {

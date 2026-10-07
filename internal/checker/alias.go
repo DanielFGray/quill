@@ -14,7 +14,7 @@ import (
 // for. A cycle is already reported, and expansion stops at an alias that takes
 // part in one, so the type it returns is the one as written.
 func (c *Checker) expandAliases(t types.Type) types.Type {
-	return c.expand(t, map[string]bool{})
+	return types.NormalizeRowVariables(c.expand(t, map[string]bool{}))
 }
 
 // collectAlias records an alias before checking uses, including uses that appear earlier.
