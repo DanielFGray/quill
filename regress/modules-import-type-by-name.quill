@@ -1,11 +1,9 @@
 -- quill-regress
 -- id: modules-import-type-by-name
--- outcome: REJECTED
--- phase: check
--- diagnostic: S11: type application head is undeclared
+-- outcome: ACCEPTED
 -- feature: modules
--- role: known-defect
--- note: A module imports a type by name, annotates with it, and matches on its constructors. Today the imported type name does not resolve.
+-- role: must-compile
+-- note: A module imports a type by name, annotates with it, and matches on its constructors.
 import "modules-import-type-by-name-lib.quill" { Color, Red, Green }
 name : Color -> string
 name = color -> match color {

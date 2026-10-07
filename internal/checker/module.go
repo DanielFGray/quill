@@ -151,7 +151,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 					c.constructors[n.Text] = *ex.ctor
 					c.typeOwners[ex.ctor.parent] = ex.owner
 				}
-				if ex.typeParams != nil {
+				if ex.typeHead {
 					c.typeParams[n.Text] = ex.typeParams
 					c.adtNames[n.Text] = true
 					c.typeOwners[n.Text] = ex.owner
@@ -212,6 +212,16 @@ type export struct {
 	protocol     *protocolInfo
 	alias        *aliasInfo
 	owner        string
+	// typeHead says the export names a nominal type itself, as opposed to only a
+	// constructor, a value, or an alias. `pub type Color = | Red | Green` exports
+	// `Color` as a type head with constructors Red and Green; `pub type V4 = { x:
+	// int }` exports `V4` as both a constructor and a type head, because the
+	// record's type and constructor share the name (design.md#type-and-
+	// constructor-share-a-name). The importer seeds the type-head environment
+	// from it, so the name resolves in an annotation and in a match. A nullary
+	// type has nil typeParams, so this marker exists rather than inferring the
+	// type head from a non-nil params slice.
+	typeHead bool
 }
 
 func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolInfo {
@@ -277,7 +287,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[name] {
 			continue
 		}
-		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file}
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: ctor.parent == name}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
 		}
@@ -295,7 +305,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if _, ok := out[name]; ok {
 			continue
 		}
-		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file}
+		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file, typeHead: true}
 	}
 	for name, alias := range c.aliases {
 		if !public[name] {
