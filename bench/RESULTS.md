@@ -4,31 +4,37 @@
 
 Command: `node bench/fold.mjs` (the command builds all three Quill programs,
 then alternates nine timed child processes per variant after two warmups). The
-workload creates a fresh array of 4,000 integers in the host and checks the exact
-sum `8,002,000`. The builtin is the baseline. Whole-process wall time includes
-Node startup and module loading. No variant was optimised away: each child
-checks the returned sum and exits non-zero on a mismatch.
+workload is a focused microbenchmark, not an end-to-end program: the host
+creates a fresh array of 4,000 integers and fold sums them, checking the exact
+sum `8,002,000` so no variant is dead code. The builtin is the baseline.
+Whole-process wall time includes Node startup and module loading, which
+dominates both variants; the min-max spread over the nine samples is reported
+so the noise is visible rather than assumed.
 
 Measured on Node v26.3.0, Intel Core i7-8665U CPU @ 1.90GHz. Recorded load
-average was 0.69, 1.27, 1.63 (1, 5 and 15 minutes).
+average was 1.20, 1.12, 1.23 (1, 5 and 15 minutes).
 
-| Variant | Median wall time | Emitted JavaScript | Gzipped JavaScript |
+| Variant | Median wall time (min-max) | Emitted JavaScript | Gzipped JavaScript |
 |---|---:|---:|---:|
-| builtin `Array.fold` (baseline) | 31.27 ms | 160 B | 145 B |
-| generic dispatch; `Foldable<Array>` delegates to `Array.fold` | 30.30 ms | 358 B | 257 B |
-| generic fold, structural recursion | 83.75 ms | 438 B | 275 B |
+| builtin `Array.fold` (baseline) | 29.87 ms (26.8-34.4) | 160 B | 145 B |
+| generic dispatch; `Foldable<Array>` delegates to `Array.fold` | 31.59 ms (30.0-38.6) | 358 B | 257 B |
+| generic fold, structural recursion | 88.04 ms (81.5-96.5) | 438 B | 275 B |
 
-The honest generic implementation adds no measured dispatch cost: its median is
-0.97x the builtin (3.1% lower, within run noise). It does add emitted code: 2.24x
-larger, or 1.77x after gzip. This supports keeping the generic Foldable API when
-its implementation delegates to the array loop.
+The honest generic implementation shows no stable dispatch cost on this
+workload: compared medians were 0.97x, 1.06x and 1.11x the builtin across the
+three runs, with the min-max ranges overlapping every time, so no difference
+above the startup noise is shown. It does add emitted code: 2.24x larger, or
+1.77x after gzip. For `ts-c061c7`, this means the standard library can be
+written against the generic Foldable API at no measured runtime cost when the
+`Array` instance delegates to the array loop; `Array.fold` stays the array
+kernel because it is a loop, not because dispatch is expensive.
 
-The structural implementation is 2.68x slower than the builtin, 2.74x larger
-emitted, and 1.90x larger after gzip. It copies array tails and overflows Node's
-stack at 10,000 elements. This is recursion cost, not dictionary dispatch. The
-result supports keeping `Array.fold` as the array kernel for speed and stack
-safety, while keeping generic Foldable for other data types. It does not change
-the plan for `ts-c061c7`.
+The structural implementation is 2.95x slower than the builtin on this run
+(2.6x-2.7x on the earlier runs), 2.74x larger emitted, and 1.90x larger after
+gzip. It copies array tails and, per the 10,000-element probe in the same
+harness, overflows the host stack (the output records
+`structural10k: "stack-overflow"`). This is recursion cost, not dictionary
+dispatch.
 
 Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.01 ms, plain JS spread 66.20 ms (1.79×); [benchmark](./record-update.mjs).
 

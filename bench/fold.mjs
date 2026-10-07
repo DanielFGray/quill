@@ -21,13 +21,17 @@ for (const [, stem] of variants) {
   execFileSync("go", ["run", "./cmd/quill", "build", "-runtime", runtime, "-o", join(dir, stem), `bench/${stem}.quill`], { cwd: root, stdio: "inherit" });
 }
 
-function runner(stem) {
-  return `globalThis.range = n => Array.from({length: n}, (_, i) => i + 1);\nconst { fold } = await import(${JSON.stringify(join(dir, stem, `${stem}.js`))});\nconst result = fold(${elements});\nif (result !== ${elements * (elements + 1) / 2}) process.exit(1);\n`;
+function runner(stem, n = elements) {
+  return `globalThis.range = n => Array.from({length: n}, (_, i) => i + 1);\nconst { fold } = await import(${JSON.stringify(join(dir, stem, `${stem}.js`))});\nconst result = fold(${n});\nif (result !== ${n * (n + 1) / 2}) process.exit(1);\n`;
 }
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];
+}
+
+function spread(values) {
+  return { minMs: Math.min(...values), maxMs: Math.max(...values) };
 }
 
 const timings = new Map(variants.map(([name]) => [name, []]));
@@ -47,6 +51,21 @@ for (let i = 0; i < warmups + samples; i++) {
   }
 }
 
+// The structural-recursion claim in RESULTS.md ("overflows the host stack at
+// 10,000 elements") must be reproducible from this harness, so probe it here.
+const structural10k = (() => {
+  const [name, stem] = variants.find(([name]) => name === "structural recursion");
+  const script = join(dir, `${stem}-10k.mjs`);
+  writeFileSync(script, runner(stem, 10000));
+  try {
+    execFileSync(process.execPath, [script], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+    return "completed";
+  } catch (error) {
+    const stderr = String(error.stderr ?? "");
+    return stderr.includes("Maximum call stack size exceeded") ? "stack-overflow" : "failed: " + (stderr || String(error.message ?? "")).slice(0, 80);
+  }
+})();
+
 console.log(JSON.stringify({
   node: process.version,
   machine: os.cpus()[0]?.model ?? "unknown",
@@ -54,9 +73,10 @@ console.log(JSON.stringify({
   elements,
   samples,
   warmups,
-  timings: Object.fromEntries([...timings].map(([name, values]) => [name, { medianMs: median(values), values }])),
+  timings: Object.fromEntries([...timings].map(([name, values]) => [name, { medianMs: median(values), ...spread(values), values }])),
   sizes: Object.fromEntries(variants.map(([name, stem]) => {
     const bytes = readFileSync(join(dir, stem, `${stem}.js`));
     return [name, { emittedBytes: bytes.byteLength, gzipBytes: gzipSync(bytes).byteLength }];
   })),
+  structural10k,
 }));
