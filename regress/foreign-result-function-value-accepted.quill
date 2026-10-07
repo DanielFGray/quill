@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: foreign-result-function-value-accepted
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A foreign member whose result is a function is refused only when that function returns Effect. A function returning a plain value needs no boundary adaptation and stays allowed.
+import foreign js global {
+  getHandler : int -> (int -> int)
+}
+main = succeed(())

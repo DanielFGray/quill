@@ -244,6 +244,33 @@ main = succeed(())
 	}
 }
 
+// S25: a member whose own result is itself a function returning Effect is refused
+// exactly as a function nested in that result is. The boundary adapts only the
+// member's own result, so a returned function crosses as a plain host function that
+// cannot deliver a runtime Effect value. A returned function that ends in a plain
+// value still crosses, because its result needs no adaptation.
+func TestForeignResultThatIsAFunctionReturningEffectIsRefused(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  getHandler : int -> (int -> Effect<{}, never, int>)
+}
+main = succeed(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "S25") {
+		t.Fatalf("a member returning an Effect-returning function was accepted: %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `
+import foreign js global {
+  getHandler : int -> (int -> int)
+}
+main = succeed(())
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a member returning a plain function was refused: %v", diagnostics)
+	}
+}
+
 // A refused argument still consumes its parameter. If it did not, the NEXT argument
 // would be unified against the refused one's parameter, and one mistake would report
 // itself twice and bind types the program never wrote.

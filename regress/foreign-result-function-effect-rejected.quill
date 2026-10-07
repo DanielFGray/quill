@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-result-function-effect-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S25
+-- feature: ffi
+-- role: must-reject
+-- note: The boundary adapts only the foreign member's own result. A result that is itself a function is handed to Quill as a plain host function, so it cannot promise to return a runtime Effect, whether nested in a container or returned directly.
+import foreign js global {
+  getHandler : int -> (int -> Effect<{}, never, int>)
+}
+main = succeed(())

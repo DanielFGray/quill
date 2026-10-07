@@ -143,10 +143,22 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 		}
 	}
 	// The boundary adapts only the member's own result. A function nested in
-	// that result crosses as a plain host function, so its Effect result would
-	// promise a runtime value the host does not return. Run this after S19 so a
-	// nested function with a typed error keeps the existing callback diagnostic.
-	if hazard, found := foreignCallbackHazard(foreignMemberResult(member.Type), func(types.Type) bool { return true }); found {
+	// that result, or the result itself being a function, crosses as a plain
+	// host function, so its Effect result would promise a runtime value the host
+	// does not return. Run this after S19 so a nested function with a typed
+	// error keeps the existing callback diagnostic.
+	//
+	// The member's own result is DeclaredResult for a plain member, whose result
+	// can itself be a function and must stay visible rather than be stripped to
+	// its codomain. A method or property is read through its receiver, which is
+	// the first arrow, so its own result is the final codomain after the receiver
+	// and its parameters: reading only past the receiver would take the method's
+	// own signature for a returned function and flag it.
+	result := DeclaredResult(member.Type)
+	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
+		result = foreignMemberResult(member.Type)
+	}
+	if hazard, found := foreignCallbackHazard(result, func(types.Type) bool { return true }); found {
 		c.report(member.Span, member.Name, "S25: foreign member "+member.Name+" has a result-embedded function that cannot return Effect; the boundary does not wrap result-embedded functions", hazard, nil)
 	}
 }
@@ -498,7 +510,9 @@ func DeclaredParams(declared types.Type) []types.Type {
 }
 
 // DeclaredResult is a member's own result: the value after its parameter list. A
-// declaration is a promise, and this is where the promise keeps its answer.
+// declaration is a promise, and this is where the promise keeps its answer. A
+// result that is itself a function is returned as that function, not stripped to
+// its codomain, so a caller that must judge a returned function sees it.
 func DeclaredResult(declared types.Type) types.Type {
 	if fn, isFunction := declared.(types.Func); isFunction {
 		return fn.Result()
@@ -506,8 +520,10 @@ func DeclaredResult(declared types.Type) types.Type {
 	return declared
 }
 
-// foreignMemberResult follows the declared arrow chain to the member's own
-// result. Nested functions inside that result remain visible to the hazard walk.
+// foreignMemberResult follows the declared arrow chain to the final codomain. It
+// is the member's own result only for a method or a property, whose type is
+// `Receiver -> signature`: every arrow below the receiver is a parameter, so the
+// result is the end of the chain, and there is no returned function to preserve.
 func foreignMemberResult(declared types.Type) types.Type {
 	for {
 		fn, isFunction := declared.(types.Func)
