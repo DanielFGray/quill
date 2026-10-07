@@ -68,6 +68,35 @@ type printer struct {
 	visiting    map[any]bool
 	aliases     map[string]string
 	usedAliases map[string]bool
+	// holes, when set, marks an unbound variable as an undetermined hole
+	// instead of a polymorphic name (design.md#refinement-types's Unknown
+	// compared to a bound variable). The audit of residual types prints through
+	// this, so "the checker did not determine this" is readable.
+	holes     map[string]bool
+	holeCount int
+}
+
+// PrintHoles renders a type with every unbound variable shown as a hole. It is
+// for a type the checker has already resolved: after Resolve, a surviving
+// variable is free, so marking it `?` is honest. A scheme, whose variables are
+// quantified, must not print through this.
+func PrintHoles(t Type) string {
+	p := printer{
+		visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{},
+		holes: map[string]bool{},
+	}
+	return p.typeString(t, precArrow)
+}
+
+// holeName renders one undetermined variable. The first is `?`; a second is
+// `?a`, a third `?b`, so a type with two holes still distinguishes them.
+func (p *printer) holeName() string {
+	if p.holeCount == 0 {
+		p.holeCount++
+		return "?"
+	}
+	p.holeCount++
+	return "?" + string(rune('a'+p.holeCount-2))
 }
 
 // typeString renders t. need is the precedence the surrounding position demands,
@@ -78,10 +107,16 @@ func (p *printer) typeString(t Type, need int) string {
 		return t.name
 	case Var:
 		// Lowercase variables use the source spelling, including in open rows.
+		if p.holes != nil {
+			return p.holeName()
+		}
 		return p.variableName(t.Name)
 	case RowEmpty:
 		return parenthesise("never", precAtomic, need)
 	case RowVar:
+		if p.holes != nil {
+			return parenthesise(p.holeName(), precAtomic, need)
+		}
 		return parenthesise(p.variableName(t.Name), precAtomic, need)
 	case RowExtend:
 		return p.rowString(t, recordLayout, need)

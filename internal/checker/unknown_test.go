@@ -19,6 +19,9 @@ main = do { succeed(0) }
 	if !hasDiagnostic(diagnostics, "r", "not") {
 		t.Fatalf("want a diagnostic naming r and the undetermined type, got %v", diagnostics)
 	}
+	if !hasDiagnostic(diagnostics, "r", "?") {
+		t.Fatalf("the undetermined element type must print as a hole, got %v", diagnostics)
+	}
 }
 
 func TestRefTypePinnedByAUseIsAccepted(t *testing.T) {

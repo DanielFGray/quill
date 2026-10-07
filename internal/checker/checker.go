@@ -1382,7 +1382,7 @@ func (c *Checker) auditResidualTypes(file *syntax.File, program *Program) {
 		}
 		if types.HasFreeVariable(c.u.Resolve(binding.Type)) {
 			c.report(spans[binding.Name], binding.Name,
-				"the type of "+binding.Name+" is not fully determined; annotate it ("+types.Print(c.u.Resolve(binding.Type))+")",
+				"the type of "+binding.Name+" is not fully determined; annotate it ("+types.PrintHoles(c.u.Resolve(binding.Type))+")",
 				binding.Type, nil)
 		}
 	}
