@@ -141,6 +141,9 @@ var productionCases = []productionCase{
 	{"P37e", "x=a or b", "value x=or(name(a),name(b))"},
 	{"P37f", "x=a-b", "value x=-(name(a),name(b))"},
 	{"P37g", "x=a*b", "value x=*(name(a),name(b))"},
+	{"P37h", "x=0..n", "value x=range(int(0),name(n))"},
+	{"P37h", "x=0..n+1", "value x=range(int(0),+(name(n),int(1)))"},
+	{"P37h", "x=1+2..n", "value x=range(+(int(1),int(2)),name(n))"},
 	{"P38", "x=-5", "value x=-(int(5))"},
 	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
 	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
@@ -171,8 +174,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 99 {
-		t.Fatalf("have %d cases, want 99", len(productionCases))
+	if len(productionCases) != 102 {
+		t.Fatalf("have %d cases, want 102", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -495,6 +498,8 @@ func children(expr syntax.Expr) []syntax.Expr {
 		return []syntax.Expr{e.Operand}
 	case *syntax.Binary:
 		return []syntax.Expr{e.Left, e.Right}
+	case *syntax.RangeExpr:
+		return []syntax.Expr{e.Lo, e.Hi}
 	case *syntax.DoExpr:
 		var out []syntax.Expr
 		for _, step := range e.Steps {
@@ -1220,6 +1225,8 @@ func describeExpr(expr syntax.Expr) string {
 		return e.Operator.String() + "(" + describeExpr(e.Operand) + ")"
 	case *syntax.Binary:
 		return e.Operator.String() + "(" + describeExpr(e.Left) + "," + describeExpr(e.Right) + ")"
+	case *syntax.RangeExpr:
+		return "range(" + describeExpr(e.Lo) + "," + describeExpr(e.Hi) + ")"
 	case *syntax.DoExpr:
 		var parts []string
 		for _, step := range e.Steps {

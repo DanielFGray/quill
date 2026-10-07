@@ -53,6 +53,14 @@ type Literal struct {
 	ExprInfo
 	Value string
 }
+
+// Range is a checked closed range `lo..hi`: a lazy sequence of ints from lo to
+// hi-1 (P37h). It is a loop form: Seq.fold is its only consumer, so the checker
+// rejects a range that is not the first argument of Seq.fold.
+type Range struct {
+	ExprInfo
+	Lo, Hi Expr
+}
 type Lambda struct {
 	ExprInfo
 	Parameters []string
@@ -561,6 +569,12 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 	}
 	return decider.Decide(info.binder, info.predicate, value) == decider.True
 }
+
+// seqType builds the Seq type over one element type. Seq is a builtin type
+// constructor, one parameter, like Ref and Map.
+func (c *Checker) seqType(element types.Type) types.Type {
+	return types.Apply{Con: types.NewCon("Seq", types.Param{Name: "a"}), Args: []types.Type{element}}
+}
 func (c *Checker) installBuiltins() {
 	refParameter := types.Param{}
 	c.typeParams["Ref"] = []types.Param{refParameter}
@@ -611,6 +625,18 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
 		types.Entry{Label: "length", Type: types.Function([]types.Type{array}, types.Int)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
+	))
+	// Seq is a lazy sequence. A closed range `0..n` (P37h) is the one built-in
+	// producer, and Seq.fold is the only consumer: it compiles to a JavaScript
+	// for-loop, so a deep range allocates nothing and its stack use does not
+	// grow. The lazy-sequence round (design.md#range-folds) adds take, map and
+	// the pull interface, and with it the unbounded `0..` form.
+	seqElement, seqAccumulator := c.freshType(), c.freshType()
+	seq := c.seqType(seqElement)
+	c.typeParams["Seq"] = []types.Param{{Name: "a"}}
+	c.names["Seq"] = true
+	c.env["Seq"] = types.Record(types.Row(
+		types.Entry{Label: "fold", Type: types.Function([]types.Type{seq, seqAccumulator, types.Function([]types.Type{seqAccumulator, seqElement}, seqAccumulator)}, seqAccumulator)},
 	))
 	for _, n := range []string{"succeed", "fail"} {
 		a := c.freshType()
@@ -982,6 +1008,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
 	}
 	c.auditResidualTypes(file, program)
+	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
@@ -1359,6 +1386,108 @@ func hasExplicitBindingType(declaration syntax.Decl) bool {
 
 // resolveTypes replaces every node's type with its final form. Inference leaves
 // a node holding the variable that was current when it was visited, so a later
+// rangePositions rejects every range that is not the first argument of
+// Seq.fold. A closed range is a loop form — the lazy-sequence round
+// (design.md#range-folds) adds take, map and the pull interface — so until
+// then, binding one to a name or passing it anywhere else is an error, and a
+// program cannot emit a sequence value no runtime has.
+func (c *Checker) rangePositions(program *Program) {
+	walkChecked(program, func(node, parent Expr) {
+		if _, ok := node.(*Range); !ok {
+			return
+		}
+		if call, ok := parent.(*Call); ok && isSeqFold(program, call) && len(call.Arguments) == 3 && call.Arguments[0] == node {
+			return
+		}
+		c.report(node.Info().Span, "range", "a range is a loop form: Seq.fold(lo..hi, init, step) is its only use until the lazy-sequence round", nil, nil)
+	})
+}
+
+// isSeqFold reports whether a call is Seq.fold.
+func isSeqFold(program *Program, call *Call) bool {
+	sel, ok := call.Function.(*Select)
+	if !ok {
+		return false
+	}
+	base, ok := sel.Value.(*Name)
+	return ok && base.Text == "Seq" && sel.Field == "fold"
+}
+
+// walkChecked visits every node of every binding and method value, with its
+// parent, in the order the checker built them.
+func walkChecked(program *Program, visit func(Expr, Expr)) {
+	var step func(x Expr, parent Expr)
+	step = func(x Expr, parent Expr) {
+		if x == nil {
+			return
+		}
+		visit(x, parent)
+		switch n := x.(type) {
+		case *Range:
+			step(n.Lo, x)
+			step(n.Hi, x)
+		case *Lambda:
+			step(n.Body, x)
+		case *Call:
+			step(n.Function, x)
+			for _, a := range n.Arguments {
+				step(a, x)
+			}
+		case *Construct:
+			for _, f := range n.Fields {
+				step(f.Value, x)
+			}
+		case *Record:
+			for _, f := range n.Fields {
+				step(f.Value, x)
+			}
+		case *Update:
+			step(n.Base, x)
+			for _, f := range n.Fields {
+				step(f.Value, x)
+			}
+		case *Select:
+			step(n.Value, x)
+		case *Unary:
+			step(n.Operand, x)
+		case *Binary:
+			step(n.Left, x)
+			step(n.Right, x)
+		case *If:
+			step(n.Condition, x)
+			step(n.Then, x)
+			step(n.Else, x)
+		case *Match:
+			step(n.Value, x)
+			for _, arm := range n.Arms {
+				step(arm.Body, x)
+			}
+		case *Do:
+			for _, s := range n.Steps {
+				step(s.Value, x)
+			}
+		case *Let:
+			for _, b := range n.Bindings {
+				step(b.Value, x)
+			}
+			step(n.Body, x)
+		case *Provide:
+			step(n.LayersExpr, x)
+			step(n.Body, x)
+		case *Array:
+			for _, e := range n.Elements {
+				step(e.Value, x)
+			}
+		}
+	}
+	for _, b := range program.Bindings {
+		step(b.Value, nil)
+	}
+	if program.Main != nil {
+		step(program.Main.Value, nil)
+	}
+}
+
 // auditResidualTypes flags a value-restricted binding whose type still holds a
 // free variable at the end of checking. Value restriction forbids generalizing
 // a type that contains Ref or Map, so such a variable must be pinned by an
@@ -1393,6 +1522,9 @@ func (c *Checker) resolveTypes(x Expr) {
 	switch n := x.(type) {
 	case nil:
 		return
+	case *Range:
+		c.resolveTypes(n.Lo)
+		c.resolveTypes(n.Hi)
 	case *Lambda:
 		c.resolveTypes(n.Body)
 	case *Call:
@@ -2117,6 +2249,12 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			out = types.Bool
 		}
 		return &Binary{ExprInfo: info(out), Operator: n.Operator, Left: l, Right: r}
+	case *syntax.RangeExpr:
+		l := c.infer(n.Lo, local)
+		r := c.infer(n.Hi, local)
+		c.flow(n.Span, "range", types.Int, l.Info().Type, n.Lo)
+		c.flow(n.Span, "range", types.Int, r.Info().Type, n.Hi)
+		return &Range{ExprInfo: info(c.seqType(types.Int)), Lo: l, Hi: r}
 	case *syntax.DoExpr:
 		child := copyEnv(local)
 		steps := make([]Step, 0, len(n.Steps))

@@ -151,6 +151,7 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		"emit-array-prelude.js",
 		"option-doubled.js",
 		"option-map.js",
+		"range-fold.js",
 		"consumer.js",
 	}
 	for _, name := range files {

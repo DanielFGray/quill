@@ -923,9 +923,14 @@ index](#refinement-types) needs no Option. **Unsourced.** The geometry port's co
 
 ### Loops are folds over ranges
 
-`fold(range(0, n), init, (acc, i) -> ...)` compiles to a JavaScript for-loop, as
-Futhark's loop is a fold. Tail recursion covers the loops that a range does not fit. A
-loop with two pieces of state folds over a record.
+The one loop is a fold over a lazy sequence: `Seq.fold(0..n, init, (acc, i) -> ...)`
+compiles to a JavaScript for-loop over the bounds, as Futhark's loop is a fold. The
+range `0..n` (P37h) is a value of the sequence type, half-open — `0` to `n-1` — and it
+allocates nothing, so a deep range's stack use does not grow. A range is a loop form:
+`Seq.fold` is its only consumer, so the checker rejects a range anywhere else. Tail
+recursion covers the loops that a range does not fit, and a loop with two pieces of
+state folds over a record. The `..` operator binds looser than comparison and tighter
+than `not`, so `0..n+1` is `0..(n+1)`.
 
 <a id="automatic-protocols"></a>
 

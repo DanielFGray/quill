@@ -320,6 +320,14 @@ type Binary struct {
 	Operator    Kind
 	Left, Right Expr
 }
+
+// RangeExpr is a half-open range: `lo..hi` reads a lazy sequence of ints lo to
+// hi-1 (P37h). It is a value of a sequence type, not a comparison, so it is a
+// node of its own rather than a Binary.
+type RangeExpr struct {
+	ExprInfo
+	Lo, Hi Expr
+}
 type MatchExpr struct {
 	ExprInfo
 	Value Expr
@@ -482,6 +490,7 @@ func (*RecordExpr) expression()  {}
 func (*Select) expression()      {}
 func (*Unary) expression()       {}
 func (*Binary) expression()      {}
+func (*RangeExpr) expression()   {}
 func (*MatchExpr) expression()   {}
 func (*DoExpr) expression()      {}
 func (*ProvideExpr) expression() {}

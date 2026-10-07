@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: range-fold
+-- outcome: ACCEPTED
+-- feature: sequence
+-- role: must-compile
+-- note: a closed range is a lazy sequence; Seq.fold compiles it to a JavaScript for-loop, so no array is built and the loop's stack use does not grow.
+
+sum = Seq.fold(0..5, 0, (acc, i) -> acc + i)
+main = do {
+  succeed(sum)
+}

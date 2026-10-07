@@ -126,6 +126,9 @@ func exprNode(e syntax.Expr, role string) *Node {
 	case *syntax.Binary:
 		n.Kind, n.Text = "binary", e.Operator.String()
 		n.Children = []*Node{exprNode(e.Left, "left"), exprNode(e.Right, "right")}
+	case *syntax.RangeExpr:
+		n.Kind, n.Text = "range", ".."
+		n.Children = []*Node{exprNode(e.Lo, "lo"), exprNode(e.Hi, "hi")}
 	case *syntax.MatchExpr:
 		n.Kind = "match"
 		n.Children = []*Node{exprNode(e.Value, "scrutinee")}

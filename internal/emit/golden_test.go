@@ -31,6 +31,7 @@ var pureGoldens = []struct {
 	{"emit-array-prelude.js", "../../regress/emit-array-prelude.quill"},
 	{"option-doubled.js", "../../regress/emit-option-doubled.quill"},
 	{"option-map.js", "../../regress/option-map.quill"},
+	{"range-fold.js", "../../regress/range-fold.quill"},
 }
 
 // goldenRuntimeSpecifier is the specifier the goldens' import lines are written

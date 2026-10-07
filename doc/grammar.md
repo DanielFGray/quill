@@ -624,7 +624,8 @@ P36  Step          ::= LowerName "<-" Expr | Expr
 P37  OpExpr        ::= OrExpr
 P37e OrExpr         ::= AndExpr { "or" AndExpr }
 P37a AndExpr        ::= NotExpr { "and" NotExpr }
-P37b NotExpr        ::= "not" NotExpr | CmpExpr
+P37b NotExpr        ::= "not" NotExpr | RangeExpr
+P37h RangeExpr      ::= CmpExpr [ ".." CmpExpr ]
 P37c CmpExpr        ::= AddExpr { CmpOp AddExpr }
 P37d CmpOp          ::= "==" | "!=" | "<" | "<=" | ">" | ">="
 P37f AddExpr        ::= MulExpr { ("+" | "-" | "++") MulExpr }
@@ -662,10 +663,11 @@ Expression precedence, tightest first:
 | 3 | `*` `/` — P37g | left |
 | 4 | `+` `-` `++` — P37f | left |
 | 5 | `==` `!=` `<` `<=` `>` `>=` — P37c | left |
-| 6 | `not` — P37b | right |
-| 7 | `and` — P37a | left |
-| 8 | `or` — P37e | left |
-| 9 | `->` lambda — P31 | right |
+| 6 | `..` range — P37h | — |
+| 7 | `not` — P37b | right |
+| 8 | `and` — P37a | left |
+| 9 | `or` — P37e | left |
+| 10 | `->` lambda — P31 | right |
 
 The cascade in P37 to P38 *is* the precedence: each level reads its operands
 from the level above it, so no row is left to a reader's guess. Comparison does
@@ -678,6 +680,13 @@ is `not (a == b)`, while `not a and b` is `(not a) and b`. They take `bool`
 operands and produce a `bool`. A `-` applies to a `not` expression, so
 `- not x` reads as `-(not x)`. They exist for refinement predicates but are
 ordinary operators anywhere an expression is written.
+
+`..` is the closed range operator (P37h): `0..n` is a lazy sequence of ints
+`0` to `n-1`, a value of the sequence type, whose only consumer is `Seq.fold`
+(design.md#range-folds). It binds looser than comparison and tighter than
+`not`, so `0..n+1` is `0..(n+1)` and `1+2..n` is `(1+2)..n`. The sequence is
+half-open: the upper bound is excluded, which is the shape an array index
+range wants. A second `..` does not chain.
 
 A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
 not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a

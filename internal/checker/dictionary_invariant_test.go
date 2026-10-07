@@ -179,6 +179,9 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 	case *Binary:
 		assertExpressionDictionaries(t, expression.Left)
 		assertExpressionDictionaries(t, expression.Right)
+	case *Range:
+		assertExpressionDictionaries(t, expression.Lo)
+		assertExpressionDictionaries(t, expression.Hi)
 	case *Match:
 		assertExpressionDictionaries(t, expression.Value)
 		for _, arm := range expression.Arms {

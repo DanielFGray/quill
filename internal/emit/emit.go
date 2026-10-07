@@ -291,6 +291,9 @@ func walk(x checker.Expr, fn func(checker.Expr) bool) {
 	case *checker.Binary:
 		walk(n.Left, fn)
 		walk(n.Right, fn)
+	case *checker.Range:
+		walk(n.Lo, fn)
+		walk(n.Hi, fn)
 	case *checker.If:
 		walk(n.Condition, fn)
 		walk(n.Then, fn)
@@ -1322,6 +1325,8 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: rewriteAt(n.Operand, shadowed, at)}
 	case *checker.Binary:
 		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: rewriteAt(n.Left, shadowed, at), Right: rewriteAt(n.Right, shadowed, at)}
+	case *checker.Range:
+		return &checker.Range{ExprInfo: n.ExprInfo, Lo: rewriteAt(n.Lo, shadowed, at), Hi: rewriteAt(n.Hi, shadowed, at)}
 	case *checker.If:
 		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteAt(n.Condition, shadowed, at), Then: rewriteAt(n.Then, shadowed, at), Else: rewriteAt(n.Else, shadowed, at)}
 	case *checker.Match:
@@ -1872,6 +1877,11 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 					return text
 				}
 			}
+			if base.Text == "Seq" {
+				if text, ok := e.seqCall(selected.Field, args, stmts); ok {
+					return text
+				}
+			}
 		}
 	}
 	fn := e.jsOperand(head, stmts)
@@ -1965,6 +1975,33 @@ func runtimeIntrinsic(namespace, field string) (string, bool) {
 // refCall emits a Ref operation at definition arity. The runtime functions are
 // plain, so the result is never lifted: an Effect value is a value, and a do
 // step runs whatever value it is given (design.md#plain-js-for-pure-code).
+func (e *emitter) seqCall(field string, args []checker.Expr, stmts *[]string) (string, bool) {
+	if field != "fold" || len(args) != 3 {
+		return "", false
+	}
+	rang, ok := args[0].(*checker.Range)
+	if !ok {
+		// A Seq the checker built but not from a closed range: nothing yet makes
+		// one, so a call that reaches this point is a checker gap.
+		return "", false
+	}
+	// Seq.fold(lo..hi, init, step) is the one loop over a range. It is a plain
+	// JavaScript for-loop over the bounds: the range allocates nothing and the
+	// loop's stack use does not grow with its length
+	// (design.md#range-folds).
+	lo := e.js(rang.Lo)
+	hi := e.js(rang.Hi)
+	init := e.js(args[1])
+	step := e.jsOperand(args[2], stmts)
+	acc := e.temp("acc")
+	i := e.temp("i")
+	*stmts = append(*stmts,
+		"let "+acc+" = "+init+";",
+		"for (let "+i+" = "+lo+"; "+i+" < "+hi+"; "+i+"++) { "+acc+" = ("+step+")("+acc+", "+i+"); }",
+	)
+	return acc, true
+}
+
 func (e *emitter) refCall(field string, args []checker.Expr, stmts *[]string) (string, bool) {
 	runtimeFunction, known := runtimeIntrinsic("Ref", field)
 	if !known {

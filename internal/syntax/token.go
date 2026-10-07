@@ -87,6 +87,10 @@ const (
 	LessEqual
 	Greater
 	GreaterEqual
+	// DotDot is the closed range operator: `0..n` reads a lazy sequence 0 to n-1
+	// (P37h). It is its own token so the lexer's longest match does not read a
+	// range as two dots or half a spread.
+	DotDot
 	// Discard is the underscore that `..._` writes. It is a token of its own
 	// because P3 has no name that starts with an underscore, and a name that did
 	// would be writable everywhere a LowerName is.
@@ -130,7 +134,8 @@ var vocabulary = map[string]Kind{
 	"bool": Bool, "float": Float, "unit": Unit, "bytes": Bytes,
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,
 	"[": LBracket, "]": RBracket, ",": Comma, ".": Dot, "...": Ellipsis, ":": Colon, "|": Pipe,
-	"=": Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
+	"..": DotDot,
+	"=":  Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
 	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
 	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual,
 }

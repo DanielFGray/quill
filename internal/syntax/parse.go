@@ -1286,6 +1286,10 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
+		if op.Kind == DotDot {
+			left = &RangeExpr{ExprInfo: p.info(left.Info().Span.Start, right.Info().Span.End), Lo: left, Hi: right}
+			continue
+		}
 		left = &Binary{ExprInfo: p.info(left.Info().Span.Start, right.Info().Span.End), Operator: op.Kind, Left: left, Right: right}
 	}
 }
@@ -1296,12 +1300,14 @@ func binaryRank(kind Kind) int {
 		return 0
 	case And:
 		return 1
-	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
+	case DotDot:
 		return 2
-	case Plus, Minus, Concat:
+	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
 		return 3
-	case Star, Slash:
+	case Plus, Minus, Concat:
 		return 4
+	case Star, Slash:
+		return 5
 	}
 	return -1
 }
