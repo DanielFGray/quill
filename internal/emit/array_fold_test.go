@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -51,5 +52,35 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 	want := map[string]any{"sum": float64(6), "joined": "---", "count": float64(200000), "empty": float64(7), "mapped": float64(6), "long": float64(200000) * 200001 / 2}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestArrayAtUsesDirectIndexUnderNode(t *testing.T) {
+	program := checkSource(t, "array-at.quill", `
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
+main = succeed(sum([4, 5, 6]))
+`)
+	source := Emit(program, absRuntime(t))
+	if strings.Contains(source, "Array.at(") || strings.Contains(source, "Array.get(") {
+		t.Fatalf("Array.at must lower to a direct index, emitted:\n%s", source)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('Array.at program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if string(out) != "15" {
+		t.Fatalf("got %s, want 15", out)
 	}
 }

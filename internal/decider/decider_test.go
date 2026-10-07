@@ -1,6 +1,7 @@
 package decider
 
 import (
+	"math"
 	"testing"
 
 	"quill/internal/syntax"
@@ -158,5 +159,26 @@ func TestDecideEnvIntervals(t *testing.T) {
 	}
 	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * 2"), map[string]Interval{"x": {Lo: 1, Hi: 3}}); got != True {
 		t.Errorf("closed-side multiplication: got %v, want True", got)
+	}
+}
+
+func TestDecideSymbolicRangeEnd(t *testing.T) {
+	rangeEnd := val(t, "Array.length(xs)")
+	interval := Interval{Lo: 0, Hi: math.Inf(1), HiOpen: true, HiExpr: rangeEnd}
+	tests := []struct {
+		name      string
+		predicate string
+		want      Decision
+	}{
+		{"numeric bound below symbolic end is unknown", "i < 8", Unknown},
+		{"numeric upper comparison is unknown", "i <= 0", Unknown},
+		{"closed lower bound proves nonnegative", "i >= 0", True},
+		{"exact symbolic upper bound is proved", "i < Array.length(xs)", True},
+	}
+	for _, test := range tests {
+		got := DecidePredicateEnv(pred(t, test.predicate), map[string]Interval{"i": interval})
+		if got != test.want {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
 	}
 }

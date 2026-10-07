@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: refine-array-at-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A range-fold index from 0 to Array.length(xs) is nonnegative and below that array's length.
+
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))

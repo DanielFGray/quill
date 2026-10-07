@@ -101,6 +101,7 @@ type Select struct {
 	Field        string
 	Protocol     string
 	ServiceLabel string
+	Demand       syntax.Expr
 }
 type Unary struct {
 	ExprInfo
@@ -339,6 +340,7 @@ type Checker struct {
 	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
 	bounds                  map[string]decider.Interval
+	arrayAtDemand           syntax.Expr
 }
 
 type serviceInfo struct {
@@ -672,6 +674,16 @@ func (c *Checker) seqType(element types.Type) types.Type {
 	return types.Apply{Con: types.NewCon("Seq", types.Param{Name: "a"}), Args: []types.Type{element}}
 }
 func (c *Checker) installBuiltins() {
+	demandFile, demandDiagnostics := syntax.Parse("builtin/Array.at", "type ArrayAtDemand = int where i -> 0 <= i and i < Array.length(xs)")
+	if len(demandDiagnostics) != 0 {
+		panic("the Array.at demand does not parse: " + demandDiagnostics[0].Message)
+	}
+	for _, declaration := range demandFile.Declarations {
+		if refined, ok := declaration.(*syntax.RefinedDecl); ok {
+			c.arrayAtDemand = refined.Predicate
+			break
+		}
+	}
 	refParameter := types.Param{}
 	c.typeParams["Ref"] = []types.Param{refParameter}
 	c.names["Ref"] = true
@@ -716,11 +728,14 @@ func (c *Checker) installBuiltins() {
 	c.typeParams[types.Array.Name] = types.Array.Params
 	c.names[types.Array.Name] = true
 	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
+	// Array.at keeps an int parameter because its bound depends on the first
+	// argument. The shared decider checks its builtin demand at each call.
 	c.env[types.Array.Name] = types.Record(types.Row(
 		types.Entry{Label: "fold", Type: types.Function([]types.Type{array, arrayAccumulator, types.Function([]types.Type{arrayAccumulator, arrayElement}, arrayAccumulator)}, arrayAccumulator)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
 		types.Entry{Label: "length", Type: types.Function([]types.Type{array}, types.Int)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
+		types.Entry{Label: "at", Type: types.Function([]types.Type{array, types.Int}, arrayElement)},
 	))
 	// Seq is a lazy sequence. A closed range `0..n` (P37h) is the one built-in
 	// producer, and Seq.fold is the only consumer: it compiles to a JavaScript
@@ -2195,6 +2210,17 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			}
 			c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg)
 		}
+		if selected, ok := fn.(*Select); ok && selected.Demand != nil && len(n.Arguments) == 2 {
+			predicate := decider.Substitute(selected.Demand, map[string]syntax.Expr{
+				"xs": n.Arguments[0],
+				"i":  n.Arguments[1],
+			})
+			if decider.DecidePredicateEnv(predicate, c.bounds) != decider.True {
+				indexText, _ := c.valueText(n.Arguments[1])
+				arrayText, _ := c.valueText(n.Arguments[0])
+				c.report(n.Arguments[1].Info().Span, "Array.at", "index "+indexText+" needs 0 <= "+indexText+" and "+indexText+" < Array.length("+arrayText+"); the checker cannot prove this bound", nil, nil)
+			}
+		}
 		return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 	case *syntax.Construct:
 		name, ok := n.Constructor.(*syntax.Name)
@@ -2362,7 +2388,14 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		if row, ok := resolved.(types.RowExtend); ok {
 			for {
 				if row.Label == n.Field {
-					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field}
+					var demand syntax.Expr
+					if qualifier, ok := n.Value.(*syntax.Name); ok && qualifier.Text == types.Array.Name && n.Field == "at" {
+						_, shadowed := local[qualifier.Text]
+						if !shadowed {
+							demand = c.arrayAtDemand
+						}
+					}
+					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field, Demand: demand}
 				}
 				tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
 				if !ok {
@@ -2851,6 +2884,12 @@ func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, b
 		return decider.Interval{}, false
 	}
 	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.bounds)
+	if !lok || math.IsInf(lo.Lo, 0) {
+		return decider.Interval{}, false
+	}
+	if _, closed := decider.ClosedValue(rangeExpr.Hi); !closed {
+		return decider.Interval{Lo: lo.Lo, Hi: math.Inf(1), LoOpen: lo.LoOpen, HiOpen: true, HiExpr: rangeExpr.Hi}, true
+	}
 	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.bounds)
 	if !lok || !hik || math.IsInf(lo.Lo, 0) || math.IsInf(hi.Hi, 0) || lo.Lo >= hi.Hi {
 		return decider.Interval{}, false

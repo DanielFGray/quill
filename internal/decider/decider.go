@@ -29,6 +29,7 @@ type Decision int
 type Interval struct {
 	Lo, Hi         float64
 	LoOpen, HiOpen bool
+	HiExpr         syntax.Expr
 }
 
 const (
@@ -78,6 +79,38 @@ func ExpressionInterval(x syntax.Expr, env map[string]Interval) (Interval, bool)
 	return v.bounds, ok
 }
 
+// DecidePredicateEnv decides a predicate over names with known intervals.
+func DecidePredicateEnv(predicate syntax.Expr, env map[string]Interval) Decision {
+	return foldInterval(predicate, "", env)
+}
+
+// Substitute replaces names in a builtin demand with its call arguments.
+func Substitute(expression syntax.Expr, replacements map[string]syntax.Expr) syntax.Expr {
+	switch node := expression.(type) {
+	case *syntax.Name:
+		if replacement, ok := replacements[node.Text]; ok {
+			return replacement
+		}
+		return node
+	case *syntax.Literal:
+		return node
+	case *syntax.Select:
+		return &syntax.Select{ExprInfo: node.ExprInfo, Value: Substitute(node.Value, replacements), Field: node.Field}
+	case *syntax.Call:
+		arguments := make([]syntax.Expr, len(node.Arguments))
+		for i, argument := range node.Arguments {
+			arguments[i] = Substitute(argument, replacements)
+		}
+		return &syntax.Call{ExprInfo: node.ExprInfo, Function: Substitute(node.Function, replacements), Arguments: arguments}
+	case *syntax.Unary:
+		return &syntax.Unary{ExprInfo: node.ExprInfo, Operator: node.Operator, Operand: Substitute(node.Operand, replacements)}
+	case *syntax.Binary:
+		return &syntax.Binary{ExprInfo: node.ExprInfo, Operator: node.Operator, Left: Substitute(node.Left, replacements), Right: Substitute(node.Right, replacements)}
+	default:
+		return expression
+	}
+}
+
 func foldInterval(pred syntax.Expr, binder string, env map[string]Interval) Decision {
 	switch n := pred.(type) {
 	case *syntax.Binary:
@@ -112,11 +145,17 @@ func foldInterval(pred syntax.Expr, binder string, env map[string]Interval) Deci
 type numericInterval struct {
 	bounds  Interval
 	varying bool
+	symbol  syntax.Expr
 }
 
 func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numericInterval, bool) {
 	if value, ok := ClosedValue(x); ok {
 		return numericInterval{bounds: Interval{Lo: value, Hi: value}}, true
+	}
+	for _, bounds := range env {
+		if bounds.HiExpr != nil && sameExpr(bounds.HiExpr, x) {
+			return numericInterval{symbol: x}, true
+		}
 	}
 	switch n := x.(type) {
 	case *syntax.Name:
@@ -127,7 +166,7 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 			return numericInterval{}, false
 		}
 		a, ok := intervalValue(n.Operand, binder, env)
-		if !ok {
+		if !ok || a.bounds.HiExpr != nil || a.symbol != nil {
 			return numericInterval{}, false
 		}
 		return numericInterval{bounds: Interval{Lo: -a.bounds.Hi, Hi: -a.bounds.Lo, LoOpen: a.bounds.HiOpen, HiOpen: a.bounds.LoOpen}, varying: a.varying}, true
@@ -137,7 +176,7 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 		}
 		a, aok := intervalValue(n.Left, binder, env)
 		b, bok := intervalValue(n.Right, binder, env)
-		if !aok || !bok {
+		if !aok || !bok || a.bounds.HiExpr != nil || b.bounds.HiExpr != nil || a.symbol != nil || b.symbol != nil {
 			return numericInterval{}, false
 		}
 		if n.Operator == syntax.Star && a.varying && b.varying {
@@ -165,6 +204,35 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 }
 
 func compareIntervals(a, b numericInterval, op syntax.Kind) Decision {
+	if op == syntax.Greater || op == syntax.GreaterEqual {
+		reversed := syntax.Less
+		if op == syntax.GreaterEqual {
+			reversed = syntax.LessEqual
+		}
+		return compareIntervals(b, a, reversed)
+	}
+	if a.bounds.HiExpr != nil && b.symbol != nil && sameExpr(a.bounds.HiExpr, b.symbol) {
+		switch op {
+		case syntax.Less, syntax.LessEqual:
+			if a.bounds.HiOpen || op == syntax.LessEqual {
+				return True
+			}
+		case syntax.Greater, syntax.GreaterEqual:
+			return False
+		case syntax.Equal:
+			return False
+		case syntax.NotEqual:
+			return True
+		}
+	}
+	if symbolic(a) || symbolic(b) {
+		// A known lower edge can prove 0 <= i even when i has a symbolic
+		// upper edge. Other nonmatching comparisons need the unknown upper.
+		if op == syntax.LessEqual && a.symbol == nil && b.symbol == nil && a.bounds.HiExpr == nil && a.bounds.Hi <= b.bounds.Lo {
+			return True
+		}
+		return Unknown
+	}
 	x, y := a.bounds, b.bounds
 	all, none := false, false
 	switch op {
@@ -174,10 +242,6 @@ func compareIntervals(a, b numericInterval, op syntax.Kind) Decision {
 	case syntax.LessEqual:
 		all = x.Hi <= y.Lo
 		none = x.Lo > y.Hi || (x.Lo == y.Hi && (x.LoOpen || y.HiOpen))
-	case syntax.Greater:
-		return compareIntervals(b, a, syntax.Less)
-	case syntax.GreaterEqual:
-		return compareIntervals(b, a, syntax.LessEqual)
 	case syntax.Equal:
 		all = x.Lo == x.Hi && y.Lo == y.Hi && x.Lo == y.Lo && !x.LoOpen && !x.HiOpen && !y.LoOpen && !y.HiOpen
 		none = x.Hi < y.Lo || y.Hi < x.Lo
@@ -191,6 +255,43 @@ func compareIntervals(a, b numericInterval, op syntax.Kind) Decision {
 		return False
 	}
 	return Unknown
+}
+
+func symbolic(value numericInterval) bool {
+	return value.bounds.HiExpr != nil || value.symbol != nil
+}
+
+func sameExpr(left, right syntax.Expr) bool {
+	switch a := left.(type) {
+	case *syntax.Name:
+		b, ok := right.(*syntax.Name)
+		return ok && a.Text == b.Text
+	case *syntax.Literal:
+		b, ok := right.(*syntax.Literal)
+		return ok && a.Kind == b.Kind && a.Value == b.Value
+	case *syntax.Select:
+		b, ok := right.(*syntax.Select)
+		return ok && a.Field == b.Field && sameExpr(a.Value, b.Value)
+	case *syntax.Call:
+		b, ok := right.(*syntax.Call)
+		if !ok || len(a.Arguments) != len(b.Arguments) || !sameExpr(a.Function, b.Function) {
+			return false
+		}
+		for i := range a.Arguments {
+			if !sameExpr(a.Arguments[i], b.Arguments[i]) {
+				return false
+			}
+		}
+		return true
+	case *syntax.Unary:
+		b, ok := right.(*syntax.Unary)
+		return ok && a.Operator == b.Operator && sameExpr(a.Operand, b.Operand)
+	case *syntax.Binary:
+		b, ok := right.(*syntax.Binary)
+		return ok && a.Operator == b.Operator && sameExpr(a.Left, b.Left) && sameExpr(a.Right, b.Right)
+	default:
+		return false
+	}
 }
 
 // eval folds an integer expression as a JavaScript Number: a literal rounds to

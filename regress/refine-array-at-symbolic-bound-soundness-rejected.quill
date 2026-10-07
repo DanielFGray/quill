@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-array-at-symbolic-bound-soundness-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: Small needs s < 8
+-- role: must-reject
+-- note: A symbolic array length must not prove the unrelated numeric bound s < 8.
+
+type Small = int where s -> s < 8
+accept : Small -> int
+accept = s -> s
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + accept(i))

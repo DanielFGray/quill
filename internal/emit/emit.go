@@ -1991,6 +1991,10 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 			return e.serviceCall(selected, args, stmts)
 		}
 		if base, isName := selected.Value.(*checker.Name); isName && !e.locals[base.Text] {
+			if base.Text == "Array" && selected.Field == "at" && len(args) == 2 {
+				values := e.callArgs(args, stmts)
+				return e.parenthesize(values[0]) + "[" + values[1] + "]"
+			}
 			if base.Text == "Ref" {
 				if text, ok := e.refCall(selected.Field, args, stmts); ok {
 					return text

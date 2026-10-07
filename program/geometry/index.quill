@@ -1,0 +1,6 @@
+-- A small geometry-style array kernel. Its only index is bounded by the same
+-- array's length through the range-fold index.
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
+
+main = succeed(sum([4, 5, 6]))

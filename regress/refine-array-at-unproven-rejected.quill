@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refine-array-at-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: index i needs 0 <= i and i < Array.length(xs)
+-- role: must-reject
+-- note: Array.at requires a proof that the index is in bounds.
+
+read : Array<int> -> int -> int
+read = (xs, i) -> Array.at(xs, i)

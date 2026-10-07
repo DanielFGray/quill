@@ -119,6 +119,26 @@ sum = Seq.fold(0..5, 0, (acc, i) -> acc + accept(i))
 	}
 }
 
+func TestArrayAtIndexProvedByLengthFold(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the length fold must prove Array.at's index: %v", diagnostics)
+	}
+}
+
+func TestArrayAtRejectsUnprovedIndexWithBound(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+read : Array<int> -> int -> int
+read = (xs, i) -> Array.at(xs, i)
+`)
+	if !hasDiagnostic(diagnostics, "Array.at", "index i needs 0 <= i and i < Array.length(xs)") {
+		t.Fatalf("an unproved index must name i and its required bound: %v", diagnostics)
+	}
+}
+
 // A closed value enters a refined type only when its predicate holds under
 // JavaScript Number arithmetic (design.md#numbers-and-conditions).
 func TestRefinementProofUsesBinary64(t *testing.T) {

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: refine-array-at-grouped-range-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: Grouping the symbolic range end preserves the bound used by Array.at.
+
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..(Array.length(xs)), 0, (acc, i) -> acc + Array.at(xs, i))
