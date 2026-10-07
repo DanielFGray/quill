@@ -648,12 +648,13 @@ P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
-P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit
+P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
                       | UnitLit | Paren | Record | Array
 P45  Paren         ::= "(" Expr ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
 P44b RecordField   ::= LowerName ":" Expr | LowerName
+P44c BoolLit       ::= "true" | "false"
 P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
 P52a Element       ::= Expr | "..." Expr
 P46  Pattern       ::= CtorPattern | ArrayPattern

@@ -61,6 +61,24 @@ func TestExamplesParse(t *testing.T) {
 	}
 }
 
+func TestBooleanAtomsHaveBoolType(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		t.Run(value, func(t *testing.T) {
+			file, diagnostics := syntax.Parse("bool.quill", "value = "+value)
+			if len(diagnostics) != 0 {
+				t.Fatalf("parse failed: %v", diagnostics)
+			}
+			literal, ok := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.Literal)
+			if !ok {
+				t.Fatalf("value is %T, want *syntax.Literal", file.Declarations[0])
+			}
+			if !types.Equal(literal.Type, types.Bool) {
+				t.Fatalf("literal type = %s, want bool", types.Print(literal.Type))
+			}
+		})
+	}
+}
+
 // The snippets reduce the distinguishing source forms found by searching the
 // example corpus. Assertions inspect the public AST, not parser call sequences.
 type productionCase struct{ production, source, want string }
@@ -152,6 +170,8 @@ var productionCases = []productionCase{
 	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
 	{"P43", "x=line.text", "value x=select(name(line),text)"},
 	{"P44", "x=1", "value x=int(1)"},
+	{"P44", "x=f(true)", "value x=call(name(f),bool(true))"},
+	{"P44c", "x=false", "value x=bool(false)"},
 	{"P44a", "x={a:1,b}", "value x=record(a:int(1),b:name(b))"},
 	{"P44b", "x={a}", "value x=record(a:name(a))"},
 	{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
@@ -175,8 +195,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 103 {
-		t.Fatalf("have %d cases, want 103", len(productionCases))
+	if len(productionCases) != 105 {
+		t.Fatalf("have %d cases, want 105", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1193,6 +1213,8 @@ func describeExpr(expr syntax.Expr) string {
 			return "float(" + e.Value + ")"
 		case syntax.StringLit:
 			return fmt.Sprintf("string(%q)", e.Value)
+		case syntax.True, syntax.False:
+			return "bool(" + e.Value + ")"
 		case syntax.Unit:
 			return "unit"
 		}

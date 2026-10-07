@@ -8,22 +8,22 @@ import { array } from './emitter.js';
 // the fact that none of them changes the array it is given.
 
 test('fold walks left to right and leaves the array alone', () => {
-  assert.equal(array.fold((a, x) => a + x, 0, [1, 2, 3]), 6);
-  assert.equal(array.fold((a, x) => a + x, '', ['a', 'b']), 'ab');
-  assert.equal(array.fold((a, x) => a + 1, 7, []), 7);
+  assert.equal(array.fold([1, 2, 3], 0, (a, x) => a + x), 6);
+  assert.equal(array.fold(['a', 'b'], '', (a, x) => a + x), 'ab');
+  assert.equal(array.fold([], 7, (a, x) => a + 1), 7);
   // The accumulator and the element may differ in type, so one call each.
-  assert.equal(array.fold((a, x) => a + String(x), '', [1, 2]), '12');
+  assert.equal(array.fold([1, 2], '', (a, x) => a + String(x)), '12');
   const xs = [1, 2, 3];
-  array.fold((a, x) => a, 0, xs);
+  array.fold(xs, 0, (a, x) => a);
   assert.deepEqual(xs, [1, 2, 3]);
 });
 
 test('map builds a new array of the mapped elements', () => {
-  assert.deepEqual(array.map((x) => x * 2, [1, 2, 3]), [2, 4, 6]);
-  assert.deepEqual(array.map((x) => String(x), [1]), ['1']);
-  assert.deepEqual(array.map((x) => x, []), []);
+  assert.deepEqual(array.map([1, 2, 3], (x) => x * 2), [2, 4, 6]);
+  assert.deepEqual(array.map([1], (x) => String(x)), ['1']);
+  assert.deepEqual(array.map([], (x) => x), []);
   const xs = [1, 2];
-  const mapped = array.map((x) => x + 1, xs);
+  const mapped = array.map(xs, (x) => x + 1);
   assert.notEqual(mapped, xs);
   assert.deepEqual(xs, [1, 2]);
 });
@@ -47,5 +47,5 @@ test('get is a bounds check with no index below zero counted from the end', () =
 test('fold over a million elements finishes in constant stack', () => {
   const million = new Array(1000000);
   for (let i = 0; i < million.length; i++) million[i] = i;
-  assert.equal(array.fold((a, x) => a + x, 0, million), 999999 * 1000000 / 2);
+  assert.equal(array.fold(million, 0, (a, x) => a + x), 999999 * 1000000 / 2);
 });

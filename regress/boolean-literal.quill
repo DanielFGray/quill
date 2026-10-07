@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: boolean-literal
+-- outcome: ACCEPTED
+-- feature: boolean-literals
+-- role: must-compile
+-- note: A boolean literal is checked and emitted as a JavaScript boolean.
+value = true

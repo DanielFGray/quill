@@ -16,6 +16,7 @@ pre-push:
         go vet ./...
         ./script/safe-go-test.sh ./...
         ./script/lint.sh
+        node --test runtime/js/*.test.js
         cd playground
         bun run typecheck
         bun run lint

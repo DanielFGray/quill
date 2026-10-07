@@ -1447,10 +1447,13 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 	case LowerName, UpperName:
 		p.pos++
 		return &Name{ExprInfo: p.info(token.Span.Start, token.Span.End), Text: token.Text, Kind: token.Kind}, nil
-	case IntLit, FloatLit, StringLit:
+	case IntLit, FloatLit, StringLit, True, False:
 		p.pos++
 		typ := types.Int
 		value := token.Text
+		if token.Kind == True || token.Kind == False {
+			typ = types.Bool
+		}
 		if token.Kind == FloatLit {
 			typ = types.Float
 		}
