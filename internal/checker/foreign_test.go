@@ -225,6 +225,25 @@ main = match forEach([1], step) {
 	}
 }
 
+func TestForeignResultCannotEmbedEffectReturningFunction(t *testing.T) {
+	for _, member := range []string{
+		`getHandler : int -> { cb: int -> Effect<{}, never, unit> }`,
+		`effect getHandler : int -> Effect<{}, never, { cb: int -> Effect<{}, never, unit> }>`,
+	} {
+		t.Run(member, func(t *testing.T) {
+			_, diagnostics := checkSource(t, `
+import foreign js global {
+  `+member+`
+}
+main = succeed(())
+`)
+			if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "result-embedded function") || !hasDiagnosticContaining(diagnostics, "cannot return Effect") {
+				t.Fatalf("an Effect-returning function embedded in getHandler's result was not refused by the result rule: %v", diagnostics)
+			}
+		})
+	}
+}
+
 // A refused argument still consumes its parameter. If it did not, the NEXT argument
 // would be unified against the refused one's parameter, and one mistake would report
 // itself twice and bind types the program never wrote.

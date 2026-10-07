@@ -139,7 +139,15 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	if member.Kind != syntax.ForeignEffect {
 		if hazard, found := foreignCallbackInMember(member.Type); found {
 			c.report(member.Span, member.Name, "S19: a function JavaScript calls cannot leave a typed error, so its Effect must have E never", hazard, nil)
+			return
 		}
+	}
+	// The boundary adapts only the member's own result. A function nested in
+	// that result crosses as a plain host function, so its Effect result would
+	// promise a runtime value the host does not return. Run this after S19 so a
+	// nested function with a typed error keeps the existing callback diagnostic.
+	if hazard, found := foreignCallbackHazard(foreignMemberResult(member.Type), func(types.Type) bool { return true }); found {
+		c.report(member.Span, member.Name, "S25: foreign member "+member.Name+" has a result-embedded function that cannot return Effect; the boundary does not wrap result-embedded functions", hazard, nil)
 	}
 }
 
@@ -496,4 +504,16 @@ func DeclaredResult(declared types.Type) types.Type {
 		return fn.Result()
 	}
 	return declared
+}
+
+// foreignMemberResult follows the declared arrow chain to the member's own
+// result. Nested functions inside that result remain visible to the hazard walk.
+func foreignMemberResult(declared types.Type) types.Type {
+	for {
+		fn, isFunction := declared.(types.Func)
+		if !isFunction {
+			return declared
+		}
+		declared = fn.Result()
+	}
 }

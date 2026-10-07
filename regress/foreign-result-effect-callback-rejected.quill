@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-result-effect-callback-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S25
+-- feature: ffi
+-- role: must-reject
+-- note: The boundary adapts only the foreign member's own result. A function inside that result is handed to Quill as a plain host function, so it cannot promise to return a runtime Effect.
+import foreign js global {
+  getHandler : int -> { cb: int -> Effect<{}, never, unit> }
+}
+main = succeed(())

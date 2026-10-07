@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-result-effect-callback-controls
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: An effect member can return an outer runtime Effect value. The same record shape is also valid as an ordinary Quill value, where no foreign boundary is involved.
+import foreign js global {
+  effect getHandler : int -> Effect<{}, never, { cb: int -> int }>
+}
+callbackBag : { cb: int -> Effect<{}, never, unit> } = { cb: n -> succeed(()) }
+main = succeed(())
