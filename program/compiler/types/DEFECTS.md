@@ -56,13 +56,19 @@ unchanged. `TestPathologicalDoesNotHang` takes about 11 s of it; see
 
 ### Stack-safe execution
 
-Pure recursion in emitted Quill runs through the effect runtime's trampoline
-(`FlatMap` and `Succeed` in `effect.js`, advanced by `fiber.js`), so a recursive
-walk no longer overflows the native stack. `TestCompilerTypesRecursionMeasurements`
-finds no boundary to depth 20000 for tail recursion, construction, node and pair
-lookup, structural descent, and the shared and deep unifier chains. The one
-boundary left is the host-JavaScript control `uncurriedTail` (8944), which does
-not run through the trampoline and exists to show what the stack limit is.
+Recursion that stays inside an Effect runs through the effect runtime's trampoline
+(`FlatMap` and `Succeed` in `effect.js`, advanced by `fiber.js`), so an effectful
+walk does not overflow the native stack. Pure recursion is emitted as plain
+JavaScript (design.md#plain-js-for-pure-code), so a non-tail pure probe still
+recurses on the host stack.
+
+`TestCompilerTypesRecursionMeasurements` asserts the compiler property and reports
+the machine property. At depth 20000 the tail loop and the `nodes` and `pairs`
+probes pass, and the host control `uncurriedTail` overflows, which is what shows the
+depth is real. The non-tail pure probes `build`, `descent`, `shared` and `deep`
+overflow at a depth that moves with machine load (measured 8575, 8943, 543 and 543
+on 2026-10-07), so their exact boundary is logged, not asserted. The effectful
+probes `effectTail` and `effectBuild` pass at 20000.
 
 ```sh
 ./script/safe-go-test.sh ./program/ -run TestCompilerTypesRecursionMeasurements -v

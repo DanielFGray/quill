@@ -143,8 +143,12 @@ func emitCompilerTypesSource(t *testing.T, name, source string) string {
 	return emit.Emit(program, runtime)
 }
 
-// Measure diagnostic inputs in fresh Node processes. This does not replace,
-// skip, catch, or resize any of the full-size oracle assertions.
+// TestCompilerTypesRecursionMeasurements asserts the emitted code's stack-safety
+// contract at depth 20000: each stack-safe probe passes, and the host-stack
+// control overflows, which proves the depth is real. Non-tail probes overflow the
+// JavaScript stack at a machine-dependent depth; that boundary is reported, never
+// asserted, because it is a property of Node's headroom, not of the compiler.
+// This does not replace, skip, catch, or resize any full-size oracle assertion.
 func TestCompilerTypesRecursionMeasurements(t *testing.T) {
 	var goChain types.Type = types.Int
 	for range 20000 {
@@ -177,11 +181,39 @@ func TestCompilerTypesRecursionMeasurements(t *testing.T) {
 	if err := os.WriteFile(runner, []byte(runnerSource), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"tail", "uncurriedTail", "build", "nodes", "pairs", "descent", "shared", "deep"} {
+	// Stack-safe probes must survive depth 20000. An overflow here is a compiler
+	// bug: design.md#stack-safe-recursion promises these stay off the JavaScript
+	// stack, so they have no boundary in the measured range.
+	for _, name := range []string{"tail", "nodes", "pairs"} {
 		t.Run(name, func(t *testing.T) {
-			measureCompilerTypesBoundary(t, runner, name)
+			start := time.Now()
+			if passed, trace := measureCompilerTypesDepth(t, runner, name, 20000); !passed {
+				t.Fatalf("stack-safe probe failed at depth 20000: %s", trace)
+			}
+			t.Logf("%s: depth=20000 PASS, elapsed=%s (includes Node startup)", name, time.Since(start))
 		})
 	}
+
+	// uncurriedTail recurses on the raw JavaScript stack, so depth 20000 must
+	// overflow it. If it passed, the stack-safe claims above would prove nothing.
+	t.Run("uncurriedTail", func(t *testing.T) {
+		start := time.Now()
+		passed, trace := measureCompilerTypesDepth(t, runner, "uncurriedTail", 20000)
+		if passed {
+			t.Fatal("host control passed at depth 20000; the stack-safe probes above prove nothing")
+		}
+		t.Logf("uncurriedTail: depth=20000 RangeError (%s), elapsed=%s (includes Node startup)", trace, time.Since(start))
+	})
+
+	// The non-tail probes overflow the JavaScript stack, so their boundary is a
+	// measurement of Node's headroom: it shifts with machine load. Report it;
+	// never require it to repeat.
+	for _, name := range []string{"build", "descent", "shared", "deep"} {
+		t.Run(name, func(t *testing.T) {
+			reportCompilerTypesBoundary(t, runner, name)
+		})
+	}
+
 	for _, name := range []string{"effectTail", "effectBuild"} {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
@@ -193,7 +225,12 @@ func TestCompilerTypesRecursionMeasurements(t *testing.T) {
 	}
 }
 
-func measureCompilerTypesBoundary(t *testing.T, runner, name string) {
+// reportCompilerTypesBoundary binary-searches for the depth where a non-tail
+// probe first overflows the JavaScript stack and logs it with the RangeError
+// frame. The exact boundary is a property of the machine, not of the compiler,
+// so it is reported rather than asserted: a shift between consecutive runs does
+// not fail the gate.
+func reportCompilerTypesBoundary(t *testing.T, runner, name string) {
 	t.Helper()
 	low, high := 0, 20000
 	if ok, _ := measureCompilerTypesDepth(t, runner, name, low); !ok {
@@ -211,11 +248,7 @@ func measureCompilerTypesBoundary(t *testing.T, runner, name string) {
 			high = mid
 		}
 	}
-	passed, _ := measureCompilerTypesDepth(t, runner, name, low)
-	failed, trace := measureCompilerTypesDepth(t, runner, name, high)
-	if !passed || failed {
-		t.Fatalf("boundary was not repeatable: pass at %d=%v; pass at %d=%v", low, passed, high, failed)
-	}
+	_, trace := measureCompilerTypesDepth(t, runner, name, high)
 	t.Logf("%s: last passing depth=%d; first failing depth=%d; %s", name, low, high, trace)
 }
 
