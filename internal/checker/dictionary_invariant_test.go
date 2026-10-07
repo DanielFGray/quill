@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 )
 
@@ -89,7 +90,7 @@ func checkDictionaryRoot(t *testing.T, path string) (map[string]*Program, []Diag
 		}
 		for _, declaration := range file.Declarations {
 			if imported, ok := declaration.(*syntax.ImportDecl); ok {
-				load(resolveImport(path, imported.Path))
+				load(modulepath.Resolve(path, imported.Path))
 			}
 		}
 	}

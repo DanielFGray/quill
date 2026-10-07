@@ -348,7 +348,7 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 		head, _ := typeConstructorName(wanted.Args[0])
 		key := implementation.protocol + "/" + head
 		if len(context) == 0 {
-			return ImplementationDictionary{Key: key}
+			return ImplementationDictionary{Key: key, Module: implementation.owner}
 		}
 		arguments := make([]DictionaryArgument, len(context))
 		for i, predicate := range context {
@@ -357,7 +357,7 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 				return nil
 			}
 		}
-		return AppliedImplementationDictionary{Key: key, Arguments: arguments}
+		return AppliedImplementationDictionary{Key: key, Module: implementation.owner, Arguments: arguments}
 	}
 	return nil
 }
@@ -419,6 +419,10 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		for _, field := range expression.Fields {
 			c.elaborateDictionaries(field.Value, assumptions)
 		}
+	case *Array:
+		for _, element := range expression.Elements {
+			c.elaborateDictionaries(element.Value, assumptions)
+		}
 	case *Update:
 		c.elaborateDictionaries(expression.Base, assumptions)
 		for _, field := range expression.Fields {
@@ -431,11 +435,20 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 	case *Binary:
 		c.elaborateDictionaries(expression.Left, assumptions)
 		c.elaborateDictionaries(expression.Right, assumptions)
+	case *If:
+		c.elaborateDictionaries(expression.Condition, assumptions)
+		c.elaborateDictionaries(expression.Then, assumptions)
+		c.elaborateDictionaries(expression.Else, assumptions)
 	case *Match:
 		c.elaborateDictionaries(expression.Value, assumptions)
 		for _, arm := range expression.Arms {
 			c.elaborateDictionaries(arm.Body, assumptions)
 		}
+	case *Let:
+		for _, binding := range expression.Bindings {
+			c.elaborateDictionaries(binding.Value, assumptions)
+		}
+		c.elaborateDictionaries(expression.Body, assumptions)
 	case *Do:
 		for _, step := range expression.Steps {
 			c.elaborateDictionaries(step.Value, assumptions)
@@ -560,7 +573,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !valid || !registeredHere || registered.declaration != implementation {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Head: implementation.Args[0], Context: registered.context}
+		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Module: registered.owner, Head: implementation.Args[0], Context: registered.context}
 		for _, superclass := range c.implementationSuperclassPredicates(registered) {
 			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
 		}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/syntax"
 )
 
 // rewriteAt must copy every list it walks. A rewrite that writes a child into a
@@ -88,6 +89,69 @@ func buildFor(what string) checker.Expr {
 		return &checker.Let{Bindings: []checker.LetBinding{{Name: "v", Value: a}}, Body: keep}
 	}
 	panic("unknown case " + what)
+}
+
+// TestRewriteAtRespectsLexicalScope pins the shadowing the copy must honor. A
+// substitution is for free references: a name a nested binder rebinds is a
+// different binding, wherever the binder stands.
+func TestRewriteAtRespectsLexicalScope(t *testing.T) {
+	name := func(text string) checker.Expr {
+		return &checker.Name{Text: text}
+	}
+	add := func(left, right checker.Expr) checker.Expr {
+		return &checker.Binary{Operator: syntax.Plus, Left: left, Right: right}
+	}
+	subst := map[string]string{"a": "obj.a", "b": "obj.b"}
+	count := func(x checker.Expr) int {
+		rewritten := 0
+		walk(rewriteNames(x, subst), func(node checker.Expr) bool {
+			if renamed, ok := node.(*rewrittenName); ok && (renamed.text == "obj.a" || renamed.text == "obj.b") {
+				rewritten++
+			}
+			return true
+		})
+		return rewritten
+	}
+	tests := []struct {
+		name string
+		node checker.Expr
+		want int
+	}{
+		// The parameter shadows, so its body keeps nothing.
+		{"a lambda parameter shadows",
+			&checker.Lambda{Parameters: []string{"a"}, Body: name("a")}, 0},
+		// The shadowed parameter must not hide the free name beside it: b is
+		// still the outside b.
+		{"a lambda keeps the free names beside a shadowed parameter",
+			&checker.Lambda{Parameters: []string{"a"}, Body: add(name("a"), name("b"))}, 1},
+		// Every name the pattern binds participates, not just the first.
+		{"a match arm binds every name it names",
+			&checker.Match{Value: name("v"), Arms: []checker.Arm{{Pattern: patternWith("a", "b"), Body: add(name("a"), name("b"))}}}, 0},
+		// The first step's value reads the outside a; the second reads the
+		// step above it.
+		{"a do step sees the steps before it",
+			&checker.Do{Steps: []checker.Step{{Name: "a", Value: name("a")}, {Name: "b", Value: name("a")}}}, 1},
+		// The first initializer reads the outside a; the second reads the
+		// binding above it, never its own.
+		{"a let initializer sees the bindings before it",
+			&checker.Let{Bindings: []checker.LetBinding{{Name: "a", Value: name("a")}, {Name: "b", Value: name("a")}}, Body: name("b")}, 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := count(test.node); got != test.want {
+				t.Errorf("rewriteNames claimed %d references, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+// patternWith builds a constructor pattern binding the given field names.
+func patternWith(names ...string) syntax.Pattern {
+	pattern := syntax.Pattern{Kind: syntax.ConstructorPattern, Name: "Make"}
+	for _, name := range names {
+		pattern.Fields = append(pattern.Fields, syntax.PatternField{Name: name, Binding: syntax.Binding{Name: name}})
+	}
+	return pattern
 }
 
 // TestRewriteAtReachesEveryChild is the other half: the copy must still rewrite

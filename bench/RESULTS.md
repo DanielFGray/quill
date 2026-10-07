@@ -534,17 +534,18 @@ exceeds the budget. The machine builder proxy is 381 bytes against the 107-byte 
 ### Decision: bounded is opt-in, and the machine stays rejected
 
 [doc/design.md#stack-safe-recursion](doc/design.md) makes the stack-safe fragment opt-in: `let bounded`
-covers tail and tail-modulo-constructor groups as one driver loop, and every other recursive call
-uses the JavaScript stack, as in OCaml. The mechanical machine stays rejected on size: at parity on
-execution it doubles the compressed bundle (below). The mutual tail driver was measured at +3.9% gzip
-on `types.quill` (12,791 to 13,292 bytes, `gzip -9`), which is why the promise is opt-in rather than
-the default.
+covers tail groups as one driver loop, and every other recursive call
+uses the JavaScript stack, as in OCaml. Tail-modulo-constructor calls are refused, not driven:
+the emitter has no machine for them. The mechanical machine stays rejected on size: at parity on
+execution it doubles the compressed bundle (below). The mutual tail driver was measured at +5.9% gzip
+on `types.quill` (13,666 to 14,469 bytes, `gzip -9 -n -c`), which is why the promise is opt-in rather
+than the default.
 
 | Candidate | Depth 300 cost vs baseline | Depth 2,000 cost vs baseline | Size evidence |
 |---|---:|---:|---|
 | Mechanical machine | 0.80–1.00× across workloads | 0.77–0.99× | 749 bytes vs 133-byte matched sample; above 194-byte proxy budget |
 | Retry | 1.00–1.03× | 0.94–1.17× | 606 bytes in prior emitted-style proxy; above per-group budget |
-| Plain code + `bounded` on a tail or TMC group | 1.00× | mutual driver +3.9% gzip on `types.quill`; opt-in | never overflows where the checker accepted |
+| Plain code + `bounded` on a tail group | 1.00× | mutual driver +5.9% gzip on `types.quill`; opt-in | never overflows where the checker accepted |
 
 The mechanical machine is equal to or faster than baseline at these shallow depths, but it is
 well outside the byte proxy budget and slower than the hand-optimised upper bound at overflow
@@ -578,23 +579,78 @@ effect is to double the compressed bundle, against `doc/design.md#speed-and-size
 
 ### The emit corpus, measured in the emitted code
 
-The design record's corpus number ("501 of 514 recursive groups emit with no self call",
-`doc/design.md#stack-safe-recursion`) comes from a sweep that checks, in the emitted
-JavaScript, whether a recursive group's members still call each other. A group whose calls
-became loops leaves no self call; the check counts the ones that do.
+The design record's corpus number ("39 of 50 recursive groups emit with no self call",
+`doc/design.md#stack-safe-recursion`) comes from `go run ./bench/cmd/recursion`.
 
-- 514 groups examined; 501 emit with no self call; 13 still call themselves, 147 calls.
-- Of the 13, 11 are in `program/compiler/types/types.quill`; the other two are the regress
+The command asks two questions and keeps them apart. A group is **recursive** when one member calls
+another (`checker.Program.RecursiveGroups`), which is a fact about the checked tree. Among those, a
+group is **still on the stack** when its members still call each other in the emitted JavaScript,
+which is a fact about the emitted text. Scoring every top-level group would count the program's
+constants and plain functions as groups saved from the stack, so it is not done: the two flat
+numbers would have read 518 groups and overstated coverage by an order of magnitude.
+
+- 50 recursive groups; 39 emit with no self call; 11 still call themselves, 139 calls.
+- Of the 11, 9 are in `program/compiler/types/types.quill`; the other two are the regress
   exercises `mutual-functions-accepted.quill` (f,g) and `effect-mutual-recursion.quill`
   (down,up).
-- The 11 in the target program break down as: post-work groups that need a frame stack for
-  full safety (`unify` 15 members / 41 calls, `print` 6 / 23, `entriesMatch` cycle 9 / 21,
-  `resolve` 9 / 16, `adjust` 6 / 13, `freshRow` 2 / 2), mutual tail groups the driver covers
-  (`split` 3 / 5, `constrain` 2 / 3), a mirror-constructor builder (`instantiate` 3 / 8 →
+- The 9 in the target program are: post-work groups that need a frame stack for full safety
+  (`unify` 15 members / 41 calls, `print` 6 / 23, `entriesMatch` cycle 9 / 21, `resolve` 9 / 16,
+  `adjust` 6 / 13, `freshRow` 2 / 2), a mirror-constructor builder (`instantiate` 3 / 8 →
   TMC), a register walk (`register` 5 / 10), and one string accumulator (`stones`).
-- The mutual tail driver was measured on `types.quill`: 84,172 to 87,153 raw bytes and
-  12,791 to 13,292 at `gzip -9`, +3.9%. That number is why the promise is opt-in.
 
-The sweep is a probe run on the emitter's own corpus walk; it prints and asserts nothing,
-so it is a tool, not a gate. Rebuild it as a small Go command under bench/ if the inventory
-needs to be part of the gate.
+### The mutual tail driver, measured on the program that uses it
+
+`split` (3 members) and `constrain` (2) are the target program's mutual tail groups. Marking
+all five declarations `let bounded` moves both off the stack: 11 recursive groups still
+calling themselves (down from 13), 139 self calls (down from 147).
+
+The reproducible measurement uses the portable runtime specifier, so the import
+line is identical in both modules. The baseline source is the current
+`program/compiler/types/types.quill` with only the five `let bounded` bindings
+reread as `let rec` (verified by diff: five changed lines, no other difference):
+
+```
+sed 's/let bounded/let rec/g' program/compiler/types/types.quill > /tmp/types-unbounded.quill
+go run ./bench/cmd/emit program/compiler/types/types.quill /tmp/types-bounded.mjs ./runtime.mjs
+go run ./bench/cmd/emit /tmp/types-unbounded.quill /tmp/types-unbounded.mjs ./runtime.mjs
+gzip -9 -n -c /tmp/types-bounded.mjs | wc -c     # 14469
+gzip -9 -n -c /tmp/types-unbounded.mjs | wc -c   # 13666
+```
+
+| | raw | gzip -9 -n -c |
+|---|---|---|
+| before (`let rec`) | 88,346 | 13,666 |
+| after (`let bounded`) | 93,257 | 14,469 |
+| cost | +4,911 (+5.6%) | +803 (+5.9%) |
+
+The cost is 803 bytes of gzip for two groups, about 402 bytes a group, and it is the whole
+module's cost because the driver is written per group into one file. The keyword is opt-in for
+this number: `design.md#speed-and-size-first` puts speed and size before the shape of the
+emitted source, and a program that does not write `let bounded` pays none of it.
+
+This supersedes three earlier figures, kept here as labeled history: +3.9%, which came
+from the unwired prototype; +6.4% (+826 bytes), an earlier superseded measurement with
+different recorded compression numbers; and +6.5% (+827 bytes on 84,153/89,000 raw,
+12,774/13,601 gzip), the pre-protocol-correction figure. The one-byte delta from +826 to +827 had no
+demonstrated cause — a current absolute-specifier remeasurement is also +6.5% — so no cause
+is claimed for it. The current +803 remeasures both sides with the protocol-correction emitter; the measured
+driver emits one function over the union of its parameters with a tag switch, a `continue` per
+jump, and one wrapper per member:
+
+```js
+const $rec2 = ($tag1, $p0) => {
+  for (;;) {
+    switch ($tag1) {
+      case 0: { if ($p0 === 0) { return 1; } else { $tag1 = 1; const $arg3 = $p0 - 1; $p0 = $arg3; continue; } }
+      case 1: { if ($p0 === 0) { return 0; } else { $tag1 = 0; const $arg4 = $p0 - 1; $p0 = $arg4; continue; } }
+    }
+  }
+};
+export const isEven = (n) => $rec2(0, n);
+export const isOdd = (n) => $rec2(1, n);
+```
+
+
+The sweep is a diagnostic command, not a test: it prints counts and compares nothing, so a
+change in the numbers is a change to measure, not a failure. Run it with `-v` to list the groups
+still on the stack, or pass a file to measure one source.

@@ -83,13 +83,21 @@ func (p linearPlan) offsets(e *emitter) map[string]arrayOffset {
 // linearFunction keeps source arity on the wrapper and holds offsets and output
 // in local state while its tail loop runs.
 func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
+	oldDictionaryParams := e.dictionaryParams
+	dictionaryParams := make([]string, len(bind.Dictionaries))
+	for i := range dictionaryParams {
+		dictionaryParams[i] = e.fresh("dictarg")
+	}
+	e.dictionaryParams = dictionaryParams
+	defer func() { e.dictionaryParams = oldDictionaryParams }()
 	paramOffsets := plan.offsets(e)
 	output := ""
 	if plan.build {
 		output = e.temp("out")
 	}
-	e.withLocals(plan.params, func() {
-		e.f("(%s) => {\n", strings.Join(plan.params, ", "))
+	allParams := append(append([]string(nil), dictionaryParams...), plan.params...)
+	e.withLocals(allParams, func() {
+		e.f("(%s) => {\n", strings.Join(allParams, ", "))
 		for _, param := range plan.arrayParams {
 			e.f("  let %s = %s;\n", paramOffsets[param].value(), noOffset.value())
 		}
@@ -99,6 +107,7 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 		context := tailContext{
 			name:         bind.Name,
 			params:       plan.params,
+			dictionaries: dictionaryParams,
 			linear:       true,
 			output:       output,
 			restOffsets:  map[string]arrayOffset{},
@@ -107,15 +116,23 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 			restArrays:   map[string]string{},
 		}
 		e.stack = append(e.stack, context)
+		oldDictionaryParams, _, dictionaryDeclarations := e.snapshotDictionaries(dictionaryParams)
 		stmts, converted := e.scratchStmts(plan.body, &context)
+		e.dictionaryParams = oldDictionaryParams
 		e.stack = e.stack[:len(e.stack)-1]
 		if converted {
 			e.str("  while (true) {\n")
+			for _, declaration := range dictionaryDeclarations {
+				e.f("    %s\n", declaration)
+			}
 			for _, stmt := range stmts {
 				e.str(indent(stmt, "    "))
 			}
 			e.str("  }\n  throw new Error(\"unreachable: tail loop\");\n")
 		} else {
+			for _, declaration := range dictionaryDeclarations {
+				e.f("  %s\n", declaration)
+			}
 			for _, stmt := range stmts {
 				e.str(indent(stmt, "  "))
 			}
@@ -129,9 +146,16 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 // an allocation per call, and the wrapper keeps the source arity the module's
 // own callers see (design.md#arity-from-type, design.md#js-callers-get-plain-functions).
 func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
+	oldDictionaryParams := e.dictionaryParams
+	dictionaryParams := make([]string, len(bind.Dictionaries))
+	for i := range dictionaryParams {
+		dictionaryParams[i] = e.fresh("dictarg")
+	}
+	e.dictionaryParams = dictionaryParams
+	defer func() { e.dictionaryParams = oldDictionaryParams }()
 	worker := e.temp("linear")
 	paramOffsets := plan.offsets(e)
-	workerParams := append([]string(nil), plan.params...)
+	workerParams := append(append([]string(nil), dictionaryParams...), plan.params...)
 	for _, param := range plan.arrayParams {
 		workerParams = append(workerParams, paramOffsets[param].value())
 	}
@@ -141,9 +165,9 @@ func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 		workerParams = append(workerParams, output)
 	}
 	e.f("const %s = (%s) => ", worker, strings.Join(workerParams, ", "))
-	e.withLocals(plan.params, func() {
+	e.withLocals(append(append([]string(nil), dictionaryParams...), plan.params...), func() {
 		context := tailContext{
-			name: bind.Name, params: plan.params, linear: true, worker: worker, output: output,
+			name: bind.Name, params: plan.params, dictionaries: dictionaryParams, linear: true, worker: worker, output: output,
 			restOffsets: map[string]arrayOffset{}, matchOffsets: map[*checker.Match]arrayOffset{},
 			paramOffsets: paramOffsets, restArrays: map[string]string{},
 		}
@@ -152,7 +176,7 @@ func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 		e.stack = e.stack[:len(e.stack)-1]
 	})
 	e.str(";\n")
-	e.f("export const %s = (%s) => %s(%s", bind.Name, strings.Join(plan.params, ", "), worker, strings.Join(plan.params, ", "))
+	e.f("export const %s = (%s) => %s(%s", bind.Name, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "), worker, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "))
 	for range plan.arrayParams {
 		e.str(", " + noOffset.value())
 	}

@@ -3,6 +3,7 @@ package checker
 import (
 	"path/filepath"
 
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -60,7 +61,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			if !ok {
 				continue
 			}
-			target := resolveImport(path, imp.Path)
+			target := modulepath.Resolve(path, imp.Path)
 			if visit(target, imp.Span) {
 				return true
 			}
@@ -99,7 +100,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			if !ok {
 				continue
 			}
-			target := resolveImport(path, imp.Path)
+			target := modulepath.Resolve(path, imp.Path)
 			dep, ok := states[target]
 			if !ok {
 				for _, n := range imp.Names {
@@ -142,6 +143,9 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				c.seededImports[n.Text] = true
 				c.names[n.Text] = true
 				c.env[n.Text] = ex.typ
+				if ex.qualified.Type != nil {
+					c.schemes[n.Text] = ex.qualified
+				}
 				c.monomorphic[n.Text] = types.ContainsConstructor(ex.typ, "Ref", "Map")
 				if ex.ctor != nil {
 					c.constructors[n.Text] = *ex.ctor
@@ -199,6 +203,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 
 type export struct {
 	typ          types.Type
+	qualified    types.Qualified
 	ctor         *constructor
 	typeParams   []types.Param
 	unionMembers []string
@@ -259,7 +264,11 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[b.Name] {
 			continue
 		}
-		out[b.Name] = export{typ: b.Type, public: true}
+		qualified, ok := c.schemes[b.Name]
+		if !ok {
+			qualified = types.Qualified{Type: b.Type, Predicates: b.Dictionaries}
+		}
+		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true}
 	}
 	for name, protocol := range collectProtocolExports(file, c) {
 		out[name] = export{public: true, protocol: &protocol}
@@ -341,17 +350,6 @@ func normalizePath(path string) string {
 		return path
 	}
 	return filepath.Clean(path)
-}
-
-func resolveImport(importerPath, importPath string) string {
-	if filepath.IsAbs(importPath) {
-		return filepath.Clean(importPath)
-	}
-	dir := filepath.Dir(importerPath)
-	if dir == "." || dir == "" {
-		return filepath.Clean(importPath)
-	}
-	return filepath.Clean(filepath.Join(dir, importPath))
 }
 
 // RowHasLabel reports whether a requirements row mentions label. Used by tests.

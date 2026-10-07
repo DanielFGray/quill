@@ -48,12 +48,13 @@ This exception does not permit `main` in an expression, a type, or a field.
 ```
 do        provide   match     true      false
 type      alias     error     service   default  main
-let       rec       import    pub       where    and      or       not
+let       rec       bounded   import    pub       where    and      or       not
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
 `where` is a reserved word and the refinement operator (P23a). `and`, `or` and
-`not` are reserved words and the boolean operators (P37a, P38).
+`not` are reserved words and the boolean operators (P37a, P38). `bounded` is a
+reserved word read only by P17d, the way `rec` is read only by P17c.
 
 `foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
 reserved words. Each is a LowerName token that one production reads by its
@@ -224,7 +225,7 @@ Two consequences, and both shrink the grammar instead of growing it:
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
-                    | RecDecl
+                    | RecDecl | BoundedDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
@@ -248,6 +249,7 @@ P17  ValueDecl     ::= [ "pub" ] LowerName [ Annotation ] "=" Expr
 P17a TypeSig       ::= [ "pub" ] LowerName Annotation
 P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
 P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
+P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
@@ -410,11 +412,21 @@ E includes it fails in a typed way that main must handle, and a member whose E i
 `never` turns the same throw into a defect. There is no fixed rule that can be
 right for both, so there is none.
 
-`let rec` is the one keyword a binding carries (P17c), and it carries exactly
+`let rec` is one keyword a binding carries (P17c), and it carries exactly
 one fact: the name is bound inside its own body. Everything else about P17c is
 P17, so the two forms differ in scope and in nothing else. Decoding a nested
 structure is a recursive descent, so without P17c the first real program cannot
 be written at all (design.md#let-rec).
+
+`let bounded` (P17d) is the same declaration with a second promise on it: the
+name is bound inside its own body, and every call from a member of the binding's
+recursive group to another member is a saturated tail call, so the group runs in
+constant stack (design.md#stack-safe-recursion). The promise is opt-in because
+speed and size come first: the driver loop costs +5.9% gzip on the target program
+where it runs, and nothing outside the fragment pays for it. P17d is a distinct
+production and not a flag on P17c because the two words promise different facts,
+and a declaration that carries two optional words invites a reader to wonder
+which one is in force.
 
 A type declaration is a type name plus a list of constructors, and an error
 declaration is a name plus its fields. Both take named fields (P18, P19): a
@@ -1352,6 +1364,26 @@ corpus with.** P17c's body is a whole P30 expression, not another declaration,
 and P11's repetition is read by a loop rather than by recursion, so no number
 of `let rec` declarations can reach the depth guard. Local lets are expressions
 and may nest in expression position.
+
+### `let bounded`
+
+**P17d introduces no ambiguity, for the reason P17c does.** `let` is already
+reserved and already read by exactly two declarations, so P17d is a third reading
+of a token the grammar owns. A file cannot say `let bounded` and mean something
+else: `bounded` was an ordinary lowercase name, so these two derived before the
+amendment and neither derives now:
+
+    bounded = 1        value bounded=int(1)
+    x = bounded        value x=name(bounded)
+
+No example file used the word as a name, so nothing in `examples/` moves.
+
+**A bounded binding is a recursive binding and nothing more at the grammar
+level.** The checker gives it the same in-body scope as P17c, then checks the
+promise; the grammar does not encode "every call inside the group is a saturated
+tail call", because that is a fact about a call graph and not about the shape of
+one expression. Section 14 records the derivation for `let rec`, and this entry
+is the same argument applied to the second word.
 
 ### The claim that failed
 

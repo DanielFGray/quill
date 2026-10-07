@@ -2,7 +2,7 @@
 
 Program: `services.quill` beside this file, examples/services with one access rule.
 Design: design.md#refinement-types (from fact-atoms to no-forged-facts), design.md#preconditions and design.md#parameter-lists. Each construct
-below is one the program uses and Quill cannot yet parse or check. When all of them
+below is one the program uses. The table records which ones Quill supports. When all of them
 land, the program moves to `examples/services/main.quill` and runs in the playground
 e2e with a host that answers `policy`.
 
@@ -10,7 +10,7 @@ e2e with a host that answers `policy`.
 
 | # | Construct | Where the program uses it | Today |
 |---|---|---|---|
-| C1 | Parameter lists (design.md#parameter-lists): the type `(user: string, path: string) -> bool`, the lambda `(user, path) -> body`, the call that supplies every parameter | every service member, `ensure`, `canRead`, `measure`, `report` | source is curried: P22 is `SimpleType "->" Type`, P31 takes one parameter, and juxtaposition is application |
+| C1 | Parameter lists (design.md#parameter-lists): the type `(user: string, path: string) -> bool`, the lambda `(user, path) -> body`, the call that supplies every parameter | every service member, `ensure`, `canRead`, `measure`, `report` | implemented in commit 93b227d; types, lambdas, calls, and emission use parameter lists |
 | C2 | `requires P` after a function type, on a binding or a service member | `file.readFile`, `measure` | no syntax |
 | C3 | A predicate alias with parameters: `alias mayRead(user, path) = P` | `mayRead` | P14i's `alias` names a type only |
 | C4 | A refined `bool` result with implication: `bool where b -> b => P` | `canRead` | design.md#refinement-types has `where`; `=>` is new |

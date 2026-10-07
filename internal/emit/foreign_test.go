@@ -88,9 +88,10 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name, payload.message
 // A local let in a foreign argument in a position with no hoist target becomes an
 // IIFE rather than a const lifted out of place. The run is what proves the binding
 // was not lost: an IIFE that computed nothing would settle on a different value.
+// The sequential sibling reads through the hoisted temp, as in every let.
 func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-binding-let-argument.quill")
-	assertContains(t, src, "add((() => { const a = 1; const b = a + 1; return b; })(), 2)")
+	assertContains(t, src, "add((() => { const $a0 = 1; const $b1 = $a0 + 1; return $b1; })(), 2)")
 	// Nothing was hoisted out of the binding: there is no const between the imports
 	// and the first export.
 	between := src[strings.Index(src, "\n\n"):strings.Index(src, "export const total")]

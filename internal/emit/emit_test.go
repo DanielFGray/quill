@@ -126,8 +126,10 @@ inBranch = c -> if c then let a = 1 in a + 1 else 0
 		"export const functionBody = (x) => {\n  const $y0 = x + 1;\n  return $y0 * 2;\n};",
 		"const $first1 = 4;\nconst $second2 = $first1 + 1;\nexport const nestedArg = /* @__PURE__ */ identity($second2);",
 		// Inside a branch the let keeps its own scope: it may not run, so it
-		// cannot hoist above the condition.
-		"export const inBranch = (c) => c ? (() => { const a = 1; return a + 1; })() : 0;",
+		// cannot hoist above the condition. The IIFE stays in the branch, and
+		// the declarations inside it share the sequential hoisting: each
+		// initializer reads the bindings before it under a fresh temp name.
+		"export const inBranch = (c) => c ? (() => { const $a3 = 1; return $a3 + 1; })() : 0;",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("emitted module does not contain %q:\n%s", want, src)
@@ -990,6 +992,32 @@ console.log(JSON.stringify([value,events]));`
 	}
 	if got, want := strings.TrimSpace(string(output)), `[7,[[7,7,true]]]`; got != want {
 		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
+func TestBinaryEmissionPreservesNumericGrouping(t *testing.T) {
+	program := checkSource(t, "numeric-grouping.quill", `
+type Zero = int where p -> p == 0
+value : Zero
+value = 9007199254740992 + (-9007199254740992 + -1)
+productLeft = (5126995459855082.0 * 4.068404507960275) * 0.150069511251125
+productRight = 5126995459855082.0 * (4.068404507960275 * 0.150069511251125)
+main = succeed({ checked: Zero.check(value), leftGroup: productLeft == 3130253629913848.0, rightGroup: productRight == 3130253629913847.0 })
+`)
+	got := runEmittedResult(t, program)
+	checked, ok := got["checked"].(map[string]any)
+	if !ok || checked["_tag"] != "Some" || checked["value"] != float64(0) {
+		t.Fatalf("Zero.check(value) = %v, want Some 0", got["checked"])
+	}
+	if got["leftGroup"] != true || got["rightGroup"] != true {
+		t.Fatalf("multiplication groups = %v, want [true true]", got)
+	}
+}
+
+func TestQuillModuleSpecifierIsRelativeToImporter(t *testing.T) {
+	e := &emitter{modulePath: "lib/a.quill"}
+	if got, want := e.moduleSpecifier("lib/b.quill"), "./b.js"; got != want {
+		t.Fatalf("nested module specifier = %q, want %q", got, want)
 	}
 }
 

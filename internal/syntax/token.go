@@ -35,6 +35,7 @@ const (
 	Main
 	Let
 	Rec
+	Bounded
 	In
 	If
 	Then
@@ -126,7 +127,8 @@ func (k Kind) String() string {
 
 var vocabulary = map[string]Kind{
 	"service": Service, "default": Default, "type": Type, "alias": Alias, "error": Error, "main": Main,
-	"let": Let, "rec": Rec, "in": In, "if": If, "then": Then, "else": Else, "import": Import, "pub": Pub,
+	"let": Let, "rec": Rec, "bounded": Bounded, "in": In, "if": If, "then": Then, "else": Else,
+	"import": Import, "pub": Pub,
 	"protocol": Protocol, "implement": Implement, "requires": Requires,
 	"do": Do, "provide": Provide, "match": Match, "where": Where, "and": And, "or": Or, "not": Not,
 	"true": True, "false": False,

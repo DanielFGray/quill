@@ -471,8 +471,16 @@ that the checker knows to hold at a point in the program.
     inferred type drops a refinement that names a variable whose scope has ended. A
     `provide` of a service rebinds the service's label, so a fact that names the label
     is not known inside the provide. A fact from a check means that the check returned
-    true when it ran. The state the check read can change before the fact is used, and
-    when such a fact stops holding is [a prog design round](#open-questions).
+    true when it ran. Later effects do not revoke that evidence. The evidence does
+    not assert that external state still satisfies the condition. An operation that
+    requires the condition to hold when it acts must enforce that guarantee through
+    its service implementation, transaction, or database constraint. This is the
+    successful-check contract of [gdp-ts](https://github.com/rauchg/gdp-ts/blob/main/skills/gdp-ts/references/limits.md).
+    A pure fact refers to immutable data. When an operation changes the relevant
+    structure, a proof about the original structure does not establish the fact for
+    the result. Noonan's map API gives the changed key set a fresh name and supplies
+    proof conversion where membership survives, section 4.3. The
+    [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
 11. <a id="no-forged-facts"></a>**Forgery.** Running a check is the only way to
     introduce a fact. A foreign signature, a service member and a derived decoder
     cannot state an effectful fact in a result, and they may carry a
@@ -505,6 +513,8 @@ one point where a demand applies.
 
 `requires` is the only form of a demand. On a service member or a foreign declaration,
 it demands the fact of the Quill caller and asks nothing of the host.
+An effectful fact meets this demand as evidence that its check succeeded. The
+[lifetime rule](#fact-lifetime) states the limit on external-state guarantees.
 
 Sources: Ada 2012 contracts. Moy, Dimoulas and Felleisen, "Effectful Software
 Contracts" (POPL 2024). Liquid Haskell's dependent function types.
@@ -1298,14 +1308,36 @@ language as it ships; OCaml ships the same fragment behind an opt-in, and its ow
 says it "is not necessary for basic correctness" (below), so Quill does not promise what
 OCaml does not keep either.
 
-**The promise.** `let bounded f` promises that f and the members of its recursive group
-run in constant stack: every call from a member to a member is a saturated tail call or a
-tail-modulo-constructor call, so the group can run as one loop. The checker verifies the
-promise and rejects the binding when it cannot hold. The emitter runs the group as one
-driver over the union of its parameters, with one wrapper per member; the mutual case is
-measured at +3.9% gzip on `types.quill` (12,791 to 13,292 bytes), `bench/RESULTS.md`. The
-promise is opt-in because [speed and size come first](#speed-and-size-first): the driver
-costs where it runs, and nothing outside the fragment pays.
+**The promise.** `let bounded f` (P17d) promises that f and every member of its recursive
+group run in constant stack: every call from a member to a member is in tail position, so
+the group runs as one loop. The checker verifies the promise and rejects the binding when it
+cannot hold. The promise covers the whole group, not the one binding, because the group is
+what the emitter turns into a loop: a member left as `let rec` puts a call the loop cannot
+make inside the promised chain, and the diagnostic names that member. A group of one member
+needs no driver, since a self tail call is already a loop, so on one member the promise
+costs nothing and buys the rejection. The emitter runs a promised group of several members as
+one driver over the union of its parameters, with one wrapper per member, and refuses a
+promised group it cannot plan rather than emitting it as calls that overflow.
+
+Tail-modulo-constructor calls are NOT accepted yet. The emitter has no machine for them, so
+accepting one would promise constant stack for a group that still calls; the diagnostic says
+so instead. Three rules keep the promise true for what is accepted, and each was a wrong answer
+before it was a rule:
+
+- **A call is resolved by scope, never by name.** A local binding that shadows a member is a
+  different function, so `let f = (x) -> 42 in f(n)` inside `f` is a call to the local. Matching
+  on the name turned it into a jump that dropped the call and looped forever.
+- **A parameter a nested closure reads is captured by value.** The closure runs when it is
+  called, which is after the jump that reused its slot, so reading the slot gave the closure the
+  next member's parameters. The driver binds such a parameter to a temporary at the top of the
+  case, which is what `assignTailArgs` already does for a self tail call.
+- **A transparent local alias is the same direct call; any other value use is refused.** `let next = count in next(n - 1)` resolves to the member, so the checker and driver share one resolved-call representation. `let box = { next: count } in box.next(n - 1)` stores the member as a value whose later invocation cannot be proven to become a jump, so the checker diagnoses that use. Locals reusing a member's name are renamed before aliases resolve, so a substituted reference cannot land in a local's scope — including `let count = count`, whose initializer still reads the outer member.
+
+The promise is opt-in because [speed and size come first](#speed-and-size-first): measured on
+`program/compiler/types/types.quill` with the driver's two mutual groups marked `let bounded`,
+88,346 to 93,257 raw bytes and 13,666 to 14,469 at `gzip -9 -n -c`, +5.9% (`bench/RESULTS.md`,
+which records the portable command and baseline). The
+driver is off everywhere else, so a program that does not use the keyword pays nothing.
 
 **The constructor case is tail-modulo-cons** (Bour, Clément and Scherer, arXiv
 2102.09823; OCaml 4.14). OCaml keeps it on demand rather than automatic because a
@@ -1320,7 +1352,7 @@ The measured candidates (`bench/RESULTS.md`, and `bench/recursion/`):
 
 | Candidate | Speed against plain recursion | Size | Status |
 |---|---|---|---|
-| `let bounded`, a tail or TMC group as one driver | 1.00 times | mutual driver +3.9% gzip on `types.quill`, opt-in | never overflows where the checker accepted |
+| `let bounded`, a tail group as one driver | 1.00 times | mutual driver +5.9% gzip on `types.quill` for its two groups, opt-in | never overflows where the checker accepted; TMC not accepted yet |
 | Hand-optimised state machine (`c-cps.mjs`) | faster at depths 300 and 2,000 | 304 bytes per group; the corpus impact was never measured | the target shape; not a translation an emitter makes yet |
 | Mechanical state machine (`c-machine.mjs`) | 0.77 to 1.00 times | `types.quill` gzip 12,815 to 27,407 bytes | rejected: compressed size doubles |
 | Plain code, retried on overflow | 0.94 to 1.17 times | a fallback machine per group | the catch is reliable in Chromium, Firefox and WebKit |
@@ -1329,11 +1361,16 @@ The measured candidates (`bench/RESULTS.md`, and `bench/recursion/`):
 | Pure recursion on the effect runtime | the 13.1 s oracle | — | rejected on speed |
 | Growing the stacks | — | — | Node only, and fails at depth 20,000 |
 
-Measured on the emit corpus (`bench/RESULTS.md`): 501 of 514 recursive groups emit with no
-self call, and of the 13 that still do, 11 are in `program/compiler/types/types.quill`.
+Measured on the emit corpus (`bench/RESULTS.md`): 39 of 50 recursive groups emit with no
+self call, and of the 11 that still do, 9 are in `program/compiler/types/types.quill`.
 The target program's deep groups (unify, resolve, print, entriesMatch, adjust, freshRow)
 are post-work recursion, so the promise does not make them constant-stack: the program
 rewrites them (an explicit worklist) or pays for a frame stack.
+
+The checker walks the syntax tree and the emitter walks the checked tree it is about to
+write, so a group the checker accepts is planned a second time on the emitter's side. The two
+must agree, and both reject rather than guess: the checker with a diagnostic, the emitter with
+a refusal.
 
 WebAssembly tail calls cover tail calls only, and Wasm stack switching (WasmFX) is not
 yet standard. Sources: Stopify (Baxter et al., PLDI 2018); js_of_ocaml's double

@@ -32,6 +32,7 @@ var featureExample = map[string]string{
 	"main-boundary":          "testdata/f-finalized.quill",
 	"effect-types":           "testdata/f-finalized.quill",
 	"let-rec":                "",
+	"bounded-recursion":      "regress/bounded-tail-recursion.quill",
 	"parametric-types":       "",
 	"modules":                "",
 	"transcendentals":        "",

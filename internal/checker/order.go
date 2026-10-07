@@ -9,6 +9,13 @@ import (
 type reference struct {
 	name     string
 	deferred bool
+	// call marks a reference that is the callee of a call. The callee position is
+	// the only one in which a function is invoked; a reference anywhere else is
+	// the function as a value, and the call through it runs wherever the value
+	// reaches. Which one it is decides whether a call can become a jump
+	// (design.md#stack-safe-recursion), so the walk records it once here instead
+	// of leaving every later question to re-derive it.
+	call bool
 }
 
 // valueOrders derives typing and initialization-hazard graphs from one reference
@@ -234,7 +241,14 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 		}
 		return referencesAt(n.Body, with(names...), true)
 	case *syntax.Call:
-		out := referencesAt(n.Function, bound, deferred)
+		// A bare callee is a call. Any other callee expression is a value, so it
+		// is walked as one and nothing below it is marked.
+		var out []reference
+		if callee, ok := n.Function.(*syntax.Name); ok && !bound[callee.Text] {
+			out = append(out, reference{name: callee.Text, deferred: deferred, call: true})
+		} else {
+			out = referencesAt(n.Function, bound, deferred)
+		}
 		for _, a := range n.Arguments {
 			out = append(out, referencesAt(a, bound, deferred)...)
 		}
@@ -287,6 +301,25 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 	case *syntax.ProvideExpr:
 		out := referencesAt(n.Layers, bound, deferred)
 		return append(out, referencesAt(n.Body, bound, deferred)...)
+	case *syntax.LetExpr:
+		// Each binding's name is bound from the body onwards, so the body's walk
+		// must not see it. Without this case a reference inside a local let is
+		// invisible to the order graph, and the module reads the name before its
+		// line: `pub derive = let a = base in a + 1` above `pub base = 41` emitted
+		// `const $a0 = base;` first and node raised a ReferenceError
+		// (design.md#top-level-order).
+		scope := bound
+		var out []reference
+		for _, binding := range n.Bindings {
+			out = append(out, referencesAt(binding.Value, scope, deferred)...)
+			next := make(map[string]bool, len(scope)+1)
+			for k := range scope {
+				next[k] = true
+			}
+			next[binding.Name] = true
+			scope = next
+		}
+		return append(out, referencesAt(n.Body, scope, deferred)...)
 	case *syntax.Array:
 		var out []reference
 		for _, element := range n.Elements {

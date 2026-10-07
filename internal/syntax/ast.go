@@ -38,9 +38,16 @@ type ValueDecl struct {
 // checker creates the inferred type variable. How a checker uses it is
 // stated and not implemented here: assume Name : Type, infer Body, then unify
 // with Type. The binding is monomorphic, so it is never generalised.
+// RecDecl is P17c (`let rec`) and P17d (`let bounded`). The two productions differ
+// in one fact - Bounded carries the constant-stack promise - so they are one node
+// with a flag rather than two nodes with the same fields (design.md#stack-safe-recursion).
 type RecDecl struct {
-	Span        Span
-	Public      bool
+	Span   Span
+	Public bool
+	// Bounded is set by P17d. It changes no scope rule: a bounded binding is bound
+	// inside its own body exactly as a recursive one is, and the promise is checked
+	// by the checker, not by the grammar.
+	Bounded     bool
 	Name        string
 	Type        types.Type
 	Constraints []ProtocolConstraint

@@ -26,9 +26,13 @@ type ExprInfo struct {
 // including applications of implementations to their context dictionaries.
 type DictionaryArgument interface{ dictionaryArgument() }
 
-type ImplementationDictionary struct{ Key string }
+type ImplementationDictionary struct {
+	Key    string
+	Module string
+}
 type AppliedImplementationDictionary struct {
 	Key       string
+	Module    string
 	Arguments []DictionaryArgument
 }
 type ParameterDictionary struct{ Index int }
@@ -194,16 +198,22 @@ type ImportRef struct {
 }
 
 type Program struct {
+	ModulePath      string
 	Bindings        []Binding
 	Implementations []CheckedImplementation
 	Main            *Binding
 	Order           [][]string
-	PublicRow       types.Type // inferred capabilities of this module's pub surface
-	Requirements    types.Type // PublicRow plus imported modules' PublicRows (and main's R)
-	Imports         []ImportRef
-	Foreign         []ForeignBinding // every `import foreign` member, in source order
-	DefaultLayers   []Layer
-	HostServices    []HostService
+	// BoundedGroups maps every member of a `let bounded` recursive group to true.
+	// The checker verified the promise for these groups and rejects the ones that
+	// cannot hold it, so the emitter runs them as one driver loop and must not
+	// emit a group here as plain calls (design.md#stack-safe-recursion).
+	BoundedGroups map[string]bool
+	PublicRow     types.Type // inferred capabilities of this module's pub surface
+	Requirements  types.Type // PublicRow plus imported modules' PublicRows (and main's R)
+	Imports       []ImportRef
+	Foreign       []ForeignBinding // every `import foreign` member, in source order
+	DefaultLayers []Layer
+	HostServices  []HostService
 	// RefinedTypes are the named refined types the emitter writes a `check`
 	// function for, in declaration order.
 	RefinedTypes []RefinedType
@@ -222,6 +232,7 @@ type RefinedType struct {
 // dictionary selection, ready for lowering without another inference pass.
 type CheckedImplementation struct {
 	Protocol     string
+	Module       string
 	Head         types.Type
 	Context      []types.Predicate
 	Superclasses []DictionaryArgument
@@ -784,6 +795,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.checkAliasCycles()
 	for name, signature := range c.signatures {
 		c.signatures[name] = c.expandAliases(signature)
+		c.schemes[name] = types.Qualified{
+			Type:       c.signatures[name],
+			Predicates: c.signaturePredicates[name],
+		}
 	}
 	c.validateProtocols(file.Declarations)
 	// S11 and the row portion of S12 are checked while their source declaration
@@ -958,7 +973,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
 	}
-	program := &Program{Implementations: implementations, Foreign: c.resolvedForeign()}
+	program := &Program{ModulePath: c.file, Implementations: implementations, Foreign: c.resolvedForeign()}
 	for _, d := range file.Declarations {
 		refined, ok := d.(*syntax.RefinedDecl)
 		if !ok {
@@ -1009,6 +1024,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	c.auditResidualTypes(file, program)
 	c.rangePositions(program)
+	c.auditBounded(file, program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
@@ -1416,75 +1432,135 @@ func isSeqFold(program *Program, call *Call) bool {
 // walkChecked visits every node of every binding and method value, with its
 // parent, in the order the checker built them.
 func walkChecked(program *Program, visit func(Expr, Expr)) {
-	var step func(x Expr, parent Expr)
-	step = func(x Expr, parent Expr) {
-		if x == nil {
-			return
-		}
-		visit(x, parent)
-		switch n := x.(type) {
-		case *Range:
-			step(n.Lo, x)
-			step(n.Hi, x)
-		case *Lambda:
-			step(n.Body, x)
-		case *Call:
-			step(n.Function, x)
-			for _, a := range n.Arguments {
-				step(a, x)
-			}
-		case *Construct:
-			for _, f := range n.Fields {
-				step(f.Value, x)
-			}
-		case *Record:
-			for _, f := range n.Fields {
-				step(f.Value, x)
-			}
-		case *Update:
-			step(n.Base, x)
-			for _, f := range n.Fields {
-				step(f.Value, x)
-			}
-		case *Select:
-			step(n.Value, x)
-		case *Unary:
-			step(n.Operand, x)
-		case *Binary:
-			step(n.Left, x)
-			step(n.Right, x)
-		case *If:
-			step(n.Condition, x)
-			step(n.Then, x)
-			step(n.Else, x)
-		case *Match:
-			step(n.Value, x)
-			for _, arm := range n.Arms {
-				step(arm.Body, x)
-			}
-		case *Do:
-			for _, s := range n.Steps {
-				step(s.Value, x)
-			}
-		case *Let:
-			for _, b := range n.Bindings {
-				step(b.Value, x)
-			}
-			step(n.Body, x)
-		case *Provide:
-			step(n.LayersExpr, x)
-			step(n.Body, x)
-		case *Array:
-			for _, e := range n.Elements {
-				step(e.Value, x)
-			}
-		}
-	}
-	for _, b := range program.Bindings {
-		step(b.Value, nil)
+	for _, binding := range program.Bindings {
+		walkExpr(binding.Value, nil, visit)
 	}
 	if program.Main != nil {
-		step(program.Main.Value, nil)
+		walkExpr(program.Main.Value, nil, visit)
+	}
+}
+
+// RecursiveGroups maps every member of a top-level group to whether that group
+// calls itself: some member's body holds a call to another member of the same
+// group. A group with no such call is a constant or a plain function, it never
+// re-enters itself, and any rewrite that turns recursion into a loop
+// (design.md#stack-safe-recursion) has nothing to do with it.
+//
+// A call counts by scope, never by name: a call to a local that shadows a
+// member is a different function, while a call through a transparent local
+// alias is the same call. This is the same distinction the bounded audit and
+// the emitter's planner draw.
+//
+// This is a question about the source, so it is answered from the checked tree
+// and not from the emitted text. Emitted text answers a different and later
+// question — whether the calls that are there became loops — and counting the
+// two together would score a constant as a group saved from the stack.
+func (p *Program) RecursiveGroups() map[string]bool {
+	value := map[string]Expr{}
+	for _, binding := range p.Bindings {
+		value[binding.Name] = binding.Value
+	}
+	result := map[string]bool{}
+	for _, group := range p.Order {
+		if len(group) == 0 {
+			continue
+		}
+		member := map[string]bool{}
+		for _, name := range group {
+			member[name] = true
+		}
+		recursive := false
+		for _, name := range group {
+			if CallsMember(value[name], member, checkedParams(value[name])) {
+				recursive = true
+				break
+			}
+		}
+		for _, name := range group {
+			result[name] = recursive
+		}
+	}
+	return result
+}
+
+// checkedParams lists a binding's own leading lambda parameters, so a
+// reference to one is a reference to a local, never to a member it shadows.
+func checkedParams(x Expr) []string {
+	var params []string
+	for {
+		lambda, ok := x.(*Lambda)
+		if !ok {
+			return params
+		}
+		params = append(params, lambda.Parameters...)
+		x = lambda.Body
+	}
+}
+
+// walkExpr visits every node of x, depth first in source order, with its
+// parent. One walker serves every question asked of the tree, so a new node
+// kind is walked by all of them at once rather than missed by all but one.
+func walkExpr(x Expr, parent Expr, visit func(Expr, Expr)) {
+	if x == nil {
+		return
+	}
+	visit(x, parent)
+	switch n := x.(type) {
+	case *Range:
+		walkExpr(n.Lo, x, visit)
+		walkExpr(n.Hi, x, visit)
+	case *Lambda:
+		walkExpr(n.Body, x, visit)
+	case *Call:
+		walkExpr(n.Function, x, visit)
+		for _, a := range n.Arguments {
+			walkExpr(a, x, visit)
+		}
+	case *Construct:
+		for _, f := range n.Fields {
+			walkExpr(f.Value, x, visit)
+		}
+	case *Record:
+		for _, f := range n.Fields {
+			walkExpr(f.Value, x, visit)
+		}
+	case *Update:
+		walkExpr(n.Base, x, visit)
+		for _, f := range n.Fields {
+			walkExpr(f.Value, x, visit)
+		}
+	case *Select:
+		walkExpr(n.Value, x, visit)
+	case *Unary:
+		walkExpr(n.Operand, x, visit)
+	case *Binary:
+		walkExpr(n.Left, x, visit)
+		walkExpr(n.Right, x, visit)
+	case *If:
+		walkExpr(n.Condition, x, visit)
+		walkExpr(n.Then, x, visit)
+		walkExpr(n.Else, x, visit)
+	case *Match:
+		walkExpr(n.Value, x, visit)
+		for _, arm := range n.Arms {
+			walkExpr(arm.Body, x, visit)
+		}
+	case *Do:
+		for _, s := range n.Steps {
+			walkExpr(s.Value, x, visit)
+		}
+	case *Let:
+		for _, b := range n.Bindings {
+			walkExpr(b.Value, x, visit)
+		}
+		walkExpr(n.Body, x, visit)
+	case *Provide:
+		walkExpr(n.LayersExpr, x, visit)
+		walkExpr(n.Body, x, visit)
+	case *Array:
+		for _, e := range n.Elements {
+			walkExpr(e.Value, x, visit)
+		}
 	}
 }
 

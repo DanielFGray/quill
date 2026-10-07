@@ -95,3 +95,40 @@ func TestComparisonSides(t *testing.T) {
 		t.Errorf("not (5 < 0): got %v, want True", got)
 	}
 }
+
+// The decider folds with JavaScript Number arithmetic, not int64. Each row is a
+// predicate over one closed value; the expected result is what the emitted
+// JavaScript computes (verified with node), so a decision never proves a
+// statement the runtime did not keep.
+func TestDecideBinary64(t *testing.T) {
+	tests := []struct {
+		what  string
+		pred  string
+		value string
+		want  Decision
+	}{
+		// Safe literals with an unsafe intermediate: 2^53-1 + 2 rounds to 2^53,
+		// then - (2^53-1) leaves 1, not 2.
+		{"precision loss", "p == 2", "(9007199254740991 + 2) - 9007199254740991", False},
+		{"precision loss keeps the real result", "p == 1", "(9007199254740991 + 2) - 9007199254740991", True},
+		// 2^53 + 1 rounds back to 2^53, so the intermediate is swallowed.
+		{"rounding swallows the increment", "p == 0", "(9007199254740992 + 1) - 9007199254740992", True},
+		// int64 would wrap 2^63-1 + 1 to negative; a JavaScript Number stays
+		// positive.
+		{"int64 overflow is not negative", "p < 0", "9223372036854775807 + 1", False},
+		{"int64 overflow keeps a positive bound", "p > 0", "9223372036854775807 + 1", True},
+		// Multiplication rounds: 3 * (2^53-1) is 27021597764222973 exactly but
+		// 27021597764222972 in binary64, so the product is not above the rounded
+		// value.
+		{"multiplication rounds", "p == 27021597764222972", "9007199254740991 * 3", True},
+		{"multiplication rounds down from the exact product", "p > 27021597764222972", "9007199254740991 * 3", False},
+		// Negation of an exactly-representable literal is exact.
+		{"negation is exact", "p == -9007199254740991", "-(9007199254740991)", True},
+		{"negation does not round", "p == -9007199254740992", "-(9007199254740991)", False},
+	}
+	for _, test := range tests {
+		if got := Decide("p", pred(t, test.pred), val(t, test.value)); got != test.want {
+			t.Errorf("%s: Decide(%s) = %v, want %v", test.what, test.value, got, test.want)
+		}
+	}
+}

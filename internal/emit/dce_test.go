@@ -56,6 +56,34 @@ let rec unusedB = n -> unusedA(n)
 	}
 }
 
+func TestBundleDropsUnusedProtocolImplementation(t *testing.T) {
+	program := checkSource(t, "protocol-dce.quill", `
+protocol Render<a> { render: a -> string }
+type Unused = | MkUnused
+implement Render<string> { render = value -> "used:" ++ value }
+implement Render<Unused> { render = ignored -> "UNUSED_IMPLEMENTATION_SENTINEL" }
+pub result = Render.render("yes")
+`)
+	dir := t.TempDir()
+	module := filepath.Join(dir, "module.js")
+	if err := os.WriteFile(module, []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(dir, "entry.js")
+	if err := os.WriteFile(entry, []byte(`import { result } from "./module.js"; console.log(result);`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle := buildBundle(t, entry)
+	if strings.Contains(bundle, "UNUSED_IMPLEMENTATION_SENTINEL") {
+		t.Fatalf("bundle retained the unused protocol implementation:\n%s", bundle)
+	}
+	if !strings.Contains(bundle, "used:") {
+		t.Fatalf("bundle dropped the selected protocol implementation:\n%s", bundle)
+	}
+	t.Logf("selected protocol implementation bundle: %d bytes", len(bundle))
+	runBundleOutputIfNodeAvailable(t, dir, bundle, "used:yes\n")
+}
+
 func buildBundle(t *testing.T, entry string) string {
 	t.Helper()
 	result := api.Build(api.BuildOptions{
@@ -75,6 +103,10 @@ func buildBundle(t *testing.T, entry string) string {
 }
 
 func runBundleIfNodeAvailable(t *testing.T, dir, bundle string) {
+	runBundleOutputIfNodeAvailable(t, dir, bundle, "5\n")
+}
+
+func runBundleOutputIfNodeAvailable(t *testing.T, dir, bundle, want string) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -89,7 +121,7 @@ func runBundleIfNodeAvailable(t *testing.T, dir, bundle string) {
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
-	if string(out) != "5\n" {
-		t.Fatalf("bundled total = %q, want %q", out, "5\n")
+	if string(out) != want {
+		t.Fatalf("bundled output = %q, want %q", out, want)
 	}
 }

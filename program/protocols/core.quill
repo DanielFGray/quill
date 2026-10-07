@@ -116,6 +116,8 @@ sequencePair = (first, second) -> Monad.flatMap(
   first
 )
 
+mapAfterPure = (value, f) -> Functor.map(f, Monad.pure(value))
+
 optionTotal = sum(Some { value: 7 })
 resultTotal = sum(Success { value: 11 })
 treeTotal = sum(Fork {
@@ -130,6 +132,7 @@ treeMappedTotal = mapThenFold(value -> value * 2, 0, Tip { value: 23 })
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })
 effectPair = sequencePair(succeed("effect"), succeed(37))
+projectedOption : Option<int> = mapAfterPure(3, value -> value + 1)
 updatedRecordPair = let pair = { left: "before", right: 41 } in { ...pair, left: "after" }
 
 -- Contextual equality and rendering compose through nested containers.
@@ -197,7 +200,9 @@ implement Show<a> => Show<Tree<a>> {
 }
 
 equalOptions = (left, right) -> Eq.eq(Some { value: left }, Some { value: right })
+sameOptions : Eq<a> => (a, a) -> bool = equalOptions
 nestedEqual = equalOptions(Tip { value: 7 }, Tip { value: 7 })
+firstClassNestedEqual = sameOptions(Tip { value: 8 }, Tip { value: 8 })
 nestedDescription = Show.show(Some { value: Fork {
   left: Tip { value: "left" }, right: Tip { value: "right" }
 } })

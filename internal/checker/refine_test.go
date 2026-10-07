@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"testing"
 
 	"quill/internal/types"
@@ -86,6 +87,41 @@ main = succeed(useIt(80))
 	}
 	if !hasDiagnostic(diagnostics, "call", "Port needs p >= 0 and p < 65536") {
 		t.Fatalf("want the refinement diagnostic, got %v", diagnostics)
+	}
+}
+
+// A closed value enters a refined type only when its predicate holds under
+// JavaScript Number arithmetic (design.md#numbers-and-conditions).
+func TestRefinementProofUsesBinary64(t *testing.T) {
+	tests := []struct {
+		what    string
+		pred    string
+		value   string
+		wantErr bool
+	}{
+		// (2^53-1 + 2) rounds to 2^53, then - (2^53-1) leaves 1: a proof of
+		// p == 2 is false at run time and must be refused.
+		{"precision loss proves a false equality", "p == 2", "(9007199254740991 + 2) - 9007199254740991", true},
+		{"precision loss proves the true equality", "p == 1", "(9007199254740991 + 2) - 9007199254740991", false},
+		// 2^63-1 + 1 stays positive as a JavaScript Number, though int64 wraps
+		// to negative: a proof of p < 0 is false and must be refused.
+		{"int64 overflow proves a false sign", "p < 0", "9223372036854775807 + 1", true},
+		{"int64 overflow proves the true sign", "p > 0", "9223372036854775807 + 1", false},
+	}
+	for _, test := range tests {
+		source := fmt.Sprintf("type T = int where p -> %s\nx : T\nx = %s\n", test.pred, test.value)
+		_, diagnostics := checkSource(t, source)
+		if test.wantErr {
+			if len(diagnostics) == 0 {
+				t.Errorf("%s: the value %s must be refused, but it was admitted", test.what, test.value)
+				continue
+			}
+			if !hasDiagnostic(diagnostics, "x", "T needs "+test.pred) {
+				t.Errorf("%s: want the refinement diagnostic, got %v", test.what, diagnostics)
+			}
+		} else if len(diagnostics) != 0 {
+			t.Errorf("%s: the value %s must be admitted, got %v", test.what, test.value, diagnostics)
+		}
 	}
 }
 

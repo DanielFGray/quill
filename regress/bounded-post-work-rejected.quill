@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: bounded-post-work-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a let bounded use of depth must be a direct tail call with 1 argument
+-- feature: bounded-recursion
+-- role: must-reject
+-- note: design.md#stack-safe-recursion. The call's result is added to 1, so a frame must be held across it and the constant-stack promise cannot hold. The checker says so instead of letting the program overflow a host's stack, which the author cannot know.
+
+let bounded depth = n -> if n == 0 then 0 else 1 + depth(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

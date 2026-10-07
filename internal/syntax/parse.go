@@ -157,9 +157,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		return p.readRecDecl(public, pubTok)
 	}
 	if public {
-		return nil, p.fail("P12 Decl", "pub must precede a service, type, error, signature, value or let rec declaration")
+		return nil, p.fail("P12 Decl", "pub must precede a service, type, error, signature, value, let rec or let bounded declaration")
 	}
-	return nil, p.fail("P12 Decl", "start an import, service, type, error, signature, main, value or let rec declaration")
+	return nil, p.fail("P12 Decl", "start an import, service, type, error, signature, main, value, let rec or let bounded declaration")
 }
 
 // P19b ImportDecl.
@@ -379,19 +379,29 @@ func (p *parser) readValueDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	return &ValueDecl{Span: span, Public: public, Name: start.Text, Type: typ, Constraints: constraints, Body: body}, nil
 }
 
-// P17c. `let` and `rec` are two reserved words rather than one token, so a file
-// that writes one without the other is rejected at a known place instead of
-// becoming a dialect. `main` is not a LowerName here: the reserved-word
+// P17c and P17d. `let` and its second word are two reserved words rather than one
+// token, so a file that writes one without the other is rejected at a known place
+// instead of becoming a dialect. `main` is not a LowerName here: the reserved-word
 // exception belongs to P17b's head and to nothing else.
+//
+// The two productions are one function, because they are one declaration: the
+// promise is a flag the checker reads, not a different shape.
 //
 // The body cannot contain a declaration, so this adds no path to the depth
 // guard and cannot be nested by a program.
 func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
-	if _, err := p.expect(Rec, "P17c RecDecl"); err != nil {
-		return nil, err
+	production := "P17c RecDecl"
+	bounded := false
+	switch {
+	case p.match(Rec):
+	case p.match(Bounded):
+		production = "P17d BoundedDecl"
+		bounded = true
+	default:
+		return nil, p.fail(production, "write `rec` or `bounded` after `let`")
 	}
-	name, err := p.expect(LowerName, "P17c RecDecl")
+	name, err := p.expect(LowerName, production)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +409,7 @@ func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.expect(Assign, "P17c RecDecl"); err != nil {
+	if _, err := p.expect(Assign, production); err != nil {
 		return nil, err
 	}
 	body, err := p.readExpr()
@@ -416,7 +426,7 @@ func (p *parser) readRecDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if !written {
 		typ = nil
 	}
-	return &RecDecl{Span: span, Public: public, Name: name.Text, Type: typ, Constraints: constraints, Body: body}, nil
+	return &RecDecl{Span: span, Public: public, Bounded: bounded, Name: name.Text, Type: typ, Constraints: constraints, Body: body}, nil
 }
 
 // P14b ProtocolDecl and P14c ImplementDecl retain declarations as syntax. Their

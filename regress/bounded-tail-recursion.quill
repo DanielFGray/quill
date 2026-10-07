@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: bounded-tail-recursion
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: bounded-recursion
+-- role: must-compile
+-- note: design.md#stack-safe-recursion. A self tail call is already a loop, so `let bounded` on one member is a promise the checker keeps and the emitter costs nothing to keep. The group is mutual and every call inside it is a tail call.
+
+let bounded isEven = n -> if n == 0 then 1 else isOdd(n - 1)
+let bounded isOdd = n -> if n == 0 then 0 else isEven(n - 1)
+
+service out : { printLine: string -> unit }
+main = do {
+  out.printLine(if isEven(10000) == 1 then "even" else "odd")
+}

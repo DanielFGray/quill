@@ -1,7 +1,12 @@
 // Package decider decides a refinement predicate at a flow point, so a value
 // enters a refined type without Port.check when the predicate is provably true
-// of it (design.md#refinement-decider). Slice 2 of the refinements work: the
-// fragment is a closed integer expression — literals and arithmetic over them.
+// of it (design.md#refinement-decider). The fragment is a closed integer
+// expression — literals and arithmetic over them.
+//
+// Proof arithmetic is the emitted JavaScript's: a Quill int is a JavaScript
+// Number, so a decimal literal rounds to IEEE-754 binary64 and +, -, * and
+// negation run in binary64 (design.md#numbers-and-conditions). A proof holds of
+// exactly the value the runtime computes.
 //
 // "Decide" is exact, never guessing: a predicate the fragment cannot fold to a
 // constant is Unknown, and the checker treats Unknown exactly like NotProven,
@@ -42,15 +47,18 @@ func Decide(binder string, predicate, value syntax.Expr) Decision {
 	return fold(predicate, binder, v)
 }
 
-// eval folds an integer expression. When bind is true, the name binder reads
-// v; any other name, any call, and division by zero are unknown.
-func eval(x syntax.Expr, binder string, v int64, bind bool) (int64, bool) {
+// eval folds an integer expression as a JavaScript Number: a literal rounds to
+// IEEE-754 binary64, and +, - and * run in binary64. When bind is true, the
+// name binder reads v; any other name and any call are unknown. There is no
+// division: / is a float operation, not an int one (design.md#numbers-and-conditions),
+// so a slash cannot appear in a well-typed closed int expression.
+func eval(x syntax.Expr, binder string, v float64, bind bool) (float64, bool) {
 	switch n := x.(type) {
 	case *syntax.Literal:
 		if n.Kind != syntax.IntLit {
 			return 0, false
 		}
-		nv, err := strconv.ParseInt(n.Value, 10, 64)
+		nv, err := strconv.ParseFloat(n.Value, 64)
 		if err != nil {
 			return 0, false
 		}
@@ -80,13 +88,6 @@ func eval(x syntax.Expr, binder string, v int64, bind bool) (int64, bool) {
 			l, lo := eval(n.Left, binder, v, bind)
 			r, ro := eval(n.Right, binder, v, bind)
 			return l * r, lo && ro
-		case syntax.Slash:
-			l, lo := eval(n.Left, binder, v, bind)
-			r, ro := eval(n.Right, binder, v, bind)
-			if !lo || !ro || r == 0 {
-				return 0, false
-			}
-			return l / r, true
 		}
 	}
 	return 0, false
@@ -95,7 +96,7 @@ func eval(x syntax.Expr, binder string, v int64, bind bool) (int64, bool) {
 // fold evaluates a bool predicate with the binder bound to v. and, or and not
 // combine three-valued; a comparison folds when both sides fold; anything else —
 // a call, a match, an Effect atom — is Unknown.
-func fold(pred syntax.Expr, binder string, v int64) Decision {
+func fold(pred syntax.Expr, binder string, v float64) Decision {
 	switch n := pred.(type) {
 	case *syntax.Binary:
 		switch n.Operator {
@@ -104,17 +105,17 @@ func fold(pred syntax.Expr, binder string, v int64) Decision {
 		case syntax.Or:
 			return or(fold(n.Left, binder, v), fold(n.Right, binder, v))
 		case syntax.Equal:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a == b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a == b })
 		case syntax.NotEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a != b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a != b })
 		case syntax.Less:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a < b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a < b })
 		case syntax.LessEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a <= b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a <= b })
 		case syntax.Greater:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a > b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a > b })
 		case syntax.GreaterEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b int64) bool { return a >= b })
+			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a >= b })
 		}
 	case *syntax.Unary:
 		if n.Operator == syntax.Not {
@@ -128,7 +129,7 @@ func fold(pred syntax.Expr, binder string, v int64) Decision {
 // side must fold closed (a binder comparison is against a constant or a
 // closed expression). A side that reads a name which is not the binder is
 // unknown.
-func compare(l, r syntax.Expr, binder string, v int64, rel func(int64, int64) bool) Decision {
+func compare(l, r syntax.Expr, binder string, v float64, rel func(float64, float64) bool) Decision {
 	lb, lo := side(l, binder, v)
 	rb, ro := side(r, binder, v)
 	if !lo || !ro {
@@ -141,7 +142,7 @@ func compare(l, r syntax.Expr, binder string, v int64, rel func(int64, int64) bo
 }
 
 // side folds one side, binding the binder only if the side reads it.
-func side(x syntax.Expr, binder string, v int64) (int64, bool) {
+func side(x syntax.Expr, binder string, v float64) (float64, bool) {
 	return eval(x, binder, v, readsBinder(x, binder))
 }
 

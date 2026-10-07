@@ -1,11 +1,16 @@
 package program_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/emit"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -103,6 +108,284 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 	}
 	if leaf, ok := eqTree.Arguments[0].(checker.ImplementationDictionary); !ok || leaf.Key != "Eq/int" {
 		t.Fatalf("nested equality leaf dictionary = %#v", eqTree.Arguments)
+	}
+}
+
+func TestProtocolsProgramRunsThroughTheShippedRuntime(t *testing.T) {
+	source, err := os.ReadFile("protocols/core.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, parseDiagnostics := syntax.Parse("protocols/core.quill", string(source))
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+	}
+	program, diagnostics := checker.Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check diagnostics: %v", diagnostics)
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "core.mjs"), []byte(emit.Emit(program, runtime)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import * as p from "./core.mjs";
+	import { Run } from ` + strconv.Quote(runtime) + `;
+const [effectValue, effectOk] = (await Run(p.effectPair)).value();
+console.log(JSON.stringify([
+  p.optionTotal, p.resultTotal, p.treeTotal,
+  p.optionMappedTotal, p.resultMappedTotal, p.treeMappedTotal,
+  p.optionPair, p.resultPair, p.projectedOption,
+  effectValue, effectOk, p.nestedEqual, p.firstClassNestedEqual,
+  p.nestedDescription, p.resultDescription
+]));
+`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	const want = `[7,11,49,6,10,46,{"_tag":"Some","value":{"left":"left","right":29}},{"_tag":"Success","value":{"left":"right","right":31}},{"_tag":"Some","value":4},{"left":"effect","right":37},true,true,true,"Some(Fork(Tip(left), Tip(right)))","Failure(missing)"]`
+	if got := strings.TrimSpace(string(output)); got != want {
+		t.Fatalf("protocol program result = %s, want %s", got, want)
+	}
+}
+
+func TestProtocolImportAndExportedConstraintRunAcrossModules(t *testing.T) {
+	lib, errors := syntax.Parse("lib.quill", `
+pub protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> "text:" ++ value }
+pub describe = value -> Show.show(value)
+`)
+	if len(errors) != 0 {
+		t.Fatalf("lib parse diagnostics: %v", errors)
+	}
+	app, errors := syntax.Parse("app.quill", `
+import "lib.quill" { Show, describe }
+result = describe("42")
+`)
+	if len(errors) != 0 {
+		t.Fatalf("app parse diagnostics: %v", errors)
+	}
+	programs, diagnostics := checker.CheckAll([]*syntax.File{lib, app})
+	if len(diagnostics) != 0 {
+		var messages []string
+		for _, diagnostic := range diagnostics {
+			messages = append(messages, diagnostic.Error())
+		}
+		t.Fatalf("check diagnostics:\n%s", strings.Join(messages, "\n"))
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, program := range programs {
+		moduleName := strings.TrimSuffix(name, ".quill") + ".js"
+		if err := os.WriteFile(filepath.Join(dir, moduleName), []byte(emit.Emit(program, runtime)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := `import { result } from "./app.js"; console.log(JSON.stringify(result));`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(string(output)); got != `"text:42"` {
+		t.Fatalf("cross-module protocol result = %s, want %q", got, "text:42")
+	}
+}
+
+func TestProtocolCorrectionProbesRun(t *testing.T) {
+	items := strings.TrimSuffix(strings.Repeat(`"x",`, 4096), ",")
+	wantLinear := strings.Repeat("Sx", 4096)
+	source := strings.ReplaceAll(`
+protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> "S" ++ value }
+renderMethod : Show<a> => a -> string = Show.show
+renderLocal = value -> Show.show(value)
+renderLet : Show<a> => a -> string = let method = renderLocal in method
+renderMatch : Show<a> => a -> string = match (0 == 0) { true -> renderLocal, false -> renderLocal }
+let bounded renderLinear = (values, acc) -> match values { [] -> acc, [first, ...rest] -> renderLinear(rest, acc ++ Show.show(first)) }
+let bounded even = (n, value) -> if n == 0 then Show.show(value) else odd(n - 1, value)
+let bounded odd = (n, value) -> if n == 0 then Show.show(value) else even(n - 1, value)
+let bounded countShow = (n, value) -> if n == 0 then Show.show(value) else countShow(n - 1, value)
+renderAlias = value -> "A" ++ value
+protocol AliasShow<a> { describe: a -> string }
+implement AliasShow<string> { describe = renderAlias }
+protocol Eq<a> { eq: (a, a) -> bool }
+protocol Fancy<a> requires Eq<Option<a>> { fancy: a -> string }
+implement Fancy<string> { fancy = value -> value }
+implement Eq<a> => Eq<Option<a>> { eq = (left, right) -> match left { None -> 0 == 0, Some { value: x } -> match right { None -> 0 == 1, Some { value: y } -> Eq.eq(x, y) } } }
+implement Eq<string> { eq = (left, right) -> left == right }
+result = [renderMethod("m"), renderLet("l"), renderMatch("x"), if renderLinear([LINEAR_ITEMS], "") == "LINEAR_EXPECT" then "linear" else "bad", even(120000, "e"), countShow(120000, "c"), AliasShow.describe("r"), Fancy.fancy("f")]
+`, "LINEAR_ITEMS", items)
+	source = strings.ReplaceAll(source, "LINEAR_EXPECT", wantLinear)
+	file, parseErrors := syntax.Parse("protocol-corrections.quill", source)
+	if len(parseErrors) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseErrors)
+	}
+	program, diagnostics := checker.Check(file)
+	if len(diagnostics) != 0 {
+		var messages []string
+		for _, diagnostic := range diagnostics {
+			messages = append(messages, diagnostic.Error())
+		}
+		t.Fatalf("check diagnostics:\n%s", strings.Join(messages, "\n"))
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(emit.Emit(program, runtime)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import { result } from "./program.mjs"; console.log(JSON.stringify(result));`
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	const want = `["Sm","Sl","Sx","linear","Se","Sc","Ar","f"]`
+	if got := strings.TrimSpace(string(output)); got != want {
+		t.Fatalf("protocol corrections = %s, want %s", got, want)
+	}
+}
+
+func TestProtocolInitializerDependenciesRunAtTheOwnerBoundary(t *testing.T) {
+	probes := []struct {
+		name, source, binding, want string
+	}{
+		{
+			name: "dictionary alias reads a later value",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = render }
+result = Show.show("ok")
+render = value -> "S" ++ value
+`,
+			want: `"Sok"`,
+		},
+		{
+			name: "invoked method reads a later value",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> render(value) }
+result = Show.show("ok")
+render = value -> "S" ++ value
+`,
+			want: `"Sok"`,
+		},
+		{
+			name: "method parameter shadows module value",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> value }
+value = Show.show("x")
+`,
+			binding: "value",
+			want:    `"x"`,
+		},
+		{
+			name: "invoked method dependencies are transitive",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> render(value) }
+result = Show.show("x")
+render = value -> decorate(value)
+decorate = value -> "T" ++ value
+`,
+			want: `"Tx"`,
+		},
+		{
+			name: "mutual dictionary permutation",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> "string" }
+implement Show<int> { show = value -> "int" }
+f : (Show<a>, Show<b>) => (int, a, b) -> string
+let bounded f = (n, x, y) -> if n == 0 then Show.show(x) ++ Show.show(y) else g(n - 1, y, x)
+g : (Show<a>, Show<b>) => (int, a, b) -> string
+let bounded g = (n, x, y) -> if n == 0 then Show.show(x) ++ Show.show(y) else f(n - 1, y, x)
+result = f(1, "ok", 7)
+`,
+			want: `"intstring"`,
+		},
+		{
+			name: "inline mutual dictionary permutation",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> "string" }
+implement Show<int> { show = value -> "int" }
+let bounded f : (Show<a>, Show<b>) => (int, a, b) -> string = (n, x, y) -> if n == 0 then Show.show(x) ++ Show.show(y) else g(n - 1, y, x)
+let bounded g : (Show<a>, Show<b>) => (int, a, b) -> string = (n, x, y) -> if n == 0 then Show.show(x) ++ Show.show(y) else f(n - 1, y, x)
+result = f(1, "ok", 7)
+`,
+			want: `"intstring"`,
+		},
+		{
+			name: "closure keeps its dictionary across a mutual jump",
+			source: `protocol Show<a> { show: a -> string }
+implement Show<string> { show = value -> "string" }
+implement Show<int> { show = value -> "int" }
+let bounded f : (Show<a>, Show<b>) => (int, a, b, (string -> string)) -> string = (n, x, y, later) -> if n == 0 then later("") else g(n - 1, y, x, unused -> Show.show(x))
+let bounded g : (Show<a>, Show<b>) => (int, a, b, (string -> string)) -> string = (n, x, y, later) -> if n == 0 then later("") else f(n - 1, y, x, unused -> Show.show(x))
+result = f(1, "ok", 7, unused -> "unused")
+`,
+			want: `"string"`,
+		},
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, probe := range probes {
+		t.Run(probe.name, func(t *testing.T) {
+			file, parseErrors := syntax.Parse("protocol-order.quill", probe.source)
+			if len(parseErrors) != 0 {
+				t.Fatalf("parse diagnostics: %v", parseErrors)
+			}
+			program, diagnostics := checker.Check(file)
+			if len(diagnostics) != 0 {
+				t.Fatalf("check diagnostics: %v", diagnostics)
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(emit.Emit(program, runtime)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			binding := probe.binding
+			if binding == "" {
+				binding = "result"
+			}
+			runner := fmt.Sprintf(`import { %s } from "./program.mjs"; console.log(JSON.stringify(%s));`, binding, binding)
+			if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+			if err != nil {
+				t.Fatalf("node: %v\n%s", err, output)
+			}
+			if got := strings.TrimSpace(string(output)); got != probe.want {
+				t.Fatalf("result = %s, want %s", got, probe.want)
+			}
+		})
 	}
 }
 

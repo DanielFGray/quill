@@ -1031,7 +1031,7 @@ addCellLacks = (u, cell, labels) ->
     }
   }
 
-let rec constrain = (u, t, labels) ->
+let bounded constrain = (u, t, labels) ->
   match deref(u, t) {
     TyRowEmpty -> Ok,
     TyRowVar { name: n, level: lv, lacks: lacks } ->
@@ -1044,7 +1044,7 @@ let rec constrain = (u, t, labels) ->
     TyRowCase { label: lab, variance: variance, parts: parts } -> constrainMember(u, lab, rowTail(parts), labels)
   }
 
-constrainMember = (u, label, tail, labels) ->
+let bounded constrainMember = (u, label, tail, labels) ->
   match arrayContainsString(labels, label) {
     true -> mismatch("row label " ++ label ++ " is forbidden in this tail"),
     false -> constrain(u, tail, unionLabels(labels, [label]))
@@ -1415,7 +1415,7 @@ bindRowCells = (u, young, old) -> match young {
 }
 
 splitRow = t -> splitRowSeen(t, RecordNotation, [], Map.new(()))
-let rec splitRowSeen = (t, notation, entries, seen) -> match markSeen(seen, nodeKey(t)) {
+let bounded splitRowSeen = (t, notation, entries, seen) -> match markSeen(seen, nodeKey(t)) {
   false -> RowBad { reason: "row contains a cycle" },
   true -> match t {
     TyRowEmpty -> RowOk { entries: entries, rest: t, notation: notation },
@@ -1434,7 +1434,7 @@ notationEq = (a, b) -> match a {
   UnionNotation -> match b { RecordNotation -> no, UnionNotation -> yes }
 }
 
-splitMember = (t, lab, variance, parts, form, notation, entries, seen) ->
+let bounded splitMember = (t, lab, variance, parts, form, notation, entries, seen) ->
   match arrayContainsString(labelsOf(entries), lab) {
     true -> RowBad { reason: "duplicate row label " ++ lab },
     false -> match arrayLen(entries) == 0 {
@@ -1445,7 +1445,7 @@ splitMember = (t, lab, variance, parts, form, notation, entries, seen) ->
       }
     }
   }
-splitNext = (t, lab, variance, parts, form, entries, seen) ->
+let bounded splitNext = (t, lab, variance, parts, form, entries, seen) ->
   splitRowSeen(rowTail(parts), form,
     [MkEntry { label: lab, valueType: rowValue(parts), variance: variance }, ...entries],
     seen)

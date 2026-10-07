@@ -4,7 +4,6 @@ package emit
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,11 +43,14 @@ func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Module {
 	e := &emitter{
-		runtime:  runtimeSpecifier,
-		locals:   map[string]bool{},
-		topLevel: map[string]bool{},
-		linear:   map[string]linearPlan{},
-		w:        newWriter(origin),
+		runtime:           runtimeSpecifier,
+		locals:            map[string]bool{},
+		topLevel:          map[string]bool{},
+		linear:            map[string]linearPlan{},
+		dictionaryNames:   map[string]string{},
+		dictionaryImports: map[string]dictionaryImport{},
+		modulePath:        program.ModulePath,
+		w:                 newWriter(origin),
 	}
 	e.linear = analyzeLinear(program)
 	e.file(program)
@@ -80,6 +82,12 @@ type emitter struct {
 	taken map[string]bool
 	// fresh names for lifted consts and scrutinee temporaries.
 	tempID int
+	// dictionaryNames gives each checked implementation one module local.
+	dictionaryNames   map[string]string
+	dictionaryImports map[string]dictionaryImport
+	modulePath        string
+	// dictionaryParams are the active dictionary parameters in checker order.
+	dictionaryParams []string
 	// spans holds the source spans the mark tokens name (see marked).
 	spans []syntax.Span
 	// imports accumulates the runtime names this module uses, per module.
@@ -88,9 +96,16 @@ type emitter struct {
 	w              *writer
 }
 
+type dictionaryImport struct {
+	module string
+	key    string
+	local  string
+}
+
 type tailContext struct {
 	name         string
 	params       []string
+	dictionaries []string
 	linear       bool
 	worker       string
 	output       string
@@ -99,6 +114,9 @@ type tailContext struct {
 	matchOffsets map[*checker.Match]arrayOffset
 	paramOffsets map[string]arrayOffset
 	restArrays   map[string]string
+	// mutual, when set, is the whole recursive group this body belongs to. A call
+	// to any member is then a tail call: it sets the driver's tag and jumps.
+	mutual *mutualGroup
 }
 
 // array returns the array a consumed parameter's rest reads from: the name the
@@ -261,6 +279,17 @@ func (e *emitter) temp(base string) string {
 	return name
 }
 
+func (e *emitter) fresh(base string) string {
+	for {
+		name := e.temp(base)
+		if e.topLevel[name] || e.taken[name] || e.locals[name] {
+			continue
+		}
+		e.taken[name] = true
+		return name
+	}
+}
+
 // walk calls fn on every node of x, depth first in source order. Returning
 // false from fn skips that node's children, which is how a query stops at a
 // scope boundary. It is the emitter's one traversal of the checked tree: every
@@ -328,8 +357,6 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 	}
 }
 
-// --- module -------------------------------------------------------------
-
 func (e *emitter) file(program *checker.Program) {
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	for _, bind := range program.Bindings {
@@ -363,8 +390,33 @@ func (e *emitter) file(program *checker.Program) {
 		first = false
 		e.emitRefinedType(refined)
 	}
-	for _, group := range program.Order {
-		for _, name := range group {
+	if len(program.Implementations) > 0 {
+		e.registerImplementations(program.Implementations)
+	}
+	for _, item := range e.initializerOrder(program, bindings) {
+		if item.implementation != nil {
+			if !first {
+				e.str("\n")
+			}
+			first = false
+			e.emitImplementation(*item.implementation)
+			continue
+		}
+		// A `let bounded` group the checker accepted runs as one driver loop, so
+		// its members are emitted together and not one declaration each. The
+		// emitter plans the group again here, over the checked tree it is about to
+		// write, because the checker's walk saw the syntax tree; a group the
+		// checker promised and the emitter cannot plan is refused rather than
+		// emitted as calls that overflow (design.md#stack-safe-recursion).
+		if plan := e.mutualDriver(program, item.bindings, bindings); plan != nil {
+			if !first {
+				e.str("\n")
+			}
+			first = false
+			e.emitMutual(plan)
+			continue
+		}
+		for _, name := range item.bindings {
 			if bind, ok := bindings[name]; ok && bind.Value != nil {
 				if !first {
 					e.str("\n")
@@ -394,8 +446,9 @@ func (e *emitter) file(program *checker.Program) {
 		if len(imp.Names) == 0 {
 			continue
 		}
-		e.f("import { %s } from %s;\n", strings.Join(imp.Names, ", "), strconv.Quote(jsModulePath(imp.Path)))
+		e.f("import { %s } from %s;\n", strings.Join(imp.Names, ", "), strconv.Quote(e.moduleSpecifier(imp.Path)))
 	}
+	e.emitDictionaryImports()
 	if len(e.emitterImports) > 0 {
 		names := make([]string, 0, len(e.emitterImports))
 		for alias := range e.emitterImports {
@@ -538,15 +591,6 @@ func (e *emitter) wireLayerServices(layers []checker.Layer, layerIndex int, laye
 	e.f(", %s, %s.%s)", strconv.Quote(provided.Label), value, provided.Label)
 }
 
-// jsModulePath maps a Quill module path to the ES module the emitter writes.
-func jsModulePath(quillPath string) string {
-	path := strings.TrimSuffix(quillPath, ".quill") + ".js"
-	if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") || strings.HasPrefix(path, "/") {
-		return path
-	}
-	return "./" + path
-}
-
 func emitterModulePath(runtimeSpecifier string) string {
 	if strings.HasSuffix(runtimeSpecifier, "index.js") {
 		return strings.TrimSuffix(runtimeSpecifier, "index.js") + "emitter.js"
@@ -631,6 +675,49 @@ func (e *emitter) topFunction(bind checker.Binding) {
 		return
 	}
 	if _, ok := bind.Value.(*checker.Lambda); !ok {
+		if len(bind.Dictionaries) > 0 {
+			oldDictionaryParams := e.dictionaryParams
+			params := make([]string, len(bind.Dictionaries))
+			for i := range params {
+				params[i] = e.fresh("dictarg")
+			}
+			e.dictionaryParams = params
+			defer func() {
+				e.dictionaryParams = oldDictionaryParams
+			}()
+			if name, isName := bind.Value.(*checker.Name); isName {
+				arguments := make([]string, arrowArity(bind.Type))
+				for i := range arguments {
+					arguments[i] = e.fresh("arg")
+				}
+				allParams := append(append([]string{}, params...), arguments...)
+				e.withLocals(allParams, func() {
+					e.f("(%s) => ", strings.Join(allParams, ", "))
+					values := make([]string, 0, len(name.Info().Dictionaries)+len(arguments))
+					for _, source := range name.Info().Dictionaries {
+						values = append(values, e.dictionaryValue(source))
+					}
+					values = append(values, arguments...)
+					e.f("%s(%s)", name.Text, strings.Join(values, ", "))
+				})
+			} else {
+				arguments := make([]string, arrowArity(bind.Type))
+				for i := range arguments {
+					arguments[i] = e.fresh("arg")
+				}
+				allParams := append(append([]string{}, params...), arguments...)
+				e.withLocals(allParams, func() {
+					e.f("(%s) => {\n", strings.Join(allParams, ", "))
+					var stmts []string
+					value := e.jsWith(bind.Value, &stmts)
+					for _, stmt := range stmts {
+						e.f("  %s\n", stmt)
+					}
+					e.f("  return (%s)(%s);\n}", value, strings.Join(arguments, ", "))
+				})
+			}
+			return
+		}
 		// A binding whose value is a USE of a foreign member emits that use, which
 		// already closes over the arguments the declaration leaves open. It is asked
 		// before the Quill forms because the declared arity of a foreign member is the
@@ -644,10 +731,28 @@ func (e *emitter) topFunction(bind checker.Binding) {
 		return
 	}
 	params, body := lambdaChain(bind.Value)
-	e.withLocals(params, func() {
-		e.stack = append(e.stack, tailContext{name: bind.Name, params: params})
+	// A call through a transparent local alias is the same self call, so the
+	// loop analysis sees the resolved representation, as the mutual driver
+	// does for its members. Locals reusing the member's name are renamed
+	// first, so a substituted reference cannot land in a local's scope. The
+	// binding stays: the alias is dead but harmless, and removing it would be
+	// a second representation of the same call.
+	self := map[string]bool{bind.Name: true}
+	body = checker.ResolveMemberAliases(checker.UniquifyLocals(body, self, e.temp), self, params)
+	oldDictionaryParams := e.dictionaryParams
+	dictionaryParams := make([]string, len(bind.Dictionaries))
+	for i := range dictionaryParams {
+		dictionaryParams[i] = e.fresh("dictarg")
+	}
+	e.dictionaryParams = dictionaryParams
+	defer func() {
+		e.dictionaryParams = oldDictionaryParams
+	}()
+	e.withLocals(append(append([]string{}, dictionaryParams...), params...), func() {
+		e.stack = append(e.stack, tailContext{name: bind.Name, params: params, dictionaries: dictionaryParams})
 		defer func() { e.stack = e.stack[:len(e.stack)-1] }()
-		e.f("(%s) => ", strings.Join(params, ", "))
+		allParams := append(append([]string{}, dictionaryParams...), params...)
+		e.f("(%s) => ", strings.Join(allParams, ", "))
 		e.blockBody(body)
 	})
 }
@@ -678,8 +783,13 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	// Effect-typed recursion stays on the runtime's trampoline.
 	if len(e.stack) > 0 && !isEffectType(body.Info().Type) {
 		loop := e.stack[len(e.stack)-1]
+		oldDictionaryParams, _, dictionaryDeclarations := e.snapshotDictionaries(loop.dictionaries)
 		if stmts, converted := e.scratchStmts(body, &loop); converted {
+			e.dictionaryParams = oldDictionaryParams
 			e.str("{\n  while (true) {\n")
+			for _, declaration := range dictionaryDeclarations {
+				e.f("    %s\n", declaration)
+			}
 			for _, stmt := range stmts {
 				e.str("    " + stmt + "\n")
 			}
@@ -688,6 +798,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 			e.str("}")
 			return true
 		}
+		e.dictionaryParams = oldDictionaryParams
 	}
 	// A match is a statement position whatever it returns: its arms are
 	// expressions, and a switch dispatches on the tag without a comparison per
@@ -732,6 +843,18 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	e.str("  return " + text + ";\n")
 	e.str("}")
 	return true
+}
+
+func (e *emitter) snapshotDictionaries(parameters []string) ([]string, []string, []string) {
+	old := e.dictionaryParams
+	snapshots := make([]string, len(parameters))
+	declarations := make([]string, len(parameters))
+	for i, parameter := range parameters {
+		snapshots[i] = e.fresh("dictcap")
+		declarations[i] = "const " + snapshots[i] + " = " + parameter + ";"
+	}
+	e.dictionaryParams = snapshots
+	return old, snapshots, declarations
 }
 
 // switchStmts emits a pure value match as a switch statement. An arm reads its
@@ -1153,62 +1276,24 @@ func readsFieldsDirectly(body checker.Expr, arm checker.Arm, scrutineeIsName boo
 }
 
 // capturedByLambda names the bindings of enclosing scopes that a lambda inside
-// x closes over.
+// x closes over. Each lambda is read in the scope around it, so a name a
+// nested binder rebinds is that binder's, never an enclosing one.
 func capturedByLambda(x checker.Expr) map[string]bool {
 	captured := map[string]bool{}
-	walk(x, func(node checker.Expr) bool {
-		lambda, ok := node.(*checker.Lambda)
-		if !ok {
-			return true
-		}
-		bound := map[string]bool{}
-		for _, name := range lambda.Parameters {
-			bound[name] = true
-		}
-		free := freeNames(lambda.Body, bound)
+	checker.ForEachLambdaFree(x, nil, func(_ *checker.Lambda, free map[string]bool) {
 		for name := range free {
 			captured[name] = true
 		}
-		return true
 	})
 	return captured
 }
 
 // freeNames names the identifiers x reads from outside its own scope. bound is
-// the enclosing scope's names.
+// the enclosing scope's names. Sequential let and do bindings apply from the
+// binding after their own initializer on, and each match arm binds only its
+// own body: one lexical rule, shared with the bounded audit and planner.
 func freeNames(x checker.Expr, bound map[string]bool) map[string]bool {
-	free := map[string]bool{}
-	add := func(name string) {
-		if !bound[name] {
-			free[name] = true
-		}
-	}
-	walk(x, func(node checker.Expr) bool {
-		switch n := node.(type) {
-		case *checker.Name:
-			add(n.Text)
-		case *checker.Lambda:
-			return false // its parameter shadows, and its body is a new scope
-		case *checker.Match:
-			for _, arm := range n.Arms {
-				for _, name := range arm.Pattern.BoundNames() {
-					bound[name] = true
-				}
-			}
-		case *checker.Do:
-			for _, step := range n.Steps {
-				if step.Name != "" {
-					bound[step.Name] = true
-				}
-			}
-		case *checker.Let:
-			for _, b := range n.Bindings {
-				bound[b.Name] = true
-			}
-		}
-		return true
-	})
-	return free
+	return checker.FreeNames(x, bound)
 }
 
 // armTextThrough emits an arm body with each pattern binding rewritten to a
@@ -1276,11 +1361,10 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		}
 		return x
 	case *checker.Lambda:
-		for _, name := range n.Parameters {
-			if shadowed[name] {
-				return x
-			}
-		}
+		// A parameter shadows only its own body. A parameter that is already
+		// shadowed outside changes nothing about the other parameters or the
+		// free names beside them, so the body is still rewritten under all of
+		// them: skipping the whole lambda would leave free references behind.
 		boundNames := map[string]bool{}
 		for _, name := range n.Parameters {
 			boundNames[name] = true
@@ -1330,46 +1414,47 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 	case *checker.If:
 		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteAt(n.Condition, shadowed, at), Then: rewriteAt(n.Then, shadowed, at), Else: rewriteAt(n.Else, shadowed, at)}
 	case *checker.Match:
-		// A nested match's own arm bindings shadow the substitution, so its
-		// arms are rewritten without the outer names where they rebind.
+		// Each arm's own pattern bindings shadow the substitution in that arm's
+		// body only. Every name the pattern binds participates: stopping at the
+		// first would rewrite a reference the pattern rebinds.
 		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Arms: n.Arms, Representation: n.Representation}
 		out.Arms = make([]checker.Arm, len(n.Arms))
 		for i, arm := range n.Arms {
 			inner := shadowed
 			for _, name := range arm.Pattern.BoundNames() {
-				if !inner[name] {
-					inner = bound(map[string]bool{name: true})
-					break
-				}
+				inner = extended(inner, name)
 			}
-			out.Arms[i] = checker.Arm{Pattern: arm.Pattern, Body: rewriteAt(arm.Body, inner, at)}
+			// Whole-node copy: an arm carries metadata beside its body
+			// (ElementRepresentation), and rebuilding it field by field
+			// dropped that metadata and miscompiled tag tests.
+			copied := arm
+			copied.Body = rewriteAt(arm.Body, inner, at)
+			out.Arms[i] = copied
 		}
 		return out
 	case *checker.Do:
+		// Steps are sequential: a step's value sees the bindings of the steps
+		// before it, never its own or a later one.
 		out := &checker.Do{ExprInfo: n.ExprInfo, Steps: n.Steps}
 		out.Steps = make([]checker.Step, len(n.Steps))
 		inner := shadowed
-		for _, step := range n.Steps {
-			if step.Name != "" && !inner[step.Name] {
-				inner = bound(map[string]bool{step.Name: true})
-			}
-		}
 		for i, step := range n.Steps {
 			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, at)}
+			if step.Name != "" {
+				inner = extended(inner, step.Name)
+			}
 		}
 		return out
 	case *checker.Let:
+		// Bindings are sequential: an initializer sees the bindings before it,
+		// never its own or a later one, and the body sees them all.
 		inner := shadowed
-		for _, binding := range n.Bindings {
-			if !inner[binding.Name] {
-				inner = bound(map[string]bool{binding.Name: true})
-			}
-		}
 		letBindings := make([]checker.LetBinding, len(n.Bindings))
 		for i, binding := range n.Bindings {
 			copied := binding
-			copied.Value = rewriteAt(binding.Value, shadowed, at)
+			copied.Value = rewriteAt(binding.Value, inner, at)
 			letBindings[i] = copied
+			inner = extended(inner, binding.Name)
 		}
 		return &checker.Let{ExprInfo: n.ExprInfo, Bindings: letBindings, Body: rewriteAt(n.Body, inner, at)}
 	case *checker.Array:
@@ -1380,6 +1465,20 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		return out
 	}
 	return x
+}
+
+// extended returns base plus name, without modifying base. Binders accumulate
+// one name at a time, so each region sees exactly the bindings around it.
+func extended(base map[string]bool, name string) map[string]bool {
+	if base[name] {
+		return base
+	}
+	out := make(map[string]bool, len(base)+1)
+	for key := range base {
+		out[key] = true
+	}
+	out[name] = true
+	return out
 }
 
 // copySubst copies a substitution so one arm's shadowing does not affect the
@@ -1435,9 +1534,14 @@ func indent(text, prefix string) string {
 // is not nil, a saturated self call in any tail position becomes a parameter
 // reassignment and `continue`, and the walk reports that it converted a call.
 func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
+	if loop != nil && loop.mutual != nil {
+		if tag, member, args, dictionaries, ok := loop.mutual.memberCall(e, x); ok {
+			return e.mutualJump(loop.mutual, tag, member, args, dictionaries), true
+		}
+	}
 	if loop != nil {
-		if args, ok := e.tailCall(x, loop.name); ok {
-			return append(e.linearTailArgs(args, loop), "continue;"), true
+		if args, dictionaries, ok := e.tailCall(x, loop.name); ok {
+			return append(e.linearTailArgs(args, dictionaries, loop), "continue;"), true
 		}
 		if loop.output != "" {
 			if rest, ok := x.(*checker.Name); ok {
@@ -1473,19 +1577,18 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	case *checker.If:
 		return e.branchStmts(e.jsWith(n.Condition, nil), n.Then, n.Else, loop)
 	case *checker.Let:
+		// Sequential bindings hoist to consts of the enclosing body, exactly as
+		// in expression position: each initializer reads the bindings before
+		// it under a fresh temp name, so no const reads itself and none share
+		// a name. A statement position is a straight-line stretch, so the
+		// bindings hoist here rather than staying an IIFE.
 		var out []string
-		names := make([]string, len(n.Bindings))
-		for i, binding := range n.Bindings {
-			names[i] = binding.Name
-		}
+		body, names := e.hoistLet(n, &out, e.js)
 		var converted bool
 		e.withLocals(names, func() {
-			for _, binding := range n.Bindings {
-				out = append(out, "const "+binding.Name+" = "+e.js(binding.Value)+";")
-			}
-			var body []string
-			body, converted = e.stmts(n.Body, loop)
-			out = append(out, body...)
+			var inner []string
+			inner, converted = e.stmts(body, loop)
+			out = append(out, inner...)
 		})
 		return out, converted
 	}
@@ -1524,9 +1627,32 @@ func (e *emitter) linearCall(args []checker.Expr, loop *tailContext) ([]checker.
 
 // linearTailArgs turns a self tail call into the next loop step: the arguments
 // are reassigned and each changed offset is assigned, then the caller continues.
-func (e *emitter) linearTailArgs(args []checker.Expr, loop *tailContext) []string {
+func (e *emitter) linearTailArgs(args []checker.Expr, sources []checker.DictionaryArgument, loop *tailContext) []string {
 	values, next := e.linearCall(args, loop)
-	stmts := e.assignTailArgs(values, loop.params)
+	stmts := make([]string, 0, len(sources)+len(values)*2+len(loop.params))
+	dictionaryTemps := make([]string, len(loop.dictionaries))
+	for i := range loop.dictionaries {
+		source := checker.DictionaryArgument(checker.ParameterDictionary{Index: i})
+		if i < len(sources) {
+			source = sources[i]
+		}
+		dictionaryTemps[i] = e.fresh("dictarg")
+		stmts = append(stmts, "const "+dictionaryTemps[i]+" = "+e.dictionaryValue(source)+";")
+	}
+	argumentTemps := make([]string, len(values))
+	for i, value := range values {
+		var lifted []string
+		text := e.jsWith(value, &lifted)
+		stmts = append(stmts, lifted...)
+		argumentTemps[i] = e.fresh("arg")
+		stmts = append(stmts, "const "+argumentTemps[i]+" = "+text+";")
+	}
+	for i, param := range loop.dictionaries {
+		stmts = append(stmts, param+" = "+dictionaryTemps[i]+";")
+	}
+	for i, param := range loop.params {
+		stmts = append(stmts, param+" = "+argumentTemps[i]+";")
+	}
 	for _, param := range loop.params {
 		if offset := next[param]; offset != loop.paramOffsets[param] {
 			stmts = append(stmts, loop.paramOffsets[param].value()+" = "+offset.value()+";")
@@ -1541,7 +1667,12 @@ func (e *emitter) buildArrayStmts(array *checker.Array, loop *tailContext) ([]st
 	var out []string
 	for i, element := range array.Elements {
 		if call, ok := saturatedSelfCall(element.Value, loop.name, len(loop.params)); ok && element.Spread && i == len(array.Elements)-1 {
-			out = append(out, e.linearTailArgs(call, loop)...)
+			callExpr, _ := element.Value.(*checker.Call)
+			var dictionaries []checker.DictionaryArgument
+			if callExpr != nil {
+				dictionaries = callExpr.Function.Info().Dictionaries
+			}
+			out = append(out, e.linearTailArgs(call, dictionaries, loop)...)
 			out = append(out, "continue;")
 			return out, true
 		}
@@ -1587,20 +1718,26 @@ func (e *emitter) scratchStmts(x checker.Expr, loop *tailContext) ([]string, boo
 }
 
 // tailCall matches a saturated self call and returns its arguments.
-func (e *emitter) tailCall(x checker.Expr, name string) ([]checker.Expr, bool) {
+func (e *emitter) tailCall(x checker.Expr, name string) ([]checker.Expr, []checker.DictionaryArgument, bool) {
 	call, ok := x.(*checker.Call)
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	head, args := call.Function, call.Arguments
 	fn, ok := head.(*checker.Name)
 	if !ok || fn.Text != name {
-		return nil, false
+		return nil, nil, false
+	}
+	// A local binding that shadows the name is a different function. Matching on
+	// the name alone turned `let f = (x) -> 42 in f(n)` inside f into a jump to f,
+	// which dropped the call and looped forever.
+	if e.locals[fn.Text] {
+		return nil, nil, false
 	}
 	if len(e.stack) == 0 || len(e.stack[len(e.stack)-1].params) != len(args) {
-		return nil, false
+		return nil, nil, false
 	}
-	return args, true
+	return args, call.Function.Info().Dictionaries, true
 }
 
 // assignTailArgs returns the parameter reassignment of a self tail call. Source
@@ -1683,42 +1820,12 @@ func boolArmOf(n *checker.Match, name string) checker.Expr {
 	return &checker.Literal{ExprInfo: checker.ExprInfo{Span: n.Info().Span, Type: types.Unit}}
 }
 
-// exprReads reports whether x reads name from its enclosing scope. A scope
-// that rebinds the name shadows it, so the search stops there.
+// exprReads reports whether x reads name from its enclosing scope. Shadowing
+// follows the one lexical rule in checker.FreeNames: sequential bindings apply
+// from the binding after their own initializer on, so a later initializer
+// reading an earlier sibling is not a read of the outside.
 func exprReads(x checker.Expr, name string) bool {
-	found := false
-	walk(x, func(node checker.Expr) bool {
-		if found {
-			return false
-		}
-		switch n := node.(type) {
-		case *checker.Name:
-			found = n.Text == name
-			return false
-		case *checker.Lambda:
-			return !slices.Contains(n.Parameters, name)
-		case *checker.Match:
-			for _, arm := range n.Arms {
-				if slices.Contains(arm.Pattern.BoundNames(), name) {
-					return false
-				}
-			}
-		case *checker.Let:
-			for _, b := range n.Bindings {
-				if b.Name == name {
-					return false
-				}
-			}
-		case *checker.Do:
-			for _, step := range n.Steps {
-				if step.Name == name {
-					return false
-				}
-			}
-		}
-		return true
-	})
-	return found
+	return checker.FreeNames(x, nil)[name]
 }
 
 // --- pure expressions -------------------------------------------------------
@@ -1760,14 +1867,14 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		if n.ServiceLabel != "" {
 			return e.serviceValue(n)
 		}
+		if n.Protocol != "" {
+			if len(n.Info().Dictionaries) == 0 {
+				refuse("a checked protocol method has no selected dictionary: %s.%s", n.Protocol, n.Field)
+			}
+			return e.dictionaryValue(n.Info().Dictionaries[0]) + "." + n.Field
+		}
 		if n.Value == nil {
-			// A protocol member use whose dictionary is a parameter of the binding
-			// has no callee: the implementation is a value the program has not got
-			// yet, and the checker records it as a predicate on the binding instead
-			// of choosing one. Emitting it is dictionary-passing emission, which
-			// does not exist, so refuse by name rather than dereference the hole.
-			refuse("a protocol member call through a dictionary parameter has no callee: " +
-				"dictionary-passing emission is not built")
+			refuse("a checked selection has no receiver: %s", n.Field)
 		}
 		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
 	case *checker.Unary:
@@ -1806,9 +1913,14 @@ func (e *emitter) jsOperand(x checker.Expr, stmts *[]string) string {
 // when the type's arrows hide in a definition (arity is the type's, and the
 // body is the lambda chain of the value).
 func (e *emitter) lambda(n *checker.Lambda) string {
+	return e.lambdaWithPrefix(n, nil)
+}
+
+func (e *emitter) lambdaWithPrefix(n *checker.Lambda, prefix []string) string {
 	params, body := lambdaChain(n)
 	var out string
-	e.withLocals(params, func() {
+	allParams := append(append([]string{}, prefix...), params...)
+	e.withLocals(allParams, func() {
 		saved := e.stack
 		e.stack = nil // a nested lambda ends the enclosing tail-call loop
 		savedW := e.w
@@ -1817,7 +1929,7 @@ func (e *emitter) lambda(n *checker.Lambda) string {
 		text := e.w.text.String()
 		e.w = savedW
 		e.stack = saved
-		out = "(" + strings.Join(params, ", ") + ") => " + text
+		out = "(" + strings.Join(allParams, ", ") + ") => " + text
 	})
 	return out
 }
@@ -1840,7 +1952,11 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 			loop := &e.stack[len(e.stack)-1]
 			if name.Text == loop.name && loop.worker != "" && len(args) == len(loop.params) {
 				values, next := e.linearCall(args, loop)
-				callArgs := e.callArgs(values, stmts)
+				callArgs := make([]string, 0, len(name.Info().Dictionaries)+len(values)+len(loop.params)+1)
+				for _, source := range name.Info().Dictionaries {
+					callArgs = append(callArgs, e.dictionaryValue(source))
+				}
+				callArgs = append(callArgs, e.callArgs(values, stmts)...)
 				for _, param := range loop.params {
 					if offset, consumed := next[param]; consumed {
 						callArgs = append(callArgs, offset.value())
@@ -1860,6 +1976,14 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		}
 		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
 			return text
+		}
+		if len(name.Info().Dictionaries) > 0 {
+			values := make([]string, 0, len(name.Info().Dictionaries)+len(args))
+			for _, source := range name.Info().Dictionaries {
+				values = append(values, e.dictionaryValue(source))
+			}
+			values = append(values, e.callArgs(args, stmts)...)
+			return name.Text + "(" + strings.Join(values, ", ") + ")"
 		}
 	}
 	if selected, ok := head.(*checker.Select); ok {
@@ -1885,7 +2009,13 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		}
 	}
 	fn := e.jsOperand(head, stmts)
-	values := e.callArgs(args, stmts)
+	values := make([]string, 0, len(args))
+	if selected, ok := head.(*checker.Select); ok && selected.Protocol != "" {
+		for _, source := range selected.Info().Dictionaries[1:] {
+			values = append(values, e.dictionaryValue(source))
+		}
+	}
+	values = append(values, e.callArgs(args, stmts)...)
 	return fmt.Sprintf("%s(%s)", fn, strings.Join(values, ", "))
 }
 
@@ -2250,19 +2380,20 @@ func (e *emitter) jsLet(n *checker.Let, stmts *[]string) string {
 }
 
 // letIIFE emits a let in expression position, where its bindings cannot become
-// consts of the enclosing body.
+// consts of the enclosing body. The IIFE is still the boundary that keeps the
+// branch conditional, but the declarations inside it share hoistLet with every
+// other let emission: each initializer reads the bindings before it under a
+// fresh temp name, so sequential scope holds here too.
 func (e *emitter) letIIFE(n *checker.Let) string {
 	var b strings.Builder
 	b.WriteString("(() => { ")
-	names := make([]string, len(n.Bindings))
-	for i, binding := range n.Bindings {
-		names[i] = binding.Name
-	}
-	for _, binding := range n.Bindings {
-		b.WriteString("const " + binding.Name + " = " + e.js(binding.Value) + "; ")
+	var stmts []string
+	body, names := e.hoistLet(n, &stmts, e.js)
+	for _, stmt := range stmts {
+		b.WriteString(stmt + " ")
 	}
 	e.withLocals(names, func() {
-		b.WriteString("return " + e.js(n.Body) + "; })()")
+		b.WriteString("return " + e.js(body) + "; })()")
 	})
 	return b.String()
 }
@@ -2451,23 +2582,13 @@ func (e *emitter) parenthesizeOperand(text string, operand checker.Expr, enclosi
 		return text
 	}
 	_, prec, _ := jsBinaryOperator(nested.Operator)
-	if prec < enclosingPrec || (prec == enclosingPrec && rightSide && isLeftNestedProblem(nested)) {
+	if prec < enclosingPrec || (prec == enclosingPrec && rightSide) {
 		return "(" + text + ")"
 	}
 	if prec == enclosingPrec && !rightSide && nested.Operator != syntax.Plus && nested.Operator != syntax.Star && nested.Operator != syntax.Concat {
 		return "(" + text + ")"
 	}
 	return text
-}
-
-// isLeftNestedProblem reports a nested operator of the same precedence that
-// changes meaning when re-associated on the right (subtraction, division).
-func isLeftNestedProblem(nested *checker.Binary) bool {
-	switch nested.Operator {
-	case syntax.Minus, syntax.Slash, syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-		return true
-	}
-	return false
 }
 
 // jsBinaryOperator maps a Quill operator to its JS spelling and precedence
@@ -2566,7 +2687,7 @@ func (e *emitter) name(n *checker.Name) string {
 		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)"
 	}
 	if e.locals[n.Text] {
-		return n.Text
+		return e.applyNameDictionaries(n.Text, n.Info().Dictionaries, n.Info().Type)
 	}
 	if n.Representation != checker.NotData && !isFunc(n.Info().Type) {
 		return constructorValue(n.Text, n.Representation)
@@ -2574,7 +2695,23 @@ func (e *emitter) name(n *checker.Name) string {
 	if binding, isForeign := e.foreignMember(n.Text); isForeign {
 		return e.foreignUse(n, binding, nil, nil)
 	}
-	return n.Text
+	return e.applyNameDictionaries(n.Text, n.Info().Dictionaries, n.Info().Type)
+}
+
+func (e *emitter) applyNameDictionaries(name string, sources []checker.DictionaryArgument, typ types.Type) string {
+	if len(sources) == 0 {
+		return name
+	}
+	arguments := make([]string, len(sources))
+	for i, source := range sources {
+		arguments[i] = e.dictionaryValue(source)
+	}
+	params := make([]string, arrowArity(typ))
+	for i := range params {
+		params[i] = e.fresh("arg")
+	}
+	forwarded := append(arguments, params...)
+	return "(" + strings.Join(params, ", ") + ") => " + name + "(" + strings.Join(forwarded, ", ") + ")"
 }
 
 // --- Effect expressions -----------------------------------------------------
