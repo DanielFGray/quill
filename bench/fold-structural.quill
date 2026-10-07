@@ -1,0 +1,15 @@
+import foreign js global { range : int -> Array<int> }
+
+protocol Foldable<f> {
+  fold: ((b, a) -> b, b, f<a>) -> b
+}
+
+implement Foldable<Array> {
+  fold = (step, initial, values) -> match values {
+    [] -> initial,
+    [head, ...tail] -> Foldable.fold(step, step(initial, head), tail)
+  }
+}
+
+pub fold : int -> int
+fold = n -> Foldable.fold((acc, value) -> acc + value, 0, range(n))

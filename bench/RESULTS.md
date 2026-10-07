@@ -1,5 +1,35 @@
 # Runtime benchmark results
 
+## Builtin Array.fold versus generic Foldable.fold
+
+Command: `node bench/fold.mjs` (the command builds all three Quill programs,
+then alternates nine timed child processes per variant after two warmups). The
+workload creates a fresh array of 4,000 integers in the host and checks the exact
+sum `8,002,000`. The builtin is the baseline. Whole-process wall time includes
+Node startup and module loading. No variant was optimised away: each child
+checks the returned sum and exits non-zero on a mismatch.
+
+Measured on Node v26.3.0, Intel Core i7-8665U CPU @ 1.90GHz. Recorded load
+average was 0.69, 1.27, 1.63 (1, 5 and 15 minutes).
+
+| Variant | Median wall time | Emitted JavaScript | Gzipped JavaScript |
+|---|---:|---:|---:|
+| builtin `Array.fold` (baseline) | 31.27 ms | 160 B | 145 B |
+| generic dispatch; `Foldable<Array>` delegates to `Array.fold` | 30.30 ms | 358 B | 257 B |
+| generic fold, structural recursion | 83.75 ms | 438 B | 275 B |
+
+The honest generic implementation adds no measured dispatch cost: its median is
+0.97x the builtin (3.1% lower, within run noise). It does add emitted code: 2.24x
+larger, or 1.77x after gzip. This supports keeping the generic Foldable API when
+its implementation delegates to the array loop.
+
+The structural implementation is 2.68x slower than the builtin, 2.74x larger
+emitted, and 1.90x larger after gzip. It copies array tails and overflows Node's
+stack at 10,000 elements. This is recursion cost, not dictionary dispatch. The
+result supports keeping `Array.fold` as the array kernel for speed and stack
+safety, while keeping generic Foldable for other data types. It does not change
+the plan for `ts-c061c7`.
+
 Record update (Node v26.3.0; 3M iterations, median of 9): closed-row literal 37.01 ms, plain JS spread 66.20 ms (1.79×); [benchmark](./record-update.mjs).
 
 ## Generated measurements

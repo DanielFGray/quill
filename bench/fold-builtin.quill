@@ -1,0 +1,4 @@
+import foreign js global { range : int -> Array<int> }
+
+pub fold : int -> int
+fold = n -> Array.fold(range(n), 0, (acc, value) -> acc + value)
