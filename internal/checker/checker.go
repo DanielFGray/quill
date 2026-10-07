@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"quill/internal/decider"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -423,6 +424,13 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
 			return true
 		}
+		// The decider (design.md#refinement-decider) proves the predicate of a
+		// closed value — a literal or arithmetic over literals — so it enters the
+		// refined type without a check. A refined actual of another name still
+		// needs its own proof and is not decided here.
+		if _, isRefined := actual.(types.Refined); !isRefined && c.deciderProves(r.Name, value) {
+			return c.unify(span, name, r.Base, actual)
+		}
 		c.report(span, name, c.refinementMessage(r, actual, value), nil, nil)
 		return false
 	}
@@ -540,6 +548,18 @@ func (c *Checker) refinementMessage(r types.Refined, actual types.Type, value sy
 	naming, check := c.valueText(value)
 	predicate := c.predicateText(r.Name)
 	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
+}
+
+// deciderProves asks the decider whether a refined type's predicate holds of a
+// closed value at a flow point (design.md#refinement-decider). The value is the
+// expression at the flow site, and the predicate is the declaration's own, so
+// an unknown answer is exactly the existing rejection.
+func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
+	info, ok := c.refinements[name]
+	if !ok {
+		return false
+	}
+	return decider.Decide(info.binder, info.predicate, value) == decider.True
 }
 func (c *Checker) installBuiltins() {
 	refParameter := types.Param{}

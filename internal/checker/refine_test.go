@@ -32,17 +32,57 @@ main = do {
 	}
 }
 
-func TestUnrefinedValueRejectedIntoRefinedType(t *testing.T) {
+func TestOutOfRangeValueRejectedIntoRefinedType(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 type Port = int where p -> p >= 0 and p < 65536
 
 accept : Port -> int
 accept = p -> p
 
-main = succeed(accept(3000))
+main = succeed(accept(70000))
 `)
 	if len(diagnostics) == 0 {
-		t.Fatal("an int must not flow into a refined Port")
+		t.Fatal("an out-of-range int must not flow into a refined Port")
+	}
+	if !hasDiagnostic(diagnostics, "call", "Port needs p >= 0 and p < 65536") {
+		t.Fatalf("want the refinement diagnostic, got %v", diagnostics)
+	}
+}
+
+// The decider proves a refined predicate of a closed value, so a literal inside
+// the range flows into Port without a check (design.md#refinement-decider).
+func TestInRangeLiteralEnteringRefinedType(t *testing.T) {
+	for _, literal := range []string{"0", "80", "3000", "65535", "40 + 40"} {
+		_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+main = succeed(accept(`+literal+`))
+`)
+		if len(diagnostics) != 0 {
+			t.Errorf("accept(%s) must be decided in range, got %v", literal, diagnostics)
+		}
+	}
+}
+
+// A predicate the decider cannot fold still demands the check: the value is not
+// a closed expression, so Unknown is the existing rejection.
+func TestNonClosedValueStillNeedsCheck(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+useIt : int -> int
+useIt = n -> accept(n)
+
+main = succeed(useIt(80))
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("a variable value must not flow into a refined Port without proof")
 	}
 	if !hasDiagnostic(diagnostics, "call", "Port needs p >= 0 and p < 65536") {
 		t.Fatalf("want the refinement diagnostic, got %v", diagnostics)

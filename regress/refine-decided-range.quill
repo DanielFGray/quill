@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-decided-range
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: the decider proves a predicate of a closed value, so a literal or arithmetic over literals inside the range flows into Port with no check.
+
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+main = succeed(accept(40 + 40))

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refine-undecided
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Port needs p >= 0 and p < 65536
+-- feature: refinement-types
+-- role: must-reject
+-- note: the decider folds the predicate of 70000 to false, so an out-of-range literal is still rejected and the message names the check escape.
+
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+main = succeed(accept(70000))
