@@ -309,6 +309,16 @@ func fieldOrder(fields []syntax.TypeField) []string {
 	return order
 }
 
+// localBinding is one name bound in a local scope: its type and the identity of
+// the binding that introduced it. The identity is a fresh id per introduction,
+// so a name that shadows another has a different id from the name it shadows.
+// The decider reads the id to prove array bounds by the value a name refers to,
+// never by its spelling (design.md#refinement-decider).
+type localBinding struct {
+	typ types.Type
+	id  int
+}
+
 type Checker struct {
 	file                    string
 	source                  string // the file's text, for value and predicate source spans
@@ -341,6 +351,8 @@ type Checker struct {
 	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
 	bounds                  map[string]decider.Interval
+	bindings                decider.Bindings
+	bindingSeq              int
 	arrayAtDemand           syntax.Expr
 }
 
@@ -387,7 +399,7 @@ func newChecker(file string) *Checker {
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
-		foreignMembers: map[string]ForeignBinding{}, bounds: map[string]decider.Interval{},
+		foreignMembers: map[string]ForeignBinding{}, bounds: map[string]decider.Interval{}, bindings: decider.Bindings{},
 	}
 }
 func (c *Checker) freshType() types.Var {
@@ -585,7 +597,7 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 	if !ok {
 		return false
 	}
-	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds) == decider.True
+	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds, c.bindings) == decider.True
 }
 
 func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
@@ -1932,7 +1944,9 @@ func flattenRecordType(row types.RowExtend) ([]types.Entry, types.Type) {
 // an Effect atom in this slice. It returns the checked predicate expression,
 // whose binder is a free name; the emitter's check function keeps it.
 func (c *Checker) checkPredicate(base types.Type, binder string, predicate syntax.Expr, span syntax.Span) Expr {
-	checked := c.infer(predicate, map[string]types.Type{binder: base})
+	locals := map[string]localBinding{}
+	c.bindLocal(locals, binder, base)
+	checked := c.infer(predicate, locals)
 	if !types.Equal(c.u.Resolve(checked.Info().Type), types.Bool) {
 		c.report(span, binder, "refinement predicate must be bool, got "+types.Print(c.u.Resolve(checked.Info().Type)), nil, nil)
 	}
@@ -2183,7 +2197,7 @@ func declarationTypes(d syntax.Decl) []types.Type {
 // fail: a bare name spelled "fail" that neither a local binding nor a top-level
 // declaration has taken over. The special E-row rule applies only here, because a
 // shadowed fail is an ordinary function and its call must use its own type.
-func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]types.Type) bool {
+func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]localBinding) bool {
 	name, ok := fn.(*syntax.Name)
 	if !ok || name.Text != "fail" {
 		return false
@@ -2194,7 +2208,7 @@ func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]types.Type)
 	return !c.names["fail"]
 }
 
-func (c *Checker) intrinsicName(name string, local map[string]types.Type) string {
+func (c *Checker) intrinsicName(name string, local map[string]localBinding) string {
 	switch name {
 	case "succeed", "acquireRelease":
 	default:
@@ -2260,7 +2274,7 @@ func makeUnion(names []string, tail types.Type) types.Type {
 	}
 	return row
 }
-func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expected types.Type) Expr {
+func (c *Checker) inferExpected(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
 	if lambda, ok := x.(*syntax.Lambda); ok {
 		parameterTypes := make([]types.Type, len(lambda.Parameters))
 		var bodyExpected types.Type
@@ -2277,7 +2291,7 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expe
 		c.bounds = copyBounds(priorBounds)
 		names := make([]string, len(lambda.Parameters))
 		for i, p := range lambda.Parameters {
-			child[p.Name] = parameterTypes[i]
+			c.bindLocal(child, p.Name, parameterTypes[i])
 			if interval, ok := c.intervalForType(parameterTypes[i]); ok {
 				c.bounds[p.Name] = interval
 			}
@@ -2301,7 +2315,7 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expe
 	return c.infer(x, local)
 }
 
-func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
+func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: x.Info().Span, Type: t} }
 	switch n := x.(type) {
 	case *syntax.Literal:
@@ -2313,10 +2327,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				return &Name{ExprInfo: info(typ), Text: n.Text, Representation: con.repr}
 			}
 		}
-		if local != nil {
-			if t, ok := local[n.Text]; ok {
-				return &Name{ExprInfo: info(t), Text: n.Text}
-			}
+		if b, ok := local[n.Text]; ok {
+			c.bindings[n] = b.id
+			return &Name{ExprInfo: info(b.typ), Text: n.Text}
 		}
 		if n.Text == "fail" && !c.names["fail"] {
 			c.report(n.Span, n.Text, "fail-as-a-value: fail can only be called directly as fail(error)", nil, nil)
@@ -2343,7 +2356,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		c.bounds = copyBounds(priorBounds)
 		for i, p := range n.Parameters {
 			parameterTypes[i] = p.Type
-			child[p.Name] = p.Type
+			c.bindLocal(child, p.Name, p.Type)
 			if interval, ok := c.intervalForType(p.Type); ok {
 				c.bounds[p.Name] = interval
 			}
@@ -2450,7 +2463,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				"xs": n.Arguments[0],
 				"i":  n.Arguments[1],
 			})
-			if decider.DecidePredicateEnv(predicate, c.bounds) != decider.True {
+			if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) != decider.True {
 				indexText, _ := c.valueText(n.Arguments[1])
 				arrayText, _ := c.valueText(n.Arguments[0])
 				c.report(n.Arguments[1].Info().Span, "Array.at", "index "+indexText+" needs 0 <= "+indexText+" and "+indexText+" < Array.length("+arrayText+"); the checker cannot prove this bound", nil, nil)
@@ -2730,7 +2743,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			name := ""
 			if s.Binding != nil {
 				name = s.Binding.Name
-				child[name] = a
+				c.bindLocal(child, name, a)
 			}
 			steps = append(steps, Step{Name: name, Value: v})
 		}
@@ -2748,7 +2761,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			seen[binding.Name] = true
 			value := c.infer(binding.Value, child)
 			bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
-			child[binding.Name] = value.Info().Type
+			c.bindLocal(child, binding.Name, value.Info().Type)
 		}
 		body := c.infer(n.Body, child)
 		return &Let{ExprInfo: info(body.Info().Type), Bindings: bindings, Body: body}
@@ -2822,7 +2835,7 @@ type layerGraph struct {
 	cycles      []string
 }
 
-func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]types.Type, info func(types.Type) ExprInfo) Expr {
+func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
 	layersExpr := c.infer(n.Layers, local)
 	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
@@ -3112,13 +3125,21 @@ func mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bo
 	return false
 }
 
-func copyEnv(src map[string]types.Type) map[string]types.Type {
-	dst := map[string]types.Type{}
+func copyEnv(src map[string]localBinding) map[string]localBinding {
+	dst := map[string]localBinding{}
 	for k, v := range src {
 		dst[k] = v
 	}
 	return dst
 }
+
+// bindLocal records one name a local scope introduces, with a fresh binding id,
+// so a later shadowing binding of the same name gets a different id.
+func (c *Checker) bindLocal(child map[string]localBinding, name string, typ types.Type) {
+	c.bindingSeq++
+	child[name] = localBinding{typ: typ, id: c.bindingSeq}
+}
+
 func copyBounds(src map[string]decider.Interval) map[string]decider.Interval {
 	dst := make(map[string]decider.Interval, len(src)+1)
 	for name, bounds := range src {
@@ -3132,14 +3153,14 @@ func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, b
 	if !ok {
 		return decider.Interval{}, false
 	}
-	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.bounds)
+	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.bounds, c.bindings)
 	if !lok || math.IsInf(lo.Lo, 0) {
 		return decider.Interval{}, false
 	}
 	if _, closed := decider.ClosedValue(rangeExpr.Hi); !closed {
 		return decider.Interval{Lo: lo.Lo, Hi: math.Inf(1), LoOpen: lo.LoOpen, HiOpen: true, HiExpr: rangeExpr.Hi}, true
 	}
-	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.bounds)
+	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.bounds, c.bindings)
 	if !lok || !hik || math.IsInf(lo.Lo, 0) || math.IsInf(hi.Hi, 0) || lo.Lo >= hi.Hi {
 		return decider.Interval{}, false
 	}
@@ -3186,7 +3207,7 @@ func (c *Checker) composeRows(span syntax.Span, rows []types.Type) types.Type {
 	return result
 }
 
-func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]types.Type) Expr {
+func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding) Expr {
 	scrut := c.infer(n.Value, local)
 	st := c.u.Resolve(scrut.Info().Type)
 	r, e, a, isEffect := c.effectRows(st)
@@ -3352,7 +3373,7 @@ func anyArrayPattern(arms []syntax.Arm) bool {
 // pattern introduces, and reports whether the pattern is one this rule can reason
 // about. The arm also records how each constructor element is represented in the
 // target, which the emitter needs to write a tag test.
-func (c *Checker) checkArrayArm(arm syntax.Arm, scrutinee types.Type, child map[string]types.Type, checked *Arm) bool {
+func (c *Checker) checkArrayArm(arm syntax.Arm, scrutinee types.Type, child map[string]localBinding, checked *Arm) bool {
 	if arm.Pattern.Kind != syntax.ArrayPattern {
 		c.report(arm.Span, types.Array.Name, "S5: an Array is matched by its length, so every arm must be an array pattern", nil, c.u.Resolve(scrutinee))
 		return false
@@ -3371,7 +3392,7 @@ func (c *Checker) checkArrayArm(arm syntax.Arm, scrutinee types.Type, child map[
 //
 // bound holds the names this one pattern has already bound, so a name bound twice
 // is reported where the second binding stands.
-func (c *Checker) bindArrayPattern(pattern syntax.Pattern, array types.Type, child map[string]types.Type, bound map[string]bool) {
+func (c *Checker) bindArrayPattern(pattern syntax.Pattern, array types.Type, child map[string]localBinding, bound map[string]bool) {
 	resolved := c.u.Resolve(array)
 	element, isArray := types.ArrayElement(resolved)
 	if !isArray {
@@ -3402,20 +3423,20 @@ func (c *Checker) bindArrayPattern(pattern syntax.Pattern, array types.Type, chi
 // pattern has already bound it. One name stands for one value, so a pattern that
 // binds it twice states two values under one name, which nothing downstream can
 // read: the emitted module would declare the name twice.
-func (c *Checker) bindName(bound map[string]bool, child map[string]types.Type, binding *syntax.Binding, typ types.Type) {
+func (c *Checker) bindName(bound map[string]bool, child map[string]localBinding, binding *syntax.Binding, typ types.Type) {
 	if bound[binding.Name] {
 		c.report(binding.Span, binding.Name, "S12: a pattern binds the name "+binding.Name+" twice", nil, nil)
 		return
 	}
 	bound[binding.Name] = true
-	child[binding.Name] = typ
+	c.bindLocal(child, binding.Name, typ)
 }
 
 // bindElement checks one element pattern against the element type it matches and
 // binds the names it introduces. A constructor element is checked as an arm's own
 // constructor pattern is, one type down: the constructor's own type must be the
 // element type, and each field it names binds that field's type.
-func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child map[string]types.Type, bound map[string]bool) {
+func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child map[string]localBinding, bound map[string]bool) {
 	if pattern.Kind == syntax.ArrayPattern {
 		c.bindArrayPattern(pattern, element, child, bound)
 		return
@@ -3440,7 +3461,7 @@ func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child 
 // bindFields binds the fields a constructor pattern names. A field the
 // constructor does not have is an error rather than a new binding, so a pattern
 // cannot invent a name the value does not carry.
-func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Type, child map[string]types.Type, bound map[string]bool) {
+func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Type, child map[string]localBinding, bound map[string]bool) {
 	labels := map[string]bool{}
 	for _, f := range pattern.Fields {
 		if labels[f.Name] {

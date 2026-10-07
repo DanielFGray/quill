@@ -146,18 +146,18 @@ func TestDecideEnvIntervals(t *testing.T) {
 		{"overlaps boundary", Interval{Lo: 9, Hi: 11}, Unknown},
 	}
 	for _, test := range tests {
-		got := DecideEnv("p", p, val(t, "x"), map[string]Interval{"x": test.interval})
+		got := DecideEnv("p", p, val(t, "x"), map[string]Interval{"x": test.interval}, nil)
 		if got != test.want {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
 	}
-	if got := DecideEnv("p", pred(t, "p < 10"), val(t, "x + 1"), map[string]Interval{"x": {Lo: 0, Hi: 8}}); got != True {
+	if got := DecideEnv("p", pred(t, "p < 10"), val(t, "x + 1"), map[string]Interval{"x": {Lo: 0, Hi: 8}}, nil); got != True {
 		t.Errorf("arithmetic over a bounded name: got %v, want True", got)
 	}
-	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * y"), map[string]Interval{"x": {Lo: 1, Hi: 2}, "y": {Lo: 3, Hi: 4}}); got != Unknown {
+	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * y"), map[string]Interval{"x": {Lo: 1, Hi: 2}, "y": {Lo: 3, Hi: 4}}, nil); got != Unknown {
 		t.Errorf("nonlinear interval multiplication: got %v, want Unknown", got)
 	}
-	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * 2"), map[string]Interval{"x": {Lo: 1, Hi: 3}}); got != True {
+	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * 2"), map[string]Interval{"x": {Lo: 1, Hi: 3}}, nil); got != True {
 		t.Errorf("closed-side multiplication: got %v, want True", got)
 	}
 }
@@ -176,9 +176,52 @@ func TestDecideSymbolicRangeEnd(t *testing.T) {
 		{"exact symbolic upper bound is proved", "i < Array.length(xs)", True},
 	}
 	for _, test := range tests {
-		got := DecidePredicateEnv(pred(t, test.predicate), map[string]Interval{"i": interval})
+		got := DecidePredicateEnv(pred(t, test.predicate), map[string]Interval{"i": interval}, nil)
 		if got != test.want {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
+	}
+}
+
+// A name that shadows another is a different binding: an array bound on the
+// outer xs must not prove the inner xs in bounds, even though the two spell the
+// same. The checker records the binding id of each occurrence; here the two xs
+// get different ids and the comparison must not match, while the shared Array
+// name keeps id 0 in both.
+func TestDecideShadowedArrayName(t *testing.T) {
+	rangeEnd := val(t, "Array.length(xs)")
+	interval := Interval{Lo: 0, Hi: math.Inf(1), HiOpen: true, HiExpr: rangeEnd}
+	predicate := pred(t, "i < Array.length(xs)")
+
+	bindings := Bindings{}
+	setName(t, rangeEnd, "xs", bindings, 1)
+	setName(t, predicate, "xs", bindings, 2)
+
+	if got := DecidePredicateEnv(predicate, map[string]Interval{"i": interval}, bindings); got != Unknown {
+		t.Errorf("shadowed xs: got %v, want Unknown", got)
+	}
+}
+
+// setName assigns id to every name spelled name in x, so a test can give two
+// occurrences of one spelling different binding identities.
+func setName(t *testing.T, x syntax.Expr, name string, bindings Bindings, id int) {
+	t.Helper()
+	switch n := x.(type) {
+	case *syntax.Name:
+		if n.Text == name {
+			bindings[n] = id
+		}
+	case *syntax.Select:
+		setName(t, n.Value, name, bindings, id)
+	case *syntax.Call:
+		setName(t, n.Function, name, bindings, id)
+		for _, arg := range n.Arguments {
+			setName(t, arg, name, bindings, id)
+		}
+	case *syntax.Unary:
+		setName(t, n.Operand, name, bindings, id)
+	case *syntax.Binary:
+		setName(t, n.Left, name, bindings, id)
+		setName(t, n.Right, name, bindings, id)
 	}
 }

@@ -322,7 +322,7 @@ func foreignEffectCallbackParameter(t types.Type) (types.Type, bool) {
 // foreignCallee names the member a call calls, when it calls one. A local binding
 // of the same name is not that member: the call passes the local, and only the
 // member's own arguments cross to the host.
-func (c *Checker) foreignCallee(function syntax.Expr, local map[string]types.Type) (ForeignBinding, bool) {
+func (c *Checker) foreignCallee(function syntax.Expr, local map[string]localBinding) (ForeignBinding, bool) {
 	name, isName := function.(*syntax.Name)
 	if !isName {
 		return ForeignBinding{}, false

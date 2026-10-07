@@ -41,6 +41,14 @@ const (
 	False
 )
 
+// Bindings maps a name occurrence to the identity of the binding it refers to.
+// The checker records every local name it resolves, so two occurrences of one
+// binding carry one id and a shadowing binding carries a different one. A name
+// with no entry is a top-level name or a name in a directly built test
+// predicate; it compares equal to itself by text alone. The decider never
+// equates names that bind different values.
+type Bindings map[*syntax.Name]int
+
 // Decide folds predicate with the refined type's binder bound to a closed
 // value. Both inputs are syntax.Expr, so the decider never imports the checker.
 func Decide(binder string, predicate, value syntax.Expr) Decision {
@@ -54,8 +62,8 @@ func Decide(binder string, predicate, value syntax.Expr) Decision {
 
 // DecideEnv decides the predicate for every assignment in env. Arithmetic is
 // evaluated as binary64. Multiplication of two varying intervals is unknown.
-func DecideEnv(binder string, predicate, value syntax.Expr, env map[string]Interval) Decision {
-	v, ok := intervalValue(value, binder, env)
+func DecideEnv(binder string, predicate, value syntax.Expr, env map[string]Interval, bindings Bindings) Decision {
+	v, ok := intervalValue(value, binder, env, bindings)
 	if !ok {
 		return Unknown
 	}
@@ -64,7 +72,7 @@ func DecideEnv(binder string, predicate, value syntax.Expr, env map[string]Inter
 		flow[name] = bounds
 	}
 	flow[binder] = v.bounds
-	return foldInterval(predicate, binder, flow)
+	return foldInterval(predicate, binder, flow, bindings)
 }
 
 // ClosedValue evaluates a closed numeric expression with emitted JavaScript
@@ -74,14 +82,14 @@ func ClosedValue(x syntax.Expr) (float64, bool) {
 }
 
 // ExpressionInterval bounds an arithmetic expression using known name ranges.
-func ExpressionInterval(x syntax.Expr, env map[string]Interval) (Interval, bool) {
-	v, ok := intervalValue(x, "", env)
+func ExpressionInterval(x syntax.Expr, env map[string]Interval, bindings Bindings) (Interval, bool) {
+	v, ok := intervalValue(x, "", env, bindings)
 	return v.bounds, ok
 }
 
 // DecidePredicateEnv decides a predicate over names with known intervals.
-func DecidePredicateEnv(predicate syntax.Expr, env map[string]Interval) Decision {
-	return foldInterval(predicate, "", env)
+func DecidePredicateEnv(predicate syntax.Expr, env map[string]Interval, bindings Bindings) Decision {
+	return foldInterval(predicate, "", env, bindings)
 }
 
 // Substitute replaces names in a builtin demand with its call arguments.
@@ -111,14 +119,14 @@ func Substitute(expression syntax.Expr, replacements map[string]syntax.Expr) syn
 	}
 }
 
-func foldInterval(pred syntax.Expr, binder string, env map[string]Interval) Decision {
+func foldInterval(pred syntax.Expr, binder string, env map[string]Interval, bindings Bindings) Decision {
 	switch n := pred.(type) {
 	case *syntax.Binary:
 		switch n.Operator {
 		case syntax.And:
-			return and(foldInterval(n.Left, binder, env), foldInterval(n.Right, binder, env))
+			return and(foldInterval(n.Left, binder, env, bindings), foldInterval(n.Right, binder, env, bindings))
 		case syntax.Or:
-			return or(foldInterval(n.Left, binder, env), foldInterval(n.Right, binder, env))
+			return or(foldInterval(n.Left, binder, env, bindings), foldInterval(n.Right, binder, env, bindings))
 		case syntax.Equal:
 		case syntax.NotEqual:
 		case syntax.Less:
@@ -128,15 +136,15 @@ func foldInterval(pred syntax.Expr, binder string, env map[string]Interval) Deci
 		default:
 			return Unknown
 		}
-		l, lok := intervalValue(n.Left, binder, env)
-		r, rok := intervalValue(n.Right, binder, env)
+		l, lok := intervalValue(n.Left, binder, env, bindings)
+		r, rok := intervalValue(n.Right, binder, env, bindings)
 		if !lok || !rok {
 			return Unknown
 		}
-		return compareIntervals(l, r, n.Operator)
+		return compareIntervals(l, r, n.Operator, bindings)
 	case *syntax.Unary:
 		if n.Operator == syntax.Not {
-			return not(foldInterval(n.Operand, binder, env))
+			return not(foldInterval(n.Operand, binder, env, bindings))
 		}
 	}
 	return Unknown
@@ -148,12 +156,12 @@ type numericInterval struct {
 	symbol  syntax.Expr
 }
 
-func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numericInterval, bool) {
+func intervalValue(x syntax.Expr, binder string, env map[string]Interval, bindings Bindings) (numericInterval, bool) {
 	if value, ok := ClosedValue(x); ok {
 		return numericInterval{bounds: Interval{Lo: value, Hi: value}}, true
 	}
 	for _, bounds := range env {
-		if bounds.HiExpr != nil && sameExpr(bounds.HiExpr, x) {
+		if bounds.HiExpr != nil && sameExpr(bounds.HiExpr, x, bindings) {
 			return numericInterval{symbol: x}, true
 		}
 	}
@@ -165,7 +173,7 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 		if n.Operator != syntax.Minus {
 			return numericInterval{}, false
 		}
-		a, ok := intervalValue(n.Operand, binder, env)
+		a, ok := intervalValue(n.Operand, binder, env, bindings)
 		if !ok || a.bounds.HiExpr != nil || a.symbol != nil {
 			return numericInterval{}, false
 		}
@@ -174,8 +182,8 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 		if n.Operator != syntax.Plus && n.Operator != syntax.Minus && n.Operator != syntax.Star {
 			return numericInterval{}, false
 		}
-		a, aok := intervalValue(n.Left, binder, env)
-		b, bok := intervalValue(n.Right, binder, env)
+		a, aok := intervalValue(n.Left, binder, env, bindings)
+		b, bok := intervalValue(n.Right, binder, env, bindings)
 		if !aok || !bok || a.bounds.HiExpr != nil || b.bounds.HiExpr != nil || a.symbol != nil || b.symbol != nil {
 			return numericInterval{}, false
 		}
@@ -203,15 +211,15 @@ func intervalValue(x syntax.Expr, binder string, env map[string]Interval) (numer
 	return numericInterval{}, false
 }
 
-func compareIntervals(a, b numericInterval, op syntax.Kind) Decision {
+func compareIntervals(a, b numericInterval, op syntax.Kind, bindings Bindings) Decision {
 	if op == syntax.Greater || op == syntax.GreaterEqual {
 		reversed := syntax.Less
 		if op == syntax.GreaterEqual {
 			reversed = syntax.LessEqual
 		}
-		return compareIntervals(b, a, reversed)
+		return compareIntervals(b, a, reversed, bindings)
 	}
-	if a.bounds.HiExpr != nil && b.symbol != nil && sameExpr(a.bounds.HiExpr, b.symbol) {
+	if a.bounds.HiExpr != nil && b.symbol != nil && sameExpr(a.bounds.HiExpr, b.symbol, bindings) {
 		switch op {
 		case syntax.Less, syntax.LessEqual:
 			if a.bounds.HiOpen || op == syntax.LessEqual {
@@ -246,7 +254,7 @@ func compareIntervals(a, b numericInterval, op syntax.Kind) Decision {
 		all = x.Lo == x.Hi && y.Lo == y.Hi && x.Lo == y.Lo && !x.LoOpen && !x.HiOpen && !y.LoOpen && !y.HiOpen
 		none = x.Hi < y.Lo || y.Hi < x.Lo
 	case syntax.NotEqual:
-		return not(compareIntervals(a, b, syntax.Equal))
+		return not(compareIntervals(a, b, syntax.Equal, bindings))
 	}
 	if all {
 		return True
@@ -261,34 +269,39 @@ func symbolic(value numericInterval) bool {
 	return value.bounds.HiExpr != nil || value.symbol != nil
 }
 
-func sameExpr(left, right syntax.Expr) bool {
+// sameExpr reports whether two expressions are the same value: structurally
+// equal, with every name compared by the binding it refers to, never by its
+// spelling. Two names with one text refer to one value only when neither is a
+// shadowing binding (design.md#refinement-decider); the checker records that
+// identity in bindings.
+func sameExpr(left, right syntax.Expr, bindings Bindings) bool {
 	switch a := left.(type) {
 	case *syntax.Name:
 		b, ok := right.(*syntax.Name)
-		return ok && a.Text == b.Text
+		return ok && a.Text == b.Text && bindings[a] == bindings[b]
 	case *syntax.Literal:
 		b, ok := right.(*syntax.Literal)
 		return ok && a.Kind == b.Kind && a.Value == b.Value
 	case *syntax.Select:
 		b, ok := right.(*syntax.Select)
-		return ok && a.Field == b.Field && sameExpr(a.Value, b.Value)
+		return ok && a.Field == b.Field && sameExpr(a.Value, b.Value, bindings)
 	case *syntax.Call:
 		b, ok := right.(*syntax.Call)
-		if !ok || len(a.Arguments) != len(b.Arguments) || !sameExpr(a.Function, b.Function) {
+		if !ok || len(a.Arguments) != len(b.Arguments) || !sameExpr(a.Function, b.Function, bindings) {
 			return false
 		}
 		for i := range a.Arguments {
-			if !sameExpr(a.Arguments[i], b.Arguments[i]) {
+			if !sameExpr(a.Arguments[i], b.Arguments[i], bindings) {
 				return false
 			}
 		}
 		return true
 	case *syntax.Unary:
 		b, ok := right.(*syntax.Unary)
-		return ok && a.Operator == b.Operator && sameExpr(a.Operand, b.Operand)
+		return ok && a.Operator == b.Operator && sameExpr(a.Operand, b.Operand, bindings)
 	case *syntax.Binary:
 		b, ok := right.(*syntax.Binary)
-		return ok && a.Operator == b.Operator && sameExpr(a.Left, b.Left) && sameExpr(a.Right, b.Right)
+		return ok && a.Operator == b.Operator && sameExpr(a.Left, b.Left, bindings) && sameExpr(a.Right, b.Right, bindings)
 	default:
 		return false
 	}
