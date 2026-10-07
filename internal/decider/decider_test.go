@@ -132,3 +132,31 @@ func TestDecideBinary64(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideEnvIntervals(t *testing.T) {
+	p := pred(t, "p >= 0 and p < 10")
+	tests := []struct {
+		name     string
+		interval Interval
+		want     Decision
+	}{
+		{"inside with exact open endpoint", Interval{Lo: 0, Hi: 10, HiOpen: true}, True},
+		{"outside above", Interval{Lo: 10, Hi: 12}, False},
+		{"overlaps boundary", Interval{Lo: 9, Hi: 11}, Unknown},
+	}
+	for _, test := range tests {
+		got := DecideEnv("p", p, val(t, "x"), map[string]Interval{"x": test.interval})
+		if got != test.want {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	if got := DecideEnv("p", pred(t, "p < 10"), val(t, "x + 1"), map[string]Interval{"x": {Lo: 0, Hi: 8}}); got != True {
+		t.Errorf("arithmetic over a bounded name: got %v, want True", got)
+	}
+	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * y"), map[string]Interval{"x": {Lo: 1, Hi: 2}, "y": {Lo: 3, Hi: 4}}); got != Unknown {
+		t.Errorf("nonlinear interval multiplication: got %v, want Unknown", got)
+	}
+	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * 2"), map[string]Interval{"x": {Lo: 1, Hi: 3}}); got != True {
+		t.Errorf("closed-side multiplication: got %v, want True", got)
+	}
+}

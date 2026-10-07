@@ -90,6 +90,35 @@ main = succeed(useIt(80))
 	}
 }
 
+func TestRefinedParameterProvesAnotherRange(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Small = int where s -> s >= 0 and s < 10
+type Port = int where p -> p >= 0 and p < 65536
+
+accept : Port -> int
+accept = p -> p
+
+use : Small -> int
+use = s -> accept(s)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a bounded refined parameter must prove Port: %v", diagnostics)
+	}
+}
+
+func TestRangeFoldIndexProvesInterval(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Index = int where i -> i >= 0 and i < 5
+accept : Index -> int
+accept = i -> i
+
+sum = Seq.fold(0..5, 0, (acc, i) -> acc + accept(i))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the 0..5 fold index must prove 0 <= i < 5: %v", diagnostics)
+	}
+}
+
 // A closed value enters a refined type only when its predicate holds under
 // JavaScript Number arithmetic (design.md#numbers-and-conditions).
 func TestRefinementProofUsesBinary64(t *testing.T) {

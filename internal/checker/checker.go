@@ -3,6 +3,7 @@ package checker
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -337,6 +338,7 @@ type Checker struct {
 	foreign                 []ForeignBinding
 	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
+	bounds                  map[string]decider.Interval
 }
 
 type serviceInfo struct {
@@ -382,7 +384,7 @@ func newChecker(file string) *Checker {
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
-		foreignMembers: map[string]ForeignBinding{},
+		foreignMembers: map[string]ForeignBinding{}, bounds: map[string]decider.Interval{},
 	}
 }
 func (c *Checker) freshType() types.Var {
@@ -443,11 +445,13 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
 			return true
 		}
-		// The decider (design.md#refinement-decider) proves the predicate of a
-		// closed value — a literal or arithmetic over literals — so it enters the
-		// refined type without a check. A refined actual of another name still
-		// needs its own proof and is not decided here.
-		if _, isRefined := actual.(types.Refined); !isRefined && c.deciderProves(r.Name, value) {
+		// The decider (design.md#refinement-decider) proves the predicate for
+		// closed values and values with known intervals. A refined value of a
+		// different name also needs this proof before it enters the expected type.
+		if c.deciderProves(r.Name, value) {
+			if _, isRefined := actual.(types.Refined); isRefined {
+				return true
+			}
 			return c.unify(span, name, r.Base, actual)
 		}
 		c.report(span, name, c.refinementMessage(r, actual, value), nil, nil)
@@ -578,7 +582,88 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 	if !ok {
 		return false
 	}
-	return decider.Decide(info.binder, info.predicate, value) == decider.True
+	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds) == decider.True
+}
+
+func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
+	r, ok := c.u.Resolve(t).(types.Refined)
+	if !ok {
+		return decider.Interval{}, false
+	}
+	info, ok := c.refinements[r.Name]
+	if !ok {
+		return decider.Interval{}, false
+	}
+	return predicateInterval(info.binder, info.predicate)
+}
+
+// predicateInterval reads the bounded parameter shape without solving a
+// predicate. It accepts conjunctions of binder-to-closed comparisons.
+func predicateInterval(binder string, predicate syntax.Expr) (decider.Interval, bool) {
+	interval := decider.Interval{Lo: math.Inf(-1), Hi: math.Inf(1)}
+	lower, upper := false, false
+	var read func(syntax.Expr) bool
+	read = func(expr syntax.Expr) bool {
+		if conjunction, ok := expr.(*syntax.Binary); ok && conjunction.Operator == syntax.And {
+			return read(conjunction.Left) && read(conjunction.Right)
+		}
+		comparison, ok := expr.(*syntax.Binary)
+		if !ok {
+			return false
+		}
+		name, leftName := comparison.Left.(*syntax.Name)
+		other, rightName := comparison.Right.(*syntax.Name)
+		var value float64
+		var op syntax.Kind = comparison.Operator
+		if leftName && name.Text == binder {
+			v, closed := decider.ClosedValue(comparison.Right)
+			if !closed {
+				return false
+			}
+			value = v
+		} else if rightName && other.Text == binder {
+			v, closed := decider.ClosedValue(comparison.Left)
+			if !closed {
+				return false
+			}
+			value = v
+			switch op {
+			case syntax.Less:
+				op = syntax.Greater
+			case syntax.LessEqual:
+				op = syntax.GreaterEqual
+			case syntax.Greater:
+				op = syntax.Less
+			case syntax.GreaterEqual:
+				op = syntax.LessEqual
+			default:
+				return false
+			}
+		} else {
+			return false
+		}
+		switch op {
+		case syntax.Greater, syntax.GreaterEqual:
+			open := op == syntax.Greater
+			if !lower || value > interval.Lo || (value == interval.Lo && !open && interval.LoOpen) {
+				interval.Lo, interval.LoOpen = value, open
+			}
+			lower = true
+		case syntax.Less, syntax.LessEqual:
+			open := op == syntax.Less
+			if !upper || value < interval.Hi || (value == interval.Hi && !open && interval.HiOpen) {
+				interval.Hi, interval.HiOpen = value, open
+			}
+			upper = true
+		default:
+			return false
+		}
+		return true
+	}
+	if !read(predicate) || !lower || !upper || interval.Lo > interval.Hi || (interval.Lo == interval.Hi && (interval.LoOpen || interval.HiOpen)) {
+		return decider.Interval{}, false
+	}
+	return interval, true
 }
 
 // seqType builds the Seq type over one element type. Seq is a builtin type
@@ -1960,12 +2045,18 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]types.Type, expe
 			}
 		}
 		child := copyEnv(local)
+		priorBounds := c.bounds
+		c.bounds = copyBounds(priorBounds)
 		names := make([]string, len(lambda.Parameters))
 		for i, p := range lambda.Parameters {
 			child[p.Name] = parameterTypes[i]
+			if interval, ok := c.intervalForType(parameterTypes[i]); ok {
+				c.bounds[p.Name] = interval
+			}
 			names[i] = p.Name
 		}
 		body := c.inferExpected(lambda.Body, child, bodyExpected)
+		c.bounds = priorBounds
 		// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
 		// widens to a base result, and any other value meets a refined result
 		// only through R.check. On either verdict the node's result is the
@@ -2016,12 +2107,18 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		parameterTypes := make([]types.Type, len(n.Parameters))
 		names := make([]string, len(n.Parameters))
 		child := copyEnv(local)
+		priorBounds := c.bounds
+		c.bounds = copyBounds(priorBounds)
 		for i, p := range n.Parameters {
 			parameterTypes[i] = p.Type
 			child[p.Name] = p.Type
+			if interval, ok := c.intervalForType(p.Type); ok {
+				c.bounds[p.Name] = interval
+			}
 			names[i] = p.Name
 		}
 		body := c.infer(n.Body, child)
+		c.bounds = priorBounds
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
 		fn := c.infer(n.Function, local)
@@ -2073,7 +2170,22 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 			crosses = false
 		}
 		for i, arg := range n.Arguments {
-			av := c.infer(arg, local)
+			priorBounds := c.bounds
+			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+				if bounds, ok := c.closedRangeBounds(n.Arguments[0]); ok {
+					if callback, ok := arg.(*syntax.Lambda); ok && len(callback.Parameters) == 2 {
+						c.bounds = copyBounds(priorBounds)
+						c.bounds[callback.Parameters[1].Name] = bounds
+					}
+				}
+			}
+			var av Expr
+			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+				av = c.inferExpected(arg, local, parameters[i])
+			} else {
+				av = c.infer(arg, local)
+			}
+			c.bounds = priorBounds
 			args = append(args, av)
 			if crosses {
 				if hazard, refused := foreignCallbackHazard(c.u.Resolve(av.Info().Type), holdsTag); refused {
@@ -2724,6 +2836,36 @@ func copyEnv(src map[string]types.Type) map[string]types.Type {
 		dst[k] = v
 	}
 	return dst
+}
+func copyBounds(src map[string]decider.Interval) map[string]decider.Interval {
+	dst := make(map[string]decider.Interval, len(src)+1)
+	for name, bounds := range src {
+		dst[name] = bounds
+	}
+	return dst
+}
+
+func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, bool) {
+	rangeExpr, ok := expression.(*syntax.RangeExpr)
+	if !ok {
+		return decider.Interval{}, false
+	}
+	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.bounds)
+	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.bounds)
+	if !lok || !hik || math.IsInf(lo.Lo, 0) || math.IsInf(hi.Hi, 0) || lo.Lo >= hi.Hi {
+		return decider.Interval{}, false
+	}
+	// Seq.fold uses a half-open range, so its largest index is strictly below hi.
+	return decider.Interval{Lo: lo.Lo, Hi: hi.Hi, HiOpen: true}, true
+}
+
+func isSeqFoldSyntax(expression syntax.Expr) bool {
+	selection, ok := expression.(*syntax.Select)
+	if !ok {
+		return false
+	}
+	base, ok := selection.Value.(*syntax.Name)
+	return ok && base.Text == "Seq" && selection.Field == "fold"
 }
 func fieldType(fields map[string]types.Type, name string) types.Type { return fields[name] }
 func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {
