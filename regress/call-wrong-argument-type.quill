@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: call-wrong-argument-type
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: say expects int for argument 1, but other(1) has type string
+-- feature: calls
+-- role: must-reject
+say : int -> string = s -> "some"
+other : int -> string = n -> "other"
+x = say(other(1))

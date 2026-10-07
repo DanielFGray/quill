@@ -8,7 +8,7 @@ table = Map.new(())
 write = Map.set(table, 1, 7)
 read : string = Map.get(table, 1, "absent")
 `)
-	if !hasDiagnostic(diagnostics, "call", "do not unify") {
+	if !hasDiagnostic(diagnostics, "call", "expects") {
 		t.Fatalf("expected an incompatible value-type diagnostic for the same inferred map, got %v", diagnostics)
 	}
 }
@@ -19,7 +19,7 @@ write = Map.set(table, 1, 7)
 table = Map.new(())
 read : string = Map.get(table, 1, "absent")
 `)
-	if !hasDiagnostic(diagnostics, "call", "do not unify") {
+	if !hasDiagnostic(diagnostics, "call", "expects") {
 		t.Fatalf("expected an incompatible value-type diagnostic for a forward inferred map, got %v", diagnostics)
 	}
 }
@@ -29,7 +29,7 @@ func TestInferredRefCannotChangeItsValueType(t *testing.T) {
 cell = Ref.new(1)
 write : unit = Ref.set(cell, "wrong")
 `)
-	if !hasDiagnostic(diagnostics, "call", "do not unify") {
+	if !hasDiagnostic(diagnostics, "call", "expects") {
 		t.Fatalf("expected an incompatible value-type diagnostic for the same inferred Ref, got %v", diagnostics)
 	}
 }
@@ -51,7 +51,7 @@ make = value -> Ref.new(value)
 number = make(1)
 text = make("value")
 `)
-	if !hasDiagnostic(diagnostics, "call", "do not unify") {
+	if !hasDiagnostic(diagnostics, "call", "expects") {
 		t.Fatalf("expected the Ref inside an inferred function type to restrict its binding, got %v", diagnostics)
 	}
 }

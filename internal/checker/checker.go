@@ -2208,7 +2208,28 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 					continue
 				}
 			}
-			c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg)
+			diagnosticStart := len(c.diagnostics)
+			if !c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg) {
+				// A call has enough context to say which parameter rejected this
+				// argument. Keep flow's type rules, but replace its generic mismatch.
+				if len(c.diagnostics) > diagnosticStart &&
+					strings.Contains(c.diagnostics[diagnosticStart].Message, "different built-in types") {
+					c.diagnostics = c.diagnostics[:diagnosticStart]
+					calleeName := c.callName(n.Function)
+					parameter := fmt.Sprintf("argument %d", i+1)
+					if names := function.ParameterNames(); i < len(names) && names[i] != "" {
+						parameter = names[i]
+					}
+					argument := c.sourceSlice(arg.Info().Span)
+					if argument == "" {
+						argument = "this value"
+					}
+					message := fmt.Sprintf("%s expects %s for %s, but %s has type %s", calleeName,
+						types.PrintHoles(c.u.Resolve(parameters[i])), parameter, argument,
+						types.PrintHoles(c.u.Resolve(av.Info().Type)))
+					c.report(arg.Info().Span, "call", message, nil, nil)
+				}
+			}
 		}
 		if selected, ok := fn.(*Select); ok && selected.Demand != nil && len(n.Arguments) == 2 {
 			predicate := decider.Substitute(selected.Demand, map[string]syntax.Expr{
@@ -2546,6 +2567,20 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}
+}
+
+func (c *Checker) callName(function syntax.Expr) string {
+	switch function := function.(type) {
+	case *syntax.Name:
+		return function.Text
+	case *syntax.Select:
+		return function.Field
+	default:
+		if text := c.sourceSlice(function.Info().Span); text != "" {
+			return text
+		}
+		return "this function"
+	}
 }
 
 type layerDefinition struct {

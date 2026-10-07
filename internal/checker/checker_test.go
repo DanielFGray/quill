@@ -372,7 +372,7 @@ wrong = Map.set(table, 1, 2)`,
 wrong = Map.get(table, 1, 2)`,
 	} {
 		_, diagnostics := checkSource(t, source)
-		if !hasDiagnostic(diagnostics, "call", "do not unify") {
+		if !hasDiagnostic(diagnostics, "call", "expects") {
 			t.Fatalf("map accepted an incorrect key/value type: %v", diagnostics)
 		}
 	}
@@ -400,16 +400,43 @@ func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 }
 
 func TestParameterListCallsReportMissingAndExtraArguments(t *testing.T) {
-	_, diagnostics := checkSource(t, `
+	source := `
 add : (left: int, right: int) -> int = (a, b) -> a + b
 tooFew = add(1)
 tooMany = add(1, 2, 3)
-`)
+`
+	_, diagnostics := checkSource(t, source)
 	if !hasDiagnostic(diagnostics, "call", "missing argument right") {
 		t.Fatalf("missing named argument diagnostic: %v", diagnostics)
 	}
 	if !hasDiagnostic(diagnostics, "call", "extra argument 3") {
 		t.Fatalf("extra argument diagnostic: %v", diagnostics)
+	}
+	if len(diagnostics) != 2 || hasDiagnostic(diagnostics, "call", "expects") {
+		t.Fatalf("wrong arity must report only its arity diagnostic: %v", diagnostics)
+	}
+}
+
+func TestWrongCallArgumentReportsResolvedTypesAndArgumentSpan(t *testing.T) {
+	source := "say : int -> string = s -> \"some\"\nother : int -> string = n -> \"other\"\nx = say(other(1))"
+	_, diagnostics := checkSource(t, source)
+	if len(diagnostics) != 1 {
+		t.Fatalf("wrong argument must report one diagnostic: %v", diagnostics)
+	}
+	diagnostic := diagnostics[0]
+	for _, part := range []string{"say", "int", "other(1)", "string"} {
+		if !strings.Contains(diagnostic.Message, part) {
+			t.Fatalf("diagnostic %q does not name %q", diagnostic.Message, part)
+		}
+	}
+	start := strings.Index(source, "other(1)")
+	if diagnostic.Span.Start.Offset != start || diagnostic.Span.End.Offset != start+len("other(1)") {
+		t.Fatalf("diagnostic span is %v, want argument span [%d,%d)", diagnostic.Span, start, start+len("other(1)"))
+	}
+
+	_, diagnostics = checkSource(t, "say : string -> string = s -> s\nother : int -> string = n -> \"other\"\nx = say(other(1))")
+	if len(diagnostics) != 0 {
+		t.Fatalf("well-typed call was rejected: %v", diagnostics)
 	}
 }
 
