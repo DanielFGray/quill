@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: effect-fail-shadowed-top-level
+-- outcome: ACCEPTED
+-- feature: error-rows
+-- role: must-compile
+-- note: A top-level fail binding takes the name before emission. The user function returns an Effect through succeed, and the emitter must call that function instead of the Fail intrinsic.
+type Output = | GotOutput { got: int }
+fail = x -> succeed(GotOutput { got: x })
+main = fail(1)

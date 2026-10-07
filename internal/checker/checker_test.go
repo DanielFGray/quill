@@ -577,6 +577,20 @@ main = match fail(Boom { why: "x" }) {
 	}
 }
 
+func TestFailCannotBeUsedAsAValue(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+error Boom { why: string }
+raise = fail
+main : Effect<{}, never, int> = raise(Boom { why: "x" })
+`)
+	for _, diagnostic := range diagnostics {
+		if strings.Contains(diagnostic.Message, "fail-as-a-value") {
+			return
+		}
+	}
+	t.Fatalf("fail as a value must report fail-as-a-value, got %v", diagnostics)
+}
+
 func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
 	source, err := os.ReadFile("../../regress/service-default-tag-error-unhandled.quill")
 	if err != nil {

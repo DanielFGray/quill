@@ -53,6 +53,7 @@ type Name struct {
 	ExprInfo
 	Text           string
 	Representation Representation // set when Text names a constructor
+	Intrinsic      string
 }
 type Literal struct {
 	ExprInfo
@@ -751,12 +752,8 @@ func (c *Checker) installBuiltins() {
 	))
 	a := c.freshType()
 	c.env["succeed"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
-	// fail is an ordinary name resolved through scope, so a local binding shadows
-	// it like any other. Its result E is a row, never a value: the call site in
-	// infer replaces it with the argument's type as one Case, so this open row is
-	// only what a fail passed around as a value stands for.
-	failArg := c.freshType()
-	c.env["fail"] = types.Function([]types.Type{failArg}, types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), c.freshType()))
+	// fail is a language item whose error row depends on its argument. It has no
+	// first-class type, so only a direct call can resolve to the intrinsic.
 	resource := c.freshType()
 	r, e := c.freshRow(), c.freshRow()
 	exit := types.Apply{Con: types.NewCon("Exit", types.Param{}), Args: []types.Type{c.freshType()}}
@@ -2197,6 +2194,21 @@ func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]types.Type)
 	return !c.names["fail"]
 }
 
+func (c *Checker) intrinsicName(name string, local map[string]types.Type) string {
+	switch name {
+	case "succeed", "acquireRelease":
+	default:
+		return ""
+	}
+	if c.names[name] {
+		return ""
+	}
+	if _, shadowed := local[name]; shadowed {
+		return ""
+	}
+	return name
+}
+
 // headName is the label a fail's error row takes for its argument's resolved
 // type: the type's own name when it has one, and "unknown" when it does not
 // (a primitive, a bare variable, a record). "unknown" is what a syntax match
@@ -2306,16 +2318,20 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 				return &Name{ExprInfo: info(t), Text: n.Text}
 			}
 		}
+		if n.Text == "fail" && !c.names["fail"] {
+			c.report(n.Span, n.Text, "fail-as-a-value: fail can only be called directly as fail(error)", nil, nil)
+			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
+		}
 		if t, ok := c.env[n.Text]; ok {
 			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
 				instance := c.u.InstantiateQualified(scheme)
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
-				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text}
+				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Intrinsic: c.intrinsicName(n.Text, local)}
 			}
 			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] && !c.open[n.Text] {
 				t = c.u.Instantiate(t)
 			}
-			return &Name{ExprInfo: info(t), Text: n.Text}
+			return &Name{ExprInfo: info(t), Text: n.Text, Intrinsic: c.intrinsicName(n.Text, local)}
 		}
 		c.report(n.Span, n.Text, "unbound name", nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
@@ -2337,13 +2353,14 @@ func (c *Checker) infer(x syntax.Expr, local map[string]types.Type) Expr {
 		c.bounds = priorBounds
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
-		fn := c.infer(n.Function, local)
 		if c.isBuiltinFailCall(n.Function, local) && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			argType := c.u.Resolve(arg.Info().Type)
 			label := headName(argType)
+			fn := &Name{ExprInfo: info(c.freshType()), Text: "fail", Intrinsic: "fail"}
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
+		fn := c.infer(n.Function, local)
 		args := make([]Expr, 0, len(n.Arguments))
 		function, knownFunction := c.u.Resolve(fn.Info().Type).(types.Func)
 		if !knownFunction {

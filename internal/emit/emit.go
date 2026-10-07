@@ -1974,7 +1974,7 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		if binding, isForeign := e.foreignMember(name.Text); isForeign {
 			return e.foreignUse(n, binding, args, stmts)
 		}
-		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
+		if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
 			return text
 		}
 		if len(name.Info().Dictionaries) > 0 {
@@ -2070,12 +2070,12 @@ func (e *emitter) callArgs(args []checker.Expr, stmts *[]string) []string {
 // intrinsicCall emits the calls whose heads name prelude or runtime
 // intrinsics: succeed and fail, the Ref operations, and the Map operations.
 // It reports whether the head was one of them.
-func (e *emitter) intrinsicCall(name string, call checker.Expr, args []checker.Expr, stmts *[]string, result types.Type) (string, bool) {
-	switch name {
+func (e *emitter) intrinsicCall(intrinsic string, call checker.Expr, args []checker.Expr, stmts *[]string, result types.Type) (string, bool) {
+	switch intrinsic {
 	case "succeed", "fail":
 		if len(args) == 1 {
 			values := e.callArgs(args, stmts)
-			return e.marked(e.use(title(name)), call) + "(" + values[0] + ")", true
+			return e.marked(e.use(title(intrinsic)), call) + "(" + values[0] + ")", true
 		}
 	case "acquireRelease":
 		if len(args) == 2 {
@@ -2682,6 +2682,8 @@ func (e *emitter) name(n *checker.Name) string {
 		return e.useEmitter("array", "Array")
 	case "true", "false":
 		return n.Text
+	}
+	switch n.Intrinsic {
 	case "succeed":
 		return "($v) => " + e.use("Succeed") + "($v)"
 	case "fail":
@@ -2766,7 +2768,7 @@ func (e *emitter) effWith(x checker.Expr, stmts *[]string) string {
 func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
 	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
-		if text, ok := e.intrinsicCall(name.Text, n, args, stmts, n.Info().Type); ok {
+		if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
 			return text
 		}
 	}

@@ -99,6 +99,52 @@ described = succeed(literal)
 	}
 }
 
+func TestEffectIntrinsicsFollowCheckedScope(t *testing.T) {
+	t.Run("top-level fail", func(t *testing.T) {
+		program := checkSource(t, "shadow-fail.quill", `
+type Output = | GotOutput { got: int }
+fail = x -> succeed(GotOutput { got: x })
+main = fail(1)
+`)
+		src := Emit(program, absRuntime(t))
+		assertContains(t, src, "export const fail =")
+		assertContains(t, src, "Succeed({")
+		if strings.Contains(src, "Fail(") {
+			t.Fatalf("user fail emitted the fail intrinsic:\n%s", src)
+		}
+		if got := runEmittedResult(t, program); got["got"] != float64(1) {
+			t.Fatalf("user fail returned %v, want got: 1", got)
+		}
+	})
+
+	t.Run("top-level succeed", func(t *testing.T) {
+		program := checkSource(t, "shadow-succeed.quill", `
+service db : { getDb: unit -> int }
+succeed = x -> x
+value = succeed(1)
+main = db.getDb(())
+`)
+		src := Emit(program, absRuntime(t))
+		assertContains(t, src, "export const succeed = (x) => x;")
+		assertContains(t, src, "succeed(1)")
+		if strings.Contains(src, "Succeed(1)") {
+			t.Fatalf("user succeed call emitted the intrinsic:\n%s", src)
+		}
+		if strings.Contains(src, "export const succeed = ($v) => Succeed($v)") {
+			t.Fatalf("user succeed emitted the succeed wrapper:\n%s", src)
+		}
+	})
+
+	t.Run("direct fail", func(t *testing.T) {
+		program := checkSource(t, "direct-fail.quill", `
+error Boom { why: string }
+main = match fail(Boom { why: "x" }) { Boom { why: w } -> succeed(w) }
+`)
+		src := Emit(program, absRuntime(t))
+		assertContains(t, src, "Fail(")
+	})
+}
+
 // A pure module imports nothing: the runtime is named only where a module uses
 // it (design.md#type-directed-emission, item 4).
 func TestPureModuleImportsNoRuntime(t *testing.T) {

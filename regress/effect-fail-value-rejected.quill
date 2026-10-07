@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: effect-fail-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: fail-as-a-value
+-- feature: error-rows
+-- role: must-reject
+-- note: fail is a language item whose error row depends on the argument. A bare fail has no first-class type, so a value alias must be refused.
+error Boom { why: string }
+raise = fail
+main : Effect<{}, never, int> = raise(Boom { why: "x" })
