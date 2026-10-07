@@ -453,6 +453,52 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 	return false
 }
 
+// HasFreeVariable reports whether t still holds an unbound variable after
+// Resolve: a type variable or row variable no constraint pinned. A scheme
+// quantifies its variables elsewhere, so call this on a closed type, not on a
+// quantified one. It is what turns "the checker did not determine this" into a
+// diagnostic instead of a silently open type.
+func HasFreeVariable(t Type) bool {
+	return hasFreeVariable(t, map[any]bool{})
+}
+
+func hasFreeVariable(t Type, seen map[any]bool) bool {
+	key := nodeKey(t)
+	if key != nil {
+		if seen[key] {
+			// A shared or cyclic subterm: the first visit walked it, so a free
+			// variable there was already reported on that path.
+			return false
+		}
+		seen[key] = true
+	}
+	switch t := t.(type) {
+	case Var, RowVar, ApplyVar:
+		return true
+	case Apply:
+		for _, arg := range t.Args {
+			if hasFreeVariable(arg, seen) {
+				return true
+			}
+		}
+	case Func:
+		for _, part := range t.parts {
+			if hasFreeVariable(part, seen) {
+				return true
+			}
+		}
+	case RecordType:
+		return hasFreeVariable(t.Row(), seen)
+	case RowExtend:
+		return hasFreeVariable(t.Value(), seen) || hasFreeVariable(t.Tail(), seen)
+	case RowCase:
+		return hasFreeVariable(t.Value(), seen) || hasFreeVariable(t.Tail(), seen)
+	case Refined:
+		return hasFreeVariable(t.Base, seen)
+	}
+	return false
+}
+
 // Equal reports whether two types are the same type. Two rows that differ only
 // in the order of their members are the same row, because a row is a set.
 func Equal(a, b Type) bool {

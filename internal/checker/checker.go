@@ -981,6 +981,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.resolveTypes(b.Value)
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
 	}
+	c.auditResidualTypes(file, program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
@@ -1358,6 +1359,35 @@ func hasExplicitBindingType(declaration syntax.Decl) bool {
 
 // resolveTypes replaces every node's type with its final form. Inference leaves
 // a node holding the variable that was current when it was visited, so a later
+// auditResidualTypes flags a value-restricted binding whose type still holds a
+// free variable at the end of checking. Value restriction forbids generalizing
+// a type that contains Ref or Map, so such a variable must be pinned by an
+// annotation or by a use; one that survives is a type the author left
+// undetermined (design.md#no-silent-casts keeps the rule one rule: every slice
+// widens accepted programs, never the other way). A pure binding is
+// generalizable and needs no annotation.
+func (c *Checker) auditResidualTypes(file *syntax.File, program *Program) {
+	spans := make(map[string]syntax.Span, len(file.Declarations))
+	for _, decl := range file.Declarations {
+		switch d := decl.(type) {
+		case *syntax.ValueDecl:
+			spans[d.Name] = d.Span
+		case *syntax.RecDecl:
+			spans[d.Name] = d.Span
+		}
+	}
+	for _, binding := range program.Bindings {
+		if !c.monomorphic[binding.Name] {
+			continue
+		}
+		if types.HasFreeVariable(c.u.Resolve(binding.Type)) {
+			c.report(spans[binding.Name], binding.Name,
+				"the type of "+binding.Name+" is not fully determined; annotate it ("+types.Print(c.u.Resolve(binding.Type))+")",
+				binding.Type, nil)
+		}
+	}
+}
+
 // consumer reading Info().Type would otherwise see an unresolved variable.
 func (c *Checker) resolveTypes(x Expr) {
 	switch n := x.(type) {
