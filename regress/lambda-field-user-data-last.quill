@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lambda-field-user-data-last
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: A data-last user signature lets the array argument determine the record type used by its callback.
+mapRecordLast : (a -> int, Array<a>) -> Array<int>
+mapRecordLast = (project, values) -> Array.map(values, project)
+recordLast = mapRecordLast(p -> p.x, [{ x: 5, y: 6 }])
+main = ok(0)

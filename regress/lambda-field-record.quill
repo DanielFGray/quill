@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lambda-field-record
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: Array.map infers a record parameter from its array argument before checking a field access in its lambda.
+recordMapped : Array<int> = Array.map([{ x: 1, y: 2 }], p -> p.x)
+main = ok(0)

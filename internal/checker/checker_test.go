@@ -82,7 +82,7 @@ func TestStaticRules(t *testing.T) {
 		{"S7 rejects duplicate constructor", "type T = | A\ntype U = | A", "S7", true},
 		{"S8 accepts single constructor field", "type BoxType = | Box { value: int }\nbox = Box { value: 3 }\nvalue = box.value", "S8", false},
 		{"S8 accepts record argument field", "get : { value: int } -> int\nget = record -> record.value", "S8", false},
-		{"S8 rejects multi constructor field", "type T = | A { value: int } | B\nget = t -> t.value", "S8", true},
+		{"S8 rejects multi constructor field", "type T = | A { value: int } | B\nget : T -> int = t -> t.value", "S8", true},
 		{"S9 accepts one service", "service network : { send: string -> int }", "S9", false},
 		{"S9 accepts multiple methods in a surface", "service network : { send: string -> int, receive: bytes -> int }", "S9", false},
 		{"S7 rejects duplicate service names", "service network : { send: string -> int }\nservice network : { receive: bytes -> int }", "S7", true},
@@ -414,6 +414,37 @@ tooMany = add(1, 2, 3)
 	}
 	if len(diagnostics) != 2 || hasDiagnostic(diagnostics, "call", "expects") {
 		t.Fatalf("wrong arity must report only its arity diagnostic: %v", diagnostics)
+	}
+}
+
+func TestWrongArityFillsArgumentsAroundLambdas(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+apply : (int -> int, int) -> int = (f, x) -> f(x)
+tooFew = apply(x -> x)
+tooMany = apply(x -> x, 1, y -> y)
+`)
+	if len(diagnostics) != 2 || !hasDiagnostic(diagnostics, "call", "missing argument 2") || !hasDiagnostic(diagnostics, "call", "extra argument 3") {
+		t.Fatalf("wrong-arity calls with lambda arguments should report only arity diagnostics: %v", diagnostics)
+	}
+}
+
+func TestNonLambdaMismatchReportsOnceBesideLambda(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+apply : (int, int -> int) -> int = (value, f) -> f(value)
+bad = apply("wrong", x -> x)
+`)
+	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "expects int") {
+		t.Fatalf("want one argument type mismatch beside a checked lambda, got %v", diagnostics)
+	}
+}
+
+func TestLambdaMismatchReportsOnceBesideNonLambda(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+apply : (int -> int, int) -> int = (f, value) -> f(value)
+bad = apply(x -> "wrong", 1)
+`)
+	if len(diagnostics) != 1 {
+		t.Fatalf("want one lambda body mismatch diagnostic, got %v", diagnostics)
 	}
 }
 

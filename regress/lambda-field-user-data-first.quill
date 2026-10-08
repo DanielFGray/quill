@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lambda-field-user-data-first
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: A data-first user signature lets the array argument determine the record type used by its callback.
+mapRecordFirst : (Array<a>, a -> int) -> Array<int>
+mapRecordFirst = (values, project) -> Array.map(values, project)
+recordFirst = mapRecordFirst([{ x: 3, y: 4 }], p -> p.x)
+main = ok(0)

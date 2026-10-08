@@ -3179,7 +3179,11 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		fn := c.infer(n.Function, local)
-		args := make([]Expr, 0, len(n.Arguments))
+		args := make([]Expr, len(n.Arguments))
+		lambdaArgs := make([]*syntax.Lambda, len(n.Arguments))
+		for i, arg := range n.Arguments {
+			lambdaArgs[i], _ = arg.(*syntax.Lambda)
+		}
 		function, knownFunction := c.u.Resolve(fn.Info().Type).(types.Func)
 		if !knownFunction {
 			// The callee is not yet known to be a function: give it the shape of
@@ -3204,8 +3208,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			} else {
 				c.report(n.Arguments[len(parameters)].Info().Span, "call", fmt.Sprintf("extra argument %d", len(parameters)+1), nil, nil)
 			}
-			for _, arg := range n.Arguments {
-				args = append(args, c.infer(arg, local))
+			for i, arg := range n.Arguments {
+				args[i] = c.infer(arg, local)
 			}
 			return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 		}
@@ -3216,26 +3220,14 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		if callee.Kind == syntax.ForeignEffect {
 			crosses = false
 		}
-		for i, arg := range n.Arguments {
-			var callbackBounds map[int]decider.Interval
-			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
-				if bounds, ok := c.closedRangeBounds(n.Arguments[0]); ok {
-					if callback, ok := arg.(*syntax.Lambda); ok && len(callback.Parameters) == 2 {
-						callbackBounds = map[int]decider.Interval{1: bounds}
-					}
-				}
-			}
-			var av Expr
-			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
-				av = c.inferExpectedWithBounds(arg, local, parameters[i], callbackBounds)
-			} else {
-				av = c.infer(arg, local)
-			}
-			args = append(args, av)
+		// Infer non-lambda arguments first. Their types can determine callback
+		// parameter types, which lets field access in a lambda see its record.
+		checkArgument := func(i int, arg syntax.Expr, av Expr) {
+			args[i] = av
 			if crosses {
 				if hazard, refused := foreignCallbackHazard(c.u.Resolve(av.Info().Type), holdsTag); refused {
 					c.report(arg.Info().Span, callee.Name, "S19: a function passed to JavaScript cannot leave a typed error, so its Effect must have E never", hazard, nil)
-					continue
+					return
 				}
 			}
 			diagnosticStart := len(c.diagnostics)
@@ -3260,6 +3252,32 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 					c.report(arg.Info().Span, "call", message, nil, nil)
 				}
 			}
+		}
+		for i, arg := range n.Arguments {
+			if lambdaArgs[i] != nil {
+				continue
+			}
+			args[i] = c.infer(arg, local)
+			checkArgument(i, arg, args[i])
+		}
+		for i, arg := range n.Arguments {
+			if lambdaArgs[i] == nil {
+				continue
+			}
+			var callbackBounds map[int]decider.Interval
+			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+				if bounds, ok := c.closedRangeBounds(n.Arguments[0]); ok {
+					if callback := lambdaArgs[i]; callback != nil && len(callback.Parameters) == 2 {
+						callbackBounds = map[int]decider.Interval{1: bounds}
+					}
+				}
+			}
+			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+				args[i] = c.inferExpectedWithBounds(arg, local, parameters[i], callbackBounds)
+			} else {
+				args[i] = c.inferExpected(arg, local, parameters[i])
+			}
+			checkArgument(i, arg, args[i])
 		}
 		if precondition := function.Precondition(); precondition != nil {
 			c.dischargePrecondition(n, precondition, local)
@@ -3447,7 +3465,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
 			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 		}
-		row := types.Member(n.Field, out, c.freshRow())
+		row := types.Record(types.Member(n.Field, out, c.freshRow()))
 		if !c.unify(n.Span, n.Field, v.Info().Type, row) {
 			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
 		}

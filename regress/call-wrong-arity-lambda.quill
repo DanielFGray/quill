@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: call-wrong-arity-lambda
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing argument 2
+-- feature: calls
+-- role: must-reject
+apply : (int -> int, int) -> int = (f, x) -> f(x)
+tooFew = apply(x -> x)
+tooMany = apply(x -> x, 1, y -> y)
