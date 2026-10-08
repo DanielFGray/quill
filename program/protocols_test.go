@@ -49,6 +49,16 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 			t.Fatalf("%s dictionary parameters = %#v, want %s", name, binding.Dictionaries, protocol)
 		}
 	}
+	foldM, ok := bindings["foldM"]
+	if !ok {
+		t.Fatalf("missing generic binding foldM")
+	}
+	// The annotation declares exactly Foldable and Monad; Monad's `requires
+	// Functor` elaborates to a projection from the Monad dictionary, not a third
+	// parameter. resolvePredicates sorts by protocol name.
+	if len(foldM.Dictionaries) != 2 || foldM.Dictionaries[0].Protocol != "Foldable" || foldM.Dictionaries[1].Protocol != "Monad" {
+		t.Fatalf("foldM dictionary parameters = %#v, want exactly [Foldable, Monad]", foldM.Dictionaries)
+	}
 	if source := findProtocolDictionary(bindings["optionTotal"].Value, "Foldable"); source != "Foldable/Option" {
 		t.Fatalf("Option fold dictionary = %q", source)
 	}
@@ -57,6 +67,45 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 	}
 	if source := findProtocolDictionary(bindings["treeTotal"].Value, "Foldable"); source != "Foldable/Tree" {
 		t.Fatalf("Tree fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayTotal"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array mapped fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Functor"); source != "Functor/Array" {
+		t.Fatalf("Array mapped functor dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["optionFoldM"].Value, "Foldable"); source != "Foldable/Option" {
+		t.Fatalf("Option foldM fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["optionFoldM"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Option foldM monad dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldM"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array foldM fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldM"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array foldM monad dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldMNone"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array foldMNone fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldMNone"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array foldMNone monad dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["resultFoldM"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Result foldM fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["resultFoldM"].Value, "Monad"); source != "Monad/Result" {
+		t.Fatalf("Result foldM monad dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldMEmpty"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array foldMEmpty fold dictionary = %q", source)
+	}
+	if source := findProtocolDictionary(bindings["arrayFoldMEmpty"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array foldMEmpty monad dictionary = %q", source)
 	}
 	for _, implementation := range program.Implementations {
 		if implementation.Protocol == "Show" && strings.HasPrefix(types.Print(implementation.Head), "Result<") {
@@ -141,6 +190,8 @@ const [effectValue, effectOk] = (await Run(p.effectPair)).value();
 console.log(JSON.stringify([
   p.optionTotal, p.resultTotal, p.treeTotal,
   p.optionMappedTotal, p.resultMappedTotal, p.treeMappedTotal,
+  p.arrayTotal, p.arrayMappedTotal, p.optionFoldM, p.arrayFoldM,
+  p.arrayFoldMNone, p.resultFoldM, p.arrayFoldMEmpty,
   p.optionPair, p.resultPair, p.projectedOption,
   effectValue, effectOk, p.nestedEqual, p.firstClassNestedEqual,
   p.nestedDescription, p.resultDescription
@@ -153,7 +204,7 @@ console.log(JSON.stringify([
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
-	const want = `[7,11,49,6,10,46,{"_tag":"Some","value":{"left":"left","right":29}},{"_tag":"Success","value":{"left":"right","right":31}},{"_tag":"Some","value":4},{"left":"effect","right":37},true,true,true,"Some(Fork(Tip(left), Tip(right)))","Failure(missing)"]`
+	const want = `[7,11,49,6,10,46,6,12,{"_tag":"Some","value":5},{"_tag":"Some","value":6},{"_tag":"None"},{"_tag":"Success","value":6},{"_tag":"Some","value":0},{"_tag":"Some","value":{"left":"left","right":29}},{"_tag":"Success","value":{"left":"right","right":31}},{"_tag":"Some","value":4},{"left":"effect","right":37},true,true,true,"Some(Fork(Tip(left), Tip(right)))","Failure(missing)"]`
 	if got := strings.TrimSpace(string(output)); got != want {
 		t.Fatalf("protocol program result = %s, want %s", got, want)
 	}

@@ -88,6 +88,14 @@ implement Foldable<Tree> {
   }
 }
 
+implement Functor<Array> {
+  map = (f, values) -> Array.map(values, f)
+}
+
+implement Foldable<Array> {
+  fold = (step, initial, values) -> Array.fold(values, initial, step)
+}
+
 implement Functor<Effect<requirements, errors>> {
   map = (f, effect) -> do {
     value <- effect,
@@ -118,6 +126,16 @@ sequencePair = (first, second) -> Monad.flatMap(
 
 mapAfterPure = (value, f) -> Functor.map(f, Monad.pure(value))
 
+-- foldM threads a Monad through a Foldable: the accumulator is an effect, and
+-- each element folds by flatMapping the step over that effect. It folds
+-- strictly - every element is visited when the fold builds - and short-circuit
+-- happens later, when the monad runs, through flatMap.
+foldM : (Monad<m>, Foldable<f>) => ((b, a) -> m<b>, b, f<a>) -> m<b> = (step, initial, values) -> Foldable.fold(
+  (acc, value) -> Monad.flatMap(result -> step(result, value), acc),
+  Monad.pure(initial),
+  values
+)
+
 optionTotal = sum(Some { value: 7 })
 resultTotal = sum(Success { value: 11 })
 treeTotal = sum(Fork {
@@ -128,6 +146,14 @@ treeTotal = sum(Fork {
 optionMappedTotal = mapThenFold(value -> value * 2, 0, Some { value: 3 })
 resultMappedTotal = mapThenFold(value -> value * 2, 0, Success { value: 5 })
 treeMappedTotal = mapThenFold(value -> value * 2, 0, Tip { value: 23 })
+
+arrayTotal = sum([1, 2, 3])
+arrayMappedTotal = mapThenFold(value -> value * 2, 0, [1, 2, 3])
+optionFoldM = foldM((acc, value) -> Some { value: acc + value }, 0, Some { value: 5 })
+arrayFoldM = foldM((acc, value) -> Some { value: acc + value }, 0, [1, 2, 3])
+arrayFoldMNone = foldM((acc, value) -> if value == 2 then None else Some { value: acc + value }, 0, [1, 2, 3])
+resultFoldM = foldM((acc, value) -> Success { value: acc + value }, 0, [1, 2, 3])
+arrayFoldMEmpty = foldM((acc, value) -> Some { value: acc + value }, 0, [])
 
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })
