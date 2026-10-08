@@ -423,7 +423,10 @@ that the checker knows to hold at a point in the program.
    Refinement Types with Inference" (arXiv 2607.00824).
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
-   refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`.
+   refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
+   nominality and invariance belong to named refinements. An inline refinement — a [result
+   fact](#result-facts) `bool where b -> b => P`, or a [proof](#proof-values) `Proof<P>` — is
+   structural: its identity is its predicate, and it is checked by implication, never unified.
    The subtype rule lives in one place, _flow_. Every point where a value meets an
    expected type goes through it: an argument, a declared binding type, a branch, a
    field, an element and a result. Flow lets a refined value widen to its base. Any
