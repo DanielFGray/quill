@@ -340,12 +340,12 @@ as a record type and its implementation as a record value.
 
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
-Eq<Option<a>>`. Generic operations are called bare, with their data argument last:
-`map(f, xs)`.
+Eq<Option<a>>`. Generic operations are called bare, with their data argument
+[first](#data-first): `map(xs, f)`.
 
 <a id="bare-method-binding"></a>There is no form that imports a method. Declare a
 generic operation as a top-level binding with a constrained signature, for example
-`map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map`. Without a signature,
+`map : (Functor<f>) => (f<a>, a -> b) -> f<b> = Functor.map`. Without a signature,
 `map = Functor.map` is a value binding, which is not generalised, and the diagnostic says
 "add a signature or a parameter".
 
@@ -823,13 +823,35 @@ workarounds](#effect-ts-in-the-language) for TypeScript's grammar.
    wrong count is an error that names the missing or the extra argument. `f(a)(b)` calls
    the function that `f(a)` returns. A function of no parameters takes `unit` and is
    called as `f()`. Application by juxtaposition does not exist.
-3. <a id="no-partial-application"></a>**No partial application form.** A lambda states
-   it: `x -> add(1, x)`. A capture form, such as Gleam's `add(1, _)`, is settled
-   together with the other uses of `_`.
+3. <a id="capture"></a>**Capture.** `add(1, _)` is the lambda `x -> add(1, x)`. A
+   capture holds one `_`, written directly in a call's argument list, as in [Gleam's
+   function captures](https://tour.gleam.run/functions/function-captures/). A call
+   that leaves out an argument without `_` is still the wrong-count error. A `_` in a
+   pattern or a type is not a capture.
 4. <a id="data-first"></a>**Data first.** A function's main operand is its first
-   parameter: `Array.map(xs, f)`, `Map.get(m, k, fallback)`, so a pipeline that passes
-   its left side as the first argument reads in order (Gleam, Elixir, Roc).
-5. **Emission.** The type's arity is the [JavaScript arity](#arity-from-type).
+   parameter: `Array.map(xs, f)`, `Map.get(m, k, fallback)`, and the generic
+   operations: `map(xs, f)`. Data first lets the checker learn the data's type before
+   it reads the lambda, which a type-directed field access needs, and it puts a long
+   lambda last.
+5. <a id="pipe"></a>**The pipe is syntax.** `x |> f(a)` is `f(x, a)`: the pipe puts its
+   left side first. `x |> f(a, _)` puts it where the `_` is. The parser rewrites both
+   to a plain call, so a pipe costs nothing. With [capture](#capture), every function
+   has both of Effect's calling conventions at compile time: `map(xs, f)`, `xs |>
+   map(f)`, and the value `map(_, f)`.
+6. **Emission.** The type's arity is the [JavaScript arity](#arity-from-type).
+
+The pipe is syntax because no function can do its job: putting a value into an argument
+list needs partial application, and a library operator costs a call. In Gleam, Elixir
+and Roc the pipe is syntax that passes the left side first
+([Gleam's pipelines](https://tour.gleam.run/functions/pipelines/)). Effect-TS writes
+each combinator twice to get both conventions: the
+[effect-ts spike](../spike/effect-ts/WORKAROUNDS.md) counted 1170 data-last overload
+sites in `packages/effect/src` at effect@4.0.0, and `Function.dual` throws for a
+function of one argument.
+
+A capture is a lambda, so none of the costs of currying below apply to it: the call
+inside the lambda supplies every argument, a `requires` clause applies at that call,
+the lambda names its parameter, and no arity test runs.
 
 Currying caused friction in every feature that met it: a wrong argument was reported as
 two function types that failed to unify, a [`requires`](#preconditions) clause had no
@@ -877,14 +899,25 @@ generalised (`doc/grammar.md`, the value restriction).
 
 ### Operators
 
-- Declared symbol operators (`|>`, `<>`, `.*`) are made of punctuation only. A module
-  may export operators (see [the prelude](#prelude)), and an importer sees what a
-  module exports.
+- A declared operator is a name for a named function, with a fixity: `infixl 6 <> =
+  append`. Its symbol is made of punctuation only. It emits as a direct call of the
+  function, so it costs what the call costs.
+- An operator crosses a module boundary only by name: `import "./vec" { (<>) }`.
 - A function of two parameters may be used infix with backticks: ``a `max` b`` is
   `max(a, b)`, as in Haskell. The default fixity is left-associative at one level, and
-  a fixity declaration may change it.
-- A bare word is never infix. The reserved words [`and`, `or`, `not`](#boolean-words)
-  and `div` are the only words that are infix without backticks.
+  a fixity declaration may change it: `infixl 7 div`.
+- A bare word is never infix. [`and`, `or` and `not`](#boolean-words) are the only
+  words that act as operators without backticks. Integer division is the core function
+  `div`, written ``a `div` b``.
+- [`|>`](#pipe) is syntax, not a declared operator.
+
+The word name gives each operator a name to search for and to call in a pipe. Requiring
+the import to name the operator keeps a reader able to find where each symbol comes
+from. Elm 0.19 removed user-defined operators so that every function has "a human
+readable name that explains what it is meant to do"
+([Elm 0.19 upgrade notes](https://github.com/elm/compiler/blob/master/docs/upgrade-instructions/0.19.0.md#removed-user-defined-operators));
+the word name meets that reason and keeps the operator. The alias form is PureScript's
+fixity declaration ([PureScript syntax: binary operators](https://github.com/purescript/documentation/blob/master/language/Syntax.md)).
 
 <a id="let-in"></a>
 
@@ -911,10 +944,10 @@ rec`](#let-rec).
    specification, 2013). They are ordinary types, through the [operator
    protocols](#operator-protocols). **Unsourced:** what `int` does past 2^53. A
    program that overflows it, and the cost of a check, settle it.
-2. Every operator goes through an operator protocol. Integer `div` and `%` (truncating)
-   work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
+2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
+   (truncating) work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
-3. `BigInt` is a prelude type: a JavaScript bigint, with literals such as `123n` and an
+3. `BigInt` is a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
    explicit conversion from int.
 4. `if c then a else b` is sugar for a match on a bool, and `else` is mandatory.
 
@@ -926,7 +959,7 @@ rec`](#let-rec).
 short-circuit, and no protocol overloads them, because no protocol can keep
 short-circuit evaluation; Rust's `std::ops` has no trait for `&&` or `||` for the same
 reason. They are
-[core language items](#prelude), because short-circuit evaluation is control flow, as
+[core language items](#core), because short-circuit evaluation is control flow, as
 `if` and `match` are. Lazy (by-name) parameters wait until a program other than `and`
 and `or` needs them, because a function form costs a thunk per call.
 
@@ -979,17 +1012,55 @@ than `not`, so `0..n+1` is `0..(n+1)`.
 
 <a id="prelude"></a>
 
-### The prelude is an ordinary module that a program may omit or replace
+### The compiler knows a core, and a file imports its prelude
 
-`|>` is a prelude operator. The compiler knows only a _core_: the declarations that
-syntax or the host boundary gives meaning to, marked as language items. The core holds
-the literal types, Array, Effect, `ok`, `err`, JsError, `and`, `or`, `not`, and
-the protocols that syntax calls: the operators, `==`, `do`, and the element protocol of
-[markup](#markup). A match on an effect's failures is syntax, not a function. The
-grammar's section on the initial environment and `internal/syntax/prelude.go` fix the
-names in scope. Sources: Rust's [lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html), [`no_std`](https://doc.rust-lang.org/stable/reference/names/preludes.html) and [`no_core`](https://rustc-dev-guide.rust-lang.org/lang-items.html); Haskell's
-[NoImplicitPrelude and RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html); [PureScript](https://www.purescript.org/); the default imports of [Gleam](https://gleam.run/) and
-Elm.
+1. <a id="core"></a>**The core.** The compiler knows only the declarations that syntax
+   or the host boundary gives meaning to. They are one fixed module, `core.quill`,
+   written in Quill and embedded in the compiler, with foreign members for the runtime
+   kernels. Every file sees the core, and no program replaces it. It holds:
+   - the literal types `int`, `float`, `string`, `bool`, `unit`, `bytes`, `BigInt` and
+     `never`, and `true` and `false`;
+   - Array, with its kernels `length`, `at` and `fold`; `Seq` and its `fold`;
+   - Effect, `ok`, `err`, `Exit` and `acquireRelease`;
+   - `Unknown` and `JsError`, which the FFI needs; `proof`;
+   - `and`, `or` and `not`;
+   - the protocols that syntax calls: Add, Sub, Mul, Div, Neg, Append, Eq, Ord, Monad and
+     the Functor it requires, and the element protocol of [markup](#markup), with their
+     implementations for core types; and `div`.
+
+   A match on an effect's failures is syntax, not a function.
+2. **Syntax resolves by identity.** `+`, `==`, `do`, a literal and markup resolve to the
+   core declaration itself, not to a name in scope. So membership in the core is what
+   marks a language item, and no attribute marks one. Every literal type is in the core,
+   so literal syntax binds in every file.
+3. **Protocols are the way to extend syntax.** A program gives `+`, `==`, `do` or markup
+   a meaning for its own type by implementing the protocol. It cannot rebind the name.
+4. <a id="prelude-module"></a>**The prelude is an ordinary module.** `quill/prelude`
+   holds Option, Result, `Array.get` (written over `at`, with the bound proved),
+   `Array.map`, Ref, Map, Foldable and the generic operations. A file imports it as it
+   imports any module: `import "quill/prelude"`. A file that imports another module
+   instead has replaced the prelude, and a file that imports neither has none. The core
+   uses nothing from the prelude.
+5. <a id="import-all"></a>**An import without braces brings every public name.** A local
+   declaration, or an import that names the item, wins over it. When two imports without
+   braces bring one name, a use of that name is an error and the imports are not, as in
+   [Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html).
+6. **Implementations are keyed by declaration identity,** not by name, so a program's
+   own Option and the prelude's Option are two types, each with its own implementations.
+7. **Cost.** A core kernel keeps its direct emission. A prelude function emits one call,
+   as the runtime helper behind Option's functions does today. **Unsourced:** the emitted
+   corpus before and after the prelude moves into Quill settles it, and so does the
+   compile time that an implicit prelude would add.
+
+Rust marks each language item with `#[lang]` because `no_core` lets any crate supply
+them ([lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html)). Quill's core
+is fixed, so the module is the mark. GHC's
+[RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html)
+binds syntax to whatever name is in scope. Quill rejects it: the protocols already
+extend syntax, and a second way would stop the emitter from knowing that `+` at int is
+JavaScript's `+`. The explicit import is PureScript's: the compiler gives each module
+only [`Prim`](https://pursuit.purescript.org/builtins/docs/Prim), and the module writes
+`import Prelude`.
 
 <a id="markup"></a>
 
@@ -998,10 +1069,11 @@ Elm.
 Quill has JSX-style markup, and the compiler knows nothing about reactivity.
 
 1. <a id="markup-templates"></a>**Template plus holes.** A markup tree becomes one call
-   of the element protocol in scope, with its static HTML and its holes:
+   of the element protocol, with its static HTML and its holes:
    `template("<button>Clicked <!> times</button>", [count])`. A library can then clone a
-   prebuilt template, which is where Solid's speed comes from. The element protocol is a
-   [language item](#prelude), so a program may supply its own.
+   prebuilt template, which is where Solid's speed comes from. The element protocol is in
+   the [core](#core), and a rendering library implements it, so a program may supply its
+   own renderer.
 2. **A hole goes through a protocol that the library defines.** The library's
    implementation for a type decides whether a hole is live or static. A run-once
    library binds `Atom<a>` to its DOM position and writes an int once. At a known type,
@@ -1406,6 +1478,11 @@ resolves statically: int and float emit `a + b`, and a user type emits a direct 
 compiler specialises constrained functions for each type where it can, so numeric code
 does not pay for dictionary passing. A single Num class, as in Haskell, would force a
 type to implement every operator to get one.
+
+`++` goes through Append, so strings, arrays and a program's own types join with one
+operator. At string it emits `a + b`. This is PureScript's
+[Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup),
+under the name of what it does.
 
 ---
 

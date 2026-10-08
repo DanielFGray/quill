@@ -124,14 +124,23 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **GHC StrictData** — strict data by default.
 - **PureScript, Idris 2, Koka, OCaml, Scala** — strict by default.
 
-### Modular prelude ([prelude](doc/design.md#prelude))
-- **Rust [lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html), [no_std](https://doc.rust-lang.org/stable/reference/names/preludes.html)/[no_core](https://rustc-dev-guide.rust-lang.org/lang-items.html)** — modular prelude.
-- **Haskell [NoImplicitPrelude/RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html)** — modular prelude.
-- **[PureScript](https://www.purescript.org/)** — modular prelude.
-- **[Gleam](https://gleam.run/)/[Elm](https://guide.elm-lang.org/webapps/navigation) default imports** — modular prelude.
+### Core and prelude ([prelude](doc/design.md#prelude), [core](doc/design.md#core))
+- **Rust [lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html)** — the compiler knows a fixed set of items that syntax refers to.
+- **Haskell [RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html)** — the rejected alternative: syntax binds to the name in scope.
+- **PureScript [`Prim`](https://pursuit.purescript.org/builtins/docs/Prim)** — the compiler gives only `Prim`, and each module imports its prelude.
+- **[Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html)** — a name clash between imports is an error at the use, not at the import.
+
+### Pipe and capture ([pipe](doc/design.md#pipe), [capture](doc/design.md#capture))
+- **Gleam [pipelines](https://tour.gleam.run/functions/pipelines/) and [function captures](https://tour.gleam.run/functions/function-captures/)** — a pipe that passes its left side first, and a one-hole capture.
+- **[Effect-TS `Function.dual`](https://github.com/Effect-TS/effect/blob/main/packages/effect/src/Function.ts)** — both calling conventions, which Quill gets at compile time.
+
+### Declared operators ([operators](doc/design.md#operators))
+- **[PureScript fixity declarations](https://github.com/purescript/documentation/blob/master/language/Syntax.md)** — an operator is an alias for a named function.
+- **[Elm 0.19](https://github.com/elm/compiler/blob/master/docs/upgrade-instructions/0.19.0.md#removed-user-defined-operators)** — removed user-defined operators so every function has a readable name; Quill keeps the operator and requires the name.
 
 ### Operator protocols per operator ([operator-protocols](doc/design.md#operator-protocols))
 - **Rust** — operator protocols per operator.
+- **PureScript [Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup)** — one protocol for joining, here named Append.
 
 ### Do-block emission as generators ([do-as-generator](doc/design.md#do-as-generator))
 - **Effect.gen** — do-block emission as generators.
