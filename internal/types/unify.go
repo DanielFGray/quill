@@ -337,7 +337,10 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 				return err
 			}
 		}
-		return u.unify(left.Result(), o.Result())
+		if err := u.unify(left.Result(), o.Result()); err != nil {
+			return err
+		}
+		return u.unifyPreconditions(left.precondition, o.precondition)
 	case Primitive:
 		o, ok := right.(Primitive)
 		if !ok {
@@ -360,6 +363,23 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 // either side means that side cannot be shared, so the pair is never remembered.
 type pairKey struct {
 	left, right any
+}
+
+// unifyPreconditions unifies the `requires` demands of two function types. A
+// function with a precondition and one without do not unify: the precondition is
+// part of the type, so treating them as one would drop a demand an alias must
+// inherit (design.md#preconditions).
+func (u *Unifier) unifyPreconditions(a, b *Precondition) error {
+	if a == nil && b == nil {
+		return nil
+	}
+	if a == nil || b == nil {
+		return u.mismatch("one function has a requires clause and the other does not")
+	}
+	if !equalPrecondition(a, b) {
+		return u.mismatch("requires clauses differ")
+	}
+	return nil
 }
 
 // unifyVar binds a type variable to what it is being unified with.

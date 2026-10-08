@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refine-array-at-alias-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: index -1 needs 0 <= -1 and -1 < Array.length(xs)
+-- note: The Array.at precondition travels with an alias, so an out-of-bounds index is refused at the inner call.
+
+get = Array.at
+read = xs -> get(xs, -1)

@@ -337,7 +337,7 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 		return &Update{ExprInfo: n.ExprInfo, Base: uniquify(n.Base, env, protected, fresh), Fields: fields}
 	case *Select:
 		return &Select{ExprInfo: n.ExprInfo, Value: uniquify(n.Value, env, protected, fresh),
-			Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel, Demand: n.Demand}
+			Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
 	case *Unary:
 		return &Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: uniquify(n.Operand, env, protected, fresh)}
 	case *Binary:
@@ -537,7 +537,7 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 		return &Update{ExprInfo: n.ExprInfo, Base: resolveAliases(n.Base, scope, members), Fields: fields}
 	case *Select:
 		return &Select{ExprInfo: n.ExprInfo, Value: resolveAliases(n.Value, scope, members),
-			Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel, Demand: n.Demand}
+			Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
 	case *Unary:
 		return &Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: resolveAliases(n.Operand, scope, members)}
 	case *Binary:

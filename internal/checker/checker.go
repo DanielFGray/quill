@@ -102,7 +102,6 @@ type Select struct {
 	Field        string
 	Protocol     string
 	ServiceLabel string
-	Demand       syntax.Expr
 }
 type Unary struct {
 	ExprInfo
@@ -353,7 +352,6 @@ type Checker struct {
 	bounds                  map[string]decider.Interval
 	bindings                decider.Bindings
 	bindingSeq              int
-	arrayAtDemand           syntax.Expr
 }
 
 type serviceInfo struct {
@@ -600,6 +598,123 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds, c.bindings) == decider.True
 }
 
+// dischargePrecondition checks a function's `requires` demand at a call
+// (design.md#preconditions). It substitutes the call's arguments for the
+// precondition's parameter names and asks the decider, using the binding
+// identities the checker recorded rather than name text.
+func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Precondition) {
+	args := make(map[string]syntax.Expr, len(precondition.Params))
+	for i, name := range precondition.Params {
+		if i < len(n.Arguments) {
+			args[name] = n.Arguments[i]
+		}
+	}
+	predicate := predicateToSyntax(precondition.Predicate, args)
+	if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) == decider.True {
+		return
+	}
+	replace := make(map[string]string, len(precondition.Params))
+	for i, name := range precondition.Params {
+		if i < len(n.Arguments) {
+			replace[name] = c.argumentText(n.Arguments[i])
+		}
+	}
+	// The precondition bounds one parameter, named last; the message says which
+	// and prints the demand with the call's own arguments in place of the names.
+	indexName := precondition.Params[len(precondition.Params)-1]
+	c.report(
+		n.Arguments[len(precondition.Params)-1].Info().Span,
+		c.preconditionCalleeName(n.Function),
+		"index "+replace[indexName]+" needs "+types.PredicateString(precondition.Predicate, replace)+"; the checker cannot prove this bound",
+		nil, nil,
+	)
+}
+
+// predicateToSyntax converts a precondition predicate to a syntax expression,
+// replacing each parameter name with the call argument that stands for it. The
+// argument expressions keep their own binding identities, so the decider
+// compares names by binding, not spelling.
+func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) syntax.Expr {
+	switch p := pred.(type) {
+	case types.PredName:
+		if arg, ok := args[p.Name]; ok {
+			return arg
+		}
+		return &syntax.Name{Text: p.Name}
+	case types.PredInt:
+		return &syntax.Literal{Kind: syntax.IntLit, Value: p.Text}
+	case types.PredUnary:
+		return &syntax.Unary{Operator: predicateOp(p.Op), Operand: predicateToSyntax(p.Operand, args)}
+	case types.PredBinary:
+		return &syntax.Binary{Operator: predicateOp(p.Op), Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
+	case types.PredSelect:
+		return &syntax.Select{Value: predicateToSyntax(p.Value, args), Field: p.Field}
+	case types.PredCall:
+		arguments := make([]syntax.Expr, len(p.Arguments))
+		for i, argument := range p.Arguments {
+			arguments[i] = predicateToSyntax(argument, args)
+		}
+		return &syntax.Call{Function: predicateToSyntax(p.Function, args), Arguments: arguments}
+	}
+	return nil
+}
+
+// predicateOp maps a precondition operator string to its syntax token kind.
+func predicateOp(op string) syntax.Kind {
+	switch op {
+	case "and":
+		return syntax.And
+	case "or":
+		return syntax.Or
+	case "not":
+		return syntax.Not
+	case "==":
+		return syntax.Equal
+	case "!=":
+		return syntax.NotEqual
+	case "<":
+		return syntax.Less
+	case "<=":
+		return syntax.LessEqual
+	case ">":
+		return syntax.Greater
+	case ">=":
+		return syntax.GreaterEqual
+	case "+":
+		return syntax.Plus
+	case "-":
+		return syntax.Minus
+	case "*":
+		return syntax.Star
+	}
+	return syntax.Invalid
+}
+
+// argumentText names a call argument in a diagnostic: its source text when the
+// span is readable, else the name or literal it is.
+func (c *Checker) argumentText(argument syntax.Expr) string {
+	if text := c.sourceSlice(argument.Info().Span); text != "" {
+		return text
+	}
+	naming, _ := c.valueText(argument)
+	return naming
+}
+
+// preconditionCalleeName names the function a call discharges a precondition
+// for, as the reader wrote it: `Array.at` for a direct call, `get` for an alias.
+func (c *Checker) preconditionCalleeName(function syntax.Expr) string {
+	switch function := function.(type) {
+	case *syntax.Name:
+		return function.Text
+	case *syntax.Select:
+		if base, ok := function.Value.(*syntax.Name); ok {
+			return base.Text + "." + function.Field
+		}
+		return function.Field
+	}
+	return c.callName(function)
+}
+
 func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
 	r, ok := c.u.Resolve(t).(types.Refined)
 	if !ok {
@@ -687,16 +802,6 @@ func (c *Checker) seqType(element types.Type) types.Type {
 	return types.Apply{Con: types.NewCon("Seq", types.Param{Name: "a"}), Args: []types.Type{element}}
 }
 func (c *Checker) installBuiltins() {
-	demandFile, demandDiagnostics := syntax.Parse("builtin/Array.at", "type ArrayAtDemand = int where i -> 0 <= i and i < Array.length(xs)")
-	if len(demandDiagnostics) != 0 {
-		panic("the Array.at demand does not parse: " + demandDiagnostics[0].Message)
-	}
-	for _, declaration := range demandFile.Declarations {
-		if refined, ok := declaration.(*syntax.RefinedDecl); ok {
-			c.arrayAtDemand = refined.Predicate
-			break
-		}
-	}
 	refParameter := types.Param{}
 	c.typeParams["Ref"] = []types.Param{refParameter}
 	c.names["Ref"] = true
@@ -741,14 +846,24 @@ func (c *Checker) installBuiltins() {
 	c.typeParams[types.Array.Name] = types.Array.Params
 	c.names[types.Array.Name] = true
 	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
-	// Array.at keeps an int parameter because its bound depends on the first
-	// argument. The shared decider checks its builtin demand at each call.
+	// Array.at carries a precondition on its function type (design.md#preconditions):
+	// the index must be in bounds. The predicate names the two parameters, so an
+	// alias such as `get = Array.at` inherits the demand and a call through it is
+	// discharged by the decider from the type, not by a demand pinned to the
+	// selection node.
+	arrayAt := types.Function([]types.Type{array, types.Int}, arrayElement).WithPrecondition(
+		[]string{"xs", "i"},
+		types.PredBinary{
+			Op:    "and",
+			Left:  types.PredBinary{Op: "<=", Left: types.PredInt{Text: "0"}, Right: types.PredName{Name: "i"}},
+			Right: types.PredBinary{Op: "<", Left: types.PredName{Name: "i"}, Right: types.PredCall{Function: types.PredSelect{Value: types.PredName{Name: "Array"}, Field: "length"}, Arguments: []types.PredicateExpr{types.PredName{Name: "xs"}}}},
+		})
 	c.env[types.Array.Name] = types.Record(types.Row(
 		types.Entry{Label: "fold", Type: types.Function([]types.Type{array, arrayAccumulator, types.Function([]types.Type{arrayAccumulator, arrayElement}, arrayAccumulator)}, arrayAccumulator)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
 		types.Entry{Label: "length", Type: types.Function([]types.Type{array}, types.Int)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
-		types.Entry{Label: "at", Type: types.Function([]types.Type{array, types.Int}, arrayElement)},
+		types.Entry{Label: "at", Type: arrayAt},
 	))
 	// Seq is a lazy sequence. A closed range `0..n` (P37h) is the one built-in
 	// producer, and Seq.fold is the only consumer: it compiles to a JavaScript
@@ -2477,16 +2592,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				}
 			}
 		}
-		if selected, ok := fn.(*Select); ok && selected.Demand != nil && len(n.Arguments) == 2 {
-			predicate := decider.Substitute(selected.Demand, map[string]syntax.Expr{
-				"xs": n.Arguments[0],
-				"i":  n.Arguments[1],
-			})
-			if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) != decider.True {
-				indexText, _ := c.valueText(n.Arguments[1])
-				arrayText, _ := c.valueText(n.Arguments[0])
-				c.report(n.Arguments[1].Info().Span, "Array.at", "index "+indexText+" needs 0 <= "+indexText+" and "+indexText+" < Array.length("+arrayText+"); the checker cannot prove this bound", nil, nil)
-			}
+		if precondition := function.Precondition(); precondition != nil {
+			c.dischargePrecondition(n, precondition)
 		}
 		return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 	case *syntax.Construct:
@@ -2655,14 +2762,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		if row, ok := resolved.(types.RowExtend); ok {
 			for {
 				if row.Label == n.Field {
-					var demand syntax.Expr
-					if qualifier, ok := n.Value.(*syntax.Name); ok && qualifier.Text == types.Array.Name && n.Field == "at" {
-						_, shadowed := local[qualifier.Text]
-						if !shadowed {
-							demand = c.arrayAtDemand
-						}
-					}
-					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field, Demand: demand}
+					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field}
 				}
 				tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
 				if !ok {

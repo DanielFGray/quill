@@ -162,6 +162,9 @@ func (p *printer) typeString(t Type, need int) string {
 			b.WriteString(p.typeString(t.Result(), precArrow))
 			form = b.String()
 		}
+		if precondition := t.Precondition(); precondition != nil {
+			form += " requires " + PredicateString(precondition.Predicate, nil)
+		}
 		return parenthesise(form, precArrow, need)
 	}
 	// Type is closed, so no other case exists. The printer still has to return
@@ -285,4 +288,32 @@ func (p *printer) variableName(name string) string {
 	p.aliases[name] = alias
 	p.usedAliases[alias] = true
 	return alias
+}
+
+// PredicateString renders a precondition predicate as Quill source. replace maps
+// a parameter name to the text that stands for it at a call; a name not in
+// replace prints as itself. A nil replace renders the predicate as declared.
+func PredicateString(pred PredicateExpr, replace map[string]string) string {
+	switch p := pred.(type) {
+	case PredName:
+		if text, ok := replace[p.Name]; ok {
+			return text
+		}
+		return p.Name
+	case PredInt:
+		return p.Text
+	case PredUnary:
+		return p.Op + parenthesise(PredicateString(p.Operand, replace), precApply, precApply)
+	case PredBinary:
+		return PredicateString(p.Left, replace) + " " + p.Op + " " + PredicateString(p.Right, replace)
+	case PredSelect:
+		return PredicateString(p.Value, replace) + "." + p.Field
+	case PredCall:
+		arguments := make([]string, len(p.Arguments))
+		for i, argument := range p.Arguments {
+			arguments[i] = PredicateString(argument, replace)
+		}
+		return PredicateString(p.Function, replace) + "(" + strings.Join(arguments, ", ") + ")"
+	}
+	return "<precondition>"
 }

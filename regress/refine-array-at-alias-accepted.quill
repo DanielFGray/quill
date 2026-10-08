@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refine-array-at-alias-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: An alias of Array.at inherits the precondition, so a range-fold index is still proved through the alias.
+
+get = Array.at
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))

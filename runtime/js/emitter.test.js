@@ -41,6 +41,11 @@ test('get is a bounds check with no index below zero counted from the end', () =
   assert.deepEqual(array.get([], 0), { _tag: 'None' });
 });
 
+test('at reads an index with no check, because the precondition was proved at the call site', () => {
+  assert.equal(array.at([7, 8], 0), 7);
+  assert.equal(array.at([7, 8], 1), 8);
+});
+
 // fold is a loop, so a long array must finish where a recursion would overflow
 // the JavaScript stack. The length is a constant here because the test is about
 // the loop and not about memory use.

@@ -84,3 +84,37 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatalf("got %s, want 15", out)
 	}
 }
+
+// An alias `get = Array.at` is a value use, so it references the first-class
+// runtime Array.at rather than lowering to a direct index, and it still runs
+// through the alias with a proved index (design.md#preconditions).
+func TestArrayAtAliasReferencesRuntimeFunctionUnderNode(t *testing.T) {
+	program := checkSource(t, "array-at-alias.quill", `
+get = Array.at
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
+main = succeed(sum([4, 5, 6]))
+`)
+	source := Emit(program, absRuntime(t))
+	if !strings.Contains(source, "export const get = Array.at;") {
+		t.Fatalf("the alias must reference the runtime Array.at, emitted:\n%s", source)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('Array.at alias program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if string(out) != "15" {
+		t.Fatalf("got %s, want 15", out)
+	}
+}

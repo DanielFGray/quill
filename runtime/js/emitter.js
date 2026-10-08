@@ -30,6 +30,10 @@ const array = {
   get: (xs, i) => i < 0 || i >= xs.length
     ? { _tag: "None" }
     : { _tag: "Some", value: xs[i] },
+  // at is unchecked: the static precondition on its index is discharged at the
+  // call site (design.md#preconditions), so an alias such as `get = Array.at`
+  // references this function and reads xs[i] directly.
+  at: (xs, i) => xs[i],
 };
 
 // fromNullable is the one conversion the boundary performs on a value: a

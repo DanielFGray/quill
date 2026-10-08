@@ -511,6 +511,14 @@ known facts](#implication). An argument that is not a variable is bound first, a
 A-normal form. [Every call supplies every parameter](#one-call-form), so the call is the
 one point where a demand applies.
 
+A precondition is part of the function type, not a proof parameter
+(design.md#proof-values): an alias such as `get = Array.at` inherits it because it is
+in the type, and two function types unify only when their preconditions do. The only
+precondition the language carries today is the `Array.at` builtin's bound
+`0 <= i and i < Array.length(xs)`, discharged by the
+[decider](#refinement-decider) at each call; the `requires` syntax for arbitrary
+functions is a separate later slice.
+
 `requires` is the only form of a demand. On a service member or a foreign declaration,
 it demands the fact of the Quill caller and asks nothing of the host.
 An effectful fact meets this demand as evidence that its check succeeded. The

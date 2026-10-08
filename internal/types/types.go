@@ -172,9 +172,71 @@ func IsRow(t Type) bool {
 type Func struct {
 	parts []Type
 	names []string
+	// precondition is the `requires` demand the function makes of its caller,
+	// or nil when it makes none (design.md#preconditions). It is part of the
+	// function type, so an alias inherits it and two function types unify only
+	// when their preconditions do.
+	precondition *Precondition
 }
 
 func (Func) isType() {}
+
+// Precondition is the demand `requires P` a function makes of its caller at
+// every call (design.md#preconditions). P is a predicate over the function's
+// parameter names, listed in Params in parameter order, so a call substitutes
+// argument i for the name Params[i].
+type Precondition struct {
+	Params    []string
+	Predicate PredicateExpr
+}
+
+// PredicateExpr is a precondition predicate: the fragment the refinement
+// decider can decide (design.md#refinement-decider), built from comparisons,
+// `and`/`or`/`not`, integer arithmetic, parameter names, and calls such as
+// Array.length. It lives here because a precondition is part of a function type,
+// and the types package cannot import the syntax package without a cycle.
+type PredicateExpr interface {
+	isPredicateExpr()
+}
+
+// PredName is a parameter name in a precondition predicate.
+type PredName struct{ Name string }
+
+// PredInt is an integer literal, kept as written.
+type PredInt struct{ Text string }
+
+// PredUnary is `not` or a negation (`-`), with Op one of "not" or "-".
+type PredUnary struct {
+	Op      string
+	Operand PredicateExpr
+}
+
+// PredBinary is a comparison, `and`/`or`, or an arithmetic operation. Op is the
+// operator as Quill source spells it: "and", "or", "==", "!=", "<", "<=", ">",
+// ">=", "+", "-", "*".
+type PredBinary struct {
+	Op          string
+	Left, Right PredicateExpr
+}
+
+// PredSelect is a field read, as in `Array.length`.
+type PredSelect struct {
+	Value PredicateExpr
+	Field string
+}
+
+// PredCall is a call, as in `Array.length(xs)`.
+type PredCall struct {
+	Function  PredicateExpr
+	Arguments []PredicateExpr
+}
+
+func (PredName) isPredicateExpr()   {}
+func (PredInt) isPredicateExpr()    {}
+func (PredUnary) isPredicateExpr()  {}
+func (PredBinary) isPredicateExpr() {}
+func (PredSelect) isPredicateExpr() {}
+func (PredCall) isPredicateExpr()   {}
 
 // Function builds one function type from its parameters and result.
 func Function(parameters []Type, result Type) Func {
@@ -191,15 +253,26 @@ func NamedFunction(parameters []Type, names []string, result Type) Func {
 	return f
 }
 
+// WithPrecondition returns f carrying a `requires` demand over the given
+// parameter names. The names must match f's parameter order: Params[i] is the
+// name the predicate uses for parameter i.
+func (f Func) WithPrecondition(params []string, predicate PredicateExpr) Func {
+	f.precondition = &Precondition{Params: append([]string(nil), params...), Predicate: predicate}
+	return f
+}
+
+// Precondition returns the function's `requires` demand, or nil when it has none.
+func (f Func) Precondition() *Precondition { return f.precondition }
+
 // Map rebuilds the function with with applied to every parameter and to the
-// result, keeping the declared parameter names. It is the one place a walk over
-// every position of a function type lives.
+// result, keeping the declared parameter names and the precondition. It is the
+// one place a walk over every position of a function type lives.
 func (f Func) Map(with func(Type) Type) Func {
 	parts := make([]Type, len(f.parts))
 	for i, part := range f.parts {
 		parts[i] = with(part)
 	}
-	return Func{parts: parts, names: append([]string(nil), f.names...)}
+	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition}
 }
 
 // Parameters returns the parameter types in declaration order.
@@ -554,7 +627,7 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 		return ok && a.Name == o.Name && equal(a.Base, o.Base, seen)
 	case Func:
 		o, ok := b.(Func)
-		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen)
+		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen) && equalPrecondition(a.precondition, o.precondition)
 	default:
 		// The only value that reaches here is a nil Type, which is not a type.
 		// Equal answers for it rather than leaving the caller to find out.
@@ -710,4 +783,63 @@ func sameLabels(a, b []string) bool {
 		return len(a) == len(b)
 	}
 	return slices.Equal(a, b)
+}
+
+// equalPrecondition reports whether two preconditions are the same demand. A
+// nil precondition equals only nil. Two preconditions are equal when they name
+// the same parameters, in the same order, and their predicates are equal after
+// renaming each parameter of a to the parameter of b at the same position. A
+// name that is not a parameter (such as Array) compares literally.
+func equalPrecondition(a, b *Precondition) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	if len(a.Params) != len(b.Params) {
+		return false
+	}
+	rename := make(map[string]string, len(a.Params))
+	for i := range a.Params {
+		rename[a.Params[i]] = b.Params[i]
+	}
+	return equalPredicate(a.Predicate, b.Predicate, rename)
+}
+
+// equalPredicate compares two predicate expressions in lockstep. A parameter
+// name of a is renamed to the name of b that stands at the same position.
+func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
+	switch a := a.(type) {
+	case PredName:
+		o, ok := b.(PredName)
+		if !ok {
+			return false
+		}
+		if renamed, found := rename[a.Name]; found {
+			return renamed == o.Name
+		}
+		return a.Name == o.Name
+	case PredInt:
+		o, ok := b.(PredInt)
+		return ok && a.Text == o.Text
+	case PredUnary:
+		o, ok := b.(PredUnary)
+		return ok && a.Op == o.Op && equalPredicate(a.Operand, o.Operand, rename)
+	case PredBinary:
+		o, ok := b.(PredBinary)
+		return ok && a.Op == o.Op && equalPredicate(a.Left, o.Left, rename) && equalPredicate(a.Right, o.Right, rename)
+	case PredSelect:
+		o, ok := b.(PredSelect)
+		return ok && a.Field == o.Field && equalPredicate(a.Value, o.Value, rename)
+	case PredCall:
+		o, ok := b.(PredCall)
+		if !ok || len(a.Arguments) != len(o.Arguments) || !equalPredicate(a.Function, o.Function, rename) {
+			return false
+		}
+		for i := range a.Arguments {
+			if !equalPredicate(a.Arguments[i], o.Arguments[i], rename) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

@@ -139,6 +139,32 @@ read = (xs, i) -> Array.at(xs, i)
 	}
 }
 
+// An alias of Array.at inherits the precondition because it is part of the
+// function type (design.md#preconditions): a call through the alias with an
+// out-of-bounds index is refused at the inner call.
+func TestArrayAtPreconditionSurvivesAliasing(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+get = Array.at
+read = xs -> get(xs, -1)
+`)
+	if !hasDiagnostic(diagnostics, "get", "index -1 needs 0 <= -1 and -1 < Array.length(xs)") {
+		t.Fatalf("an aliased out-of-bounds index must be refused at the inner call: %v", diagnostics)
+	}
+}
+
+// The same alias admits an index the decider proves, so the precondition travels
+// with the alias rather than with the direct Array.at spelling.
+func TestArrayAtAliasProvedByLengthFold(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+get = Array.at
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("an alias must admit a proven index: %v", diagnostics)
+	}
+}
+
 // A closed value enters a refined type only when its predicate holds under
 // JavaScript Number arithmetic (design.md#numbers-and-conditions).
 func TestRefinementProofUsesBinary64(t *testing.T) {

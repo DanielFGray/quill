@@ -92,33 +92,6 @@ func DecidePredicateEnv(predicate syntax.Expr, env map[string]Interval, bindings
 	return foldInterval(predicate, "", env, bindings)
 }
 
-// Substitute replaces names in a builtin demand with its call arguments.
-func Substitute(expression syntax.Expr, replacements map[string]syntax.Expr) syntax.Expr {
-	switch node := expression.(type) {
-	case *syntax.Name:
-		if replacement, ok := replacements[node.Text]; ok {
-			return replacement
-		}
-		return node
-	case *syntax.Literal:
-		return node
-	case *syntax.Select:
-		return &syntax.Select{ExprInfo: node.ExprInfo, Value: Substitute(node.Value, replacements), Field: node.Field}
-	case *syntax.Call:
-		arguments := make([]syntax.Expr, len(node.Arguments))
-		for i, argument := range node.Arguments {
-			arguments[i] = Substitute(argument, replacements)
-		}
-		return &syntax.Call{ExprInfo: node.ExprInfo, Function: Substitute(node.Function, replacements), Arguments: arguments}
-	case *syntax.Unary:
-		return &syntax.Unary{ExprInfo: node.ExprInfo, Operator: node.Operator, Operand: Substitute(node.Operand, replacements)}
-	case *syntax.Binary:
-		return &syntax.Binary{ExprInfo: node.ExprInfo, Operator: node.Operator, Left: Substitute(node.Left, replacements), Right: Substitute(node.Right, replacements)}
-	default:
-		return expression
-	}
-}
-
 func foldInterval(pred syntax.Expr, binder string, env map[string]Interval, bindings Bindings) Decision {
 	switch n := pred.(type) {
 	case *syntax.Binary:
