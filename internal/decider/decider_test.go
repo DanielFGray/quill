@@ -241,3 +241,53 @@ func setName(t *testing.T, x syntax.Expr, name string, bindings Bindings, id int
 		setName(t, n.Right, name, bindings, id)
 	}
 }
+
+// Entails decides the propositional implication over atoms (design.md#implication): the same
+// atom, `A and B` gives A, and A gives `A or B`. Names compare by binding
+// identity, never spelling.
+func TestEntails(t *testing.T) {
+	atom := func(name string) syntax.Expr {
+		return &syntax.Call{Function: &syntax.Name{Text: name}}
+	}
+	facts := []syntax.Expr{atom("a"), atom("b")}
+
+	if !Entails(atom("a"), facts, nil) {
+		t.Error("a known atom must entail itself")
+	}
+	if Entails(atom("c"), facts, nil) {
+		t.Error("an unknown atom must not be entailed")
+	}
+	// A gives A or B.
+	disjunction := &syntax.Binary{Operator: syntax.Or, Left: atom("a"), Right: atom("c")}
+	if !Entails(disjunction, facts, nil) {
+		t.Error("a known disjunct must entail its disjunction")
+	}
+	// A and B gives A (and B).
+	conjunction := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: atom("b")}
+	if !Entails(atom("a"), []syntax.Expr{conjunction}, nil) {
+		t.Error("a conjunction must give each conjunct")
+	}
+	if !Entails(atom("b"), []syntax.Expr{conjunction}, nil) {
+		t.Error("a conjunction must give its right conjunct")
+	}
+	// A nested conjunction `A and (B and C)` gives every conjunct, transitively.
+	nested := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: &syntax.Binary{Operator: syntax.And, Left: atom("b"), Right: atom("c")}}
+	if !Entails(atom("c"), []syntax.Expr{nested}, nil) {
+		t.Error("a nested conjunction must give its innermost conjunct")
+	}
+	if !Entails(atom("b"), []syntax.Expr{nested}, nil) {
+		t.Error("a nested conjunction must give its middle conjunct")
+	}
+	// A and B is met when both conjuncts are known.
+	if !Entails(conjunction, facts, nil) {
+		t.Error("a conjunction with both conjuncts known must be entailed")
+	}
+	withUnknown := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: atom("c")}
+	if Entails(withUnknown, facts, nil) {
+		t.Error("a conjunction with an unknown conjunct must not be entailed")
+	}
+	withA := &syntax.Binary{Operator: syntax.Or, Left: atom("a"), Right: atom("b")}
+	if Entails(conjunction, []syntax.Expr{withA}, nil) {
+		t.Error("a disjunction must not prove a conjunction")
+	}
+}

@@ -224,6 +224,19 @@ type AliasDecl struct {
 	Target types.Type
 }
 
+// PredicateAliasDecl is the other form of `alias`: a name for a predicate over
+// value parameters, `alias mayRead(user, path) = P` (design.md#predicate-aliases). The
+// parameters are the names P reads, so an application substitutes the predicate's
+// arguments for them. It is a name for the checker only and emits nothing, and it
+// is distinct from AliasDecl because it binds value names, not type names.
+type PredicateAliasDecl struct {
+	Span   Span
+	Public bool
+	Name   string
+	Params []string
+	Body   types.PredicateExpr
+}
+
 // RefinedDecl is a named refined type: `type Port = int where p -> p >= 0`. The
 // base, binder and predicate are the refined type's own; the checker binds the
 // name to a Refined type carrying the base, and gives the name a `check` value,
@@ -256,19 +269,20 @@ type TypeField struct {
 	Type types.Type
 }
 
-func (*ValueDecl) declaration()     {}
-func (*RecDecl) declaration()       {}
-func (*MainDecl) declaration()      {}
-func (*TypeSig) declaration()       {}
-func (*ServiceDecl) declaration()   {}
-func (*TypeDecl) declaration()      {}
-func (*AliasDecl) declaration()     {}
-func (*RefinedDecl) declaration()   {}
-func (*ErrorDecl) declaration()     {}
-func (*ImportDecl) declaration()    {}
-func (*ForeignDecl) declaration()   {}
-func (*ProtocolDecl) declaration()  {}
-func (*ImplementDecl) declaration() {}
+func (*ValueDecl) declaration()          {}
+func (*RecDecl) declaration()            {}
+func (*MainDecl) declaration()           {}
+func (*TypeSig) declaration()            {}
+func (*ServiceDecl) declaration()        {}
+func (*TypeDecl) declaration()           {}
+func (*AliasDecl) declaration()          {}
+func (*PredicateAliasDecl) declaration() {}
+func (*RefinedDecl) declaration()        {}
+func (*ErrorDecl) declaration()          {}
+func (*ImportDecl) declaration()         {}
+func (*ForeignDecl) declaration()        {}
+func (*ProtocolDecl) declaration()       {}
+func (*ImplementDecl) declaration()      {}
 
 // ExprInfo always has a type. Computed terms start with a variable for inference;
 // literals have their known primitive type and lambdas have a function type.

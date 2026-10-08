@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: fact-compose-variant4-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: composed-facts
+-- role: must-reject
+-- diagnostic: canRead's result must imply mayRead
+-- note: design.md#result-facts. canRead's else-branch returns succeed(true), which establishes nothing of the result fact, so the tail path is rejected (TARGET.md variant 4).
+
+error Denied { user: string, path: string }
+
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
+
+canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead = (user, path) -> do {
+  public <- policy.isPublic(path),
+  if public then succeed(true) else succeed(true)
+}

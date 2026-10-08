@@ -105,3 +105,23 @@ func TestNotBindsLooserThanComparison(t *testing.T) {
 		t.Fatalf("AST = %s", got)
 	}
 }
+
+// A predicate alias names a predicate over value parameters: `alias mayRead(user,
+// path) = P` (design.md#predicate-aliases). It is the LowerName form of `alias`, beside the
+// UpperName type alias, and its body is a predicate.
+func TestPredicateAliasParses(t *testing.T) {
+	file, diagnostics := syntax.Parse("alias.quill", "alias mayRead(user, path) = isPublic(path) or owns(user, path)")
+	if len(diagnostics) != 0 {
+		t.Fatalf("%v", diagnostics)
+	}
+	decl, ok := file.Declarations[0].(*syntax.PredicateAliasDecl)
+	if !ok {
+		t.Fatalf("declaration is %T, want PredicateAliasDecl", file.Declarations[0])
+	}
+	if decl.Name != "mayRead" || len(decl.Params) != 2 || decl.Params[0] != "user" || decl.Params[1] != "path" {
+		t.Fatalf("decl = %+v", decl)
+	}
+	if got := types.PredicateString(decl.Body, nil); got != "isPublic(path) or owns(user, path)" {
+		t.Fatalf("body = %q", got)
+	}
+}

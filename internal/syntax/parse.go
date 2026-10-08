@@ -55,6 +55,7 @@ type parser struct {
 	name, source            string
 	tokens                  []Token
 	pos, next, scope, depth int
+	angleDepth              int
 	stops                   map[int]bool
 	unions                  []Union
 	annotations             []annotation
@@ -774,10 +775,15 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Constructors: constructors}, nil
 }
 
-// readAliasDecl reads P14i. The target is a type, so it may use the parameters the
-// declaration binds before them.
+// readAliasDecl reads P14i. `alias` names either a type (`alias Name<a> = Type`, an
+// UpperName) or a predicate (`alias mayRead(user, path) = P`, a LowerName); the next
+// token tells them apart. The target is a type or a predicate, so it may use the
+// parameters the declaration binds before them.
 func (p *parser) readAliasDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take()
+	if p.token().Kind == LowerName {
+		return p.readPredicateAliasDecl(public, pubTok, start)
+	}
 	name, err := p.expect(UpperName, "P14i AliasDecl")
 	if err != nil {
 		return nil, err
@@ -798,6 +804,64 @@ func (p *parser) readAliasDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		span.Start = pubTok.Span.Start
 	}
 	return &AliasDecl{Span: span, Public: public, Name: name.Text, Params: params, Target: target}, nil
+}
+
+// readPredicateAliasDecl reads `alias mayRead(user, path) = P`. The parameters are
+// the value names the predicate reads, and the body is a predicate expression.
+func (p *parser) readPredicateAliasDecl(public bool, pubTok, start Token) (Decl, *Diagnostic) {
+	name, err := p.expect(LowerName, "P14i PredicateAlias")
+	if err != nil {
+		return nil, err
+	}
+	params, err := p.readPredicateParams()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.expect(Assign, "P14i PredicateAlias"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	predicate, ok := predicateFromExpr(body)
+	if !ok {
+		return nil, p.fail("P14i PredicateAlias", "an alias body must be a predicate")
+	}
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &PredicateAliasDecl{Span: span, Public: public, Name: name.Text, Params: params, Body: predicate}, nil
+}
+
+// readPredicateParams reads `(user, path)` after a predicate alias name: a list of
+// value parameter names the predicate reads.
+func (p *parser) readPredicateParams() ([]string, *Diagnostic) {
+	if _, err := p.expect(LParen, "P14i PredicateAlias"); err != nil {
+		return nil, err
+	}
+	var params []string
+	if p.token().Kind != RParen {
+		for {
+			name, err := p.expect(LowerName, "P14i PredicateAlias")
+			if err != nil {
+				return nil, err
+			}
+			params = append(params, name.Text)
+			if p.match(Comma) {
+				if p.token().Kind == RParen {
+					break
+				}
+				continue
+			}
+			break
+		}
+	}
+	if _, err := p.expect(RParen, "P14i PredicateAlias"); err != nil {
+		return nil, err
+	}
+	return params, nil
 }
 
 // readTypeParams reads P14a. It returns an empty slice for a declaration that
@@ -1139,6 +1203,8 @@ func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
 	if p.closeAngle() {
 		return args, nil
 	}
+	p.angleDepth++
+	defer func() { p.angleDepth-- }()
 	for {
 		row := len(args) < len(con.Params) && con.Params[len(args)].Row
 		arg, err := p.readType(row)
@@ -1385,6 +1451,13 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 	}
 	for {
 		op := p.token()
+		// A `>` or `>=` inside angle brackets closes the type argument list
+		// rather than compares (P24 AppType): a where predicate such as
+		// `bool where b -> b => mayRead(path)` leaves the closing angle for
+		// readTypeArguments to consume.
+		if p.angleDepth > 0 && (op.Kind == Greater || op.Kind == GreaterEqual) {
+			return left, nil
+		}
 		rank := binaryRank(op.Kind)
 		if rank < minimum {
 			return left, nil

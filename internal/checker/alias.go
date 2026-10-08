@@ -293,3 +293,129 @@ func rebuildAll(children []types.Type, with func(types.Type) types.Type) []types
 	}
 	return out
 }
+
+// predicateAliasInfo is one collected predicate alias (design.md#predicate-aliases):
+// `alias mayRead(user, path) = P` names a predicate over its parameters. It emits
+// nothing; the checker expands it where a demand or a fact names it.
+type predicateAliasInfo struct {
+	name   string
+	params []string
+	body   types.PredicateExpr
+	span   syntax.Span
+}
+
+// collectPredicateAlias records a predicate alias before checking uses, including
+// uses that appear earlier.
+func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
+	c.declare(d.Name, d.Span)
+	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+}
+
+// expandPredicateAlias replaces every predicate-alias call in expr by what the
+// alias stands for, substituting the call's arguments for the alias's parameters.
+// A recursive alias stops expanding at the revisit. Arguments keep their own
+// binding identities, so the decider compares names by binding, not spelling.
+func (c *Checker) expandPredicateAlias(expr syntax.Expr) syntax.Expr {
+	return c.expandPredicateAliasSeen(expr, map[string]bool{})
+}
+
+func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[string]bool) syntax.Expr {
+	switch n := expr.(type) {
+	case *syntax.Call:
+		if name, ok := n.Function.(*syntax.Name); ok {
+			if info, ok := c.predicateAliases[name.Text]; ok && !seen[name.Text] && len(n.Arguments) == len(info.params) {
+				seen[name.Text] = true
+				args := make(map[string]syntax.Expr, len(info.params))
+				for i, param := range info.params {
+					args[param] = c.expandPredicateAliasSeen(n.Arguments[i], seen)
+				}
+				return c.expandPredicateAliasSeen(predicateToSyntax(info.body, args), seen)
+			}
+		}
+		return &syntax.Call{Function: c.expandPredicateAliasSeen(n.Function, seen), Arguments: expandExprs(n.Arguments, seen, c.expandPredicateAliasSeen)}
+	case *syntax.Binary:
+		return &syntax.Binary{Operator: n.Operator, Left: c.expandPredicateAliasSeen(n.Left, seen), Right: c.expandPredicateAliasSeen(n.Right, seen)}
+	case *syntax.Unary:
+		return &syntax.Unary{Operator: n.Operator, Operand: c.expandPredicateAliasSeen(n.Operand, seen)}
+	case *syntax.Select:
+		return &syntax.Select{Value: c.expandPredicateAliasSeen(n.Value, seen), Field: n.Field}
+	}
+	return expr
+}
+
+func expandExprs(args []syntax.Expr, seen map[string]bool, walk func(syntax.Expr, map[string]bool) syntax.Expr) []syntax.Expr {
+	out := make([]syntax.Expr, len(args))
+	for i, arg := range args {
+		out[i] = walk(arg, seen)
+	}
+	return out
+}
+
+// expandPredicateAliasExpr is expandPredicateAlias at the predicate level, for
+// printing the expanded form in a diagnostic. The alias body's parameter names
+// are replaced by the application's argument predicates.
+func (c *Checker) expandPredicateAliasExpr(pred types.PredicateExpr) types.PredicateExpr {
+	return c.expandPredicateAliasExprSeen(pred, map[string]bool{})
+}
+
+func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen map[string]bool) types.PredicateExpr {
+	switch p := pred.(type) {
+	case types.PredCall:
+		if name, ok := p.Function.(types.PredName); ok {
+			if info, ok := c.predicateAliases[name.Name]; ok && !seen[name.Name] && len(p.Arguments) == len(info.params) {
+				seen[name.Name] = true
+				repl := make(map[string]types.PredicateExpr, len(info.params))
+				for i, param := range info.params {
+					repl[param] = c.expandPredicateAliasExprSeen(p.Arguments[i], seen)
+				}
+				return c.expandPredicateAliasExprSeen(substitutePredicate(info.body, repl), seen)
+			}
+		}
+		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen)}
+	case types.PredBinary:
+		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen)}
+	case types.PredUnary:
+		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen)}
+	case types.PredSelect:
+		return types.PredSelect{Value: c.expandPredicateAliasExprSeen(p.Value, seen), Field: p.Field}
+	case types.PredImplies:
+		return types.PredImplies{Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen)}
+	}
+	return pred
+}
+
+func expandPreds(args []types.PredicateExpr, seen map[string]bool, walk func(types.PredicateExpr, map[string]bool) types.PredicateExpr) []types.PredicateExpr {
+	out := make([]types.PredicateExpr, len(args))
+	for i, arg := range args {
+		out[i] = walk(arg, seen)
+	}
+	return out
+}
+
+// substitutePredicate replaces every PredName in pred that keys repl with the
+// predicate it stands for. It is the predicate-level counterpart of
+// predicateToSyntax's argument substitution.
+func substitutePredicate(pred types.PredicateExpr, repl map[string]types.PredicateExpr) types.PredicateExpr {
+	switch p := pred.(type) {
+	case types.PredName:
+		if r, ok := repl[p.Name]; ok {
+			return r
+		}
+		return p
+	case types.PredUnary:
+		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl)}
+	case types.PredBinary:
+		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl)}
+	case types.PredSelect:
+		return types.PredSelect{Value: substitutePredicate(p.Value, repl), Field: p.Field}
+	case types.PredCall:
+		args := make([]types.PredicateExpr, len(p.Arguments))
+		for i, a := range p.Arguments {
+			args[i] = substitutePredicate(a, repl)
+		}
+		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args}
+	case types.PredImplies:
+		return types.PredImplies{Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl)}
+	}
+	return pred
+}

@@ -466,6 +466,13 @@ not refer to itself, directly or through another alias, and an alias cannot be
 the target of an implementation. Diagnostics at a use site retain the alias
 name that the source uses. An alias does not declare a new type.
 
+`alias mayRead(user, path) = P` is the other form of `alias`: a name for a
+predicate over value parameters (design.md#predicate-aliases). The parameters are
+the names P reads, so an application substitutes the predicate's arguments for
+them. The checker expands the alias where a demand or a fact names it, compared
+by name first and expanded after (design.md#implication). Both forms are names for
+the checker only and emit nothing.
+
 ### A type declaration may take type parameters
 
 ```

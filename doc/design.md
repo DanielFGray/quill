@@ -513,7 +513,9 @@ mayRead(user, path)`. P is a predicate over the [parameter names](#function-type
 At a call, the checker substitutes the arguments into P, and P must [follow from the
 known facts](#implication). An argument that is not a variable is bound first, as in
 A-normal form. [Every call supplies every parameter](#one-call-form), so the call is the
-one point where a demand applies.
+one point where a demand applies. Inside the body, the function's own `requires` is a
+known fact: the body may assume P, so it can call another function whose `requires P` it
+satisfies.
 
 A precondition is part of the function type, not a proof parameter
 (design.md#proof-values): an alias such as `get = Array.at` inherits it because it is

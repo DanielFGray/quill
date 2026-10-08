@@ -309,18 +309,39 @@ func fieldOrder(fields []syntax.TypeField) []string {
 }
 
 // localBinding is one name bound in a local scope: its type, the identity of
-// the binding that introduced it, and the fact a true value of it establishes.
+// the binding that introduced it, and the facts a true value of it establishes.
 // The identity is a fresh id per introduction, so a name that shadows another
 // has a different id from the name it shadows. The decider reads the id to
 // prove array bounds by the value a name refers to, never by its spelling
-// (design.md#refinement-decider). The fact is the check atom `c` a `<-` step ran
-// (design.md#narrowing): `ok <- c` records it here, and `if ok` makes it known.
-// It lives on the binding, not in a side map, so the narrowing's fact and the
-// binding it belongs to are one record.
+// (design.md#refinement-decider). The facts are what `ok <- c` records (design.md#narrowing):
+// `if ok` makes them known. They live on the binding, not in a side map, so the
+// narrowing's facts and the binding they belong to are one record.
 type localBinding struct {
-	typ  types.Type
-	id   int
-	fact syntax.Expr
+	typ   types.Type
+	id    int
+	facts []fact
+}
+
+// fact is one fact a true value of a binding establishes, or one fact known at a
+// point: a check atom (design.md#fact-atoms), and optionally the result fact a check's result
+// type declares. atom is the syntax form the decider compares by binding identity;
+// the rest name it in a diagnostic (design.md#implication), where checkText is the check that
+// implied it, factPred is the result fact over the check's parameter names, and
+// argTexts maps those names to the call's argument source text.
+type fact struct {
+	atom      syntax.Expr
+	checkText string
+	factPred  types.PredicateExpr
+	argTexts  map[string]string
+}
+
+// resultFactCheck is set while the checker holds a function body to its declared
+// result fact (design.md#result-facts): a `bool where b -> b => P` result. Every tail path of
+// the body must establish P, checked by implication, never structural equality.
+type resultFactCheck struct {
+	name      string              // the binding name, for the diagnostic
+	predicate types.PredicateExpr // P, the fact a true result implies
+	params    []string            // the function's parameter names, which P reads
 }
 
 type Checker struct {
@@ -339,6 +360,7 @@ type Checker struct {
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
 	aliases                 map[string]aliasInfo
+	predicateAliases        map[string]predicateAliasInfo
 	refinements             map[string]refinementInfo
 	writtenAliases          map[string][]string
 	unionMembers            map[string][]string // exported to another module; exhaustiveness reads constructors
@@ -360,8 +382,16 @@ type Checker struct {
 	branchFacts             []branchFact
 	// knownFacts is the set of check atoms known at the current point
 	// (design.md#fact-lifetime): a check tested true by `if ok`. A `requires`
-	// naming one of them is discharged by same-atom entailment.
-	knownFacts []syntax.Expr
+	// naming one of them is discharged by implication.
+	knownFacts []fact
+	// resultFact is set while a function body is held to its declared result fact.
+	resultFact *resultFactCheck
+	// resultFactTail says the current expression is a tail path of the function
+	// whose result fact is being enforced.
+	resultFactTail bool
+	// currentBindingName is the name of the binding whose body is being inferred,
+	// so a result-fact diagnostic names the function it belongs to.
+	currentBindingName string
 }
 
 type branchFact struct {
@@ -409,7 +439,7 @@ func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
@@ -509,14 +539,14 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 }
 
 // inlineFactKnown reports whether the fact an inline refinement states — the
-// right side of its `b => c` implication — is known at this point
-// (design.md#result-facts).
+// right side of its `b => c` implication — follows from the facts in hand
+// (design.md#result-facts, design.md#implication).
 func (c *Checker) inlineFactKnown(inline types.Inline) bool {
 	implies, ok := inline.Predicate.(types.PredImplies)
 	if !ok {
 		return false
 	}
-	return c.knownCheckAtom(predicateToSyntax(implies.Right, nil))
+	return c.entails(predicateToSyntax(implies.Right, nil), c.knownFactsAt(nil))
 }
 
 // join combines the types of two sibling values with no direction between
@@ -643,8 +673,8 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 
 // dischargePrecondition checks a function's `requires` demand at a call
 // (design.md#preconditions). It substitutes the call's arguments for the
-// precondition's parameter names and asks the decider, using the binding
-// identities the checker recorded rather than name text.
+// precondition's parameter names and asks the decider and the implication steps,
+// using the binding identities the checker recorded rather than name text.
 func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Precondition, local map[string]localBinding) {
 	args := make(map[string]syntax.Expr, len(precondition.Params))
 	for i, name := range precondition.Params {
@@ -653,13 +683,10 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 		}
 	}
 	predicate := predicateToSyntax(precondition.Predicate, args)
-	if value, known := c.knownBranchFact(predicate); known && value {
+	if c.entails(predicate, c.knownFactsAt(nil)) {
 		return
 	}
 	if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) == decider.True {
-		return
-	}
-	if c.knownCheckAtom(predicate) {
 		return
 	}
 	replace := make(map[string]string, len(precondition.Params))
@@ -674,57 +701,143 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 		c.report(n.Span, "call", callee+" requires "+demand+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
 		return
 	}
+	if near, found := c.nearFact(predicate); found {
+		c.report(n.Span, "call", callee+" requires "+demand+". "+c.nearFactMessage(near, predicate), nil, nil)
+		return
+	}
 	c.report(n.Span, "call", callee+" requires "+demand+", which is not known here", nil, nil)
 }
 
-// knownCheckAtom reports whether the demand is met by same-atom entailment
-// (design.md#implication): an identical check atom, same function and arguments compared by
-// binding identity, is known at this point.
-func (c *Checker) knownCheckAtom(demand syntax.Expr) bool {
-	for _, fact := range c.knownFacts {
-		if decider.SameExpr(demand, fact, c.bindings) {
-			return true
+// nearFact finds a known result fact that names the same predicate as the demand
+// but for different arguments: the fact in hand a check's result declares, for
+// values the demand does not name (design.md#implication). It returns the fact and whether one
+// exists. A direct check atom is not a near fact: its mismatch is the ordinary
+// "not known here" (a shadowed argument is not the same binding, not a different
+// value).
+func (c *Checker) nearFact(demand syntax.Expr) (fact, bool) {
+	call, ok := demand.(*syntax.Call)
+	if !ok {
+		return fact{}, false
+	}
+	name, ok := call.Function.(*syntax.Name)
+	if !ok {
+		return fact{}, false
+	}
+	for _, f := range c.knownFacts {
+		if f.factPred == nil {
+			continue
+		}
+		fcall, ok := f.atom.(*syntax.Call)
+		if !ok {
+			continue
+		}
+		fname, ok := fcall.Function.(*syntax.Name)
+		if !ok || fname.Text != name.Text || len(fcall.Arguments) != len(call.Arguments) {
+			continue
+		}
+		for i := range call.Arguments {
+			if !decider.SameExpr(call.Arguments[i], fcall.Arguments[i], c.bindings) {
+				return f, true
+			}
 		}
 	}
-	return false
+	return fact{}, false
 }
 
-// boundButUntested returns the name of a boolean binding in scope whose
-// implication is the demand, when the demand is not already known: `ok <- c`
-// bound ok, but no `if ok` tested it, so nothing here makes the fact known
-// (design.md#narrowing).
+// nearFactMessage renders the variant-2 diagnostic body: the check in hand, the
+// result fact it implies, and the parameter it differs from the demand on
+// (design.md#implication).
+func (c *Checker) nearFactMessage(near fact, demand syntax.Expr) string {
+	call := demand.(*syntax.Call)
+	name := call.Function.(*syntax.Name)
+	differing := c.differingParameter(name.Text, near.atom, demand)
+	factText := types.PredicateString(near.factPred, near.argTexts)
+	return "Known here: " + near.checkText + ", which implies " + factText + ". The " + differing + "s differ."
+}
+
+// differingParameter names the predicate parameter a known fact and the demand
+// differ on, by the alias's declared parameter names when the demand names one.
+func (c *Checker) differingParameter(aliasName string, factAtom, demand syntax.Expr) string {
+	fcall := factAtom.(*syntax.Call)
+	dcall := demand.(*syntax.Call)
+	for i := range dcall.Arguments {
+		if !decider.SameExpr(dcall.Arguments[i], fcall.Arguments[i], c.bindings) {
+			if info, ok := c.predicateAliases[aliasName]; ok && i < len(info.params) {
+				return info.params[i]
+			}
+			return "argument"
+		}
+	}
+	return "argument"
+}
+
+// entails reports whether demand follows from the facts in hand by implication
+// (design.md#implication): the same atom compared by binding identity, an alias name compared
+// before its expansion and expanded after, `A and B` gives A, and A gives
+// `A or B`. The decider decides the propositional part over syntax atoms; alias
+// expansion is the checker's.
+func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
+	if decider.Entails(demand, facts, c.bindings) {
+		return true
+	}
+	expandedDemand := c.expandPredicateAlias(demand)
+	expandedFacts := make([]syntax.Expr, len(facts))
+	for i, f := range facts {
+		expandedFacts[i] = c.expandPredicateAlias(f)
+	}
+	return decider.Entails(expandedDemand, expandedFacts, c.bindings)
+}
+
+// knownFactsAt lists the facts known at the current point as atoms: the check
+// atoms and result facts from `if ok`, the pure facts from `if e`, and a check
+// the tail expression ran (design.md#fact-lifetime, design.md#result-facts).
+func (c *Checker) knownFactsAt(tail syntax.Expr) []syntax.Expr {
+	facts := make([]syntax.Expr, 0, len(c.knownFacts)+len(c.branchFacts)+1)
+	for _, f := range c.knownFacts {
+		facts = append(facts, f.atom)
+	}
+	for _, b := range c.branchFacts {
+		if b.value {
+			facts = append(facts, b.expression)
+		} else {
+			facts = append(facts, &syntax.Unary{Operator: syntax.Not, Operand: b.expression})
+		}
+	}
+	if tail != nil {
+		if _, isCheck := c.checkAtom(tail); isCheck {
+			facts = append(facts, tail)
+		}
+	}
+	return facts
+}
+
+// boundButUntested returns the name of a boolean binding in scope whose fact is
+// the demand, when the demand is not already known: `ok <- c` bound ok, but no
+// `if ok` tested it (design.md#narrowing).
 func (c *Checker) boundButUntested(demand syntax.Expr, local map[string]localBinding) string {
 	for name, binding := range local {
-		if binding.fact != nil && decider.SameExpr(demand, binding.fact, c.bindings) {
-			return name
+		for _, f := range binding.facts {
+			if decider.SameExpr(demand, f.atom, c.bindings) {
+				return name
+			}
 		}
 	}
 	return ""
 }
 
-// introduceImplication makes the check atom a boolean condition implies known,
-// when the condition is a name whose binding carries the fact. `if ok` on
-// `ok <- c` makes c known in the then-branch (design.md#narrowing).
-func (c *Checker) introduceImplication(condition syntax.Expr, local map[string]localBinding, prior []syntax.Expr) []syntax.Expr {
+// introduceImplication makes the facts a boolean condition implies known, when
+// the condition is a name whose binding carries them. `if ok` on `ok <- c` makes
+// c, and any result fact c's type declares, known in the then-branch (design.md#narrowing).
+func (c *Checker) introduceImplication(condition syntax.Expr, local map[string]localBinding, prior []fact) []fact {
 	name, ok := condition.(*syntax.Name)
 	if !ok {
 		return prior
 	}
 	binding, bound := local[name.Text]
-	if !bound || binding.fact == nil {
+	if !bound || len(binding.facts) == 0 {
 		return prior
 	}
-	return append(append([]syntax.Expr(nil), prior...), binding.fact)
-}
-
-func (c *Checker) knownBranchFact(predicate syntax.Expr) (bool, bool) {
-	for i := len(c.branchFacts) - 1; i >= 0; i-- {
-		fact := c.branchFacts[i]
-		if decider.SameExpr(predicate, fact.expression, c.bindings) {
-			return fact.value, true
-		}
-	}
-	return false, false
+	return append(append([]fact(nil), prior...), binding.facts...)
 }
 
 // predicateToSyntax converts a precondition predicate to a syntax expression,
@@ -768,6 +881,13 @@ func syntaxToPredicate(expr syntax.Expr) (types.PredicateExpr, bool) {
 	switch n := expr.(type) {
 	case *syntax.Name:
 		return types.PredName{Name: n.Text}, true
+	case *syntax.Literal:
+		if n.Kind == syntax.IntLit {
+			return types.PredInt{Text: n.Value}, true
+		}
+		if n.Kind == syntax.StringLit {
+			return types.PredString{Text: n.Value}, true
+		}
 	case *syntax.Select:
 		value, ok := syntaxToPredicate(n.Value)
 		if !ok {
@@ -801,6 +921,123 @@ func (c *Checker) checkAtom(value syntax.Expr) (types.PredicateExpr, bool) {
 		return nil, false
 	}
 	return syntaxToPredicate(call)
+}
+
+// isBoolResult reports whether a check's result is a bool, bare or refined with
+// an inline result fact (design.md#fact-atoms, design.md#result-facts).
+func isBoolResult(t types.Type) bool {
+	if types.Equal(t, types.Bool) {
+		return true
+	}
+	if inline, ok := t.(types.Inline); ok {
+		return types.Equal(inline.Base, types.Bool)
+	}
+	return false
+}
+
+// narrowFacts computes the facts a true value of the check `value` establishes
+// (design.md#narrowing, design.md#result-facts): the check atom itself, and any result fact the
+// check's result type declares, with the check's arguments substituted for its
+// parameter names. checked is the check's checked call.
+func (c *Checker) narrowFacts(value syntax.Expr, checked Expr) []fact {
+	facts := []fact{{atom: value, checkText: c.sourceSlice(value.Info().Span)}}
+	checkedCall, ok := checked.(*Call)
+	if !ok {
+		return facts
+	}
+	function, ok := c.u.Resolve(checkedCall.Function.Info().Type).(types.Func)
+	if !ok {
+		return facts
+	}
+	result := function.Result()
+	if _, _, valueType, isEffect := types.EffectParts(c.u.Resolve(result)); isEffect {
+		result = valueType
+	}
+	inline, ok := c.u.Resolve(result).(types.Inline)
+	if !ok {
+		return facts
+	}
+	implies, ok := inline.Predicate.(types.PredImplies)
+	if !ok {
+		return facts
+	}
+	call, ok := value.(*syntax.Call)
+	if !ok {
+		return facts
+	}
+	args := make(map[string]syntax.Expr, len(call.Arguments))
+	argTexts := make(map[string]string, len(call.Arguments))
+	names := function.ParameterNames()
+	for i, name := range names {
+		if i < len(call.Arguments) {
+			args[name] = call.Arguments[i]
+			argTexts[name] = c.argumentText(call.Arguments[i])
+		}
+	}
+	facts = append(facts, fact{
+		atom:      predicateToSyntax(implies.Right, args),
+		checkText: c.sourceSlice(value.Info().Span),
+		factPred:  implies.Right,
+		argTexts:  argTexts,
+	})
+	return facts
+}
+
+// resultFactOf reads the result fact a type declares (design.md#result-facts): a `bool where
+// b -> b => P` value type, directly or inside an Effect result. It returns nil
+// when the type declares none.
+func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
+	t = c.u.Resolve(t)
+	if _, _, valueType, isEffect := types.EffectParts(t); isEffect {
+		t = valueType
+	}
+	inline, ok := c.u.Resolve(t).(types.Inline)
+	if !ok {
+		return nil
+	}
+	implies, ok := inline.Predicate.(types.PredImplies)
+	if !ok {
+		return nil
+	}
+	return &resultFactCheck{predicate: implies.Right}
+}
+
+// resultFactSyntax renders a result fact as a syntax expression over the local
+// bindings: each parameter name reads the parameter's binding, so the decider
+// compares the fact's names by binding identity, never spelling.
+func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBinding) syntax.Expr {
+	return c.predicateSyntax(rf.predicate, rf.params, local)
+}
+
+// predicateSyntax renders a predicate over parameter names as a syntax expression
+// over the local bindings: each parameter name reads the parameter's binding, so
+// the decider compares the names by binding identity, never spelling.
+func (c *Checker) predicateSyntax(pred types.PredicateExpr, params []string, local map[string]localBinding) syntax.Expr {
+	args := make(map[string]syntax.Expr, len(params))
+	for _, name := range params {
+		if binding, ok := local[name]; ok {
+			node := &syntax.Name{Text: name}
+			c.bindings[node] = binding.id
+			args[name] = node
+		}
+	}
+	return predicateToSyntax(pred, args)
+}
+
+// enforceResultFact holds one tail path of a function body to its declared
+// result fact (design.md#result-facts): the fact P must follow, by implication, from the facts
+// known at that tail, including a check the tail value itself ran.
+func (c *Checker) enforceResultFact(tail syntax.Expr, local map[string]localBinding) {
+	rf := c.resultFact
+	if rf == nil {
+		return
+	}
+	fact := c.resultFactSyntax(rf, local)
+	if c.entails(fact, c.knownFactsAt(tail)) {
+		return
+	}
+	expanded := c.expandPredicateAliasExpr(rf.predicate)
+	c.report(tail.Info().Span, rf.name, rf.name+"'s result must imply "+types.PredicateString(rf.predicate, nil)+"; in this branch nothing is known of "+types.PredicateString(expanded, nil), nil, nil)
 }
 
 // predicateOp maps a precondition operator string to its syntax token kind.
@@ -1049,6 +1286,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		if alias, ok := declaration.(*syntax.AliasDecl); ok {
 			c.collectAlias(alias)
 		}
+		if predicate, ok := declaration.(*syntax.PredicateAliasDecl); ok {
+			c.collectPredicateAlias(predicate)
+		}
 	}
 	// First pass installs names and constructor shapes, allowing forward references.
 	for _, d := range file.Declarations {
@@ -1094,6 +1334,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					c.report(d.Span, p.Name, "S12: duplicate type parameter", nil, nil)
 				}
 				seenParams[p.Name] = true
+			}
+		case *syntax.PredicateAliasDecl:
+			seenParams := map[string]bool{}
+			for _, name := range d.Params {
+				if seenParams[name] {
+					c.report(d.Span, name, "S12: duplicate predicate parameter", nil, nil)
+				}
+				seenParams[name] = true
 			}
 		case *syntax.RefinedDecl:
 			c.declare(d.Name, d.Span)
@@ -1492,7 +1740,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.activePredicates = nil
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		c.env["main"] = c.expandAliases(m.Type)
+		c.currentBindingName = "main"
 		e := c.inferExpected(m.Body, nil, c.env["main"])
+		c.currentBindingName = ""
 		if !c.flow(m.Span, "main", c.env["main"], e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
 		}
@@ -1528,7 +1778,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	// Declared types name refinements through their constructors; expand them
 	// here so inference meets Refined, not the unexpanded application.
 	t = c.expandAliases(t)
+	c.currentBindingName = name
 	e := c.inferExpected(body, nil, t)
+	c.currentBindingName = ""
 	if !c.flow(span, name, t, e.Info().Type, body) {
 		c.retainWrittenAliases(name)
 	}
@@ -2597,7 +2849,41 @@ func (c *Checker) inferExpectedWithBounds(x syntax.Expr, local map[string]localB
 			}
 			names[i] = p.Name
 		}
+		// Hold the body to a declared result fact (design.md#result-facts): a `bool where
+		// b -> b => P` result checks every tail path by implication, not by
+		// unification.
+		rf := c.resultFactOf(bodyExpected)
+		if rf != nil {
+			rf.name = c.currentBindingName
+			if function, ok := c.u.Resolve(expected).(types.Func); ok {
+				rf.params = function.ParameterNames()
+			}
+		}
+		savedFact := c.resultFact
+		savedTail := c.resultFactTail
+		c.resultFact = rf
+		c.resultFactTail = rf != nil
+		// A function's own `requires` is a fact inside its body: the caller
+		// guaranteed it, so the body may rely on it (design.md#preconditions).
+		savedKnown := c.knownFacts
+		if function, ok := c.u.Resolve(expected).(types.Func); ok {
+			if precondition := function.Precondition(); precondition != nil {
+				assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
+				c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
+			}
+		}
 		body := c.inferExpected(lambda.Body, child, bodyExpected)
+		c.knownFacts = savedKnown
+		if rf != nil {
+			switch lambda.Body.(type) {
+			case *syntax.DoExpr, *syntax.IfExpr:
+				// enforced on each tail path during inference
+			default:
+				c.enforceResultFact(lambda.Body, child)
+			}
+		}
+		c.resultFact = savedFact
+		c.resultFactTail = savedTail
 		c.bounds = priorBounds
 		// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
 		// widens to a base result, and any other value meets a refined result
@@ -2606,7 +2892,9 @@ func (c *Checker) inferExpectedWithBounds(x syntax.Expr, local map[string]localB
 		resultType := body.Info().Type
 		if bodyExpected != nil {
 			if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
-				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
+				if rf == nil {
+					c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
+				}
 				resultType = c.u.Resolve(bodyExpected)
 			}
 		}
@@ -2671,7 +2959,15 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			}
 			names[i] = p.Name
 		}
+		// A lambda introduces a new function: its body is not the enclosing
+		// function's tail, so any result fact in scope does not reach it.
+		savedFact := c.resultFact
+		savedTail := c.resultFactTail
+		c.resultFact = nil
+		c.resultFactTail = false
 		body := c.infer(n.Body, child)
+		c.resultFact = savedFact
+		c.resultFactTail = savedTail
 		c.bounds = priorBounds
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
@@ -3022,7 +3318,10 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		var last types.Type = types.Unit
 		var effects []types.Type
 		var requirements []types.Type
-		for _, s := range n.Steps {
+		savedTail := c.resultFactTail
+		for i, s := range n.Steps {
+			tail := savedTail && i == len(n.Steps)-1
+			c.resultFactTail = tail
 			v := c.infer(s.Value, child)
 			r, e, a, ok := c.effectRows(v.Info().Type)
 			if !ok {
@@ -3032,29 +3331,36 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			effects = append(effects, e)
 			requirements = append(requirements, r)
 			last = a
+			// A bare tail step (not an if) is itself a tail path: hold it to the
+			// result fact (design.md#result-facts).
+			if tail && c.resultFact != nil {
+				if _, isIf := s.Value.(*syntax.IfExpr); !isIf {
+					c.enforceResultFact(s.Value, child)
+				}
+			}
 			name := ""
 			if s.Binding != nil {
 				name = s.Binding.Name
 				typ := a
 				// Narrowing: `ok <- c`, where c is a check whose result is bool,
-				// binds ok to the result fact `bool where b -> b => c`
-				// (design.md#narrowing). The check atom is recorded keyed by ok's binding id,
-				// so a shadowing binding never inherits an outer implication.
-				if types.Equal(c.u.Resolve(a), types.Bool) {
-					if atom, isCheck := c.checkAtom(s.Value); isCheck {
-						typ = types.InlineWhere(types.Bool, "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: atom})
-						c.bindLocal(child, name, typ)
-						binding := child[name]
-						binding.fact = s.Value
-						child[name] = binding
-						steps = append(steps, Step{Name: name, Value: v})
-						continue
-					}
+				// binds ok to the result fact `bool where b -> b => c`, joined
+				// with any result fact c's own type declares (design.md#narrowing). The facts
+				// are recorded keyed by ok's binding id, so a shadowing binding
+				// never inherits an outer implication.
+				if atom, isCheck := c.checkAtom(s.Value); isCheck && isBoolResult(c.u.Resolve(a)) {
+					typ = types.InlineWhere(types.Bool, "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: atom})
+					c.bindLocal(child, name, typ)
+					binding := child[name]
+					binding.facts = c.narrowFacts(s.Value, v)
+					child[name] = binding
+					steps = append(steps, Step{Name: name, Value: v})
+					continue
 				}
 				c.bindLocal(child, name, typ)
 			}
 			steps = append(steps, Step{Name: name, Value: v})
 		}
+		c.resultFactTail = savedTail
 		return &Do{ExprInfo: info(types.EffectOf(types.Record(c.composeRows(n.Span, requirements)), c.composeRows(n.Span, effects), last)), Steps: steps}
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
@@ -3086,11 +3392,17 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		c.narrowBranch(n.Condition, true, local)
 		c.knownFacts = c.introduceImplication(n.Condition, local, priorKnown)
 		thenBranch := c.infer(n.Then, local)
+		if c.resultFact != nil && c.resultFactTail {
+			c.enforceResultFact(n.Then, local)
+		}
 		c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: n.Condition, value: false})
 		c.bounds = copyBounds(priorBounds)
 		c.narrowBranch(n.Condition, false, local)
 		c.knownFacts = priorKnown
 		elseBranch := c.infer(n.Else, local)
+		if c.resultFact != nil && c.resultFactTail {
+			c.enforceResultFact(n.Else, local)
+		}
 		c.bounds = priorBounds
 		c.branchFacts = priorFacts
 		c.knownFacts = priorKnown

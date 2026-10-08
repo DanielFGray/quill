@@ -1070,6 +1070,12 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub alias "
 			}
 			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+describeType(d.Target, file))
+		case *syntax.PredicateAliasDecl:
+			prefix := "alias "
+			if d.Public {
+				prefix = "pub alias "
+			}
+			parts = append(parts, prefix+d.Name+"("+strings.Join(d.Params, ",")+")="+types.PredicateString(d.Body, nil))
 		case *syntax.RefinedDecl:
 			prefix := "refined "
 			if d.Public {

@@ -434,6 +434,54 @@ func and(a, b Decision) Decision {
 	return Unknown
 }
 
+// Entails reports whether demand follows from the known facts by propositional
+// implication over atoms (design.md#implication): the same atom (by binding
+// identity, never spelling), `A and B` gives A, and A gives `A or B`. It decides
+// the propositional part only; alias expansion and result facts are the checker's
+// concern and are folded into the facts before this runs, after the checker has
+// first compared the demand by name. Facts are atoms — a bool expression or a
+// check call — so a conjunction in a fact contributes both of its conjuncts.
+func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings) bool {
+	return entails(demand, closeFacts(facts), bindings)
+}
+
+// closeFacts adds the conjuncts of every `A and B` fact to the fact set, so a
+// demand of one conjunct matches its own atom (design.md#implication: `A and B` gives A,
+// applied transitively — a fact `A and (B and C)` makes A, B and C each known).
+func closeFacts(facts []syntax.Expr) []syntax.Expr {
+	closed := make([]syntax.Expr, 0, len(facts))
+	var flatten func(syntax.Expr)
+	flatten = func(fact syntax.Expr) {
+		if and, ok := fact.(*syntax.Binary); ok && and.Operator == syntax.And {
+			flatten(and.Left)
+			flatten(and.Right)
+			return
+		}
+		closed = append(closed, fact)
+	}
+	for _, fact := range facts {
+		flatten(fact)
+	}
+	return closed
+}
+
+func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings) bool {
+	if binary, ok := demand.(*syntax.Binary); ok {
+		switch binary.Operator {
+		case syntax.And:
+			return entails(binary.Left, facts, bindings) && entails(binary.Right, facts, bindings)
+		case syntax.Or:
+			return entails(binary.Left, facts, bindings) || entails(binary.Right, facts, bindings)
+		}
+	}
+	for _, fact := range facts {
+		if SameExpr(demand, fact, bindings) {
+			return true
+		}
+	}
+	return false
+}
+
 func or(a, b Decision) Decision {
 	if a == True || b == True {
 		return True
