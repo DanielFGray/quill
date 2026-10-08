@@ -25,70 +25,70 @@ MIT License — see [LICENSE](LICENSE).
 
 Quill stands on the shoulders of the following work. Each entry names what Quill took from it.
 
-### Effect-TS 4.0.0 (effect@4.0.0)
+### [Effect-TS 4.0.0 (effect@4.0.0)](https://github.com/Effect-TS/effect)
 The semantic reference for the runtime ([concurrency](doc/design.md#concurrency), [services](doc/design.md#services), [ffi-architecture](doc/design.md#ffi-architecture)): fibers, Cause, scopes, scheduler, layered services, and the host callback model. Quill's runtime reimplements these semantics in 3.4 KB against 85 KB minified, measured at 71af592 ([runtime-performance](doc/design.md#runtime-performance)).
 
 ### Rows and effects
-- **Leijen, "Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
-- **Leijen 2005, scoped labels** — error rows may hold a label more than once; a handler removes one occurrence ([e-scoped-labels](doc/design.md#e-scoped-labels)).
+- **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
+- **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — error rows may hold a label more than once; a handler removes one occurrence ([e-scoped-labels](doc/design.md#e-scoped-labels)).
 - **Rémy-style AlgorithmW_Effects.hs** — row unification with lacks-sets ([r-lacks-set](doc/design.md#r-lacks-set)).
-- **Tang and Lindley, "Rows and Capabilities as Modal Effects" (POPL 2026)** — rows and capabilities in one treatment ([r-is-a-record](doc/design.md#r-is-a-record)).
-- **Tang et al., "Modal Effect Types" (OOPSLA 2025)** — modal effect typing.
-- **"Backwards-Compatible Row-Based Exceptions in ML" (PLDI 2026)** — on the cost of row entry variance ([row-entry-variance](doc/design.md#row-entry-variance)).
+- **Tang and Lindley, ["Rows and Capabilities as Modal Effects" (POPL 2026)](https://arxiv.org/abs/2507.10301)** — rows and capabilities in one treatment ([r-is-a-record](doc/design.md#r-is-a-record)).
+- **Tang et al., ["Modal Effect Types" (OOPSLA 2025)](https://arxiv.org/abs/2407.11816)** — modal effect typing.
+- **["Backwards-Compatible Row-Based Exceptions in ML" (PLDI 2026)](https://doi.org/10.1145/3808303)** — on the cost of row entry variance ([row-entry-variance](doc/design.md#row-entry-variance)).
 
 ### Inference and diagnostics
-- **Henglein, "Type Inference with Polymorphic Recursion" (TOPLAS 1993)** — why a recursive body sees one type without a signature ([let-rec](doc/design.md#let-rec)).
-- **Balik, Jedras, Polesiuk, "Deciding not to Decide" (ESOP 2026)** — inference strategies.
-- **Gordon and Yun, "Error Localization for Sequential Effect Systems" (SAS 2023)** — checker diagnostics.
-- **Poulsen and van der Rest, "Hefty Algebras" (POPL 2023)** — what the [direct type representation](doc/design.md#parser-produces-types) gave up.
+- **Henglein, ["Type Inference with Polymorphic Recursion" (TOPLAS 1993)](https://doi.org/10.1145/169701.169692)** — why a recursive body sees one type without a signature ([let-rec](doc/design.md#let-rec)).
+- **Balik, Jedras, Polesiuk, ["Deciding not to Decide" (ESOP 2026)](https://arxiv.org/abs/2510.20532)** — inference strategies.
+- **Gordon and Yun, ["Error Localization for Sequential Effect Systems" (SAS 2023)](https://arxiv.org/abs/2307.15777)** — checker diagnostics.
+- **Poulsen and van der Rest, ["Hefty Algebras" (POPL 2023)](https://doi.org/10.1145/3571255)** — what the [direct type representation](doc/design.md#parser-produces-types) gave up.
 
 ### Contracts and refinements
-- **Flanagan, POPL 2006** — no silent casts; refinement checks are explicit ([refinement-types](doc/design.md#refinement-types)).
-- **Aebi and Furia, "Practical Range Refinement Types with Inference" (arXiv 2607.00824)** — interval and difference-bound decidable fragment ([refinement-types](doc/design.md#refinement-types)).
-- **Lehmann and Tanter (POPL 2017)** — refinement typing.
-- **Vazou, Tanter, Van Horn (OOPSLA 2018)** — Liquid Types.
-- **Ada 2012 contracts; Moy, Dimoulas, Felleisen, "Effectful Software Contracts" (POPL 2024)** — precondition design ([preconditions](doc/design.md#preconditions)).
+- **Flanagan, [POPL 2006](https://doi.org/10.1145/1111037.1111059)** — no silent casts; refinement checks are explicit ([refinement-types](doc/design.md#refinement-types)).
+- **Aebi and Furia, ["Practical Range Refinement Types with Inference" (arXiv 2607.00824)](https://arxiv.org/abs/2607.00824)** — interval and difference-bound decidable fragment ([refinement-types](doc/design.md#refinement-types)).
+- **Lehmann and Tanter ([POPL 2017](https://doi.org/10.1145/3009837.3009856))** — refinement typing.
+- **Vazou, Tanter, Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132))** — Liquid Types.
+- **Ada 2012 contracts; Moy, Dimoulas, Felleisen, ["Effectful Software Contracts" (POPL 2024)](https://doi.org/10.1145/3632930)** — precondition design ([preconditions](doc/design.md#preconditions)).
 
 ### Linearity
-- **Tang et al., "Soundly Handling Linearity" (POPL 2024)** — linear types in effect systems.
-- **van Rooij and Krebbers, "Affect" (POPL 2025)** — closest relative to the scope-based approach of [no linear types](doc/design.md#no-linear-types).
+- **Tang et al., ["Soundly Handling Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383)** — linear types in effect systems.
+- **van Rooij and Krebbers, ["Affect" (POPL 2025)](https://robbertkrebbers.nl/research/articles/affect.pdf)** — closest relative to the scope-based approach of [no linear types](doc/design.md#no-linear-types).
 
 ### Scopes
-- **Lee, Xie, Kiselyov, Yallop, "Handling Scope Checks" (POPL 2026)** — scope safety.
+- **Lee, Xie, Kiselyov, Yallop, ["Handling Scope Checks" (POPL 2026)](https://arxiv.org/abs/2601.18793)** — scope safety.
 
 ### Runtimes
-- **OCaml 5 effects (PLDI 2021)** — effect handlers in a mainstream runtime.
-- **"Continuing WebAssembly with Effect Handlers" (OOPSLA 2023)** — for Wasm target ([wasm-where-measured](doc/design.md#wasm-where-measured)).
+- **[OCaml 5 effects (PLDI 2021)](https://doi.org/10.1145/3453483.3454039)** — effect handlers in a mainstream runtime.
+- **["Continuing WebAssembly with Effect Handlers" (OOPSLA 2023)](https://arxiv.org/abs/2308.08347)** — for Wasm target ([wasm-where-measured](doc/design.md#wasm-where-measured)).
 
 ### Languages
-- **Eff** — minimal semantics for algebraic effects.
-- **Effekt** — lexical handlers, close to [layers as effects](doc/design.md#layer-is-an-effect).
-- **Unison** — abilities as values.
-- **Gleam** ([gleam-plus-effects](doc/design.md#gleam-plus-effects)) — HM, typed FFI, exhaustive matching; Gleam declined effect tracking, exception-based errors, and linear types; Quill adds the typed error channel, the capability row, and the checked boundary.
-- **Roc** ([automatic-protocols](doc/design.md#automatic-protocols), [field-defaults](doc/design.md#field-defaults)) — default record fields, derived protocols by structure.
+- **[Eff](https://www.eff-lang.org/)** — minimal semantics for algebraic effects.
+- **[Effekt](https://effekt-lang.org/)** — lexical handlers, close to [layers as effects](doc/design.md#layer-is-an-effect).
+- **[Unison](https://www.unison-lang.org/)** — abilities as values.
+- **[Gleam](https://gleam.run/)** ([gleam-plus-effects](doc/design.md#gleam-plus-effects)) — HM, typed FFI, exhaustive matching; Gleam declined effect tracking, exception-based errors, and linear types; Quill adds the typed error channel, the capability row, and the checked boundary.
+- **[Roc](https://www.roc-lang.org/)** ([automatic-protocols](doc/design.md#automatic-protocols), [field-defaults](doc/design.md#field-defaults)) — default record fields, derived protocols by structure.
 
 ### Pattern matching exhaustiveness ([exhaustiveness](doc/design.md#exhaustiveness))
-- **Maranget, "Warnings for pattern matching" (JFP 2007)** — usefulness algorithm for exhaustiveness checking.
-- **Rust's `rustc_pattern_analysis`** — splits slice patterns for exhaustiveness.
+- **Maranget, ["Warnings for pattern matching" (JFP 2007)](https://pauillac.inria.fr/~maranget/papers/warn/index.html)** — usefulness algorithm for exhaustiveness checking.
+- **Rust's [`rustc_pattern_analysis`](https://doc.rust-lang.org/stable/nightly-rustc/rustc_pattern_analysis/index.html)** — splits slice patterns for exhaustiveness.
 
 ### Stack-safe recursion ([stack-safe-recursion](doc/design.md#stack-safe-recursion))
-- **Stopify (Baxter et al., PLDI 2018)** — depth counter and capture at limit.
-- **js_of_ocaml** — double translation (direct and CPS versions, chosen at run time).
-- **Reynolds 1972** — defunctionalised continuations ([stack-safe-recursion](doc/design.md#stack-safe-recursion)).
+- **[Stopify (Baxter et al., PLDI 2018)](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html)** — depth counter and capture at limit.
+- **[js_of_ocaml](https://ocsigen.org/js_of_ocaml/)** — double translation (direct and CPS versions, chosen at run time).
+- **[Reynolds 1972](https://doi.org/10.1145/800194.805852)** — defunctionalised continuations ([stack-safe-recursion](doc/design.md#stack-safe-recursion)).
 
 ### Array pattern compilation ([arrays](doc/design.md#arrays))
-- **Leijen and Lorenzen, POPL 2023** — OCaml 4.14 `[@tail_mod_cons]` for tail-modulo-cons optimization.
-- **Roc's seamless slices** — O(1) rest patterns via offset.
+- **[Leijen and Lorenzen, POPL 2023](https://doi.org/10.1145/3571233)** — OCaml 4.14 `[@tail_mod_cons]` for tail-modulo-cons optimization.
+- **[Roc's seamless slices](https://www.roc-lang.org/docs/alpha3/Str/)** — O(1) rest patterns via offset.
 
 ### Markup rendering model ([markup](doc/design.md#markup))
 - **fibrae (~/build/fibrae)** — components run once per mount, atom graph, template cloning.
 - **Solid's compiler** — template cloning ([markup-templates](doc/design.md#markup-templates)).
 - **Svelte 5** — compiler-known reactive state, weighed and not taken: [markup-explicit-derivation](doc/design.md#markup-explicit-derivation) rejects implicit tracking.
 - **Elm's Html** — model for the Elm-style library ([markup-two-libraries](doc/design.md#markup-two-libraries)).
-- **Ur/Web** — typed XML (markup checked by the type system).
+- **[Ur/Web](https://adam.chlipala.net/papers/UrWebPOPL15/)** — typed XML (markup checked by the type system).
 
 ### Arity ([parameter-lists](doc/design.md#parameter-lists), [arity-from-type](doc/design.md#arity-from-type))
-- **OCaml's `caml_call1`..`caml_callN`** — fixed-arity helpers, one per call.
+- **[OCaml's `caml_call1`..`caml_callN`](https://ocsigen.org/js_of_ocaml/)** — fixed-arity helpers, one per call.
 - **js_of_ocaml's `caml_call_gen`** — general fallback testing `f.length === args.length`.
 - **OCaml and ReScript** — arity from definition.
 - **Fay** — measured removing currying as "a huge saving in size and performance" ([parameter-lists](doc/design.md#parameter-lists)).
@@ -125,10 +125,10 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **PureScript, Idris 2, Koka, OCaml, Scala** — strict by default.
 
 ### Modular prelude ([prelude](doc/design.md#prelude))
-- **Rust lang items, no_std/no_core** — modular prelude.
-- **Haskell NoImplicitPrelude/RebindableSyntax** — modular prelude.
-- **PureScript** — modular prelude.
-- **Gleam/Elm default imports** — modular prelude.
+- **Rust [lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html), [no_std](https://doc.rust-lang.org/stable/reference/names/preludes.html)/[no_core](https://rustc-dev-guide.rust-lang.org/lang-items.html)** — modular prelude.
+- **Haskell [NoImplicitPrelude/RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html)** — modular prelude.
+- **[PureScript](https://www.purescript.org/)** — modular prelude.
+- **[Gleam](https://gleam.run/)/[Elm](https://guide.elm-lang.org/webapps/navigation) default imports** — modular prelude.
 
 ### Operator protocols per operator ([operator-protocols](doc/design.md#operator-protocols))
 - **Rust** — operator protocols per operator.
@@ -155,6 +155,6 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Rust** — trait abstraction coherence.
 
 ### Other influences
-- **github.com/yallop/effects-bibliography** — curated bibliography on effect systems.
-- **Ada** — exhaustive variant records with `when others` ([exhaustiveness](doc/design.md#exhaustiveness) ancestor); "a name means one thing" ([r-lacks-set](doc/design.md#r-lacks-set) lacks-set).
-- **Clojure** — error-handling culture as cautionary case ([no-catch-for-defects](doc/design.md#no-catch-for-defects)).
+- **[github.com/yallop/effects-bibliography](https://github.com/yallop/effects-bibliography)** — curated bibliography on effect systems.
+- **[Ada](https://www.adaic.org/ada-resources/standards/)** — exhaustive variant records with `when others` ([exhaustiveness](doc/design.md#exhaustiveness) ancestor); "a name means one thing" ([r-lacks-set](doc/design.md#r-lacks-set) lacks-set).
+- **[Clojure](https://archive.clojure.org/design-wiki/display/design/Error%2BHandling.html)** — error-handling culture as cautionary case ([no-catch-for-defects](doc/design.md#no-catch-for-defects)).

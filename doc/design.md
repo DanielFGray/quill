@@ -491,11 +491,11 @@ to be in bounds gives `Array.at(xs, i)` with no Option. The target program for f
 `program/facts/services.quill`. Lemmas, abstract refinements, inference of result facts
 and case splits wait until a program needs them.
 
-Sources: Noonan, "Ghosts of Departed Proofs" (Haskell 2018), for facts as erased values.
+Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io/papers/ghosts-of-departed-proofs-functional-pearls), for facts as erased values.
 Quill takes it with three changes: checks in place of names, narrowing in place of proof
-combinators, and no constructors private to a module. Also Lehmann and Tanter (POPL
-2017); Vazou, Tanter and Van Horn (OOPSLA 2018); Rondon, Kawaguchi and Jhala, "Liquid
-Types" (PLDI 2008); rauchg/gdp-ts (2026).
+combinators, and no constructors private to a module. Also Lehmann and Tanter ([POPL
+2017](https://doi.org/10.1145/3009837.3009856)); Vazou, Tanter and Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132)); Rondon, Kawaguchi and Jhala, ["Liquid
+Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); rauchg/gdp-ts (2026).
 
 <a id="preconditions"></a>
 
@@ -524,8 +524,8 @@ it demands the fact of the Quill caller and asks nothing of the host.
 An effectful fact meets this demand as evidence that its check succeeded. The
 [lifetime rule](#fact-lifetime) states the limit on external-state guarantees.
 
-Sources: Ada 2012 contracts. Moy, Dimoulas and Felleisen, "Effectful Software
-Contracts" (POPL 2024). Liquid Haskell's dependent function types.
+Sources: [Ada 2012 contracts](https://www.adaic.org/ada-resources/standards/). Moy, Dimoulas and Felleisen, ["Effectful Software
+Contracts" (POPL 2024)](https://doi.org/10.1145/3632930). [Liquid Haskell](https://github.com/ucsd-progsys/liquidhaskell)'s dependent function types.
 
 <a id="types-erase"></a>
 
@@ -695,8 +695,8 @@ with Effect's Clock and TestClock.
 
 Scopes and brackets (acquireRelease) cover what linearity buys in a language with a
 garbage collector, and full linearity would break every Effect API worth keeping.
-Mutation is [local](#local-mutation) instead. Sources: Tang et al., "Soundly Handling
-Linearity" (POPL 2024); van Rooij and Krebbers, "Affect" (POPL 2025).
+Mutation is [local](#local-mutation) instead. Sources: Tang et al., ["Soundly Handling
+Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383); van Rooij and Krebbers, ["Affect" (POPL 2025)](https://robbertkrebbers.nl/research/articles/affect.pdf).
 
 <a id="local-mutation"></a>
 
@@ -706,8 +706,8 @@ A function may mutate the arrays and typed arrays it creates, in loops. The chec
 proves that no mutable value escapes, so callers see a pure function and the emitter
 writes a plain JavaScript loop. Long-lived buffers live in Effect state, and a frame
 step runs a kernel on them. Reusing immutable updates in place would need reference
-counts or linear types. Sources: Launchbury and Peyton Jones, "Lazy Functional State
-Threads" (PLDI 1994), which is Haskell's `runST`, and Koka's local variables.
+counts or linear types. Sources: Launchbury and Peyton Jones, ["Lazy Functional State
+Threads" (PLDI 1994)](https://doi.org/10.1145/178243.178246), which is Haskell's `runST`, and [Koka](https://koka-lang.github.io/koka/doc/index.html)'s local variables.
 
 <a id="kernels"></a>A kernel is `local do { ... }`: a do block in a Local monad, through
 do over [any Monad](#protocols). Mutable arrays exist only inside it, and the result
@@ -820,12 +820,12 @@ workarounds](#effect-ts-in-the-language) for TypeScript's grammar.
 Currying caused friction in every feature that met it: a wrong argument was reported as
 two function types that failed to unify, a [`requires`](#preconditions) clause had no
 defined point where it applied, facts need parameter names, and emission needed arity
-tests at run time and fusion of call chains. Sources: Roc and Gleam have no currying,
-and Roc's FAQ notes that a first-argument pipe needs data-first functions. ReScript 11
-made uncurried functions its default. PureScript needs `Fn2`, `mkFn2` and `runFn2` at
+tests at run time and fusion of call chains. Sources: [Roc](https://www.roc-lang.org/faq) and [Gleam](https://gleam.run/) have no currying,
+and [Roc's FAQ](https://www.roc-lang.org/faq) notes that a first-argument pipe needs data-first functions. [ReScript 11](https://www.rescript-lang.org/docs/manual/migrate-to-v11/)
+made uncurried functions its default. [PureScript](https://book.purescript.org/chapter10.html) needs `Fn2`, `mkFn2` and `runFn2` at
 the JavaScript boundary. Fay measured removing currying as "a huge saving in size and
-performance". The PureScript working group: "currying blocks Closure from doing its
-job".
+performance". [The PureScript working group: "currying blocks Closure from doing its
+job"](https://discourse.purescript.org/t/what-is-the-state-of-the-art-minification-compression/1369).
 
 <a id="grammar-rules-found-by-derivation"></a>
 
@@ -924,8 +924,8 @@ Laziness lives in Effect values, in Seq pull iterators, and in lazy parameters i
 arrive. Lazy by default costs a thunk for each expression not yet evaluated, leaks
 space in kernels (foldl against foldl'), and fires defects where a value is forced
 rather than where it is written. Reopen this only with a measurement. Sources: Peyton
-Jones, "Wearing the hair shirt" (POPL 2003); GHC's StrictData; PureScript, Idris 2,
-Koka, OCaml and Scala.
+Jones, ["Wearing the hair shirt" (POPL 2003)](https://simon.peytonjones.org/wearing-the-hair-shirt/); GHC's [StrictData](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/strict.html); [PureScript](https://www.purescript.org/), [Idris 2](https://github.com/idris-lang/Idris2),
+[Koka](https://koka-lang.github.io/koka/doc/index.html), [OCaml](https://github.com/ocaml/ocaml) and [Scala](https://docs.scala-lang.org/).
 
 <a id="no-index-syntax"></a>
 
@@ -973,8 +973,8 @@ the literal types, Array, Effect, `succeed`, `fail`, JsError, `and`, `or`, `not`
 the protocols that syntax calls: the operators, `==`, `do`, and the element protocol of
 [markup](#markup). A match on an effect's failures is syntax, not a function. The
 grammar's section on the initial environment and `internal/syntax/prelude.go` fix the
-names in scope. Sources: Rust's lang items, `no_std` and `no_core`; Haskell's
-NoImplicitPrelude and RebindableSyntax; PureScript; the default imports of Gleam and
+names in scope. Sources: Rust's [lang items](https://rustc-dev-guide.rust-lang.org/lang-items.html), [`no_std`](https://doc.rust-lang.org/stable/reference/names/preludes.html) and [`no_core`](https://rustc-dev-guide.rust-lang.org/lang-items.html); Haskell's
+[NoImplicitPrelude and RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html); [PureScript](https://www.purescript.org/); the default imports of [Gleam](https://gleam.run/) and
 Elm.
 
 <a id="markup"></a>
@@ -1017,8 +1017,8 @@ Quill has JSX-style markup, and the compiler knows nothing about reactivity.
    numbers. The playground UI is then written in Quill, with the library that wins.
    Until that measurement exists, this entry is **unsourced** beyond its prior art.
 
-Sources: fibrae (`~/build/fibrae`, its `doc/design/`), Solid's compiler, Elm's Html, and
-Ur/Web for typed XML.
+Sources: fibrae (`~/build/fibrae`, its `doc/design/`), [Solid's compiler](https://github.com/solidjs/solid), [Elm's Html](https://guide.elm-lang.org/webapps/navigation), and
+[Ur/Web](https://adam.chlipala.net/papers/UrWebPOPL15/) for typed XML.
 
 ---
 
@@ -1066,7 +1066,7 @@ the conversion.
    includes JsError, a throw or a rejection is a typed failure. If E is `never`, it is a
    defect. For synchronous code, `Result<JsError, A>` catches, and a plain return type
    makes a throw a defect. Host services follow the same rule. Sources: Effect 4's
-   `tryPromise`, and wasm-bindgen's `catch`.
+   [`tryPromise`](https://effect.website/docs/v4/getting-started/creating-effects), and [wasm-bindgen's `catch`](https://wasm-bindgen.github.io/wasm-bindgen/reference/attributes/on-js-imports/catch.html).
 5. <a id="sync-or-async"></a>**Sync or async.** An Effect type does not say which, so
    the boundary tests the result for a thenable once per call, as `await` does. An
    interrupted fiber stops waiting on a Promise and discards its result.
@@ -1085,9 +1085,9 @@ the conversion.
      nest, and [exhaustiveness](#exhaustiveness) covers them.
    - The compiler makes the two quadratic rest shapes linear. _Consuming_:
      `[x, ...rest] -> go(rest)`, with a rest that does not escape, walks one array with
-     an offset, as Roc's seamless slices do. _Building_: `[f(x), ...go(rest)]` in tail
+     an offset, as [Roc's seamless slices](https://www.roc-lang.org/docs/alpha3/Str/) do. _Building_: `[f(x), ...go(rest)]` in tail
      position pushes into one output array, which is tail recursion modulo cons (OCaml
-     4.14 `[@tail_mod_cons]`; Leijen and Lorenzen, POPL 2023). A rest that escapes is
+     4.14 `[@tail_mod_cons]`; [Leijen and Lorenzen, POPL 2023](https://doi.org/10.1145/3571233)). A rest that escapes is
      copied once, where it escapes. At 100,000 elements, sum falls from 12.3 s to
      0.2 ms (`bench/RESULTS.md`).
    - Rest as an O(1) view needs a wrapper that is not a plain JavaScript array.
@@ -1116,8 +1116,7 @@ the conversion.
 A combined block for foreign members and a service has no named type and allows no
 reuse. A record service that wraps each member duplicated about 80 lines in the WebGL
 example. The cost of a service read on each call is measured on `examples/webgl`.
-Sources: WIT resources, Gleam externals, Koka's `extern`, Effect.Service, ZIO 2
-accessors, Bluefin and Roc.
+Sources: [WIT resources](https://component-model.bytecodealliance.org/using-wit-resources.html), [Gleam externals](https://gleam.run/documentation/externals/), Koka's [`extern`](https://koka-lang.github.io/koka/doc/book.html), [Effect.Service](https://github.com/Effect-TS/effect), [ZIO 2 accessors](https://zio.dev/reference/service-pattern/accessor-methods), [Bluefin](https://hackage-content.haskell.org/package/bluefin-0.0.16.0/docs/Bluefin.html) and [Roc](https://www.roc-lang.org/).
 
 <a id="foreign-methods"></a>
 
@@ -1144,8 +1143,8 @@ in the same way.
    Quill function that returns Effect, passed to JavaScript, runs each call as a fiber,
    forked into the scope of the fiber that passed the function, with that fiber's
    services. Its E must be `never`. After that scope closes, a call does nothing. A pure
-   function crosses unchanged. Sources: the cats-effect Dispatcher, and Effect's
-   `Runtime.runFork` over a captured context.
+   function crosses unchanged. Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
+   [`Runtime.runFork`](https://effect.website/docs/v4/runtime) over a captured context.
 3. <a id="host-drives-scheduler"></a>**The host drives the scheduler, and nothing
    polls.** When a host callback wakes a parked fiber, the scheduler drains
    synchronously inside that callback, as Effect 4's `callbackOptions` resumes. A new
@@ -1158,8 +1157,8 @@ in the same way.
    with `as "js.name"`, for overloads, reserved words and paths.
    `import foreign js global { cosh : float -> float as "Math.cosh" }` binds globals,
    and a `default` member binds a default export. Sources: Gleam's
-   `@external(javascript, module, name)`, and ReScript's `@val`, `@scope` and
-   `@module`.
+   [`@external(javascript, module, name)`](https://gleam.run/documentation/externals/), and ReScript's [`@val`, `@scope` and
+   `@module`](https://rescript-lang.org/docs/manual/external/).
 
 `fail` and the match on an effect's failures are [core items](#prelude). No foreign
 signature can state how to build an error-union case from a constructor label, or how
@@ -1237,8 +1236,8 @@ Owning the compiler inverts that: the type declaration is the one source, and th
 compiler writes ordinary Decode and Encode implementations. Wire formats and refinements
 (base64 bytes, Finite, NonEmptyArray) are small named types with implementations
 written by hand. Decoding mostly validates the parsed value in place. Building a schema
-from data at run time is given up. Sources: Rust's serde derive, aeson and
-ppx_deriving_yojson.
+from data at run time is given up. Sources: Rust's [serde derive](https://serde.rs/derive.html), [aeson](https://hackage-content.haskell.org/package/aeson) and
+[ppx_deriving_yojson](https://github.com/ocaml-ppx/ppx_deriving_yojson).
 
 - <a id="pure-decode"></a>Decode is pure:
   `Decode.decode : Unknown -> Result<DecodeError, a>`. A prelude type `Unknown` stands
@@ -1286,7 +1285,7 @@ a code generator for TypeScript.
    `(a, b) => body`, and the call `f(a, b)` emits `f(a, b)`, whether f is a definition,
    a parameter or a field. No arity is tested at run time. A callback that crosses to
    JavaScript has its type's arity, so no adapter is needed at the boundary. Sources:
-   ReScript 11's uncurried mode, Gleam, and OCaml's `caml_call1`..`caml_callN`.
+   [ReScript 11's uncurried mode](https://www.rescript-lang.org/docs/manual/migrate-to-v11/), [Gleam](https://gleam.run/), and [OCaml's `caml_call1`..`caml_callN`](https://ocsigen.org/js_of_ocaml/).
 3. Data: see [section 7](#flat-data).
 4. <a id="do-as-generator"></a>A do block emits as a generator,
    `gen(function* () { const x = yield* e; ... })`, as `Effect.gen` does. A helper
@@ -1381,8 +1380,8 @@ must agree, and both reject rather than guess: the checker with a diagnostic, th
 a refusal.
 
 WebAssembly tail calls cover tail calls only, and Wasm stack switching (WasmFX) is not
-yet standard. Sources: Stopify (Baxter et al., PLDI 2018); js_of_ocaml's double
-translation; Reynolds 1972, defunctionalised continuations.
+yet standard. Sources: [Stopify (Baxter et al., PLDI 2018)](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html); [js_of_ocaml](https://ocsigen.org/js_of_ocaml/)'s double
+translation; [Reynolds 1972](https://doi.org/10.1145/800194.805852), defunctionalised continuations.
 
 <a id="operator-protocols"></a>
 
