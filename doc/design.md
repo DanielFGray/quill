@@ -14,8 +14,9 @@ An entry holds three things:
 
 1. **The rule:** what the language does.
 2. **The reason:** why, in the fewest sentences that still convince.
-3. **The evidence:** a paper, a shipped implementation in another language (named by
-   its file or version), or a measurement of ours in `bench/`. A person's preference is
+3. **The evidence:** a paper, cited by a link to its arXiv or DOI page; a shipped
+   implementation in another language, named by its file or version and linked where it
+   has a public page; or a measurement of ours in `bench/`. A person's preference is
    not evidence, whoever holds it.
 
 Other content goes where it belongs. A measurement keeps its headline number here and

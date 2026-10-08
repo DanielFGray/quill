@@ -54,7 +54,9 @@ prove itself, or say plainly that it is unvalidated.
 languages' implementations. Read the prior art before inventing: a design that
 ignores it has to be wrong in the ways the prior art was wrong, plus the new ones.
 Record the citation and the measurement, so the next reader can check it rather than
-trust it.
+trust it. A citation is a link the reader follows — the paper's arXiv or DOI page, an
+official PDF, or the project's homepage or repository — never a bare title, a bare
+`arXiv NNNN` id, or a venue alone.
 
 **Credit what you borrow, by kind.** Code copied or translated from another project
 names the project, file and version in a comment, and the project gets an entry in
