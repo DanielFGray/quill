@@ -1,53 +1,74 @@
--- A file-size reporter: services with the capability row written and inferred.
+-- Checked facts: one access rule. A user may read a file only if the file is
+-- public or the user owns it (design.md#refinement-types).
 --
--- file, count and out are the labels main needs from the host: the contract is
--- derived from main's R, so the declarations carry only their shapes. size
--- writes its Effect row by hand, closed over the two labels it uses. measure
--- takes a path and leaves the row open with | r, so callers may use it beside
--- other services. tallied shows the same calls with no annotation at all: design.md#rows-are-inferred
--- infers the A, E and R rows. main reports two files and their total:
---   in.txt: 5
---   notes.txt: 4
---   total: 13
---
--- The earlier fragments read bytes through sizeOf; this program reads strings
--- and counts characters instead. Only the host can make a bytes value -- the
--- language has no bytes literal -- so the bytes pipeline cannot be driven from
--- Quill code alone. That gap is logged with the slice report, not worked
--- around here: the row shapes, which are the idea, are identical.
+-- The host says in.txt is public and ana owns notes.txt. main prints:
+--   ana in.txt: 5
+--   ana notes.txt: 4
+--   bo notes.txt: denied
 
 import foreign js global { show : int -> string as "String" }
 
-service file : { readFile: string -> string }
+error Denied { user: string, path: string }
+
+-- The host answers two questions. A true answer is a fact the checker can name.
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+-- The reading rule, written once. The checker expands it where it is used.
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+-- The host read demands the rule, so no caller can skip the check.
+service file : {
+  readFile: (user: string, path: string) -> string requires mayRead(user, path)
+}
 service count : { countChars: string -> int }
 service out : { printLine: string -> unit }
 
-alias FileCountRows = { file: { readFile: string -> string }, count: { countChars: string -> int } }
+alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
+alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
 
-add = (x, y) -> x + y
-
-size : Effect<FileCountRows, never, int>
-size = do {
-  raw <- file.readFile("in.txt"),
-  count.countChars(raw)
+-- Check or fail. The Proof names the check that ran; binding it makes the fact
+-- known for the rest of the do block. Library code, later in the prelude.
+ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, err) -> do {
+  ok <- check,
+  if ok then succeed(proof) else fail(err)
 }
 
-measure : string -> Effect<FileCountRows, never, int>
-measure = path -> do {
-  raw <- file.readFile(path),
-  count.countChars(raw)
+-- One check for the rule, the cheap question first. A true result implies the
+-- rule: in the then-branch isPublic held; in the else-branch owns decides.
+canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead = (user, path) -> do {
+  isPublic <- policy.isPublic(path),
+  if isPublic then succeed(true) else policy.owns(user, path)
 }
 
-tallied = path -> do {
-  raw <- file.readFile(path),
-  count.countChars(raw)
+-- measure demands the rule rather than checking it again; its callers carry it.
+measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure = (user, path) -> do {
+  text <- file.readFile(user, path),
+  count.countChars(text)
+}
+
+-- The ensure step's Proof<canRead(user, path)> makes the fact known for the
+-- rest of the block, bound or not; canRead's result implies mayRead, so
+-- measure's demand is met.
+report = (user, path) -> do {
+  ensure(canRead(user, path), Denied { user: user, path: path }),
+  n <- measure(user, path),
+  out.printLine(user ++ " " ++ path ++ ": " ++ show(n))
+}
+
+-- A denial is a typed failure: the checker cannot know which user the host
+-- allows, so every report handles Denied.
+reportOrDeny = (user, path) -> match report(user, path) {
+  Denied { user: u, path: p } -> out.printLine(u ++ " " ++ p ++ ": denied")
 }
 
 main = do {
-  a <- size,
-  b <- measure("notes.txt"),
-  c <- tallied("notes.txt"),
-  out.printLine("in.txt: " ++ show(a)),
-  out.printLine("notes.txt: " ++ show(b)),
-  out.printLine("total: " ++ show(add(a, add(b, c))))
+  reportOrDeny("ana", "in.txt"),
+  reportOrDeny("ana", "notes.txt"),
+  reportOrDeny("bo", "notes.txt")
 }

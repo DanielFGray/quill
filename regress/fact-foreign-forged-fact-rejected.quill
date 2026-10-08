@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: fact-foreign-forged-fact-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign signature cannot state mayRead
+-- note: design.md#no-forged-facts. A foreign member's result cannot state an effectful fact: only running the check makes it true (TARGET.md variant 5).
+
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+import foreign js global {
+  canRead : (user: string, path: string) -> bool where b -> b => mayRead(user, path) as "canRead"
+}

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: fact-proof-variance-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: an inline refinement does not unify with unit
+-- note: design.md#refined-types-are-nominal. An inline refinement in a contravariant position (a callback parameter) must not widen to its base.
+
+service policy : { owns: (user: string) -> bool }
+import foreign js global {
+  consume : (make: unit -> Proof<policy.owns("ana")>) -> unit as "consume"
+}
+widened : (make: unit -> unit) -> unit = consume

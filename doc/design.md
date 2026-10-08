@@ -284,10 +284,16 @@ never normalise without saying so. Equal rows print identically.
 
 ### A union holds at most one row variable
 
-`(e | f)` parses, and the checker refuses it. A row has one tail, so the union of two
-open rows is not a row. This follows from [R holds each label once](#r-lacks-set) and
-the row model it cites. The useful form is named cases plus one tail:
-`(ParseError | f)`.
+`(e | f)` parses, and the checker refuses it when both are rows. A row has one tail,
+so the union of two open rows is not a row. This follows from [R holds each label
+once](#r-lacks-set) and the row model it cites. The useful form is named cases plus one
+tail: `(ParseError | f)`.
+
+A bare variable in a union is read by its kind: a variable whose other uses make it a
+row is the tail, and one whose other uses make it a plain type is a case, named by its
+binding. This is what lets [the proof `ensure`](#proof-values) write
+`(check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>` — `e` is the
+tail and `f` is one more case.
 
 <a id="type-parameters"></a>
 

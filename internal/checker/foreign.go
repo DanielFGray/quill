@@ -105,6 +105,13 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	}
 	c.validateType(member.Type, member.Span)
 	member.Type = c.expandAliases(member.Type)
+	// A foreign signature cannot state an effectful fact in what it returns:
+	// only running the check makes it true, and a foreign body runs none that the
+	// compiler can see (design.md#no-forged-facts).
+	if fact, found := c.effectfulResultFact(member); found {
+		c.report(member.Span, member.Name, "a foreign signature cannot state "+types.PredicateString(fact, nil)+" in what it returns: only running the check makes it true", nil, nil)
+		return
+	}
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
 		if _, isFunction := member.Type.(types.Func); !isFunction {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)
@@ -438,7 +445,7 @@ func holdsTag(errorRow types.Type) bool {
 func HoldsCase(errorRow types.Type, name string) bool {
 	switch row := errorRow.(type) {
 	case types.RowCase:
-		return row.Label == name || HoldsCase(row.Tail(), name)
+		return caseLabel(row) == name || HoldsCase(row.Tail(), name)
 	case types.RowExtend:
 		return row.Label == name || HoldsCase(row.Tail(), name)
 	}
@@ -532,4 +539,65 @@ func foreignMemberResult(declared types.Type) types.Type {
 		}
 		declared = fn.Result()
 	}
+}
+
+// effectfulResultFact finds a fact a foreign member's result states that only a
+// check could establish (design.md#no-forged-facts): an inline refinement whose
+// predicate, after predicate-alias expansion, names a call, or names a parameter
+// whose type is an Effect returning bool. It returns the first such fact's
+// predicate and whether one exists.
+func (c *Checker) effectfulResultFact(member syntax.ForeignMember) (types.PredicateExpr, bool) {
+	// A fact naming a parameter of Effect<..., bool> type is effectful: only
+	// running that parameter makes it true.
+	effectParams := map[string]bool{}
+	if function, ok := member.Type.(types.Func); ok {
+		names := function.ParameterNames()
+		for i, parameter := range function.Parameters() {
+			if i < len(names) && c.isEffectBool(parameter) {
+				effectParams[names[i]] = true
+			}
+		}
+	}
+	result := DeclaredResult(member.Type)
+	var found types.PredicateExpr
+	var walk func(types.Type) bool
+	walk = func(t types.Type) bool {
+		if inline, ok := t.(types.Inline); ok {
+			if fact, ok := inlineFactPred(inline); ok && predicateHasCheck(c.expandPredicateAliasExpr(fact), effectParams) {
+				found = fact
+				return true
+			}
+		}
+		for _, child := range typeChildren(t) {
+			if walk(child) {
+				return true
+			}
+		}
+		return false
+	}
+	if walk(result) {
+		return found, true
+	}
+	return nil, false
+}
+
+// predicateHasCheck reports whether a predicate names a check atom: a call, or a
+// name that stands for an Effect-returning parameter (design.md#fact-atoms). Only running
+// the check makes either true.
+func predicateHasCheck(pred types.PredicateExpr, effectParams map[string]bool) bool {
+	switch p := pred.(type) {
+	case types.PredCall:
+		return true
+	case types.PredName:
+		return effectParams[p.Name]
+	case types.PredUnary:
+		return predicateHasCheck(p.Operand, effectParams)
+	case types.PredBinary:
+		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
+	case types.PredSelect:
+		return predicateHasCheck(p.Value, effectParams)
+	case types.PredImplies:
+		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
+	}
+	return false
 }

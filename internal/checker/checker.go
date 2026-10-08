@@ -535,18 +535,123 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	if a, ok := actual.(types.Inline); ok {
 		return c.unify(span, name, expected, c.u.Resolve(a.Base))
 	}
-	return c.unify(span, name, expected, actual)
+	// A plain unification first: two structurally equal types, both refined, meet
+	// without widening. Only when it fails does the covariant widening of an
+	// inline refinement apply (design.md#refined-types-are-nominal): a refined value nested in a
+	// covariant container widens to its base there.
+	if c.u.Unify(expected, actual) == nil {
+		return true
+	}
+	return c.unify(span, name, expected, widenInlineRefinements(actual, types.Covariant))
+}
+
+// widenInlineRefinements replaces every inline refinement in a covariant position
+// with its base, so a refined value meets its base type inside a covariant
+// container (design.md#refined-types-are-nominal). Nominal refinements are not widened: they
+// are invariant, and their conversion is R.check. A contravariant position — a
+// function parameter or an Effect requirement — is not widened, because a
+// refinement there is a guarantee the callee reads, not one the caller may drop.
+// widenInlineRefinements replaces every inline refinement in a covariant position
+// with its base, so a refined value meets its base type inside a covariant
+// container (design.md#refined-types-are-nominal). Nominal refinements are not widened: they
+// are invariant, and their conversion is R.check. Variance is composed through
+// the tree: a function's result keeps the direction and its parameters flip it,
+// and a constructor argument uses its declared variance. A contravariant
+// position — a function parameter, or an Effect requirement — is not widened,
+// because a refinement there is a guarantee the callee reads, not one the caller
+// may drop.
+func widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
+	switch x := t.(type) {
+	case types.Inline:
+		if variance == types.Covariant {
+			return x.Base
+		}
+		return x
+	case types.Apply:
+		args := make([]types.Type, len(x.Args))
+		for i, arg := range x.Args {
+			declared := types.Invariant
+			if i < len(x.Con.Params) {
+				declared = x.Con.Params[i].Variance
+			}
+			args[i] = widenInlineRefinements(arg, composeVariance(variance, declared))
+		}
+		return types.Apply{Con: x.Con, Args: args}
+	case types.ApplyVar:
+		args := make([]types.Type, len(x.Args))
+		for i, arg := range x.Args {
+			args[i] = widenInlineRefinements(arg, variance)
+		}
+		return types.ApplyVar{Head: x.Head, Args: args}
+	case types.Func:
+		params := make([]types.Type, len(x.Parameters()))
+		for i, parameter := range x.Parameters() {
+			params[i] = widenInlineRefinements(parameter, flipVariance(variance))
+		}
+		result := widenInlineRefinements(x.Result(), variance)
+		rebuild := types.NamedFunction(params, x.ParameterNames(), result)
+		if precondition := x.Precondition(); precondition != nil {
+			rebuild = rebuild.WithPrecondition(precondition.Params, precondition.Predicate)
+		}
+		return rebuild
+	case types.RecordType:
+		return types.Record(widenInlineRefinements(x.Row(), variance))
+	case types.RowExtend:
+		return types.Member(x.Label, widenInlineRefinements(x.Value(), variance), widenInlineRefinements(x.Tail(), variance))
+	case types.RowCase:
+		return types.Case(x.Label, widenInlineRefinements(x.Value(), variance), widenInlineRefinements(x.Tail(), variance))
+	}
+	return t
+}
+
+// flipVariance returns the polarity of a position nested under a contravariant
+// position: a function parameter, or a contravariant constructor argument.
+func flipVariance(v types.Variance) types.Variance {
+	switch v {
+	case types.Covariant:
+		return types.Contravariant
+	case types.Contravariant:
+		return types.Covariant
+	}
+	return types.Invariant
+}
+
+// composeVariance combines the variance of a type position with the declared
+// variance of a constructor argument it sits in. An invariant argument freezes
+// the subtree regardless of the outer position.
+func composeVariance(outer, inner types.Variance) types.Variance {
+	switch inner {
+	case types.Covariant:
+		return outer
+	case types.Contravariant:
+		return flipVariance(outer)
+	}
+	return types.Invariant
 }
 
 // inlineFactKnown reports whether the fact an inline refinement states — the
-// right side of its `b => c` implication — follows from the facts in hand
-// (design.md#result-facts, design.md#implication).
+// right side of its `b => c` implication, or the predicate of a proof
+// `unit where _ -> P` — follows from the facts in hand (design.md#result-facts,
+// design.md#proof-values, design.md#implication).
 func (c *Checker) inlineFactKnown(inline types.Inline) bool {
-	implies, ok := inline.Predicate.(types.PredImplies)
+	pred, ok := inlineFactPred(inline)
 	if !ok {
 		return false
 	}
-	return c.entails(predicateToSyntax(implies.Right, nil), c.knownFactsAt(nil))
+	return c.entails(predicateToSyntax(pred, nil), c.knownFactsAt(nil))
+}
+
+// inlineFactPred returns the fact an inline refinement states: the right side of
+// a result fact `b => c`, or the whole predicate of a proof `unit where _ -> P`
+// (design.md#proof-values). It reports false for an inline that states neither.
+func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
+	if implies, ok := inline.Predicate.(types.PredImplies); ok {
+		return implies.Right, true
+	}
+	if types.Equal(inline.Base, types.Unit) {
+		return inline.Predicate, true
+	}
+	return nil, false
 }
 
 // join combines the types of two sibling values with no direction between
@@ -923,6 +1028,28 @@ func (c *Checker) checkAtom(value syntax.Expr) (types.PredicateExpr, bool) {
 	return syntaxToPredicate(call)
 }
 
+// checkAtomSyntax is checkAtom widened to the value's type: a name whose type is
+// an Effect returning bool is a check passed as a value, and its atom is the name
+// itself (design.md#fact-atoms, design.md#proof-values).
+func (c *Checker) checkAtomSyntax(value syntax.Expr, typ types.Type) (types.PredicateExpr, bool) {
+	if call, ok := value.(*syntax.Call); ok {
+		return c.checkAtom(call)
+	}
+	if _, ok := value.(*syntax.Name); ok && c.isEffectBool(typ) {
+		return syntaxToPredicate(value)
+	}
+	return nil, false
+}
+
+// isEffectBool reports whether t is an Effect whose result is a bool, bare or
+// refined (design.md#fact-atoms).
+func (c *Checker) isEffectBool(t types.Type) bool {
+	if _, _, valueType, isEffect := types.EffectParts(c.u.Resolve(t)); isEffect {
+		return isBoolResult(valueType)
+	}
+	return false
+}
+
 // isBoolResult reports whether a check's result is a bool, bare or refined with
 // an inline result fact (design.md#fact-atoms, design.md#result-facts).
 func isBoolResult(t types.Type) bool {
@@ -983,8 +1110,39 @@ func (c *Checker) narrowFacts(value syntax.Expr, checked Expr) []fact {
 	return facts
 }
 
-// resultFactOf reads the result fact a type declares (design.md#result-facts): a `bool where
-// b -> b => P` value type, directly or inside an Effect result. It returns nil
+// proofFacts computes the facts a proof result introduces at a call: the fact the
+// proof carries, substituted over the call's arguments, plus any result fact the
+// carried check declares (design.md#proof-values). Atom identity survives substitution: an
+// argument that is a check stays that check's structural call, compared by
+// function and arguments, never rebound to a fresh name.
+func (c *Checker) proofFacts(inline types.Inline, sCall *syntax.Call, checkedCall *Call) []fact {
+	function, ok := c.u.Resolve(checkedCall.Function.Info().Type).(types.Func)
+	if !ok {
+		return nil
+	}
+	names := function.ParameterNames()
+	// A proof whose fact is one parameter is that parameter's check: narrow it,
+	// so its own declared result fact is introduced too.
+	if name, ok := inline.Predicate.(types.PredName); ok {
+		for i, pname := range names {
+			if pname == name.Name && i < len(sCall.Arguments) && i < len(checkedCall.Arguments) {
+				return c.narrowFacts(sCall.Arguments[i], checkedCall.Arguments[i])
+			}
+		}
+	}
+	args := make(map[string]syntax.Expr, len(names))
+	for i, pname := range names {
+		if i < len(sCall.Arguments) {
+			args[pname] = sCall.Arguments[i]
+		}
+	}
+	atom := predicateToSyntax(inline.Predicate, args)
+	return []fact{{atom: atom, checkText: c.sourceSlice(atom.Info().Span)}}
+}
+
+// resultFactOf reads the fact a type's result declares and holds its body to
+// (design.md#result-facts, design.md#proof-values): a `bool where b -> b => P` value type or a
+// proof `unit where _ -> P`, directly or inside an Effect result. It returns nil
 // when the type declares none.
 func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 	t = c.u.Resolve(t)
@@ -995,11 +1153,11 @@ func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 	if !ok {
 		return nil
 	}
-	implies, ok := inline.Predicate.(types.PredImplies)
+	predicate, ok := inlineFactPred(inline)
 	if !ok {
 		return nil
 	}
-	return &resultFactCheck{predicate: implies.Right}
+	return &resultFactCheck{predicate: predicate}
 }
 
 // resultFactSyntax renders a result fact as a syntax expression over the local
@@ -1030,6 +1188,11 @@ func (c *Checker) predicateSyntax(pred types.PredicateExpr, params []string, loc
 func (c *Checker) enforceResultFact(tail syntax.Expr, local map[string]localBinding) {
 	rf := c.resultFact
 	if rf == nil {
+		return
+	}
+	// A tail that diverges (fail) produces no value, so it produces no proof and
+	// needs no fact (design.md#proof-values).
+	if call, ok := tail.(*syntax.Call); ok && c.isBuiltinFailCall(call.Function, local) {
 		return
 	}
 	fact := c.resultFactSyntax(rf, local)
@@ -1260,6 +1423,10 @@ func (c *Checker) installBuiltins() {
 	))
 	a := c.freshType()
 	c.env["succeed"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
+	// proof is the value that builds a Proof<P> where P is known (design.md#proof-values).
+	// It is a unit value; the checker holds it to the fact at the flow point. It
+	// is reserved so a declaration cannot shadow it.
+	c.names["proof"] = true
 	// fail is a language item whose error row depends on its argument. It has no
 	// first-class type, so only a direct call can resolve to the intrinsic.
 	resource := c.freshType()
@@ -1563,14 +1730,29 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	implementations := c.checkImplementationMethods(file.Declarations)
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
-		members := []string{}
+		var names []string
+		var cases []types.Type
 		var tail types.Type = types.RowEmpty{}
 		rowVars := 0
 		valid := true
 		for _, m := range u.Members {
 			switch x := m.(type) {
 			case types.Apply:
-				members = append(members, x.Con.Name)
+				names = append(names, x.Con.Name)
+			case types.Var:
+				// A bare variable is a case when its other uses make it a plain
+				// type, and a row tail when they make it a row (design.md#one-row-variable-per-union).
+				// An unconstrained variable (no other use) defaults to the tail.
+				switch c.u.KindOfVariable(x) {
+				case "*":
+					cases = append(cases, x)
+				default:
+					rowVars++
+					if rowVars > 1 {
+						valid = false
+					}
+					tail = types.RowVar{Name: x.Name, Level: x.Level}
+				}
 			case types.RowVar:
 				rowVars++
 				if rowVars > 1 {
@@ -1581,11 +1763,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				valid = false
 			}
 		}
-		for i, name := range members {
+		for i, name := range names {
 			if _, ok := c.constructors[name]; !ok {
 				valid = false
 			}
-			for _, prior := range members[:i] {
+			for _, prior := range names[:i] {
 				if prior == name {
 					valid = false
 				}
@@ -1594,7 +1776,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		if !valid {
 			c.report(u.Span, "S13", "union members must be named cases or one row variable", nil, nil)
 		}
-		c.unify(u.Span, "S13", u.Result, makeUnion(members, tail))
+		c.unify(u.Span, "S13", u.Result, makeUnion(names, cases, tail))
 	}
 	program := &Program{ModulePath: c.file, Implementations: implementations, Foreign: c.resolvedForeign()}
 	for _, d := range file.Declarations {
@@ -2779,11 +2961,21 @@ func headName(t types.Type) string {
 	return "unknown"
 }
 
+// caseLabel names a row case for matching: the stored label, or the name of the
+// value when the label was deferred because the value is a type variable
+// (design.md#proof-values).
+func caseLabel(row types.RowCase) string {
+	if row.Label == "unknown" {
+		return headName(row.Value())
+	}
+	return row.Label
+}
+
 func findCase(row types.Type, label string) (types.Type, bool) {
 	for {
 		switch x := row.(type) {
 		case types.RowCase:
-			if x.Label == label {
+			if caseLabel(x) == label {
 				return x.Value(), true
 			}
 			row = x.Tail()
@@ -2808,8 +3000,11 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	return c.adtNames[app.Con.Name] || app.Con.Name == types.Array.Name
 }
 
-func makeUnion(names []string, tail types.Type) types.Type {
+func makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {
 	row := tail
+	for i := len(cases) - 1; i >= 0; i-- {
+		row = types.Case(headName(cases[i]), cases[i], row)
+	}
 	for i := len(names) - 1; i >= 0; i-- {
 		name := names[i]
 		row = types.Case(name, types.Apply{Con: types.NewCon(name)}, row)
@@ -2926,6 +3121,11 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		if b, ok := local[n.Text]; ok {
 			c.bindings[n] = b.id
 			return &Name{ExprInfo: info(b.typ), Text: n.Text}
+		}
+		if n.Text == "proof" {
+			// proof is a unit value; the flow point holds it to the fact of any
+			// Proof<P> type it meets (design.md#proof-values).
+			return &Literal{ExprInfo: info(types.Unit), Value: ""}
 		}
 		if n.Text == "fail" && !c.names["fail"] {
 			c.report(n.Span, n.Text, "fail-as-a-value: fail can only be called directly as fail(error)", nil, nil)
@@ -3319,6 +3519,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		var effects []types.Type
 		var requirements []types.Type
 		savedTail := c.resultFactTail
+		savedKnown := c.knownFacts
 		for i, s := range n.Steps {
 			tail := savedTail && i == len(n.Steps)-1
 			c.resultFactTail = tail
@@ -3346,8 +3547,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				// binds ok to the result fact `bool where b -> b => c`, joined
 				// with any result fact c's own type declares (design.md#narrowing). The facts
 				// are recorded keyed by ok's binding id, so a shadowing binding
-				// never inherits an outer implication.
-				if atom, isCheck := c.checkAtom(s.Value); isCheck && isBoolResult(c.u.Resolve(a)) {
+				// never inherits an outer implication. A name of Effect-bool type
+				// is a check passed as a value, and narrows the same way.
+				if atom, isCheck := c.checkAtomSyntax(s.Value, v.Info().Type); isCheck && isBoolResult(c.u.Resolve(a)) {
 					typ = types.InlineWhere(types.Bool, "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: atom})
 					c.bindLocal(child, name, typ)
 					binding := child[name]
@@ -3359,8 +3561,18 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				c.bindLocal(child, name, typ)
 			}
 			steps = append(steps, Step{Name: name, Value: v})
+			// A proof result makes its fact known for the rest of the block,
+			// bound or not (design.md#proof-values).
+			if inline, isProof := c.u.Resolve(a).(types.Inline); isProof && types.Equal(inline.Base, types.Unit) {
+				if sCall, ok := s.Value.(*syntax.Call); ok {
+					if checkedCall, ok := v.(*Call); ok {
+						c.knownFacts = append(c.knownFacts, c.proofFacts(inline, sCall, checkedCall)...)
+					}
+				}
+			}
 		}
 		c.resultFactTail = savedTail
+		c.knownFacts = savedKnown
 		return &Do{ExprInfo: info(types.EffectOf(types.Record(c.composeRows(n.Span, requirements)), c.composeRows(n.Span, effects), last)), Steps: steps}
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
@@ -3937,12 +4149,82 @@ func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {
 }
 
 func (c *Checker) composeRows(span syntax.Span, rows []types.Type) types.Type {
-	result := types.Type(c.freshRow())
+	// Compose the rows into one fresh row without growing a rigid row variable in
+	// place (design.md#e-scoped-labels): the members are read and prepended, and the
+	// variables standing behind them are unified afterwards, so a row that names a
+	// signature variable is referenced, not extended. Growing it in place would
+	// make a declared result such as `(e | f)` re-wrap the already-extended `e`.
+	var members []types.Entry
+	var tails []types.RowVar
+	union := false
 	for _, row := range rows {
 		// Synthetic closed rows (layer dependencies and handler residuals) need
 		// the same extension that ordinary effect instances receive.
 		row = c.u.OpenEffectRow(c.u.Resolve(row))
-		c.unify(span, "effect composition", result, row)
+		var walk func(types.Type)
+		walk = func(r types.Type) {
+			switch x := r.(type) {
+			case types.RowEmpty:
+			case types.RowVar:
+				tails = append(tails, x)
+			case types.RowExtend:
+				members = append(members, types.Entry{Label: x.Label, Type: x.Value(), Variance: x.Variance})
+				walk(x.Tail())
+			case types.RowCase:
+				union = true
+				members = append(members, types.Entry{Label: x.Label, Type: x.Value(), Variance: x.Variance})
+				walk(x.Tail())
+			}
+		}
+		walk(row)
+	}
+	if !union && len(members) > 1 {
+		// A record row is a set, so members sharing a label merge: their types unify
+		// and one member stands for the label (design.md#r-lacks-set).
+		slices.SortStableFunc(members, func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) })
+		merged := members[:0]
+		for _, member := range members {
+			if len(merged) > 0 && merged[len(merged)-1].Label == member.Label {
+				if merged[len(merged)-1].Variance != member.Variance {
+					c.report(span, "effect composition", "row label "+member.Label+" has different variance declarations", nil, nil)
+				}
+				c.unify(span, "effect composition", merged[len(merged)-1].Type, member.Type)
+				continue
+			}
+			merged = append(merged, member)
+		}
+		members = merged
+	}
+	tail := c.freshRow()
+	if !union {
+		// A record row's tail lacks every label already present, so no label repeats
+		// (design.md#r-lacks-set).
+		var lacks []string
+		for _, t := range tails {
+			lacks = append(lacks, t.Lacks...)
+		}
+		for _, m := range members {
+			lacks = append(lacks, m.Label)
+		}
+		slices.Sort(lacks)
+		lacks = slices.Compact(lacks)
+		tail.Lacks = lacks
+	}
+	result := types.Type(tail)
+	for i := len(members) - 1; i >= 0; i-- {
+		member := members[i]
+		if union {
+			cell := types.Case(member.Label, member.Type, result)
+			cell.Variance = member.Variance
+			result = cell
+		} else {
+			cell := types.Member(member.Label, member.Type, result)
+			cell.Variance = member.Variance
+			result = cell
+		}
+	}
+	for _, t := range tails {
+		c.unify(span, "effect composition", tail, t)
 	}
 	return result
 }
@@ -4259,10 +4541,11 @@ func filterRow(row types.Type, handled map[string]bool) types.Type {
 	for {
 		switch x := row.(type) {
 		case types.RowCase:
-			if handled[x.Label] && !removed[x.Label] {
-				removed[x.Label] = true
+			label := caseLabel(x)
+			if handled[label] && !removed[label] {
+				removed[label] = true
 			} else {
-				entries = append(entries, types.Entry{Label: x.Label, Type: x.Value()})
+				entries = append(entries, types.Entry{Label: label, Type: x.Value()})
 			}
 			row = x.Tail()
 		case types.RowVar:

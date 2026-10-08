@@ -1153,6 +1153,12 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 // check sees the truth. A bare `NewCon(name)` would claim zero arguments and be
 // applied to one, which the unifier rejects (design.md#type-parameters).
 func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
+	// Proof<P> is sugar for the inline refinement `unit where _ -> P`
+	// (design.md#proof-values). Its argument is a predicate, read with the
+	// expression grammar, not a type.
+	if token.Text == "Proof" && p.token().Kind == Less {
+		return p.readProofType()
+	}
 	// resolved means this constructor is a real one: a reserved type, or a name a
 	// P14 declaration states. Only an unresolved name gets parameters invented for
 	// it, and Effect must never be one of those - it is the package's own
@@ -1196,6 +1202,28 @@ func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
 		con = types.NewCon(token.Text, make([]types.Param, len(args))...)
 	}
 	return types.Apply{Con: con, Args: args}, nil
+}
+
+// readProofType reads the argument of Proof<P> as a predicate and desugars the
+// whole to `unit where _ -> P` (design.md#proof-values). The predicate is read with the
+// expression grammar inside an angle-depth, so a `>` in a comparison closes the
+// fact rather than comparing.
+func (p *parser) readProofType() (types.Type, *Diagnostic) {
+	p.pos++ // the opening <
+	p.angleDepth++
+	defer func() { p.angleDepth-- }()
+	predicate, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if !p.closeAngle() {
+		return nil, p.fail("Proof", "use > to close the fact")
+	}
+	pred, ok := predicateFromExpr(predicate)
+	if !ok {
+		return nil, p.fail("Proof", "Proof takes a predicate")
+	}
+	return types.InlineWhere(types.Unit, "_", pred), nil
 }
 
 func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
@@ -1285,7 +1313,10 @@ func (p *parser) readUnionType(row bool) (types.Type, *Diagnostic) {
 	start := p.take()
 	var members []types.Type
 	for {
-		member, err := p.readType(true)
+		// A union member is a type, not a row: a named case, or a bare variable
+		// whose kind (row or plain) the checker reads from its other uses
+		// (design.md#one-row-variable-per-union, design.md#proof-values).
+		member, err := p.readType(false)
 		if err != nil {
 			return nil, err
 		}
@@ -1298,9 +1329,6 @@ func (p *parser) readUnionType(row bool) (types.Type, *Diagnostic) {
 		return nil, err
 	}
 	if len(members) == 1 && !row {
-		if variable, ok := members[0].(types.RowVar); ok {
-			members[0] = types.Var{Name: variable.Name, Level: variable.Level}
-		}
 		return members[0], nil
 	}
 	fresh := p.fresh()

@@ -359,10 +359,10 @@ func TestUnionQuestionDefersS13(t *testing.T) {
 		}
 	}
 	first := file.Unions[0]
-	a, aOK := first.Members[0].(types.RowVar)
-	b, bOK := first.Members[1].(types.RowVar)
+	a, aOK := first.Members[0].(types.Var)
+	b, bOK := first.Members[1].(types.Var)
 	if !aOK || !bOK || a.Name == b.Name {
-		t.Fatal("the parser merged or discarded the two row variables")
+		t.Fatal("the parser merged or discarded the two union variables")
 	}
 	if got := describeType(file.Unions[1].Members[0], file); got != "ParseError" {
 		t.Fatalf("named case = %s", got)
