@@ -37,8 +37,6 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 service count : { countChars: string -> int }
 
-alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
-alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
 
 ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
 ensure = (check, err) -> do {
@@ -46,13 +44,13 @@ ensure = (check, err) -> do {
   if ok then succeed(proof) else fail(err)
 }
 
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
   if isPublic then succeed(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)
@@ -81,8 +79,6 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 service count : { countChars: string -> int }
 
-alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
-alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
 
 ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
 ensure = (check, err) -> do {
@@ -90,13 +86,13 @@ ensure = (check, err) -> do {
   if ok then succeed(proof) else fail(err)
 }
 
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
   if isPublic then succeed(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)
@@ -154,8 +150,6 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 service count : { countChars: string -> int }
 
-alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
-alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
 
 ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
 ensure = (check, err) -> do {
@@ -163,13 +157,13 @@ ensure = (check, err) -> do {
   if ok then succeed(proof) else fail(err)
 }
 
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
   if isPublic then succeed(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)

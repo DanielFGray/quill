@@ -577,13 +577,13 @@ refused = (b, p) -> match b {
 // the demand and in the result fact.
 func TestComposedFactsChainTypechecks(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then succeed(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)
@@ -604,7 +604,7 @@ report = (user, path) -> do {
 // (TARGET.md variant 4).
 func TestResultFactHeldOnEveryTailPath(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then succeed(true) else succeed(true)
@@ -620,13 +620,13 @@ canRead = (user, path) -> do {
 // names "bo" (TARGET.md variant 2).
 func TestResultFactImplicationNamesDifferingUser(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then succeed(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)
@@ -642,8 +642,8 @@ report = (path) -> do {
 	}
 }
 
-// composedFactsPrelude is the shared service surface of the compose-and-imply
-// slice: the policy and file services, the mayRead alias, and the row aliases.
+// composedFactsPrelude provides the shared service surface and mayRead alias
+// for tests that add ensure, canRead, and measure signatures.
 const composedFactsPrelude = `
 error Denied { user: string, path: string }
 
@@ -657,6 +657,4 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 service count : { countChars: string -> int }
 
-alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
-alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
 `

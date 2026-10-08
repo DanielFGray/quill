@@ -26,9 +26,6 @@ service file : {
 service count : { countChars: string -> int }
 service out : { printLine: string -> unit }
 
-alias PolicyRows = { policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } }
-alias ReadRows = { file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } }
-
 -- Check or fail. The Proof names the check that ran; binding it makes the fact
 -- known for the rest of the do block. Library code, later in the prelude.
 ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
@@ -39,14 +36,14 @@ ensure = (check, err) -> do {
 
 -- One check for the rule, the cheap question first. A true result implies the
 -- rule: in the then-branch isPublic held; in the else-branch owns decides.
-canRead : (user: string, path: string) -> Effect<PolicyRows, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
   if isPublic then succeed(true) else policy.owns(user, path)
 }
 
 -- measure demands the rule rather than checking it again; its callers carry it.
-measure : (user: string, path: string) -> Effect<ReadRows, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)

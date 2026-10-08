@@ -441,7 +441,7 @@ that the checker knows to hold at a point in the program.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.
-   A count of them in `program/facts/services.quill` and in the geometry port settles
+   A count of them in `examples/services/main.quill` and in the geometry port settles
    it.
 4. <a id="fact-atoms"></a>**Atoms.** A predicate is `and`, `or` and `not` over atoms. An
    atom is an expression of type `bool`, or of type `Effect<r, e, bool>`. An atom of the
@@ -498,7 +498,7 @@ that the checker knows to hold at a point in the program.
 
 Decoding a refined type decodes the base and then checks the predicate. An index proved
 to be in bounds gives `Array.at(xs, i)` with no Option. The target program for facts is
-`program/facts/services.quill`. Lemmas, abstract refinements, inference of result facts
+`examples/services/main.quill`. Lemmas, abstract refinements, inference of result facts
 and case splits wait until a program needs them.
 
 Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io/papers/ghosts-of-departed-proofs-functional-pearls), for facts as erased values.
