@@ -37,7 +37,7 @@ P6   StringLit      ::= '"' { any char | Escape } '"'
 P7   UnitLit        ::= "(" ")"
 P8   Punct          ::= "(" | ")" | "{" | "}" | "[" | "]" | "," | "." | ":" | "|"
 P9   Op             ::= "->" | "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<"
-                      | "<=" | ">" | ">="
+                      | "<=" | ">" | ">=" | "|>"
 P10  Escape         ::= "\\" ( "n" | "t" | "r" | '"' | "\\" )
 ```
 
@@ -68,7 +68,7 @@ them is that a member whose Quill name is one of them needs a different name and
 
 Lexer rules a parser needs:
 
-- The longest match wins, so `->`, `++`, `==`, `!=`, `<=`, `>=` are single tokens.
+- The longest match wins, so `->`, `++`, `==`, `!=`, `<=`, `>=`, `|>` are single tokens.
 - `--` always starts a comment, wherever it appears. The rule is one line and
   keeps no state, which is worth the one expression it makes you parenthesise:
   `a - -b`.
@@ -647,7 +647,9 @@ P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
-P37  OpExpr        ::= OrExpr
+P37  OpExpr        ::= PipeExpr
+P37i PipeExpr       ::= OrExpr { "|>" Callable Args }
+P37j Callable       ::= Atom { FieldAccess }
 P37e OrExpr         ::= AndExpr { "or" AndExpr }
 P37a AndExpr        ::= NotExpr { "and" NotExpr }
 P37b NotExpr        ::= "not" NotExpr | RangeExpr
@@ -659,7 +661,8 @@ P37g MulExpr        ::= Unary { ("*" | "/") Unary }
 P38  Unary          ::= "-" NotExpr | Postfix
 P39  Postfix       ::= Atom { Suffix }
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
-P41  Args          ::= "(" [ Expr { "," Expr } [ "," ] ] ")"
+P41  Args          ::= "(" [ Arg { "," Arg } [ "," ] ] ")"
+P41a Arg           ::= Expr | "_"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
@@ -694,7 +697,8 @@ Expression precedence, tightest first:
 | 7 | `not` — P37b | right |
 | 8 | `and` — P37a | left |
 | 9 | `or` — P37e | left |
-| 10 | `->` lambda — P31 | right |
+| 10 | `|>` pipe — P37i | left |
+| 11 | `->` lambda — P31 | right |
 
 The cascade in P37 to P38 *is* the precedence: each level reads its operands
 from the level above it, so no row is left to a reader's guess. Comparison does
@@ -715,6 +719,14 @@ ordinary operators anywhere an expression is written.
 half-open: the upper bound is excluded, which is the shape an array index
 range wants. A second `..` does not chain.
 
+The pipe `x |> f(a)` is `f(x, a)` (P37i): it puts the expression on its left as
+the first argument of the call on its right, and `x |> f(a, _)` puts it where the
+`_` is (design.md#pipe). The pipe binds looser than every binary operator, so
+`a + b |> f(c)` is `f(a + b, c)`, and tighter than a lambda, so
+`x -> x |> f(a)` is `x -> (x |> f(a))`. Its right side is one call `f(args)`
+where `f` is a name or a field access (P37j); a bare name such as `x |> f` is a
+syntax error. The parser rewrites the pipe to a plain call, so it costs nothing.
+
 A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
 not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a
 braced payload either, so `C { x: 1 }` is the payload `C{x: 1}`; the parser
@@ -724,6 +736,13 @@ A suffix chains left to right, so
 Parenthesise a lambda, match or do argument: `f(x -> y)`, `f(match x { ... })`,
 `f(do { ... })`. A function with no parameters takes one unit argument and uses
 `f()`.
+
+A `_` as a call argument is a capture (P41a): `f(a, _)` is the lambda
+`y -> f(a, y)` (design.md#capture). A capture holds one `_`, written directly in
+the argument list; a second `_` in one call is a syntax error, and a `_` anywhere
+else in an expression is a syntax error. `f(g(_))` captures `g`, giving
+`f(y -> g(y))`. In a pipe the `_` is the pipe's left side, so `x |> f(a, _)` is
+`f(a, x)` and no lambda is built.
 
 Prior art: [Haskell 2010, section 3.3](https://www.haskell.org/onlinereport/haskell2010/haskellch3.html)
 describes the negative-argument trap. Quill retains its tighter unary precedence

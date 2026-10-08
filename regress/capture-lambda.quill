@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: capture-lambda
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: capture
+-- role: must-compile
+-- note: design.md#capture. `add(1, _)` is the lambda `y -> add(1, y)`, a value the parser rewrites before the checker or emitter sees it.
+
+add = (x, y) -> x + y
+
+plusOne : int -> int = add(1, _)
+five : int = plusOne(4)
+incremented : Array<int> = Array.map([1, 2, 3], add(1, _))
+sum : int = Array.fold(incremented, 0, (a, x) -> a + x)
+
+main = ok(sum)

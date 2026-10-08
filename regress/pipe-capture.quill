@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: pipe-capture
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: pipe
+-- role: must-compile
+-- note: design.md#pipe and design.md#capture. `x |> f(a, _)` puts x at the `_`, so a pipe reaches an argument that is not the first.
+
+add = (x, y) -> x + y
+
+eight : int = 3 |> add(5, _)
+
+main = ok(eight)

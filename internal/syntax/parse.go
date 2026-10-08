@@ -56,6 +56,7 @@ type parser struct {
 	tokens                  []Token
 	pos, next, scope, depth int
 	angleDepth              int
+	captures                int
 	stops                   map[int]bool
 	unions                  []Union
 	annotations             []annotation
@@ -1486,6 +1487,27 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 		if p.angleDepth > 0 && (op.Kind == Greater || op.Kind == GreaterEqual) {
 			return left, nil
 		}
+		// The pipe binds looser than every binary operator (design.md#pipe): its
+		// left side is the whole expression, and its right side is one call. Its
+		// result is a plain call, so no binary operator binds it; a `+` or `==`
+		// after the call is the surrounding expression asking for a non-call right
+		// side, which is an error the declaration's end reports.
+		if op.Kind == PipeArrow {
+			if minimum > pipePrecedence {
+				return left, nil
+			}
+			p.pos++
+			for {
+				left, err = p.readPipeRHS(left)
+				if err != nil {
+					return nil, err
+				}
+				if p.token().Kind != PipeArrow {
+					return left, nil
+				}
+				p.pos++
+			}
+		}
 		rank := binaryRank(op.Kind)
 		if rank < minimum {
 			return left, nil
@@ -1502,6 +1524,11 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 		left = &Binary{ExprInfo: p.info(left.Info().Span.Start, right.Info().Span.End), Operator: op.Kind, Left: left, Right: right}
 	}
 }
+
+// pipePrecedence sits below every binary operator: a pipe's left side reads as
+// the whole expression to its left, so `a + b |> f(c)` is `f(a + b, c)` and
+// `a or b |> f(c)` is `f(a or b, c)`. It binds tighter than a lambda (design.md#pipe).
+const pipePrecedence = 0
 
 func binaryRank(kind Kind) int {
 	switch kind {
@@ -1564,11 +1591,21 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 	for {
 		switch p.token().Kind {
 		case LParen:
-			args, err := p.readArguments()
+			open := p.token() // the `(` a nullary call turns into its unit argument
+			args, hole, holeToken, err := p.readArguments()
 			if err != nil {
 				return nil, err
 			}
-			value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
+			if hole >= 0 {
+				value = p.captureLambda(value, args, hole, holeToken)
+			} else {
+				// f() is one call of one unit argument, added here and not in
+				// readArguments so a pipe reads the list as empty.
+				if len(args) == 0 {
+					args = append(args, &Literal{ExprInfo: ExprInfo{Span: Span{open.Span.Start, p.previous().Span.End}, Type: types.Unit}, Kind: Unit})
+				}
+				value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
+			}
 		case LBrace:
 			if p.stops[p.pos] || (p.peek(1).Kind != LowerName && p.peek(1).Kind != RBrace) {
 				return value, nil
@@ -1591,18 +1628,109 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 	}
 }
 
-func (p *parser) readArguments() ([]Expr, *Diagnostic) {
-	start := p.take()
-	args, err := readItems(p, RParen, "P41 Args", p.readExpr)
+// readArguments reads a call's argument list. It returns the index of the one
+// `_` capture hole, or -1 when there is none; the hole leaves a nil placeholder
+// in args for the caller to fill (design.md#capture). A second `_` is an error,
+// and a `_` nested inside an argument is refused by readAtom, which has no case
+// for Discard.
+//
+// An empty list stays empty here. The nullary call that needs the unit argument
+// adds it (readPostfix), and the pipe must see the list as empty so `x |> id()`
+// is id(x), not id(x, ()) (design.md#pipe).
+func (p *parser) readArguments() ([]Expr, int, Token, *Diagnostic) {
+	p.take() // (
+	var args []Expr
+	hole := -1
+	var holeToken Token
+	if p.match(RParen) {
+		return args, -1, holeToken, nil
+	}
+	for {
+		if p.token().Kind == Discard {
+			if hole >= 0 {
+				return nil, 0, holeToken, p.fail("P41 Args", "a call takes at most one _")
+			}
+			holeToken = p.take()
+			hole = len(args)
+			args = append(args, nil)
+		} else {
+			arg, err := p.readExpr()
+			if err != nil {
+				return nil, 0, holeToken, err
+			}
+			args = append(args, arg)
+		}
+		if !p.match(Comma) || p.token().Kind == RParen {
+			break
+		}
+	}
+	if _, err := p.expect(RParen, "P41 Args"); err != nil {
+		return nil, 0, holeToken, err
+	}
+	return args, hole, holeToken, nil
+}
+
+// readPipeCallee reads the function a pipe calls: a name or a field access, with
+// no call of its own, so `x |> foo.bar(a)` pipes into foo.bar.
+func (p *parser) readPipeCallee() (Expr, *Diagnostic) {
+	value, err := p.readAtom()
 	if err != nil {
 		return nil, err
 	}
-	if len(args) == 0 {
-		// The grammar gives f() the same unit argument as f(()). There is no
-		// zero-argument function for the checker to infer as a separate case.
-		return []Expr{&Literal{ExprInfo: ExprInfo{Span: p.span(start), Type: types.Unit}, Kind: Unit}}, nil
+	for p.token().Kind == Dot {
+		p.pos++
+		field, err := p.expect(LowerName, "P43 FieldAccess")
+		if err != nil {
+			return nil, err
+		}
+		value = &Select{ExprInfo: p.info(value.Info().Span.Start, field.Span.End), Value: value, Field: field.Text}
 	}
-	return args, nil
+	return value, nil
+}
+
+// readPipeRHS reads the call on the right of a pipe and rewrites it with left in
+// place: `x |> f(a)` is `f(x, a)` and `x |> f(a, _)` is `f(a, x)` (design.md#pipe).
+// The call's span starts at the piped value, so a diagnostic points at the whole
+// `1 |> other(_)` and a chain `a |> f() |> g()` spans from `a`.
+func (p *parser) readPipeRHS(left Expr) (Expr, *Diagnostic) {
+	callee, err := p.readPipeCallee()
+	if err != nil {
+		return nil, err
+	}
+	if p.token().Kind != LParen {
+		return nil, p.fail("P37 Pipe", "the right side of |> must be a call, like f(args)")
+	}
+	args, hole, _, err := p.readArguments()
+	if err != nil {
+		return nil, err
+	}
+	if hole >= 0 {
+		args[hole] = left
+	} else {
+		args = append([]Expr{left}, args...)
+	}
+	return &Call{ExprInfo: p.info(left.Info().Span.Start, p.previous().Span.End), Function: callee, Arguments: args}, nil
+}
+
+// captureBinding names the parameter of a capture lambda. `$` cannot appear in a
+// Quill identifier, so the name can never collide with one the author wrote, and
+// it is a valid JavaScript identifier for emission.
+func (p *parser) captureBinding(token Token) Binding {
+	p.captures++
+	return Binding{Span: token.Span, Name: "$capture" + strconv.Itoa(p.captures), Type: p.fresh()}
+}
+
+// captureLambda rewrites the call f(a, _) to the lambda $captureN -> f(a, $captureN)
+// (design.md#capture). args holds a nil placeholder at the hole index.
+func (p *parser) captureLambda(function Expr, args []Expr, hole int, holeToken Token) *Lambda {
+	parameter := p.captureBinding(holeToken)
+	args[hole] = &Name{ExprInfo: ExprInfo{Span: holeToken.Span, Type: parameter.Type}, Text: parameter.Name, Kind: LowerName}
+	call := &Call{ExprInfo: p.info(function.Info().Span.Start, p.previous().Span.End), Function: function, Arguments: args}
+	return &Lambda{
+		ExprInfo:   ExprInfo{Span: call.Info().Span, Type: types.Function([]types.Type{parameter.Type}, call.Info().Type)},
+		Parameters: []Binding{parameter},
+		Body:       call,
+	}
 }
 
 func (p *parser) readPayload() ([]PayloadField, *Diagnostic) {
@@ -1727,6 +1855,8 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			}
 		}
 		return &Array{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Elements: elements}, nil
+	case Discard:
+		return nil, p.fail("P44 Atom", "`_` is a capture only as a call argument, like f(a, _)")
 	}
 	return nil, p.fail("P44 Atom", "use a name, literal, unit or parenthesised expression")
 }

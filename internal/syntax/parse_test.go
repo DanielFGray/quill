@@ -179,10 +179,13 @@ var productionCases = []productionCase{
 	{"P37h", "x=0..n", "value x=range(int(0),name(n))"},
 	{"P37h", "x=0..n+1", "value x=range(int(0),+(name(n),int(1)))"},
 	{"P37h", "x=1+2..n", "value x=range(+(int(1),int(2)),name(n))"},
+	{"P37i", "x=a |> f(b)", "value x=call(name(f),name(a),name(b))"},
+	{"P37j", "x=v |> a.b(c)", "value x=call(select(name(a),b),name(v),name(c))"},
 	{"P38", "x=-5", "value x=-(int(5))"},
 	{"P39", "x=add(1)(2)", "value x=call(call(name(add),int(1)),int(2))"},
 	{"P40", "x=f(a).text", "value x=select(call(name(f),name(a)),text)"},
 	{"P41", "x=getName()", "value x=call(name(getName),unit)"},
+	{"P41a", "x=f(a, _)", "value x=lambda($capture1,call(name(f),name(a),name($capture1)))"},
 	{"P42", "x=Rect{width:2.0,height:3.0}", "value x=construct(name(Rect),width:float(2.0),height:float(3.0))"},
 	{"P43", "x=line.text", "value x=select(name(line),text)"},
 	{"P44", "x=1", "value x=int(1)"},
@@ -211,8 +214,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 105 {
-		t.Fatalf("have %d cases, want 105", len(productionCases))
+	if len(productionCases) != 108 {
+		t.Fatalf("have %d cases, want 108", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {

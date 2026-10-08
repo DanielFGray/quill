@@ -96,6 +96,9 @@ const (
 	// because P3 has no name that starts with an underscore, and a name that did
 	// would be writable everywhere a LowerName is.
 	Discard
+	// PipeArrow is `|>`. It is a token of its own so the pipe never reads as a
+	// union's `|` followed by a `>` (design.md#pipe).
+	PipeArrow
 )
 
 func (k Kind) String() string {
@@ -139,5 +142,5 @@ var vocabulary = map[string]Kind{
 	"..": DotDot,
 	"=":  Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
 	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
-	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual,
+	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual, "|>": PipeArrow,
 }

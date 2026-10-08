@@ -52,7 +52,7 @@ export const quillLanguage = StreamLanguage.define({
       if (builtinTypes.has(word)) return "typeName";
       return /^\p{Lu}/u.test(word) ? "className" : "variableName";
     }
-    if (stream.match(/^(<-|->|\+\+|==|!=|<=|>=)/) || stream.match(/^[*/+\-<>=|:]/))
+    if (stream.match(/^(<-|->|\+\+|==|!=|<=|>=|\|>)/) || stream.match(/^[*/+\-<>=|:]/))
       return "operator";
     stream.next();
     return "punctuation";

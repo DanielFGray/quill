@@ -837,7 +837,11 @@ workarounds](#effect-ts-in-the-language) for TypeScript's grammar.
    left side first. `x |> f(a, _)` puts it where the `_` is. The parser rewrites both
    to a plain call, so a pipe costs nothing. With [capture](#capture), every function
    has both of Effect's calling conventions at compile time: `map(xs, f)`, `xs |>
-   map(f)`, and the value `map(_, f)`.
+   map(f)`, and the value `map(_, f)`. The pipe binds looser than every binary
+   operator, so `a + b |> f(c)` is `f(a + b, c)`, and its right side is one call, so
+   `x |> f(a) + b` is a syntax error: write `(x |> f(a)) + b`. In `x |> f(g(), _)` the
+   emitted call is `f(g(), x)`, so `g()` runs before `x`; Gleam evaluates the piped
+   value first, and the two differ only in the order of side effects.
 6. **Emission.** The type's arity is the [JavaScript arity](#arity-from-type).
 
 The pipe is syntax because no function can do its job: putting a value into an argument

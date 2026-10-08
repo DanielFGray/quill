@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: pipe-call
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: pipe
+-- role: must-compile
+-- note: design.md#pipe. The parser rewrites `x |> f(a)` to the plain call `f(x, a)`, and a chain pipes left to right; the left side is the whole expression.
+
+add = (x, y) -> x + y
+id = x -> x
+
+first : int = 3 |> add(2)
+chain : int = 3 |> add(2) |> add(4)
+leftIsExpression : int = 1 + 2 |> add(3)
+emptyArgs : int = 7 |> id()
+
+main = ok(chain)
