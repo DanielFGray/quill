@@ -49,15 +49,27 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 			t.Fatalf("%s dictionary parameters = %#v, want %s", name, binding.Dictionaries, protocol)
 		}
 	}
-	foldM, ok := bindings["foldM"]
-	if !ok {
-		t.Fatalf("missing generic binding foldM")
-	}
-	// The annotation declares exactly Foldable and Monad; Monad's `requires
-	// Functor` elaborates to a projection from the Monad dictionary, not a third
-	// parameter. resolvePredicates sorts by protocol name.
-	if len(foldM.Dictionaries) != 2 || foldM.Dictionaries[0].Protocol != "Foldable" || foldM.Dictionaries[1].Protocol != "Monad" {
-		t.Fatalf("foldM dictionary parameters = %#v, want exactly [Foldable, Monad]", foldM.Dictionaries)
+	for name, protocols := range map[string][]string{
+		"map":     {"Functor"},
+		"flatMap": {"Monad"},
+		"fold":    {"Foldable"},
+		"of":      {"Monad"},
+		// Monad's requires Functor projects from its dictionary, so tryFold has
+		// two parameters rather than a third. resolvePredicates sorts by name.
+		"tryFold": {"Foldable", "Monad"},
+	} {
+		binding, ok := bindings[name]
+		if !ok {
+			t.Fatalf("missing generic binding %s", name)
+		}
+		if len(binding.Dictionaries) != len(protocols) {
+			t.Fatalf("%s dictionary parameters = %#v, want exactly %v", name, binding.Dictionaries, protocols)
+		}
+		for index, protocol := range protocols {
+			if binding.Dictionaries[index].Protocol != protocol {
+				t.Fatalf("%s dictionary parameters = %#v, want exactly %v", name, binding.Dictionaries, protocols)
+			}
+		}
 	}
 	if source := findProtocolDictionary(bindings["optionTotal"].Value, "Foldable"); source != "Foldable/Option" {
 		t.Fatalf("Option fold dictionary = %q", source)
@@ -77,35 +89,35 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Functor"); source != "Functor/Array" {
 		t.Fatalf("Array mapped functor dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["optionFoldM"].Value, "Foldable"); source != "Foldable/Option" {
-		t.Fatalf("Option foldM fold dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Foldable"); source != "Foldable/Option" {
+		t.Fatalf("Option tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["optionFoldM"].Value, "Monad"); source != "Monad/Option" {
-		t.Fatalf("Option foldM monad dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Option tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldM"].Value, "Foldable"); source != "Foldable/Array" {
-		t.Fatalf("Array foldM fold dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldM"].Value, "Monad"); source != "Monad/Option" {
-		t.Fatalf("Array foldM monad dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldMNone"].Value, "Foldable"); source != "Foldable/Array" {
-		t.Fatalf("Array foldMNone fold dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array tryFoldNone fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldMNone"].Value, "Monad"); source != "Monad/Option" {
-		t.Fatalf("Array foldMNone monad dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array tryFoldNone monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["resultFoldM"].Value, "Foldable"); source != "Foldable/Array" {
-		t.Fatalf("Result foldM fold dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Result tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["resultFoldM"].Value, "Monad"); source != "Monad/Result" {
-		t.Fatalf("Result foldM monad dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Monad"); source != "Monad/Result" {
+		t.Fatalf("Result tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldMEmpty"].Value, "Foldable"); source != "Foldable/Array" {
-		t.Fatalf("Array foldMEmpty fold dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Foldable"); source != "Foldable/Array" {
+		t.Fatalf("Array tryFoldEmpty fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayFoldMEmpty"].Value, "Monad"); source != "Monad/Option" {
-		t.Fatalf("Array foldMEmpty monad dictionary = %q", source)
+	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Monad"); source != "Monad/Option" {
+		t.Fatalf("Array tryFoldEmpty monad dictionary = %q", source)
 	}
 	for _, implementation := range program.Implementations {
 		if implementation.Protocol == "Show" && strings.HasPrefix(types.Print(implementation.Head), "Result<") {
@@ -190,8 +202,8 @@ const [effectValue, effectOk] = (await Run(p.effectPair)).value();
 console.log(JSON.stringify([
   p.optionTotal, p.resultTotal, p.treeTotal,
   p.optionMappedTotal, p.resultMappedTotal, p.treeMappedTotal,
-  p.arrayTotal, p.arrayMappedTotal, p.optionFoldM, p.arrayFoldM,
-  p.arrayFoldMNone, p.resultFoldM, p.arrayFoldMEmpty,
+  p.arrayTotal, p.arrayMappedTotal, p.optionTryFold, p.arrayTryFold,
+  p.arrayTryFoldNone, p.resultTryFold, p.arrayTryFoldEmpty,
   p.optionPair, p.resultPair, p.projectedOption,
   effectValue, effectOk, p.nestedEqual, p.firstClassNestedEqual,
   p.nestedDescription, p.resultDescription

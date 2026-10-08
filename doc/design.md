@@ -321,8 +321,8 @@ applied type carries its declared arity to the parser.
   implementation abstracts over a capability](#no-capability-abstraction).
 - A function binding generalises with its constraints. A value binding with a
   constraint does not, as in Haskell's monomorphism restriction.
-- `do` desugars through any Monad. `fold` works over any Foldable, and `foldM` over any
-  Monad covers effectful folds.
+- `do` desugars through any Monad. The bare `fold` binding works over any Foldable, and
+  the bare `tryFold` binding combines a Foldable with a Monad for effectful folds.
 - A constraint compiles to a dictionary argument, an ordinary JavaScript object, unless
   the function is [specialised](#operator-protocols).
 
@@ -340,12 +340,14 @@ as a record type and its implementation as a record value.
 
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
-Eq<Option<a>>`. A method is qualified at the call site: `Functor.map(xs, f)`.
+Eq<Option<a>>`. Generic operations are called bare, with their data argument last:
+`map(f, xs)`.
 
-<a id="bare-method-binding"></a>There is no form that imports a method. Write
-`map = (xs, f) -> Functor.map(xs, f)`, or `map = Functor.map` under a signature. Without
-a signature, `map = Functor.map` is a value binding, which is not generalised, and the
-diagnostic says "add a signature or a parameter".
+<a id="bare-method-binding"></a>There is no form that imports a method. Declare a
+generic operation as a top-level binding with a constrained signature, for example
+`map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map`. Without a signature,
+`map = Functor.map` is a value binding, which is not generalised, and the diagnostic says
+"add a signature or a parameter".
 
 <a id="braces-are-records"></a>
 
@@ -723,7 +725,7 @@ Threads" (PLDI 1994)](https://doi.org/10.1145/178243.178246), which is Haskell's
 
 <a id="kernels"></a>A kernel is `local do { ... }`: a do block in a Local monad, through
 do over [any Monad](#protocols). Mutable arrays exist only inside it, and the result
-must be immutable. A loop is `foldM` over a range. The emitter compiles Local to
+must be immutable. A loop is `Seq.fold` over a range. The emitter compiles Local to
 straight JavaScript statements and for-loops, never closures.
 
 <a id="concurrency"></a>
