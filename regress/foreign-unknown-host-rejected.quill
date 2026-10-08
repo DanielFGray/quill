@@ -9,4 +9,4 @@
 import foreign jsx "date-fns" {
   format : string -> string
 }
-main = succeed(())
+main = ok(())

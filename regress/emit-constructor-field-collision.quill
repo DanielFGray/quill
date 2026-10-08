@@ -29,23 +29,23 @@ stored = Map.set(table, round, 5)
 -- The failing Clash carries tag "Other": catching Clash must still find it.
 work : int -> Effect<{}, (Clash | Other), string>
 work = n -> match n == 0 {
-  true -> fail(Clash { tag: "Other", fields: "Other" }),
+  true -> err(Clash { tag: "Other", fields: "Other" }),
   false -> match n == 1 {
-    true -> fail(Other { why: "other" }),
-    false -> succeed("fine")
+    true -> err(Other { why: "other" }),
+    false -> ok("fine")
   }
 }
 
 failed = work(0)
 
 afterClash = match failed {
-  Clash { tag: t } -> succeed(t),
-  Other { why: w } -> succeed(w)
+  Clash { tag: t } -> ok(t),
+  Other { why: w } -> ok(w)
 }
 
 main = do {
   c <- afterClash,
-  succeed(Answers {
+  ok(Answers {
     discriminated: name(round) ++ "," ++ name(flat), caught: c,
     same: round == twin, different: round != flat, keyed: Map.get(table, twin, -1)
   })

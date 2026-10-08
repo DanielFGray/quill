@@ -10,4 +10,4 @@ type Port = int where p -> p >= 0 and p < 65536
 accept : Port -> int
 accept = p -> p
 
-main = succeed(accept(40 + 40))
+main = ok(accept(40 + 40))

@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: error-rows
 -- role: must-compile
--- note: A top-level succeed binding is a user function. A service call supplies main's Effect so the program can compile while the user binding stays unused.
+-- note: A top-level ok binding is a user function. A service call supplies main's Effect so the program can compile while the user binding stays unused.
 service db : { getDb: unit -> int }
-succeed = x -> x
+ok = x -> x
 main = db.getDb(())

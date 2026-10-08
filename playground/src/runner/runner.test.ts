@@ -114,8 +114,8 @@ main = out.printLine(greeting)`,
           {
             name: "main.quill",
             source: `error Oops { why: string }
-main = succeed("unused")
-bad = do { fail(Oops { why: "x" }) }`,
+main = ok("unused")
+bad = do { err(Oops { why: "x" }) }`,
           },
         ],
         "main.js",
@@ -203,7 +203,7 @@ bad = do { fail(Oops { why: "x" }) }`,
   });
 
   it("reports LoadFailed for a binding that is not an Effect, or does not exist", async () => {
-    const files = [{ name: "main.quill", source: `pub greeting = "hi"\nmain = succeed(greeting)` }];
+    const files = [{ name: "main.quill", source: `pub greeting = "hi"\nmain = ok(greeting)` }];
     const stub = `export default () => ({})`;
     expect(await fails(start(files, "main.js", stub, { binding: "greeting" }))).toMatchObject({
       _tag: "LoadFailed",

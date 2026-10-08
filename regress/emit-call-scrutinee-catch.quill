@@ -9,14 +9,14 @@ error Other { why: string }
 
 work : int -> Effect<{}, (Clash | Other), string>
 work = n -> match n == 0 {
-  true -> fail(Clash { why: "clash" }),
+  true -> err(Clash { why: "clash" }),
   false -> match n == 1 {
-    true -> fail(Other { why: "other" }),
-    false -> succeed("fine")
+    true -> err(Other { why: "other" }),
+    false -> ok("fine")
   }
 }
 
 main = match work(0) {
-  Clash { why: w } -> succeed("caught " ++ w),
-  Other { why: w } -> succeed(w)
+  Clash { why: w } -> ok("caught " ++ w),
+  Other { why: w } -> ok(w)
 }

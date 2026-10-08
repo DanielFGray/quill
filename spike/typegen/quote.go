@@ -17,11 +17,11 @@ func app(name string, args ...types.Type) types.Type {
 func atom(value string) types.Type { return app("$" + value) }
 
 // Example is quoted as types.Type data: inc = x -> x + 1; answer = inc(41);
-// main = succeed(answer). It uses only existing grammar forms.
+// main = ok(answer). It uses only existing grammar forms.
 func Example() types.Type {
 	incBody := app("Lambda", atom("x"), app("Binary+", app("Name", atom("x")), app("Int", atom("1"))))
 	answerBody := app("Call", app("Name", atom("inc")), app("Int", atom("41")))
-	mainBody := app("Call", app("Name", atom("succeed")), app("Name", atom("answer")))
+	mainBody := app("Call", app("Name", atom("ok")), app("Name", atom("answer")))
 	return app("File",
 		app("Value", atom("inc"), incBody),
 		app("Value", atom("answer"), answerBody),

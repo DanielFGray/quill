@@ -408,7 +408,7 @@ requirements rows and two different error rows:
 
 ```
 import foreign js global { effect fork : Effect<r, e, a> -> Effect<r, never, a> }
-main = do { n <- fork(left), m <- fork(right), succeed(m) }
+main = do { n <- fork(left), m <- fork(right), ok(m) }
 ```
 
 **The error boundary is the declared E (design.md#js-error).** JavaScript has one failure
@@ -802,7 +802,7 @@ a second thing to check.
 
 Every step's expression must be an Effect (S10). So the block is an Effect, its
 value is well defined, and no step is secretly a pure binding. To finish with a
-value that is already computed, wrap it: `succeed(n)`. The cost is one word, and
+value that is already computed, wrap it: `ok(n)`. The cost is one word, and
 the alternative, letting a bare `int` be a step, makes "is this step an effect or
 a value" a question about types instead of a question about the grammar.
 
@@ -838,7 +838,7 @@ tag of two is not an error, it is the point:
 
 ```
 partial = match load("in.txt") {
-  ParseError { message: m } -> succeed(m)
+  ParseError { message: m } -> ok(m)
 }
 ```
 
@@ -949,8 +949,8 @@ Handled, the same program compiles:
 main = do {
   raw <- file.readFile("in.txt"),
   line <- match parse(raw) {
-    ParseError { message: m } -> succeed(Line { number: 0, text: m }),
-    NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
+    ParseError { message: m } -> ok(Line { number: 0, text: m }),
+    NoSuchFile { path: p } -> ok(Line { number: 0, text: p })
   },
   out.printLine(line.text)
 }
@@ -976,13 +976,13 @@ The initial environment holds the primitives below before any declaration is
 read. It is the only name the grammar does not produce.
 
 ```
-P51  InitialEnv ::= "succeed" | "fail" | the reserved type names
+P51  InitialEnv ::= "ok" | "err" | the reserved type names
 ```
 
 | name | type | note |
 |---|---|---|
-| `succeed` | `a -> Effect<{}, never, a>` | lifts a value |
-| `fail` | `e -> Effect<{}, e, never>` | lifts a typed failure |
+| `ok` | `a -> Effect<{}, never, a>` | lifts a value |
+| `err` | `e -> Effect<{}, e, never>` | lifts a typed failure |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
 | `/` | `(float, float) -> float` | no integer division; `div` is not in this grammar |
 | `++` | `(string, string) -> string` | |

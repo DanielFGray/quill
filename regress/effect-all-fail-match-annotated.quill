@@ -3,12 +3,12 @@
 -- outcome: ACCEPTED
 -- feature: error-rows
 -- role: must-compile
--- note: fail has no value, so its A is an open type, not the empty row; a match whose arms all fail takes its A from the annotation.
+-- note: err has no value, so its A is an open type, not the empty row; a match whose arms all raise errors takes its A from the annotation.
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
-  false -> fail(ParseError { message: "bad", line: 0 })
+  true -> err(NoSuchFile { path: path }),
+  false -> err(ParseError { message: "bad", line: 0 })
 }

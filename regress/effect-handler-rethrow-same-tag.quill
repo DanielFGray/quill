@@ -6,6 +6,6 @@
 -- note: a CatchTag handler may rethrow the tag it handles
 error ParseError { message: string }
 
-work = match fail(ParseError { message: "first" }) {
-  ParseError { message: m } -> fail(ParseError { message: m })
+work = match err(ParseError { message: "first" }) {
+  ParseError { message: m } -> err(ParseError { message: m })
 }

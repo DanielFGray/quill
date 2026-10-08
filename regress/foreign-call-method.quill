@@ -13,4 +13,4 @@ import foreign js "./foreign-fixture.mjs" {
 bag : Bag = newBag(())
 once : int = bump(bag)
 twice : int = bumpAgain(bag)
-main = succeed(once)
+main = ok(once)

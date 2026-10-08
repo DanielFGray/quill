@@ -8,10 +8,10 @@ import foreign js "./foreign-fixture.mjs" {
   readText : string -> Effect<{}, (JsError), string>
 }
 read : string -> Effect<{}, never, string> = path -> match readText(path) {
-  JsError { name: failure, message: why } -> succeed(failure ++ ": " ++ why)
+  JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
 main = do {
   present <- read("quill.txt"),
   absent <- read("missing"),
-  succeed(absent)
+  ok(absent)
 }

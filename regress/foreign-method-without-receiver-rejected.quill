@@ -10,4 +10,4 @@ import foreign js global {
   type Date,
   method stamp : Date
 }
-main = succeed(())
+main = ok(())

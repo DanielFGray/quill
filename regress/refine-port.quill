@@ -19,5 +19,5 @@ checked = n -> match Port.check(n) {
 
 main = do {
   n <- network.nextPort(),
-  succeed(checked(n))
+  ok(checked(n))
 }

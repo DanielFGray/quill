@@ -18,16 +18,16 @@ service file : { readFile: (user: string, path: string) -> string requires mayRe
 service count : { countChars: string -> int }
 
 
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, err) -> do {
-  ok <- check,
-  if ok then succeed(proof) else fail(err)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
 }
 
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
-  if isPublic then succeed(true) else policy.owns(user, path)
+  if isPublic then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -39,5 +39,5 @@ measure = (user, path) -> do {
 report = (user, path) -> do {
   ensure(canRead(user, path), Denied { user: user, path: path }),
   n <- measure(user, path),
-  succeed(n)
+  ok(n)
 }

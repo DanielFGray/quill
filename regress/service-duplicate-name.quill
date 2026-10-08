@@ -7,4 +7,4 @@
 -- role: must-reject
 service network : { send: string -> int }
 service network : { receive: bytes -> int }
-main = succeed(())
+main = ok(())

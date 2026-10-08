@@ -983,7 +983,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
 
 `|>` is a prelude operator. The compiler knows only a _core_: the declarations that
 syntax or the host boundary gives meaning to, marked as language items. The core holds
-the literal types, Array, Effect, `succeed`, `fail`, JsError, `and`, `or`, `not`, and
+the literal types, Array, Effect, `ok`, `err`, JsError, `and`, `or`, `not`, and
 the protocols that syntax calls: the operators, `==`, `do`, and the element protocol of
 [markup](#markup). A match on an effect's failures is syntax, not a function. The
 grammar's section on the initial environment and `internal/syntax/prelude.go` fix the
@@ -1174,7 +1174,7 @@ in the same way.
    [`@external(javascript, module, name)`](https://gleam.run/documentation/externals/), and ReScript's [`@val`, `@scope` and
    `@module`](https://rescript-lang.org/docs/manual/external/).
 
-`fail` and the match on an effect's failures are [core items](#prelude). No foreign
+`err` and the match on an effect's failures are [core items](#prelude). No foreign
 signature can state how to build an error-union case from a constructor label, or how
 to narrow by label.
 

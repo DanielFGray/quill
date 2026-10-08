@@ -11,8 +11,8 @@ import foreign js "./foreign-fixture.mjs" {
   closed : string -> Effect<{}, never, string>
 }
 main = do {
-  a <- match other("x") { Oops { why: why } -> succeed(why) },
+  a <- match other("x") { Oops { why: why } -> ok(why) },
   b <- openE("y"),
   c <- closed("z"),
-  succeed(a ++ ":" ++ b ++ ":" ++ c)
+  ok(a ++ ":" ++ b ++ ":" ++ c)
 }

@@ -5,7 +5,7 @@ import { decodeSession, encodeSession, Session, type Session as SessionType } fr
 describe("session hash codec", () => {
   it("opens a session written before local modules were supported", () => {
     const decoded = Schema.decodeSync(Session)({
-      files: [{ name: "main.quill", source: "main = succeed(1)" }],
+      files: [{ name: "main.quill", source: "main = ok(1)" }],
       active: "main.quill",
       host: "",
     });

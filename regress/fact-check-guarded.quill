@@ -8,14 +8,14 @@
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 
 isPublic : string -> Effect<{}, never, bool>
-isPublic = path -> succeed(true)
+isPublic = path -> ok(true)
 
 read = path -> do {
-  ok <- isPublic(path),
-  if ok then do { value <- file.readFile(path), succeed(value) } else succeed("denied")
+  public <- isPublic(path),
+  if public then do { value <- file.readFile(path), ok(value) } else ok("denied")
 }
 
 main = do {
   text <- read("a.txt"),
-  succeed(text)
+  ok(text)
 }

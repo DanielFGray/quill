@@ -8,4 +8,4 @@ import foreign js "./foreign-fixture.mjs" {
   add : (int, int) -> int
 }
 sum : int = add(2, 3)
-main = succeed(sum)
+main = ok(sum)

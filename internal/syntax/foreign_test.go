@@ -24,7 +24,7 @@ import foreign js "date-fns" {
   cosh : float -> float
 }
 import foreign js global { pi : float as "Math.PI" }
-main = succeed(())
+main = ok(())
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("parse errors: %v", diagnostics)
@@ -91,7 +91,7 @@ import foreign js global {
   first : Effect<r, e, a> -> a,
   second : Effect<r, never, r> -> r
 }
-main = succeed(())
+main = ok(())
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("parse errors: %v", diagnostics)
@@ -120,15 +120,15 @@ main = succeed(())
 func TestForeignBlockWithSemanticErrorsStillParses(t *testing.T) {
 	sources := []string{
 		// An unknown type name in a signature: S11.
-		"import foreign js global { parse : Moment -> string }\nmain = succeed(())",
+		"import foreign js global { parse : Moment -> string }\nmain = ok(())",
 		// A callback that can fail in a typed way: S19.
-		"import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }\nerror ParseError { }\nmain = succeed(())",
+		"import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }\nerror ParseError { }\nmain = ok(())",
 		// A method with no receiver: S20.
-		"import foreign js global { type Date, method stamp : Date }\nmain = succeed(())",
+		"import foreign js global { type Date, method stamp : Date }\nmain = ok(())",
 		// A host the compiler does not know: S21.
-		"import foreign jsx global { cosh : float -> float }\nmain = succeed(())",
+		"import foreign jsx global { cosh : float -> float }\nmain = ok(())",
 		// Two members of one name: S7.
-		"import foreign js global { cosh : float -> float, cosh : float -> float }\nmain = succeed(())",
+		"import foreign js global { cosh : float -> float, cosh : float -> float }\nmain = ok(())",
 	}
 	for _, source := range sources {
 		file, diagnostics := syntax.Parse("semantic.quill", source)

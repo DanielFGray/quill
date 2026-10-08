@@ -12,7 +12,7 @@ import foreign js "./foreign-fixture.mjs" {
 }
 note : string -> Effect<{}, never, unit> = tag -> record(tag)
 main = do {
-  count <- match watch(note) { JsError { message: why } -> succeed(0) },
-  again <- match watchEvery(note) { JsError { message: why } -> succeed(0) },
+  count <- match watch(note) { JsError { message: why } -> ok(0) },
+  again <- match watchEvery(note) { JsError { message: why } -> ok(0) },
   park(())
 }

@@ -15,4 +15,4 @@ import foreign js "date-fns" {
 parsed : Date = parse("2026-10-03")
 stamped : Date = stamp(parsed)
 formatted : string = format(stamped, "yyyy")
-main = succeed(epochMillis(stamped))
+main = ok(epochMillis(stamped))

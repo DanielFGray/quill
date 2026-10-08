@@ -8,8 +8,8 @@ service observer : { record: string -> unit }
 service logger : { writeLog: string -> unit } default defaultLogger
 defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
 defaultLogger = do {
-  acquireRelease(succeed(1), (ignored, exit) -> observer.record("release logger")),
-  succeed({ logger: { writeLog: message -> () } })
+  acquireRelease(ok(1), (ignored, exit) -> observer.record("release logger")),
+  ok({ logger: { writeLog: message -> () } })
 }
 main = do {
   logger.writeLog("use"),

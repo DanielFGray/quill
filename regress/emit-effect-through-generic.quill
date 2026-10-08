@@ -10,7 +10,7 @@ service console : { log: string -> unit }
 service reader : { read: unit -> int }
 passThrough = value -> value
 main = let
-  task = succeed(7),
+  task = ok(7),
   carried = passThrough(task),
   fromReader = passThrough(reader.read(()))
 in do {
@@ -18,5 +18,5 @@ in do {
   carried,
   fromReader,
   carried,
-  succeed(Carried { got: 0 })
+  ok(Carried { got: 0 })
 }

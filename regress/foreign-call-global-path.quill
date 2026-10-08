@@ -10,4 +10,4 @@ import foreign js global {
 }
 widest : float = largest(1.0, 9.0)
 depth : float = root(16.0)
-main = succeed(widest)
+main = ok(widest)

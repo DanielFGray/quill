@@ -13,10 +13,10 @@ service out : { printLine: string -> unit }
 
 main = do {
   match canvas("canvas") {
-    None -> succeed(()),
+    None -> ok(()),
     Some { value: node } -> do {
       match getContext(node, "2d") {
-        None -> succeed(()),
+        None -> ok(()),
         Some { value: ctx } -> do {
           fillRect(ctx, 10, 10, 40, 40),
           fillRect(ctx, 70, 20, 30, 30),

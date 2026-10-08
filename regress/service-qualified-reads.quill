@@ -9,5 +9,5 @@ service right : { find: unit -> int }
 main = do {
   l <- left.find(()),
   r <- right.find(()),
-  succeed(l + r)
+  ok(l + r)
 }

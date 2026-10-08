@@ -8,4 +8,4 @@ import foreign js global {
   pi : float as "Math.PI",
   cosh : float -> float as "Math.cosh"
 }
-main = succeed(cosh(pi))
+main = ok(cosh(pi))

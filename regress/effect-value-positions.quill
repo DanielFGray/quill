@@ -14,7 +14,7 @@ main = let
   record = { job: left.find(()) },
   wrapper = Job { job: left.find(()) },
   updated = { ...record, job: if 1 == 1 then left.find(()) else left.find(()) },
-  nested = succeed(left.find(())),
+  nested = ok(left.find(())),
   cell = Ref.new(left.find(())),
   passed = identity(left.find(())),
   chosen = if 1 == 1 then record.job else updated.job

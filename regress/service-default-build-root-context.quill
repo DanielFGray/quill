@@ -12,11 +12,11 @@ defaultClock : Effect<{ config: { now: unit -> int }, observer: { record: string
 defaultClock = do {
   hour <- config.now(()),
   if hour == 9 then observer.record("default saw host") else observer.record("default saw override"),
-  succeed({ clock: { now: ignored -> hour } })
+  ok({ clock: { now: ignored -> hour } })
 }
 
 configOverride : Effect<{}, never, { config: { now: unit -> int } }>
-configOverride = succeed({ config: { now: ignored -> 1 } })
+configOverride = ok({ config: { now: ignored -> 1 } })
 
 main = do {
   provide { configOverride } in clock.now(()),

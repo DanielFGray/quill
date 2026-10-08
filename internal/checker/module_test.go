@@ -139,9 +139,9 @@ pub say : Array<int> -> string = xs -> match xs {
   [x, ...rest] -> "some"
 }
 main = do {
-  answered <- succeed(describe([1])),
-  own <- succeed(say([1])),
-  succeed(answered ++ own)
+  answered <- ok(describe([1])),
+  own <- ok(say([1])),
+  ok(answered ++ own)
 }
 `)
 	if _, diags := CheckAll([]*syntax.File{lib, app}); len(diags) != 0 {

@@ -7,6 +7,6 @@
 error ParseError { message: string }
 error OtherError { message: string }
 
-work = match fail(ParseError { message: "first" }) {
-  ParseError { message: m } -> fail(OtherError { message: m })
+work = match err(ParseError { message: "first" }) {
+  ParseError { message: m } -> err(OtherError { message: m })
 }

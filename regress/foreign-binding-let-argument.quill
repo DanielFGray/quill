@@ -8,4 +8,4 @@ import foreign js "./foreign-fixture.mjs" {
   add : (int, int) -> int
 }
 total : int = if 0 == 0 then add(let a = 1, b = a + 1 in b, 2) else 0
-main = succeed(total)
+main = ok(total)

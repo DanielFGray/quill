@@ -22,7 +22,7 @@ next = c -> match c {
   Blue -> Red
 }
 
-main = succeed(Answers {
+main = ok(Answers {
   named: name(Green),
   after: next(Blue),
   same: Red == Red,

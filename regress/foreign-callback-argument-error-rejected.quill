@@ -10,4 +10,4 @@ import foreign js global {
   pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int>
 }
 error ParseError { line: int }
-main = pair(1, n -> fail(ParseError { line: n }))
+main = pair(1, n -> err(ParseError { line: n }))

@@ -21,10 +21,10 @@ double : int -> int
 double = n -> n + n
 
 main = do {
-  x <- succeed(80),
+  x <- ok(80),
   match Port.check(x) {
-    Some { value: p } -> succeed(double(p)),
-    None -> succeed(0)
+    Some { value: p } -> ok(double(p)),
+    None -> ok(0)
   }
 }
 `)
@@ -40,7 +40,7 @@ type Port = int where p -> p >= 0 and p < 65536
 accept : Port -> int
 accept = p -> p
 
-main = succeed(accept(70000))
+main = ok(accept(70000))
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("an out-of-range int must not flow into a refined Port")
@@ -60,7 +60,7 @@ type Port = int where p -> p >= 0 and p < 65536
 accept : Port -> int
 accept = p -> p
 
-main = succeed(accept(`+literal+`))
+main = ok(accept(`+literal+`))
 `)
 		if len(diagnostics) != 0 {
 			t.Errorf("accept(%s) must be decided in range, got %v", literal, diagnostics)
@@ -80,7 +80,7 @@ accept = p -> p
 useIt : int -> int
 useIt = n -> accept(n)
 
-main = succeed(useIt(80))
+main = ok(useIt(80))
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("a variable value must not flow into a refined Port without proof")
@@ -168,11 +168,11 @@ sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
 func TestRequiresChecksArgumentsAndBranchFacts(t *testing.T) {
 	accepted := []string{
 		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
-consume = x -> succeed(())
+consume = x -> ok(())
 result = consume(3)`,
 		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
-consume = x -> succeed(())
-run = x -> if x > 0 then consume(x) else succeed(())`,
+consume = x -> ok(())
+run = x -> if x > 0 then consume(x) else ok(())`,
 	}
 	for _, source := range accepted {
 		_, diagnostics := checkSource(t, source)
@@ -182,7 +182,7 @@ run = x -> if x > 0 then consume(x) else succeed(())`,
 	}
 
 	_, diagnostics := checkSource(t, `consume : (x: int) -> Effect<{}, never, unit> requires x > 0
-consume = x -> succeed(())
+consume = x -> ok(())
 run = y -> consume(y)`)
 	if !hasDiagnostic(diagnostics, "call", "consume requires y > 0, which is not known here") {
 		t.Fatalf("an unproved demand must name the callee and substituted predicate: %v", diagnostics)
@@ -191,7 +191,7 @@ run = y -> consume(y)`)
 
 func TestServiceMemberRequiresUsesBranchFacts(t *testing.T) {
 	_, diagnostics := checkSource(t, `service file : { readFile: (path: string) -> string requires path != "" }
-read = path -> if path != "" then do { value <- file.readFile(path), succeed(value) } else succeed("empty")`)
+read = path -> if path != "" then do { value <- file.readFile(path), ok(value) } else ok("empty")`)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a service member demand must be discharged inside its guard: %v", diagnostics)
 	}
@@ -199,15 +199,15 @@ read = path -> if path != "" then do { value <- file.readFile(path), succeed(val
 
 func TestBranchBoundsBelongToTheirBinding(t *testing.T) {
 	_, diagnostics := checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
-consume = n -> succeed(())
-run = x -> if x > 0 then (x -> consume(x))(-1) else succeed(())`)
+consume = n -> ok(())
+run = x -> if x > 0 then (x -> consume(x))(-1) else ok(())`)
 	if !hasDiagnostic(diagnostics, "call", "consume requires x > 0, which is not known here") {
 		t.Fatalf("a shadowing lambda must not inherit the outer interval: %v", diagnostics)
 	}
 
 	_, diagnostics = checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
-consume = n -> succeed(())
-run = x -> if x > 0 then consume(x) else succeed(())`)
+consume = n -> ok(())
+run = x -> if x > 0 then consume(x) else ok(())`)
 	if len(diagnostics) != 0 {
 		t.Fatalf("the guarded use of the same binding must stay accepted: %v", diagnostics)
 	}
@@ -222,12 +222,12 @@ func TestCheckFactNarrowsAndDischarges(t *testing.T) {
 	guarded := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 isPublic : string -> Effect<{}, never, bool>
-isPublic = path -> succeed(true)
+isPublic = path -> ok(true)
 read = path -> do {
-  ok <- isPublic(path),
-  if ok then do { value <- file.readFile(path), succeed(value) } else succeed("denied")
+  public <- isPublic(path),
+  if public then do { value <- file.readFile(path), ok(value) } else ok("denied")
 }
-main = do { text <- read("a.txt"), succeed(text) }
+main = do { text <- read("a.txt"), ok(text) }
 `
 	_, diagnostics := checkSource(t, guarded)
 	if len(diagnostics) != 0 {
@@ -237,9 +237,9 @@ main = do { text <- read("a.txt"), succeed(text) }
 	unguarded := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 isPublic : string -> Effect<{}, never, bool>
-isPublic = path -> succeed(true)
-read = path -> do { value <- file.readFile(path), succeed(value) }
-main = do { text <- read("a.txt"), succeed(text) }
+isPublic = path -> ok(true)
+read = path -> do { value <- file.readFile(path), ok(value) }
+main = do { text <- read("a.txt"), ok(text) }
 `
 	_, diagnostics = checkSource(t, unguarded)
 	if !hasDiagnostic(diagnostics, "call", "readFile requires isPublic(path), which is not known here") {
@@ -249,9 +249,9 @@ main = do { text <- read("a.txt"), succeed(text) }
 	boundUntested := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 isPublic : string -> Effect<{}, never, bool>
-isPublic = path -> succeed(true)
+isPublic = path -> ok(true)
 read = path -> do { ok <- isPublic(path), file.readFile(path) }
-main = do { text <- read("a.txt"), succeed(text) }
+main = do { text <- read("a.txt"), ok(text) }
 `
 	_, diagnostics = checkSource(t, boundUntested)
 	if !hasDiagnostic(diagnostics, "call", "ok is true only if it holds, but nothing here tests ok") {
@@ -266,12 +266,12 @@ func TestCheckFactDoesNotLeakToShadowedArgument(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 isPublic : string -> Effect<{}, never, bool>
-isPublic = path -> succeed(true)
+isPublic = path -> ok(true)
 read = path -> do {
-  ok <- isPublic(path),
-  if ok then (path -> file.readFile(path))("other") else succeed("")
+  public <- isPublic(path),
+  if public then (path -> file.readFile(path))("other") else ok("")
 }
-main = do { text <- read("a.txt"), succeed(text) }
+main = do { text <- read("a.txt"), ok(text) }
 `)
 	if !hasDiagnostic(diagnostics, "call", "readFile requires isPublic(path), which is not known here") {
 		t.Fatalf("a shadowed path must not reuse the outer fact: %v", diagnostics)
@@ -324,10 +324,10 @@ useHigh : High -> int
 useHigh = p -> p
 
 main = do {
-  x <- succeed(80),
+  x <- ok(80),
   match Low.check(x) {
-    Some { value: p } -> succeed(useHigh(p)),
-    None -> succeed(0)
+    Some { value: p } -> ok(useHigh(p)),
+    None -> ok(0)
   }
 }
 `)
@@ -450,7 +450,7 @@ type Port = int where p -> p >= 0 and p < 65536
 accept : Port -> int
 accept = p -> p
 
-main = succeed(match Port.check(80) {
+main = ok(match Port.check(80) {
   Some { value: p } -> accept(p),
   None -> 0
 })
@@ -580,7 +580,7 @@ func TestComposedFactsChainTypechecks(t *testing.T) {
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
-  if public then succeed(true) else policy.owns(user, path)
+  if public then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -591,7 +591,7 @@ measure = (user, path) -> do {
 
 report = (user, path) -> do {
   ok <- canRead(user, path),
-  if ok then measure(user, path) else fail(Denied { user: user, path: path })
+  if ok then measure(user, path) else err(Denied { user: user, path: path })
 }
 `)
 	if len(diagnostics) != 0 {
@@ -600,14 +600,14 @@ report = (user, path) -> do {
 }
 
 // A declared result fact is held on every tail path (design.md#result-facts): a branch that
-// returns succeed(true) establishes nothing, so the else-branch is rejected
+// returns ok(true) establishes nothing, so the else-branch is rejected
 // (TARGET.md variant 4).
 func TestResultFactHeldOnEveryTailPath(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
-  if public then succeed(true) else succeed(true)
+  if public then ok(true) else ok(true)
 }
 `)
 	if !hasDiagnostic(diagnostics, "canRead", "canRead's result must imply mayRead") {
@@ -623,7 +623,7 @@ func TestResultFactImplicationNamesDifferingUser(t *testing.T) {
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
-  if public then succeed(true) else policy.owns(user, path)
+  if public then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -634,7 +634,7 @@ measure = (user, path) -> do {
 
 report = (path) -> do {
   ok <- canRead("ana", path),
-  if ok then measure("bo", path) else fail(Denied { user: "ana", path: path })
+  if ok then measure("bo", path) else err(Denied { user: "ana", path: path })
 }
 `)
 	if !hasDiagnostic(diagnostics, "call", "The users differ.") {

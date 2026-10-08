@@ -18,7 +18,7 @@ main = match work {
 work = do {
   out.printLine("before"),
   match 1 == 1 {
-    true -> fail(Stop { message: "stop" }),
-    false -> fail(Halt { code: 1 })
+    true -> err(Stop { message: "stop" }),
+    false -> err(Halt { code: 1 })
   }
 }

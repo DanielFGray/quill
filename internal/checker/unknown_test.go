@@ -11,7 +11,7 @@ import "testing"
 func TestRefOfUndeterminedTypeIsRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 r = Ref.new([])
-main = do { succeed(0) }
+main = do { ok(0) }
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("Ref.new([]) leaves r's element type undetermined and must be rejected")
@@ -28,7 +28,7 @@ func TestRefTypePinnedByAUseIsAccepted(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 r = Ref.new([])
 seed = Ref.set(r, [1])
-main = do { succeed(0) }
+main = do { ok(0) }
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a use that pins the element type must be accepted: %v", diagnostics)
@@ -38,7 +38,7 @@ main = do { succeed(0) }
 func TestPurePolymorphicValueNeedsNoAnnotation(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 xs = []
-main = do { succeed(0) }
+main = do { ok(0) }
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a generalizable array needs no annotation: %v", diagnostics)

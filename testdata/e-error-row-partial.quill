@@ -8,13 +8,13 @@ service file : { readFile: string -> string }
 
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "empty path", line: 0 }),
+    true -> err(ParseError { message: "empty path", line: 0 }),
     false -> file.readFile(path)
   }
 }
 
 partial = match load("in.txt") {
-  ParseError { message: m } -> succeed(m)
+  ParseError { message: m } -> ok(m)
 }

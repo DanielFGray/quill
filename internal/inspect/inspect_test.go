@@ -72,6 +72,14 @@ func TestEveryRegressFileCompilesThroughTheBridge(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := Compile(Input{Files: []SourceFile{{Name: name, Source: string(source)}}, Runtime: "./rt.js"})
+			f := r.Files[0]
+			hasMain := f.Parse != nil && slices.ContainsFunc(f.Parse.Children, func(child *Node) bool { return child.Kind == "main" })
+			if len(r.Diagnostics) == 0 && hasMain && (f.Checked == nil || f.Emitted == "") {
+				t.Fatalf("clean regression with main lacks checked tree or emitted JS")
+			}
+			if len(r.Diagnostics) != 0 && f.Emitted != "" {
+				t.Fatalf("emitted JS despite diagnostics")
+			}
 			if _, err := json.Marshal(r); err != nil {
 				t.Fatal(err)
 			}

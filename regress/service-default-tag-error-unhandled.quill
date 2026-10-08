@@ -9,5 +9,5 @@ error DefaultError { why: string }
 error OtherDefaultError { why: string }
 service logger : { writeLog: string -> unit } default defaultLogger
 defaultLogger : Effect<{}, (DefaultError | OtherDefaultError), { logger: { writeLog: string -> unit } }>
-defaultLogger = fail(DefaultError { why: "default failed" })
+defaultLogger = err(DefaultError { why: "default failed" })
 main = logger.writeLog("use default")

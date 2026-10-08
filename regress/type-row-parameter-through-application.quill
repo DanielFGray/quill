@@ -6,5 +6,5 @@
 -- note: Wrapper's e is a row because Handler's corresponding parameter is a row; the declaration order also tests inference across declared types.
 type Wrapper<e> = | W { handler: Handler<e> }
 type Handler<e> = | H { run: Effect<{}, e, unit> }
-wrapped : Wrapper<never> = W { handler: H { run: succeed(()) } }
-main = succeed(())
+wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }
+main = ok(())

@@ -7,4 +7,4 @@
 updated = { ...base, x: "changed" }
 base = { x: 1, y: later }
 later = 2
-main = succeed(updated.y)
+main = ok(updated.y)

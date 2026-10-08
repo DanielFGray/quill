@@ -164,7 +164,7 @@ import foreign js global {
   plain : float as "Number.MAX_SAFE_INTEGER"
 }
 bound : float = limit
-main = succeed(plain)
+main = ok(plain)
 `)
 	emitted := Emit(program, absRuntime(t))
 	assertContains(t, emitted, `Number["MAX_SAFE_INTEGER-value"]`)
@@ -226,7 +226,7 @@ func TestForeignErrorRowsThatDoNotNameJsErrorAreDefects(t *testing.T) {
 			// pattern against a row that is not closed, so the call IS main.
 			run := member + `("x")`
 			if member == "other" {
-				run = "match " + run + " {\n  Oops { why: why } -> succeed(why)\n}"
+				run = "match " + run + " {\n  Oops { why: why } -> ok(why)\n}"
 			}
 			program := checkSource(t, "foreign-row-defect.quill", `
 error Oops { why: string }
@@ -380,7 +380,7 @@ import foreign js "./foreign-fixture.mjs" {
 twice : ((int, int) -> int) -> int = f -> f(3, 4)
 through : (Bag -> int) -> int = f -> f(newBag(()))
 read : (Bag -> int) -> int = f -> f(newBag(()))
-main = succeed(twice(add) + through(bumpBag) + read(size))
+main = ok(twice(add) + through(bumpBag) + read(size))
 `)
 	src := Emit(program, absRuntime(t))
 	// A bare name is a use supplying no arguments, so it is the closure over every
@@ -403,7 +403,7 @@ import foreign js "./foreign-fixture.mjs" {
 }
 carried : (Effect<{}, (JsError), string> -> Effect<{}, (JsError), string>) -> Effect<{}, (JsError), string> = f -> f(readText("quill.txt"))
 main = match carried(lift) {
-  JsError { message: why } -> succeed(why)
+  JsError { message: why } -> ok(why)
 }
 `)
 	src := Emit(program, absRuntime(t))
@@ -421,7 +421,7 @@ func TestPureMemberWithAnEffectCallbackNeverReachesEmission(t *testing.T) {
 import foreign js "./foreign-fixture.mjs" {
   onData : (int -> Effect<{}, never, unit>) -> int
 }
-main = succeed(onData(n -> succeed(())))
+main = ok(onData(n -> ok(())))
 `))
 	for _, diagnostic := range diagnostics {
 		if strings.Contains(diagnostic.Message, "S22") {
@@ -438,7 +438,7 @@ func TestOptionOutsideTheResultIsRefusedBeforeEmission(t *testing.T) {
 import foreign js "./foreign-fixture.mjs" {
   unwrap : Option<int> -> int
 }
-main = succeed(unwrap(Some { value: 1 }))
+main = ok(unwrap(Some { value: 1 }))
 `))
 	for _, diagnostic := range diagnostics {
 		if strings.Contains(diagnostic.Message, "S23") {

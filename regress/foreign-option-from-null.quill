@@ -14,4 +14,4 @@ describe : Option<string> -> string = value -> match value {
 present : string = describe(find("alpha"))
 missing : string = describe(find("beta"))
 unknown : string = describe(find("delta"))
-main = succeed(missing)
+main = ok(missing)

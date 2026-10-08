@@ -2,10 +2,10 @@
 -- id: effect-fail-value-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: fail-as-a-value
+-- diagnostic: err-as-a-value
 -- feature: error-rows
 -- role: must-reject
--- note: fail is a language item whose error row depends on the argument. A bare fail has no first-class type, so a value alias must be refused.
+-- note: err is a language item whose error row depends on the argument. A bare err has no first-class type, so a value alias must be refused.
 error Boom { why: string }
-raise = fail
+raise = err
 main : Effect<{}, never, int> = raise(Boom { why: "x" })

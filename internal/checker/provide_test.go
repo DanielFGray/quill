@@ -49,7 +49,7 @@ func TestProvideOrdersLayersDischargesServicesAndKeepsOtherRequirements(t *testi
 	residualSource := `service logLine : { logLine: string -> unit }
 service svc : { value: unit -> int }
 svcLayer : Effect<{}, never, { svc: { value: unit -> int } }>
-svcLayer = succeed({ svc: { value: ignored -> 1 } })
+svcLayer = ok({ svc: { value: ignored -> 1 } })
 main = provide { svcLayer } in logLine.logLine("ready")`
 	residualFile, parseDiagnostics := syntax.Parse("provide-residual.quill", residualSource)
 	if len(parseDiagnostics) != 0 {
@@ -85,7 +85,7 @@ main = do { db.getDb(()), out.printLine("ready") }`,
 			name: "a provided service is not",
 			source: `service db : { getDb: unit -> int }
 dbLayer : Effect<{}, never, { db: { getDb: unit -> int } }>
-dbLayer = succeed({ db: { getDb: ignored -> 1 } })
+dbLayer = ok({ db: { getDb: ignored -> 1 } })
 main = provide { dbLayer } in db.getDb(())`,
 			want: nil,
 		},
@@ -93,7 +93,7 @@ main = provide { dbLayer } in db.getDb(())`,
 			name: "a defaulted service is not",
 			source: `service clock : { now: unit -> int } default defaultClock
 defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
-defaultClock = succeed({ clock: { now: ignored -> 0 } })
+defaultClock = ok({ clock: { now: ignored -> 0 } })
 main = clock.now(())`,
 			want: nil,
 		},
@@ -102,7 +102,7 @@ main = clock.now(())`,
 			source: `service out : { printLine: string -> unit }
 service clock : { now: unit -> int } default defaultClock
 defaultClock : Effect<{ out: { printLine: string -> unit } }, never, { clock: { now: unit -> int } }>
-defaultClock = succeed({ clock: { now: ignored -> 0 } })
+defaultClock = ok({ clock: { now: ignored -> 0 } })
 main = clock.now(())`,
 			want: []string{"out"},
 		},
@@ -153,7 +153,7 @@ main = do { raw <- file.readFile("in.txt"), file.sizeOf(raw) }`)
 func TestUndeclaredLabelAtMainIsRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `service db : { getDb: unit -> int }
 strayLayer : Effect<{ mystery : { what : unit -> int } }, never, { db: { getDb: unit -> int } }>
-strayLayer = succeed({ db: { getDb: ignored -> 1 } })
+strayLayer = ok({ db: { getDb: ignored -> 1 } })
 main = provide { strayLayer } in db.getDb(())`)
 	if !hasDiagnostic(diagnostics, "mystery", "undeclared service mystery") {
 		t.Fatalf("diagnostics = %v, want one naming the undeclared service", diagnostics)

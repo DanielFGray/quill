@@ -42,7 +42,7 @@ Each variant is based on the services example with one change.
    `measure requires mayRead("bo", path). Known here: canRead("ana", path), which implies mayRead("ana", path). The users differ.`
 3. `ok <- canRead(user, path)` and no test of `ok`:
    `measure requires mayRead(user, path). ok is true only if it holds, but nothing here tests ok. Use if ok then ... or ensure.`
-4. `canRead`'s else-branch returns `succeed(true)`:
+4. `canRead`'s else-branch returns `ok(true)`:
    `canRead's result must imply mayRead(user, path); in this branch nothing is known of policy.isPublic(path) or policy.owns(user, path).`
 5. A foreign member whose result states a fact:
    `a foreign signature cannot state mayRead in what it returns: only running the check makes it true.`

@@ -28,10 +28,10 @@ service out : { printLine: string -> unit }
 
 -- Check or fail. The Proof names the check that ran; binding it makes the fact
 -- known for the rest of the do block. Library code, later in the prelude.
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, err) -> do {
-  ok <- check,
-  if ok then succeed(proof) else fail(err)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
 }
 
 -- One check for the rule, the cheap question first. A true result implies the
@@ -39,7 +39,7 @@ ensure = (check, err) -> do {
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
-  if isPublic then succeed(true) else policy.owns(user, path)
+  if isPublic then ok(true) else policy.owns(user, path)
 }
 
 -- measure demands the rule rather than checking it again; its callers carry it.

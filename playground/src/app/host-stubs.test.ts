@@ -187,11 +187,11 @@ describe("a generated host, run", () => {
 describe("runnables and runRequest", () => {
   it("lists the Effect bindings that take no arguments, main first, and none that are imported", async () => {
     const result = await compileFiles(specifier, [
-      { name: "lib.quill", source: "pub ready = succeed(1)\n" },
+      { name: "lib.quill", source: "pub ready = ok(1)\n" },
       {
         name: "app.quill",
         source:
-          'import "lib.quill" { ready }\nextra = succeed(2)\nfn = x -> succeed(x)\nmain = ready\nplain = 3\n',
+          'import "lib.quill" { ready }\nextra = ok(2)\nfn = x -> ok(x)\nmain = ready\nplain = 3\n',
       },
     ]);
     expect(result.diagnostics).toEqual([]);

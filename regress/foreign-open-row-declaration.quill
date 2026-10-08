@@ -13,14 +13,14 @@ error ReadFailed { }
 error FetchFailed { }
 readLeft : Effect<{ io: { read: string -> int } }, (ReadFailed), int> = do {
   n <- io.read("left"),
-  fail(ReadFailed { })
+  err(ReadFailed { })
 }
 readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = do {
   n <- net.fetch("right"),
-  fail(FetchFailed { })
+  err(FetchFailed { })
 }
 main = do {
   n <- fork(readLeft),
   s <- fork(readRight),
-  succeed(s)
+  ok(s)
 }

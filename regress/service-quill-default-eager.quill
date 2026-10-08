@@ -10,15 +10,15 @@ service observer : { record: string -> unit }
 defaultAudit : Effect<{ observer: { record: string -> unit } }, never, { audit: { record: string -> unit } }>
 defaultAudit = do {
   observer.record("build audit"),
-  succeed({ audit: { record: message -> () } })
+  ok({ audit: { record: message -> () } })
 }
 defaultLogger : Effect<{ audit: { record: string -> unit }, observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
 defaultLogger = do {
   audit.record("default built"),
   observer.record("build logger"),
-  succeed({ logger: { writeLog: message -> () } })
+  ok({ logger: { writeLog: message -> () } })
 }
 main = match (1 == 2) {
   true -> logger.writeLog("unreachable read"),
-  false -> succeed(())
+  false -> ok(())
 }

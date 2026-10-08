@@ -10,10 +10,10 @@ service logger : { writeLog: string -> unit } default defaultLogger
 defaultLogger : Effect<{ observer: { record: string -> unit } }, never, { logger: { writeLog: string -> unit } }>
 defaultLogger = do {
   observer.record("build attempt"),
-  match fail(DefaultError { why: "default failed" }) {
+  match err(DefaultError { why: "default failed" }) {
     DefaultError { why: message } -> do {
       observer.record("fallback"),
-      succeed({ logger: { writeLog: message -> () } })
+      ok({ logger: { writeLog: message -> () } })
     }
   }
 }

@@ -15,7 +15,7 @@ import (
 func TestBooleanLiteralUnderNode(t *testing.T) {
 	for _, literal := range []string{"true", "false"} {
 		t.Run(literal, func(t *testing.T) {
-			program := checkSource(t, "boolean-literal.quill", "main = succeed("+literal+")\n")
+			program := checkSource(t, "boolean-literal.quill", "main = ok("+literal+")\n")
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
 				t.Fatal(err)

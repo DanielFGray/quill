@@ -9,6 +9,6 @@
 service file : { readFile: string -> Effect<{}, (JsError), string> }
 read : string -> Effect<{ file: { readFile: string -> Effect<{}, (JsError), string> } }, never, string>
 read = path -> match file.readFile(path) {
-  JsError { name: failure, message: why } -> succeed(failure ++ ": " ++ why)
+  JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
 main = read("missing")

@@ -52,7 +52,7 @@ func TestPureBindingIsAPlainValueAndAnEffectBindingIsNot(t *testing.T) {
 pure = "a plain string"
 number = 42
 lambda = x -> x + 1
-described = succeed(1)
+described = ok(1)
 `)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
@@ -108,9 +108,9 @@ process.stdout.write(JSON.stringify([value, lines]));`
 		t.Fatalf("node: %v\n%s", err, out)
 	}
 	// The descriptions pass through unchanged: "start" runs first, the reader's
-	// description runs exactly when its own step runs (once), and succeed(7)
+	// description runs exactly when its own step runs (once), and ok(7)
 	// runs last. A generic that lifted and ran its argument would read the host
-	// before "start" and run succeed(7) twice.
+	// before "start" and run ok(7) twice.
 	want := `[{"got":0},["start","read"]]`
 	if strings.TrimSpace(string(out)) != want {
 		t.Fatalf("result = %s, want %s", strings.TrimSpace(string(out)), want)

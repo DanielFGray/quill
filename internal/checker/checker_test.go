@@ -119,7 +119,7 @@ func TestLocalValueShadowsServiceLabelInSelection(t *testing.T) {
 	program, diagnostics := checkSource(t, `service users : { count: unit -> int }
 count : { count: int } -> int
 count = users -> users.count
-main = succeed(count({ count: 7 }))`)
+main = ok(count({ count: 7 }))`)
 	if len(diagnostics) != 0 {
 		t.Fatalf("diagnostics: %v", diagnostics)
 	}
@@ -197,7 +197,7 @@ func TestCheckedErrorBoundary(t *testing.T) {
 			name: "direct raise leaves typed error unhandled",
 			source: `
 error Oops { why: string }
-main = fail(Oops { why: "x" })
+main = err(Oops { why: "x" })
 `,
 			wantReject: true,
 		},
@@ -208,10 +208,10 @@ error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "bad", line: 0 }),
-    false -> succeed(path)
+    true -> err(ParseError { message: "bad", line: 0 }),
+    false -> ok(path)
   }
 }
 main = load("missing")
@@ -226,10 +226,10 @@ error NoSuchFile { path: string }
 service out : { printLine: string -> unit }
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "bad", line: 0 }),
-    false -> succeed(path)
+    true -> err(ParseError { message: "bad", line: 0 }),
+    false -> ok(path)
   }
 }
 main = match load("missing") {
@@ -246,10 +246,10 @@ error NoSuchFile { path: string }
 service out : { printLine: string -> unit }
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "bad", line: 0 }),
-    false -> succeed(path)
+    true -> err(ParseError { message: "bad", line: 0 }),
+    false -> ok(path)
   }
 }
 main = match load("missing") {
@@ -262,7 +262,7 @@ main = match load("missing") {
 		{
 			name: "empty error row from the start is accepted",
 			source: `
-main = succeed(1)
+main = ok(1)
 `,
 			wantReject: false,
 		},
@@ -288,14 +288,14 @@ error NoSuchFile { path: string }
 service file : { readFile: string -> string }
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "empty", line: 0 }),
+    true -> err(ParseError { message: "empty", line: 0 }),
     false -> file.readFile(path)
   }
 }
 partial = match load("in.txt") {
-  ParseError { message: m } -> succeed(m)
+  ParseError { message: m } -> ok(m)
 }
 `)
 	if len(diagnostics) > 0 {
@@ -501,7 +501,7 @@ main = match work {
 
 work = do {
   out.printLine("before"),
-  fail(Stop { message: "x" }),
+  err(Stop { message: "x" }),
   out.printLine("after")
 }
 
@@ -515,11 +515,11 @@ work = do {
 	}
 }
 
-// TestFailIsScopedAndTypedByArgument pins the fail rules from design.md#e-scoped-labels:
-// the builtin fail resolves through scope like any name, and its error row is the
+// TestErrIsScopedAndTypedByArgument pins the err rules from design.md#e-scoped-labels:
+// the builtin err resolves through scope like any name, and its error row is the
 // argument's resolved type as one Case whose label is that type's name. A local or
-// top-level fail shadows the builtin, so a call to it is the shadowing function.
-func TestFailIsScopedAndTypedByArgument(t *testing.T) {
+// top-level err shadows the builtin, so a call to it is the shadowing function.
+func TestErrIsScopedAndTypedByArgument(t *testing.T) {
 	cases := []struct {
 		name, source string
 	}{
@@ -528,8 +528,8 @@ func TestFailIsScopedAndTypedByArgument(t *testing.T) {
 			source: `
 error Boom { why: string }
 boom = Boom { why: "x" }
-main = match fail(boom) {
-  Boom { why: w } -> succeed(0)
+main = match err(boom) {
+  Boom { why: w } -> ok(0)
 }
 `,
 		},
@@ -537,32 +537,32 @@ main = match fail(boom) {
 			name: "raise is a function over the error type",
 			source: `
 error Boom { why: string }
-raise : Boom -> Effect<{}, (Boom), a> = e -> fail(e)
+raise : Boom -> Effect<{}, (Boom), a> = e -> err(e)
 boom = Boom { why: "x" }
 main = match raise(boom) {
-  Boom { why: w } -> succeed(0)
+  Boom { why: w } -> ok(0)
 }
 `,
 		},
 		{
-			name: "a top-level fail shadows the builtin",
+			name: "a top-level err shadows the builtin",
 			source: `
-fail = x -> succeed(x)
-main = fail(1)
+err = x -> ok(x)
+main = err(1)
 `,
 		},
 		{
-			name: "a local fail shadows the builtin",
+			name: "a local err shadows the builtin",
 			source: `
-main = let fail = x -> succeed(x) in fail(1)
+main = let err = x -> ok(x) in err(1)
 `,
 		},
 		{
 			name: "an expression argument raises and catches",
 			source: `
 error Boom { why: string }
-main = match fail(Boom { why: "x" }) {
-  Boom { why: w } -> succeed(0)
+main = match err(Boom { why: "x" }) {
+  Boom { why: w } -> ok(0)
 }
 `,
 		},
@@ -577,18 +577,18 @@ main = match fail(Boom { why: "x" }) {
 	}
 }
 
-func TestFailCannotBeUsedAsAValue(t *testing.T) {
+func TestErrCannotBeUsedAsAValue(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 error Boom { why: string }
-raise = fail
+raise = err
 main : Effect<{}, never, int> = raise(Boom { why: "x" })
 `)
 	for _, diagnostic := range diagnostics {
-		if strings.Contains(diagnostic.Message, "fail-as-a-value") {
+		if strings.Contains(diagnostic.Message, "err-as-a-value") {
 			return
 		}
 	}
-	t.Fatalf("fail as a value must report fail-as-a-value, got %v", diagnostics)
+	t.Fatalf("err as a value must report err-as-a-value, got %v", diagnostics)
 }
 
 func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
@@ -617,21 +617,21 @@ func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
 			name: "nested declared type",
 			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
 				"type Wrapper<e> = | W { handler: Handler<e> }\n" +
-				"wrapped : Wrapper<never> = W { handler: H { run: succeed(()) } }\n" +
-				"main = succeed(())",
+				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
+				"main = ok(())",
 		},
 		{
 			name: "declaration order",
 			source: "type Wrapper<e> = | W { handler: Handler<e> }\n" +
 				"type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
-				"wrapped : Wrapper<never> = W { handler: H { run: succeed(()) } }\n" +
-				"main = succeed(())",
+				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
+				"main = ok(())",
 		},
 		{
 			name: "value type for row parameter",
 			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
-				"wrong : Handler<int> = H { run: succeed(()) }\n" +
-				"main = succeed(())",
+				"wrong : Handler<int> = H { run: ok(()) }\n" +
+				"main = ok(())",
 			wantErr: "kind mismatch",
 		},
 	}

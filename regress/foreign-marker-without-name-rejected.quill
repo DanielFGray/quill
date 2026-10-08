@@ -9,4 +9,4 @@
 import foreign js global {
   method : int
 }
-main = succeed(())
+main = ok(())

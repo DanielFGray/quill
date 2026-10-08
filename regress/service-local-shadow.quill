@@ -7,4 +7,4 @@
 service users : { count: unit -> int }
 count : { count: int } -> int
 count = users -> users.count
-main = succeed(count({ count: 7 }))
+main = ok(count({ count: 7 }))

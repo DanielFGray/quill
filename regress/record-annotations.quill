@@ -7,4 +7,4 @@
 getX : { x: int } -> int = record -> record.x
 makeX : int -> { x: int } = x -> { x }
 emptyRecords : Array<{}> = [{}]
-main = succeed(getX(makeX(42)))
+main = ok(getX(makeX(42)))

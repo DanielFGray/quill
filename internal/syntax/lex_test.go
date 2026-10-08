@@ -60,7 +60,7 @@ func TestLocatedDiagnosticsAndRecovery(t *testing.T) {
 		line, column              int
 	}{
 		{`x="open`, "P6 StringLit", `"open`, 1, 3},
-		{"x=do{succeed(1)", "P35 DoBlock", "", 1, 16},
+		{"x=do{ok(1)", "P35 DoBlock", "", 1, 11},
 		{"x=1+", "P44 Atom", "", 1, 5},
 		{"x=main", "P44 Atom", "main", 1, 3},
 		{`x="bad\q"`, "P10 Escape", `\q`, 1, 7},

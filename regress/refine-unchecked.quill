@@ -16,5 +16,5 @@ accept = p -> p
 
 main = do {
   n <- network.nextPort(),
-  succeed(accept(n))
+  ok(accept(n))
 }

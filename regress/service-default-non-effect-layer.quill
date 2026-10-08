@@ -7,4 +7,4 @@
 -- role: must-reject
 service logger : { writeLog: string -> unit } default invalidLogger
 invalidLogger = 1
-main = succeed(())
+main = ok(())

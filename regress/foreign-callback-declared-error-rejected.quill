@@ -10,4 +10,4 @@ import foreign js global {
   onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit>
 }
 error ParseError { line: int }
-main = succeed(())
+main = ok(())

@@ -4,4 +4,4 @@
 -- feature: record-values-and-update
 -- role: must-compile
 -- note: Closed record literals, punning and type-changing replacement typecheck.
-main = let base = { x: 1, y: 2 } in succeed({ ...base, x: "three" })
+main = let base = { x: 1, y: 2 } in ok({ ...base, x: "three" })

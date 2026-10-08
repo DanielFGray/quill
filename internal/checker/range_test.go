@@ -8,7 +8,7 @@ import "testing"
 func TestRangeFoldChecks(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 sum = Seq.fold(0..5, 0, (acc, i) -> acc + i)
-main = do { succeed(sum) }
+main = do { ok(sum) }
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a range fold must check: %v", diagnostics)
@@ -18,7 +18,7 @@ main = do { succeed(sum) }
 func TestRangeAsValueRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 r = 0..5
-main = do { succeed(0) }
+main = do { ok(0) }
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("a range bound to a name must be rejected: only Seq.fold may consume one")
@@ -33,7 +33,7 @@ func TestRangeOperandsMustBeInt(t *testing.T) {
 sum = Seq.fold(0..n, 0, (acc, i) -> acc + i)
 n : string
 n = "x"
-main = do { succeed(sum) }
+main = do { ok(sum) }
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("a string range bound must be rejected")
@@ -46,7 +46,7 @@ func TestRangeInFoldUsesIntIndex(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 sum = Seq.fold(0..5, 0, (acc, i) -> acc + i)
 bad = Seq.fold(0..5, 0, (acc, i) -> acc + i + 1)
-main = do { succeed(bad) }
+main = do { ok(bad) }
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("an int-index step must check: %v", diagnostics)

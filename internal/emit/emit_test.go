@@ -71,7 +71,7 @@ func TestEmittedModuleIsESMWithPurity(t *testing.T) {
 add = (x, y) -> x + y
 total = add(1, 2)
 literal = 42
-described = succeed(literal)
+described = ok(literal)
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "} from \""+absRuntime(t)+"\";") {
@@ -100,45 +100,45 @@ described = succeed(literal)
 }
 
 func TestEffectIntrinsicsFollowCheckedScope(t *testing.T) {
-	t.Run("top-level fail", func(t *testing.T) {
-		program := checkSource(t, "shadow-fail.quill", `
+	t.Run("top-level err", func(t *testing.T) {
+		program := checkSource(t, "shadow-err.quill", `
 type Output = | GotOutput { got: int }
-fail = x -> succeed(GotOutput { got: x })
-main = fail(1)
+err = x -> ok(GotOutput { got: x })
+main = err(1)
 `)
 		src := Emit(program, absRuntime(t))
-		assertContains(t, src, "export const fail =")
+		assertContains(t, src, "export const err =")
 		assertContains(t, src, "Succeed({")
 		if strings.Contains(src, "Fail(") {
-			t.Fatalf("user fail emitted the fail intrinsic:\n%s", src)
+			t.Fatalf("user err emitted the err intrinsic:\n%s", src)
 		}
 		if got := runEmittedResult(t, program); got["got"] != float64(1) {
-			t.Fatalf("user fail returned %v, want got: 1", got)
+			t.Fatalf("user err returned %v, want got: 1", got)
 		}
 	})
 
-	t.Run("top-level succeed", func(t *testing.T) {
-		program := checkSource(t, "shadow-succeed.quill", `
+	t.Run("top-level ok", func(t *testing.T) {
+		program := checkSource(t, "shadow-ok.quill", `
 service db : { getDb: unit -> int }
-succeed = x -> x
-value = succeed(1)
+ok = x -> x
+value = ok(1)
 main = db.getDb(())
 `)
 		src := Emit(program, absRuntime(t))
-		assertContains(t, src, "export const succeed = (x) => x;")
-		assertContains(t, src, "succeed(1)")
+		assertContains(t, src, "export const ok = (x) => x;")
+		assertContains(t, src, "ok(1)")
 		if strings.Contains(src, "Succeed(1)") {
-			t.Fatalf("user succeed call emitted the intrinsic:\n%s", src)
+			t.Fatalf("user ok call emitted the intrinsic:\n%s", src)
 		}
-		if strings.Contains(src, "export const succeed = ($v) => Succeed($v)") {
-			t.Fatalf("user succeed emitted the succeed wrapper:\n%s", src)
+		if strings.Contains(src, "export const ok = ($v) => Succeed($v)") {
+			t.Fatalf("user ok emitted the ok wrapper:\n%s", src)
 		}
 	})
 
-	t.Run("direct fail", func(t *testing.T) {
-		program := checkSource(t, "direct-fail.quill", `
+	t.Run("direct err", func(t *testing.T) {
+		program := checkSource(t, "direct-err.quill", `
 error Boom { why: string }
-main = match fail(Boom { why: "x" }) { Boom { why: w } -> succeed(w) }
+main = match err(Boom { why: "x" }) { Boom { why: w } -> ok(w) }
 `)
 		src := Emit(program, absRuntime(t))
 		assertContains(t, src, "Fail(")
@@ -186,7 +186,7 @@ inBranch = c -> if c then let a = 1 in a + 1 else 0
 func TestIfEmissionIsATernary(t *testing.T) {
 	program := checkSource(t, "if-emission.quill", `
 ifChain = x -> if x > 0 then if x > 1 then x else 1 else 0
-effectfulIf = if 1 == 1 then succeed(2) else succeed(3)
+effectfulIf = if 1 == 1 then ok(2) else ok(3)
 `)
 	src := Emit(program, absRuntime(t))
 	for _, want := range []string{
@@ -220,8 +220,8 @@ updated = { ...base, x: "changed" }
 // order, which the temporaries here prove.
 func TestRecordFieldsKeepSourceEvaluationOrder(t *testing.T) {
 	program := checkSource(t, "record-order.quill", `
-first = ignored -> succeed(1)
-second = ignored -> succeed(2)
+first = ignored -> ok(1)
+second = ignored -> ok(2)
 value = { b: first(()), a: second(()) }
 `)
 	src := Emit(program, absRuntime(t))
@@ -299,7 +299,7 @@ func TestUnknownCallUsesItsDeclaredParameterList(t *testing.T) {
 	program := checkSource(t, "unknown-call.quill", `
 apply = (f, x) -> f(x)
 applyThree = (f, x, y, z) -> f(x, y, z)
-main = succeed(apply)
+main = ok(apply)
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, "f(x)")
@@ -349,10 +349,10 @@ type Answer =
   | No
 
 main = do {
-  answer <- succeed(Yes),
+  answer <- ok(Yes),
   match answer {
-    Yes -> succeed(1),
-    No -> succeed(2)
+    Yes -> ok(1),
+    No -> ok(2)
   }
 }
 `)
@@ -800,7 +800,7 @@ process.stdout.write(JSON.stringify(events));
 
 func TestMainSucceedValueUnderNode(t *testing.T) {
 	program := checkSource(t, "hello.quill", `
-main = succeed("hello")
+main = ok("hello")
 `)
 	runtime := absRuntime(t)
 	src := Emit(program, runtime)
@@ -834,7 +834,7 @@ type Checks = | Checked { after: int, same: bool, distinct: bool }
 cell = Ref.new(1)
 setResult = Ref.set(cell, 2)
 other = Ref.new(2)
-main = succeed(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinct: Ref.eq(cell, other) })
+main = ok(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinct: Ref.eq(cell, other) })
 `)
 	src := Emit(program, absRuntime(t))
 	dir := t.TempDir()
@@ -902,7 +902,7 @@ func TestEmitImportsESModules(t *testing.T) {
 	if len(libErr) != 0 {
 		t.Fatal(libErr)
 	}
-	app, appErr := syntax.Parse("app.quill", "import \"lib.quill\" { id }\nmain = succeed(id(1))\n")
+	app, appErr := syntax.Parse("app.quill", "import \"lib.quill\" { id }\nmain = ok(id(1))\n")
 	if len(appErr) != 0 {
 		t.Fatal(appErr)
 	}
@@ -923,7 +923,7 @@ type Out = | Result { got: int }
 total = later(())
 later : unit -> int
 later = u -> 42
-main = succeed(Result { got: total })
+main = ok(Result { got: total })
 `)
 	got := runEmittedResult(t, program)
 	if got["got"] != float64(42) {
@@ -936,7 +936,7 @@ func TestRecursiveGroupPreservesMutualCalls(t *testing.T) {
 type Out = | Result { got: int }
 let rec even = n -> match n == 0 { true -> 1, false -> odd(n - 1) }
 let rec odd = n -> match n == 0 { true -> 0, false -> even(n - 1) }
-main = succeed(Result { got: even(20) })
+main = ok(Result { got: even(20) })
 `)
 	got := runEmittedResult(t, program)
 	if got["got"] != float64(1) {
@@ -1048,7 +1048,7 @@ value : Zero
 value = 9007199254740992 + (-9007199254740992 + -1)
 productLeft = (5126995459855082.0 * 4.068404507960275) * 0.150069511251125
 productRight = 5126995459855082.0 * (4.068404507960275 * 0.150069511251125)
-main = succeed({ checked: Zero.check(value), leftGroup: productLeft == 3130253629913848.0, rightGroup: productRight == 3130253629913847.0 })
+main = ok({ checked: Zero.check(value), leftGroup: productLeft == 3130253629913848.0, rightGroup: productRight == 3130253629913847.0 })
 `)
 	got := runEmittedResult(t, program)
 	checked, ok := got["checked"].(map[string]any)
@@ -1077,8 +1077,8 @@ type Out =
 pick = (a, b) -> a + b
 
 main = do {
-  pick <- succeed(x -> x * 10),
-  succeed(Got { got: pick(1) })
+  pick <- ok(x -> x * 10),
+  ok(Got { got: pick(1) })
 }
 `)
 	if got := runEmittedResult(t, program); got["got"] != float64(10) {
@@ -1095,7 +1095,7 @@ type Out = | Result { got: int }
 double = n -> n + n
 first : int = double(let shared = 4 in shared)
 shared : int = 99
-main = succeed(Result { got: first + shared })
+main = ok(Result { got: first + shared })
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "const $shared") {
@@ -1114,7 +1114,7 @@ func TestSiblingHoistedLetsTakeDistinctNamesAndRun(t *testing.T) {
 type Out = | Result { got: int }
 add = (a, b) -> a + b
 first : int = add(let x = 1 in x, let x = 2 in x)
-main = succeed(Result { got: first })
+main = ok(Result { got: first })
 `)
 	src := Emit(program, absRuntime(t))
 	if strings.Contains(src, "const x =") {

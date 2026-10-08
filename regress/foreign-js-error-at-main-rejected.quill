@@ -11,5 +11,5 @@ import foreign js global {
 }
 main = do {
   text <- readFile("quill.txt"),
-  succeed(text)
+  ok(text)
 }

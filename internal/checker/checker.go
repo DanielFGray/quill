@@ -1190,9 +1190,9 @@ func (c *Checker) enforceResultFact(tail syntax.Expr, local map[string]localBind
 	if rf == nil {
 		return
 	}
-	// A tail that diverges (fail) produces no value, so it produces no proof and
+	// A tail that diverges (err) produces no value, so it produces no proof and
 	// needs no fact (design.md#proof-values).
-	if call, ok := tail.(*syntax.Call); ok && c.isBuiltinFailCall(call.Function, local) {
+	if call, ok := tail.(*syntax.Call); ok && c.isBuiltinErrCall(call.Function, local) {
 		return
 	}
 	fact := c.resultFactSyntax(rf, local)
@@ -1422,12 +1422,12 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "fold", Type: types.Function([]types.Type{seq, seqAccumulator, types.Function([]types.Type{seqAccumulator, seqElement}, seqAccumulator)}, seqAccumulator)},
 	))
 	a := c.freshType()
-	c.env["succeed"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
+	c.env["ok"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
 	// proof is the value that builds a Proof<P> where P is known (design.md#proof-values).
 	// It is a unit value; the checker holds it to the fact at the flow point. It
 	// is reserved so a declaration cannot shadow it.
 	c.names["proof"] = true
-	// fail is a language item whose error row depends on its argument. It has no
+	// err is a language item whose error row depends on its argument. It has no
 	// first-class type, so only a direct call can resolve to the intrinsic.
 	resource := c.freshType()
 	r, e := c.freshRow(), c.freshRow()
@@ -2917,24 +2917,24 @@ func declarationTypes(d syntax.Decl) []types.Type {
 	return nil
 }
 
-// isBuiltinFailCall reports whether a call's callee is the un-shadowed builtin
-// fail: a bare name spelled "fail" that neither a local binding nor a top-level
+// isBuiltinErrCall reports whether a call's callee is the un-shadowed builtin
+// err: a bare name spelled "err" that neither a local binding nor a top-level
 // declaration has taken over. The special E-row rule applies only here, because a
-// shadowed fail is an ordinary function and its call must use its own type.
-func (c *Checker) isBuiltinFailCall(fn syntax.Expr, local map[string]localBinding) bool {
+// shadowed err is an ordinary function and its call must use its own type.
+func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding) bool {
 	name, ok := fn.(*syntax.Name)
-	if !ok || name.Text != "fail" {
+	if !ok || name.Text != "err" {
 		return false
 	}
-	if _, shadowed := local["fail"]; shadowed {
+	if _, shadowed := local["err"]; shadowed {
 		return false
 	}
-	return !c.names["fail"]
+	return !c.names["err"]
 }
 
 func (c *Checker) intrinsicName(name string, local map[string]localBinding) string {
 	switch name {
-	case "succeed", "acquireRelease":
+	case "ok", "acquireRelease":
 	default:
 		return ""
 	}
@@ -2947,10 +2947,10 @@ func (c *Checker) intrinsicName(name string, local map[string]localBinding) stri
 	return name
 }
 
-// headName is the label a fail's error row takes for its argument's resolved
+// headName is the label an err's error row takes for its argument's resolved
 // type: the type's own name when it has one, and "unknown" when it does not
 // (a primitive, a bare variable, a record). "unknown" is what a syntax match
-// produced before the type-driven rule, so it keeps `fail("x")` and `fail(1)`.
+// produced before the type-driven rule, so it keeps `err("x")` and `err(1)`.
 func headName(t types.Type) string {
 	switch t := t.(type) {
 	case types.Apply:
@@ -3127,8 +3127,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			// Proof<P> type it meets (design.md#proof-values).
 			return &Literal{ExprInfo: info(types.Unit), Value: ""}
 		}
-		if n.Text == "fail" && !c.names["fail"] {
-			c.report(n.Span, n.Text, "fail-as-a-value: fail can only be called directly as fail(error)", nil, nil)
+		if n.Text == "err" && !c.names["err"] {
+			c.report(n.Span, n.Text, "err-as-a-value: err can only be called directly as err(error)", nil, nil)
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
 		if t, ok := c.env[n.Text]; ok {
@@ -3171,11 +3171,11 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		c.bounds = priorBounds
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
-		if c.isBuiltinFailCall(n.Function, local) && len(n.Arguments) == 1 {
+		if c.isBuiltinErrCall(n.Function, local) && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			argType := c.u.Resolve(arg.Info().Type)
 			label := headName(argType)
-			fn := &Name{ExprInfo: info(c.freshType()), Text: "fail", Intrinsic: "fail"}
+			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Intrinsic: "err"}
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		fn := c.infer(n.Function, local)

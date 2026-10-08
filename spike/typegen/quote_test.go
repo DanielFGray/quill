@@ -12,7 +12,7 @@ import (
 	"quill/internal/types"
 )
 
-const equivalent = "inc = x -> x + 1\nanswer = inc(41)\nmain = succeed(answer)\n"
+const equivalent = "inc = x -> x + 1\nanswer = inc(41)\nmain = ok(answer)\n"
 
 func TestGeneratedSyntaxChecksEmitsAndRunsLikeParsedProgram(t *testing.T) {
 	generated, err := Interpret(Example())

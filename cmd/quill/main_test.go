@@ -81,7 +81,7 @@ func TestBuildLoadsIndentedImports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "lib.quill"), []byte("pub origin = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "entry.quill"), []byte("  import \"lib.quill\" { origin }\nx = origin\nmain = succeed(x)\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "entry.quill"), []byte("  import \"lib.quill\" { origin }\nx = origin\nmain = ok(x)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
@@ -100,7 +100,7 @@ func TestBuildLoadsIndentedImports(t *testing.T) {
 func TestBuildReportsMalformedSourceDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "entry.quill")
-	if err := os.WriteFile(entry, []byte("x =\nmain = succeed(())\n"), 0o644); err != nil {
+	if err := os.WriteFile(entry, []byte("x =\nmain = ok(())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	err := build(entry, "rt", t.TempDir())
@@ -114,7 +114,7 @@ func TestBuildReportsMalformedSourceDiagnostics(t *testing.T) {
 // the comment half uses a line comment; the string half holds a line that
 // starts with import.
 func phantomImportLikeSource() string {
-	return "text = \"first\nimport \"phantom-string.quill\" { ghost }\nlast\"\n-- import \"phantom-comment.quill\" { ghost }\nmain = succeed(())\n"
+	return "text = \"first\nimport \"phantom-string.quill\" { ghost }\nlast\"\n-- import \"phantom-comment.quill\" { ghost }\nmain = ok(())\n"
 }
 
 // writeNestedFixture writes the transitive nested fixture and returns its
@@ -134,7 +134,7 @@ func writeNestedFixture(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(dir, "entry.quill")
-	if err := os.WriteFile(entry, []byte("import \"lib/a.quill\" { result }\nimport \"lib/./b.quill\" { value }\nmain = succeed(result + value)\n"), 0o644); err != nil {
+	if err := os.WriteFile(entry, []byte("import \"lib/a.quill\" { result }\nimport \"lib/./b.quill\" { value }\nmain = ok(result + value)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir, entry

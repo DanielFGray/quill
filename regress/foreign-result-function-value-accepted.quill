@@ -7,4 +7,4 @@
 import foreign js global {
   getHandler : int -> (int -> int)
 }
-main = succeed(())
+main = ok(())

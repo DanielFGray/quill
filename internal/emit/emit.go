@@ -2068,14 +2068,18 @@ func (e *emitter) callArgs(args []checker.Expr, stmts *[]string) []string {
 }
 
 // intrinsicCall emits the calls whose heads name prelude or runtime
-// intrinsics: succeed and fail, the Ref operations, and the Map operations.
+// intrinsics: ok and err, the Ref operations, and the Map operations.
 // It reports whether the head was one of them.
 func (e *emitter) intrinsicCall(intrinsic string, call checker.Expr, args []checker.Expr, stmts *[]string, result types.Type) (string, bool) {
 	switch intrinsic {
-	case "succeed", "fail":
+	case "ok", "err":
 		if len(args) == 1 {
 			values := e.callArgs(args, stmts)
-			return e.marked(e.use(title(intrinsic)), call) + "(" + values[0] + ")", true
+			runtimeName := "Succeed"
+			if intrinsic == "err" {
+				runtimeName = "Fail"
+			}
+			return e.marked(e.use(runtimeName), call) + "(" + values[0] + ")", true
 		}
 	case "acquireRelease":
 		if len(args) == 2 {
@@ -2684,9 +2688,9 @@ func (e *emitter) name(n *checker.Name) string {
 		return n.Text
 	}
 	switch n.Intrinsic {
-	case "succeed":
+	case "ok":
 		return "($v) => " + e.use("Succeed") + "($v)"
-	case "fail":
+	case "err":
 		e.w.at(n.Info().Span)
 		return "($v) => " + e.use("Fail") + "($v)"
 	case "acquireRelease":

@@ -8,5 +8,5 @@
 -- note: design.md#host-contract. The host contract is derived from main's R, but a label no service declaration names has no surface for the host to pass, so the contract cannot hold it and the checker refuses. TestUndeclaredLabelAtMainIsRejected is the same case as a Go test.
 service db : { getDb: unit -> int }
 strayLayer : Effect<{ mystery : { what : unit -> int } }, never, { db: { getDb: unit -> int } }>
-strayLayer = succeed({ db: { getDb: ignored -> 1 } })
+strayLayer = ok({ db: { getDb: ignored -> 1 } })
 main = provide { strayLayer } in db.getDb(())

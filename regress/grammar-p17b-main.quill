@@ -4,4 +4,4 @@
 -- feature: main-boundary
 -- role: must-compile
 -- note: FIX of missing P17b — main is declarable
-main = do { succeed(()) }
+main = do { ok(()) }

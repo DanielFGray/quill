@@ -3,4 +3,4 @@
 sum : Array<int> -> int
 sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
 
-main = succeed(sum([4, 5, 6]))
+main = ok(sum([4, 5, 6]))

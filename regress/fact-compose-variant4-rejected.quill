@@ -5,7 +5,7 @@
 -- feature: composed-facts
 -- role: must-reject
 -- diagnostic: canRead's result must imply mayRead
--- note: design.md#result-facts. canRead's else-branch returns succeed(true), which establishes nothing of the result fact, so the tail path is rejected (TARGET.md variant 4).
+-- note: design.md#result-facts. canRead's else-branch returns ok(true), which establishes nothing of the result fact, so the tail path is rejected (TARGET.md variant 4).
 
 error Denied { user: string, path: string }
 
@@ -20,5 +20,5 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
-  if public then succeed(true) else succeed(true)
+  if public then ok(true) else ok(true)
 }

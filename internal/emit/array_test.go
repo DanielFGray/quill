@@ -13,7 +13,7 @@ import (
 func TestArraySpreadUnderNode(t *testing.T) {
 	program := checkSource(t, "array-spread.quill", `
 type Out = | SpreadResult { copy: Array<int>, prepend: Array<int>, append: Array<int>, concat: Array<int> }
-main = succeed(SpreadResult {
+main = ok(SpreadResult {
   copy: [...[2, 3]],
   prepend: [1, ...[2, 3]],
   append: [...[1, 2], 3],
@@ -63,8 +63,8 @@ shape = xs -> match xs { [] -> "empty", [x] -> "one", [x, y, ...rest] -> "many" 
 nested = xs -> match xs { [] -> 0, [[], ...rest] -> -1, [[a], ...rest] -> 1, [[a, b, ...more], ...rest] -> a + b }
 tail = xs -> match xs { [x, ...rest] -> rest, [] -> [] }
 main = do {
-  xs <- succeed([1, 2, 3]),
-  succeed(Result {
+  xs <- ok([1, 2, 3]),
+  ok(Result {
     literal: Array.length([7, 8, 9]),
     empty: Array.length([]),
     mapped: Array.map(xs, x -> x * x),
@@ -129,11 +129,11 @@ sum : int -> int = n -> Array.fold(range(n), 0, (a, x) -> a + x)
 joined : int -> string = n -> Array.fold(range(n), "", (a, x) -> a ++ "x")
 mapped : int -> int = n -> Array.length(Array.map(range(n), x -> x * 2))
 main = do {
-  big <- succeed(count(1000000)),
-  total <- succeed(sum(1000000)),
-  text <- succeed(joined(100)),
-  squares <- succeed(mapped(3)),
-  succeed(Result { count: big, sum: total, joined: text, mapped: squares })
+  big <- ok(count(1000000)),
+  total <- ok(sum(1000000)),
+  text <- ok(joined(100)),
+  squares <- ok(mapped(3)),
+  ok(Result { count: big, sum: total, joined: text, mapped: squares })
 }
 `)
 	dir := t.TempDir()
@@ -206,16 +206,16 @@ paint : Array<Colour> -> string = xs -> match xs {
   [Green, ...rest] -> "green"
 }
 main = do {
-  some <- succeed(pick([Some { value: 7 }])),
-  none <- succeed(pick([None])),
-  two <- succeed(pick([None, None])),
-  empty <- succeed(pick([])),
-  yes <- succeed(flag([1 == 1])),
-  no <- succeed(flag([1 == 2])),
-  inner <- succeed(nested([[1, 2, 3], []])),
-  colour <- succeed(paint([Green])),
-  red <- succeed(paint([Red])),
-  succeed(Result { some: some, none: none, two: two, empty: empty, flag: yes + no, inner: inner, colour: colour, red: red })
+  some <- ok(pick([Some { value: 7 }])),
+  none <- ok(pick([None])),
+  two <- ok(pick([None, None])),
+  empty <- ok(pick([])),
+  yes <- ok(flag([1 == 1])),
+  no <- ok(flag([1 == 2])),
+  inner <- ok(nested([[1, 2, 3], []])),
+  colour <- ok(paint([Green])),
+  red <- ok(paint([Red])),
+  ok(Result { some: some, none: none, two: two, empty: empty, flag: yes + no, inner: inner, colour: colour, red: red })
 }
 `)
 	dir := t.TempDir()

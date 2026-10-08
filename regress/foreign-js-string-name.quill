@@ -11,4 +11,4 @@ import foreign js global {
   limit : float as "Number.MAX_SAFE_INTEGER-value"
 }
 labelled : string = tag("quill")
-main = succeed(labelled)
+main = ok(labelled)

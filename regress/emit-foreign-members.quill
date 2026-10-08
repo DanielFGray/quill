@@ -35,10 +35,10 @@ present : string -> int = key -> match find(key) {
   Some { value: found } -> 1
 }
 readable : string -> Effect<{}, never, string> = path -> match read(path) {
-  JsError { message: why } -> succeed(why)
+  JsError { message: why } -> ok(why)
 }
 main = do {
   contents <- readable("quill.txt"),
   answer <- later("quill.txt"),
-  succeed(contents ++ ":" ++ answer)
+  ok(contents ++ ":" ++ answer)
 }

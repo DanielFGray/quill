@@ -104,12 +104,12 @@ implement Foldable<Array> {
 implement Functor<Effect<requirements, errors>> {
   map = (f, effect) -> do {
     value <- effect,
-    succeed(f(value))
+    ok(f(value))
   }
 }
 
 implement Monad<Effect<requirements, errors>> {
-  of = value -> succeed(value),
+  of = value -> ok(value),
   flatMap = (f, effect) -> do {
     value <- effect,
     f(value)
@@ -162,7 +162,7 @@ arrayTryFoldEmpty = tryFold((acc, value) -> Some { value: acc + value }, 0, [])
 
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })
-effectPair = sequencePair(succeed("effect"), succeed(37))
+effectPair = sequencePair(ok("effect"), ok(37))
 projectedOption : Option<int> = mapAfterOf(3, value -> value + 1)
 updatedRecordPair = let pair = { left: "before", right: 41 } in { ...pair, left: "after" }
 

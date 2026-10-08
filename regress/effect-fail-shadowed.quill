@@ -3,6 +3,6 @@
 -- outcome: ACCEPTED
 -- feature: error-rows
 -- role: must-compile
--- note: a local fail shadows the builtin like any other name, so fail(1) is the local function and main's error row stays never.
+-- note: a local err shadows the builtin like any other name, so err(1) is the local function and main's error row stays never.
 
-main = let fail = x -> succeed(x) in fail(1)
+main = let err = x -> ok(x) in err(1)

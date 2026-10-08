@@ -21,7 +21,7 @@ import foreign js "date-fns" {
   cosh : float -> float as "Math.cosh"
 }
 stamped : Date = stamp(parse("2026-01-01"))
-main = succeed(epochMillis(stamped))
+main = ok(epochMillis(stamped))
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a foreign block with every member form was rejected: %v", diagnostics)
@@ -68,7 +68,7 @@ main = succeed(epochMillis(stamped))
 func TestGlobalForeignImportCarriesNoModule(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 import foreign js global { cosh : float -> float as "Math.cosh" }
-main = succeed(cosh(0.5))
+main = ok(cosh(0.5))
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a global foreign import was rejected: %v", diagnostics)
@@ -100,16 +100,16 @@ error ReadFailed { }
 error FetchFailed { }
 readLeft : Effect<{ io: { read: string -> int } }, (ReadFailed), int> = do {
   n <- io.read("a"),
-  fail(ReadFailed { })
+  err(ReadFailed { })
 }
 readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = do {
   n <- net.fetch("b"),
-  fail(FetchFailed { })
+  err(FetchFailed { })
 }
 main = do {
   n <- fork(readLeft),
   s <- fork(readRight),
-  succeed(s)
+  ok(s)
 }
 `)
 	if len(diagnostics) != 0 {
@@ -145,7 +145,7 @@ import foreign js global {
   first : Effect<r, e, a> -> a,
   second : Effect<r, never, r> -> r
 }
-main = succeed(1)
+main = ok(1)
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("two members reusing a spelling for two kinds were rejected: %v", diagnostics)
@@ -164,49 +164,49 @@ func TestForeignCallbackErrorBoundary(t *testing.T) {
 		{"a declared callback with a typed error", `
 import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }
 error ParseError { }
-main = succeed(())`, true},
+main = ok(())`, true},
 		{"a declared callback with an open error row", `
 import foreign js global { onData : (bytes -> Effect<{}, e, unit>) -> Effect<{}, never, unit> }
-main = succeed(())`, true},
+main = ok(())`, true},
 		{"a declared callback that cannot fail", `
 import foreign js global { onData : (bytes -> Effect<{}, never, unit>) -> Effect<{}, never, unit> }
-main = succeed(())`, false},
+main = ok(())`, false},
 		{"a member whose own result is an Effect with a typed error", `
 import foreign js global { readFile : string -> Effect<{}, (JsError), bytes> }
 contents = readFile("x")
-main = succeed(())`, false},
+main = ok(())`, false},
 		{"a member whose own result carries a typed error after two parameters", `
 import foreign js global { lookup : (string, int) -> Effect<{}, (ParseError), bytes> }
 contents = lookup("a", 1)
 error ParseError { }
-main = succeed(())`, false},
+main = ok(())`, false},
 		{"a callback that follows another parameter", `
 import foreign js global { pair : (int, (int -> Effect<{}, (ParseError), int>)) -> Effect<{}, never, int> }
 error ParseError { }
-main = succeed(())`, true},
+main = ok(())`, true},
 		{"a callback nested inside the member's own result", `
 import foreign js global { rebuild : int -> { cb: int -> Effect<{}, (ParseError), int> } }
 error ParseError { }
-main = succeed(())`, true},
+main = ok(())`, true},
 		{"a callback argument with a typed error", `
 import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
 error ParseError { }
-main = pair(1, n -> fail(ParseError { }))`, true},
+main = pair(1, n -> err(ParseError { }))`, true},
 		{"a callback argument that cannot fail", `
 import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
-main = pair(1, n -> succeed(n))`, false},
+main = pair(1, n -> ok(n))`, false},
 		{"a member that takes a plain value", `
 import foreign js global { log : string -> Effect<{}, never, unit> }
 main = log("hello")`, false},
 		{"an effect member's callback with a typed error", `
 import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
-main = succeed(())`, false},
+main = ok(())`, false},
 		{"an effect member called with a failing callback", `
 import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
 error ItemFailed { index: int }
-step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
+step : int -> Effect<{}, (ItemFailed), int> = item -> err(ItemFailed { index: item })
 main = match forEach([1], step) {
-  ItemFailed { index: i } -> succeed(i)
+  ItemFailed { index: i } -> ok(i)
 }`, false},
 	}
 	for _, test := range cases {
@@ -235,7 +235,7 @@ func TestForeignResultCannotEmbedEffectReturningFunction(t *testing.T) {
 import foreign js global {
   `+member+`
 }
-main = succeed(())
+main = ok(())
 `)
 			if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "result-embedded function") || !hasDiagnosticContaining(diagnostics, "cannot return Effect") {
 				t.Fatalf("an Effect-returning function embedded in getHandler's result was not refused by the result rule: %v", diagnostics)
@@ -254,7 +254,7 @@ func TestForeignResultThatIsAFunctionReturningEffectIsRefused(t *testing.T) {
 import foreign js global {
   getHandler : int -> (int -> Effect<{}, never, int>)
 }
-main = succeed(())
+main = ok(())
 `)
 	if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "S25") {
 		t.Fatalf("a member returning an Effect-returning function was accepted: %v", diagnostics)
@@ -264,7 +264,7 @@ main = succeed(())
 import foreign js global {
   getHandler : int -> (int -> int)
 }
-main = succeed(())
+main = ok(())
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a member returning a plain function was refused: %v", diagnostics)
@@ -280,7 +280,7 @@ import foreign js global {
   both : ((int -> Effect<{}, never, int>), (string -> Effect<{}, never, string>)) -> Effect<{}, never, int>
 }
 error ParseError { line: int }
-main = both(n -> fail(ParseError { line: n }), text -> succeed(text))
+main = both(n -> err(ParseError { line: n }), text -> ok(text))
 `)
 	if len(diagnostics) != 1 {
 		t.Fatalf("want exactly one diagnostic for one refused callback, got %d: %v", len(diagnostics), diagnostics)
@@ -295,21 +295,21 @@ main = both(n -> fail(ParseError { line: n }), text -> succeed(text))
 func TestForeignMethodNeedsAReceiver(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global { type Date, method stamp : Date }
-main = succeed(())
+main = ok(())
 `)
 	if !hasDiagnosticContaining(diagnostics, "S20") {
 		t.Fatalf("a method with no receiver was accepted: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
 import foreign js global { type Date, property epochMillis : Date -> int }
-main = succeed(())
+main = ok(())
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a property with a receiver was rejected: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
 import foreign js global { type Date, property epochMillis : Date }
-main = succeed(())
+main = ok(())
 `)
 	if !hasDiagnosticContaining(diagnostics, "S20") {
 		t.Fatalf("a property with no receiver was accepted: %v", diagnostics)
@@ -321,7 +321,7 @@ main = succeed(())
 func TestForeignSignatureRejectsAnUndeclaredType(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global { parse : Moment -> string }
-main = succeed(())
+main = ok(())
 `)
 	if !hasDiagnosticContaining(diagnostics, "S11") {
 		t.Fatalf("an undeclared type in a foreign signature was accepted: %v", diagnostics)
@@ -334,7 +334,7 @@ func TestForeignMemberNameIsDeclared(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global { cosh : float -> float }
 cosh = x -> x
-main = succeed(cosh(1.0))
+main = ok(cosh(1.0))
 `)
 	if !hasDiagnostic(diagnostics, "cosh", "S7") {
 		t.Fatalf("a foreign member and a value of the same name were accepted: %v", diagnostics)
@@ -342,7 +342,7 @@ main = succeed(cosh(1.0))
 	_, diagnostics = checkSource(t, `
 import foreign js global { cosh : float -> float }
 import foreign js global { cosh : float -> float }
-main = succeed(())
+main = ok(())
 `)
 	if !hasDiagnostic(diagnostics, "cosh", "S7") {
 		t.Fatalf("the same foreign member in two blocks was accepted: %v", diagnostics)
@@ -355,11 +355,11 @@ main = succeed(())
 func TestPreludeUnknownIsDeclared(t *testing.T) {
 	if _, diagnostics := checkSource(t, `
 import foreign js global { read : string -> Unknown }
-main = succeed(())
+main = ok(())
 `); len(diagnostics) != 0 {
 		t.Fatalf("a member signature naming Unknown was rejected: %v", diagnostics)
 	}
-	_, diagnostics := checkSource(t, "type Unknown = | A | B\nmain = succeed(A)")
+	_, diagnostics := checkSource(t, "type Unknown = | A | B\nmain = ok(A)")
 	if !hasDiagnostic(diagnostics, "Unknown", "S7") {
 		t.Fatalf("declaring Unknown was not a duplicate: %v", diagnostics)
 	}
@@ -371,7 +371,7 @@ main = succeed(())
 func TestForeignHostIsCheckedNotParsed(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 import foreign jsx global { cosh : float -> float as "Math.cosh" }
-main = succeed(cosh(1.0))
+main = ok(cosh(1.0))
 `)
 	if !hasDiagnosticContaining(diagnostics, "S21") {
 		t.Fatalf("an unknown foreign host was accepted: %v", diagnostics)
@@ -385,7 +385,7 @@ main = succeed(cosh(1.0))
 	}
 	if _, diagnostics := checkSource(t, `
 import foreign js global { cosh : float -> float as "Math.cosh" }
-main = succeed(cosh(1.0))
+main = ok(cosh(1.0))
 `); len(diagnostics) != 0 {
 		t.Fatalf("the js host was refused: %v", diagnostics)
 	}
@@ -404,25 +404,25 @@ func TestPureMemberCannotTakeAnEffectCallback(t *testing.T) {
 	}{
 		{"a plain member with a value result", `
 import foreign js global { onData : (int -> Effect<{}, never, unit>) -> int }
-main = succeed(onData(n -> succeed(0)))`, true},
+main = ok(onData(n -> ok(0)))`, true},
 		{"a plain member with no Effect at all in its result", `
 import foreign js global { add : int -> int }
-main = succeed(add(1))`, false},
+main = ok(add(1))`, false},
 		{"a plain member that performs", `
 import foreign js global { onData : (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
-main = onData(n -> succeed(()))`, false},
+main = onData(n -> ok(()))`, false},
 		{"a callback behind another parameter", `
 import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> int }
-main = succeed(pair(1, n -> succeed(n)))`, true},
+main = ok(pair(1, n -> ok(n)))`, true},
 		{"an effect member with a value result", `
 import foreign js global { effect onData : (int -> Effect<r, e, unit>) -> Effect<r, e, int> }
-main = onData(n -> succeed(()))`, false},
+main = onData(n -> ok(()))`, false},
 		{"a method that performs", `
 import foreign js global { type Socket, method onData : Socket -> (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
-main = succeed(0)`, false},
+main = ok(0)`, false},
 		{"a pure function the member returns", `
 import foreign js global { makeWatcher : int -> Effect<{}, never, unit> }
-main = succeed(makeWatcher)`, false},
+main = ok(makeWatcher)`, false},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -455,7 +455,7 @@ import foreign js global {
   openE : int -> Effect<{}, e, string>,
   closed : int -> Effect<{}, never, string>
 }
-main = succeed(0)
+main = ok(0)
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("one declaration per shape of error row was rejected: %v", diagnostics)
@@ -517,7 +517,7 @@ func TestOptionCrossesOnlyAsTheResult(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			_, diagnostics := checkSource(t, "import foreign js global { "+test.sig+" }\nmain = succeed(0)")
+			_, diagnostics := checkSource(t, "import foreign js global { "+test.sig+" }\nmain = ok(0)")
 			if test.reject {
 				if !hasDiagnosticContaining(diagnostics, "S23") {
 					t.Fatalf("an Option the boundary cannot convert was accepted: %v", diagnostics)

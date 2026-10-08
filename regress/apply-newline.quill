@@ -6,13 +6,13 @@
 -- role: must-compile
 -- note: Calls can span lines in arms and steps; commas still delimit them.
 result = match Some { value: 1 } {
-  Some { value: x } -> succeed(
+  Some { value: x } -> ok(
     x
   ),
   None -> do {
-    x <- succeed(
+    x <- ok(
       2
     ),
-    succeed(x)
+    ok(x)
   }
 }

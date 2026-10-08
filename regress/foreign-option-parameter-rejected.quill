@@ -9,4 +9,4 @@
 import foreign js "./foreign-fixture.mjs" {
   unwrap : Option<int> -> int
 }
-main = succeed(unwrap(Some { value: 1 }))
+main = ok(unwrap(Some { value: 1 }))

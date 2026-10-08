@@ -20,7 +20,7 @@ type Out = | Result { sum: int, joined: string, count: int, empty: int, mapped: 
 small = [1, 2, 3]
 long = range(200000)
 add = (a, x) -> a + x
-main = succeed(Result {
+main = ok(Result {
   sum: Array.fold(small, 0, add),
   joined: Array.fold(small, "", (a, x) -> a ++ "-"),
   count: Array.fold(long, 0, (a, x) -> a + 1),
@@ -59,7 +59,7 @@ func TestArrayAtUsesDirectIndexUnderNode(t *testing.T) {
 	program := checkSource(t, "array-at.quill", `
 sum : Array<int> -> int
 sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
-main = succeed(sum([4, 5, 6]))
+main = ok(sum([4, 5, 6]))
 `)
 	source := Emit(program, absRuntime(t))
 	if strings.Contains(source, "Array.at(") || strings.Contains(source, "Array.get(") {
@@ -93,7 +93,7 @@ func TestArrayAtAliasReferencesRuntimeFunctionUnderNode(t *testing.T) {
 get = Array.at
 sum : Array<int> -> int
 sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
-main = succeed(sum([4, 5, 6]))
+main = ok(sum([4, 5, 6]))
 `)
 	source := Emit(program, absRuntime(t))
 	if !strings.Contains(source, "export const get = Array.at;") {

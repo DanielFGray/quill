@@ -24,7 +24,7 @@ write = Map.set(Ref.get(held), left, 7)
 before = Map.get(table, equal, -1)
 mutate = Ref.set(cell, 2)
 overwrite = Map.set(table, equal, 9)
-main = succeed(Result {
+main = ok(Result {
   before: before, after: Map.get(table, left, -1), absent: Map.get(table, distinct, -1),
   equal: left == equal, distinct: left == distinct, different: left != distinct,
   present: Map.has(table, equal), missing: Map.has(table, distinct), ctorEqual: DataEqual == DataEqual

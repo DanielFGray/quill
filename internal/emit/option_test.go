@@ -23,7 +23,7 @@ type Out = | Result {
   andThenNone: int
 }
 halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
-main = succeed(Result {
+main = ok(Result {
   noneFallback: Option.getOrElse(None, 0),
   someValue: Option.getOrElse(Some { value: 7 }, 0),
   mappedSome: Option.getOrElse(Option.map(Some { value: 3 }, x -> x + x), -1),

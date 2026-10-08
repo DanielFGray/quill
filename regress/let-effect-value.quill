@@ -5,4 +5,4 @@
 -- feature: local-let
 -- role: must-compile
 -- note: A let-bound Effect remains a value and is not run by its binding.
-delayed = let task = succeed(1) in task
+delayed = let task = ok(1) in task

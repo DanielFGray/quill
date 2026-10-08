@@ -29,7 +29,7 @@ let rec loop = (remaining, total) -> match remaining == 0 {
 service clock : { now: unit -> int }
 main = do {
   bound <- clock.now(()),
-  succeed(loop(bound, 0))
+  ok(loop(bound, 0))
 }
 `
 	path := "/tmp/pure-loop-source.quill"

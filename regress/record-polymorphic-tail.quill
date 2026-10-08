@@ -9,4 +9,4 @@ identity : { | r } -> { | r } = record -> record
 same : { x: int, y: int } = identity({ x: 42, y: 1 })
 number = getX({ x: 42, y: 1 })
 other = getX({ x: 7, z: "tail" })
-main = succeed(number + other)
+main = ok(number + other)

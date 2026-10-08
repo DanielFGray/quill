@@ -12,10 +12,10 @@ service out : { printLine: string -> unit }
 
 load : string -> Effect<{}, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "bad", line: 0 }),
-    false -> succeed(path)
+    true -> err(ParseError { message: "bad", line: 0 }),
+    false -> ok(path)
   }
 }
 

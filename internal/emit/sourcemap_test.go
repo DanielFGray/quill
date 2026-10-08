@@ -75,7 +75,7 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	lines := strings.Split(source, "\n")
 	atSource := func(line, col int) string { return lines[line][col:] }
 
-	want := map[string]string{"Fail": "fail(", "CatchTag": "ParseError {", "Service": "file.readFile"}
+	want := map[string]string{"Fail": "err(", "CatchTag": "ParseError {", "Service": "file.readFile"}
 	found := map[string]int{}
 	for _, m := range regexp.MustCompile(`\b(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
 		name := js[m[2]:m[3]]

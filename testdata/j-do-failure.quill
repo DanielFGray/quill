@@ -9,7 +9,7 @@ main = match work {
 
 work = do {
   out.printLine("before"),
-  fail(Stop { message: "middle step" }),
+  err(Stop { message: "middle step" }),
   out.printLine("after")
 }
 

@@ -3,9 +3,9 @@
 -- outcome: ACCEPTED
 -- feature: error-rows
 -- role: must-compile
--- note: a bare fail binding beside an unrelated main checks; fail's A is an open type, not the empty row.
+-- note: a bare err binding beside an unrelated main checks; err's A is an open type, not the empty row.
 error Oops { why: string }
 
-bad = fail(Oops { why: "x" })
+bad = err(Oops { why: "x" })
 
-main = succeed(1)
+main = ok(1)

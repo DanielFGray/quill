@@ -6,9 +6,9 @@
 service logger : { writeLog: string -> unit }
 service clock : { now: unit -> int } default defaultClock
 defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
-defaultClock = succeed({ clock: { now: ignored -> 0 } })
+defaultClock = ok({ clock: { now: ignored -> 0 } })
 loggerOverride : Effect<{}, never, { logger: { writeLog: string -> unit } }>
-loggerOverride = succeed({ logger: { writeLog: message -> () } })
+loggerOverride = ok({ logger: { writeLog: message -> () } })
 clockOverride : Effect<{}, never, { clock: { now: unit -> int } }>
-clockOverride = succeed({ clock: { now: ignored -> 1 } })
+clockOverride = ok({ clock: { now: ignored -> 1 } })
 main = provide { loggerOverride, clockOverride } in do { logger.writeLog("override"), clock.now(()) }

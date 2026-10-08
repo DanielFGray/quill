@@ -7,5 +7,5 @@
 
 sum = Seq.fold(0..5, 0, (acc, i) -> acc + i)
 main = do {
-  succeed(sum)
+  ok(sum)
 }

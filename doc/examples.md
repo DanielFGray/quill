@@ -201,22 +201,22 @@ service file : { readFile: string -> string }
 
 load : string -> Effect<{ file: { readFile: string -> string } }, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
-  true -> fail(NoSuchFile { path: path }),
+  true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
-    true -> fail(ParseError { message: "empty path", line: 0 }),
+    true -> err(ParseError { message: "empty path", line: 0 }),
     false -> file.readFile(path)
   }
 }
 
 partial = match load("in.txt") {
-  ParseError { message: m } -> succeed(m)
+  ParseError { message: m } -> ok(m)
 }
 ```
 
 `load` can succeed with a string or fail with either declared tag. Its signature
 makes P26's union syntax visible and checks the inferred type. The service
 returns text. It does not manufacture a typed failure merely by returning an
-error-shaped value; `fail` introduces the typed-error channel.
+error-shaped value; `err` introduces the typed-error channel.
 
 `partial` infers `Effect<{ file: { readFile: string -> string } }, NoSuchFile, string>`.
 The success path and the recovery arm both produce strings. Handling `ParseError`
@@ -241,18 +241,18 @@ service file : { readFile: string -> string }
 service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
-  true -> fail(ParseError { message: "empty input", line: 1 }),
+  true -> err(ParseError { message: "empty input", line: 1 }),
   false -> match text == "missing" {
-    true -> fail(NoSuchFile { path: "in.txt" }),
-    false -> succeed(Line { number: 1, text: text })
+    true -> err(NoSuchFile { path: "in.txt" }),
+    false -> ok(Line { number: 1, text: text })
   }
 }
 
 main = do {
   raw <- file.readFile("in.txt"),
   line <- match parse(raw) {
-    ParseError { message: m } -> succeed(Line { number: 0, text: m }),
-    NoSuchFile { path: p } -> succeed(Line { number: 0, text: p })
+    ParseError { message: m } -> ok(Line { number: 0, text: m }),
+    NoSuchFile { path: p } -> ok(Line { number: 0, text: p })
   },
   out.printLine(line.text)
 }
@@ -287,10 +287,10 @@ service file : { readFile: string -> string }
 service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
-  true -> fail(ParseError { message: "empty input", line: 1 }),
+  true -> err(ParseError { message: "empty input", line: 1 }),
   false -> match text == "missing" {
-    true -> fail(NoSuchFile { path: "in.txt" }),
-    false -> succeed(Line { number: 1, text: text })
+    true -> err(NoSuchFile { path: "in.txt" }),
+    false -> ok(Line { number: 1, text: text })
   }
 }
 
@@ -419,7 +419,7 @@ main = match work {
 
 work = do {
   out.printLine("before"),
-  fail(Stop { message: "middle step" }),
+  err(Stop { message: "middle step" }),
   out.printLine("after")
 }
 
@@ -490,7 +490,7 @@ were then derived through their enclosing productions, as described below.
 | P30 | Expr | ci:8, `do` expression |
 | P31 | Lambda | a:6, `(x, y) -> x + y` |
 | P33 | Match | e:18, `match load(...)` |
-| P34 | Arm | e:19, `ParseError ... -> succeed(m)` |
+| P34 | Arm | e:19, `ParseError ... -> ok(m)` |
 | P35 | DoBlock | j:10, `work = do` |
 | P36 | Step | c:9, `raw <- file.readFile(...)` |
 | P37 | OpExpr | i:7, `1 + 2` |
@@ -507,7 +507,7 @@ were then derived through their enclosing productions, as described below.
 | P48 | PatternName | i:47, `true` |
 | P49 | BracedPattern | e:19, `{ message: m }` |
 | P50 | FieldPattern | d:14, `width: w` |
-| P51 | InitialEnv | j:12, `fail` |
+| P51 | InitialEnv | j:12, `err` |
 
 For example, `rg -n '^main =' testdata/*.quill` locates P17b declarations,
 `rg -n '^size :' testdata/*.quill` locates the P17a signature, and
@@ -527,7 +527,7 @@ rejected files are syntactically derivable; rejection is a static-rule result.
 | b | P13 signatures use P20/P22/P25/P21. P17's body selects P35; binds and the final bare step use P36. `io.getName(())` derives a P7 atom inside P41. |
 | c, ci | Service declarations use P13. c alone has P17a, whose Effect application is P24 and whose requirements are P25; the tail `r` is P27. Both bodies use P31/P35/P36/P41. |
 | d, h | P14/P15 declare constructors through P18/P19. Signatures use P17a and P22. Matching uses P33/P34 with P46/P47/P48/P49/P50. Multiplication uses P37. d's construction uses P39/P40/P42/P19a; its floats use P44/P5. |
-| e | Errors use P16/P18/P19. The signature uses P17a/P24/P26/P25. Lambdas and nested matches use P31/P33/P34. Boolean pattern names use P48. `fail` and `succeed` are P51 names called through P41. Error payloads use P42/P19a. |
+| e | Errors use P16/P18/P19. The signature uses P17a/P24/P26/P25. Lambdas and nested matches use P31/P33/P34. Boolean pattern names use P48. `err` and `ok` are P51 names called through P41. Error payloads use P42/P19a. |
 | f, g | Errors, the ADT, services, lambdas, matches, and payloads use the same paths as d/e. P17b declares `main`. Its block uses P35/P36; `.text` uses P43. f's recovery is a P33 expression inside a step. |
 | i | P17a/P17 generate signatures and bindings. P37 contains every binary operator. P38 generates unary minus; P45 generates the grouped subtraction. P6/P10 generate the escaped string. The boolean match uses P33/P34/P48. |
 | j | P17b's body selects P33 and P17's body selects P35. Bare calls are P36 steps. The error uses P16/P18/P19; construction uses P42/P19a. The handler uses P49/P50 and concatenation uses P37. |

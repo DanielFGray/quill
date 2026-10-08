@@ -47,7 +47,7 @@ unifyVarOk = match varErr {
   Mismatch { reason: reason, path: path } -> no
 }
 ignoredCycle = setCycle
-main = succeed(MkOut {
+main = ok(MkOut {
   equalPrim: equal(tyInt, tyInt),
   equalRowOrder: equal(rowsA, rowsB),
   printInt: printType(tyInt) == "int",

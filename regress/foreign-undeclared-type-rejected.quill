@@ -9,4 +9,4 @@
 import foreign js global {
   parse : Moment -> string
 }
-main = succeed(())
+main = ok(())

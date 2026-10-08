@@ -6,4 +6,4 @@
 -- feature: service-declarations
 -- role: must-reject
 service logger : { writeLog: string -> unit } default missingLogger
-main = succeed(())
+main = ok(())

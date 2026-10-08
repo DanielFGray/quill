@@ -18,7 +18,7 @@ const range = (xs) => `${Math.min(...xs).toFixed(2)}–${Math.max(...xs).toFixed
 const tempDir = mkdtempSync(join(tmpdir(), "quill-ts-f44477-"));
 process.on("exit", () => rmSync(tempDir, { recursive: true, force: true }));
 const currentSteps = 20_000;
-const currentSource = ["main = do {", ...Array.from({ length: currentSteps }, (_, i) => `  x${i} <- succeed(${i}),`), `  succeed(${currentSteps})`, "}", ""].join("\n");
+const currentSource = ["main = do {", ...Array.from({ length: currentSteps }, (_, i) => `  x${i} <- ok(${i}),`), `  ok(${currentSteps})`, "}", ""].join("\n");
 const sourcePath = join(tempDir, "current.quill");
 const currentPath = join(tempDir, "current.mjs");
 const runtimePath = fileURLToPath(new URL("../runtime/js/index.js", import.meta.url));

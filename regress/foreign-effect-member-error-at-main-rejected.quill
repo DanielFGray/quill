@@ -10,5 +10,5 @@ import foreign js global {
   effect forEach : Array<a> -> (a -> Effect<r, e, b>) -> Effect<r, e, Array<b>>
 }
 error ItemFailed { index: int }
-step : int -> Effect<{}, (ItemFailed), int> = item -> fail(ItemFailed { index: item })
+step : int -> Effect<{}, (ItemFailed), int> = item -> err(ItemFailed { index: item })
 main = forEach([1], step)

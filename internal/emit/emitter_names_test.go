@@ -23,7 +23,7 @@ func TestEmitterChosenNamesCannotCollideWithMatchBindings(t *testing.T) {
 			program := checkSource(t, "emitter-name.quill", `
 type Out = | Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: `+name+` } -> `+name+` }
-main = succeed(Result { got: unwrap(Some { value: 7 }) })
+main = ok(Result { got: unwrap(Some { value: 7 }) })
 `)
 			got := runEmittedResult(t, program)
 			if got["got"] != float64(7) {
@@ -36,7 +36,7 @@ main = succeed(Result { got: unwrap(Some { value: 7 }) })
 		program := checkSource(t, "emitter-v-reproduction.quill", `
 type Out = | Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: v } -> v }
-main = succeed(Result { got: unwrap(Some { value: 7 }) })
+main = ok(Result { got: unwrap(Some { value: 7 }) })
 `)
 		got := runEmittedResult(t, program)
 		if got["got"] != float64(7) {
@@ -48,10 +48,10 @@ main = succeed(Result { got: unwrap(Some { value: 7 }) })
 		program := checkSource(t, "emitter-err-reproduction.quill", `
 error Oops { value: int }
 work : Effect<{}, (Oops), int>
-work = fail(Oops { value: 7 })
+work = err(Oops { value: 7 })
 type Out = | Result { got: int }
 main = match work {
-  Oops { value: err } -> succeed(Result { got: err })
+  Oops { value: err } -> ok(Result { got: err })
 }
 `)
 		got := runEmittedResult(t, program)
@@ -75,7 +75,7 @@ type Out = | Result { got: int }
 double = n -> n + n
 first : int = double(let shared = 4 in shared)
 shared : int = 99
-main = succeed(Result { got: first + shared })
+main = ok(Result { got: first + shared })
 `)
 	// The value alone proves the const was not silently unified: a hoisted
 	// `const shared = 4` shadowing the later `const shared = 99` settles on a

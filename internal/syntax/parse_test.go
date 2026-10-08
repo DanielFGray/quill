@@ -53,8 +53,8 @@ func TestExamplesParse(t *testing.T) {
 					t.Fatal("the outside handler was lost")
 				}
 				work := file.Declarations[1].(*syntax.ValueDecl).Body.(*syntax.DoExpr)
-				if work.Steps[1].Binding != nil || work.Steps[1].Value.(*syntax.Call).Function.(*syntax.Name).Text != "fail" {
-					t.Fatal("the middle bare fail step did not parse")
+				if work.Steps[1].Binding != nil || work.Steps[1].Value.(*syntax.Call).Function.(*syntax.Name).Text != "err" {
+					t.Fatal("the middle bare err step did not parse")
 				}
 			}
 		})
@@ -158,7 +158,7 @@ var productionCases = []productionCase{
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
 	{"P28", "x:Shape", "signature x=Shape"},
 	{"P29", "x:float", "signature x=float"},
-	{"P30", "x=do{succeed(1)}", "value x=do[call(name(succeed),int(1))]"},
+	{"P30", "x=do{ok(1)}", "value x=do[call(name(ok),int(1))]"},
 	{"P30a", "x=let a=1 in a", "value x=let[a=int(1)](name(a))"},
 	{"P30b", "x=let a=1,b=2 in b", "value x=let[a=int(1),b=int(2)](name(b))"},
 	{"P30c", "x=if 1==1 then 2 else 3", "value x=if(==(int(1),int(1)),int(2),int(3))"},
@@ -196,7 +196,7 @@ var productionCases = []productionCase{
 	{"P48", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
 	{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
 	{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
-	{"P51", "x=succeed(1)", "value x=call(name(succeed),int(1))"},
+	{"P51", "x=ok(1)", "value x=call(name(ok),int(1))"},
 	{"P52", "x=[1,2]", "value x=array(int(1),int(2))"},
 	{"P52", "x=[]", "value x=array()"},
 	{"P52a", "x=[...xs]", "value x=array(...name(xs))"},
@@ -397,7 +397,7 @@ func TestD28aAndReservedNames(t *testing.T) {
 	if got := describeFile(file); got != "value x=lambda(y,call(name(f),name(x)))" {
 		t.Fatalf("lambda call = %s", got)
 	}
-	file, diagnostics = syntax.Parse("main.quill", "main:Effect<{}, never, unit>=succeed(())")
+	file, diagnostics = syntax.Parse("main.quill", "main:Effect<{}, never, unit>=ok(())")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}

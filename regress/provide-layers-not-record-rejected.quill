@@ -5,4 +5,4 @@
 -- diagnostic: expected a record type
 -- feature: effect-provide-layers
 -- role: must-reject
-main = provide 1 in succeed(1)
+main = provide 1 in ok(1)

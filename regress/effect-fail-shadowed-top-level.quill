@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: error-rows
 -- role: must-compile
--- note: A top-level fail binding takes the name before emission. The user function returns an Effect through succeed, and the emitter must call that function instead of the Fail intrinsic.
+-- note: A top-level err binding takes the name before emission. The user function returns an Effect through ok, and the emitter must call that function instead of the Fail intrinsic.
 type Output = | GotOutput { got: int }
-fail = x -> succeed(GotOutput { got: x })
-main = fail(1)
+err = x -> ok(GotOutput { got: x })
+main = err(1)

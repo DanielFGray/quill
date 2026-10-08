@@ -14,9 +14,9 @@ func TestProofResultRequiresFactKnown(t *testing.T) {
 service policy : { owns: (user: string) -> bool }
 alias mayRead(user) = policy.owns(user)
 
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, e, Proof<check>>
-ensure = (check, err) -> do {
-  succeed(proof)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, e, Proof<check>>
+ensure = (check, failure) -> do {
+  ok(proof)
 }
 `)
 	if !hasDiagnostic(diagnostics, "ensure", "result must imply check") {
@@ -38,16 +38,16 @@ service file : { readFile: (user: string, path: string) -> string requires mayRe
 service count : { countChars: string -> int }
 
 
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, err) -> do {
-  ok <- check,
-  if ok then succeed(proof) else fail(err)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
 }
 
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
-  if isPublic then succeed(true) else policy.owns(user, path)
+  if isPublic then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -59,7 +59,7 @@ measure = (user, path) -> do {
 report = (user, path) -> do {
   ensure(canRead(user, path), Denied { user: user, path: path }),
   n <- measure(user, path),
-  succeed(n)
+  ok(n)
 }
 `)
 	if len(diagnostics) != 0 {
@@ -80,16 +80,16 @@ service file : { readFile: (user: string, path: string) -> string requires mayRe
 service count : { countChars: string -> int }
 
 
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, err) -> do {
-  ok <- check,
-  if ok then succeed(proof) else fail(err)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
 }
 
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
-  if isPublic then succeed(true) else policy.owns(user, path)
+  if isPublic then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -101,7 +101,7 @@ measure = (user, path) -> do {
 report = (path) -> do {
   ensure(canRead("ana", path), Denied { user: "ana", path: path }),
   n <- measure("bo", path),
-  succeed(n)
+  ok(n)
 }
 `)
 	if !hasDiagnostic(diagnostics, "call", "The users differ") {
@@ -151,16 +151,16 @@ service file : { readFile: (user: string, path: string) -> string requires mayRe
 service count : { countChars: string -> int }
 
 
-ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, err) -> do {
-  ok <- check,
-  if ok then succeed(proof) else fail(err)
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
 }
 
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
-  if isPublic then succeed(true) else policy.owns(user, path)
+  if isPublic then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -172,7 +172,7 @@ measure = (user, path) -> do {
 report = (user, path) -> do {
   ensure(canRead(user, path), Denied { user: user, path: path }),
   n <- measure(user, path),
-  succeed(n)
+  ok(n)
 }
 `)
 	if len(diagnostics) != 0 {

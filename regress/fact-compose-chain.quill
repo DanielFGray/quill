@@ -20,7 +20,7 @@ service count : { countChars: string -> int }
 canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
-  if public then succeed(true) else policy.owns(user, path)
+  if public then ok(true) else policy.owns(user, path)
 }
 
 measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
@@ -31,5 +31,5 @@ measure = (user, path) -> do {
 
 report = (user, path) -> do {
   ok <- canRead(user, path),
-  if ok then measure(user, path) else fail(Denied { user: user, path: path })
+  if ok then measure(user, path) else err(Denied { user: user, path: path })
 }

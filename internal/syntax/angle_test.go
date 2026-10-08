@@ -70,7 +70,7 @@ func TestAngleBracketDerivations(t *testing.T) {
 			"type T<a>= | Empty",
 			"x : Ref<int>= Ref.new(1)",
 			"x : Ref<Ref<int>>= Ref.new(Ref.new(1))",
-			"let rec f : Effect<{}, never, int>= succeed(1)",
+			"let rec f : Effect<{}, never, int>= ok(1)",
 		} {
 			file, diagnostics := syntax.Parse("angle.quill", source)
 			if len(diagnostics) != 0 {

@@ -46,7 +46,7 @@ func TestD40bPureRecursionStackBoundaries(t *testing.T) {
 			// six JavaScript frames and no IIFE.
 			minimum: 500,
 			body: func(depth string) string {
-				return `main = succeed(TestResult { pass: both(ok(unifyAll(makeUnifier(0), plainChain(` + depth + `, tyInt, tyBool), plainChain(` + depth + `, tyInt, tyBool))), refused(unifyAll(makeUnifier(0), plainChain(` + depth + `, tyInt, tyBool), plainChain(` + depth + `, tyInt, tyString)))), message: "" })`
+				return `main = ok(TestResult { pass: both(unified(unifyAll(makeUnifier(0), plainChain(` + depth + `, tyInt, tyBool), plainChain(` + depth + `, tyInt, tyBool))), refused(unifyAll(makeUnifier(0), plainChain(` + depth + `, tyInt, tyBool), plainChain(` + depth + `, tyInt, tyString)))), message: "" })`
 			},
 			measured:  "543 last passing, 544 overflows",
 			recursion: "non-tail: plainChain then unifyAll, six frames per level",
@@ -58,11 +58,11 @@ func TestD40bPureRecursionStackBoundaries(t *testing.T) {
 			body: func(depth string) string {
 				return `u = makeUnifier(0)
 let rec bindBranches = d -> match d == 0 {
- true -> ok(unifyAll(u, v("v"), sharedChain(60, tyInt))),
- false -> both(ok(unifyAll(u, v("v" ++ stones(d - 1)), duplicate(v("v" ++ stones(d))))), bindBranches(d - 1))
+ true -> unified(unifyAll(u, v("v"), sharedChain(60, tyInt))),
+ false -> both(unified(unifyAll(u, v("v" ++ stones(d - 1)), duplicate(v("v" ++ stones(d))))), bindBranches(d - 1))
 }
 bottom = unifyAll(u, v("v" ++ stones(60)), tyInt)
-branchPass = both(ok(bottom), bindBranches(60))
+branchPass = both(unified(bottom), bindBranches(60))
 outerU = makeUnifier(0)
 outer = TyVar { name: "outer", level: 1 }
 bottomVar = TyVar { name: "bottom", level: 1 }
@@ -71,10 +71,10 @@ outerType = deepType(` + depth + `)
 outerBinding = unifyAll(outerU, outer, outerType)
 let rec manyBindings = count -> match count == 0 {
  true -> yes,
- false -> both(ok(unifyAll(outerU, TyVar { name: "x" ++ stones(count - 1), level: 2 }, arrow(outer, tyBool))), both(ok(unifyAll(outerU, outer, TyVar { name: "y" ++ stones(count - 1), level: 2 })), manyBindings(count - 1)))
+ false -> both(unified(unifyAll(outerU, TyVar { name: "x" ++ stones(count - 1), level: 2 }, arrow(outer, tyBool))), both(unified(unifyAll(outerU, outer, TyVar { name: "y" ++ stones(count - 1), level: 2 })), manyBindings(count - 1)))
 }
 manyPass = manyBindings(2000)
-main = succeed(TestResult { pass: both(branchPass, both(ok(outerBinding), both(manyPass, both(equal(resolve(outerU, bottomVar), bottomVar), both(equal(resolve(outerU, TyVar { name: "x", level: 2 }), arrow(outerType, tyBool)), equal(resolve(outerU, TyVar { name: "y", level: 2 }), outerType)))))), message: "" })`
+main = ok(TestResult { pass: both(branchPass, both(unified(outerBinding), both(manyPass, both(equal(resolve(outerU, bottomVar), bottomVar), both(equal(resolve(outerU, TyVar { name: "x", level: 2 }), arrow(outerType, tyBool)), equal(resolve(outerU, TyVar { name: "y", level: 2 }), outerType)))))), message: "" })`
 			},
 			measured:  "1266 last passing, 1267 overflows",
 			recursion: "non-tail: deepType builds the chain, unifyAll descends it",

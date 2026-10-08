@@ -80,7 +80,7 @@ func TestParserDoesNotEnforceRefinementSubtyping(t *testing.T) {
 	source := `type Port = int where p -> p >= 0
 accept : Port -> int
 accept = p -> p
-main = succeed(accept(3000))
+main = ok(accept(3000))
 `
 	if _, diagnostics := syntax.Parse("refine.quill", source); len(diagnostics) != 0 {
 		t.Fatalf("the parser must not enforce the refinement rule: %v", diagnostics)

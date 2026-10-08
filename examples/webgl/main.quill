@@ -78,8 +78,8 @@ createContext = node -> do {
     preserveDrawingBuffer: 0 == 1
   }),
   match contextOption {
-    None -> succeed(None),
-    Some { value: gl } -> succeed(match getParameter(gl, stencilBits(gl)) >= 8 {
+    None -> ok(None),
+    Some { value: gl } -> ok(match getParameter(gl, stencilBits(gl)) >= 8 {
       true -> Some { value: gl },
       false -> None
     })
@@ -90,11 +90,11 @@ compileShader : (GL, int, string) -> Effect<{}, never, Option<ShaderHandle>>
 compileShader = (gl, kind, source) -> do {
   shaderOption <- createShader(gl, kind),
   match shaderOption {
-    None -> succeed(None),
+    None -> ok(None),
     Some { value: shader } -> do {
       shaderSource(gl, shader, source),
       compileShaderRaw(gl, shader),
-      succeed(match getShaderParameter(gl, shader, compileStatus(gl)) {
+      ok(match getShaderParameter(gl, shader, compileStatus(gl)) {
         true -> Some { value: shader },
         false -> None
       })
@@ -109,15 +109,15 @@ createShaderProgram : (GL, string, string) -> Effect<{}, never, Option<Shader>>
 createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
   vertexOption <- compileShader(gl, vertexShaderType(gl), vertexSource),
   match vertexOption {
-    None -> succeed(None),
+    None -> ok(None),
     Some { value: vertex } -> do {
       fragmentOption <- compileShader(gl, fragmentShaderType(gl), fragmentSource),
       match fragmentOption {
-        None -> succeed(None),
+        None -> ok(None),
         Some { value: fragment } -> do {
           programOption <- createProgram(gl),
           match programOption {
-            None -> succeed(None),
+            None -> ok(None),
             Some { value: program } -> do {
               attachShader(gl, program, vertex),
               attachShader(gl, program, fragment),
@@ -125,10 +125,10 @@ createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
               deleteShader(gl, vertex),
               deleteShader(gl, fragment),
               match getProgramParameter(gl, program, linkStatus(gl)) {
-                false -> succeed(None),
+                false -> ok(None),
                 true -> match getUniformLocation(gl, program, "angle") {
-                  None -> succeed(None),
-                  Some { value: angle } -> succeed(Some { value: Shader { program: program, angle: angle } })
+                  None -> ok(None),
+                  Some { value: angle } -> ok(Some { value: Shader { program: program, angle: angle } })
                 }
               }
             }
@@ -145,21 +145,21 @@ createMesh : GL -> Effect<{}, never, Option<Mesh>>
 createMesh = gl -> do {
   vaoOption <- createVertexArray(gl),
   match vaoOption {
-    None -> succeed(None),
+    None -> ok(None),
     Some { value: vao } -> do {
       vertexBufferOption <- createBuffer(gl),
       match vertexBufferOption {
-        None -> succeed(None),
+        None -> ok(None),
         Some { value: vertexBuffer } -> do {
           indexBufferOption <- createBuffer(gl),
           match indexBufferOption {
-            None -> succeed(None),
+            None -> ok(None),
             Some { value: indexBufferHandle } -> do {
               -- Workaround F4: the nullable unbind argument cannot cross as Option, so this single-use VAO remains bound.
               bindVertexArray(gl, vao),
               bindBuffer(gl, arrayBuffer(gl), vertexBuffer),
-              vertices <- succeed(makeVertices(())),
-              indices <- succeed(makeIndices(())),
+              vertices <- ok(makeVertices(())),
+              indices <- ok(makeIndices(())),
               bufferDataFloat(gl, arrayBuffer(gl), vertices, staticDraw(gl)),
               enableVertexAttribArray(gl, 0),
               -- Workaround F5: bool literals are pattern-only, so this comparison supplies false.
@@ -172,7 +172,7 @@ createMesh = gl -> do {
               vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32),
               bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle),
               bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl)),
-              succeed(Some { value: Mesh {
+              ok(Some { value: Mesh {
                 vao: vao,
                 vbo: vertexBuffer,
                 ibo: indexBufferHandle,
@@ -221,19 +221,19 @@ renderFrame = (gl, shader, mesh) -> do {
 
 main = do {
   match canvas("canvas") {
-    None -> succeed(()),
+    None -> ok(()),
     Some { value: node } -> do {
       contextOption <- createContext(node),
       match contextOption {
-        None -> succeed(()),
+        None -> ok(()),
         Some { value: gl } -> do {
           shaderOption <- createShaderProgram(gl, vertexSource, fragmentSource),
           match shaderOption {
-            None -> succeed(()),
+            None -> ok(()),
             Some { value: shader } -> do {
               meshOption <- createMesh(gl),
               match meshOption {
-                None -> succeed(()),
+                None -> ok(()),
                 Some { value: createdMesh } -> do {
                   renderFrame(gl, shader, createdMesh)
                 }

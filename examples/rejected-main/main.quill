@@ -20,10 +20,10 @@ service file : { readFile: string -> string }
 service out : { printLine: string -> unit }
 
 parse = text -> match text == "" {
-  true -> fail(ParseError { message: "empty input", line: 1 }),
+  true -> err(ParseError { message: "empty input", line: 1 }),
   false -> match text == "missing" {
-    true -> fail(NoSuchFile { path: "in.txt" }),
-    false -> succeed(Line { number: 1, text: text })
+    true -> err(NoSuchFile { path: "in.txt" }),
+    false -> ok(Line { number: 1, text: text })
   }
 }
 

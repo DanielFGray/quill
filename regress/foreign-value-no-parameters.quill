@@ -14,5 +14,5 @@ import foreign js global {
 }
 main = do {
   reading <- tick,
-  succeed({ version: version, limit: limit, reading: reading })
+  ok({ version: version, limit: limit, reading: reading })
 }

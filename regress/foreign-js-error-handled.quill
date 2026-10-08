@@ -8,5 +8,5 @@ import foreign js global {
   readFile : string -> Effect<{}, (JsError), string>
 }
 main = match readFile("quill.txt") {
-  JsError { message: m } -> succeed(m)
+  JsError { message: m } -> ok(m)
 }

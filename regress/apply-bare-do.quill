@@ -6,4 +6,4 @@
 -- feature: application
 -- role: must-reject
 -- note: Block and lambda arguments require parentheses.
-r = f do { succeed 1 }
+r = f do { ok 1 }

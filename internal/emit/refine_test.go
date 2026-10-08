@@ -13,7 +13,7 @@ type Port = int where p -> p >= 0 and p < 65536
 
 type Out = | Result { low: Option<Port>, high: Option<Port> }
 
-main = succeed(Result {
+main = ok(Result {
   low: Port.check(80),
   high: Port.check(70000)
 })
@@ -46,7 +46,7 @@ b = 9223372036854775807 + 1
 
 type Out = | Result { one: Option<One>, big: Option<Positive> }
 
-main = succeed(Result {
+main = ok(Result {
   one: One.check(x),
   big: Positive.check(b)
 })
@@ -80,7 +80,7 @@ m = 9007199254740991 * (9 * 3)
 
 type Out = | Result { z: Option<Zero>, m: Option<Mul> }
 
-main = succeed(Result {
+main = ok(Result {
   z: Zero.check(z),
   m: Mul.check(m)
 })

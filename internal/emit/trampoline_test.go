@@ -20,9 +20,9 @@ let rec bump = n -> match n == 0 {
 }
 main = do {
   out.printLine("a"),
-  succeed(bump(50)),
+  ok(bump(50)),
   out.printLine("b"),
-  succeed(bump(50)),
+  ok(bump(50)),
   out.printLine("c")
 }
 service out : { printLine: string -> unit }
@@ -71,7 +71,7 @@ let rec go = n -> match n == 0 {
   true -> 0,
   false -> go(n - 1)
 }
-main = succeed(go(200000))
+main = ok(go(200000))
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "while (true) {") {
@@ -100,7 +100,7 @@ let rec seenHas = (seen, key) -> match seen {
     false -> seenHas(l, key)
   }
 }
-main = succeed(seenHas)
+main = ok(seenHas)
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "while (true) {") {
@@ -129,7 +129,7 @@ let rec drop = t -> match t {
     Fork { left: l2, right: r2 } -> drop(l2)
   }
 }
-main = succeed(drop)
+main = ok(drop)
 `)
 	src := Emit(program, absRuntime(t))
 	if !strings.Contains(src, "while (true) {") {
@@ -152,7 +152,7 @@ let rec size = t -> match t {
   Leaf -> 1,
   Fork { left: l, right: r } -> 1 + size(l) + size(r)
 }
-main = succeed(size)
+main = ok(size)
 `)
 	src := Emit(program, absRuntime(t))
 	if strings.Contains(src, "while (true) {") {
@@ -181,7 +181,7 @@ let rec seenHas = (seen, key) -> match seen {
     false -> seenHas(l, key)
   }
 }
-main = succeed(0)
+main = ok(0)
 `)
 	src := Emit(program, absRuntime(t))
 	if strings.Count(src, "while (true) {") != 1 {
@@ -219,7 +219,7 @@ let rec go = n -> match n == 0 {
   true -> 0,
   false -> go(n - 1) + 1
 }
-main = succeed(go(5000))
+main = ok(go(5000))
 `)
 	if src := Emit(program, absRuntime(t)); strings.Contains(src, "while (true) {") {
 		t.Fatalf("a non-tail recursive call must not become a loop:\n%s", src)
