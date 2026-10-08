@@ -141,6 +141,8 @@ func (p *printer) typeString(t Type, need int) string {
 		return parenthesise(b.String(), precApply, need)
 	case Refined:
 		return parenthesise(t.Name, precApply, need)
+	case Inline:
+		return parenthesise(p.typeString(t.Base, precApply)+" where "+t.Binder+" -> "+PredicateString(t.Predicate, nil), precArrow, need)
 	case Func:
 		key := nodeKey(t)
 		if !p.enter(key) {
@@ -317,6 +319,8 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 			arguments[i] = PredicateString(argument, replace)
 		}
 		return PredicateString(p.Function, replace) + "(" + strings.Join(arguments, ", ") + ")"
+	case PredImplies:
+		return PredicateString(p.Left, replace) + " => " + PredicateString(p.Right, replace)
 	}
 	return "<precondition>"
 }

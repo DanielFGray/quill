@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: fact-check-guarded
+-- outcome: ACCEPTED
+-- feature: checked-facts
+-- role: must-compile
+-- note: design.md#narrowing. Running the check `isPublic(path)` and testing it by `if ok` makes the fact known in the then-branch, so `file.readFile`'s `requires isPublic(path)` is discharged there.
+
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+
+read = path -> do {
+  ok <- isPublic(path),
+  if ok then do { value <- file.readFile(path), succeed(value) } else succeed("denied")
+}
+
+main = do {
+  text <- read("a.txt"),
+  succeed(text)
+}

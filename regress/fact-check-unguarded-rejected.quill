@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: fact-check-unguarded-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: checked-facts
+-- role: must-reject
+-- diagnostic: readFile requires isPublic(path), which is not known here
+-- note: design.md#preconditions. A check that never ran makes no fact, so `file.readFile`'s `requires isPublic(path)` is refused and the diagnostic names the demand (TARGET.md variant 1).
+
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+
+read = path -> do {
+  value <- file.readFile(path),
+  succeed(value)
+}
+
+main = do {
+  text <- read("a.txt"),
+  succeed(text)
+}

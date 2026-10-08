@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: fact-check-bound-untested-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: checked-facts
+-- role: must-reject
+-- diagnostic: ok is true only if it holds, but nothing here tests ok
+-- note: design.md#narrowing. The check ran and bound `ok`, but nothing tests it, so the fact it would establish is not known: the diagnostic names `ok` (TARGET.md variant 3).
+
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+
+read = path -> do {
+  ok <- isPublic(path),
+  file.readFile(path)
+}
+
+main = do {
+  text <- read("a.txt"),
+  succeed(text)
+}

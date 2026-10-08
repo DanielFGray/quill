@@ -255,6 +255,8 @@ func typeChildren(t types.Type) []types.Type {
 		return []types.Type{x.Value(), x.Tail()}
 	case types.Refined:
 		return []types.Type{x.Base}
+	case types.Inline:
+		return []types.Type{x.Base}
 	}
 	return nil
 }
@@ -278,6 +280,8 @@ func rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
 		return types.Case(x.Label, with(x.Value()), with(x.Tail()))
 	case types.Refined:
 		return types.Refined{Name: x.Name, Base: with(x.Base)}
+	case types.Inline:
+		return types.Inline{Base: with(x.Base), Binder: x.Binder, Predicate: x.Predicate}
 	}
 	return t
 }

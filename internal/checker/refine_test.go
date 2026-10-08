@@ -213,6 +213,71 @@ run = x -> if x > 0 then consume(x) else succeed(())`)
 	}
 }
 
+// Running a check and testing it by `if` narrows the binding to a result fact,
+// and a `requires` naming the same check is discharged by same-atom entailment
+// (design.md#narrowing, design.md#implication). The three forms pin the tracer's acceptance:
+// guarded compiles, a missing check rejects with the demand, and a bound but
+// untested check names the binding (TARGET.md variants 1 and 3).
+func TestCheckFactNarrowsAndDischarges(t *testing.T) {
+	guarded := `
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+read = path -> do {
+  ok <- isPublic(path),
+  if ok then do { value <- file.readFile(path), succeed(value) } else succeed("denied")
+}
+main = do { text <- read("a.txt"), succeed(text) }
+`
+	_, diagnostics := checkSource(t, guarded)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the guarded check must discharge the requires: %v", diagnostics)
+	}
+
+	unguarded := `
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+read = path -> do { value <- file.readFile(path), succeed(value) }
+main = do { text <- read("a.txt"), succeed(text) }
+`
+	_, diagnostics = checkSource(t, unguarded)
+	if !hasDiagnostic(diagnostics, "call", "readFile requires isPublic(path), which is not known here") {
+		t.Fatalf("a missing check must name the demand, got %v", diagnostics)
+	}
+
+	boundUntested := `
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+read = path -> do { ok <- isPublic(path), file.readFile(path) }
+main = do { text <- read("a.txt"), succeed(text) }
+`
+	_, diagnostics = checkSource(t, boundUntested)
+	if !hasDiagnostic(diagnostics, "call", "ok is true only if it holds, but nothing here tests ok") {
+		t.Fatalf("a bound but untested check must name ok, got %v", diagnostics)
+	}
+}
+
+// The fact a check establishes belongs to the bindings it names, not to their
+// spelling: a shadowing lambda parameter must not inherit an outer argument's
+// fact (design.md#implication).
+func TestCheckFactDoesNotLeakToShadowedArgument(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> succeed(true)
+read = path -> do {
+  ok <- isPublic(path),
+  if ok then (path -> file.readFile(path))("other") else succeed("")
+}
+main = do { text <- read("a.txt"), succeed(text) }
+`)
+	if !hasDiagnostic(diagnostics, "call", "readFile requires isPublic(path), which is not known here") {
+		t.Fatalf("a shadowed path must not reuse the outer fact: %v", diagnostics)
+	}
+}
+
 // A closed value enters a refined type only when its predicate holds under
 // JavaScript Number arithmetic (design.md#numbers-and-conditions).
 func TestRefinementProofUsesBinary64(t *testing.T) {

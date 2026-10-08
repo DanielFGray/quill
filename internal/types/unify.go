@@ -104,6 +104,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		parts = node.parts
 	case Refined:
 		parts = []Type{node.Base}
+	case Inline:
+		parts = []Type{node.Base}
 	case Primitive, RowEmpty:
 		return nil
 	default:
@@ -119,6 +121,9 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		expectedParts = 2
 	}
 	if _, ok := t.(Refined); ok {
+		expectedParts = 1
+	}
+	if _, ok := t.(Inline); ok {
 		expectedParts = 1
 	}
 	if !namedApp && !variableApp && len(parts) < expectedParts {
@@ -214,6 +219,20 @@ func (u *Unifier) unify(left, right Type) error {
 	}
 	if _, ok := right.(Refined); ok {
 		return u.mismatch("one is a refined type and the other is not")
+	}
+	// An inline refinement is structural and checked by implication, never
+	// unified (design.md#refined-types-are-nominal): the checker's flow rule
+	// handles it, so the unifier only recognises two structurally equal
+	// inline refinements and refuses any other pairing.
+	if inline, ok := left.(Inline); ok {
+		other, ok := right.(Inline)
+		if ok && Equal(inline, other) {
+			return nil
+		}
+		return u.mismatch("an inline refinement does not unify with " + Print(right))
+	}
+	if _, ok := right.(Inline); ok {
+		return u.mismatch("an inline refinement does not unify with " + Print(left))
 	}
 	if u.seenPair(left, right) {
 		return nil

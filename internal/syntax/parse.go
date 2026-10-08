@@ -890,11 +890,29 @@ func (p *parser) readTypeClause(row, demand bool) (types.Type, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	// `where` stands only on the right side of a named type declaration (P14,
-	// P23a): an inline refinement has no value that can enter it before the
-	// decider and facts slices, so one is refused wherever a type is written.
+	// An inline refinement: `base where binder -> predicate` in a type position
+	// (design.md#refined-types-are-nominal). It is a structural type, distinct from the
+	// nominal `type Name = T where x -> e`, and its predicate may be an
+	// implication `b => c` (design.md#result-facts). The parser accepts the form and the
+	// checker decides whether a written inline refinement is a valid result fact.
 	if p.token().Kind == Where {
-		return nil, p.fail("P14 TypeDecl", "where stands only on the right side of a named type declaration: write `type Name = T where x -> e`")
+		p.pos++
+		binder, err := p.expect(LowerName, "P23a RefinedDecl")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(Arrow, "P23a RefinedDecl"); err != nil {
+			return nil, err
+		}
+		predicate, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		predicateExpr, ok := predicateFromExpr(predicate)
+		if !ok {
+			return nil, p.fail("P23a RefinedDecl", "an inline refinement predicate must be a predicate")
+		}
+		return types.InlineWhere(domain, binder.Text, predicateExpr), nil
 	}
 	if p.match(Arrow) {
 		codomain, err := p.readTypeClause(false, false)
@@ -956,6 +974,9 @@ func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 		left, lok := predicateFromExpr(n.Left)
 		right, rok := predicateFromExpr(n.Right)
 		if lok && rok {
+			if n.Operator == FatArrow {
+				return types.PredImplies{Left: left, Right: right}, true
+			}
 			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right}, true
 		}
 	case *Select:
@@ -1383,18 +1404,22 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 
 func binaryRank(kind Kind) int {
 	switch kind {
-	case Or:
+	case FatArrow:
+		// Implication binds loosest: `b => c or d` is `b => (c or d)`
+		// (design.md#result-facts).
 		return 0
-	case And:
+	case Or:
 		return 1
-	case DotDot:
+	case And:
 		return 2
-	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
+	case DotDot:
 		return 3
-	case Plus, Minus, Concat:
+	case Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual:
 		return 4
-	case Star, Slash:
+	case Plus, Minus, Concat:
 		return 5
+	case Star, Slash:
+		return 6
 	}
 	return -1
 }

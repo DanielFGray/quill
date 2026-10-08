@@ -228,19 +228,29 @@ type PredSelect struct {
 	Field string
 }
 
-// PredCall is a call, as in `Array.length(xs)`.
+// PredCall is a call, as in `Array.length(xs)`. It is also the form of a check
+// atom: a call to a bool- or Effect-returning callee, which names a fact the
+// checker knows once that call ran and returned true (design.md#fact-atoms).
 type PredCall struct {
 	Function  PredicateExpr
 	Arguments []PredicateExpr
 }
 
-func (PredName) isPredicateExpr()   {}
-func (PredInt) isPredicateExpr()    {}
-func (PredString) isPredicateExpr() {}
-func (PredUnary) isPredicateExpr()  {}
-func (PredBinary) isPredicateExpr() {}
-func (PredSelect) isPredicateExpr() {}
-func (PredCall) isPredicateExpr()   {}
+// PredImplies is the implication atom `a => b`: when a holds, b holds. In an
+// inline refinement `bool where b -> b => c`, the left side is the binder and
+// the right side is the fact the true result implies (design.md#result-facts).
+type PredImplies struct {
+	Left, Right PredicateExpr
+}
+
+func (PredName) isPredicateExpr()    {}
+func (PredInt) isPredicateExpr()     {}
+func (PredString) isPredicateExpr()  {}
+func (PredUnary) isPredicateExpr()   {}
+func (PredBinary) isPredicateExpr()  {}
+func (PredSelect) isPredicateExpr()  {}
+func (PredCall) isPredicateExpr()    {}
+func (PredImplies) isPredicateExpr() {}
 
 // Function builds one function type from its parameters and result.
 func Function(parameters []Type, result Type) Func {
@@ -440,6 +450,27 @@ type Refined struct {
 
 func (Refined) isType() {}
 
+// Inline is an inline refinement in a type position: a structural
+// predicate-qualified type `bool where b -> b => c` (design.md#refined-types-are-nominal).
+// It is distinct from the nominal Refined: its identity is its predicate (base
+// plus predicate under alpha-renaming of the binder), it is checked by
+// implication and never unified, and it erases to its base at run time. The
+// base is the value the refined type is; Binder names that value inside
+// Predicate.
+type Inline struct {
+	Base      Type
+	Binder    string
+	Predicate PredicateExpr
+}
+
+func (Inline) isType() {}
+
+// InlineWhere builds an inline refinement: the base, the binder name, and the
+// predicate the binder satisfies when the value holds (design.md#result-facts).
+func InlineWhere(base Type, binder string, predicate PredicateExpr) Inline {
+	return Inline{Base: base, Binder: binder, Predicate: predicate}
+}
+
 // ApplyVar is an application whose head is a type variable. Its arguments are
 // stored together, just like a named Apply, so f<a, b> has one representation.
 // Named constructors continue to use Apply, which retains declaration metadata.
@@ -526,6 +557,8 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
 	case Refined:
 		return containsConstructor(t.Base, wanted, seen)
+	case Inline:
+		return containsConstructor(t.Base, wanted, seen)
 	}
 	return false
 }
@@ -571,6 +604,8 @@ func hasFreeVariable(t Type, seen map[any]bool) bool {
 	case RowCase:
 		return hasFreeVariable(t.Value(), seen) || hasFreeVariable(t.Tail(), seen)
 	case Refined:
+		return hasFreeVariable(t.Base, seen)
+	case Inline:
 		return hasFreeVariable(t.Base, seen)
 	}
 	return false
@@ -629,6 +664,13 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 	case Refined:
 		o, ok := b.(Refined)
 		return ok && a.Name == o.Name && equal(a.Base, o.Base, seen)
+	case Inline:
+		o, ok := b.(Inline)
+		if !ok || !equal(a.Base, o.Base, seen) {
+			return false
+		}
+		rename := map[string]string{a.Binder: o.Binder}
+		return equalPredicate(a.Predicate, o.Predicate, rename)
 	case Func:
 		o, ok := b.(Func)
 		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen) && equalPrecondition(a.precondition, o.precondition)
@@ -847,6 +889,9 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 			}
 		}
 		return true
+	case PredImplies:
+		o, ok := b.(PredImplies)
+		return ok && equalPredicate(a.Left, o.Left, rename) && equalPredicate(a.Right, o.Right, rename)
 	}
 	return false
 }

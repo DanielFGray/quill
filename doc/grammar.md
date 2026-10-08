@@ -109,10 +109,14 @@ function or union base is parenthesised, because the base is one simple type:
 `type F = (int -> int) where f -> f(0) > 0`. The checker binds the name `Port`
 to the refinement and gives the name a `check` value (design.md#no-silent-casts).
 
-`where` stands nowhere else. An inline refinement has no value that can enter
-it before the decider and facts slices, so `where` in any other type position
-is refused by the parser. Inline refinement returns with the facts slices
-(`bool where b -> b => P`).
+`where` also stands in a type position for an inline refinement, a structural
+predicate-qualified type: `bool where b -> b => c` states that a true value of
+the type implies the check `c` (design.md#result-facts). The base is a simple
+type, the binder is in scope in the predicate and nowhere else, and the
+predicate may use the implication atom `=>`, which binds loosest. An inline
+refinement is distinct from a named refined type: it has no name and no `check`
+value, its identity is its predicate, and it is checked by implication, never
+unified (design.md#refined-types-are-nominal).
 
 An application head may be a type variable (`f<a>`). At unification, matching
 `f<a>` with a declared constructor application binds `f` to that constructor

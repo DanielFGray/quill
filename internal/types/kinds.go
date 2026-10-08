@@ -203,6 +203,13 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 		}
 		err = e
 		result = starKind()
+	case Inline:
+		base, e := u.typeKindSeen(t.Base, seen)
+		if e == nil {
+			e = u.kinds.unify(base, starKind())
+		}
+		err = e
+		result = starKind()
 	case Func:
 		for _, part := range t.parts {
 			var k *kindTerm
@@ -373,6 +380,8 @@ func (u *Unifier) DefaultKinds(t Type) error {
 		case RecordType:
 			return walk(t.Row())
 		case Refined:
+			return walk(t.Base)
+		case Inline:
 			return walk(t.Base)
 		case RowExtend:
 			if err := walk(t.Value()); err != nil {

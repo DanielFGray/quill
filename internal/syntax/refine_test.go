@@ -1,10 +1,10 @@
 package syntax_test
 
 import (
-	"strings"
 	"testing"
 
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // A refined type is declared as the right side of a named type declaration:
@@ -29,30 +29,47 @@ func TestRefinedDeclParses(t *testing.T) {
 	}
 }
 
-// `where` stands only on the right side of a named `type` declaration: an inline
-// refinement has no value that can enter it before the decider and facts slices,
-// so one is refused wherever else a type is written.
-func TestWhereRejectedOutsideTypeDeclarations(t *testing.T) {
-	cases := []string{
+// `where` now stands in a type position for an inline refinement: a structural
+// predicate-qualified type `bool where b -> b => c`, distinct from the nominal
+// `type Name = T where x -> e` (design.md#refined-types-are-nominal). The parser accepts the
+// form wherever a type is written and leaves validity to the checker.
+func TestInlineWhereParsesInTypePosition(t *testing.T) {
+	file, diagnostics := syntax.Parse("refine.quill", "f : string -> bool where b -> b => isPublic(path)")
+	if len(diagnostics) != 0 {
+		t.Fatalf("%v", diagnostics)
+	}
+	decl := file.Declarations[0].(*syntax.TypeSig)
+	function, ok := decl.Type.(types.Func)
+	if !ok {
+		t.Fatalf("signature type is %T, want a function", decl.Type)
+	}
+	result := function.Result()
+	inline, ok := result.(types.Inline)
+	if !ok {
+		t.Fatalf("result type is %T, want an inline refinement", result)
+	}
+	if !types.Equal(inline.Base, types.Bool) {
+		t.Fatalf("inline base = %s, want bool", types.Print(inline.Base))
+	}
+	if inline.Binder != "b" {
+		t.Fatalf("binder = %s, want b", inline.Binder)
+	}
+	if got := types.Print(inline); got != "bool where b -> b => isPublic(path)" {
+		t.Fatalf("inline prints as %q, want the result fact", got)
+	}
+
+	// A where clause in any type position parses: result type, parameter, field,
+	// alias target, binding annotation.
+	accepted := []string{
 		"f:(int where p -> p > 0) -> int",
 		"f:int -> int where p -> p > 0",
 		"x:{port:int where p -> p > 0}",
 		"alias Positive = int where p -> p > 0",
 		"x:int where p -> p > 0",
 	}
-	for _, source := range cases {
-		_, diagnostics := syntax.Parse("refine.quill", source)
-		if len(diagnostics) == 0 {
-			t.Fatalf("%s: inline where must be refused", source)
-		}
-		found := false
-		for _, d := range diagnostics {
-			if strings.Contains(d.Message, "where stands only on the right side of a named type declaration") {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("%s: want the where-only-in-declarations diagnostic, got %v", source, diagnostics)
+	for _, source := range accepted {
+		if _, diagnostics := syntax.Parse("refine.quill", source); len(diagnostics) != 0 {
+			t.Errorf("%s: inline where must parse, got %v", source, diagnostics)
 		}
 	}
 }
