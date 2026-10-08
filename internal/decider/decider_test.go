@@ -136,6 +136,9 @@ func TestDecideBinary64(t *testing.T) {
 
 func TestDecideEnvIntervals(t *testing.T) {
 	p := pred(t, "p >= 0 and p < 10")
+	value := val(t, "x")
+	bindings := Bindings{}
+	setName(t, value, "x", bindings, 1)
 	tests := []struct {
 		name     string
 		interval Interval
@@ -146,18 +149,25 @@ func TestDecideEnvIntervals(t *testing.T) {
 		{"overlaps boundary", Interval{Lo: 9, Hi: 11}, Unknown},
 	}
 	for _, test := range tests {
-		got := DecideEnv("p", p, val(t, "x"), map[string]Interval{"x": test.interval}, nil)
+		got := DecideEnv("p", p, value, map[int]Interval{1: test.interval}, bindings)
 		if got != test.want {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
 	}
-	if got := DecideEnv("p", pred(t, "p < 10"), val(t, "x + 1"), map[string]Interval{"x": {Lo: 0, Hi: 8}}, nil); got != True {
+	plus := val(t, "x + 1")
+	setName(t, plus, "x", bindings, 1)
+	if got := DecideEnv("p", pred(t, "p < 10"), plus, map[int]Interval{1: {Lo: 0, Hi: 8}}, bindings); got != True {
 		t.Errorf("arithmetic over a bounded name: got %v, want True", got)
 	}
-	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * y"), map[string]Interval{"x": {Lo: 1, Hi: 2}, "y": {Lo: 3, Hi: 4}}, nil); got != Unknown {
+	product := val(t, "x * y")
+	setName(t, product, "x", bindings, 1)
+	setName(t, product, "y", bindings, 2)
+	if got := DecideEnv("p", pred(t, "p < 100"), product, map[int]Interval{1: {Lo: 1, Hi: 2}, 2: {Lo: 3, Hi: 4}}, bindings); got != Unknown {
 		t.Errorf("nonlinear interval multiplication: got %v, want Unknown", got)
 	}
-	if got := DecideEnv("p", pred(t, "p < 100"), val(t, "x * 2"), map[string]Interval{"x": {Lo: 1, Hi: 3}}, nil); got != True {
+	double := val(t, "x * 2")
+	setName(t, double, "x", bindings, 1)
+	if got := DecideEnv("p", pred(t, "p < 100"), double, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != True {
 		t.Errorf("closed-side multiplication: got %v, want True", got)
 	}
 }
@@ -176,7 +186,12 @@ func TestDecideSymbolicRangeEnd(t *testing.T) {
 		{"exact symbolic upper bound is proved", "i < Array.length(xs)", True},
 	}
 	for _, test := range tests {
-		got := DecidePredicateEnv(pred(t, test.predicate), map[string]Interval{"i": interval}, nil)
+		predicate := pred(t, test.predicate)
+		bindings := Bindings{}
+		setName(t, predicate, "i", bindings, 1)
+		setName(t, predicate, "xs", bindings, 2)
+		setName(t, rangeEnd, "xs", bindings, 2)
+		got := DecidePredicateEnv(predicate, map[int]Interval{1: interval}, bindings)
 		if got != test.want {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
@@ -196,8 +211,9 @@ func TestDecideShadowedArrayName(t *testing.T) {
 	bindings := Bindings{}
 	setName(t, rangeEnd, "xs", bindings, 1)
 	setName(t, predicate, "xs", bindings, 2)
+	setName(t, predicate, "i", bindings, 3)
 
-	if got := DecidePredicateEnv(predicate, map[string]Interval{"i": interval}, bindings); got != Unknown {
+	if got := DecidePredicateEnv(predicate, map[int]Interval{3: interval}, bindings); got != Unknown {
 		t.Errorf("shadowed xs: got %v, want Unknown", got)
 	}
 }
