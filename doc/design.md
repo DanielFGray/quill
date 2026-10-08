@@ -496,7 +496,7 @@ Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io
 Quill takes it with three changes: checks in place of names, narrowing in place of proof
 combinators, and no constructors private to a module. Also Lehmann and Tanter ([POPL
 2017](https://doi.org/10.1145/3009837.3009856)); Vazou, Tanter and Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132)); Rondon, Kawaguchi and Jhala, ["Liquid
-Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); rauchg/gdp-ts (2026).
+Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](https://github.com/rauchg/gdp-ts) (2026).
 
 <a id="preconditions"></a>
 
