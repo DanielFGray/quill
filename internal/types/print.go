@@ -2,6 +2,7 @@ package types
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -302,6 +303,8 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 		return p.Name
 	case PredInt:
 		return p.Text
+	case PredString:
+		return strconv.Quote(p.Text)
 	case PredUnary:
 		return p.Op + parenthesise(PredicateString(p.Operand, replace), precApply, precApply)
 	case PredBinary:

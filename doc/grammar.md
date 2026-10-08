@@ -86,7 +86,7 @@ Lexer rules a parser needs:
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
-P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type
+P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ]
 P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
@@ -132,15 +132,18 @@ The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.
 
 P20 keeps `ArrowType` reachable. P22 ends an arrow with a whole `Type`, which
-permits a simple result and makes arrow chains associate to the right.
+permits a simple result and makes arrow chains associate to the right. The
+optional `requires` clause follows the full chain and applies to that function
+type.
 
 Type precedence, tightest first:
 
 | rank | form | assoc |
 |---|---|---|
 | 1 | `Effect<...>`, `{...}`, `(...)` — P24, P25, P26 | atomic |
-| 2 | `->` — P22 | right |
-| 3 | `:` labelled type — P21 | right |
+| 2 | `->` (P22) | right |
+| 3 | `requires` (P22) | suffix |
+| 4 | `:` labelled type (P21) | right |
 
 `->` binds tighter than `:`. So `readFile: string -> bytes` is a one-field
 record whose field is a function, not a function from a record. The opposite

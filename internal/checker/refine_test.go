@@ -131,10 +131,10 @@ sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
 
 func TestArrayAtRejectsUnprovedIndexWithBound(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-read : Array<int> -> int -> int
+read : (xs: Array<int>, i: int) -> int
 read = (xs, i) -> Array.at(xs, i)
 `)
-	if !hasDiagnostic(diagnostics, "Array.at", "index i needs 0 <= i and i < Array.length(xs)") {
+	if !hasDiagnostic(diagnostics, "call", "Array.at requires 0 <= i and i < Array.length(xs), which is not known here") {
 		t.Fatalf("an unproved index must name i and its required bound: %v", diagnostics)
 	}
 }
@@ -147,7 +147,7 @@ func TestArrayAtPreconditionSurvivesAliasing(t *testing.T) {
 get = Array.at
 read = xs -> get(xs, -1)
 `)
-	if !hasDiagnostic(diagnostics, "get", "index -1 needs 0 <= -1 and -1 < Array.length(xs)") {
+	if !hasDiagnostic(diagnostics, "call", "get requires 0 <= -1 and -1 < Array.length(xs), which is not known here") {
 		t.Fatalf("an aliased out-of-bounds index must be refused at the inner call: %v", diagnostics)
 	}
 }
@@ -162,6 +162,54 @@ sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("an alias must admit a proven index: %v", diagnostics)
+	}
+}
+
+func TestRequiresChecksArgumentsAndBranchFacts(t *testing.T) {
+	accepted := []string{
+		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+consume = x -> succeed(())
+result = consume(3)`,
+		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+consume = x -> succeed(())
+run = x -> if x > 0 then consume(x) else succeed(())`,
+	}
+	for _, source := range accepted {
+		_, diagnostics := checkSource(t, source)
+		if len(diagnostics) != 0 {
+			t.Errorf("a proven requires predicate must be accepted: %v", diagnostics)
+		}
+	}
+
+	_, diagnostics := checkSource(t, `consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+consume = x -> succeed(())
+run = y -> consume(y)`)
+	if !hasDiagnostic(diagnostics, "call", "consume requires y > 0, which is not known here") {
+		t.Fatalf("an unproved demand must name the callee and substituted predicate: %v", diagnostics)
+	}
+}
+
+func TestServiceMemberRequiresUsesBranchFacts(t *testing.T) {
+	_, diagnostics := checkSource(t, `service file : { readFile: (path: string) -> string requires path != "" }
+read = path -> if path != "" then do { value <- file.readFile(path), succeed(value) } else succeed("empty")`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a service member demand must be discharged inside its guard: %v", diagnostics)
+	}
+}
+
+func TestBranchBoundsBelongToTheirBinding(t *testing.T) {
+	_, diagnostics := checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
+consume = n -> succeed(())
+run = x -> if x > 0 then (x -> consume(x))(-1) else succeed(())`)
+	if !hasDiagnostic(diagnostics, "call", "consume requires x > 0, which is not known here") {
+		t.Fatalf("a shadowing lambda must not inherit the outer interval: %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
+consume = n -> succeed(())
+run = x -> if x > 0 then consume(x) else succeed(())`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the guarded use of the same binding must stay accepted: %v", diagnostics)
 	}
 }
 

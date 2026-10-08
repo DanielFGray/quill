@@ -205,6 +205,9 @@ type PredName struct{ Name string }
 // PredInt is an integer literal, kept as written.
 type PredInt struct{ Text string }
 
+// PredString is a string literal in a predicate.
+type PredString struct{ Text string }
+
 // PredUnary is `not` or a negation (`-`), with Op one of "not" or "-".
 type PredUnary struct {
 	Op      string
@@ -233,6 +236,7 @@ type PredCall struct {
 
 func (PredName) isPredicateExpr()   {}
 func (PredInt) isPredicateExpr()    {}
+func (PredString) isPredicateExpr() {}
 func (PredUnary) isPredicateExpr()  {}
 func (PredBinary) isPredicateExpr() {}
 func (PredSelect) isPredicateExpr() {}
@@ -819,6 +823,9 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 		return a.Name == o.Name
 	case PredInt:
 		o, ok := b.(PredInt)
+		return ok && a.Text == o.Text
+	case PredString:
+		o, ok := b.(PredString)
 		return ok && a.Text == o.Text
 	case PredUnary:
 		o, ok := b.(PredUnary)

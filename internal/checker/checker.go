@@ -349,9 +349,15 @@ type Checker struct {
 	foreign                 []ForeignBinding
 	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
-	bounds                  map[string]decider.Interval
+	bounds                  map[int]decider.Interval
 	bindings                decider.Bindings
 	bindingSeq              int
+	branchFacts             []branchFact
+}
+
+type branchFact struct {
+	expression syntax.Expr
+	value      bool
 }
 
 type serviceInfo struct {
@@ -397,7 +403,7 @@ func newChecker(file string) *Checker {
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
-		foreignMembers: map[string]ForeignBinding{}, bounds: map[string]decider.Interval{}, bindings: decider.Bindings{},
+		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
 	}
 }
 func (c *Checker) freshType() types.Var {
@@ -610,6 +616,9 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 		}
 	}
 	predicate := predicateToSyntax(precondition.Predicate, args)
+	if value, known := c.knownBranchFact(predicate); known && value {
+		return
+	}
 	if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) == decider.True {
 		return
 	}
@@ -619,15 +628,18 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 			replace[name] = c.argumentText(n.Arguments[i])
 		}
 	}
-	// The precondition bounds one parameter, named last; the message says which
-	// and prints the demand with the call's own arguments in place of the names.
-	indexName := precondition.Params[len(precondition.Params)-1]
-	c.report(
-		n.Arguments[len(precondition.Params)-1].Info().Span,
-		c.preconditionCalleeName(n.Function),
-		"index "+replace[indexName]+" needs "+types.PredicateString(precondition.Predicate, replace)+"; the checker cannot prove this bound",
-		nil, nil,
-	)
+	callee := c.preconditionCalleeName(n.Function)
+	c.report(n.Span, "call", callee+" requires "+types.PredicateString(precondition.Predicate, replace)+", which is not known here", nil, nil)
+}
+
+func (c *Checker) knownBranchFact(predicate syntax.Expr) (bool, bool) {
+	for i := len(c.branchFacts) - 1; i >= 0; i-- {
+		fact := c.branchFacts[i]
+		if decider.SameExpr(predicate, fact.expression, c.bindings) {
+			return fact.value, true
+		}
+	}
+	return false, false
 }
 
 // predicateToSyntax converts a precondition predicate to a syntax expression,
@@ -643,6 +655,8 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		return &syntax.Name{Text: p.Name}
 	case types.PredInt:
 		return &syntax.Literal{Kind: syntax.IntLit, Value: p.Text}
+	case types.PredString:
+		return &syntax.Literal{Kind: syntax.StringLit, Value: p.Text}
 	case types.PredUnary:
 		return &syntax.Unary{Operator: predicateOp(p.Op), Operand: predicateToSyntax(p.Operand, args)}
 	case types.PredBinary:
@@ -2409,6 +2423,12 @@ func makeUnion(names []string, tail types.Type) types.Type {
 	return row
 }
 func (c *Checker) inferExpected(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
+	return c.inferExpectedWithBounds(x, local, expected, nil)
+}
+
+// inferExpectedWithBounds adds call-specific intervals to a lambda's parameter
+// bindings before it checks the body.
+func (c *Checker) inferExpectedWithBounds(x syntax.Expr, local map[string]localBinding, expected types.Type, parameterBounds map[int]decider.Interval) Expr {
 	if lambda, ok := x.(*syntax.Lambda); ok {
 		parameterTypes := make([]types.Type, len(lambda.Parameters))
 		var bodyExpected types.Type
@@ -2426,8 +2446,12 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]localBinding, ex
 		names := make([]string, len(lambda.Parameters))
 		for i, p := range lambda.Parameters {
 			c.bindLocal(child, p.Name, parameterTypes[i])
+			binding := child[p.Name]
 			if interval, ok := c.intervalForType(parameterTypes[i]); ok {
-				c.bounds[p.Name] = interval
+				c.bounds[binding.id] = interval
+			}
+			if interval, ok := parameterBounds[i]; ok {
+				c.bounds[binding.id] = interval
 			}
 			names[i] = p.Name
 		}
@@ -2444,7 +2468,15 @@ func (c *Checker) inferExpected(x syntax.Expr, local map[string]localBinding, ex
 				resultType = c.u.Resolve(bodyExpected)
 			}
 		}
-		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: types.NamedFunction(parameterTypes, names, resultType)}, Parameters: names, Body: body}
+		result := types.NamedFunction(parameterTypes, names, resultType)
+		if expected != nil {
+			function, ok := c.u.Resolve(expected).(types.Func)
+			if ok && function.Precondition() != nil {
+				demand := function.Precondition()
+				result = result.WithPrecondition(demand.Params, demand.Predicate)
+			}
+		}
+		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: result}, Parameters: names, Body: body}
 	}
 	return c.infer(x, local)
 }
@@ -2491,8 +2523,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		for i, p := range n.Parameters {
 			parameterTypes[i] = p.Type
 			c.bindLocal(child, p.Name, p.Type)
+			binding := child[p.Name]
 			if interval, ok := c.intervalForType(p.Type); ok {
-				c.bounds[p.Name] = interval
+				c.bounds[binding.id] = interval
 			}
 			names[i] = p.Name
 		}
@@ -2546,22 +2579,20 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			crosses = false
 		}
 		for i, arg := range n.Arguments {
-			priorBounds := c.bounds
+			var callbackBounds map[int]decider.Interval
 			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				if bounds, ok := c.closedRangeBounds(n.Arguments[0]); ok {
 					if callback, ok := arg.(*syntax.Lambda); ok && len(callback.Parameters) == 2 {
-						c.bounds = copyBounds(priorBounds)
-						c.bounds[callback.Parameters[1].Name] = bounds
+						callbackBounds = map[int]decider.Interval{1: bounds}
 					}
 				}
 			}
 			var av Expr
 			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
-				av = c.inferExpected(arg, local, parameters[i])
+				av = c.inferExpectedWithBounds(arg, local, parameters[i], callbackBounds)
 			} else {
 				av = c.infer(arg, local)
 			}
-			c.bounds = priorBounds
 			args = append(args, av)
 			if crosses {
 				if hazard, refused := foreignCallbackHazard(c.u.Resolve(av.Info().Type), holdsTag); refused {
@@ -2887,8 +2918,18 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 	case *syntax.IfExpr:
 		condition := c.infer(n.Condition, local)
 		c.unify(n.Condition.Info().Span, "if condition", condition.Info().Type, types.Bool)
+		priorFacts := c.branchFacts
+		c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: n.Condition, value: true})
+		priorBounds := c.bounds
+		c.bounds = copyBounds(priorBounds)
+		c.narrowBranch(n.Condition, true, local)
 		thenBranch := c.infer(n.Then, local)
+		c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: n.Condition, value: false})
+		c.bounds = copyBounds(priorBounds)
+		c.narrowBranch(n.Condition, false, local)
 		elseBranch := c.infer(n.Else, local)
+		c.bounds = priorBounds
+		c.branchFacts = priorFacts
 		// Two branches are siblings with no direction between them: their
 		// types join, and the joined type is the if's (design.md#refined-types-are-nominal).
 		joined := c.join(n.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
@@ -3259,12 +3300,116 @@ func (c *Checker) bindLocal(child map[string]localBinding, name string, typ type
 	child[name] = localBinding{typ: typ, id: c.bindingSeq}
 }
 
-func copyBounds(src map[string]decider.Interval) map[string]decider.Interval {
-	dst := make(map[string]decider.Interval, len(src)+1)
-	for name, bounds := range src {
-		dst[name] = bounds
+func copyBounds(src map[int]decider.Interval) map[int]decider.Interval {
+	dst := make(map[int]decider.Interval, len(src)+1)
+	for id, bounds := range src {
+		dst[id] = bounds
 	}
 	return dst
+}
+
+// narrowBranch adds interval facts from a pure integer predicate. A name is
+// refined only when the checker knows that its binding has int type.
+func (c *Checker) narrowBranch(predicate syntax.Expr, truth bool, local map[string]localBinding) {
+	switch n := predicate.(type) {
+	case *syntax.Unary:
+		if n.Operator == syntax.Not {
+			c.narrowBranch(n.Operand, !truth, local)
+		}
+	case *syntax.Binary:
+		if (n.Operator == syntax.And && truth) || (n.Operator == syntax.Or && !truth) {
+			c.narrowBranch(n.Left, truth, local)
+			c.narrowBranch(n.Right, truth, local)
+			return
+		}
+		if (n.Operator == syntax.Or && truth) || (n.Operator == syntax.And && !truth) {
+			return
+		}
+		name, ok := n.Left.(*syntax.Name)
+		operator, literal := n.Operator, n.Right
+		if !ok {
+			name, ok = n.Right.(*syntax.Name)
+			literal = n.Left
+			operator = reverseComparison(operator)
+		}
+		if !ok || local == nil {
+			return
+		}
+		binding, exists := local[name.Text]
+		if !exists || !types.Equal(c.u.Resolve(binding.typ), types.Int) {
+			return
+		}
+		value, constant := decider.ClosedValue(literal)
+		if !constant {
+			return
+		}
+		if !truth {
+			operator = negateComparison(operator)
+		}
+		var bound decider.Interval
+		switch operator {
+		case syntax.Greater:
+			bound = decider.Interval{Lo: value, LoOpen: true, Hi: math.Inf(1)}
+		case syntax.GreaterEqual:
+			bound = decider.Interval{Lo: value, Hi: math.Inf(1)}
+		case syntax.Less:
+			bound = decider.Interval{Lo: math.Inf(-1), Hi: value, HiOpen: true}
+		case syntax.LessEqual:
+			bound = decider.Interval{Lo: math.Inf(-1), Hi: value}
+		case syntax.Equal:
+			bound = decider.Interval{Lo: value, Hi: value}
+		default:
+			return
+		}
+		c.intersectBound(binding.id, bound)
+	}
+}
+
+func (c *Checker) intersectBound(id int, next decider.Interval) {
+	if prior, ok := c.bounds[id]; ok {
+		if next.Lo > prior.Lo || next.Lo == prior.Lo && next.LoOpen {
+			prior.Lo, prior.LoOpen = next.Lo, next.LoOpen
+		}
+		if next.Hi < prior.Hi || next.Hi == prior.Hi && next.HiOpen && !prior.HiOpen {
+			prior.Hi, prior.HiOpen, prior.HiExpr = next.Hi, next.HiOpen, next.HiExpr
+		}
+		next = prior
+	}
+	c.bounds[id] = next
+}
+
+func reverseComparison(operator syntax.Kind) syntax.Kind {
+	switch operator {
+	case syntax.Greater:
+		return syntax.Less
+	case syntax.GreaterEqual:
+		return syntax.LessEqual
+	case syntax.Less:
+		return syntax.Greater
+	case syntax.LessEqual:
+		return syntax.GreaterEqual
+	default:
+		return operator
+	}
+}
+
+func negateComparison(operator syntax.Kind) syntax.Kind {
+	switch operator {
+	case syntax.Greater:
+		return syntax.LessEqual
+	case syntax.GreaterEqual:
+		return syntax.Less
+	case syntax.Less:
+		return syntax.GreaterEqual
+	case syntax.LessEqual:
+		return syntax.Greater
+	case syntax.Equal:
+		return syntax.NotEqual
+	case syntax.NotEqual:
+		return syntax.Equal
+	default:
+		return operator
+	}
 }
 
 func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, bool) {

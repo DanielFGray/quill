@@ -61,6 +61,22 @@ func TestExamplesParse(t *testing.T) {
 	}
 }
 
+func TestRequiresAppliesToWholeArrowChain(t *testing.T) {
+	file, diagnostics := syntax.Parse("requires.quill", "f : (x: int) -> int -> int requires x > 0")
+	if len(diagnostics) != 0 {
+		t.Fatalf("requires function type must parse: %v", diagnostics)
+	}
+	declaration := file.Declarations[0].(*syntax.TypeSig)
+	outer := declaration.Type.(types.Func)
+	if outer.Precondition() == nil {
+		t.Fatal("requires must attach to the full function type")
+	}
+	inner, ok := outer.Result().(types.Func)
+	if !ok || inner.Precondition() != nil {
+		t.Fatalf("requires must not attach to the right-hand function: %s", types.Print(declaration.Type))
+	}
+}
+
 func TestBooleanAtomsHaveBoolType(t *testing.T) {
 	for _, value := range []string{"true", "false"} {
 		t.Run(value, func(t *testing.T) {

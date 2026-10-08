@@ -854,6 +854,10 @@ func (p *parser) readTypeField() (TypeField, *Diagnostic) {
 // arrow that already-read prefix is the SimpleType alternative, so nested type
 // forms are not read twice. The right Type gives arrows their right association.
 func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
+	return p.readTypeClause(row, true)
+}
+
+func (p *parser) readTypeClause(row, demand bool) (types.Type, *Diagnostic) {
 	if err := p.enter("P20 Type"); err != nil {
 		return nil, err
 	}
@@ -871,11 +875,15 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		if params, names, ok, err := p.readFunctionTypeParams(row); err != nil {
 			return nil, err
 		} else if ok {
-			codomain, err := p.readType(false)
+			codomain, err := p.readTypeClause(false, false)
 			if err != nil {
 				return nil, err
 			}
-			return types.NamedFunction(params, names, codomain), nil
+			function := types.NamedFunction(params, names, codomain)
+			if demand {
+				return p.readTypePrecondition(function, names)
+			}
+			return function, nil
 		}
 	}
 	domain, err := p.readSimpleType(row)
@@ -889,11 +897,15 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		return nil, p.fail("P14 TypeDecl", "where stands only on the right side of a named type declaration: write `type Name = T where x -> e`")
 	}
 	if p.match(Arrow) {
-		codomain, err := p.readType(false)
+		codomain, err := p.readTypeClause(false, false)
 		if err != nil {
 			return nil, err
 		}
-		return types.Function([]types.Type{domain}, codomain), nil
+		function := types.Function([]types.Type{domain}, codomain)
+		if demand {
+			return p.readTypePrecondition(function, nil)
+		}
+		return function, nil
 	}
 	if row {
 		if variable, ok := domain.(types.Var); ok {
@@ -901,6 +913,71 @@ func (p *parser) readType(row bool) (types.Type, *Diagnostic) {
 		}
 	}
 	return domain, nil
+}
+
+// readTypePrecondition attaches the optional predicate to the function type
+// just parsed. The function type owns the parameter names used by the demand.
+func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Type, *Diagnostic) {
+	if !p.match(Requires) {
+		return typ, nil
+	}
+	function, ok := typ.(types.Func)
+	if !ok {
+		return nil, p.fail("P20 FunctionType", "requires follows a function type")
+	}
+	predicateExpr, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	predicate, ok := predicateFromExpr(predicateExpr)
+	if !ok {
+		return nil, p.fail("P20 FunctionType", "requires must be a pure predicate")
+	}
+	return function.WithPrecondition(names, predicate), nil
+}
+
+func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
+	switch n := expr.(type) {
+	case *Name:
+		return types.PredName{Name: n.Text}, true
+	case *Literal:
+		if n.Kind == IntLit {
+			return types.PredInt{Text: n.Value}, true
+		}
+		if n.Kind == StringLit {
+			return types.PredString{Text: n.Value}, true
+		}
+	case *Unary:
+		operand, ok := predicateFromExpr(n.Operand)
+		if ok && (n.Operator == Not || n.Operator == Minus) {
+			return types.PredUnary{Op: n.Operator.String(), Operand: operand}, true
+		}
+	case *Binary:
+		left, lok := predicateFromExpr(n.Left)
+		right, rok := predicateFromExpr(n.Right)
+		if lok && rok {
+			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right}, true
+		}
+	case *Select:
+		value, ok := predicateFromExpr(n.Value)
+		if ok {
+			return types.PredSelect{Value: value, Field: n.Field}, true
+		}
+	case *Call:
+		function, ok := predicateFromExpr(n.Function)
+		if !ok {
+			return nil, false
+		}
+		arguments := make([]types.PredicateExpr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			arguments[i], ok = predicateFromExpr(argument)
+			if !ok {
+				return nil, false
+			}
+		}
+		return types.PredCall{Function: function, Arguments: arguments}, true
+	}
+	return nil, false
 }
 
 func (p *parser) readFunctionTypeParams(row bool) ([]types.Type, []string, bool, *Diagnostic) {

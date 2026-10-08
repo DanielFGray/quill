@@ -3,9 +3,9 @@
 -- outcome: REJECTED
 -- phase: check
 -- feature: refinement-types
--- diagnostic: index i needs 0 <= i and i < Array.length(xs)
+-- diagnostic: Array.at requires 0 <= i and i < Array.length(xs), which is not known here
 -- role: must-reject
 -- note: Array.at requires a proof that the index is in bounds.
 
-read : Array<int> -> int -> int
+read : (xs: Array<int>, i: int) -> int
 read = (xs, i) -> Array.at(xs, i)
