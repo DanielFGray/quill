@@ -47,6 +47,9 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Aebi and Furia, ["Practical Range Refinement Types with Inference" (arXiv 2607.00824)](https://arxiv.org/abs/2607.00824)** — interval and difference-bound decidable fragment ([refinement-types](doc/design.md#refinement-types)).
 - **Lehmann and Tanter ([POPL 2017](https://doi.org/10.1145/3009837.3009856))** — refinement typing.
 - **Vazou, Tanter, Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132))** — Liquid Types.
+- **Vazou et al., ["Refinement Reflection" (POPL 2018)](https://arxiv.org/abs/1711.03842)** — lemmas as checked functions, and the one-step unfolding of a function's definition ([lemmas](doc/design.md#lemmas)).
+- **Nelson and Oppen, ["Fast decision procedures based on congruence closure" (JACM 1980)](https://doi.org/10.1145/322186.322198)** — equality with congruence in the decider ([refinement-decider](doc/design.md#refinement-decider)).
+- **[Dafny](https://dafny.org/)** — `lemma` with `requires` and `ensures`, erased from the compiled program ([lemmas](doc/design.md#lemmas)).
 - **Ada 2012 contracts; Moy, Dimoulas, Felleisen, ["Effectful Software Contracts" (POPL 2024)](https://doi.org/10.1145/3632930)** — precondition design ([preconditions](doc/design.md#preconditions)).
 
 ### Linearity
@@ -66,6 +69,10 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **[Unison](https://www.unison-lang.org/)** — abilities as values.
 - **[Gleam](https://gleam.run/)** ([gleam-plus-effects](doc/design.md#gleam-plus-effects)) — HM, typed FFI, exhaustive matching; Gleam declined effect tracking, exception-based errors, and linear types; Quill adds the typed error channel, the capability row, and the checked boundary.
 - **[Roc](https://www.roc-lang.org/)** ([automatic-protocols](doc/design.md#automatic-protocols), [field-defaults](doc/design.md#field-defaults)) — default record fields, derived protocols by structure.
+
+### The compiler's algorithms in the standard library ([stdlib-supplies-compiler-algorithms](doc/design.md#stdlib-supplies-compiler-algorithms))
+- **Go's [`go/types`](https://pkg.go.dev/go/types) and [`types2`](https://github.com/golang/go/tree/master/src/cmd/compile/internal/types2)** — the standard library supplies the type checker, and the compiler keeps its own port.
+- **Rust's [`ena`](https://github.com/rust-lang/ena)** — union-find with snapshots for type inference, published apart from the compiler.
 
 ### Pattern matching exhaustiveness ([exhaustiveness](doc/design.md#exhaustiveness))
 - **Maranget, ["Warnings for pattern matching" (JFP 2007)](https://pauillac.inria.fr/~maranget/papers/warn/index.html)** — usefulness algorithm for exhaustiveness checking.

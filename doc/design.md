@@ -88,7 +88,7 @@ string-keyed Context) and some of its good design.
 ### Target programs measure the language
 
 The goal is a language that matches Effect 4 in semantics and performance, so that
-Effect-TS in the playground can be replaced with Quill. Three programs measure it:
+Effect-TS in the playground can be replaced with Quill. Four programs measure it:
 
 1. **The playground** (TypeScript with Effect 4). Its Effect surface by call sites:
    Schema about 250, Predicate about 37, Option and Result about 50, Layer, Context and
@@ -102,6 +102,12 @@ Effect-TS in the playground can be replaced with Quill. Three programs measure i
 3. **A program that fetches and transforms structured data** on either host. It needs
    [recursion](#let-rec), [type parameters](#type-parameters) and failures of different
    kinds.
+4. **The compiler itself.** The self-hosted port in `program/compiler/` measures pure
+   data structures with invariants (union-find, the unifier's undo trail, the closure
+   of difference bounds), mutation through Ref, and array loops whose indexes must be
+   proved. Its general algorithms are [supplied in the standard
+   library](#stdlib-supplies-compiler-algorithms). The Go compiler stays the first
+   stage of the bootstrap ([the compiler is in Go](#compiler-in-go)).
 
 <a id="webgl-validates-ffi"></a>
 
@@ -428,7 +434,12 @@ that the checker knows to hold at a point in the program.
    the browser compiler. It covers literals, ranges and array indexes, as the Checker
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
-   Refinement Types with Inference" (arXiv 2607.00824).
+   Refinement Types with Inference" (arXiv 2607.00824). It also decides equality with
+   congruence: from `a == b` it knows `f(a) == f(b)`, by congruence closure ([Nelson and
+   Oppen, JACM 1980](https://doi.org/10.1145/322186.322198)). It passes each equality it
+   derives between the closure and the difference bounds. That join is sound and
+   incomplete. **Unsourced:** its cost; the [lemmas](#lemmas) of target program 4
+   measure it.
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
@@ -459,7 +470,9 @@ that the checker knows to hold at a point in the program.
    `ok : bool where b -> b => c`, joined with any result fact that the type of c
    declares. `if ok` makes the implied facts known in the then-branch. A false result
    proves nothing. `if e` on a pure predicate makes e known in the then-branch and
-   `not e` known in the else-branch. Narrowing is the only way to introduce a fact.
+   `not e` known in the else-branch. In the arm `Cons(h, t)` of `match xs`, the fact
+   `xs == Cons(h, t)` is known. The other sources of a fact are in
+   [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A function result may state what a true
    result implies: `(user: string, path: string) -> Effect<r, never, bool where b -> b
    => mayRead(user, path)>`. The checker holds every path of the body to that
@@ -468,15 +481,16 @@ that the checker knows to hold at a point in the program.
    checks.
 8. <a id="proof-values"></a>**Proof values.** `Proof<P>` is `unit where _ -> P`, a value
    that carries a fact as a result or a field. `proof` builds one where P is known, and
-   P comes from the expected type. A do step whose result is a `Proof<P>` makes P known
-   for the rest of the block. A demand is never a Proof parameter: a demand is
+   P comes from the expected type. A do step or a `let` binding whose result is a
+   `Proof<P>` makes P known for the rest of the block or the `let` body. A demand is never a Proof parameter: a demand is
    [`requires`](#preconditions). Check-or-fail is a library function:
    `ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>`.
 9. <a id="implication"></a>**Implication without case splits.** A demand is met when it
    follows from the known facts by these steps: the same atom after substitution (two
    calls are the same atom when their functions and arguments are the same); an alias
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
-   `A or B`; declared result facts; and the arithmetic of item 2. A demand that needs
+   `A or B`; declared result facts; the definitions that [lemmas](#lemmas) unfold; and
+   the arithmetic and equalities of item 2. A demand that needs
    more is an error that names the facts in hand.
 10. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
     of its do block, and it leaves that scope only as a Proof or a refined value. An
@@ -491,17 +505,45 @@ that the checker knows to hold at a point in the program.
     A pure fact refers to immutable data. When an operation changes the relevant
     structure, a proof about the original structure does not establish the fact for
     the result. Noonan's map API gives the changed key set a fresh name and supplies
-    proof conversion where membership survives, section 4.3. The
+    proof conversion where membership survives, section 4.3. In Quill, that
+    conversion is a [lemma](#lemmas). The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
-11. <a id="no-forged-facts"></a>**Forgery.** Running a check is the only way to
-    introduce a fact. A foreign signature, a service member and a derived decoder
-    cannot state an effectful fact in a result, and they may carry a
-    [`requires`](#preconditions). A derived decoder checks pure predicates only.
+11. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
+    only from running a check ([narrowing](#narrowing)). A pure fact comes from
+    narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
+    [lemma](#lemmas), whose body the checker proves. A [Proof](#proof-values), a
+    [result fact](#result-facts) and a `requires` carry a fact from one of these
+    sources and introduce none of their own. So a foreign signature, a service member
+    and a derived decoder cannot state an effectful fact in a result, and they may
+    carry a [`requires`](#preconditions). A derived decoder checks pure predicates
+    only.
+12. <a id="lemmas"></a>**Lemmas.** A lemma is a function with a `requires P` and a
+    `Proof<Q>` result. The checker proves its body, as it proves every Proof result.
+    Its parameters act as "for all" variables that each call instantiates, so the
+    logic has no quantifiers:
+    `insertKeeps : (m: Map<k, v>, key: k, value: v, j: k) -> Proof<member(j, insert(key,
+    value, m))> requires member(j, m)`. The body writes the case splits, as `match`
+    and `if`, and the induction, as a recursive call on a smaller argument. The
+    decider checks each step with no case split of its own ([implication](#implication)).
+    The definition of a pure, total function is an equation that the decider unfolds
+    one step where its argument is a known constructor: where `xs == Cons(h, t)` is
+    known, `length(xs)` is `1 + length(t)`. A lemma and a function it unfolds are
+    total: pure, with exhaustive matches, and terminating. Each recursive call has a
+    structurally smaller argument, or an int measure that the decider proves
+    decreases and stays at or above 0. A lemma cannot relate checks: they state
+    external state, which no body proves. The emitter erases a lemma call, because a
+    pure, total call that returns unit has no effect. Source: refinement reflection
+    and Proof by Logical Evaluation in Liquid Haskell ([Vazou et al., POPL
+    2018](https://arxiv.org/abs/1711.03842)); Dafny's
+    [`lemma`](https://dafny.org/dafny/QuickReference), which is erased in the same way.
+    **Unsourced:** the cost of unfolding and termination checks; the self-hosted
+    unifier ([target program 4](#target-programs)) measures it.
 
 Decoding a refined type decodes the base and then checks the predicate. An index proved
-to be in bounds gives `Array.at(xs, i)` with no Option. The target program for facts is
-`examples/services/main.quill`. Lemmas, abstract refinements, inference of result facts
-and case splits wait until a program needs them.
+to be in bounds gives `Array.at(xs, i)` with no Option. The target programs for facts are
+`examples/services/main.quill` for checks and the self-hosted compiler for lemmas.
+Abstract refinements, inference of result facts and case splits in the decider wait
+until a program needs them.
 
 Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io/papers/ghosts-of-departed-proofs-functional-pearls), for facts as erased values.
 Quill takes it with three changes: checks in place of names, narrowing in place of proof
@@ -1523,7 +1565,35 @@ before the feature that causes it ships.
 It compiles the standard library, which is written in [Quill](#runtime-kernel).
 **Unsourced.** No measurement compares it with a compiler written in another language;
 the playground runs it as WebAssembly, and its size and start time there would settle
-it.
+it. The Go compiler is also the first stage of the bootstrap: it compiles the
+self-hosted port in `program/compiler/` ([target program 4](#target-programs)), so a
+feature that the port or its standard library uses lands in the Go compiler first.
+
+<a id="stdlib-supplies-compiler-algorithms"></a>
+
+### The standard library supplies the compiler's general algorithms
+
+An algorithm that the compiler implements and that has a use outside a compiler is a
+general module in the standard library: union-find with undo, unification, interval
+propagation and difference bounds, strongly connected components and topological
+order, and a pretty printer. The standard library supplies the module whether or not
+the compiler uses it.
+
+The self-hosted compiler uses the library module when a benchmark in `bench/` shows
+that the general module costs it a negligible amount against a version specialised to
+the compiler's types. Otherwise the compiler keeps the specialised version, and the
+benchmark records the cost of the second copy.
+
+Each module then has two users, the compiler and ordinary programs, so it is measured
+on real code ([measured by programs](#measured-by-programs)), and the language grows
+by what a compiler needs.
+Prior art: Go supplies its type checker as [`go/types`](https://pkg.go.dev/go/types),
+and its compiler keeps a separate port,
+[`types2`](https://github.com/golang/go/tree/master/src/cmd/compile/internal/types2).
+Rust's type inference uses union-find with snapshots from
+[`ena`](https://github.com/rust-lang/ena), a crate published apart from the compiler.
+**Unsourced:** what counts as negligible. The first benchmark, the ported unifier
+against a unifier over a general term type, sets the threshold.
 
 ---
 
