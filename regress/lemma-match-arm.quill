@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-match-arm
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#narrowing. A constructor arm makes its scrutinee equal to the constructor call built from bound fields.
+
+type List = | Nil | Cons { head: int, tail: List }
+
+needsCons : (xs: List, h: int, t: List) -> Effect<{}, never, unit> requires xs == Cons(h, t)
+needsCons = (xs, h, t) -> ok(())
+
+use = xs -> match xs {
+  Cons { head: h, tail: t } -> needsCons(xs, h, t),
+  Nil -> ok(())
+}
+
+main = use(Cons { head: 1, tail: Nil })

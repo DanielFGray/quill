@@ -1005,6 +1005,12 @@ func (c *Checker) differingParameter(aliasName string, factAtom, demand syntax.E
 // `A or B`. The decider decides the propositional part over syntax atoms; alias
 // expansion is the checker's.
 func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
+	demand = c.constructorTerms(demand)
+	convertedFacts := make([]syntax.Expr, len(facts))
+	for i, fact := range facts {
+		convertedFacts[i] = c.constructorTerms(fact)
+	}
+	facts = convertedFacts
 	if decider.Entails(demand, facts, c.bindings, c.pureCall) {
 		return true
 	}
@@ -1016,10 +1022,41 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	return decider.Entails(expandedDemand, expandedFacts, c.bindings, c.pureCall)
 }
 
+func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
+	switch n := expression.(type) {
+	case *syntax.Binary:
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.constructorTerms(n.Left), Right: c.constructorTerms(n.Right)}
+	case *syntax.Call:
+		name, namedFunction := n.Function.(*syntax.Name)
+		if namedFunction {
+			con, constructor := c.constructors[name.Text]
+			if constructor && len(n.Arguments) == len(con.order) {
+				fields := make([]syntax.PayloadField, len(n.Arguments))
+				for i, argument := range n.Arguments {
+					fields[i] = syntax.PayloadField{Name: con.order[i], Value: c.constructorTerms(argument)}
+				}
+				return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: name, Fields: fields}
+			}
+		}
+		args := make([]syntax.Expr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			args[i] = c.constructorTerms(argument)
+		}
+		return &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args}
+	case *syntax.Select:
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field}
+	default:
+		return expression
+	}
+}
+
 func (c *Checker) pureCall(call *syntax.Call) bool {
 	name, ok := call.Function.(*syntax.Name)
 	if !ok {
 		return false
+	}
+	if _, constructor := c.constructors[name.Text]; constructor {
+		return true
 	}
 	if _, local := c.bindings[name]; local {
 		return false
@@ -4718,6 +4755,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
 		checked := Arm{Pattern: arm.Pattern}
+		priorKnown := c.knownFacts
 		if onArray {
 			patternsValid = c.checkArrayArm(arm, a, child, &checked) && patternsValid
 		} else {
@@ -4773,6 +4811,11 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 				}
 			}
 		}
+		if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
+			if equation, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
+				c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: equation})
+			}
+		}
 		var body Expr
 		if expected == nil {
 			body = c.infer(arm.Body, child)
@@ -4785,6 +4828,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		addBody(arm, body)
 		checked.Body = body
 		arms = append(arms, checked)
+		c.knownFacts = priorKnown
 	}
 	if !isEffect {
 		resolvedScrutinee := c.u.Resolve(a)
@@ -4810,6 +4854,103 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
+}
+
+// matchScrutineeTerm returns the match value only when the decider can name it
+// as a stable term. A call must be pure because the emitted program may evaluate
+// it again when checking the branch fact.
+func (c *Checker) matchScrutineeTerm(expression syntax.Expr) syntax.Expr {
+	switch n := expression.(type) {
+	case *syntax.Name:
+		return n
+	case *syntax.Select:
+		if c.matchScrutineeTerm(n.Value) != nil {
+			return n
+		}
+	case *syntax.Call:
+		if !c.pureCall(n) {
+			return nil
+		}
+		for _, argument := range n.Arguments {
+			if c.matchScrutineeTerm(argument) == nil && !matchLiteralTerm(argument) {
+				return nil
+			}
+		}
+		return c.constructorTerms(n)
+	case *syntax.Construct:
+		return n
+	}
+	return nil
+}
+
+func matchLiteralTerm(expression syntax.Expr) bool {
+	_, ok := expression.(*syntax.Literal)
+	return ok
+}
+
+// matchPatternTerm rewrites a constructor pattern to its constructor call.
+func (c *Checker) matchPatternTerm(pattern syntax.Pattern, child map[string]localBinding) (syntax.Expr, bool) {
+	switch pattern.Kind {
+	case syntax.ConstructorPattern:
+		if pattern.Name == "true" || pattern.Name == "false" {
+			kind := syntax.True
+			if pattern.Name == "false" {
+				kind = syntax.False
+			}
+			return &syntax.Literal{Kind: kind, Value: pattern.Name}, true
+		}
+		boundFields := map[string]syntax.Expr{}
+		for _, field := range pattern.Fields {
+			term, bound := c.patternBindingTerm(field.Binding, child)
+			if !bound {
+				return nil, false
+			}
+			boundFields[field.Name] = term
+		}
+		con, ok := c.constructors[pattern.Name]
+		if !ok {
+			return nil, false
+		}
+		arguments := make([]syntax.Expr, len(con.order))
+		for i, field := range con.order {
+			term, found := boundFields[field]
+			if !found {
+				return nil, false
+			}
+			arguments[i] = term
+		}
+		fields := make([]syntax.PayloadField, len(con.order))
+		for i, name := range con.order {
+			fields[i] = syntax.PayloadField{Name: name, Value: arguments[i]}
+		}
+		return &syntax.Construct{Constructor: &syntax.Name{Text: pattern.Name, Kind: syntax.UpperName}, Fields: fields}, true
+	default:
+		return nil, false
+	}
+}
+
+// patternBindingTerm names a pattern field's binding. A field with no binding
+// in scope, such as a wildcard, has no term: two of them would read as the same
+// name and the arm fact would equate distinct fields.
+func (c *Checker) patternBindingTerm(binding syntax.Binding, child map[string]localBinding) (syntax.Expr, bool) {
+	local, ok := child[binding.Name]
+	if !ok {
+		return nil, false
+	}
+	node := &syntax.Name{Text: binding.Name, Kind: syntax.LowerName}
+	c.bindings[node] = local.id
+	return node, true
+}
+
+func (c *Checker) matchPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern, child map[string]localBinding) (syntax.Expr, bool) {
+	if pattern.Kind != syntax.ArrayPattern {
+		term, ok := c.matchPatternTerm(pattern, child)
+		if !ok {
+			return nil, false
+		}
+		return &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: term}, true
+	}
+	return nil, false
 }
 
 // anyArrayPattern reports whether any arm is an array pattern, which is what

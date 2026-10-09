@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-match-arm-other-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: requires
+-- note: design.md#narrowing. A constructor equation from one arm is not known in another arm.
+
+type List = | Nil | Cons { head: int, tail: List }
+needsCons : (xs: List, h: int, t: List) -> Effect<{}, never, unit> requires xs == Cons(h, t)
+needsCons = (xs, h, t) -> ok(())
+
+use = xs -> match xs {
+  Cons { head: h, tail: t } -> needsCons(xs, h, t),
+  Nil -> needsCons(xs, 1, Nil)
+}
+
+main = use(Cons { head: 1, tail: Nil })

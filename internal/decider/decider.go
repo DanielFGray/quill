@@ -841,6 +841,24 @@ func (c *congruence) index(x syntax.Expr) int {
 		i := c.newTerm(cterm{kind: ctCall, key: key, args: all, expr: x})
 		c.byKey[key] = i
 		return i
+	case *syntax.Construct:
+		name, ok := n.Constructor.(*syntax.Name)
+		if !ok {
+			return c.opaqueTerm(x)
+		}
+		args := make([]int, len(n.Fields))
+		key := "K" + name.Text
+		for i, field := range n.Fields {
+			args[i] = c.index(field.Value)
+			key += "#" + field.Name + "=" + strconv.Itoa(args[i])
+		}
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		termArgs := append([]int(nil), args...)
+		i := c.newTerm(cterm{kind: ctCall, key: key, text: name.Text, args: termArgs, expr: x})
+		c.byKey[key] = i
+		return i
 	case *syntax.Unary:
 		o := c.index(n.Operand)
 		key := "U" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(o)

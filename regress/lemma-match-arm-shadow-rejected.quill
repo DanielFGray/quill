@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-match-arm-shadow-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: requires
+-- note: design.md#narrowing. A shadowing local has a new binding identity and does not inherit facts about the pattern binding.
+
+type List = | Nil | Cons { head: int, tail: List }
+needsCons : (xs: List, h: int, t: List) -> Effect<{}, never, unit> requires xs == Cons(h, t)
+needsCons = (xs, h, t) -> ok(())
+
+use = xs -> match xs {
+  Cons { head: h, tail: t } -> let h = 100 in needsCons(xs, h, t),
+  Nil -> ok(())
+}
+
+main = use(Cons { head: 1, tail: Nil })
