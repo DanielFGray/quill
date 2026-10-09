@@ -2,8 +2,8 @@ package syntax_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"strings"
 	"testing"
 
@@ -171,7 +171,7 @@ if (!ok) process.exit(1);
 process.stdout.write(String(value));`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
 	}

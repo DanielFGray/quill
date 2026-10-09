@@ -3,8 +3,8 @@ package emit
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"reflect"
 	"strings"
 	"testing"
@@ -440,7 +440,7 @@ process.stdout.write(String(value));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
@@ -475,7 +475,7 @@ console.log('run did not throw');`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -507,7 +507,7 @@ process.stdout.write(JSON.stringify(value[0]));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
 	}
@@ -599,7 +599,7 @@ process.stdout.write(JSON.stringify(lines));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("node", runner)
+	cmd := testutil.NodeCommand(nil, "node", runner)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
@@ -652,7 +652,7 @@ process.stdout.write(JSON.stringify(events));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
 	}
@@ -691,7 +691,7 @@ process.stdout.write(JSON.stringify(events));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
@@ -719,7 +719,7 @@ process.stdout.write(JSON.stringify({ value, events }));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -744,7 +744,7 @@ process.stdout.write(JSON.stringify(events));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -773,7 +773,7 @@ process.stdout.write(JSON.stringify(events));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
@@ -802,7 +802,7 @@ process.stdout.write(JSON.stringify(events));
 	if err := os.WriteFile(runner, []byte(runnerSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", runner).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, output, src)
 	}
@@ -832,7 +832,7 @@ process.stdout.write(String(value));
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, out, src)
 	}
@@ -865,7 +865,7 @@ process.stdout.write(JSON.stringify(value));
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, out, src)
 	}
@@ -1021,7 +1021,7 @@ const { _tag, ...fields } = value;
 process.stdout.write(JSON.stringify(fields));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -1053,7 +1053,7 @@ if (!ok) {
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -1080,7 +1080,7 @@ console.log(JSON.stringify([value,events]));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}

@@ -3,8 +3,8 @@ package emit
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +125,5 @@ func runNodeOn(t *testing.T, js, runnerSource string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "node", runner).CombinedOutput()
+	return testutil.NodeCommand(ctx, "node", runner).CombinedOutput()
 }

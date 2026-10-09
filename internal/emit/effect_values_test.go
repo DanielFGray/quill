@@ -2,8 +2,8 @@ package emit
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"strings"
 	"testing"
 )
@@ -33,7 +33,7 @@ console.log(JSON.stringify(events));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, output, source)
 	}
@@ -71,7 +71,7 @@ for (const name of ["pure", "number", "lambda", "described"]) shape(name);
 	if err := os.WriteFile(runner, []byte(probe), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -103,7 +103,7 @@ process.stdout.write(JSON.stringify([value, lines]));`
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}

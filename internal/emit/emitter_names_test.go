@@ -3,8 +3,8 @@ package emit
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"testing"
 
 	"quill/internal/checker"
@@ -100,7 +100,7 @@ const { _tag, ...fields } = value;
 process.stdout.write(JSON.stringify(fields));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}

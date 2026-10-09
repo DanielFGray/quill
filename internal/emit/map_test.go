@@ -3,8 +3,8 @@ package emit
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"reflect"
 	"testing"
 )
@@ -41,7 +41,7 @@ if (!ok) throw new Error('map program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}

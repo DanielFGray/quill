@@ -3,8 +3,8 @@ package emit
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"reflect"
 	"strings"
 	"testing"
@@ -41,7 +41,7 @@ if (!ok) throw new Error('array program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -76,7 +76,7 @@ if (!ok) throw new Error('Array.at program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -110,7 +110,7 @@ if (!ok) throw new Error('Array.at alias program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}

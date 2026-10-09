@@ -2,8 +2,8 @@ package emit
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"strings"
 	"testing"
 )
@@ -68,7 +68,7 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 			if err := os.WriteFile(runner, []byte(strings.ReplaceAll(c.driver, "$EMITTER", emitterModulePath(absRuntime(t)))), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			out, err := exec.Command("node", runner).CombinedOutput()
+			out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 			if err != nil {
 				t.Fatalf("node: %v\n%s", err, out)
 			}

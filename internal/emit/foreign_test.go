@@ -3,8 +3,8 @@ package emit
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"regexp"
 	"strings"
 	"testing"
@@ -508,6 +508,6 @@ process.stdout.write(JSON.stringify(value));`
 // runNode runs the run.mjs in dir, which imports the emitted program beside it.
 func runNode(t *testing.T, dir string) (string, error) {
 	t.Helper()
-	output, err := exec.Command("node", filepath.Join(dir, "run.mjs")).CombinedOutput()
+	output, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	return string(output), err
 }

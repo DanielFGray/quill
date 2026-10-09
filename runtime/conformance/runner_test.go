@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
+	"quill/internal/testutil"
 	"testing"
 )
 
@@ -15,7 +15,7 @@ func TestJavaScriptRunnerChecksTheCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command("node", "runner.js")
+	command := testutil.NodeCommand(nil, "node", "runner.js")
 	command.Stdin = bytes.NewReader(corpus)
 	output, err := command.CombinedOutput()
 	if err != nil {

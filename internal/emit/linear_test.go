@@ -3,8 +3,8 @@ package emit
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"reflect"
 	"strings"
 	"testing"
@@ -36,7 +36,7 @@ process.stdout.write(JSON.stringify(result));`
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", "--stack-size=20000", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", "--stack-size=20000", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -104,7 +104,7 @@ process.stdout.write(JSON.stringify({ length: got.length, first: got[0], last: g
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
@@ -139,7 +139,7 @@ process.stdout.write(JSON.stringify(got));`
 	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("node", runner).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}

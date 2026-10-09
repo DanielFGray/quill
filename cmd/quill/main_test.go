@@ -3,8 +3,9 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -25,6 +26,41 @@ func TestBuildWritesEachModuleWithItsRuntimeImport(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(out, "j-do-failure.js.map")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckMatchesRegressOutcomes(t *testing.T) {
+	files, err := filepath.Glob("../../regress/*.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := regexp.MustCompile(`(?m)^-- outcome: (ACCEPTED|REJECTED)$`)
+	count := 0
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		match := outcome.FindSubmatch(source)
+		if match == nil {
+			continue
+		}
+		count++
+		err = check([]string{file}, false)
+		wantError := string(match[1]) == "REJECTED"
+		if (err != nil) != wantError {
+			t.Errorf("check(%s) error = %v, want rejected=%t", filepath.Base(file), err, wantError)
+		}
+	}
+	if count == 0 {
+		t.Fatal("no regress files declare an outcome")
+	}
+}
+
+func TestCheckDiagnosticIncludesSourceLineAndCaret(t *testing.T) {
+	err := check([]string{"../../testdata/g-rejected.quill"}, false)
+	if err == nil || !strings.Contains(err.Error(), "g-rejected.quill:21:8: S4") || !strings.Contains(err.Error(), "^") {
+		t.Fatalf("want positioned diagnostic, source line and caret, got %v", err)
 	}
 }
 
@@ -69,7 +105,7 @@ func TestBuildReportsParseDiagnosticForImportLikeText(t *testing.T) {
 	if err == nil {
 		t.Fatal("a malformed entry built successfully")
 	}
-	if !strings.Contains(err.Error(), "entry.quill") || strings.Contains(err.Error(), "phantom") {
+	if !strings.Contains(err.Error(), "entry.quill:2:") || strings.Contains(err.Error(), "import module not found") {
 		t.Fatalf("want the entry's parse diagnostic with no phantom module, got %v", err)
 	}
 }
@@ -215,7 +251,7 @@ func TestBuildNestedTransitiveModulesExecute(t *testing.T) {
 	if err := os.WriteFile(runner, []byte("import { run } from \"./entry.js\";\nconst exit = await run();\nconst [value, ok] = exit.value();\nif (!ok) { process.exit(1); }\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	combined, err := exec.Command("node", runner).CombinedOutput()
+	combined, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, combined)
 	}

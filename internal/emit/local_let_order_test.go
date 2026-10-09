@@ -2,8 +2,8 @@ package emit
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"testing"
 
 	"quill/internal/checker"
@@ -155,7 +155,7 @@ func TestLocalLetOverATopLevelDeclarationRuns(t *testing.T) {
 			"if (derive !== 42) throw new Error('want 42, got ' + derive);\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("node", runner).CombinedOutput(); err != nil {
+	if out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput(); err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, out, js)
 	}
 }

@@ -3,8 +3,8 @@ package emit
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"sort"
 	"strings"
 	"testing"
@@ -191,7 +191,7 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 				}
 				path = runner
 			}
-			cmd := exec.Command("node", path)
+			cmd := testutil.NodeCommand(nil, "node", path)
 			cmd.Dir = dir
 			out, err := cmd.CombinedOutput()
 			if err != nil {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"quill/internal/testutil"
 	"strings"
 	"testing"
 
@@ -117,7 +118,7 @@ func runBundleOutputIfNodeAvailable(t *testing.T, dir, bundle, want string) {
 	if err := os.WriteFile(path, []byte(bundle), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, path).CombinedOutput()
+	out, err := testutil.NodeCommand(nil, node, path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
