@@ -135,6 +135,7 @@ var productionCases = []productionCase{
 	{"P17c", "let rec go:Foldable<f> => f<int>=x->go(x)", "rec go=[Foldable<var(f)>]=>lambda(x,call(name(go),name(x)))"},
 	{"P17d", "let bounded count=n->if n==0 then 0 else count(n-1)", "bounded count=lambda(n,if(==(name(n),int(0)),int(0),call(name(count),-(name(n),int(1)))))"},
 	{"P17e", `test "alerts post" = 1`, `test "alerts post"=int(1)`},
+	{"P17f", `rejects "lacks mayRead" { 1 }`, `rejects "lacks mayRead"{int(1)}`},
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
 	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
@@ -215,8 +216,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 109 {
-		t.Fatalf("have %d cases, want 109", len(productionCases))
+	if len(productionCases) != 110 {
+		t.Fatalf("have %d cases, want 110", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1044,6 +1045,8 @@ func describeFile(file *syntax.File) string {
 			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
 		case *syntax.TestDecl:
 			parts = append(parts, "test "+strconv.Quote(d.Name)+"="+describeExpr(d.Body))
+		case *syntax.RejectsDecl:
+			parts = append(parts, "rejects "+strconv.Quote(d.Diagnostic)+"{"+describeExpr(d.Body)+"}")
 		case *syntax.ServiceDecl:
 			prefix := "service "
 			if d.Public {

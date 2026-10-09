@@ -154,11 +154,17 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		}
 		return p.readValueDecl(false, pubTok)
 	case LowerName:
-		if isTestHead(start, p.peek(1)) {
+		if isKeywordHead(start, testKeyword, p.peek(1)) {
 			if public {
 				return nil, p.fail("P17e TestDecl", "test cannot be marked pub")
 			}
 			return p.readTestDecl()
+		}
+		if isKeywordHead(start, rejectsKeyword, p.peek(1)) {
+			if public {
+				return nil, p.fail("P17f RejectsDecl", "rejects cannot be marked pub")
+			}
+			return p.readRejectsDecl()
 		}
 		return p.readValueDecl(public, pubTok)
 	case Let:
@@ -170,11 +176,33 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 	return nil, p.fail("P12 Decl", "start an import, service, type, error, signature, main, value, let rec or let bounded declaration")
 }
 
-// isTestHead reports whether a LowerName token starts P17e. The word is read by
-// its spelling and the StringLit after it: a ValueDecl or TypeSig needs `=` or
-// `:` there, so `test "name"` cannot be a value named test.
-func isTestHead(word, next Token) bool {
-	return word.Text == testKeyword && next.Kind == StringLit
+// isKeywordHead reports whether a LowerName token starts a declaration spelled
+// by keyword and followed by a StringLit (P17e, P17f). The word is read by its
+// spelling and the StringLit after it: a ValueDecl or TypeSig needs `=` or `:`
+// there, so `test "name"` cannot be a value named test.
+func isKeywordHead(word Token, keyword string, next Token) bool {
+	return word.Text == keyword && next.Kind == StringLit
+}
+
+// P17f RejectsDecl. The diagnostic string is read the way P17e reads its name, and
+// the body is an Expr between braces.
+func (p *parser) readRejectsDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	diagnostic, err := p.expect(StringLit, "P17f RejectsDecl")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(LBrace, "P17f RejectsDecl"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(RBrace, "P17f RejectsDecl"); err != nil {
+		return nil, err
+	}
+	return &RejectsDecl{Span: p.span(start), Diagnostic: escapes.Replace(diagnostic.Text[1 : len(diagnostic.Text)-1]), Body: body}, nil
 }
 
 // P17e TestDecl. The name is read the way P19b reads its path.
@@ -247,6 +275,9 @@ func (p *parser) readImportName() (ImportedName, *Diagnostic) {
 // testKeyword is the word P17e reads. It is a LowerName token, so a program may
 // still name a value `test`; the StringLit after it selects the declaration.
 const testKeyword = "test"
+
+// rejectsKeyword is the word P17f reads, read the same way as testKeyword.
+const rejectsKeyword = "rejects"
 
 const (
 	foreignKeyword  = "foreign"
@@ -2153,7 +2184,7 @@ func (p *parser) declarationHead() bool {
 	case Service, Type, Error, Main, Let, Import, Pub:
 		return true
 	case LowerName:
-		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon || isTestHead(p.token(), p.peek(1))
+		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon || isKeywordHead(p.token(), testKeyword, p.peek(1)) || isKeywordHead(p.token(), rejectsKeyword, p.peek(1))
 	}
 	return false
 }

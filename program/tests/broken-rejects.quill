@@ -1,0 +1,4 @@
+-- A must-not-compile test whose diagnostic is wrong. quill test prints its FAIL line and exits 1.
+add : (left: int, right: int) -> int = (a, b) -> a + b
+
+rejects "too few arguments" { add(1) }

@@ -2,6 +2,7 @@ package syntax_test
 
 import (
 	"fmt"
+	"hash/fnv"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -30,17 +31,29 @@ import (
 // localization finding. Known findings are pinned in
 // testdata/parse_fuzz_allow.txt; a finding not in that file fails the test.
 //
-// The loop uses a fixed seed, so one run reproduces. The set of edits it samples
-// depends on the corpus, so the allowlist is a snapshot of the corpus at the
-// time it was written (the same property as internal/checker's
-// enumerate-allow.txt). An edit that stays valid is not a failure: the parser
-// may accept a mutation because a single-token change legitimately rewrites one
-// program into another.
+// Each file has its own seed, derived from its cleaned path, so one run reproduces
+// and a file's edits depend only on that file: adding, removing or editing another
+// corpus file leaves them as they were. The allowlist keys are per-file stable for
+// the same reason. An edit that stays valid is not a failure: the parser may accept
+// a mutation because a single-token change legitimately rewrites one program into
+// another.
+//
+// The random edits are scaled to each file's size. A targeted pass follows them,
+// because a random edit rarely picks a delimiter: it deletes the closing delimiters
+// of each file and inserts opening ones at seeded positions. The delimiter class is
+// the one the random edits miss, and an edit that unbalances a delimiter is
+// reported at a later token.
 
 const (
-	// editCount is the number of sampled edits per run, well above the 200 the
-	// brief asks for.
-	editCount = 2000
+	// editTokens is the token count per random edit: a file gets one random edit
+	// per editTokens tokens, between editsMin and editsMax, so a large file is
+	// sampled more than a small one, and no file's count depends on another file.
+	editTokens = 12
+	editsMin   = 4
+	editsMax   = 40
+	// targetedCap caps each targeted pass per file: closing delimiters deleted,
+	// and opening delimiters inserted at seeded positions.
+	targetedCap = 6
 	// parseTimeout bounds one Parse call so a hang is reported, not waited on.
 	parseTimeout = 5 * time.Second
 	// maxFuzzBytes caps a fuzz input so the fuzz target stays bounded.
@@ -58,6 +71,10 @@ var insertables = []string{
 	"=", "->", "=>", ",", ":", ".", "|>", "..",
 	"x", "Foo", "1", "\"s\"", "true",
 }
+
+// openers are the opening delimiters the targeted pass inserts. An opener with no
+// closer is the edit that leaves a delimiter unbalanced until a later token.
+var openers = []string{"(", "{", "["}
 
 type corpusFile struct {
 	name   string
@@ -139,6 +156,32 @@ type parseOutcome struct {
 	panicked bool
 }
 
+// fileSeed is the sampler's seed for one corpus file. It hashes the cleaned path,
+// so the seed names the file and not its place in the corpus walk.
+func fileSeed(name string) uint64 {
+	h := fnv.New64a()
+	h.Write([]byte(filepath.Clean(name)))
+	return h.Sum64()
+}
+
+// insertAt returns f's source with text inserted before token i, and the line of
+// token i, which is the line the edit touches.
+func insertAt(f corpusFile, i int, text string) (source string, lo, hi int) {
+	at := f.tokens[i].Span.Start.Offset
+	line := f.tokens[i].Span.Start.Line
+	return f.source[:at] + " " + text + " " + f.source[at:], line, line
+}
+
+// editCount is the number of random edits a file of n tokens gets.
+func editCount(n int) int {
+	return min(max((n-1)/editTokens, editsMin), editsMax)
+}
+
+// isCloser reports whether a token closes a delimiter pair.
+func isCloser(k syntax.Kind) bool {
+	return k == syntax.RParen || k == syntax.RBrace || k == syntax.RBracket
+}
+
 // applyEdit builds the source of one one-token edit and reports the line range
 // it touched. delete removes a token; insert adds one; swap exchanges two
 // adjacent tokens. A swap touches two lines, so its range is [lo, hi]; the
@@ -155,10 +198,8 @@ func applyEdit(f corpusFile, i, op int, rng *rand.Rand) (source string, lo, hi i
 		source = f.source[:t.Span.Start.Offset] + f.source[t.Span.End.Offset:]
 		return source, t.Span.Start.Line, t.Span.Start.Line, true
 	case 1: // insert a token before token i
-		ins := insertables[rng.IntN(len(insertables))]
-		at := toks[i].Span.Start.Offset
-		source = f.source[:at] + " " + ins + " " + f.source[at:]
-		return source, toks[i].Span.Start.Line, toks[i].Span.Start.Line, true
+		source, lo, hi = insertAt(f, i, insertables[rng.IntN(len(insertables))])
+		return source, lo, hi, true
 	case 2: // swap token i with token i+1
 		if i+1 >= real {
 			return "", 0, 0, false
@@ -250,39 +291,27 @@ func generatedSeeds(tb testing.TB) []string {
 
 func TestParserEditLocalization(t *testing.T) {
 	corpus := loadCorpus(t)
-	rng := rand.New(rand.NewPCG(1, 2))
-	stillValid, near, far := 0, 0, 0
+	stillValid, near, far, sampled := 0, 0, 0, 0
 	var farCases []farCase
-	for n := 0; n < editCount; n++ {
-		var f corpusFile
-		for {
-			f = corpus[rng.IntN(len(corpus))]
-			if len(f.tokens) >= 2 {
-				break
-			}
-		}
-		real := len(f.tokens) - 1
-		i := rng.IntN(real)
-		op := rng.IntN(3)
-		source, lo, hi, ok := applyEdit(f, i, op, rng)
-		if !ok {
-			continue
-		}
+	// check parses one edited source and records where its diagnostics land: a
+	// diagnostic within two lines of the edit is near, any other is a finding.
+	check := func(f corpusFile, op string, i int, source string, lo, hi int) {
+		sampled++
 		diags, panicked, hung := parseGuarded(f.name, source)
 		if panicked {
-			t.Fatalf("%s: %s of token %d panicked the parser", f.name, opNames[op], i)
+			t.Fatalf("%s: %s of token %d panicked the parser", f.name, op, i)
 		}
 		if hung {
-			t.Fatalf("%s: %s of token %d did not terminate", f.name, opNames[op], i)
+			t.Fatalf("%s: %s of token %d did not terminate", f.name, op, i)
 		}
 		for _, d := range diags {
 			if !spanInside(d, len(source)) {
-				t.Fatalf("%s: %s of token %d: span outside the file: %s", f.name, opNames[op], i, d.Error())
+				t.Fatalf("%s: %s of token %d: span outside the file: %s", f.name, op, i, d.Error())
 			}
 		}
 		if len(diags) == 0 {
 			stillValid++
-			continue
+			return
 		}
 		for _, d := range diags {
 			line := d.Token.Span.Start.Line
@@ -292,9 +321,42 @@ func TestParserEditLocalization(t *testing.T) {
 			}
 			far++
 			farCases = append(farCases, farCase{
-				file: f.name, editLine: lo, op: opNames[op],
+				file: f.name, editLine: lo, op: op,
 				diagLine: line, prod: d.Production,
 			})
+		}
+	}
+	for _, f := range corpus {
+		if len(f.tokens) < 2 {
+			continue
+		}
+		real := len(f.tokens) - 1
+		rng := rand.New(rand.NewPCG(1, fileSeed(f.name)))
+		for n := 0; n < editCount(len(f.tokens)); n++ {
+			i := rng.IntN(real)
+			op := rng.IntN(3)
+			if source, lo, hi, ok := applyEdit(f, i, op, rng); ok {
+				check(f, opNames[op], i, source, lo, hi)
+			}
+		}
+		// The targeted pass: the first closing delimiters are deleted, and opening
+		// delimiters are inserted at seeded positions. These are the edits that
+		// unbalance a delimiter, the class the random pass reaches least often.
+		deleted := 0
+		for i := 0; i < real && deleted < targetedCap; i++ {
+			if !isCloser(f.tokens[i].Kind) {
+				continue
+			}
+			deleted++
+			if source, lo, hi, ok := applyEdit(f, i, 0, nil); ok {
+				check(f, opNames[0], i, source, lo, hi)
+			}
+		}
+		targeted := rand.New(rand.NewPCG(2, fileSeed(f.name)))
+		for n := 0; n < targetedCap; n++ {
+			i := targeted.IntN(real)
+			source, lo, hi := insertAt(f, i, openers[targeted.IntN(len(openers))])
+			check(f, opNames[1], i, source, lo, hi)
 		}
 	}
 	sort.Slice(farCases, func(a, b int) bool { return farCases[a].key() < farCases[b].key() })
@@ -304,7 +366,7 @@ func TestParserEditLocalization(t *testing.T) {
 			t.Errorf("new localization finding: %s", c.key())
 		}
 	}
-	t.Logf("edits=%d stillValid=%d near=%d far=%d", editCount, stillValid, near, far)
+	t.Logf("edits=%d stillValid=%d near=%d far=%d", sampled, stillValid, near, far)
 	for _, c := range farCases {
 		t.Logf("far: %s", c.key())
 	}

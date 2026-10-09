@@ -925,7 +925,10 @@ module under test or in a sibling file. A production build emits neither
    passes when the checker rejects the braced code with a diagnostic that contains the
    text. It tests the facts, preconditions and refinements themselves: the claim that
    `file.readFile` needs `mayRead` holds only if the compiler refuses the call without
-   it. `program/showcase` holds the same idea for whole files.
+   it. `program/showcase` holds the same idea for whole files. The braces are checked
+   as a top-level value, with no requires clause in scope, so a call that a function
+   body may make under its own `requires` is reported as unproven there; each form
+   costs one extra check of the file set.
 7. <a id="coverage"></a>**Coverage counts proofs.** The report for a module lists each
    refinement, precondition and property as `proved`, `tested n` or `neither`. A line
    count says what ran; this says what is known.

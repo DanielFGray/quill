@@ -194,6 +194,21 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		}
 		programs[path] = program
 	}
+	// A rejects form is decided after every module is checked, because each
+	// verdict is a check of the whole file set on a probe copy. Every module in
+	// order has a program, including one whose own check failed, so every form
+	// gets a verdict. The module's own diagnostics are returned with the verdicts,
+	// and the callers that run tests stop at those diagnostics before any verdict
+	// is read.
+	for _, path := range order {
+		program := programs[path]
+		forms := rejectsTests(files, path, diagnostics)
+		if len(forms) == 0 {
+			continue
+		}
+		program.Tests = append(program.Tests, forms...)
+		sortTestsBySource(program.Tests)
+	}
 	return programs, diagnostics
 }
 

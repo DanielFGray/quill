@@ -10,9 +10,9 @@ import (
 
 // The wasm entry returns the JSON encoding of inspect.Compile's Result, so this
 // test compares the CLI's diagnostics with that encoding, computed natively. It
-// does not run the wasm module, and no test here calls the quillCompile export.
-// playground/src/compiler/contract.test.ts decodes a hand-written sample of the
-// response schema; it does not call the real export.
+// does not run the wasm module. playground/src/compiler/wasm-parity.test.ts
+// calls the real quillCompile export against fixtures that
+// TestWasmParityFixturesMatchNativeCompile keeps current.
 func TestCheckJSONDiagnosticsMatchInspectCompile(t *testing.T) {
 	entries, err := filepath.Glob("../../regress/*.quill")
 	if err != nil {

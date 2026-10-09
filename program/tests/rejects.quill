@@ -1,0 +1,8 @@
+-- Must-not-compile tests. Run with: quill test -runtime runtime/js/index.js program/tests/rejects.quill
+add : (left: int, right: int) -> int = (a, b) -> a + b
+
+-- The braces are checked, and the checker rejects them with this diagnostic, so the test passes.
+rejects "missing argument right" { add(1) }
+
+-- Code the checker accepts is an ordinary test.
+test "accepted code runs" = expect(add(1, 2) == 3)

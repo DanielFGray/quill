@@ -234,10 +234,16 @@ type Binding struct {
 // Test is one checked P17e declaration. Value is an Effect with empty
 // requirements and a unit value (S24). A production build never emits it; a test
 // build emits it as an exported Effect the runner executes.
+// A Test is one test declaration or rejects form. A test carries its checked body
+// in Value. A rejects form has no Value: its braced code is never emitted, and its
+// verdict is decided at check time and carried in Failure, where "" means it
+// passed and any other text is the message the test fails with.
 type Test struct {
-	Name  string
-	Type  types.Type
-	Value Expr
+	Name    string
+	Span    syntax.Span
+	Type    types.Type
+	Value   Expr
+	Failure string
 }
 
 // ImportRef records one P19b for the emitter.
@@ -1936,6 +1942,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	for i := range program.Tests {
+		if program.Tests[i].Value == nil {
+			continue
+		}
 		c.resolveTypes(program.Tests[i].Value)
 		c.elaborateDictionaries(program.Tests[i].Value, nil)
 	}
@@ -1979,7 +1988,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
 		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
 	}
-	return Test{Name: d.Name, Type: c.u.Resolve(t), Value: e}
+	return Test{Name: d.Name, Span: d.Span, Type: c.u.Resolve(t), Value: e}
 }
 
 // hostContract is what main still needs after every provide around it and
@@ -2371,7 +2380,9 @@ func (p *Program) expressionRoots() []Expr {
 		}
 	}
 	for _, test := range p.Tests {
-		roots = append(roots, test.Value)
+		if test.Value != nil {
+			roots = append(roots, test.Value)
+		}
 	}
 	return roots
 }

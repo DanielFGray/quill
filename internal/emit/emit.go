@@ -630,13 +630,19 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 
 // emitTests writes each test as `export const $testN = <effect>`, then the list
 // `$tests` the runner reads, in source order. A Quill name cannot start with `$`,
-// so these names never collide with a binding of the program.
+// so these names never collide with a binding of the program. A rejects form has
+// no Value: its effect is the verdict the checker decided, and its braced code is
+// not written.
 func (e *emitter) emitTests(tests []checker.Test) {
 	entries := make([]string, len(tests))
 	for i, test := range tests {
 		name := "$test" + strconv.Itoa(i)
 		e.str("\n")
-		e.str(e.bindingText(checker.Binding{Name: name, Type: test.Type, Value: test.Value}))
+		if test.Value == nil {
+			e.str("export const " + name + " = " + e.verdict(test.Failure) + ";\n")
+		} else {
+			e.str(e.bindingText(checker.Binding{Name: name, Type: test.Type, Value: test.Value}))
+		}
 		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
 	}
 	e.str("\nexport const $tests = [\n")
@@ -644,6 +650,16 @@ func (e *emitter) emitTests(tests []checker.Test) {
 		e.str(entry)
 	}
 	e.str("];\n")
+}
+
+// verdict is the effect of a rejects form whose result the checker decided. It is
+// Succeed when the form passed, and otherwise Fail with the message as an
+// ExpectFailed error, the shape expect lowers to.
+func (e *emitter) verdict(failure string) string {
+	if failure == "" {
+		return e.use("Succeed") + "(null)"
+	}
+	return e.use("Fail") + "({ _tag: \"ExpectFailed\", message: " + strconv.Quote(failure) + " })"
 }
 
 // binding emits `export const name = <expr>;`. A call initializer carries the

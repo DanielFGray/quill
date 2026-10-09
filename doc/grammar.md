@@ -16,8 +16,8 @@ the design record, `doc/design.md`.
 
 A quoted word followed by `~` is a contextual word: the grammar reads it as a
 keyword where it stands, and it is also a LowerName everywhere a LowerName is
-allowed. `"test"~` is the only one. The mark is for the test harness, which must
-not treat a valid name as an invalid input.
+allowed. `"test"~` and `"rejects"~` are the only ones. The mark is for the test
+harness, which must not treat a valid name as an invalid input.
 
 Production numbers are stable labels, not reading order. The lexical block is
 P1-P10, declarations P11-P19, types P20-P29, expressions P30-P50. P51 names the
@@ -239,7 +239,7 @@ Two consequences, and both shrink the grammar instead of growing it:
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
-                    | RecDecl | BoundedDecl | TestDecl
+                    | RecDecl | BoundedDecl | TestDecl | RejectsDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
@@ -265,6 +265,7 @@ P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
 P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
 P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Expr
 P17e TestDecl      ::= "test"~ StringLit "=" Expr
+P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
@@ -1283,6 +1284,14 @@ S25  `expect(c)` takes one argument, a bool. Its type is Effect<{}, ExpectFailed
      failing test names the claim that broke. `expect` is a call only: a bare
      `expect` with no call is refused. A local binding named `expect` shadows
      the builtin, as it does for `ok` and `err`.
+S26  A `rejects "diagnostic" { e }` declaration passes when the checker reports at
+     least one diagnostic for the braced code whose message contains the string
+     `diagnostic`. A diagnostic counts for the form when the module alone does not
+     report it, so a diagnostic at another declaration's span still counts. Otherwise
+     it fails, with the message "the code was accepted" when the checker reports
+     nothing for the braces, or "got" followed by the messages it did report. The
+     braced Expr is checked alone, as a value of the module's scope, and is never
+     emitted.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -1713,3 +1722,60 @@ Every existing declaration keeps its derivation. Section 3's P12 gains one
 alternative, and no existing witness reaches it. The `test` form has no
 recursive alternative and no `pub` variant, so the oracle in
 `internal/syntax/grammar_oracle_test.go` finds no new ambiguity with P17 or P17a.
+
+## 20. Derivation record: `rejects` declarations
+
+Checked before applying P17f, against the grammar as it stood. The form is
+`rejects "diagnostic" { Expr }`, a declaration whose diagnostic is a string and whose body is
+one expression between braces. Its first two tokens are a LowerName spelled
+`rejects` and a StringLit, the same contextual head as `test` (P17e), so
+`rejects` is not a reserved word.
+
+### Witness and derivation
+
+Witness: `rejects "mayRead" { file.readFile("ann", "notes.txt") }`
+
+1. P11 File → P12 Decl → P17f RejectsDecl.
+2. P17f reads the LowerName `rejects`, then StringLit `"mayRead"` (P6), then `{`.
+3. Expr → `file.readFile("ann", "notes.txt")`, by the existing expression
+   productions.
+4. `}` closes the form.
+
+Termination: P17f recurses into Expr only, as P17e does, so the nesting bound is
+the one the expression parser already has. P17f adds no production that reaches
+Decl again.
+
+### Why the witness selects P17f and nothing else
+
+P17 ValueDecl and P17a TypeSig need LowerName followed by `=` or `:`. The second
+token here is a StringLit, so neither derives the witness. P17e needs `"test"`
+as the word, so it does not match `rejects`. No other alternative of P12 begins
+with LowerName StringLit.
+
+The reverse case is unchanged: `rejects = 1` and `rejects: int` still derive P17
+and P17a, because `=` and `:` are not StringLit.
+
+### Why the body ends at `}`
+
+`}` cannot begin or continue an Expr, so the expression parser stops before it
+and P17f reads the closing brace. The body's own braces, such as a record
+literal, close inside the body and do not end the form.
+
+### Why `rejects` is marked `"rejects"~`
+
+As with `test`, the mark records that the word is a LowerName wherever a name is
+allowed. Without it the grammar would present `rejects` as reserved, and the
+oracle would reject the valid declaration `rejects = 1`. The parser does not read
+the mark.
+
+### `pub` is refused
+
+A rejects form binds no name, so a `pub` prefix has nothing to export. The parser
+refuses `pub rejects`, as it refuses `pub test`.
+
+### What this does not break
+
+Every existing declaration keeps its derivation. Section 3's P12 gains one
+alternative, and no existing witness reaches it. The form has no `pub` variant and
+no recursive alternative, so the oracle in `internal/syntax/grammar_oracle_test.go`
+finds no new ambiguity with P17, P17a or P17e.

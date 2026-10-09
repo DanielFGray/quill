@@ -96,6 +96,7 @@ it measurably serves those two (design.md#speed-and-size-first).
 ## Go specifics
 
 - `gofmt -l <pkg>` prints nothing, and `go vet ./...` passes, before you report.
+- After adding a regress case, run `go run ./cmd/quill-features -o doc/features.md`, then `script/safe-go-test.sh ./cmd/quill-features/...` (under 2 seconds) to confirm the table is current before the full gate.
 - Tests run through `script/safe-go-test.sh`, which explains why in its header.
 - `go.mod` is shared. Create it once; if it exists, leave it. It is four lines.
 

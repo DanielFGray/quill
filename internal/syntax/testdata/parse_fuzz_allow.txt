@@ -2,15 +2,54 @@
 #
 # A key is "<file>:<edit-line> <op> -> line <diag-line> (<production>)". The test
 # fails when a finding is not listed here, so a newly introduced far diagnostic is
-# a regression and a fixed finding forces this list smaller only after a human
+# a regression and a fixed finding makes this list smaller only after a human
 # removes the stale line.
 #
-# Every entry below is the same root cause: an edit that unbalances a delimiter
-# (deleting a closing `}` or inserting an opening `(`) leaves the parser scanning
-# forward for the matching token, and it reports the error at a later token,
-# several lines from the edit. The error is real (the program is rejected); only
-# its location is poor. Filed as one bug task; do not fix parse.go in this task.
-
-../../program/geometry/tiling.quill:124 delete -> line 127 (P33 Match)
-../../regress/emit-effect-through-generic.quill:17 insert -> line 22 (P41 Args)
-../../regress/linear-array-workers.quill:62 delete -> line 67 (P33 Match)
+# Two classes are listed. The first is the delimiter class: an edit that unbalances a delimiter is
+# reported at a later token, several lines past the edit. The edits are a closing
+# delimiter deleted, or an opening delimiter inserted. The parser's error is real;
+# only its location is poor, and the fix belongs to the parser, not to this list.
+# The second class is a deleted operator or operand (`==`, a number) that leaves an
+# expression open across the line break; the parser reports it at the next declaration.
+# Its fix belongs to the parser too.
+#
+# The keys are per-file stable. The test seeds each corpus file's edits from its
+# cleaned path (fileSeed in fuzz_parse_test.go), so a key names the same edit
+# whatever other files the corpus holds. Re-pin this list only when the sampling
+# itself changes, and review each new key: it must belong to one of the two classes above.
+../../program/compiler/types/lemmas/closure.quill:20 delete -> line 23 (P41 Args)
+../../program/compiler/types/lemmas/closure.quill:35 insert -> line 39 (P52 Array)
+../../program/compiler/types/lemmas/unifier.quill:138 insert -> line 157 (P52 Array)
+../../program/compiler/types/lemmas/unifier.quill:40 delete -> line 44 (P18 BracedFields)
+../../program/compiler/types/lemmas/unifier.quill:45 delete -> line 48 (P18 BracedFields)
+../../program/compiler/types/lemmas/unifier.quill:49 delete -> line 52 (P18 BracedFields)
+../../program/compiler/types/recursion_probes.quill:51 insert -> line 55 (P45 Paren)
+../../program/compiler/types/recursion_probes.quill:6 delete -> line 9 (P41 Args)
+../../program/geometry/lorentz-applied.quill:18 delete -> line 21 (P18 BracedFields)
+../../program/geometry/lorentz-applied.quill:9 delete -> line 13 (P18 BracedFields)
+../../program/geometry/lorentz.quill:18 delete -> line 21 (P18 BracedFields)
+../../program/geometry/lorentz.quill:9 delete -> line 13 (P18 BracedFields)
+../../program/geometry/seed.quill:11 delete -> line 14 (P18 BracedFields)
+../../program/geometry/seed.quill:29 delete -> line 34 (P41 Args)
+../../program/geometry/seed.quill:76 insert -> line 92 (P52 Array)
+../../program/geometry/tiling.quill:133 insert -> line 140 (P45 Paren)
+../../program/geometry/tiling.quill:190 insert -> line 193 (P42 BracedPayload)
+../../program/geometry/tiling.quill:36 delete -> line 39 (P18 BracedFields)
+../../program/geometry/tiling.quill:45 delete -> line 49 (P18 BracedFields)
+../../program/protocols/core.quill:124 delete -> line 127 (P41 Args)
+../../program/showcase/facts.quill:22 insert -> line 27 (P52 Array)
+../../program/showcase/shipper.quill:16 delete -> line 19 (P18 BracedFields)
+../../program/showcase/types.quill:15 delete -> line 18 (P33 Match)
+../../program/tests/rejects.quill:5 delete -> line 8 (P17f RejectsDecl)
+../../regress/apply-newline.quill:13 insert -> line 17 (P41 Args)
+../../regress/array-refutable-elements.quill:16 insert -> line 21 (P52 Array)
+../../regress/effect-mutual-recursion.quill:7 insert -> line 12 (P45 Paren)
+../../regress/effect-value-positions.quill:31 insert -> line 35 (P41 Args)
+../../regress/emit-constructor-field-collision.quill:14 delete -> line 17 (P18 BracedFields)
+../../regress/fact-compose-chain.quill:21 insert -> line 26 (P45 Paren)
+../../regress/fact-compose-variant4-rejected.quill:17 delete -> line 20 (P41 Args)
+../../regress/fact-compose-variant4-rejected.quill:17 insert -> line 20 (P52 Array)
+../../regress/linear-array-workers.quill:68 insert -> line 73 (P52 Array)
+../../regress/service-default-build-root-context.quill:21 insert -> line 25 (P45 Paren)
+../../program/compiler/types/lemmas/unifier.quill:57 delete -> line 62 (P17 ValueDecl)
+../../program/geometry/tiling.quill:174 delete -> line 179 (P12 Decl)

@@ -68,6 +68,15 @@ type TestDecl struct {
 	Name string
 	Body Expr
 }
+
+// RejectsDecl is P17f: `rejects "diagnostic" { Expr }`. The braced Expr must fail
+// to check with a diagnostic whose message contains the string. Like a test it
+// binds no name, and a production build emits none of it.
+type RejectsDecl struct {
+	Span       Span
+	Diagnostic string
+	Body       Expr
+}
 type TypeSig struct {
 	Span        Span
 	Public      bool
@@ -282,6 +291,7 @@ func (*ValueDecl) declaration()          {}
 func (*RecDecl) declaration()            {}
 func (*MainDecl) declaration()           {}
 func (*TestDecl) declaration()           {}
+func (*RejectsDecl) declaration()        {}
 func (*TypeSig) declaration()            {}
 func (*ServiceDecl) declaration()        {}
 func (*TypeDecl) declaration()           {}
