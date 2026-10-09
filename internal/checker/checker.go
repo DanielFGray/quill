@@ -53,8 +53,44 @@ type Name struct {
 	ExprInfo
 	Text           string
 	Representation Representation // set when Text names a constructor
-	Intrinsic      string
+	Declaration    DeclarationID
+	Intrinsic      Intrinsic
 }
+
+// DeclarationID identifies the module that introduced one global name.
+type DeclarationID struct {
+	Module string
+	Name   string
+}
+
+type Intrinsic uint8
+
+const (
+	NoIntrinsic Intrinsic = iota
+	OkIntrinsic
+	ErrIntrinsic
+	AcquireReleaseIntrinsic
+)
+
+const coreModule = "<core>"
+
+var (
+	coreOK             = DeclarationID{Module: coreModule, Name: "ok"}
+	coreErr            = DeclarationID{Module: coreModule, Name: "err"}
+	coreProof          = DeclarationID{Module: coreModule, Name: "proof"}
+	coreAcquireRelease = DeclarationID{Module: coreModule, Name: "acquireRelease"}
+)
+
+var (
+	CoreArrayDeclarationID = DeclarationID{Module: coreModule, Name: "Array"}
+	CoreMapDeclarationID   = DeclarationID{Module: coreModule, Name: "Map"}
+	CoreRefDeclarationID   = DeclarationID{Module: coreModule, Name: "Ref"}
+	CoreSeqDeclarationID   = DeclarationID{Module: coreModule, Name: "Seq"}
+	CoreTrueDeclarationID  = DeclarationID{Module: coreModule, Name: "true"}
+	CoreFalseDeclarationID = DeclarationID{Module: coreModule, Name: "false"}
+	PreludeOptionDeclID    = DeclarationID{Module: "prelude.quill", Name: "Option"}
+)
+
 type Literal struct {
 	ExprInfo
 	Value string
@@ -355,7 +391,8 @@ type Checker struct {
 	constructors            map[string]constructor
 	typeParams              map[string][]types.Param
 	typeOwners              map[string]string
-	names                   map[string]bool
+	identities              map[string]DeclarationID
+	shadowableCore          map[DeclarationID]bool
 	signatures              map[string]types.Type
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
@@ -438,7 +475,7 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 func newChecker(file string) *Checker {
 	return &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, names: map[string]bool{}, signatures: map[string]types.Type{},
+		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames: map[string]bool{}, seededImports: map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
@@ -1346,9 +1383,13 @@ func (c *Checker) seqType(element types.Type) types.Type {
 	return types.Apply{Con: types.NewCon("Seq", types.Param{Name: "a"}), Args: []types.Type{element}}
 }
 func (c *Checker) installBuiltins() {
+	for _, name := range []string{"Ref", "Map", "Array", "Seq", "ok", "err", "proof", "Exit", "acquireRelease", "true", "false"} {
+		id := DeclarationID{Module: coreModule, Name: name}
+		c.identities[name] = id
+		c.shadowableCore[id] = name == "ok" || name == "err" || name == "acquireRelease"
+	}
 	refParameter := types.Param{}
 	c.typeParams["Ref"] = []types.Param{refParameter}
-	c.names["Ref"] = true
 	refType := func(value types.Type) types.Type {
 		return types.Apply{Con: types.NewCon("Ref", refParameter), Args: []types.Type{value}}
 	}
@@ -1362,7 +1403,6 @@ func (c *Checker) installBuiltins() {
 	))
 	keyParameter, valueParameter := types.Param{}, types.Param{}
 	c.typeParams["Map"] = []types.Param{keyParameter, valueParameter}
-	c.names["Map"] = true
 	key, value := c.freshType(), c.freshType()
 	table := types.Apply{Con: types.NewCon("Map", keyParameter, valueParameter), Args: []types.Type{key, value}}
 	c.env["Map"] = types.Record(types.Row(
@@ -1388,7 +1428,6 @@ func (c *Checker) installBuiltins() {
 	arrayElement, mapped, arrayAccumulator := c.freshType(), c.freshType(), c.freshType()
 	array := types.ArrayOf(arrayElement)
 	c.typeParams[types.Array.Name] = types.Array.Params
-	c.names[types.Array.Name] = true
 	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
 	// Array.at carries a precondition on its function type (design.md#preconditions):
 	// the index must be in bounds. The predicate names the two parameters, so an
@@ -1417,23 +1456,19 @@ func (c *Checker) installBuiltins() {
 	seqElement, seqAccumulator := c.freshType(), c.freshType()
 	seq := c.seqType(seqElement)
 	c.typeParams["Seq"] = []types.Param{{Name: "a"}}
-	c.names["Seq"] = true
 	c.env["Seq"] = types.Record(types.Row(
 		types.Entry{Label: "fold", Type: types.Function([]types.Type{seq, seqAccumulator, types.Function([]types.Type{seqAccumulator, seqElement}, seqAccumulator)}, seqAccumulator)},
 	))
 	a := c.freshType()
 	c.env["ok"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
-	// proof is the value that builds a Proof<P> where P is known (design.md#proof-values).
-	// It is a unit value; the checker holds it to the fact at the flow point. It
-	// is reserved so a declaration cannot shadow it.
-	c.names["proof"] = true
+	// The core proof identity is a unit value. Name resolution turns it into a
+	// literal only while the global name still resolves to this declaration.
 	// err is a language item whose error row depends on its argument. It has no
 	// first-class type, so only a direct call can resolve to the intrinsic.
 	resource := c.freshType()
 	r, e := c.freshRow(), c.freshRow()
 	exit := types.Apply{Con: types.NewCon("Exit", types.Param{}), Args: []types.Type{c.freshType()}}
 	c.typeParams["Exit"] = []types.Param{{}}
-	c.names["Exit"] = true
 	acquire := types.EffectOf(types.Record(r), e, resource)
 	release := types.Function([]types.Type{resource, exit}, types.EffectOf(types.Record(r), e, types.Unit))
 	c.env["acquireRelease"] = types.Function([]types.Type{acquire, release}, acquire)
@@ -1459,9 +1494,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	// First pass installs names and constructor shapes, allowing forward references.
 	for _, d := range file.Declarations {
+		origin := c.declarationOrigin(d)
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			c.typeParams[d.Name] = d.Params
 			c.typeOwners[d.Name] = c.file
 			c.adtNames[d.Name] = true
@@ -1474,7 +1510,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			for _, ctor := range d.Constructors {
 				if !d.Record || ctor.Name != d.Name {
-					c.declare(ctor.Name, ctor.Span)
+					c.declare(ctor.Name, ctor.Span, origin)
 				}
 				seenFields := map[string]bool{}
 				for _, field := range ctor.Fields {
@@ -1485,7 +1521,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 			}
 		case *syntax.ErrorDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			c.adtNames[d.Name] = true
 			seenFields := map[string]bool{}
 			for _, field := range d.Fields {
@@ -1511,7 +1547,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[name] = true
 			}
 		case *syntax.RefinedDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			c.typeParams[d.Name] = d.Params
 			seenParams := map[string]bool{}
 			for _, p := range d.Params {
@@ -1527,20 +1563,20 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{refined}})},
 			))
 		case *syntax.ValueDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
 		case *syntax.RecDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
 		case *syntax.MainDecl:
-			c.declare("main", d.Span)
+			c.declare("main", d.Span, origin)
 			c.rememberWrittenAliases("main", d.Type)
 		case *syntax.ServiceDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			serviceType := c.expandAliases(d.Type)
 			_, valid := serviceSurface(serviceType)
 			if !valid {
@@ -1564,9 +1600,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 			}
 		case *syntax.ForeignDecl:
-			c.foreign = append(c.foreign, c.bindForeignDecl(d)...)
+			c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
 		case *syntax.ProtocolDecl:
-			c.declare(d.Name, d.Span)
+			c.declare(d.Name, d.Span, origin)
 			c.protocols[d.Name] = protocolInfo{declaration: d, owner: c.file}
 		case *syntax.ImplementDecl:
 			// Implementations do not introduce value names. Their semantic
@@ -2235,7 +2271,7 @@ func isSeqFold(program *Program, call *Call) bool {
 		return false
 	}
 	base, ok := sel.Value.(*Name)
-	return ok && base.Text == "Seq" && sel.Field == "fold"
+	return ok && base.Declaration == CoreSeqDeclarationID && sel.Field == "fold"
 }
 
 // walkChecked visits every node of every binding and method value, with its
@@ -2521,11 +2557,19 @@ func serviceSurfaceType(methods []types.Entry) types.Type {
 	}
 	return types.Record(row)
 }
-func (c *Checker) declare(name string, span syntax.Span) {
-	if c.names[name] {
+func (c *Checker) declare(name string, span syntax.Span, module string) {
+	if existing, ok := c.identities[name]; ok && !c.shadowableCore[existing] {
 		c.report(span, name, "S7: duplicate declaration", nil, nil)
 	}
-	c.names[name] = true
+	id := DeclarationID{Module: module, Name: name}
+	c.identities[name] = id
+}
+
+func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
+	if syntax.IsPreludeDeclaration(declaration) {
+		return "prelude.quill"
+	}
+	return c.file
 }
 
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
@@ -2917,34 +2961,29 @@ func declarationTypes(d syntax.Decl) []types.Type {
 	return nil
 }
 
-// isBuiltinErrCall reports whether a call's callee is the un-shadowed builtin
-// err: a bare name spelled "err" that neither a local binding nor a top-level
-// declaration has taken over. The special E-row rule applies only here, because a
-// shadowed err is an ordinary function and its call must use its own type.
+// isBuiltinErrCall reports whether the callee resolves to the core err identity.
 func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding) bool {
 	name, ok := fn.(*syntax.Name)
-	if !ok || name.Text != "err" {
+	if !ok {
 		return false
 	}
-	if _, shadowed := local["err"]; shadowed {
+	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	return !c.names["err"]
+	return c.identities[name.Text] == coreErr
 }
 
-func (c *Checker) intrinsicName(name string, local map[string]localBinding) string {
-	switch name {
-	case "ok", "acquireRelease":
+func intrinsicFor(id DeclarationID) Intrinsic {
+	switch id {
+	case coreOK:
+		return OkIntrinsic
+	case coreErr:
+		return ErrIntrinsic
+	case coreAcquireRelease:
+		return AcquireReleaseIntrinsic
 	default:
-		return ""
+		return NoIntrinsic
 	}
-	if c.names[name] {
-		return ""
-	}
-	if _, shadowed := local[name]; shadowed {
-		return ""
-	}
-	return name
 }
 
 // headName is the label an err's error row takes for its argument's resolved
@@ -3115,19 +3154,20 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
 				typ, _ := c.instantiateConstructor(con)
-				return &Name{ExprInfo: info(typ), Text: n.Text, Representation: con.repr}
+				return &Name{ExprInfo: info(typ), Text: n.Text, Declaration: c.identities[n.Text], Representation: con.repr}
 			}
 		}
 		if b, ok := local[n.Text]; ok {
 			c.bindings[n] = b.id
 			return &Name{ExprInfo: info(b.typ), Text: n.Text}
 		}
-		if n.Text == "proof" {
+		declaration := c.identities[n.Text]
+		if declaration == coreProof {
 			// proof is a unit value; the flow point holds it to the fact of any
 			// Proof<P> type it meets (design.md#proof-values).
 			return &Literal{ExprInfo: info(types.Unit), Value: ""}
 		}
-		if n.Text == "err" && !c.names["err"] {
+		if declaration == coreErr {
 			c.report(n.Span, n.Text, "err-as-a-value: err can only be called directly as err(error)", nil, nil)
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
@@ -3135,12 +3175,12 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
 				instance := c.u.InstantiateQualified(scheme)
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
-				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Intrinsic: c.intrinsicName(n.Text, local)}
+				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
 			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] && !c.open[n.Text] {
 				t = c.u.Instantiate(t)
 			}
-			return &Name{ExprInfo: info(t), Text: n.Text, Intrinsic: c.intrinsicName(n.Text, local)}
+			return &Name{ExprInfo: info(t), Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 		}
 		c.report(n.Span, n.Text, "unbound name", nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
@@ -3175,7 +3215,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			arg := c.infer(n.Arguments[0], local)
 			argType := c.u.Resolve(arg.Info().Type)
 			label := headName(argType)
-			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Intrinsic: "err"}
+			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Declaration: coreErr, Intrinsic: ErrIntrinsic}
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		fn := c.infer(n.Function, local)
@@ -3265,14 +3305,14 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				continue
 			}
 			var callbackBounds map[int]decider.Interval
-			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				if bounds, ok := c.closedRangeBounds(n.Arguments[0]); ok {
 					if callback := lambdaArgs[i]; callback != nil && len(callback.Parameters) == 2 {
 						callbackBounds = map[int]decider.Interval{1: bounds}
 					}
 				}
 			}
-			if i == 2 && isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
+			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				args[i] = c.inferExpectedWithBounds(arg, local, parameters[i], callbackBounds)
 			} else {
 				args[i] = c.inferExpected(arg, local, parameters[i])
@@ -3939,7 +3979,7 @@ func (c *Checker) markMutableCandidates(file *syntax.File) {
 			default:
 				continue
 			}
-			if !c.monomorphic[name] && (types.ContainsConstructor(typ, "Ref", "Map") || mutableCandidateExpr(body, c.monomorphic)) {
+			if !c.monomorphic[name] && (types.ContainsConstructor(typ, "Ref", "Map") || c.mutableCandidateExpr(body, c.monomorphic)) {
 				c.monomorphic[name] = true
 				changed = true
 			}
@@ -3947,45 +3987,45 @@ func (c *Checker) markMutableCandidates(file *syntax.File) {
 	}
 }
 
-func mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bool {
+func (c *Checker) mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bool {
 	switch expression := expression.(type) {
 	case *syntax.Name:
 		return candidates[expression.Text]
 	case *syntax.Lambda:
-		return mutableCandidateExpr(expression.Body, candidates)
+		return c.mutableCandidateExpr(expression.Body, candidates)
 	case *syntax.Call:
 		if selectExpr, ok := expression.Function.(*syntax.Select); ok {
-			if base, ok := selectExpr.Value.(*syntax.Name); ok && (base.Text == "Map" || base.Text == "Ref") && selectExpr.Field == "new" {
+			if base, ok := selectExpr.Value.(*syntax.Name); ok && (c.identities[base.Text] == CoreMapDeclarationID || c.identities[base.Text] == CoreRefDeclarationID) && selectExpr.Field == "new" {
 				return true
 			}
 		}
-		return mutableCandidateExpr(expression.Function, candidates)
+		return c.mutableCandidateExpr(expression.Function, candidates)
 	case *syntax.Construct:
 		for _, field := range expression.Fields {
-			if mutableCandidateExpr(field.Value, candidates) {
+			if c.mutableCandidateExpr(field.Value, candidates) {
 				return true
 			}
 		}
 	case *syntax.RecordExpr:
-		if mutableCandidateExpr(expression.Base, candidates) {
+		if c.mutableCandidateExpr(expression.Base, candidates) {
 			return true
 		}
 		for _, field := range expression.Fields {
-			if mutableCandidateExpr(field.Value, candidates) {
+			if c.mutableCandidateExpr(field.Value, candidates) {
 				return true
 			}
 		}
 	case *syntax.Select:
-		return mutableCandidateExpr(expression.Value, candidates)
+		return c.mutableCandidateExpr(expression.Value, candidates)
 	case *syntax.MatchExpr:
 		for _, arm := range expression.Arms {
-			if mutableCandidateExpr(arm.Body, candidates) {
+			if c.mutableCandidateExpr(arm.Body, candidates) {
 				return true
 			}
 		}
 	case *syntax.DoExpr:
 		if len(expression.Steps) > 0 {
-			return mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value, candidates)
+			return c.mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value, candidates)
 		}
 	}
 	return false
@@ -4138,13 +4178,13 @@ func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, b
 	return decider.Interval{Lo: lo.Lo, Hi: hi.Hi, HiOpen: true}, true
 }
 
-func isSeqFoldSyntax(expression syntax.Expr) bool {
+func (c *Checker) isSeqFoldSyntax(expression syntax.Expr) bool {
 	selection, ok := expression.(*syntax.Select)
 	if !ok {
 		return false
 	}
 	base, ok := selection.Value.(*syntax.Name)
-	return ok && base.Text == "Seq" && selection.Field == "fold"
+	return ok && c.identities[base.Text] == CoreSeqDeclarationID && selection.Field == "fold"
 }
 func fieldType(fields map[string]types.Type, name string) types.Type { return fields[name] }
 func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {

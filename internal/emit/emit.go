@@ -1990,22 +1990,22 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		if selected.ServiceLabel != "" {
 			return e.serviceCall(selected, args, stmts)
 		}
-		if base, isName := selected.Value.(*checker.Name); isName && !e.locals[base.Text] {
-			if base.Text == "Array" && selected.Field == "at" && len(args) == 2 {
+		if base, isName := selected.Value.(*checker.Name); isName {
+			if base.Declaration == checker.CoreArrayDeclarationID && selected.Field == "at" && len(args) == 2 {
 				values := e.callArgs(args, stmts)
 				return e.parenthesize(values[0]) + "[" + values[1] + "]"
 			}
-			if base.Text == "Ref" {
+			if base.Declaration == checker.CoreRefDeclarationID {
 				if text, ok := e.refCall(selected.Field, args, stmts); ok {
 					return text
 				}
 			}
-			if base.Text == "Map" {
+			if base.Declaration == checker.CoreMapDeclarationID {
 				if text, ok := e.mapCall(selected.Field, args, stmts); ok {
 					return text
 				}
 			}
-			if base.Text == "Seq" {
+			if base.Declaration == checker.CoreSeqDeclarationID {
 				if text, ok := e.seqCall(selected.Field, args, stmts); ok {
 					return text
 				}
@@ -2070,18 +2070,18 @@ func (e *emitter) callArgs(args []checker.Expr, stmts *[]string) []string {
 // intrinsicCall emits the calls whose heads name prelude or runtime
 // intrinsics: ok and err, the Ref operations, and the Map operations.
 // It reports whether the head was one of them.
-func (e *emitter) intrinsicCall(intrinsic string, call checker.Expr, args []checker.Expr, stmts *[]string, result types.Type) (string, bool) {
+func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, args []checker.Expr, stmts *[]string, result types.Type) (string, bool) {
 	switch intrinsic {
-	case "ok", "err":
+	case checker.OkIntrinsic, checker.ErrIntrinsic:
 		if len(args) == 1 {
 			values := e.callArgs(args, stmts)
 			runtimeName := "Succeed"
-			if intrinsic == "err" {
+			if intrinsic == checker.ErrIntrinsic {
 				runtimeName = "Fail"
 			}
 			return e.marked(e.use(runtimeName), call) + "(" + values[0] + ")", true
 		}
-	case "acquireRelease":
+	case checker.AcquireReleaseIntrinsic:
 		if len(args) == 2 {
 			values := e.callArgs(args, stmts)
 			return e.use("AcquireRelease") + "(" + values[0] + ", " + values[1] + ")", true
@@ -2679,21 +2679,21 @@ func (e *emitter) name(n *checker.Name) string {
 	if rewritten, ok := any(n).(*rewrittenName); ok {
 		return rewritten.text
 	}
-	switch n.Text {
-	case "Option":
+	switch n.Declaration {
+	case checker.PreludeOptionDeclID:
 		return e.useEmitter("option", "Option")
-	case "Array":
+	case checker.CoreArrayDeclarationID:
 		return e.useEmitter("array", "Array")
-	case "true", "false":
+	case checker.CoreTrueDeclarationID, checker.CoreFalseDeclarationID:
 		return n.Text
 	}
 	switch n.Intrinsic {
-	case "ok":
+	case checker.OkIntrinsic:
 		return "($v) => " + e.use("Succeed") + "($v)"
-	case "err":
+	case checker.ErrIntrinsic:
 		e.w.at(n.Info().Span)
 		return "($v) => " + e.use("Fail") + "($v)"
-	case "acquireRelease":
+	case checker.AcquireReleaseIntrinsic:
 		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)"
 	}
 	if e.locals[n.Text] {

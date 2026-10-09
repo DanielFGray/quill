@@ -121,7 +121,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				ex, found := dep.exports[n.Text]
 				if found && ex.protocol != nil {
 					c.protocols[n.Text] = *ex.protocol
-					c.names[n.Text] = true
+					c.importDeclaration(n.Text, ex.identity)
 					c.seededImports[n.Text] = true
 					continue
 				}
@@ -134,14 +134,14 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				}
 				if ex.alias != nil {
 					c.seededImports[n.Text] = true
-					c.names[n.Text] = true
+					c.importDeclaration(n.Text, ex.identity)
 					c.typeParams[n.Text] = ex.alias.params
 					c.aliases[n.Text] = *ex.alias
 					continue
 				}
 				names = append(names, n.Text)
 				c.seededImports[n.Text] = true
-				c.names[n.Text] = true
+				c.importDeclaration(n.Text, ex.identity)
 				c.env[n.Text] = ex.typ
 				if ex.qualified.Type != nil {
 					c.schemes[n.Text] = ex.qualified
@@ -202,6 +202,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 }
 
 type export struct {
+	identity     DeclarationID
 	typ          types.Type
 	qualified    types.Qualified
 	ctor         *constructor
@@ -314,7 +315,15 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		info := alias
 		out[name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
 	}
+	for name, declaration := range out {
+		declaration.identity = c.identities[name]
+		out[name] = declaration
+	}
 	return out
+}
+
+func (c *Checker) importDeclaration(name string, id DeclarationID) {
+	c.identities[name] = id
 }
 
 func modulePublicRow(file *syntax.File, program *Program, c *Checker) types.Type {

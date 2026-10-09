@@ -562,6 +562,7 @@ boom = Boom { why: "x" }
 main = match err(boom) {
   Boom { why: w } -> ok(0)
 }
+
 `,
 		},
 		{
@@ -606,6 +607,57 @@ main = match err(Boom { why: "x" }) {
 			}
 		})
 	}
+}
+
+func TestCoreNameShadowingMatchesHead(t *testing.T) {
+	cases := []struct {
+		name, top, local, topDiagnostic, localDiagnostic string
+	}{
+		{"ok", "ok = x -> x\nvalue = ok(1)", "value = let ok = x -> x in ok(1)", "", ""},
+		{"err", "err = x -> x\nvalue = ok(1)", "value = let err = x -> x in ok(1)", "", ""},
+		{"proof", "proof = x -> x\nvalue = ok(1)", "value = let proof = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"acquireRelease", "acquireRelease = x -> x\nvalue = err(1)", "value = let acquireRelease = x -> x in ok(1)", "", ""},
+		{"Array", "type Array = | ArrayValue\nvalue = ok(1)", "value = let array = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Map", "type Map = | MapValue\nvalue = ok(1)", "value = let map = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Ref", "type Ref = | RefValue\nvalue = ok(1)", "value = let ref = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Seq", "type Seq = | SeqValue\nvalue = ok(1)", "value = let seq = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Exit", "type Exit = | ExitValue\nvalue = ok(1)", "value = let exit = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"true", "true = 1\nvalue = ok(1)", "value = let truth = x -> x in ok(1)", "P12", ""},
+		{"false", "false = 1\nvalue = ok(1)", "value = let falsity = x -> x in ok(1)", "P12", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertSourceDiagnostics(t, tc.top, tc.topDiagnostic)
+			assertSourceDiagnostics(t, tc.local, tc.localDiagnostic)
+		})
+	}
+}
+
+func assertSourceDiagnostics(t *testing.T, source, want string) {
+	t.Helper()
+	file, parseDiagnostics := syntax.Parse("core-shadowing.quill", source)
+	if len(parseDiagnostics) > 0 {
+		if want == "" || !strings.Contains(parseDiagnostics[0].Error(), want) {
+			t.Fatalf("parse diagnostics %v, want %q", parseDiagnostics, want)
+		}
+		return
+	}
+	_, diagnostics := Check(file)
+	if want == "" && len(diagnostics) != 0 {
+		t.Fatalf("checker diagnostics: %v", diagnostics)
+	}
+	if want != "" && !diagnosticsContain(diagnostics, want) {
+		t.Fatalf("checker diagnostics %v do not contain %q", diagnostics, want)
+	}
+}
+
+func diagnosticsContain(diagnostics []Diagnostic, part string) bool {
+	for _, diagnostic := range diagnostics {
+		if strings.Contains(diagnostic.Message, part) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestErrCannotBeUsedAsAValue(t *testing.T) {

@@ -135,6 +135,19 @@ main = db.getDb(())
 		}
 	})
 
+	t.Run("top-level acquireRelease", func(t *testing.T) {
+		program := checkSource(t, "shadow-acquire-release.quill", `
+acquireRelease = (acquire, release) -> acquire
+main = acquireRelease(ok(4), (resource, exit) -> ok(()))
+`)
+		src := Emit(program, absRuntime(t))
+		assertContains(t, src, "export const acquireRelease =")
+		assertContains(t, src, "acquireRelease(")
+		if strings.Contains(src, "AcquireRelease(") {
+			t.Fatalf("user acquireRelease emitted the intrinsic:\n%s", src)
+		}
+	})
+
 	t.Run("direct err", func(t *testing.T) {
 		program := checkSource(t, "direct-err.quill", `
 error Boom { why: string }
@@ -915,6 +928,41 @@ func TestEmitImportsESModules(t *testing.T) {
 	if strings.Contains(src, "export const id =") {
 		t.Fatalf("importer must not redefine imported binding:\n%s", src)
 	}
+}
+
+func TestImportedNameKeepsItsDeclarationIdentity(t *testing.T) {
+	lib, libErr := syntax.Parse("lib.quill", "pub ok = value -> value\n")
+	if len(libErr) != 0 {
+		t.Fatal(libErr)
+	}
+	app, appErr := syntax.Parse("app.quill", `
+import "lib.quill" { ok }
+import foreign js global { effect fetch : unit -> Effect<{}, never, int> }
+main = ok(fetch(()))
+`)
+	if len(appErr) != 0 {
+		t.Fatal(appErr)
+	}
+	programs, diags := checker.CheckAll([]*syntax.File{lib, app})
+	if len(diags) != 0 {
+		t.Fatal(diags)
+	}
+	program := programs["app.quill"]
+	mainCall, ok := program.Main.Value.(*checker.Call)
+	if !ok {
+		t.Fatalf("main value has type %T, want *checker.Call", program.Main.Value)
+	}
+	name, ok := mainCall.Function.(*checker.Name)
+	if !ok {
+		t.Fatalf("main callee has type %T, want *checker.Name", mainCall.Function)
+	}
+	wantID := checker.DeclarationID{Module: "lib.quill", Name: "ok"}
+	if name.Declaration != wantID {
+		t.Fatalf("imported ok has declaration identity %+v, want %+v", name.Declaration, wantID)
+	}
+	src := Emit(program, absRuntime(t))
+	assertContains(t, src, `import { ok } from "./lib.js";`)
+	assertContains(t, src, "ok(fetch(null))")
 }
 
 func TestEvaluationOrderIncludesSignedReferences(t *testing.T) {

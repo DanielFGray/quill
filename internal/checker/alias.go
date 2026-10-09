@@ -19,7 +19,7 @@ func (c *Checker) expandAliases(t types.Type) types.Type {
 
 // collectAlias records an alias before checking uses, including uses that appear earlier.
 func (c *Checker) collectAlias(d *syntax.AliasDecl) {
-	c.declare(d.Name, d.Span)
+	c.declare(d.Name, d.Span, c.declarationOrigin(d))
 	c.typeParams[d.Name] = d.Params
 	c.aliases[d.Name] = aliasInfo{
 		params: d.Params,
@@ -307,7 +307,7 @@ type predicateAliasInfo struct {
 // collectPredicateAlias records a predicate alias before checking uses, including
 // uses that appear earlier.
 func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
-	c.declare(d.Name, d.Span)
+	c.declare(d.Name, d.Span, c.declarationOrigin(d))
 	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
 }
 

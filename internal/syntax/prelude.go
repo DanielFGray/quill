@@ -26,6 +26,17 @@ error JsError { name: string, message: string, stack: string, original: Unknown 
 // them ahead of a file's own, so the names they declare are reserved.
 func Prelude() []Decl { return prelude().Declarations }
 
+// IsPreludeDeclaration reports whether d is one of the declarations embedded
+// from prelude.quill.
+func IsPreludeDeclaration(d Decl) bool {
+	for _, declaration := range prelude().Declarations {
+		if d == declaration {
+			return true
+		}
+	}
+	return false
+}
+
 var prelude = sync.OnceValue(func() *File {
 	file, diagnostics := parse("prelude.quill", preludeSource, nil)
 	if len(diagnostics) != 0 {

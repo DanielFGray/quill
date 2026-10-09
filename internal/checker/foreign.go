@@ -63,7 +63,7 @@ type ForeignBinding struct {
 // parameter to be rigid against. The claim has to reach every use of the name, so
 // the parser's constructor pass reads a foreign type head as well, and `Table<a>`
 // in one member and another agree because both are the same claim.
-func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl) []ForeignBinding {
+func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []ForeignBinding {
 	if decl.Host != jsHost {
 		c.report(decl.HostSpan, decl.Host, "S21: unknown foreign host; "+jsHost+" is the only host", nil, nil)
 	}
@@ -74,7 +74,7 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl) []ForeignBinding {
 	bound := make([]ForeignBinding, 0, len(decl.Members))
 	for _, member := range decl.Members {
 		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName}
-		c.declare(member.Name, member.Span)
+		c.declare(member.Name, member.Span, origin)
 		switch member.Kind {
 		case syntax.ForeignType:
 			c.typeParams[member.Name] = member.Params
