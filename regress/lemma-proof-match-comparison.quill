@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: lemma-proof-match-comparison
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. A true boolean match arm carries the comparison fact.
+
+error ItemFailed { index: int }
+
+abort = x -> err(ItemFailed { index: x })
+
+lemma : (n: int) -> Effect<{}, (ItemFailed), Proof<0 <= n>>
+lemma = n -> match 0 <= n {
+  true -> ok(proof),
+  false -> abort(0)
+}
+main = ok(())

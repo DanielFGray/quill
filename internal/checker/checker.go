@@ -437,6 +437,8 @@ type Checker struct {
 	bindings                decider.Bindings
 	bindingSeq              int
 	branchFacts             []branchFact
+	lambdaBounds            map[int]decider.Interval
+	factTail                syntax.Expr
 	// knownFacts is the set of check atoms known at the current point
 	// (design.md#fact-lifetime): a check tested true by `if ok`. A `requires`
 	// naming one of them is discharged by implication.
@@ -558,14 +560,6 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	}
 	if _, ok := actual.(types.Var); ok {
 		return c.unify(span, name, expected, actual)
-	}
-	if proof, ok := expected.(types.Inline); ok && types.Equal(proof.Base, types.Unit) {
-		actualProof, producesProof := actual.(types.Inline)
-		producesProof = producesProof && types.Equal(actualProof.Base, types.Unit)
-		if !producesProof {
-			c.report(span, name, "declared Proof result ("+types.Print(expected)+") cannot accept body of type "+types.Print(actual), nil, actual)
-			return false
-		}
 	}
 	if r, ok := expected.(types.Refined); ok {
 		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
@@ -1389,6 +1383,11 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if _, _, value, isEffect := types.EffectParts(c.u.Resolve(actual)); isEffect {
 		actual = value
 	}
+	_, unknownActual := c.u.Resolve(actual).(types.Var)
+	if proofResult(rf.expected) && !proofResult(actual) && !unknownActual {
+		c.report(tail.Info().Span, rf.name, fmt.Sprintf("declared Proof result (%s) cannot accept body of type %s", types.Print(rf.expected), types.Print(actual)), nil, nil)
+		return
+	}
 	flowed := c.flow(tail.Info().Span, "result", rf.expected, actual, tail)
 	if !flowed {
 		return
@@ -1413,6 +1412,13 @@ func proofResult(result types.Type) bool {
 	}
 	proof, ok := result.(types.Inline)
 	return ok && types.Equal(proof.Base, types.Unit)
+}
+
+func proofExpected(expected types.Type) types.Type {
+	if proofResult(expected) {
+		return expected
+	}
+	return nil
 }
 
 // predicateOp maps a precondition operator string to its syntax token kind.
@@ -2107,7 +2113,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.activePredicates = nil
 	t := types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), types.Unit)
 	c.currentBindingName = d.Name
-	e := c.inferExpected(d.Body, nil, t)
+	e := c.infer(d.Body, nil, t)
 	c.currentBindingName = ""
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.closeEffects(d.Span, d.Name, t)
@@ -2173,7 +2179,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		c.env["main"] = c.expandAliases(m.Type)
 		c.currentBindingName = "main"
-		e := c.inferExpected(m.Body, nil, c.env["main"])
+		e := c.infer(m.Body, nil, c.env["main"])
 		c.currentBindingName = ""
 		if !c.flow(m.Span, "main", c.env["main"], e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
@@ -2211,7 +2217,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	// here so inference meets Refined, not the unexpanded application.
 	t = c.expandAliases(t)
 	c.currentBindingName = name
-	e := c.inferExpected(body, nil, t)
+	e := c.infer(body, nil, t)
 	c.currentBindingName = ""
 	if !c.flow(span, name, t, e.Info().Type, body) {
 		c.retainWrittenAliases(name)
@@ -2928,7 +2934,7 @@ func flattenRecordType(row types.RowExtend) ([]types.Entry, types.Type) {
 func (c *Checker) checkPredicate(base types.Type, binder string, predicate syntax.Expr, span syntax.Span) Expr {
 	locals := map[string]localBinding{}
 	c.bindLocal(locals, binder, base)
-	checked := c.infer(predicate, locals)
+	checked := c.infer(predicate, locals, nil)
 	if !types.Equal(c.u.Resolve(checked.Info().Type), types.Bool) {
 		c.report(span, binder, "refinement predicate must be bool, got "+types.Print(c.u.Resolve(checked.Info().Type)), nil, nil)
 	}
@@ -3245,7 +3251,7 @@ func (c *Checker) expectCall(n *syntax.Call, local map[string]localBinding) Expr
 		return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: c.freshType()}, Text: "expect"}
 	}
 	condition := n.Arguments[0]
-	arg := c.infer(condition, local)
+	arg := c.infer(condition, local, nil)
 	c.unify(condition.Info().Span, "expect", types.Bool, arg.Info().Type)
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: n.Span, Type: t} }
 	message := &Literal{ExprInfo: info(types.String), Value: "expect(" + c.sourceSlice(condition.Info().Span) + ") failed"}
@@ -3331,130 +3337,109 @@ func makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {
 	}
 	return row
 }
-func (c *Checker) inferExpected(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
-	return c.inferExpectedWithBounds(x, local, expected, nil)
-}
-
-// inferExpectedWithBounds adds call-specific intervals to a lambda's parameter
-// bindings before it checks the body.
-func (c *Checker) inferExpectedWithBounds(x syntax.Expr, local map[string]localBinding, expected types.Type, parameterBounds map[int]decider.Interval) Expr {
+func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBinding, expected types.Type, parameterBounds map[int]decider.Interval) Expr {
+	if parameterBounds == nil {
+		parameterBounds = c.lambdaBounds
+	}
 	if expected != nil {
 		expected = c.u.Resolve(expected)
 	}
-	if proofResult(expected) {
-		if name, ok := x.(*syntax.Name); ok && c.isCoreProofName(name, local) {
-			return c.inferProof(name, local, expected)
-		}
-		switch expression := x.(type) {
-		case *syntax.LetExpr:
-			return c.inferLet(expression, local, expected)
-		case *syntax.IfExpr:
-			return c.inferIf(expression, local, expected)
-		case *syntax.MatchExpr:
-			return c.inferMatch(expression, local, expected)
-		case *syntax.DoExpr:
-			return c.inferDo(expression, local, expected)
-		case *syntax.Call:
-			if c.isBuiltinOKCall(expression.Function, local) && len(expression.Arguments) == 1 {
-				if result, ok := c.inferOKExpected(expression, local, expected); ok {
-					return result
-				}
-			}
-		}
-	}
-	if lambda, ok := x.(*syntax.Lambda); ok {
-		parameterTypes := make([]types.Type, len(lambda.Parameters))
-		var bodyExpected types.Type
-		if function, ok := c.u.Resolve(expected).(types.Func); ok && len(function.Parameters()) == len(lambda.Parameters) {
-			copy(parameterTypes, function.Parameters())
-			bodyExpected = function.Result()
-		} else {
-			for i, p := range lambda.Parameters {
-				parameterTypes[i] = p.Type
-			}
-		}
-		child := copyEnv(local)
-		priorBounds := c.bounds
-		c.bounds = copyBounds(priorBounds)
-		names := make([]string, len(lambda.Parameters))
+	parameterTypes := make([]types.Type, len(lambda.Parameters))
+	var bodyExpected types.Type
+	if function, ok := c.u.Resolve(expected).(types.Func); ok && len(function.Parameters()) == len(lambda.Parameters) {
+		copy(parameterTypes, function.Parameters())
+		bodyExpected = function.Result()
+	} else {
 		for i, p := range lambda.Parameters {
-			c.bindLocal(child, p.Name, parameterTypes[i])
-			binding := child[p.Name]
-			if interval, ok := c.intervalForType(parameterTypes[i]); ok {
-				c.bounds[binding.id] = interval
-			}
-			if interval, ok := parameterBounds[i]; ok {
-				c.bounds[binding.id] = interval
-			}
-			names[i] = p.Name
+			parameterTypes[i] = p.Type
 		}
-		// Hold the body to a declared result fact (design.md#result-facts): a `bool where
-		// b -> b => P` result checks every tail path by implication, not by
-		// unification.
-		rf := c.resultFactOf(bodyExpected)
-		if rf != nil {
-			rf.name = c.currentBindingName
-			if function, ok := c.u.Resolve(expected).(types.Func); ok {
-				rf.params = function.ParameterNames()
-			}
-		}
-		savedFact := c.resultFact
-		savedTail := c.resultFactTail
-		c.resultFact = rf
-		c.resultFactTail = rf != nil
-		// A function's own `requires` is a fact inside its body: the caller
-		// guaranteed it, so the body may rely on it (design.md#preconditions).
-		savedKnown := c.knownFacts
-		if function, ok := c.u.Resolve(expected).(types.Func); ok {
-			if precondition := function.Precondition(); precondition != nil {
-				assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
-				c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
-			}
-			for _, parameterType := range parameterTypes {
-				proof, ok := c.u.Resolve(parameterType).(types.Inline)
-				if ok && types.Equal(proof.Base, types.Unit) {
-					atom := c.predicateSyntax(proof.Predicate, function.ParameterNames(), child)
-					c.knownFacts = append(c.knownFacts, fact{atom: atom})
-				}
-			}
-		}
-		body := c.inferExpected(lambda.Body, child, bodyExpected)
-		if rf != nil {
-			switch lambda.Body.(type) {
-			case *syntax.DoExpr, *syntax.IfExpr, *syntax.LetExpr, *syntax.MatchExpr:
-				// enforced on each tail path during inference
-			default:
-				c.checkResultFactTail(lambda.Body, body.Info().Type, child)
-			}
-		}
-		c.knownFacts = savedKnown
-		c.resultFact = savedFact
-		c.resultFactTail = savedTail
-		c.bounds = priorBounds
-		// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
-		// widens to a base result, and any other value meets a refined result
-		// only through R.check. On either verdict the node's result is the
-		// declared one, so the binding's own flow reports nothing twice.
-		resultType := body.Info().Type
-		if bodyExpected != nil {
-			if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
-				if rf == nil {
-					c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
-				}
-				resultType = c.u.Resolve(bodyExpected)
-			}
-		}
-		result := types.NamedFunction(parameterTypes, names, resultType)
-		if expected != nil {
-			function, ok := c.u.Resolve(expected).(types.Func)
-			if ok && function.Precondition() != nil {
-				demand := function.Precondition()
-				result = result.WithPrecondition(demand.Params, demand.Predicate)
-			}
-		}
-		return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: result}, Parameters: names, Body: body}
 	}
-	return c.infer(x, local)
+	child := copyEnv(local)
+	priorBounds := c.bounds
+	c.bounds = copyBounds(priorBounds)
+	names := make([]string, len(lambda.Parameters))
+	for i, p := range lambda.Parameters {
+		c.bindLocal(child, p.Name, parameterTypes[i])
+		binding := child[p.Name]
+		if interval, ok := c.intervalForType(parameterTypes[i]); ok {
+			c.bounds[binding.id] = interval
+		}
+		if interval, ok := parameterBounds[i]; ok {
+			c.bounds[binding.id] = interval
+		}
+		names[i] = p.Name
+	}
+	// Hold the body to a declared result fact (design.md#result-facts): a `bool where
+	// b -> b => P` result checks every tail path by implication, not by
+	// unification.
+	rf := c.resultFactOf(bodyExpected)
+	if rf != nil {
+		rf.name = c.currentBindingName
+		if function, ok := c.u.Resolve(expected).(types.Func); ok {
+			rf.params = function.ParameterNames()
+		}
+	}
+	savedFact := c.resultFact
+	savedTail := c.resultFactTail
+	c.resultFact = rf
+	c.resultFactTail = rf != nil
+	// A function's own `requires` is a fact inside its body: the caller
+	// guaranteed it, so the body may rely on it (design.md#preconditions).
+	savedKnown := c.knownFacts
+	if function, ok := c.u.Resolve(expected).(types.Func); ok {
+		if precondition := function.Precondition(); precondition != nil {
+			assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
+			c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
+		}
+		for _, parameterType := range parameterTypes {
+			proof, ok := c.u.Resolve(parameterType).(types.Inline)
+			if ok && types.Equal(proof.Base, types.Unit) {
+				atom := c.predicateSyntax(proof.Predicate, function.ParameterNames(), child)
+				c.knownFacts = append(c.knownFacts, fact{atom: atom})
+			}
+		}
+	}
+	savedLambdaBounds := c.lambdaBounds
+	c.lambdaBounds = nil
+	savedFactTail := c.factTail
+	c.factTail = nil
+	body := c.infer(lambda.Body, child, bodyExpected)
+	c.factTail = savedFactTail
+	c.lambdaBounds = savedLambdaBounds
+	if rf != nil {
+		switch lambda.Body.(type) {
+		case *syntax.DoExpr, *syntax.IfExpr, *syntax.LetExpr, *syntax.MatchExpr:
+			// enforced on each tail path during inference
+		default:
+			c.checkResultFactTail(lambda.Body, body.Info().Type, child)
+		}
+	}
+	c.knownFacts = savedKnown
+	c.resultFact = savedFact
+	c.resultFactTail = savedTail
+	c.bounds = priorBounds
+	// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
+	// widens to a base result, and any other value meets a refined result
+	// only through R.check. On either verdict the node's result is the
+	// declared one, so the binding's own flow reports nothing twice.
+	resultType := body.Info().Type
+	if bodyExpected != nil {
+		if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
+			if rf == nil {
+				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
+			}
+			resultType = c.u.Resolve(bodyExpected)
+		}
+	}
+	result := types.NamedFunction(parameterTypes, names, resultType)
+	if expected != nil {
+		function, ok := c.u.Resolve(expected).(types.Func)
+		if ok && function.Precondition() != nil {
+			demand := function.Precondition()
+			result = result.WithPrecondition(demand.Params, demand.Predicate)
+		}
+	}
+	return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: result}, Parameters: names, Body: body}
 }
 
 func (c *Checker) isCoreProofName(name *syntax.Name, local map[string]localBinding) bool {
@@ -3472,7 +3457,11 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 			c.report(name.Span, name.Text, "this proof must establish an expected Proof type", nil, nil)
 			return &Literal{ExprInfo: info(types.Unit), Value: ""}
 		}
-		if !c.inlineFactKnownAt(proof, local) {
+		tail := c.factTail
+		if tail == nil {
+			tail = name
+		}
+		if !c.inlineFactKnownAt(proof, local, tail) {
 			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil), nil, nil)
 		}
 		return &Literal{ExprInfo: info(expected), Value: ""}
@@ -3481,7 +3470,7 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 	return &Literal{ExprInfo: info(types.Unit), Value: ""}
 }
 
-func (c *Checker) inlineFactKnownAt(inline types.Inline, local map[string]localBinding) bool {
+func (c *Checker) inlineFactKnownAt(inline types.Inline, local map[string]localBinding, tail syntax.Expr) bool {
 	predicate, ok := inlineFactPred(inline)
 	if !ok {
 		return false
@@ -3493,7 +3482,7 @@ func (c *Checker) inlineFactKnownAt(inline types.Inline, local map[string]localB
 		args[name] = node
 	}
 	fact := predicateToSyntax(predicate, args)
-	return c.entails(fact, c.knownFactsAt(nil))
+	return c.entails(fact, c.knownFactsAt(tail))
 }
 
 func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBinding, expected types.Type) (Expr, bool) {
@@ -3501,7 +3490,7 @@ func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBindi
 	if !isEffect {
 		return nil, false
 	}
-	functionValue := c.infer(call.Function, local)
+	functionValue := c.infer(call.Function, local, nil)
 	function, ok := c.u.Resolve(functionValue.Info().Type).(types.Func)
 	if !ok || len(function.Parameters()) != 1 {
 		return nil, false
@@ -3511,7 +3500,7 @@ func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBindi
 		return nil, false
 	}
 	c.unify(call.Info().Span, "result", expectedValue, functionResultValue)
-	argument := c.inferExpected(call.Arguments[0], local, function.Parameters()[0])
+	argument := c.infer(call.Arguments[0], local, function.Parameters()[0])
 	c.flow(call.Arguments[0].Info().Span, "call", function.Parameters()[0], argument.Info().Type, call.Arguments[0])
 	return &Call{ExprInfo: ExprInfo{Span: call.Info().Span, Type: c.u.Resolve(function.Result())}, Function: functionValue, Arguments: []Expr{argument}}, true
 }
@@ -3526,17 +3515,12 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 			c.report(binding.Span, binding.Name, "duplicate local let binding", nil, nil)
 		}
 		seen[binding.Name] = true
-		value := c.infer(binding.Value, child)
+		value := c.infer(binding.Value, child, nil)
 		bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
 		c.bindLocal(child, binding.Name, value.Info().Type)
 		c.addProofResultFact(value.Info().Type, binding.Value, value)
 	}
-	var body Expr
-	if expected == nil {
-		body = c.infer(expression.Body, child)
-	} else {
-		body = c.inferExpected(expression.Body, child, expected)
-	}
+	body := c.infer(expression.Body, child, expected)
 	if c.resultFact != nil && c.resultFactTail {
 		c.checkResultFactTail(expression.Body, body.Info().Type, child)
 	}
@@ -3545,7 +3529,7 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 }
 
 func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBinding, expected types.Type) Expr {
-	condition := c.infer(expression.Condition, local)
+	condition := c.infer(expression.Condition, local, nil)
 	c.flow(expression.Condition.Info().Span, "if condition", types.Bool, condition.Info().Type, expression.Condition)
 	priorFacts := c.branchFacts
 	priorBounds := c.bounds
@@ -3554,12 +3538,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.bounds = copyBounds(priorBounds)
 	c.narrowBranch(expression.Condition, true, local)
 	c.knownFacts = c.introduceImplication(expression.Condition, local, priorKnown)
-	var thenBranch Expr
-	if expected == nil {
-		thenBranch = c.infer(expression.Then, local)
-	} else {
-		thenBranch = c.inferExpected(expression.Then, local, expected)
-	}
+	thenBranch := c.infer(expression.Then, local, expected)
 	if c.resultFact != nil && c.resultFactTail {
 		c.checkResultFactTail(expression.Then, thenBranch.Info().Type, local)
 	}
@@ -3567,12 +3546,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.bounds = copyBounds(priorBounds)
 	c.narrowBranch(expression.Condition, false, local)
 	c.knownFacts = priorKnown
-	var elseBranch Expr
-	if expected == nil {
-		elseBranch = c.infer(expression.Else, local)
-	} else {
-		elseBranch = c.inferExpected(expression.Else, local, expected)
-	}
+	elseBranch := c.infer(expression.Else, local, expected)
 	if c.resultFact != nil && c.resultFactTail {
 		c.checkResultFactTail(expression.Else, elseBranch.Info().Type, local)
 	}
@@ -3591,15 +3565,16 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 	var requirements []types.Type
 	savedTail := c.resultFactTail
 	savedKnown := c.knownFacts
+	savedFactTail := c.factTail
 	for i, step := range expression.Steps {
+		c.factTail = step.Value
 		tail := savedTail && i == len(expression.Steps)-1
 		c.resultFactTail = tail
-		var value Expr
-		if tail && expected != nil {
-			value = c.inferExpected(step.Value, child, expected)
-		} else {
-			value = c.infer(step.Value, child)
+		stepExpected := types.Type(nil)
+		if tail {
+			stepExpected = expected
 		}
+		value := c.infer(step.Value, child, stepExpected)
 		req, err, result, isEffect := c.effectRows(value.Info().Type)
 		if !isEffect {
 			c.report(step.Span, "do", "S10: each do step must be Effect", nil, value.Info().Type)
@@ -3631,6 +3606,7 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 	}
 	c.resultFactTail = savedTail
 	c.knownFacts = savedKnown
+	c.factTail = savedFactTail
 	typ := types.EffectOf(types.Record(c.composeRows(expression.Span, requirements)), c.composeRows(expression.Span, effects), last)
 	return &Do{ExprInfo: ExprInfo{Span: expression.Span, Type: typ}, Steps: steps}
 }
@@ -3644,7 +3620,15 @@ func resultTailChecksItself(expression syntax.Expr) bool {
 	}
 }
 
-func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
+func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
+	if expected != nil {
+		expected = c.u.Resolve(expected)
+	}
+	if proofResult(expected) {
+		if name, ok := x.(*syntax.Name); ok && c.isCoreProofName(name, local) {
+			return c.inferProof(name, local, expected)
+		}
+	}
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: x.Info().Span, Type: t} }
 	switch n := x.(type) {
 	case *syntax.Literal:
@@ -3687,44 +3671,37 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		c.report(n.Span, n.Text, "unbound name", nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 	case *syntax.Lambda:
-		parameterTypes := make([]types.Type, len(n.Parameters))
-		names := make([]string, len(n.Parameters))
-		child := copyEnv(local)
-		priorBounds := c.bounds
-		c.bounds = copyBounds(priorBounds)
-		for i, p := range n.Parameters {
-			parameterTypes[i] = p.Type
-			c.bindLocal(child, p.Name, p.Type)
-			binding := child[p.Name]
-			if interval, ok := c.intervalForType(p.Type); ok {
-				c.bounds[binding.id] = interval
-			}
-			names[i] = p.Name
-		}
-		// A lambda introduces a new function: its body is not the enclosing
-		// function's tail, so any result fact in scope does not reach it.
-		savedFact := c.resultFact
-		savedTail := c.resultFactTail
-		c.resultFact = nil
-		c.resultFactTail = false
-		body := c.infer(n.Body, child)
-		c.resultFact = savedFact
-		c.resultFactTail = savedTail
-		c.bounds = priorBounds
-		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
+		return c.inferLambda(n, local, expected, nil)
 	case *syntax.Call:
+		if expected != nil && c.isBuiltinOKCall(n.Function, local) && len(n.Arguments) == 1 {
+			if result, ok := c.inferOKExpected(n, local, expected); ok {
+				return result
+			}
+		}
 		if c.isBuiltinExpectCall(n.Function, local) {
 			return c.expectCall(n, local)
 		}
 		if c.isBuiltinErrCall(n.Function, local) && len(n.Arguments) == 1 {
-			arg := c.infer(n.Arguments[0], local)
+			arg := c.infer(n.Arguments[0], local, nil)
 			argType := c.u.Resolve(arg.Info().Type)
 			label := headName(argType)
 			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Declaration: coreErr, Intrinsic: ErrIntrinsic}
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
-		fn := c.infer(n.Function, local)
 		args := make([]Expr, len(n.Arguments))
+		var fn Expr
+		if lambda, isLambda := n.Function.(*syntax.Lambda); isLambda && expected != nil && len(lambda.Parameters) == len(n.Arguments) {
+			parameterTypes := make([]types.Type, len(n.Arguments))
+			names := make([]string, len(n.Arguments))
+			for i, argument := range n.Arguments {
+				args[i] = c.infer(argument, local, nil)
+				parameterTypes[i] = args[i].Info().Type
+				names[i] = lambda.Parameters[i].Name
+			}
+			fn = c.inferLambda(lambda, local, types.NamedFunction(parameterTypes, names, expected), nil)
+		} else {
+			fn = c.infer(n.Function, local, nil)
+		}
 		lambdaArgs := make([]*syntax.Lambda, len(n.Arguments))
 		for i, arg := range n.Arguments {
 			lambdaArgs[i], _ = arg.(*syntax.Lambda)
@@ -3754,7 +3731,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				c.report(n.Arguments[len(parameters)].Info().Span, "call", fmt.Sprintf("extra argument %d", len(parameters)+1), nil, nil)
 			}
 			for i, arg := range n.Arguments {
-				args[i] = c.infer(arg, local)
+				args[i] = c.infer(arg, local, nil)
 			}
 			return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 		}
@@ -3802,7 +3779,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			if lambdaArgs[i] != nil {
 				continue
 			}
-			args[i] = c.infer(arg, local)
+			if args[i] == nil {
+				args[i] = c.infer(arg, local, nil)
+			}
 			checkArgument(i, arg, args[i])
 		}
 		for i, arg := range n.Arguments {
@@ -3818,9 +3797,12 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				}
 			}
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
-				args[i] = c.inferExpectedWithBounds(arg, local, parameters[i], callbackBounds)
+				previous := c.lambdaBounds
+				c.lambdaBounds = callbackBounds
+				args[i] = c.infer(arg, local, parameters[i])
+				c.lambdaBounds = previous
 			} else {
-				args[i] = c.inferExpected(arg, local, parameters[i])
+				args[i] = c.infer(arg, local, parameters[i])
 			}
 			checkArgument(i, arg, args[i])
 		}
@@ -3861,7 +3843,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			result = f.Result()
 		}
 		for _, f := range n.Fields {
-			v := c.infer(f.Value, local)
+			v := c.infer(f.Value, local, nil)
 			fields[f.Name] = v
 			ft := fieldType(ctorFields, f.Name)
 			if ft == nil {
@@ -3887,7 +3869,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
 				}
 				seen[field.Name] = true
-				value := c.infer(field.Value, local)
+				value := c.infer(field.Value, local, nil)
 				fields = append(fields, RecordField{Label: field.Name, Value: value})
 				entries = append(entries, types.Entry{Label: field.Name, Type: value.Info().Type})
 			}
@@ -3911,7 +3893,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			inputRow = types.Member(label, c.freshType(), inputRow)
 		}
 		input := types.Type(types.Record(inputRow))
-		base := c.infer(n.Base, local)
+		base := c.infer(n.Base, local, nil)
 		c.unify(n.Span, "record update", base.Info().Type, input)
 		fields, _ := inferFields()
 		output := types.Type(tail)
@@ -3962,7 +3944,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 				}
 			}
 		}
-		v := c.infer(n.Value, local)
+		v := c.infer(n.Value, local, nil)
 		var out types.Type = c.freshType()
 		resolved := c.u.Resolve(v.Info().Type)
 		if record, ok := resolved.(types.RecordType); ok {
@@ -4016,7 +3998,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		}
 		return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 	case *syntax.Unary:
-		v := c.infer(n.Operand, local)
+		v := c.infer(n.Operand, local, nil)
 		if n.Operator == syntax.Not {
 			c.flow(n.Span, "not", types.Bool, v.Info().Type, n.Operand)
 			return &Unary{ExprInfo: info(types.Bool), Operator: n.Operator, Operand: v}
@@ -4028,8 +4010,8 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		}
 		return &Unary{ExprInfo: info(out), Operator: n.Operator, Operand: v}
 	case *syntax.Binary:
-		l := c.infer(n.Left, local)
-		r := c.infer(n.Right, local)
+		l := c.infer(n.Left, local, nil)
+		r := c.infer(n.Right, local, nil)
 		var out types.Type = c.freshType()
 		switch n.Operator {
 		case syntax.Plus, syntax.Minus, syntax.Star:
@@ -4070,24 +4052,24 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		}
 		return &Binary{ExprInfo: info(out), Operator: n.Operator, Left: l, Right: r}
 	case *syntax.RangeExpr:
-		l := c.infer(n.Lo, local)
-		r := c.infer(n.Hi, local)
+		l := c.infer(n.Lo, local, nil)
+		r := c.infer(n.Hi, local, nil)
 		c.flow(n.Span, "range", types.Int, l.Info().Type, n.Lo)
 		c.flow(n.Span, "range", types.Int, r.Info().Type, n.Hi)
 		return &Range{ExprInfo: info(c.seqType(types.Int)), Lo: l, Hi: r}
 	case *syntax.DoExpr:
-		return c.inferDo(n, local, nil)
+		return c.inferDo(n, local, proofExpected(expected))
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
-		return c.inferLet(n, local, nil)
+		return c.inferLet(n, local, proofExpected(expected))
 	case *syntax.IfExpr:
-		return c.inferIf(n, local, nil)
+		return c.inferIf(n, local, proofExpected(expected))
 	case *syntax.Array:
 		var element types.Type = c.freshType()
 		values := make([]ArrayElement, 0, len(n.Elements))
 		for _, item := range n.Elements {
-			value := c.infer(item.Value, local)
+			value := c.infer(item.Value, local, nil)
 			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
 			if item.Spread {
 				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
@@ -4099,7 +4081,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
 	case *syntax.MatchExpr:
-		return c.inferMatch(n, local, nil)
+		return c.inferMatch(n, local, proofExpected(expected))
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}
@@ -4145,7 +4127,7 @@ type layerGraph struct {
 }
 
 func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
-	layersExpr := c.infer(n.Layers, local)
+	layersExpr := c.infer(n.Layers, local, nil)
 	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
@@ -4156,7 +4138,7 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBind
 	}
 	graph := c.buildLayerGraph(specs, n.Layers.Info().Span)
 
-	body := c.infer(n.Body, local)
+	body := c.infer(n.Body, local, nil)
 	bodyReq, bodyErr, bodyValue, bodyIsEffect := c.effectRows(body.Info().Type)
 	if !bodyIsEffect {
 		c.report(n.Body.Info().Span, "provide", "S18: provide: body must be an Effect", body.Info().Type, nil)
@@ -4691,7 +4673,7 @@ func (c *Checker) composeRows(span syntax.Span, rows []types.Type) types.Type {
 }
 
 func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding, expected types.Type) Expr {
-	scrut := c.infer(n.Value, local)
+	scrut := c.infer(n.Value, local, nil)
 	st := c.u.Resolve(scrut.Info().Type)
 	r, e, a, isEffect := c.effectRows(st)
 	if !isEffect {
@@ -4817,11 +4799,12 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			}
 		}
 		var body Expr
-		if expected == nil {
-			body = c.infer(arm.Body, child)
-		} else {
-			body = c.inferExpected(arm.Body, child, expected)
+		priorBranches := c.branchFacts
+		if (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.u.Resolve(a), types.Bool) {
+			c.branchFacts = append(append([]branchFact(nil), priorBranches...), branchFact{expression: n.Value, value: arm.Pattern.Name == "true"})
 		}
+		body = c.infer(arm.Body, child, expected)
+		c.branchFacts = priorBranches
 		if c.resultFact != nil && c.resultFactTail {
 			c.checkResultFactTail(arm.Body, body.Info().Type, child)
 		}

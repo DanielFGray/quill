@@ -16,7 +16,7 @@ func TestLetProofFactsDoNotEscape(t *testing.T) {
 		Bindings: []syntax.LetBinding{{Name: "evidence", Value: proofCall}},
 		Body:     intLiteral("0"),
 	}
-	c.infer(let, map[string]localBinding{})
+	c.infer(let, map[string]localBinding{}, nil)
 	assertKnownFactsEqual(t, c.knownFacts, before)
 }
 
@@ -24,8 +24,32 @@ func TestDoProofFactsDoNotEscape(t *testing.T) {
 	c := checkerWithProofFunction(true)
 	before := append([]fact(nil), c.knownFacts...)
 	do := &syntax.DoExpr{Steps: []syntax.Step{{Value: proofCall("ensure")}}}
-	c.infer(do, map[string]localBinding{})
+	c.infer(do, map[string]localBinding{}, nil)
 	assertKnownFactsEqual(t, c.knownFacts, before)
+}
+
+func TestLambdaDoesNotInheritDoStepFactTail(t *testing.T) {
+	c := newChecker("lambda-do-fact-scope.quill")
+	predicate := types.PredCall{
+		Function:  types.PredName{Name: "approved"},
+		Arguments: []types.PredicateExpr{types.PredName{Name: "n"}},
+	}
+	proof := types.InlineWhere(types.Unit, "_", predicate)
+	file, parseErrors := syntax.Parse("lambda-do-fact-scope.quill", "value = n -> proof")
+	if len(parseErrors) != 0 {
+		t.Fatalf("parse lambda: %v", parseErrors)
+	}
+	lambda := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.Lambda)
+	c.factTail = &syntax.Call{
+		Function: &syntax.Name{Text: "approved"},
+		Arguments: []syntax.Expr{
+			&syntax.Name{Text: "n"},
+		},
+	}
+	c.inferLambda(lambda, nil, types.NamedFunction([]types.Type{types.Int}, []string{"n"}, proof), nil)
+	if !hasDiagnostic(c.diagnostics, "proof", "this proof must establish approved(n)") {
+		t.Fatalf("lambda inherited its enclosing do-step fact: %v", c.diagnostics)
+	}
 }
 
 func checkerWithProofFunction(effect bool) *Checker {

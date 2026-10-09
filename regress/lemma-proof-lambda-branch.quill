@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-proof-lambda-branch
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. The expected proof type reaches a lambda called in a proven branch.
+
+lemma : (n: int) -> Proof<0 <= n> requires 0 <= n
+lemma = n -> if 1 <= n then ((m) -> proof)(n) else proof
+main = ok(())

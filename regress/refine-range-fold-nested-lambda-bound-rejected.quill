@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refine-range-fold-nested-lambda-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: Small needs
+-- note: A range fold's index bound applies to its callback parameter, not a nested lambda parameter.
+
+type Small = int where s -> s >= 0 and s < 8
+accept : Small -> int
+accept = s -> s
+
+good = Seq.fold(0..5, 0, (acc, i) -> acc + accept(i))
+bad = Seq.fold(0..5, 0, (acc, i) -> ((x, y) -> accept(y))(0, acc))

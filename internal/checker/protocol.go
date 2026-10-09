@@ -592,7 +592,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 			}
 			c.activePredicates = nil
 			expected := scheme.Type
-			body := c.inferExpected(method.Body, nil, expected)
+			body := c.infer(method.Body, nil, expected)
 			c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
 			unresolved := c.resolvePredicates(c.activePredicates, method.Span)
 			for _, predicate := range unresolved {
