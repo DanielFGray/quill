@@ -1,0 +1,28 @@
+-- showcase: blocked
+-- Tests written in Quill (design.md#tests). Blocked until the test slices land
+-- (epic ep-6cff50): `test`, `property`, `rejects`, derived generators, provide of fakes.
+
+type Port = int where p -> p >= 1 and p < 65536
+
+service clock : { now: unit -> int }
+service net : { post: (port: Port, body: string) -> unit }
+
+alias reverse2(xs) = Array.reverse(Array.reverse(xs))
+
+-- A test is an Effect; provide supplies a fake for every service in R.
+test "alerts post to the collector" = provide { clock: fixedClock(1000), net: recordingNet() } in do {
+  report("/var/log/app.log", 8080),
+  sent <- recordingNet.sent(),
+  expect(sent == ["alert"])
+}
+
+-- A property: the decider or a lemma proves it, else it runs as a generated test.
+property "reverse twice is the identity" = (xs: Array<int>) -> Array.reverse(Array.reverse(xs)) == xs
+
+-- Generated Ports start at the refinement's boundaries: 1, 2, 65534, 65535.
+property "every Port prints in five characters or fewer" = (p: Port) -> length(show(p)) <= 5
+
+-- A must-not-compile test: the fact is only real if the compiler refuses this.
+rejects "not known here" { file.readFile(user, path) }
+
+main = ok(0)

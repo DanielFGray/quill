@@ -836,6 +836,70 @@ compiles. The tests and conformance cases of the native versions are their
 specification. Effect 4.0.0 writes `Semaphore.ts` and `Queue.ts` the same way, as
 library modules over a few internals.
 
+<a id="tests"></a>
+
+### A test is an effect, and a property is proved when it can be
+
+A Quill program tests a Quill program with `test` and `property` declarations in the
+module under test or in a sibling file. A production build emits neither
+([speed and size first](#speed-and-size-first)).
+
+1. <a id="test-is-an-effect"></a>**A test is an Effect.** `test "name" = body` has the
+   type `Effect<R, E, unit>`. A failed `expect` is an error in E. The services the test
+   needs are the services in R, and `provide` ([provide works over
+   records](#provide-over-records)) supplies a fake for each, as in Effect's TestClock
+   and ZIO's `provide`. A test needs no mock library: a service is a record of
+   functions.
+2. <a id="determinism-by-type"></a>**A run is deterministic when R is empty.** Time,
+   randomness, the file system and the network are services ([clock
+   capability](#clock-capability)). A test that provides every service in R leaves no
+   source of nondeterminism, so a simulator with a seeded scheduler replays it exactly.
+   The compiler reports "this test is deterministic" or lists the services still free.
+   Deterministic simulation testing in practice relies on a convention that all input
+   goes through the simulator; here the checker enforces it.
+3. <a id="property"></a>**A property is proved, or tested, or refuted.** `property
+   "name" = (x: T) -> claim` states a claim for every x. The compiler tries, in order:
+   (a) the [decider](#refinement-decider) and any [lemma](#lemmas) prove it, and the
+   property emits nothing; (b) it cannot prove it, so the property runs as a random
+   test over generated values; (c) a generated value breaks it, and the diagnostic prints
+   that value. One declaration has three results: `proved`, `tested n`, and
+   `counterexample`. This follows the gradual path from testing to verification in
+   Seidel, Vazou and Jhala, ["Type Targeted Testing"](https://arxiv.org/abs/1410.5370).
+4. <a id="generators"></a>**A generator is derived from the type.** The test generator is
+   an [automatic protocol](#derived-and-automatic-protocols). For a [refinement
+   type](#refined-types-are-nominal), the generator satisfies the predicate by
+   construction, and the decider's interval ends give the boundary values first: for
+   `Port = int where p -> p >= 1 and p < 65536` the first values are 1, 2, 65534 and
+   65535. Luck's generators are predicates with a distribution, sound and complete for
+   the predicate ([Lampropoulos et al.](https://arxiv.org/abs/1607.05443)); a generator
+   written by hand is a predicate and a protocol instance.
+5. <a id="witness-search"></a>**A failed query can search for a witness.** When the
+   checker reports "not known here", a tool run (`quill check --witness`) may search for
+   an input that breaks the claim and print it. The result is "unprovable, no
+   counterexample in n" or a failing input. This is the counterexample role of
+   [Nitpick](https://www.proof.cit.tum.de/~nipkow/pubs/itp10.html), for refinements.
+6. <a id="rejects"></a>**A must-not-compile test is a form.** `rejects "diagnostic" { ... }`
+   passes when the checker rejects the braced code with a diagnostic that contains the
+   text. It tests the facts, preconditions and refinements themselves: the claim that
+   `file.readFile` needs `mayRead` holds only if the compiler refuses the call without
+   it. `program/showcase` holds the same idea for whole files.
+7. <a id="coverage"></a>**Coverage counts proofs.** The report for a module lists each
+   refinement, precondition and property as `proved`, `tested n` or `neither`. A line
+   count says what ran; this says what is known.
+
+**Provisional.** No program has run this. The evidence program is the geometry port or
+the playground port: every pure function there gets a property, every service gets a
+fake, and the entry stands if a bug that a hand-written test missed turns up or the
+fakes stay shorter than the code they replace. **Unsourced.** The cost of the generator
+protocol on build time, and the size of the simulator's scheduler, are not measured. Part
+3 depends on the [lemma epic](#lemmas) for what it can prove; before that, the decider
+alone proves only linear arithmetic facts.
+
+I found no arXiv paper that ties deterministic simulation testing to an effect or
+capability type (searches for effect handlers with simulation, and capability injection
+with simulation, returned practitioner write-ups only). Part 2 may be new; that is a
+claim about the search, not about the field.
+
 ---
 
 ## 5. Syntax
@@ -1044,6 +1108,8 @@ state folds over a record. The `..` operator binds looser than comparison and ti
 than `not`, so `0..n+1` is `0..(n+1)`.
 
 <a id="automatic-protocols"></a>
+
+<a id="derived-and-automatic-protocols"></a>
 
 ### Derived and automatic protocols
 
