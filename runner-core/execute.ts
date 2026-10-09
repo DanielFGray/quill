@@ -102,7 +102,7 @@ type RuntimeTraceEvent =
       readonly handles: string;
       readonly site: string;
     }
-  | { readonly kind: "lookup"; readonly label: string; readonly site: string };
+  | { readonly kind: "lookup"; readonly label: string | symbol; readonly site: string };
 
 // The runtime's Ref identity table is private to ref.js, so both modules are imported
 // from the URLs the program imports them from: one module instance, one table.
@@ -189,7 +189,7 @@ const toTraceEvent = (
     case "passed":
       return { _tag: "passed", tag: event.tag, handles: event.handles, ...located };
     case "lookup":
-      return { _tag: "lookup", label: event.label, ...located };
+      return { _tag: "lookup", label: String(event.label), ...located };
     default: {
       const exhaustive: never = event;
       return exhaustive;

@@ -114,6 +114,37 @@ bad = do { err(Oops { why: "x" }) }`,
     });
   });
 
+  it("keeps a queued animation callback out of the message stream after main ends", async () => {
+    const report = await Effect.runPromise(
+      start(
+        [
+          {
+            name: "main.quill",
+            source: `import foreign js global {
+  raf : (float -> Effect<{}, never, unit>) -> Effect<{}, never, int> as "requestAnimationFrame"
+}
+main = do { raf(timestamp -> ok(())), ok(()) }`,
+          },
+        ],
+        "main.js",
+        `export default () => {
+          globalThis.requestAnimationFrame = (callback) => {
+            setTimeout(() => callback(16), 10);
+            return 1;
+          };
+          return {};
+        }`,
+      ),
+    );
+
+    expect(report.ending).toEqual({ kind: "success", value: { _tag: "unit" } });
+    // The frame posts these events to the page, and structured clone rejects a symbol.
+    expect(() => structuredClone(report.events)).not.toThrow();
+    expect(
+      report.events.some((event) => event._tag === "lookup" && event.label === "Symbol(Scope)"),
+    ).toBe(true);
+  });
+
   it("keeps the runtime's defect and records a missing capability as a fault", async () => {
     const report = await Effect.runPromise(jDoFailure(`export default () => ({})`));
     expect(report.ending).toEqual({
