@@ -1,0 +1,90 @@
+-- Difference-bound closure lemmas for the decider.
+--
+-- A bound matrix holds rows of ints: rows[i][j] bounds x_i - x_j. One closure step
+-- through a pivot k relaxes a cell to the path through k when that path is shorter.
+-- The matrix is square: row i has as many columns as there are rows. Every
+-- function that reads a cell states the range its indexes need, so the checker
+-- proves each Array.at index at the call that supplies it.
+--
+-- Outside the gate: script/safe-go-test.sh checks compiler/types/*.quill only. Each
+-- lemma's comment names the slice it waits on (design.md#lemmas) and the diagnostic
+-- the current compiler gives it, run on 2026-10-08 against the working tree.
+--
+-- The blockers are the same three as in unifier.quill: W1 (a call is not unfolded
+-- where its arguments are not constructors), W2 (the decider proves a goal only when
+-- it matches a known fact: no arithmetic, no equality of two atoms), and W3 (a
+-- requires is not known to a body whose tail is proof, let or match). See the header
+-- of unifier.quill for the evidence.
+
+-- Row i exists and has one column per row.
+alias rowFull(rows, i) = 0 <= i and i < Array.length(rows) and Array.length(Array.at(rows, i)) == Array.length(rows)
+
+-- Cell (i, j) exists in a square matrix.
+alias cellIn(rows, i, j) = rowFull(rows, i) and 0 <= j and j < Array.length(rows)
+
+-- The bound at row i, column j.
+-- Waits on: W2. The index bound j < Array.length(Array.at(rows, i)) needs the equation
+--   Array.length(Array.at(rows, i)) == Array.length(rows) from rowFull(rows, i), used as
+--   a substitution in the bound. That is an equality between two int atoms, which is the
+--   equality of design item 2. It is not congruence (slice 3): no two calls with equal
+--   arguments are compared, the row shape is given as a fact.
+-- Diagnostic (the Array.at index): "Array.at requires 0 <= j and j < Array.length(
+--   Array.at(rows, i)), which is not known here".
+cellAt : (rows: Array<Array<int>>, i: int, j: int) -> int
+  requires cellIn(rows, i, j)
+cellAt = (rows, i, j) -> Array.at(Array.at(rows, i), j)
+
+-- The bound for cell (i, j) after the step through k: the older bound, unless the
+-- path through k is shorter.
+relaxCell : (rows: Array<Array<int>>, i: int, j: int, k: int) -> int
+  requires cellIn(rows, i, j) and cellIn(rows, i, k) and cellIn(rows, k, j)
+relaxCell = (rows, i, j, k) ->
+  let via = cellAt(rows, i, k) + cellAt(rows, k, j) in
+  let cur = cellAt(rows, i, j) in
+  if cur <= via then cur else via
+
+-- Relaxes columns j to the end of row i. The measure is the row length minus j:
+-- it falls by one per call and stays at or above 0 while the call runs.
+-- The pivot column k is a column of row i by the requires cellIn(rows, i, k). That
+-- fact reaches relaxCell's requires at the call. The other two cellIn atoms need
+-- j < length from the else branch, which the decider does not derive (W2).
+-- Waits on: 5 (the measure), W2 (the recursive requires 0 <= j + 1 is not derived from
+--   0 <= j, and the cellIn atoms need j < length from the else branch).
+-- Diagnostics (2): "relaxCell requires cellIn(rows, i, j) and cellIn(rows, i, k) and
+--   cellIn(rows, k, j), which is not known here"; "relaxRowFrom requires cellIn(rows, i,
+--   k) and rowFull(rows, k) and 0 <= j + 1, which is not known here".
+let rec relaxRowFrom : (rows: Array<Array<int>>, i: int, k: int, j: int) -> Array<int>
+  requires cellIn(rows, i, k) and rowFull(rows, k) and 0 <= j
+  = (rows, i, k, j) ->
+  if j >= Array.length(rows) then []
+  else [relaxCell(rows, i, j, k), ...relaxRowFrom(rows, i, k, j + 1)]
+
+-- After one step through k, a cell is no longer than the path through k.
+-- Waits on: 4 (unfold relaxCell, and cellAt; W1: relaxCell's body is an if on let
+--   values, so it is not unfolded), 2 (the if on cur <= via: the body writes this
+--   case split, cur <= via in the then-branch and the else-branch via < cur).
+-- Diagnostics (3): both branches of the if report the result as not known, because
+--   relaxCell is not unfolded (W1). The let tail reports the result a second time (W3).
+relaxKeepsPathBound : (rows: Array<Array<int>>, i: int, j: int, k: int) -> Proof<relaxCell(rows, i, j, k) <= cellAt(rows, i, k) + cellAt(rows, k, j)>
+  requires cellIn(rows, i, j) and cellIn(rows, i, k) and cellIn(rows, k, j)
+relaxKeepsPathBound = (rows, i, j, k) ->
+  let via = cellAt(rows, i, k) + cellAt(rows, k, j) in
+  let cur = cellAt(rows, i, j) in
+  if cur <= via then proof else proof
+
+-- The loop writes one cell per column from j to the end of row i, so the new row
+-- has the columns that remain.
+-- Waits on: 1 (the let-bound recursive Proof: its requires are met at the call site once
+--   W2 is met), 2 (the if on j >= length, and the else-branch fact j < length), 4
+--   (unfold relaxRowFrom and Array.length of a cons; W1), 5 (the measure: the recursive
+--   call needs 0 <= j + 1 and j + 1 <= length; the induction is written in the body).
+-- Diagnostics (3): the then-branch reports the result as not known, because relaxRowFrom
+--   is not unfolded (W1). The recursive requires 0 <= j + 1 and j + 1 <= length is not
+--   known (W2). The let tail reports the result a second time (W3).
+let rec relaxRowKeepsLength : (rows: Array<Array<int>>, i: int, k: int, j: int) -> Proof<Array.length(relaxRowFrom(rows, i, k, j)) == Array.length(rows) - j>
+  requires cellIn(rows, i, k) and rowFull(rows, k) and 0 <= j and j <= Array.length(rows)
+  = (rows, i, k, j) ->
+  if j >= Array.length(rows) then proof
+  else
+    let rest = relaxRowKeepsLength(rows, i, k, j + 1) in
+    proof
