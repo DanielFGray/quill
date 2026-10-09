@@ -117,7 +117,7 @@ and hundreds of effectful calls per frame.
 
 <a id="acceptance-test"></a>
 
-### The acceptance test counts the workarounds a program did not need
+### The acceptance test counts the workarounds a program did not need, and the facts the checker held
 
 Write a target program the way one would write it in a language designed for it. Then
 count the Effect workarounds it did not need:
@@ -126,6 +126,13 @@ count the Effect workarounds it did not need:
 2. A string-keyed Context.
 3. Type-level programming to get a decoder from a type.
 4. Variance lies: R covariant, and E erased at the boundary.
+
+Then count the facts the checker held that Effect-TS cannot state
+([the edge](#checker-knows-effects)): each `requires` met by a check, such as
+`readFile` reachable only after `ensure`; each index or refinement the decider proved;
+each test the checker reports deterministic. The first count says what Quill removes
+from Effect, and the second says what it adds. A program whose second count is zero
+has not shown the edge.
 
 The program passes when it reads as an ordinary program and each workaround was
 unnecessary or cheaper. A sound language that is unpleasant to use loses, so no
@@ -141,6 +148,30 @@ matching and a JavaScript target. It has declined in writing exactly what Quill 
 on: effect tracking, exception-based errors and linear types (the gleam.run FAQ). Quill
 is Gleam's instincts for language design plus the typed error channel, the capability
 row and the checked boundary. Gleam's error messages set the bar for ours.
+
+<a id="checker-knows-effects"></a>
+
+### The checker knows what a program's effects established
+
+Quill's edge over Effect-TS is not its syntax. The checker knows what a program's
+effects established, and it holds the program to it:
+
+1. **A fact comes from running a check, and a function can demand it.**
+   `ensure(canRead(user, path), Denied { user: user, path: path })` gives the proof that
+   `file.readFile` requires ([narrowing](#narrowing), [preconditions](#preconditions)).
+   Effect cannot state this. Liquid Haskell, Dafny and F\* have refinements, but no
+   fact that comes from an effect.
+2. **A test whose services are all provided is deterministic, and the checker says
+   so** ([determinism by type](#determinism-by-type)).
+3. **A decoder derived from a refined type checks the predicate**, so a value from the
+   outside world enters a refined type only through a check
+   ([derived decoders](#derived-decoders)).
+
+These claims hold only where a foreign declaration cannot lie. So the rules for who may
+declare a foreign member, and for which foreign results are checked, are part of this
+edge, not interop work. A feature that adds to the edge is shown by a program that reads
+as ordinary code ([acceptance test](#acceptance-test)), and its diagnostics are part of
+its design ([diagnostics are design](#diagnostics-are-design)).
 
 <a id="speed-and-size-first"></a>
 
@@ -187,6 +218,17 @@ derivation](#grammar-rules-found-by-derivation) lists the results.
 
 Before you report that something is absent, confirm that the pattern matches something.
 `rg -l` says whether a file matches, not how often.
+
+<a id="diagnostics-are-design"></a>
+
+### A feature's diagnostics are part of its design
+
+A feature that the checker enforces is designed together with the message for each way a
+program can fail it. The message names what is missing, what is known at that point,
+and one way to supply it. The `requires` diagnostic in `program/facts/TARGET.md` is the
+model. The variants of the feature's program test each message. Source: Czaplicki,
+["Compiler Errors for Humans"](https://elm-lang.org/news/compiler-errors-for-humans)
+(Elm, 2015), whose messages Gleam's follow.
 
 <a id="names-change"></a>
 
@@ -572,11 +614,9 @@ satisfies.
 
 A precondition is part of the function type, not a proof parameter
 (design.md#proof-values): an alias such as `get = Array.at` inherits it because it is
-in the type, and two function types unify only when their preconditions do. The only
-precondition the language carries today is the `Array.at` builtin's bound
-`0 <= i and i < Array.length(xs)`, discharged by the
-[decider](#refinement-decider) at each call; the `requires` syntax for arbitrary
-functions is a separate later slice.
+in the type, and two function types unify only when their preconditions do. The core's
+`Array.at` carries the bound `0 <= i and i < Array.length(xs)`, which the
+[decider](#refinement-decider) discharges at each call.
 
 `requires` is the only form of a demand. On a service member or a foreign declaration,
 it demands the fact of the Quill caller and asks nothing of the host.
@@ -904,6 +944,112 @@ with simulation, returned practitioner write-ups only). Part 2 may be new; that 
 claim about the search, not about the field.
 
 ---
+
+<a id="observability"></a>
+
+### Spans and metrics are opt-in runtime events
+
+Quill records spans only where a program names a boundary. A span carries its name,
+parent span, start and end time, status, attributes, and events. The runtime stores the
+active span in the fiber, so a child fiber can inherit its parent without a global
+current-span variable. Log annotations are span attributes copied onto events. Fiber
+names label the fiber record and appear in a fiber dump. A fiber dump is a snapshot of
+the active fibers and their current span names.
+
+Effect 4's `Tracer` API defines span creation, parent links, attributes, events, status,
+and a default in-memory `NativeSpan`. The default tracer does not export its spans. Its
+`withSpan` implementation still creates, times, and ends a native span when a program
+uses that operation ([`Tracer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.0.0/packages/effect/src/Tracer.ts#L637-L652),
+[`internal/effect.ts`](https://github.com/Effect-TS/effect/blob/effect%404.0.0/packages/effect/src/internal/effect.ts#L5984-L6055)).
+In a local Bun run, 5,000 executions of `Effect.succeed(1)` took a median 1.60 ms;
+5,000 executions of the same effect wrapped once with `Effect.withSpan("bench")` took
+12.99 ms. This measures the default native tracer with no exporter. An unannotated
+effect pays no span creation cost. A named span costs about 8.1 times the tiny baseline
+in this microbenchmark, so the absolute time matters more than the ratio.
+
+The playground timeline already records calls, prints, host faults, and runtime trace
+events. Runtime events are optional: constructors call `watching()` and store `null`
+when no observer is installed. That null is the current event recorder's disabled path
+([`observe.js`](../runtime/js/observe.js)). I measured 5,000 repeated failure and catch
+pairs, which report 10,000 events when the observer is installed. Seven timed runs of
+`Run` had a median 5.13 ms without the observer and 112.54 ms with it. The observed path
+captures a JavaScript stack when each event node is built, then appends each event to an
+array. The run time excludes program construction, so this does not include stack capture
+cost. It also excludes stack parsing, worker message transfer, and the main-thread
+timeline append. The result measures the runtime observer portion of the playground's
+recorder, not its full cost. This observer path is too expensive for always-on detailed
+tracing. Span recording must have a disabled branch that does not allocate span state,
+read the clock, or capture a stack. The playground's per-run timeline stays bounded to
+the run and can collect named spans only when tracing is enabled.
+
+Use a prelude function over the existing effect value. Do not add a span syntax form or
+create spans for every named function. A program names the work that has meaning to its
+reader:
+
+```quill
+let mesh = buildMesh(vertices) |> withSpan("geometry.build")
+```
+
+`withSpan` wraps an effect and returns its result unchanged. It emits a span-start event
+before the wrapped effect runs and a span-end event with its exit after it finishes,
+including failure, defect, or interruption. The runtime assigns the parent from the
+active span in the current fiber. This follows Effect's `withSpan` and ZIO's
+`logSpan` without making every function call a span ([Effect tracing](https://effect.website/docs/v4/observability/tracing),
+[ZIO spans and log annotations](https://zio.dev/reference/observability/logging)).
+
+Service calls stay in the current fiber and inherit its active span. For a foreign
+effect member, the runtime exposes the current trace context to the host adapter. The
+adapter injects W3C `traceparent` and `tracestate` into outgoing requests, and extracts
+them from incoming requests before it starts a Quill run. Do not rely on JavaScript
+async-local state to cross the boundary. The [W3C Trace Context standard](https://www.w3.org/TR/trace-context/)
+defines these headers. OpenTelemetry defines `TracerProvider`, `Tracer`, `Span`, and
+context propagation as separate interfaces
+([trace API](https://opentelemetry.io/docs/specs/otel/trace/api/),
+[JavaScript SDK](https://opentelemetry.io/docs/languages/js/)).
+
+### Metrics use named instruments and the same disabled path
+
+The prelude has three instruments. A counter records a total that only increases. A
+gauge records the latest value. A histogram records a value into configured buckets and
+keeps count and sum. These match Effect's metric types and the useful core of ZIO metrics
+([Effect metrics](https://effect.website/docs/v4/observability/metrics),
+[ZIO metrics](https://zio.dev/reference/observability/metrics/)). Metric declarations
+are inert until a program records a value. With no metrics observer, the record operation
+does not allocate a per-fiber registry or retain samples. With an observer, counters and
+gauges keep aggregates, and histograms keep bucket counts, count, and sum. They do not
+store each sample. The 5.13 ms no-observer runtime measurement above is the current
+disabled-path baseline. Quill has no metric recorder yet, so there is no measured
+enabled-metric cost. Measure it before making metrics part of the runtime contract.
+
+### Test failures carry the span path
+
+`quill test` reports the failed test name, the error or defect, and the ordered span
+names from the failure site to the test root. It includes source sites when present.
+A fuzz failure adds the seed and minimized input before the same span path. Neither
+report prints every event in the timeline by default. The test runner uses the same
+bounded run recorder as the playground, so a failure keeps the trace even when the
+worker stops at the failure.
+
+### Export traces over the OpenTelemetry Protocol (OTLP) to Effect DevTools
+
+The sibling `effect-devtui` checkout accepts Effect DevTools clients over WebSocket. Its
+README shows `DevTools.layer()` and says that `@effect/opentelemetry` works when the
+DevTools layer comes before the tracing layer. It does not document an OTLP receiver
+([effect-devtui README](https://github.com/DanielFGray/effect-devtui/blob/main/README.md#opentelemetry-integration),
+[WebSocket server](https://github.com/DanielFGray/effect-devtui/blob/main/src/server.ts)).
+Keep the runtime independent of that transport. A host exporter converts runtime span
+records and metric aggregates to OpenTelemetry data and sends OTLP/HTTP to
+`effect-devtui`. The terminal interface needs an OTLP/HTTP receiver that accepts traces at `/v1/traces`
+and metrics at `/v1/metrics`, then maps them into its existing span and metric stores.
+The OpenTelemetry Protocol over HTTP defines those paths. The JavaScript SDK provides
+HTTP exporters
+([OTLP specification](https://opentelemetry.io/docs/specs/otlp/),
+[JavaScript exporters](https://opentelemetry.io/docs/languages/js/exporters/)).
+
+The runtime must provide trace and span IDs, parent IDs, names, start and end times,
+status, attributes, events, resource identity, and counter, gauge, and histogram
+aggregates. The host exporter needs a bounded queue and a shutdown flush. The DevTools
+WebSocket path remains for Effect applications; it is not the Quill export protocol.
 
 ## 5. Syntax
 
@@ -1676,7 +1822,10 @@ against a unifier over a general term type, sets the threshold.
   that allocate intermediate arrays. A fold over arrays and ranges is already a loop.
 - Further derivable protocols (Equivalence, Arbitrary, JSON Schema) wait until a program
   needs one.
-- A formatter, a CLI checker, highlighting and an LSP wait until the grammar settles.
+- A formatter, highlighting and an LSP wait until a target program of more than 2,000
+  lines compiles with no change to the grammar. A CLI checker does not wait: it prints
+  the compiler's diagnostics, and [tests](#tests) and [diagnostics are
+  design](#diagnostics-are-design) need it.
 - Streams, pub/sub and actors wait until the game port reaches code that uses them.
 
 <a id="durable-workflows"></a>
