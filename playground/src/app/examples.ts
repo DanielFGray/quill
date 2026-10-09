@@ -13,6 +13,10 @@ const hosts = import.meta.glob<string>("../../../examples/*/host.js", {
   query: "?raw",
   import: "default",
 });
+const readmes = import.meta.glob<string>("../../../examples/*/README.md", {
+  query: "?raw",
+  import: "default",
+});
 const localModules = import.meta.glob<string>("../../../examples/*/*.js", {
   query: "?raw",
   import: "default",
@@ -40,6 +44,8 @@ export interface LoadedExample {
   readonly files: ReadonlyArray<SourceFile>;
   readonly host: string;
   readonly modules: ReadonlyArray<{ readonly name: string; readonly js: string }>;
+  /** The example's README.md as Markdown, or "" when the directory holds none. */
+  readonly readme: string;
 }
 
 export const loadExample = async (example: Example): Promise<LoadedExample> => {
@@ -54,6 +60,9 @@ export const loadExample = async (example: Example): Promise<LoadedExample> => {
       .filter(([path]) => directoryOf(path) === example.directory && !path.endsWith("/host.js"))
       .map(async ([path, load]) => ({ name: path.split("/").at(-1) ?? "", js: await load() })),
   );
+  const readmeEntry = Object.entries(readmes).find(
+    ([path]) => directoryOf(path) === example.directory,
+  );
   return {
     files: files.toSorted(
       (left, right) =>
@@ -62,5 +71,6 @@ export const loadExample = async (example: Example): Promise<LoadedExample> => {
     ),
     host: hostEntry === undefined ? "" : await hostEntry[1](),
     modules,
+    readme: readmeEntry === undefined ? "" : await readmeEntry[1](),
   };
 };

@@ -7,6 +7,7 @@ import { FileTabs } from "./FileTabs";
 import { HostPane } from "./HostPane";
 import { Output } from "./Output";
 import { DiagnosticList, Emitted } from "./Panes";
+import { ReadmePane } from "./ReadmePane";
 import { RunControl } from "./RunControl";
 import { toLint } from "./diagnostics";
 import { examples, loadExample } from "./examples";
@@ -39,6 +40,8 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   });
   const [pane, setPane] = createSignal<PaneId>("bindings");
   const [selectedTrace, setSelectedTrace] = createSignal<number | undefined>(undefined);
+  // The open example's README as Markdown, or "" when it holds none.
+  const [readme, setReadme] = createSignal("");
   const traces = createMemo(() => {
     const state = runner.state();
     const settled = workspace.settled();
@@ -79,15 +82,12 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   const pick = (key: string) => {
     const example = examples.find((e) => e.key === key);
     if (!example) return;
-    void runner
-      .stop()
-      .then(() =>
-        props.runtime
-          .runPromise(Effect.promise(() => loadExample(example)))
-          .then((loaded) =>
-            workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true),
-          ),
-      );
+    void runner.stop().then(() =>
+      props.runtime.runPromise(Effect.promise(() => loadExample(example))).then((loaded) => {
+        workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true);
+        setReadme(loaded.readme);
+      }),
+    );
   };
 
   return (
@@ -120,6 +120,9 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
       </header>
       <main>
         <section class="left">
+          <Show when={readme() !== ""}>
+            <ReadmePane markdown={readme()} />
+          </Show>
           <FileTabs workspace={workspace} />
           <Show when={workspace.activeFile()}>
             {(file) => (

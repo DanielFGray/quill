@@ -21,10 +21,11 @@
     "@codemirror/lint": "^6.9.7",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",
+    "@quill/runner-core": "workspace:*",
     "@solidjs/web": "^2.0.0-rc.13",
     "codemirror": "^6.0.2",
     "effect": "^4.0.0",
-    "@quill/runner-core": "workspace:*",
+    "micromark": "^4.0.3",
     "solid-js": "^2.0.0-rc.13"
   },
   "devDependencies": {

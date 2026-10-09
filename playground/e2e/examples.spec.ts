@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { checkExample } from "./checks";
 import type { ExampleDefinition } from "../src/examples/define";
 
@@ -27,5 +27,25 @@ for (const { key, definition } of examples.toSorted(
       await page.goto("/");
       await page.getByRole("combobox", { name: "Load an example" }).selectOption(key);
     });
+    if (key === "pure-values") {
+      await expect(
+        page
+          .getByRole("region", { name: "Example readme" })
+          .getByRole("heading", { name: "Pure values and calls" }),
+      ).toBeVisible();
+    }
+    if (key === "do-block") {
+      await expect(page.getByRole("region", { name: "Example readme" })).toHaveCount(0);
+    }
   });
 }
+
+test("switching to an example without a README removes the previous README", async ({ page }) => {
+  await page.goto("/");
+  const select = page.getByRole("combobox", { name: "Load an example" });
+  const readme = page.getByRole("region", { name: "Example readme" });
+  await select.selectOption("pure-values");
+  await expect(readme).toBeVisible();
+  await select.selectOption("do-block");
+  await expect(readme).toHaveCount(0);
+});

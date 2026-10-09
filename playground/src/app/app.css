@@ -147,6 +147,33 @@ main {
 .pane:has(.emitted) {
   padding: 0;
 }
+/* The open example's README: read-only prose above the file tabs. */
+.readme {
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+  max-height: 12rem;
+}
+.readme h1,
+.readme h2,
+.readme h3 {
+  margin: 0.25rem 0;
+  font-size: 1rem;
+}
+.readme p {
+  margin: 0.25rem 0;
+}
+.readme a {
+  color: var(--accent);
+}
+.readme pre {
+  overflow: auto;
+  padding: 0.4rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.8rem;
+}
 .muted {
   color: var(--muted);
 }
