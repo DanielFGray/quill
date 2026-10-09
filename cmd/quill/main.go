@@ -80,6 +80,9 @@ func build(entry, runtime, out string, checked bool) error {
 	if err != nil {
 		return err
 	}
+	if err := validateOutputNames(files); err != nil {
+		return err
+	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked})
 	if len(result.Diagnostics) > 0 {
 		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
@@ -88,7 +91,7 @@ func build(entry, runtime, out string, checked bool) error {
 		return err
 	}
 	for _, f := range result.Files {
-		base := filepath.Join(out, strings.TrimSuffix(f.Name, ".quill")+".js")
+		base := filepath.Join(out, modulepath.Stem(f.Name)+".js")
 		if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil {
 			return err
 		}
@@ -98,6 +101,18 @@ func build(entry, runtime, out string, checked bool) error {
 		if err := os.WriteFile(base+".map", []byte(f.SourceMap), 0o644); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validateOutputNames(files []inspect.SourceFile) error {
+	seen := make(map[string]string, len(files))
+	for _, file := range files {
+		stem := modulepath.Stem(file.Name)
+		if previous, ok := seen[stem]; ok && previous != file.Name {
+			return fmt.Errorf("modules %q and %q both write %q.js", previous, file.Name, stem)
+		}
+		seen[stem] = file.Name
 	}
 	return nil
 }

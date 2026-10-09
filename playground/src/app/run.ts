@@ -5,6 +5,7 @@ import { createMemo, createSignal } from "solid-js";
 import type { Binding, FileResult, Result } from "@quill/runner-core/contract";
 import { run, runFrame, type RunRequest } from "../runner/client";
 import type { RunReport, RunnerError, RunnerHandle } from "../runner/protocol";
+import { moduleStem } from "./module-path";
 import type { AppRuntime, Workspace } from "./workspace";
 
 /** A run that reaches the Worker is cut off after this long, and its report says so. */
@@ -46,7 +47,7 @@ export const runRequest = (
       });
 
 /** The published name of a module: how the emitter's imports spell it. */
-export const moduleName = (file: string): string => file.replace(/\.quill$/, ".js");
+export const moduleName = (file: string): string => `${moduleStem(file)}.js`;
 
 export type RunState =
   | { readonly _tag: "Idle" }

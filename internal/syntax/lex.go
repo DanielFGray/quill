@@ -9,6 +9,12 @@ import (
 // whitespace separate tokens; unit literals remain two punctuation tokens so a
 // parser can distinguish an empty argument list from a unit-valued argument.
 func Lex(file, source string) ([]Token, []Diagnostic) {
+	masked, fenceDiagnostics := literateSource(file, source)
+	tokens, diagnostics := lex(file, masked)
+	return tokens, append(fenceDiagnostics, diagnostics...)
+}
+
+func lex(file, source string) ([]Token, []Diagnostic) {
 	l := lexer{file: file, source: source, position: Position{Line: 1, Column: 1}}
 	for l.position.Offset < len(source) {
 		l.scan()

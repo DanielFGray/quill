@@ -1113,6 +1113,10 @@ func TestQuillModuleSpecifierIsRelativeToImporter(t *testing.T) {
 	if got, want := e.moduleSpecifier("lib/b.quill"), "./b.js"; got != want {
 		t.Fatalf("nested module specifier = %q, want %q", got, want)
 	}
+	e.modulePath = "lib/a.quill.md"
+	if got, want := e.moduleSpecifier("lib/b.quill.md"), "./b.js"; got != want {
+		t.Fatalf("literate nested module specifier = %q, want %q", got, want)
+	}
 }
 
 // A name a do step binds is a local for every later step, so a call through it

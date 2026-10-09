@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"quill/internal/modulepath"
 	"strconv"
 	"strings"
 
@@ -44,6 +45,9 @@ func runTests(entries []string, runtime string, stdout io.Writer) (int, error) {
 func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, error) {
 	files, err := withImports(entry)
 	if err != nil {
+		return 0, err
+	}
+	if err := validateOutputNames(files); err != nil {
 		return 0, err
 	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Tests: true})
@@ -95,7 +99,7 @@ func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, e
 // moduleFile is the JavaScript file a Quill module is written to, relative to the
 // test directory. It uses slashes, because it is also an import specifier.
 func moduleFile(name string) string {
-	return filepath.ToSlash(strings.TrimSuffix(name, ".quill") + ".js")
+	return filepath.ToSlash(modulepath.Stem(name) + ".js")
 }
 
 // testRunner is the program node runs. It imports each module's $tests list,

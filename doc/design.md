@@ -1139,6 +1139,26 @@ WebSocket path remains for Effect applications; it is not the Quill export proto
 
 [`doc/grammar.md`](grammar.md) is the authority. These entries record why.
 
+<a id="literate-source"></a>
+
+### Literate source keeps Markdown positions
+
+A file named `*.quill.md` is a Quill module. The syntax package replaces every byte
+outside a fenced `quill` block with a space and keeps line breaks unchanged. Fence
+markers are also spaces. The compiler therefore reports the line and column from the
+Markdown file without a source map. Blocks form one module in their written order.
+
+A `quill` fence opens with three or more backticks followed by the exact info string
+`quill`. It may have up to three leading spaces and trailing spaces or tabs. It closes
+with at least as many backticks, up to three leading spaces, and only trailing spaces
+or tabs. `Quill` and `quill title=x` are other info strings, so they are prose. Backtick
+and tilde fences with other info strings, indented code, and HTML comments are prose.
+Only an opener in prose starts a Quill block. A UTF-8 byte order mark at the start of
+the file is blanked as prose, one space per byte. An unclosed block is a syntax
+diagnostic at its opening line, with the original line as its snippet. Imports use the
+full `.quill.md` path. The first real program using this loader is pending; the
+unifier lemmas will validate it in a later task.
+
 <a id="own-syntax"></a>
 
 ### Quill has its own syntax

@@ -3,6 +3,7 @@ package emit
 import (
 	"encoding/hex"
 	"path/filepath"
+	"quill/internal/modulepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,7 +222,7 @@ func (e *emitter) emitDictionaryImports() {
 }
 
 func (e *emitter) moduleSpecifier(module string) string {
-	target := strings.TrimSuffix(module, ".quill") + ".js"
+	target := modulepath.Stem(module) + ".js"
 	if e.modulePath == "" || filepath.IsAbs(target) || filepath.IsAbs(e.modulePath) {
 		return target
 	}

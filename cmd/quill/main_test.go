@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"quill/internal/inspect"
+	"quill/internal/syntax"
 )
 
 func TestBuildWritesEachModuleWithItsRuntimeImport(t *testing.T) {
@@ -128,6 +129,98 @@ func TestBuildLoadsIndentedImports(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
 			t.Fatalf("want %s written, got %v", name, err)
 		}
+	}
+}
+
+func TestLiterateModulesImportAndRun(t *testing.T) {
+	if _, err := testutil.NodeCommand(nil, "node", "--version").Output(); err != nil {
+		t.Skip("node is not on PATH")
+	}
+	dir := t.TempDir()
+	librarySource := "````text\n```quill\nhidden = @\n````\n" +
+		"~~~text\n```quill\nhidden = @\n~~~\n" +
+		"<!--\n```quill\nhidden = @\n-->\n" +
+		"# Library\n\n```quill\npub value = 42\n```\n"
+	if err := os.WriteFile(filepath.Join(dir, "lib.quill.md"), []byte(librarySource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(dir, "entry.quill.md")
+	entrySource := "# Entry\n\n```quill\nimport \"lib.quill.md\" { value }\ntest \"imported value\" = expect(value == 42)\n```\n"
+	if err := os.WriteFile(entry, []byte(entrySource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parsed, parseDiagnostics := syntax.Parse("entry.quill.md", entrySource)
+	if len(parseDiagnostics) != 0 || len(parsed.Declarations) != 2 {
+		t.Fatalf("parsed %d declarations with diagnostics %v", len(parsed.Declarations), parseDiagnostics)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	status, err := runTests([]string{entry}, runtime, &output)
+	if err != nil || status != 0 || !strings.Contains(output.String(), "ok entry.quill.md: imported value") {
+		t.Fatalf("status %d, err %v, output %q", status, err, output.String())
+	}
+	files, err := withImports(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files[1].Name != "lib.quill.md" {
+		t.Fatalf("loaded files %v, want entry and lib.quill.md", fileNames(files))
+	}
+	out := t.TempDir()
+	if err := build(entry, runtime, out, false); err != nil {
+		t.Fatalf("build literate module graph: %v", err)
+	}
+	for _, name := range []string{"entry.js", "lib.js"} {
+		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+			t.Fatalf("missing emitted module %s: %v", name, err)
+		}
+	}
+}
+
+func TestLiterateTypeErrorUsesMarkdownPosition(t *testing.T) {
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "bad.quill.md")
+	source := "# Example\n\n```quill\nvalue: string = 1\n```\n"
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := check([]string{entry}, false)
+	if err == nil || !strings.Contains(err.Error(), "bad.quill.md:4:1:") || !strings.Contains(err.Error(), "value: string = 1") {
+		t.Fatalf("want a type error at Markdown line 4, column 1, got %v", err)
+	}
+}
+
+func TestBuildAndTestRejectModuleOutputCollisions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "lib.quill"), []byte("pub first = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib.quill.md"), []byte("```quill\npub second = 2\n```\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(dir, "entry.quill")
+	entrySource := "import \"lib.quill\" { first }\nimport \"lib.quill.md\" { second }\ntest \"both\" = expect(first + second == 3)\n"
+	if err := os.WriteFile(entry, []byte(entrySource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	err = build(entry, runtime, out, false)
+	if err == nil || !strings.Contains(err.Error(), `"lib.quill"`) || !strings.Contains(err.Error(), `"lib.quill.md"`) {
+		t.Fatalf("build error does not name both colliding sources: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("build created output before reporting collision: %v", err)
+	}
+	var output strings.Builder
+	if _, err := runTests([]string{entry}, runtime, &output); err == nil || !strings.Contains(err.Error(), `"lib.quill.md"`) || !strings.Contains(err.Error(), `"lib.quill"`) {
+		t.Fatalf("test runner error does not name both colliding sources: %v", err)
 	}
 }
 

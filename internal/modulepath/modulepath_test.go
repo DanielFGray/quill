@@ -23,3 +23,22 @@ func TestResolve(t *testing.T) {
 		})
 	}
 }
+
+func TestStem(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"plain Quill module", "lib.quill", "lib"},
+		{"literate Quill module", "lib.quill.md", "lib"},
+		{"other suffix", "lib.md", "lib.md"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Stem(c.input); got != c.want {
+				t.Fatalf("Stem(%q) = %q, want %q", c.input, got, c.want)
+			}
+		})
+	}
+}

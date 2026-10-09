@@ -12,12 +12,16 @@ import (
 // semantic errors still parse: exhaustiveness, the main boundary and S13 belong
 // to the checker. A declaration with a syntax error is not returned as valid.
 func Parse(name, source string) (*File, []Diagnostic) {
-	return parse(name, source, reservedConstructors())
+	masked, fenceDiagnostics := literateSource(name, source)
+	file, diagnostics := parse(name, masked, reservedConstructors())
+	diagnostics = append(diagnostics, fenceDiagnostics...)
+	slices.SortStableFunc(diagnostics, func(a, b Diagnostic) int { return a.Token.Span.Start.Offset - b.Token.Span.Start.Offset })
+	return file, diagnostics
 }
 
 // parse reads a file given the constructors already in scope before it.
 func parse(name, source string, reserved map[string][]types.Param) (*File, []Diagnostic) {
-	tokens, diagnostics := Lex(name, source)
+	tokens, diagnostics := lex(name, source)
 	constructors := declaredConstructors(tokens)
 	for name, params := range reserved {
 		if _, declared := constructors[name]; !declared {
