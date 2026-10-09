@@ -523,10 +523,28 @@ func ContainsConstructor(t Type, names ...string) bool {
 	for _, name := range names {
 		wanted[name] = true
 	}
-	return containsConstructor(t, wanted, map[any]bool{})
+	return ContainsType(t, func(part Type) bool {
+		app, ok := part.(Apply)
+		return ok && wanted[app.Con.Name]
+	})
 }
 
-func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool {
+// ContainsUnitRefinement reports whether t holds an inline refinement of unit
+// anywhere, which is what a Proof<P> expands to.
+func ContainsUnitRefinement(t Type) bool {
+	return ContainsType(t, func(part Type) bool {
+		inline, ok := part.(Inline)
+		return ok && Equal(inline.Base, Unit)
+	})
+}
+
+// ContainsType reports whether any part of t, including inside function, row,
+// record and refinement types, satisfies match.
+func ContainsType(t Type, match func(Type) bool) bool {
+	return containsType(t, match, map[any]bool{})
+}
+
+func containsType(t Type, match func(Type) bool, seen map[any]bool) bool {
 	key := nodeKey(t)
 	if key != nil {
 		if seen[key] {
@@ -534,38 +552,38 @@ func containsConstructor(t Type, wanted map[string]bool, seen map[any]bool) bool
 		}
 		seen[key] = true
 	}
+	if match(t) {
+		return true
+	}
 	switch t := t.(type) {
 	case Apply:
-		if wanted[t.Con.Name] {
-			return true
-		}
 		for _, arg := range t.Args {
-			if containsConstructor(arg, wanted, seen) {
+			if containsType(arg, match, seen) {
 				return true
 			}
 		}
 	case ApplyVar:
 		for _, arg := range t.Args {
-			if containsConstructor(arg, wanted, seen) {
+			if containsType(arg, match, seen) {
 				return true
 			}
 		}
 	case Func:
 		for _, part := range t.parts {
-			if containsConstructor(part, wanted, seen) {
+			if containsType(part, match, seen) {
 				return true
 			}
 		}
 	case RecordType:
-		return containsConstructor(t.Row(), wanted, seen)
+		return containsType(t.Row(), match, seen)
 	case RowExtend:
-		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
+		return containsType(t.Value(), match, seen) || containsType(t.Tail(), match, seen)
 	case RowCase:
-		return containsConstructor(t.Value(), wanted, seen) || containsConstructor(t.Tail(), wanted, seen)
+		return containsType(t.Value(), match, seen) || containsType(t.Tail(), match, seen)
 	case Refined:
-		return containsConstructor(t.Base, wanted, seen)
+		return containsType(t.Base, match, seen)
 	case Inline:
-		return containsConstructor(t.Base, wanted, seen)
+		return containsType(t.Base, match, seen)
 	}
 	return false
 }

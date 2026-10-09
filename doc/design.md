@@ -558,7 +558,8 @@ that the checker knows to hold at a point in the program.
     narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
     [lemma](#lemmas), whose body the checker proves. A [Proof](#proof-values), a
     [result fact](#result-facts) and a `requires` carry a fact from one of these
-    sources and introduce none of their own. So a foreign signature, a service member
+    sources and introduce none of their own. A foreign declaration cannot return a
+    `Proof` or a type that contains one. So a foreign signature, a service member
     and a derived decoder cannot state an effectful fact in a result, and they may
     carry a [`requires`](#preconditions). A derived decoder checks pure predicates
     only.
@@ -1263,8 +1264,10 @@ rec`](#let-rec).
    uses `Int32` and `UInt32`, whose operators wrap as C does (`(a + b) | 0`,
    `Math.imul`, `>>> 0`), as asm.js does (Herman, Wagner and Zakai, the asm.js
    specification, 2013). They are ordinary types, through the [operator
-   protocols](#operator-protocols). **Unsourced:** what `int` does past 2^53. A
-   program that overflows it, and the cost of a check, settle it.
+   protocols](#operator-protocols). The decider drops any interval edge outside
+   ±(2^53 - 1) that it computes by adding, subtracting or multiplying a non-constant,
+   because JavaScript number arithmetic can round there. A closed expression folds
+   in binary64, as the emitted code runs it, so its value is exact.
 2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
    (truncating) work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.

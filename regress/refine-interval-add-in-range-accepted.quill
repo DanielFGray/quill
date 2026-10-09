@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refine-interval-add-in-range-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#numbers-and-conditions. Interval addition within JavaScript's exact integer range can prove a refinement.
+
+h : (j: int) -> int requires 0 <= j
+h = j -> j
+
+good = i -> if i >= 0 then h(i + 1) else 0

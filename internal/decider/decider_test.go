@@ -172,6 +172,60 @@ func TestDecideEnvIntervals(t *testing.T) {
 	}
 }
 
+func TestIntervalArithmeticDropsUnsafeEdges(t *testing.T) {
+	value := val(t, "i + 9007199254740992")
+	demand := pred(t, "9007199254740992 < j")
+	bindings := Bindings{}
+	setName(t, value, "i", bindings, 1)
+	if got := DecideEnv("j", demand, value, map[int]Interval{1: {Lo: 1, Hi: math.Inf(1)}}, bindings); got != Unknown {
+		t.Fatalf("unsafe interval addition: got %v, want Unknown", got)
+	}
+
+	product := val(t, "i * 9007199254740991")
+	productDemand := pred(t, "j > 0")
+	setName(t, product, "i", bindings, 1)
+	if got := DecideEnv("j", productDemand, product, map[int]Interval{1: {Lo: -2, Hi: 3}}, bindings); got != Unknown {
+		t.Fatalf("product past the safe integer range: got %v, want Unknown", got)
+	}
+
+	for _, tc := range []struct {
+		expr string
+		want Decision
+	}{
+		{"i + 2", True},
+		{"i - 2", True},
+		{"i * 2", True},
+	} {
+		value := val(t, tc.expr)
+		setName(t, value, "i", bindings, 1)
+		if got := DecideEnv("j", pred(t, "j >= -4 and j <= 8"), value, map[int]Interval{1: {Lo: 0, Hi: 3}}, bindings); got != tc.want {
+			t.Errorf("in-range %s: got %v, want %v", tc.expr, got, tc.want)
+		}
+	}
+}
+
+// An infinite edge times zero is NaN. A NaN edge must leave the comparison
+// Unknown, never prove a bound.
+func TestIntervalProductWithInfiniteEdgeProvesNothingFalse(t *testing.T) {
+	value := val(t, "i * k")
+	bindings := Bindings{}
+	setName(t, value, "i", bindings, 1)
+	setName(t, value, "k", bindings, 2)
+	env := map[int]Interval{1: {Lo: 0, Hi: 0}, 2: {Lo: 5, Hi: math.Inf(1)}}
+	if got := DecideEnv("j", pred(t, "j > 0"), value, env, bindings); got == True {
+		t.Errorf("[0,0] * [5,+Inf): got True, want it not proved")
+	}
+}
+
+func TestDivisionByZeroDoesNotProveBounds(t *testing.T) {
+	value := val(t, "i / 0")
+	bindings := Bindings{}
+	setName(t, value, "i", bindings, 1)
+	if got := DecideEnv("p", pred(t, "p > 0"), value, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != Unknown {
+		t.Errorf("i / 0: got %v, want Unknown", got)
+	}
+}
+
 func TestDecideSymbolicRangeEnd(t *testing.T) {
 	rangeEnd := val(t, "Array.length(xs)")
 	interval := Interval{Lo: 0, Hi: math.Inf(1), HiOpen: true, HiExpr: rangeEnd}

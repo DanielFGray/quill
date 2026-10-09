@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: foreign-proof-result-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. A foreign declaration cannot produce Proof evidence because its body is outside the checker.
+
+import foreign js global {
+  makeProof : int -> Proof<0 <= 0> as "makeProof"
+}
+
+main = ok(())

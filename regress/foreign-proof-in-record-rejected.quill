@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: foreign-proof-in-record-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. A Proof inside a record or an Effect returned by a foreign function is as forged as a bare one.
+
+import foreign js global {
+  makeEvidence : int -> Effect<{}, never, { p: Proof<0 <= 0> }> as "makeEvidence"
+}
+
+main = ok(())

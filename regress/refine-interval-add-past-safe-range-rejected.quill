@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-interval-add-past-safe-range-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: requires
+-- note: design.md#numbers-and-conditions. Interval addition cannot prove a refinement from an edge outside JavaScript's exact integer range.
+
+h : (j: int) -> int requires 9007199254740992 < j
+h = j -> j
+
+bad = i -> if i > 0 then h(i + 9007199254740992) else 0

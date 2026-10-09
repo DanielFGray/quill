@@ -113,6 +113,10 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 		c.report(member.Span, member.Name, "a foreign signature cannot state "+types.PredicateString(fact, nil)+" in what it returns: only running the check makes it true", nil, nil)
 		return
 	}
+	if producesProof(member.Type) {
+		c.report(member.Span, member.Name, "a foreign function cannot produce a fact", nil, nil)
+		return
+	}
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
 		if _, isFunction := member.Type.(types.Func); !isFunction {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)
@@ -526,6 +530,14 @@ func DeclaredResult(declared types.Type) types.Type {
 		return fn.Result()
 	}
 	return declared
+}
+
+// producesProof reports whether a foreign member's result holds a Proof anywhere,
+// in a record field, a union case, a collection or an Effect value, not only at
+// the top. A Proof is the unit refinement `unit where _ -> P`. A Proof the
+// compiler did not build is evidence nothing checked (design.md#no-forged-facts).
+func producesProof(declared types.Type) bool {
+	return types.ContainsUnitRefinement(foreignMemberResult(declared))
 }
 
 // foreignMemberResult follows the declared arrow chain to the final codomain. It

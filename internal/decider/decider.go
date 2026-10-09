@@ -60,6 +60,8 @@ type Bindings map[*syntax.Name]int
 
 const refinementBinderID = -1
 
+const maxSafeInt = 9007199254740991
+
 // Decide folds predicate with the refined type's binder bound to a closed
 // value. Both inputs are syntax.Expr, so the decider never imports the checker.
 func Decide(binder string, predicate, value syntax.Expr) Decision {
@@ -188,7 +190,8 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 		if !ok || a.symbol != nil {
 			return numericInterval{}, false
 		}
-		return numericInterval{bounds: Interval{Lo: -a.bounds.Hi, Hi: -a.bounds.Lo, LoOpen: a.bounds.HiOpen, HiOpen: a.bounds.LoOpen}, varying: a.varying}, true
+		bounds := Interval{Lo: -a.bounds.Hi, Hi: -a.bounds.Lo, LoOpen: a.bounds.HiOpen, HiOpen: a.bounds.LoOpen}
+		return numericInterval{bounds: safeBounds(bounds), varying: a.varying}, true
 	case *syntax.Binary:
 		if n.Operator != syntax.Plus && n.Operator != syntax.Minus && n.Operator != syntax.Star {
 			return numericInterval{}, false
@@ -205,10 +208,12 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 			return numericInterval{}, false
 		}
 		if n.Operator == syntax.Plus {
-			return numericInterval{bounds: Interval{Lo: a.bounds.Lo + b.bounds.Lo, Hi: a.bounds.Hi + b.bounds.Hi, LoOpen: a.bounds.LoOpen || b.bounds.LoOpen, HiOpen: a.bounds.HiOpen || b.bounds.HiOpen}, varying: a.varying || b.varying}, true
+			bounds := Interval{Lo: a.bounds.Lo + b.bounds.Lo, Hi: a.bounds.Hi + b.bounds.Hi, LoOpen: a.bounds.LoOpen || b.bounds.LoOpen, HiOpen: a.bounds.HiOpen || b.bounds.HiOpen}
+			return numericInterval{bounds: safeBounds(bounds), varying: a.varying || b.varying}, true
 		}
 		if n.Operator == syntax.Minus {
-			return numericInterval{bounds: Interval{Lo: a.bounds.Lo - b.bounds.Hi, Hi: a.bounds.Hi - b.bounds.Lo, LoOpen: a.bounds.LoOpen || b.bounds.HiOpen, HiOpen: a.bounds.HiOpen || b.bounds.LoOpen}, varying: a.varying || b.varying}, true
+			bounds := Interval{Lo: a.bounds.Lo - b.bounds.Hi, Hi: a.bounds.Hi - b.bounds.Lo, LoOpen: a.bounds.LoOpen || b.bounds.HiOpen, HiOpen: a.bounds.HiOpen || b.bounds.LoOpen}
+			return numericInterval{bounds: safeBounds(bounds), varying: a.varying || b.varying}, true
 		}
 		products := []float64{a.bounds.Lo * b.bounds.Lo, a.bounds.Lo * b.bounds.Hi, a.bounds.Hi * b.bounds.Lo, a.bounds.Hi * b.bounds.Hi}
 		lo, hi := products[0], products[0]
@@ -220,9 +225,23 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 				hi = p
 			}
 		}
-		return numericInterval{bounds: Interval{Lo: lo, Hi: hi}, varying: a.varying || b.varying}, true
+		return numericInterval{bounds: safeBounds(Interval{Lo: lo, Hi: hi}), varying: a.varying || b.varying}, true
 	}
 	return numericInterval{}, false
+}
+
+// safeBounds drops an edge outside JavaScript's exact integer range. A proof
+// may use a bound only when every runtime value represented by it stays exact.
+// A closed expression is not bounded this way: it folds in binary64, the
+// arithmetic the emitted JavaScript runs, so its value is the runtime value.
+func safeBounds(bounds Interval) Interval {
+	if bounds.Lo < -maxSafeInt || bounds.Lo > maxSafeInt {
+		bounds.Lo, bounds.LoOpen = math.Inf(-1), false
+	}
+	if bounds.Hi < -maxSafeInt || bounds.Hi > maxSafeInt {
+		bounds.Hi, bounds.HiOpen = math.Inf(1), false
+	}
+	return bounds
 }
 
 func compareIntervals(a, b numericInterval, op syntax.Kind, bindings Bindings) Decision {
