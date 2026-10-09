@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-offset-arithmetic-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. The closure folds a chain of closed int additions and subtractions on an int, so (n + 1) - 1 is n.
+
+roundTrip = n -> n + 1 - 1
+
+foldedOffset : (n: int) -> Proof<roundTrip(n) == n>
+foldedOffset = n -> proof

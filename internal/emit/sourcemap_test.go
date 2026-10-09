@@ -48,7 +48,7 @@ func TestEmitModuleJavaScriptMatchesEmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	program := checkSource(t, "e.quill", string(source))
-	module := EmitModule(program, "./rt.js", Origin{Name: "e.quill", Source: string(source)})
+	module := EmitModule(program, "./rt.js", Origin{Name: "e.quill", Source: string(source)}, Options{})
 	if module.JS != Emit(program, "./rt.js") {
 		t.Fatal("recording a source map changed the emitted JavaScript")
 	}
@@ -67,7 +67,7 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	}
 	source := read("../../testdata/e-error-row-partial.quill")
 	program := checkSource(t, "e.quill", source)
-	module := EmitModule(program, "./rt.js", Origin{Name: "e.quill", Source: source, Declarations: declarations(t, source)})
+	module := EmitModule(program, "./rt.js", Origin{Name: "e.quill", Source: source, Declarations: declarations(t, source)}, Options{})
 	segments := decodeMappings(t, module.Map.Mappings)
 
 	js := module.JS

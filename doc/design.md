@@ -473,7 +473,19 @@ that the checker knows to hold at a point in the program.
    casts that throw (Flanagan, POPL 2006).
 2. <a id="refinement-decider"></a>**The decider is our own.** It decides intervals plus
    difference bounds (`i - length(xs) < 0`) in polynomial time with no solver, inside
-   the browser compiler. It covers literals, ranges and array indexes, as the Checker
+   the browser compiler. A comparison between two terms that differ by a closed int
+   offset is a difference constraint; the decider solves the set by
+   [Bellman-Ford](https://doi.org/10.1090/qam/102435) and
+   tightens a strict int bound by one. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
+   is exact and never NaN, whatever its form (name, literal, arithmetic or call result).
+   The checker's types decide whether a term is an int, never the shape of a literal:
+   `x < 1` makes x no int. Four rules need an int and stay off for a float or a term of
+   unknown type: the strict-bound step, the reading of `not (a <= b)` as `b < a`, the
+   proof of `a <= b` from a refuted `b < a` or from `a` and `b` being one term (a NaN
+   fails each), and the folding of `(t + 1) - 1` to `t`. A difference edge that carries
+   an offset also needs an int base. Facts such as `n + 1 <= n` are contradictory for an int
+   and prove any goal. An equality `a == a` holds only where the types leave out
+   floats, because `===` is false for NaN. It covers literals, ranges and array indexes, as the Checker
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
    Refinement Types with Inference" (arXiv 2607.00824). It also decides equality with
@@ -535,8 +547,10 @@ that the checker knows to hold at a point in the program.
    calls are the same atom when their functions and arguments are the same); an alias
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
    `A or B`; declared result facts; the definitions that [lemmas](#lemmas) unfold; and
-   the arithmetic and equalities of item 2. A demand that needs
-   more is an error that names the facts in hand.
+   the arithmetic and equalities of item 2. A pure call is also the same atom as a
+   call to the same function over arguments the facts prove equal. Facts that no
+   value satisfies meet every demand, because the branch cannot run. A demand that
+   needs more is an error that names the facts in hand.
 10. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
     of its do block, and it leaves that scope only as a Proof or a refined value. An
     inferred type drops a refinement that names a variable whose scope has ended. A
@@ -575,7 +589,12 @@ that the checker knows to hold at a point in the program.
     known fact. The checker substitutes the arguments into the body. It selects an
     `if` branch only when the decider proves its condition or its negation from the
     known facts and earlier equations. It selects a `match` arm only when the scrutinee
-    is known to equal a constructor. For example, where `xs == Cons(h, t)` is known,
+    is known to equal a constructor, or, for an array pattern, to equal an array
+    literal whose length fixes the arm. A match arm states the length and the
+    elements its array pattern matches, and every `Array.length` is at least 0. A
+    call known to hold also makes its unfolded body known. The checker unfolds the
+    innermost calls first, and a call with no definition, such as `Array.length`,
+    costs no step. For example, where `xs == Cons(h, t)` is known,
     `length(xs)` becomes `1 + length(t)`. The checker unfolds for at most four rounds.
     It spends at most 64 steps on attempted unfoldings and branch decisions per
     entailment. A cap leaves the remaining calls opaque. A lemma and a function it
@@ -603,8 +622,8 @@ that the checker knows to hold at a point in the program.
     call patterns and has a PSPACE-complete decision problem ([Lee, Jones and
     Ben-Amram, POPL 2001](https://doi.org/10.1145/360204.360210)). Dafny's
     [`lemma`](https://dafny.org/dafny/QuickReference) is erased in the same way.
-    **Unsourced.** Integer descent assumes `int` arithmetic is exact; this remains open
-    in the int contract decision, prog task `ts-cded48`.
+    Integer descent assumes the [int contract](#numbers-and-conditions): every value
+    and intermediate result is a finite safe integer.
     The first measurement used `go run ./cmd/quill check` three times per file. The
     best wall time for `closure.quill` changed from 0.30 s to 0.063 s, and its diagnostic
     count changed from 9 to 10. The best time for `unifier.quill` changed from 0.30 s to
@@ -1301,18 +1320,37 @@ rec`](#let-rec).
 
 ### Numbers and conditions
 
-1. `int` is a JavaScript number that holds an integer, exact to 2^53. Bit-level code
-   uses `Int32` and `UInt32`, whose operators wrap as C does (`(a + b) | 0`,
+1. `int` is a finite JavaScript number whose integer value is within ±(2^53 - 1).
+   This is the int contract. Every int value and intermediate result must meet it,
+   including results of `+`, `-`, `*` and unary minus. The decider assumes the contract: it treats int
+   arithmetic as exact and never NaN, with no further proof, so a proof is sound for
+   every program that meets the contract. A program that breaks it is outside the
+   proofs, and the checks below find the break at run time. A float and a term of
+   unknown type have no contract, so no int-only rule applies to them. BigInt
+   (proposed) is outside the contract: it has no range, and the decider does not
+   treat it as an int. `quill test` and the playground wrap each int-typed `+`, `-`, `*`, and unary minus
+   with a helper that checks `Number.isSafeInteger` and throws an error naming the
+   operation and operands. When an Effect step runs the operation, the runtime
+   records the throw as a defect. The test runner builds each test Effect when it
+   starts the test, so a pure expression in the test runs inside that defect boundary.
+   `quill build -check-int` enables the same check for a production build. A default
+   build emits these operations unchanged. Float and BigInt operations do not use the
+   helper. The proposed Int32 and UInt32 operations wrap. The
+   playground enables the check because it runs development code.
+   [Number.isSafeInteger](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.issafeinteger) implements
+   the safe integer predicate. Bit-level code
+   will use `Int32` and `UInt32`, whose operators wrap as C does (`(a + b) | 0`,
    `Math.imul`, `>>> 0`), as asm.js does (Herman, Wagner and Zakai, the asm.js
-   specification, 2013). They are ordinary types, through the [operator
-   protocols](#operator-protocols). The decider drops any interval edge outside
-   ±(2^53 - 1) that it computes by adding, subtracting or multiplying a non-constant,
-   because JavaScript number arithmetic can round there. A closed expression folds
+   specification, 2013). They are proposed ordinary types, through the [operator
+   protocols](#operator-protocols). The decider's interval step drops any edge outside
+   ±(2^53 - 1) that it computes by adding, subtracting or multiplying a non-constant.
+   An int never needs this under the contract; the drop stays because it is
+   conservative and protects a float bound, which has no contract. A closed expression folds
    in binary64, as the emitted code runs it, so its value is exact.
 2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
    (truncating) work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
-3. `BigInt` is a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
+3. `BigInt` is proposed as a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
    explicit conversion from int.
 4. `if c then a else b` is sugar for a match on a bool, and `else` is mandatory.
 
@@ -1512,7 +1550,9 @@ the conversion.
    [`effect` members](#effect-members) and [JavaScript names](#js-names).
 3. <a id="foreign-purity"></a>**Purity is the declared type.** A member declared pure
    is called directly. A member declared to return Effect performs at the call. This is
-   the trust of a `.d.ts` file, as in ReScript, Gleam and PureScript.
+   the trust of a `.d.ts` file, as in ReScript, Gleam and PureScript. The trust has a
+   boundary: a foreign member declared with a non-Effect result is assumed deterministic,
+   and a false declaration breaks congruence (`f(a) == f(a)` is then unsound).
 4. <a id="js-error"></a>**Errors are JsError, and the type decides.** JavaScript has one
    failure channel for expected failures and bugs, and Quill has two. The core's JsError
    carries the name, the message, the stack and the original value. If the declared E

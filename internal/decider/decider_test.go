@@ -305,43 +305,43 @@ func TestEntails(t *testing.T) {
 	}
 	facts := []syntax.Expr{atom("a"), atom("b")}
 
-	if !Entails(atom("a"), facts, nil) {
+	if !Entails(atom("a"), facts, nil, Typing{}) {
 		t.Error("a known atom must entail itself")
 	}
-	if Entails(atom("c"), facts, nil) {
+	if Entails(atom("c"), facts, nil, Typing{}) {
 		t.Error("an unknown atom must not be entailed")
 	}
 	// A gives A or B.
 	disjunction := &syntax.Binary{Operator: syntax.Or, Left: atom("a"), Right: atom("c")}
-	if !Entails(disjunction, facts, nil) {
+	if !Entails(disjunction, facts, nil, Typing{}) {
 		t.Error("a known disjunct must entail its disjunction")
 	}
 	// A and B gives A (and B).
 	conjunction := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: atom("b")}
-	if !Entails(atom("a"), []syntax.Expr{conjunction}, nil) {
+	if !Entails(atom("a"), []syntax.Expr{conjunction}, nil, Typing{}) {
 		t.Error("a conjunction must give each conjunct")
 	}
-	if !Entails(atom("b"), []syntax.Expr{conjunction}, nil) {
+	if !Entails(atom("b"), []syntax.Expr{conjunction}, nil, Typing{}) {
 		t.Error("a conjunction must give its right conjunct")
 	}
 	// A nested conjunction `A and (B and C)` gives every conjunct, transitively.
 	nested := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: &syntax.Binary{Operator: syntax.And, Left: atom("b"), Right: atom("c")}}
-	if !Entails(atom("c"), []syntax.Expr{nested}, nil) {
+	if !Entails(atom("c"), []syntax.Expr{nested}, nil, Typing{}) {
 		t.Error("a nested conjunction must give its innermost conjunct")
 	}
-	if !Entails(atom("b"), []syntax.Expr{nested}, nil) {
+	if !Entails(atom("b"), []syntax.Expr{nested}, nil, Typing{}) {
 		t.Error("a nested conjunction must give its middle conjunct")
 	}
 	// A and B is met when both conjuncts are known.
-	if !Entails(conjunction, facts, nil) {
+	if !Entails(conjunction, facts, nil, Typing{}) {
 		t.Error("a conjunction with both conjuncts known must be entailed")
 	}
 	withUnknown := &syntax.Binary{Operator: syntax.And, Left: atom("a"), Right: atom("c")}
-	if Entails(withUnknown, facts, nil) {
+	if Entails(withUnknown, facts, nil, Typing{}) {
 		t.Error("a conjunction with an unknown conjunct must not be entailed")
 	}
 	withA := &syntax.Binary{Operator: syntax.Or, Left: atom("a"), Right: atom("b")}
-	if Entails(conjunction, []syntax.Expr{withA}, nil) {
+	if Entails(conjunction, []syntax.Expr{withA}, nil, Typing{}) {
 		t.Error("a disjunction must not prove a conjunction")
 	}
 }
@@ -358,7 +358,7 @@ func TestEntailsCongruence(t *testing.T) {
 		val(t, "findRoot(links, x, fuel) == findRoot(links, y, fuel)"),
 	}
 	demand := val(t, "findRoot(linkUnion(links, a, b), x, fuel + 1) == findRoot(linkUnion(links, a, b), y, fuel + 1)")
-	if !Entails(demand, facts, nil, func(*syntax.Call) bool { return true }) {
+	if !Entails(demand, facts, nil, Typing{Pure: func(*syntax.Call) bool { return true }, NoFloat: intTyping.NoFloat}) {
 		t.Error("congruence must prove the two post-union roots equal")
 	}
 }
@@ -380,20 +380,20 @@ func TestEntailsEqualityBoundExchange(t *testing.T) {
 		setName(t, expr, "rows", bindings, 2)
 		setName(t, expr, "i", bindings, 3)
 	}
-	if !Entails(demand, facts, bindings, func(*syntax.Call) bool { return true }) {
+	if !Entails(demand, facts, bindings, Typing{Pure: func(*syntax.Call) bool { return true }, NoFloat: intTyping.NoFloat}) {
 		t.Error("an equality between lengths must substitute into the bound")
 	}
 }
 
 // Difference bounds decide arithmetic from a comparison fact: `0 <= j` gives
-// `0 <= j + 1`. This is the regress case ts-56361b.
+// `0 <= j + 1`.
 func TestEntailsArithmetic(t *testing.T) {
 	facts := []syntax.Expr{val(t, "0 <= j")}
 	demand := val(t, "0 <= j + 1")
 	bindings := Bindings{}
 	setName(t, facts[0], "j", bindings, 1)
 	setName(t, demand, "j", bindings, 1)
-	if !Entails(demand, facts, bindings) {
+	if !Entails(demand, facts, bindings, Typing{}) {
 		t.Error("0 <= j must entail 0 <= j + 1")
 	}
 }
@@ -410,7 +410,7 @@ func TestEntailsArithmeticWithSymbolicUpperBound(t *testing.T) {
 		setName(t, expr, "xs", bindings, 2)
 		setName(t, expr, "Array", bindings, 3)
 	}
-	if !Entails(demand, facts, bindings) {
+	if !Entails(demand, facts, bindings, Typing{}) {
 		t.Error("a symbolic upper bound must not hide the numeric lower bound used by arithmetic")
 	}
 }
@@ -427,7 +427,7 @@ func TestEntailsSymbolicLowerKeepsNumericLowerBound(t *testing.T) {
 		setName(t, expr, "xs", bindings, 2)
 		setName(t, expr, "Array", bindings, 3)
 	}
-	if !Entails(demand, facts, bindings) {
+	if !Entails(demand, facts, bindings, Typing{}) {
 		t.Error("a symbolic lower fact must not drop the known numeric lower bound used by arithmetic")
 	}
 }
@@ -441,7 +441,7 @@ func TestEntailsCongruenceDoesNotEquateChecks(t *testing.T) {
 		val(t, "isPublic(x)"),
 	}
 	demand := val(t, "isPublic(y)")
-	if Entails(demand, facts, nil) {
+	if Entails(demand, facts, nil, Typing{}) {
 		t.Error("an equality of arguments must not equate two check atoms")
 	}
 }
@@ -458,7 +458,7 @@ func TestEntailsReciprocalBoundsGiveCongruence(t *testing.T) {
 		setName(t, expr, "b", bindings, 2)
 		setName(t, expr, "f", bindings, 3)
 	}
-	if !Entails(demand, facts, bindings, func(*syntax.Call) bool { return true }) {
+	if !Entails(demand, facts, bindings, Typing{Pure: func(*syntax.Call) bool { return true }, NoFloat: intTyping.NoFloat}) {
 		t.Error("reciprocal non-strict bounds must prove congruent applications equal")
 	}
 }
@@ -472,7 +472,7 @@ func TestEntailsImpureCallsDoNotCongruence(t *testing.T) {
 		setName(t, expr, "y", bindings, 2)
 		setName(t, expr, "sample", bindings, 3)
 	}
-	if Entails(demand, facts, bindings, func(*syntax.Call) bool { return false }) {
+	if Entails(demand, facts, bindings, Typing{Pure: func(*syntax.Call) bool { return false }}) {
 		t.Error("impure calls must not be equated by congruence")
 	}
 }
@@ -489,7 +489,7 @@ func TestEntailsLessEqualSymbolicBoundIsClosed(t *testing.T) {
 		setName(t, expr, "xs", bindings, 2)
 		setName(t, expr, "Array", bindings, 3)
 	}
-	if Entails(demand, facts, bindings) {
+	if Entails(demand, facts, bindings, Typing{}) {
 		t.Error("a closed upper bound must not prove a strict comparison")
 	}
 }
@@ -505,7 +505,7 @@ func TestEntailsClosedSymbolicUpperBoundKeepsEqualityPossible(t *testing.T) {
 		demand := val(t, source)
 		setName(t, demand, "i", bindings, 1)
 		setName(t, demand, "n", bindings, 2)
-		if Entails(demand, facts, bindings) {
+		if Entails(demand, facts, bindings, Typing{}) {
 			t.Errorf("i <= n must not disprove %s", source)
 		}
 	}
@@ -519,7 +519,25 @@ func TestEntailsKeepsMultipleSymbolicUpperBounds(t *testing.T) {
 		setName(t, expr, "i", bindings, 1)
 		setName(t, expr, "n", bindings, 2)
 	}
-	if !Entails(demand, facts, bindings) {
+	if !Entails(demand, facts, bindings, Typing{}) {
 		t.Error("the symbolic upper bound must survive an existing lower bound")
+	}
+}
+
+// intTyping makes every name and call an int, as a test over int names needs.
+var intTyping = Typing{IsInt: func(syntax.Expr) bool { return true }, NoFloat: func(syntax.Expr) bool { return true }}
+
+// A step that cancels (x + 1) - 1 is exact only for an int: a float rounds, so
+// `x < 0 and 0 <= (x + 1) - 1` is satisfiable for x = -5e-324. The facts must not
+// become contradictory unless the types make x an int.
+func TestZeroSumOffsetNeedsIntBase(t *testing.T) {
+	facts := []syntax.Expr{pred(t, "x < 0 and 0 <= (x + 1) - 1")}
+	demand := pred(t, "1 < 0")
+	if Entails(demand, facts, nil, Typing{}) {
+		t.Error("untyped offsets cancelled: facts about a float proved a false goal")
+	}
+	allInt := Typing{IsInt: func(syntax.Expr) bool { return true }}
+	if !Entails(demand, facts, nil, allInt) {
+		t.Error("for an int the facts are contradictory by the int contract and prove any goal")
 	}
 }

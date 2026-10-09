@@ -32,30 +32,22 @@ type Module struct {
 // one JavaScript call. Top-level bindings are plain exported consts in
 // the hazard order the checker's Program.Order carries (design.md#top-level-order): no IIFE.
 func Emit(program *checker.Program, runtimeSpecifier string) string {
-	return emit(program, runtimeSpecifier, nil, false, false).JS
+	return emit(program, runtimeSpecifier, nil, Options{}).JS
 }
 
-// EmitModule is Emit with a source map. The JavaScript is the same text Emit
-// returns: the map is a separate output, and recording it adds nothing to the code.
-// A production build never emits the program's tests.
-func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin, false, false)
+// EmitModule emits JavaScript and a separate source map with the selected checks.
+func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin, options Options) Module {
+	return emit(program, runtimeSpecifier, &origin, options)
 }
 
-// EmitTestModule is EmitModule for a test build. The module also exports each
-// test as an Effect, and `$tests` lists them in source order as { name, effect }
-// for the runner.
-func EmitTestModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin, true, false)
+// Options selects independent development checks. The zero value emits release code.
+type Options struct {
+	Tests    bool // Export test Effects and their source-order list.
+	Checked  bool // Assert discharged demands at run time.
+	CheckInt bool // Check each int arithmetic result against the safe-integer contract.
 }
 
-// EmitCheckedModule is EmitModule for a checked build: every demand the checker
-// discharged is also asserted at run time (design.md#checked-run).
-func EmitCheckedModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin, false, true)
-}
-
-func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, withTests, checked bool) Module {
+func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, options Options) Module {
 	program = renameReserved(program)
 	e := &emitter{
 		runtime:           runtimeSpecifier,
@@ -66,21 +58,24 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, wit
 		dictionaryImports: map[string]dictionaryImport{},
 		modulePath:        program.ModulePath,
 		w:                 newWriter(origin),
-		checked:           checked,
+		checked:           options.Checked,
+		checkInt:          options.CheckInt,
 		refined:           map[string]checker.RefinedType{},
 	}
 	for _, refined := range program.RefinedTypes {
 		e.refined[refined.Name] = refined
 	}
 	e.linear = analyzeLinear(program)
-	e.file(program, withTests)
+	e.file(program, options.Tests)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap()}
 }
 
 type emitter struct {
 	runtime string
 	// checked selects a checked build: entryChecks returns the run-time assertions.
-	checked bool
+	checked       bool
+	checkInt      bool
+	intChecksUsed bool
 	// refined maps each refined type this module declares by name, so a checked
 	// build finds the predicate a refined parameter names.
 	refined map[string]checker.RefinedType
@@ -537,6 +532,15 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	if len(e.imports) > 0 || len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
 		e.str("\n")
 	}
+	if e.intChecksUsed {
+		e.str(`const $checkInt = (op, a, b) => {
+  const value = op === "unary -" ? -a : op === "+" ? a + b : op === "-" ? a - b : a * b;
+  if (!Number.isSafeInteger(value)) throw new Error("int " + op + " out of range: " + (op === "unary -" ? String(a) : String(a) + " " + op + " " + String(b)));
+  return value;
+};
+
+`)
+	}
 	// The body was written above the import block's line count, so its source
 	// map marks shift down by exactly that many lines.
 	e.w.appendMarksFrom(scratch, e.w.line)
@@ -677,11 +681,12 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 	return text
 }
 
-// emitTests writes each test as `export const $testN = <effect>`, then the list
-// `$tests` the runner reads, in source order. A Quill name cannot start with `$`,
-// so these names never collide with a binding of the program. A rejects form has
-// no Value: its effect is the verdict the checker decided, and its braced code is
-// not written.
+// emitTests builds each test Effect when the runner starts it, then runs that
+// Effect. A throw from a pure expression in the test then becomes a runtime
+// defect instead of escaping while Node imports the module. A Quill name cannot
+// start with `$`, so the generated names cannot collide with program bindings.
+// A rejects form has no Value: its effect is the verdict the checker decided,
+// and its braced code is not written.
 func (e *emitter) emitTests(tests []checker.Test) {
 	entries := make([]string, len(tests))
 	for i, test := range tests {
@@ -690,7 +695,11 @@ func (e *emitter) emitTests(tests []checker.Test) {
 		if test.Value == nil {
 			e.str("export const " + name + " = " + e.verdict(test.Failure) + ";\n")
 		} else {
-			e.str(e.bindingText(checker.Binding{Name: name, Type: test.Type, Value: test.Value}))
+			e.w.at(test.Value.Info().Span)
+			testEffect := "$testEffect" + strconv.Itoa(i)
+			e.f("export const %s = %s(%s(() => %s(", name, e.use("FlatMap"), e.use("Sync"), e.use("Ok"))
+			e.str(e.eff(test.Value))
+			e.f(")), (%s) => %s);\n", testEffect, testEffect)
 		}
 		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
 	}
@@ -2012,7 +2021,12 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		if n.Operator == syntax.Not {
 			return "!" + e.parenthesize(e.jsOperand(n.Operand, stmts))
 		}
-		return "(-" + e.parenthesize(e.jsOperand(n.Operand, stmts)) + ")"
+		operand := e.jsOperand(n.Operand, stmts)
+		if e.checkInt && n.Operator == syntax.Minus && types.Equal(n.Info().Type, types.Int) {
+			e.intChecksUsed = true
+			return "$checkInt(\"unary -\", " + operand + ", 0)"
+		}
+		return "(-" + e.parenthesize(operand) + ")"
 	case *checker.Binary:
 		return e.binary(n, stmts)
 	case *checker.Match:
@@ -2714,6 +2728,11 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
 	text := e.parenthesizeOperand(left, n.Left, prec, false) + " " + op + " " + e.parenthesizeOperand(right, n.Right, prec, true)
+	if e.checkInt && types.Equal(n.Info().Type, types.Int) &&
+		(n.Operator == syntax.Plus || n.Operator == syntax.Minus || n.Operator == syntax.Star) {
+		e.intChecksUsed = true
+		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")"
+	}
 	return text
 }
 

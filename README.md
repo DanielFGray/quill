@@ -43,6 +43,7 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Poulsen and van der Rest, ["Hefty Algebras" (POPL 2023)](https://doi.org/10.1145/3571255)** — what the [direct type representation](doc/design.md#parser-produces-types) gave up.
 
 ### Contracts and refinements
+- **Bellman, ["On a routing problem" (1958)](https://doi.org/10.1090/qam/102435)** — shortest-path relaxation for difference constraints ([refinement-decider](doc/design.md#refinement-decider)).
 - **Flanagan, [POPL 2006](https://doi.org/10.1145/1111037.1111059)** — no silent casts; refinement checks are explicit ([refinement-types](doc/design.md#refinement-types)).
 - **Aebi and Furia, ["Practical Range Refinement Types with Inference" (arXiv 2607.00824)](https://arxiv.org/abs/2607.00824)** — interval and difference-bound decidable fragment ([refinement-types](doc/design.md#refinement-types)).
 - **Lehmann and Tanter ([POPL 2017](https://doi.org/10.1145/3009837.3009856))** — refinement typing.

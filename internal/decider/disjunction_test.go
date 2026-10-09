@@ -27,24 +27,24 @@ func TestEntailsDisjunctionFromOneBranch(t *testing.T) {
 
 	thenFacts := []syntax.Expr{val(t, "n <= 0")}
 	bindNames(t, bindings, 1, "n", thenFacts...)
-	if !Entails(demand, thenFacts, bindings) {
+	if !Entails(demand, thenFacts, bindings, intTyping) {
 		t.Error("n <= 0 must entail n <= 0 or 1 <= n")
 	}
 
 	elseFacts := []syntax.Expr{val(t, "not (n <= 0)")}
 	bindNames(t, bindings, 1, "n", elseFacts...)
-	if !Entails(demand, elseFacts, bindings) {
+	if !Entails(demand, elseFacts, bindings, intTyping) {
 		t.Error("not (n <= 0) must entail n <= 0 or 1 <= n")
 	}
 	inner := val(t, "1 <= n")
 	bindNames(t, bindings, 1, "n", inner)
-	if !Entails(inner, elseFacts, bindings) {
+	if !Entails(inner, elseFacts, bindings, intTyping) {
 		t.Error("not (n <= 0) must entail 1 <= n")
 	}
 
 	deep := val(t, "1 <= n or (0 <= n or n <= 0)")
 	bindNames(t, bindings, 1, "n", deep)
-	if !Entails(deep, thenFacts, bindings) {
+	if !Entails(deep, thenFacts, bindings, intTyping) {
 		t.Error("a disjunction nested one level must still meet from its inner disjunct")
 	}
 
@@ -53,16 +53,16 @@ func TestEntailsDisjunctionFromOneBranch(t *testing.T) {
 	bothFacts := []syntax.Expr{val(t, "0 <= n"), val(t, "n <= 5")}
 	conjunction := val(t, "0 <= n and n <= 5")
 	bindNames(t, bindings, 1, "n", append(bothFacts, conjunction)...)
-	if !Entails(conjunction, bothFacts, bindings) {
+	if !Entails(conjunction, bothFacts, bindings, intTyping) {
 		t.Error("both comparison conjuncts known must entail their conjunction")
 	}
-	if Entails(conjunction, []syntax.Expr{bothFacts[1]}, bindings) {
+	if Entails(conjunction, []syntax.Expr{bothFacts[1]}, bindings, intTyping) {
 		t.Error("a conjunction with one conjunct unknown must not be entailed")
 	}
 
 	deepBoth := val(t, "(0 <= n or 9 <= n) and (0 <= n and n <= 5)")
 	bindNames(t, bindings, 1, "n", deepBoth)
-	if !Entails(deepBoth, bothFacts, bindings) {
+	if !Entails(deepBoth, bothFacts, bindings, intTyping) {
 		t.Error("a conjunction nested one level must meet from its parts")
 	}
 }
@@ -75,11 +75,11 @@ func TestEntailsDisjunctionStaysUnproved(t *testing.T) {
 	alone := []syntax.Expr{val(t, "x <= -1"), val(t, "x >= 5")}
 	bindings := Bindings{}
 	bindNames(t, bindings, 1, "x", append([]syntax.Expr{facts[0], demand}, alone...)...)
-	if Entails(demand, facts, bindings) {
+	if Entails(demand, facts, bindings, intTyping) {
 		t.Error("x <= 0 must not entail x <= -1 or x >= 5")
 	}
 	for _, disjunct := range alone {
-		if Entails(disjunct, facts, bindings) {
+		if Entails(disjunct, facts, bindings, intTyping) {
 			t.Errorf("%s must not be entailed by x <= 0", showExpr(disjunct))
 		}
 	}

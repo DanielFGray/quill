@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-consistent-facts-reject-goal
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish 1 == 2
+-- note: design.md#implication. Facts that a value satisfies do not prove a false goal.
+
+touching : (n: int) -> Proof<1 == 2>
+  requires 0 <= n and n <= 0
+touching = n -> proof

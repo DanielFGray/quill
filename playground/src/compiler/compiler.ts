@@ -44,7 +44,7 @@ export const layerFrom = (
       const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Response));
 
       const compile = Effect.fn("Compiler.compile")(function* (files: ReadonlyArray<SourceFile>) {
-        const input: Input = { files, runtime: runtimeSpecifier };
+        const input: Input = { files, runtime: runtimeSpecifier, checkInt: true };
         const json = yield* Effect.try({
           try: () => call(JSON.stringify(input)),
           catch: (cause) => new CompilerError({ stage: "call", message: String(cause) }),

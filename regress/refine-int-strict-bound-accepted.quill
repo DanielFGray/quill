@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refine-int-strict-bound-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A strict bound on an int closes by one, so x < 1 gives x <= 0.
+
+h : (j: int) -> int
+  requires j <= 0
+h = j -> j
+
+good : (x: int) -> int
+  requires x < 1
+good = x -> h(x)

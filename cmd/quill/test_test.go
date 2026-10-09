@@ -64,6 +64,27 @@ func TestRunTestsFailingFilePrintsItsMessage(t *testing.T) {
 	}
 }
 
+func TestRunTestsChecksIntArithmetic(t *testing.T) {
+	requireNode(t)
+	entry := filepath.Join(t.TempDir(), "overflow.quill")
+	source := "test \"int overflow\" = expect(9007199254740991 + 1 == 0)\n"
+	if err := os.WriteFile(entry, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	status, err := runTests([]string{entry}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 1 {
+		t.Fatalf("status %d, want 1; output:\n%s", status, out.String())
+	}
+	want := "FAIL overflow.quill: int overflow: defect: panic in a step: int + out of range: 9007199254740991 + 1"
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("output lacks %q; output:\n%s", want, out.String())
+	}
+}
+
 // Two entries with one file name in different directories are two programs: both
 // run, and the output names each path before its lines. Before entries were
 // loaded separately, the second one's output replaced the first's.

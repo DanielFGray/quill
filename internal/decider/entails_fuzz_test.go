@@ -190,7 +190,7 @@ func checkFuzzCase(c choices) (proved bool, failure string, satisfiable bool) {
 	fc := newFuzzCase(c)
 	pureCall := func(*syntax.Call) bool { return fc.pure }
 	assignment, found, satisfiable := fc.counterexample()
-	if !Entails(fc.demand, fc.facts, fc.bindings, pureCall) {
+	if !Entails(fc.demand, fc.facts, fc.bindings, Typing{Pure: pureCall, IsInt: fc.isInt, NoFloat: fc.isInt}) {
 		return false, "", satisfiable
 	}
 	if !found {
@@ -438,4 +438,20 @@ func FuzzEntails(f *testing.F) {
 			t.Error(failure)
 		}
 	})
+}
+
+// isInt is the case's typing: every variable is an int and every call is an
+// array length.
+func (fc fuzzCase) isInt(x syntax.Expr) bool {
+	switch n := x.(type) {
+	case *syntax.Name:
+		for _, name := range fc.ints {
+			if name == n.Text {
+				return true
+			}
+		}
+	case *syntax.Call:
+		return true
+	}
+	return false
 }

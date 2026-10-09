@@ -505,12 +505,84 @@ func and(a, b Decision) Decision {
 // incomplete. Alias expansion and result facts are the checker's concern and are
 // folded into the facts before this runs, after the checker has first compared
 // the demand by name.
-func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCalls ...func(*syntax.Call) bool) bool {
-	var pureCall func(*syntax.Call) bool
-	if len(pureCalls) != 0 {
-		pureCall = pureCalls[0]
+func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
+	return entails(demand, closeFacts(facts, typing), bindings, typing)
+}
+
+// Typing is what the decider cannot read from syntax, supplied by the checker.
+// The zero value knows nothing: no call is pure, no term is an int and no term is
+// known free of floats, so every rule that needs one stays off.
+//
+// The decider reasons over exact mathematical integers. It assumes the int
+// contract: an int is a whole number within ±(2^53 - 1), always finite, so int
+// arithmetic is exact and never NaN. A float or a term of unknown type has no such
+// guarantee (design.md#numbers-and-conditions).
+type Typing struct {
+	// Pure reports whether a call is a value of its arguments, so two calls with
+	// equal arguments are one term. An impure call is opaque.
+	Pure func(*syntax.Call) bool
+	// IsInt reports whether the checker's types make a name, a call or a member an
+	// int. A literal's shape is not evidence: `x < 1` does not make x an int.
+	IsInt func(syntax.Expr) bool
+	// NoFloat reports whether the checker's types show that a name, a call or a
+	// member holds no float, at any depth. Such a value equals itself.
+	NoFloat func(syntax.Expr) bool
+}
+
+// isInt reports whether the types make x an int: a name, call or member the
+// checker types as int, an int literal, or arithmetic over ints.
+func (t Typing) isInt(x syntax.Expr) bool {
+	switch n := x.(type) {
+	case *syntax.Literal:
+		return n.Kind == syntax.IntLit
+	case *syntax.Binary:
+		return arithmetic(n) && t.isInt(n.Left) && t.isInt(n.Right)
+	case *syntax.Unary:
+		return arithmetic(n) && t.isInt(n.Operand)
 	}
-	return entails(demand, closeFacts(facts), bindings, pureCall)
+	return t.IsInt != nil && t.IsInt(x)
+}
+
+// arithmetic reports whether x is a sum, a difference, a product or a negation.
+func arithmetic(x syntax.Expr) bool {
+	switch n := x.(type) {
+	case *syntax.Binary:
+		return n.Operator == syntax.Plus || n.Operator == syntax.Minus || n.Operator == syntax.Star
+	case *syntax.Unary:
+		return n.Operator == syntax.Minus
+	}
+	return false
+}
+
+// noFloat reports whether x is known to hold no float, so that x equals itself.
+func (c *congruence) noFloat(x syntax.Expr) bool {
+	switch n := x.(type) {
+	case *syntax.Literal:
+		return n.Kind != syntax.FloatLit
+	case *syntax.Name:
+		if (n.Text == "true" || n.Text == "false") && c.bindings[n] == 0 {
+			return true
+		}
+	case *syntax.Construct:
+		for _, field := range n.Fields {
+			if !c.noFloat(field.Value) {
+				return false
+			}
+		}
+		return true
+	case *syntax.Array:
+		// A spread element is an array, and its elements are what matter.
+		for _, element := range n.Elements {
+			if !c.noFloat(element.Value) {
+				return false
+			}
+		}
+		return true
+	}
+	if arithmetic(x) {
+		return c.typing.isInt(x)
+	}
+	return c.typing.NoFloat != nil && c.typing.NoFloat(x)
 }
 
 // closeFacts adds the forms of a fact the decider can read, so a demand meets
@@ -521,7 +593,7 @@ func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCal
 // `n > 0`; a fact only in its negated form would otherwise reach no rule at
 // all. The negated form stays in the set beside its comparison, so a demand of
 // either still matches, and `not (not C)` unwraps to C.
-func closeFacts(facts []syntax.Expr) []syntax.Expr {
+func closeFacts(facts []syntax.Expr, typing Typing) []syntax.Expr {
 	closed := make([]syntax.Expr, 0, len(facts))
 	var flatten func(syntax.Expr)
 	flatten = func(fact syntax.Expr) {
@@ -539,7 +611,7 @@ func closeFacts(facts []syntax.Expr) []syntax.Expr {
 					return
 				}
 				closed = append(closed, fact)
-				if comparison, ok := complement(n.Operand); ok {
+				if comparison, ok := complement(n.Operand, typing.isInt); ok {
 					closed = append(closed, comparison)
 				}
 				return
@@ -558,12 +630,20 @@ func closeFacts(facts []syntax.Expr) []syntax.Expr {
 // It states no more than the fact it comes from, so it is sound whatever the
 // operands hold; the whole-number step of a strict bound happens where the
 // bound is recorded, in narrowFact.
-func complement(x syntax.Expr) (syntax.Expr, bool) {
+func complement(x syntax.Expr, isInt func(syntax.Expr) bool) (syntax.Expr, bool) {
 	comparison, ok := x.(*syntax.Binary)
 	if !ok {
 		return nil, false
 	}
 	var denied syntax.Kind
+	switch comparison.Operator {
+	case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+		// With a NaN operand every ordering is false, so the denial of one is
+		// not the opposite ordering. The opposite holds for ints.
+		if !isInt(comparison.Left) || !isInt(comparison.Right) {
+			return nil, false
+		}
+	}
 	switch comparison.Operator {
 	case syntax.Less:
 		denied = syntax.GreaterEqual
@@ -588,9 +668,17 @@ func complement(x syntax.Expr) (syntax.Expr, bool) {
 // facts become difference bounds; everything else is an atom matched by syntax.
 // The demand's subterms join the closure before it closes, so a term the demand
 // introduces still takes part in congruence.
-func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCall func(*syntax.Call) bool) bool {
-	cc := newCongruence(bindings, pureCall)
+func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
+	cc := newCongruence(bindings, typing)
 	var comparisons []*syntax.Binary
+	for _, fact := range facts {
+		if binary, ok := fact.(*syntax.Binary); ok {
+			switch binary.Operator {
+			case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+				comparisons = append(comparisons, binary)
+			}
+		}
+	}
 	for _, fact := range facts {
 		binary, ok := fact.(*syntax.Binary)
 		if !ok {
@@ -600,9 +688,32 @@ func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCal
 		case syntax.Equal:
 			cc.unionExpr(binary.Left, binary.Right)
 		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-			comparisons = append(comparisons, binary)
 			cc.index(binary.Left)
 			cc.index(binary.Right)
+		}
+	}
+	// A known pure call atom is the equation `call == true`, and a known
+	// `not call` is `call == false`. The closure then matches the atom under
+	// equal arguments, not only under identical spelling. An impure call is an
+	// opaque term, so no other expression can merge with it.
+	for _, fact := range facts {
+		switch n := fact.(type) {
+		case *syntax.Binary:
+			// The comparison `p == q` is itself a bool term, so a branch
+			// condition that tests it meets the fact through congruence.
+			switch n.Operator {
+			case syntax.Equal:
+				cc.unionExpr(n, trueName)
+			case syntax.NotEqual:
+				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Left, Right: n.Right}, falseName)
+				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Right, Right: n.Left}, falseName)
+			}
+		case *syntax.Call:
+			cc.unionExpr(n, trueName)
+		case *syntax.Unary:
+			if call, ok := n.Operand.(*syntax.Call); ok && n.Operator == syntax.Not {
+				cc.unionExpr(call, falseName)
+			}
 		}
 	}
 	for i, left := range comparisons {
@@ -617,7 +728,31 @@ func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCal
 	}
 	cc.index(demand)
 	cc.close()
+	if contradictoryBounds(comparisons, cc, bindings) || cc.equal(trueName, falseName) {
+		return true
+	}
 	return entailsClosed(demand, facts, comparisons, cc, bindings)
+}
+
+// contradictoryBounds reports whether the numeric facts leave some name no
+// value. Facts that no state satisfies entail every demand, so a branch whose
+// conditions exclude each other proves any goal.
+func contradictoryBounds(comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
+	env := make(map[int]Interval, len(comparisons))
+	for _, cmp := range comparisons {
+		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings, cc.typing.isInt)
+		// The antisymmetry step may have merged both sides into one class,
+		// which makes a strict comparison of that class with itself false.
+		if (cmp.Operator == syntax.Less || cmp.Operator == syntax.Greater) && cc.equal(cmp.Left, cmp.Right) {
+			return true
+		}
+	}
+	for _, interval := range env {
+		if interval.Lo > interval.Hi {
+			return true
+		}
+	}
+	return false
 }
 
 // entailsClosed decides one demand against the shared closure and bounds. A
@@ -636,13 +771,101 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			return entailsClosed(binary.Left, facts, comparisons, cc, bindings) ||
 				entailsClosed(binary.Right, facts, comparisons, cc, bindings)
 		case syntax.Equal:
-			return cc.equal(binary.Left, binary.Right)
-		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-			return intervalEntails(binary, comparisons, cc, bindings)
+			if !cc.equal(binary.Left, binary.Right) {
+				return false
+			}
+			// Emitted `===` is false for NaN, so a term equals itself only when
+			// its type holds no float. A float equality needs the fact itself.
+			return (cc.noFloat(binary.Left) && cc.noFloat(binary.Right)) || statedEquality(binary, facts, bindings)
+		case syntax.NotEqual:
+			return entailsDisequality(binary.Left, binary.Right, facts, cc)
+		case syntax.LessEqual, syntax.GreaterEqual:
+			// Reflexivity and the negation test below hold for ints only: a NaN
+			// float is not `<=` itself, and the absence of `b < a` does not give
+			// `a <= b` when either side is NaN.
+			whole := cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right)
+			if whole && cc.equal(binary.Left, binary.Right) {
+				return true
+			}
+			return sameComparison(binary, comparisons, cc) || intervalEntails(binary, comparisons, cc, bindings) || (whole && differenceEntails(binary, facts, cc))
+		case syntax.Less, syntax.Greater:
+			whole := cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right)
+			return sameComparison(binary, comparisons, cc) || intervalEntails(binary, comparisons, cc, bindings) || (whole && differenceEntails(binary, facts, cc))
+		}
+	}
+	if negation, ok := demand.(*syntax.Unary); ok && negation.Operator == syntax.Not {
+		// Negating a conjunction or disjunction follows De Morgan's laws. This
+		// lets a false branch use its component facts without splitting cases.
+		if boolean, ok := negation.Operand.(*syntax.Binary); ok {
+			switch boolean.Operator {
+			case syntax.And:
+				return entailsClosed(&syntax.Unary{Operator: syntax.Not, Operand: boolean.Left}, facts, comparisons, cc, bindings) ||
+					entailsClosed(&syntax.Unary{Operator: syntax.Not, Operand: boolean.Right}, facts, comparisons, cc, bindings)
+			case syntax.Or:
+				return entailsClosed(&syntax.Unary{Operator: syntax.Not, Operand: boolean.Left}, facts, comparisons, cc, bindings) &&
+					entailsClosed(&syntax.Unary{Operator: syntax.Not, Operand: boolean.Right}, facts, comparisons, cc, bindings)
+			}
+		}
+		if equality, ok := negation.Operand.(*syntax.Binary); ok && equality.Operator == syntax.Equal {
+			return entailsDisequality(equality.Left, equality.Right, facts, cc)
+		}
+		// `not (a <= b)` is `a > b`, which the bounds decide.
+		if comparison, ok := complement(negation.Operand, cc.typing.isInt); ok {
+			if entailsClosed(comparison, facts, comparisons, cc, bindings) {
+				return true
+			}
 		}
 	}
 	for _, fact := range facts {
 		if SameExpr(demand, fact, bindings) {
+			return true
+		}
+	}
+	switch n := demand.(type) {
+	case *syntax.Call:
+		return cc.equal(n, trueName)
+	case *syntax.Unary:
+		if call, ok := n.Operand.(*syntax.Call); ok && n.Operator == syntax.Not {
+			return cc.equal(call, falseName)
+		}
+	}
+	return false
+}
+
+// statedEquality reports whether a fact says `left == right`, in either order.
+func statedEquality(demand *syntax.Binary, facts []syntax.Expr, bindings Bindings) bool {
+	for _, fact := range facts {
+		stated, ok := fact.(*syntax.Binary)
+		if !ok || stated.Operator != syntax.Equal {
+			continue
+		}
+		if (SameExpr(stated.Left, demand.Left, bindings) && SameExpr(stated.Right, demand.Right, bindings)) ||
+			(SameExpr(stated.Left, demand.Right, bindings) && SameExpr(stated.Right, demand.Left, bindings)) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	trueName  = &syntax.Name{Text: "true"}
+	falseName = &syntax.Name{Text: "false"}
+)
+
+// A disequality remains valid when congruence proves either operand equal to
+// the corresponding operand in the fact. Compare both orders because equality
+// is symmetric, while the source spelling of != need not be canonical.
+func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congruence) bool {
+	if cc.equal(&syntax.Binary{Operator: syntax.Equal, Left: left, Right: right}, falseName) {
+		return true
+	}
+	for _, fact := range facts {
+		comparison, ok := fact.(*syntax.Binary)
+		if !ok || comparison.Operator != syntax.NotEqual {
+			continue
+		}
+		if (cc.equal(left, comparison.Left) && cc.equal(right, comparison.Right)) ||
+			(cc.equal(left, comparison.Right) && cc.equal(right, comparison.Left)) {
 			return true
 		}
 	}
@@ -657,7 +880,7 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
 	env := make(map[int]Interval, len(comparisons))
 	for _, cmp := range comparisons {
-		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings)
+		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings, cc.typing.isInt)
 	}
 	canonical := &syntax.Binary{
 		Operator: demand.Operator,
@@ -672,7 +895,7 @@ func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *co
 // a symbolic expression carried in HiExpr, as the checker does for array lengths
 // (design.md#refinement-decider). A symbolic lower edge has no representation and is
 // dropped: the join stays sound by staying incomplete.
-func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, bindings Bindings) {
+func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, bindings Bindings, isInt func(syntax.Expr) bool) {
 	name, ok := left.(*syntax.Name)
 	bound := right
 	if !ok {
@@ -688,19 +911,22 @@ func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, b
 		return
 	}
 	if value, closed := ClosedValue(bound); closed {
-		// A closed bound is int arithmetic, and int holds an integer
-		// (design.md#numbers-and-conditions), so the comparison's other side is
-		// an int too — float and int do not unify. A strict bound therefore
-		// closes by one: `n > 0` is `n >= 1`, and `n < 5` is `n <= 4`. Without
-		// the step the negated form of `n <= 0` proves nothing of `n`.
+		// A strict bound on an int closes by one: `n > 0` is `n >= 1`, and
+		// `n < 5` is `n <= 4`. Without the step the negated form of `n <= 0`
+		// proves nothing of `n`. The name's type decides this, never the bound's
+		// spelling: a float `x < 1` leaves 0.5 in range, so it keeps an open edge.
+		step := 0.0
+		if isInt(name) && isInt(bound) {
+			step = 1
+		}
 		var interval Interval
 		switch op {
 		case syntax.Greater:
-			interval = Interval{Lo: value + 1, Hi: math.Inf(1)}
+			interval = Interval{Lo: value + step, LoOpen: step == 0, Hi: math.Inf(1)}
 		case syntax.GreaterEqual:
 			interval = Interval{Lo: value, Hi: math.Inf(1)}
 		case syntax.Less:
-			interval = Interval{Lo: math.Inf(-1), Hi: value - 1}
+			interval = Interval{Lo: math.Inf(-1), Hi: value - step, HiOpen: step == 0}
 		case syntax.LessEqual:
 			interval = Interval{Lo: math.Inf(-1), Hi: value}
 		default:
@@ -786,12 +1012,14 @@ func reverseComparison(op syntax.Kind) syntax.Kind {
 // an explicit equality.
 type congruence struct {
 	bindings Bindings
-	pureCall func(*syntax.Call) bool
-	byKey    map[string]int
-	opaque   map[syntax.Expr]int
-	terms    []cterm
-	parent   []int
-	rank     []uint8
+	typing   Typing
+	// differences is the difference graph of the facts, built on the first demand.
+	differences *differenceGraph
+	byKey       map[string]int
+	opaque      map[syntax.Expr]int
+	terms       []cterm
+	parent      []int
+	rank        []uint8
 }
 
 // cterm is one term in the closure. The kind names which fields hold; args holds
@@ -823,8 +1051,8 @@ const (
 	ctOpaque
 )
 
-func newCongruence(bindings Bindings, pureCall func(*syntax.Call) bool) *congruence {
-	return &congruence{bindings: bindings, pureCall: pureCall, byKey: map[string]int{}, opaque: map[syntax.Expr]int{}}
+func newCongruence(bindings Bindings, typing Typing) *congruence {
+	return &congruence{bindings: bindings, typing: typing, byKey: map[string]int{}, opaque: map[syntax.Expr]int{}}
 }
 
 // index returns the term index for x, creating it and its subterms, deduplicated
@@ -845,7 +1073,7 @@ func (c *congruence) index(x syntax.Expr) int {
 		c.byKey[key] = i
 		return i
 	case *syntax.Call:
-		if c.pureCall == nil || !c.pureCall(n) {
+		if c.typing.Pure == nil || !c.typing.Pure(n) {
 			return c.opaqueTerm(x)
 		}
 		f := c.index(n.Function)
@@ -888,6 +1116,9 @@ func (c *congruence) index(x syntax.Expr) int {
 		c.byKey[key] = i
 		return i
 	case *syntax.Binary:
+		if folded, ok := c.foldOffsets(n); ok {
+			return c.index(folded)
+		}
 		l := c.index(n.Left)
 		r := c.index(n.Right)
 		key := "B" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(l) + "#" + strconv.Itoa(r)
@@ -900,6 +1131,68 @@ func (c *congruence) index(x syntax.Expr) int {
 	default:
 		return c.opaqueTerm(x)
 	}
+}
+
+// foldOffsets rewrites a chain of additions and subtractions of closed ints to
+// one: `(t + 1) - 1` is `t`, and `(t + 1) + 1` is `t + 2`. The closure would
+// otherwise hold `fuel + 1 - 1` and `fuel` as unrelated terms, although they
+// are one int. It applies only to a chain, so the rewrite terminates.
+//
+// The fold needs t to be an int: a float rounds, and an int is exact by the int
+// contract (design.md#numbers-and-conditions).
+func (c *congruence) foldOffsets(n *syntax.Binary) (syntax.Expr, bool) {
+	if _, nested := offsetStep(n.Left); !nested {
+		return nil, false
+	}
+	base, total, ok := splitOffset(n)
+	if !ok || !c.typing.isInt(base) {
+		return nil, false
+	}
+	if total == 0 {
+		return base, true
+	}
+	operator, amount := syntax.Plus, total
+	if total < 0 {
+		operator, amount = syntax.Minus, -total
+	}
+	return &syntax.Binary{Operator: operator, Left: base, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatFloat(amount, 'f', -1, 64)}}, true
+}
+
+// offsetStep reads `e + k` or `e - k` with a closed int k as (e, signed k).
+func offsetStep(x syntax.Expr) (offsetTerm, bool) {
+	binary, ok := x.(*syntax.Binary)
+	if !ok || (binary.Operator != syntax.Plus && binary.Operator != syntax.Minus) {
+		return offsetTerm{}, false
+	}
+	amount, closed := ClosedValue(binary.Right)
+	if closed && amount == math.Trunc(amount) && math.Abs(amount) <= maxSafeInt {
+		if binary.Operator == syntax.Minus {
+			amount = -amount
+		}
+		return offsetTerm{base: binary.Left, amount: amount}, true
+	}
+	// Addition commutes: `1 + n` is `n` offset by 1.
+	amount, closed = ClosedValue(binary.Left)
+	if binary.Operator == syntax.Plus && closed && amount == math.Trunc(amount) && math.Abs(amount) <= maxSafeInt {
+		return offsetTerm{base: binary.Right, amount: amount}, true
+	}
+	return offsetTerm{}, false
+}
+
+type offsetTerm struct {
+	base   syntax.Expr
+	amount float64
+}
+
+// splitOffset peels every closed-int step off x and sums them.
+func splitOffset(x syntax.Expr) (syntax.Expr, float64, bool) {
+	step, ok := offsetStep(x)
+	if !ok {
+		return x, 0, false
+	}
+	base, total, _ := splitOffset(step.base)
+	total += step.amount
+	return base, total, math.Abs(total) <= maxSafeInt
 }
 
 func (c *congruence) opaqueTerm(x syntax.Expr) int {
@@ -1058,4 +1351,189 @@ func not(a Decision) Decision {
 		return True
 	}
 	return Unknown
+}
+
+// sameComparison reports whether a known comparison states the demand over
+// terms the closure proves equal. It reads `a < b` and `b > a` as one
+// statement, and lets a strict fact give the non-strict demand. The difference
+// bounds cannot hold a comparison between two non-literal terms, so this is
+// the one rule that reads such a fact.
+func sameComparison(demand *syntax.Binary, comparisons []*syntax.Binary, cc *congruence) bool {
+	small, large, strict := orderedSides(demand)
+	for _, fact := range comparisons {
+		factSmall, factLarge, factStrict := orderedSides(fact)
+		if (factStrict || !strict) && cc.equal(small, factSmall) && cc.equal(large, factLarge) {
+			return true
+		}
+	}
+	return false
+}
+
+// orderedSides reads a comparison as `small < large` (strict) or `small <= large`.
+func orderedSides(comparison *syntax.Binary) (small, large syntax.Expr, strict bool) {
+	switch comparison.Operator {
+	case syntax.Less:
+		return comparison.Left, comparison.Right, true
+	case syntax.LessEqual:
+		return comparison.Left, comparison.Right, false
+	case syntax.Greater:
+		return comparison.Right, comparison.Left, true
+	default:
+		return comparison.Right, comparison.Left, false
+	}
+}
+
+// differenceEntails decides a comparison from the facts as difference
+// constraints, `x - y <= c` or `x - y < c`, where x and y are closure classes
+// and c is a closed int (Bellman and Ford's shortest-path test for a negative
+// cycle). A side is a class plus a closed offset, so `n + 1`, `n` and `5` all
+// qualify, and `mark < len` with `len == rest + 1` proves `mark <= rest`.
+//
+// The demand holds when its negation, added to the constraints, closes a cycle
+// of negative weight. A strict bound tightens by one only in a component that
+// holds an int; the checker's types decide which comparisons those are. The
+// demand must itself compare ints: for a float the absence of `b < a` does not
+// give `a <= b`, because a NaN makes both false.
+func differenceEntails(demand *syntax.Binary, facts []syntax.Expr, cc *congruence) bool {
+	// The fact edges are the same for every demand of one entailment, so they are
+	// built once; each demand adds its negation and removes it again.
+	if cc.differences == nil {
+		cc.differences = &differenceGraph{cc: cc, index: map[int]int{}}
+		cc.differences.node(nil) // node 0 is the constant zero
+		for _, fact := range facts {
+			if comparison, ok := fact.(*syntax.Binary); ok {
+				cc.differences.add(comparison.Left, comparison.Right, comparison.Operator)
+			}
+		}
+	}
+	graph := cc.differences
+	kept := len(graph.edges)
+	defer func() { graph.edges = graph.edges[:kept] }()
+	small, large, strict := orderedSides(demand)
+	// The negation of `small <= large` is `large < small`, and of `small < large`
+	// is `large <= small`.
+	negated := syntax.LessEqual
+	if !strict {
+		negated = syntax.Less
+	}
+	graph.add(large, small, negated)
+	return graph.infeasible()
+}
+
+type differenceEdge struct {
+	from, to int
+	bound    float64
+	strict   bool
+	// whole says both sides are ints, so a strict bound closes by one.
+	whole bool
+}
+
+type differenceGraph struct {
+	cc    *congruence
+	index map[int]int
+	edges []differenceEdge
+	nodes int
+}
+
+// node returns the vertex for a closure class; nil is the constant zero.
+func (g *differenceGraph) node(x syntax.Expr) int {
+	key := -1
+	if x != nil {
+		key = g.cc.find(g.cc.index(x))
+	}
+	if i, ok := g.index[key]; ok {
+		return i
+	}
+	g.index[key] = g.nodes
+	g.nodes++
+	return g.nodes - 1
+}
+
+// operand splits one side into a vertex and a closed offset.
+func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok bool) {
+	if value, closed := ClosedValue(x); closed {
+		if value != math.Trunc(value) || math.Abs(value) > maxSafeInt {
+			return 0, 0, false
+		}
+		return g.node(nil), value, true
+	}
+	if base, total, stepped := splitOffset(x); stepped {
+		// A step moves the term exactly only on an int, even when the steps sum to zero
+		// ((x + 1) - 1 can differ from x for a float); a float rounds, so the
+		// side adds no edge, which is sound and incomplete.
+		if !g.cc.typing.isInt(base) {
+			return 0, 0, false
+		}
+		return g.node(base), total, true
+	}
+	return g.node(x), 0, true
+}
+
+// add records `left op right`; an operator other than an ordering or an equality
+// adds nothing.
+func (g *differenceGraph) add(left, right syntax.Expr, operator syntax.Kind) {
+	x, kx, okx := g.operand(left)
+	y, ky, oky := g.operand(right)
+	if !okx || !oky {
+		return
+	}
+	// left - right = (x - y) + (kx - ky); the bound on x - y moves the offsets across.
+	bound := ky - kx
+	// A strict bound closes by one only between ints, which the types decide.
+	whole := g.cc.typing.isInt(left) && g.cc.typing.isInt(right)
+	switch operator {
+	case syntax.Less:
+		g.edges = append(g.edges, differenceEdge{from: y, to: x, bound: bound, strict: true, whole: whole})
+	case syntax.LessEqual:
+		g.edges = append(g.edges, differenceEdge{from: y, to: x, bound: bound})
+	case syntax.Greater:
+		g.edges = append(g.edges, differenceEdge{from: x, to: y, bound: -bound, strict: true, whole: whole})
+	case syntax.GreaterEqual:
+		g.edges = append(g.edges, differenceEdge{from: x, to: y, bound: -bound})
+	case syntax.Equal:
+		g.edges = append(g.edges,
+			differenceEdge{from: y, to: x, bound: bound},
+			differenceEdge{from: x, to: y, bound: -bound})
+	}
+}
+
+// infeasible reports whether the constraints close a negative cycle. The
+// constant-zero vertex is pinned: its distance to itself is zero.
+func (g *differenceGraph) infeasible() bool {
+	// A distance is a closed bound minus a count of strict edges, each worth an
+	// infinitesimal. A cycle of bound 0 with one strict edge is then negative.
+	type distance struct {
+		bound  float64
+		strict int
+	}
+	less := func(a, b distance) bool {
+		return a.bound < b.bound || (a.bound == b.bound && a.strict > b.strict)
+	}
+	weights := make([]distance, len(g.edges))
+	for i, edge := range g.edges {
+		switch {
+		case !edge.strict:
+			weights[i] = distance{bound: edge.bound}
+		case edge.whole:
+			weights[i] = distance{bound: edge.bound - 1}
+		default:
+			weights[i] = distance{bound: edge.bound, strict: 1}
+		}
+	}
+	// Every vertex starts at distance zero, the standard test for any negative cycle.
+	dist := make([]distance, g.nodes)
+	for round := 0; round <= g.nodes; round++ {
+		changed := false
+		for i, edge := range g.edges {
+			next := distance{bound: dist[edge.from].bound + weights[i].bound, strict: dist[edge.from].strict + weights[i].strict}
+			if less(next, dist[edge.to]) {
+				dist[edge.to] = next
+				changed = true
+			}
+		}
+		if !changed {
+			return false
+		}
+	}
+	return true
 }

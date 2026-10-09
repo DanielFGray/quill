@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refine-float-reflexive-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish x <= x
+-- note: design.md#refinement-decider. A float may be NaN, and NaN <= NaN is false, so equality of a term with itself does not give <= for a float.
+
+reflexive : (x: float) -> Proof<x <= x>
+reflexive = x -> proof

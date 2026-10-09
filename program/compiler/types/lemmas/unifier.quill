@@ -1,32 +1,5 @@
 -- Union-find lemmas for the self-hosted unifier's variable forest.
 --
--- Outside the gate: script/safe-go-test.sh checks compiler/types/*.quill only, and
--- this file sits one directory down. Each lemma's comment names the slice it waits
--- on (design.md#lemmas) and the diagnostic the current compiler gives it, run on
--- 2026-10-08 against the working tree (checker changes in progress included).
---
--- Three problems block every lemma below. They are not among the five slices, so
--- the slice list is not the whole test list:
---   W1 (design, design.md#lemmas item 12). The decider unfolds a call only where an
---     argument is a known constructor. findRoot and rootWithin branch on isRoot and on
---     fuel; linkUnion builds a literal from plain arguments; unionRoots, popOne and
---     rollbackTo match on a variable forest. None of these unfolds, so the step from
---     a call to its body is missing. The design must say which unfoldings the decider
---     takes.
---   W2 (design, design.md#implication, items 2 and 9). The decider did not prove a goal
---     that differs from every known fact. Clean probes, each with the goal in an `if`
---     branch so that the checker's tail rule (W3) does not apply: `n <= n` with `n >= 0`
---     known is rejected; `0 <= n + 1` with `0 <= n` required and `n >= 0` known is
---     rejected. The design promises arithmetic and equalities. Array.length >= 0 is also
---     not known, which undoRestoresLinks needs.
---   W3 (checker bug, internal/checker/checker.go). A function's `requires` is not known
---     to a body whose tail is `proof`, `let` or `match`. A probe with `requires 0 <= n`
---     and body `proof` is rejected for `0 <= n`; the same requires with an `if` body
---     is accepted. checker.go restores knownFacts before enforceResultFact runs for
---     those tails (around line 3127). Moving the restore in a scratch copy did not change
---     the result, so the cause is at least one more place, not traced. Reported to the
---     coordinator; not patched here.
---
 -- Model gap (open work): these lemmas speak about a pure Forest value with a history.
 -- types.quill keeps the forest in a Ref with an undo trail. No relation connects the
 -- Ref and the Forest, so the lemmas do not prove the Ref-based code.
@@ -124,10 +97,6 @@ let rec applyAll = (f, ops) -> match ops {
   [op, ...rest] -> applyAll(applyOp(f, op), rest)
 }
 
--- Waits on: 4 (unfold parentOf over linkUnion(links, a, b); W1), 2 (narrow n == x,
---   from x != a).
--- Diagnostic (1, the proof tail): "keepsOldLink's result must imply parentOf(linkUnion(
---   links, a, b), x) == parentOf(links, x); in this branch nothing is known of it".
 -- A union leaves every other node's link in place: parentOf reads the same value
 -- from the new links, for any node other than a.
 keepsOldLink : (links: Link, a: int, b: int, x: int) -> Proof<parentOf(linkUnion(links, a, b), x) == parentOf(links, x)>
@@ -136,13 +105,6 @@ keepsOldLink = (links, a, b, x) -> proof
 
 -- B: findRoot returns a root. Under the invariant rootWithin, the walk stops at a root:
 --   isRoot(links, findRoot(links, x, fuel)).
--- Waits on: 5 (induction on fuel, the measure of findRoot), 1 (the let-bound recursive
---   Proof), 4 (unfold findRoot and rootWithin; W1), 2 (the three branches).
--- Diagnostics (5): in the root branch, in the fuel branch, and in the final else branch,
---   nothing is known of isRoot(links, findRoot(links, x, fuel)), because findRoot is
---   not unfolded (W1). The recursive requires rootWithin(links, parentOf(links, x),
---   fuel - 1) is not known, because rootWithin is not unfolded (W1). The let tail
---   reports the result a second time (W3).
 let rec findRootIsRoot : (links: Link, x: int, fuel: int) -> Proof<isRoot(links, findRoot(links, x, fuel))>
   requires rootWithin(links, x, fuel)
   = (links, x, fuel) ->
@@ -152,35 +114,56 @@ let rec findRootIsRoot : (links: Link, x: int, fuel: int) -> Proof<isRoot(links,
     let rest = findRootIsRoot(links, parentOf(links, x), fuel - 1) in
     proof
 
+-- The union links a under b, so the new links give a the parent b. The parent is not
+-- a, so a is no longer a root.
+mergedParent : (links: Link, a: int, b: int) -> Proof<parentOf(linkUnion(links, a, b), a) == b>
+mergedParent = (links, a, b) -> proof
+
+mergedNotRoot : (links: Link, a: int, b: int) -> Proof<not isRoot(linkUnion(links, a, b), a)>
+  requires a != b
+mergedNotRoot = (links, a, b) ->
+  let step = mergedParent(links, a, b) in
+  proof
+
+-- A root b other than a keeps its parent through the union, so it stays a root.
+mergedTargetRoot : (links: Link, a: int, b: int) -> Proof<isRoot(linkUnion(links, a, b), b)>
+  requires isRoot(links, b) and a != b
+mergedTargetRoot = (links, a, b) ->
+  let rest = keepsOldLink(links, a, b, b) in
+  proof
+
+-- The walk from a with one more link steps to b and stops there.
+findRootAtMerged : (links: Link, a: int, b: int, fuel: int) -> Proof<findRoot(linkUnion(links, a, b), a, fuel + 1) == b>
+  requires isRoot(links, a) and isRoot(links, b) and a != b and 0 <= fuel
+findRootAtMerged = (links, a, b, fuel) ->
+  let step = mergedParent(links, a, b) in
+  let moved = mergedNotRoot(links, a, b) in
+  let target = mergedTargetRoot(links, a, b) in
+  proof
+
 -- A: after a union of roots a and b, the walk from x with one more link gives the
 --   root that the old walk gave, with a replaced by b. The invariant is
 --   rootWithin(links, x, fuel), with fuel >= 0. The termination measure is fuel: it
 --   falls by one per step, and the invariant bounds the distance from x to its root by
 --   fuel. The union adds one step on the chain through a, so the walk gets fuel + 1.
--- Waits on: 5 (induction on fuel), 1 (the let-bound recursive Proof), 4 (unfold
---   findRoot, rootWithin and linkUnion; W1), 2 (the if on isRoot(x), and the case
---   x == a inside the root branch, which the body does not write yet), 3 (the same
---   root expression on both sides).
--- Diagnostics (3): the root branch reports the result as not known (W1; the x == a
---   case is not split). The recursive requires rootWithin(links, parentOf(links, x),
---   fuel - 1) and 0 <= fuel - 1 are not known (W1 and W2). The let tail reports the
---   result a second time (W3).
 let rec rootAfterUnion : (links: Link, a: int, b: int, x: int, fuel: int) -> Proof<findRoot(linkUnion(links, a, b), x, fuel + 1) == rootIfMerged(findRoot(links, x, fuel), a, b)>
   requires rootWithin(links, x, fuel) and isRoot(links, a) and isRoot(links, b) and 0 <= fuel
   = (links, a, b, x, fuel) ->
-  if isRoot(links, x) then proof
+  if isRoot(links, x) then
+    if x == a then
+      if a == b then proof
+      else
+        let merged = findRootAtMerged(links, a, b, fuel) in
+        proof
+    else proof
+  else if fuel <= 0 then proof
+  else if x == a then proof
   else
+    let keep = keepsOldLink(links, a, b, x) in
     let rest = rootAfterUnion(links, a, b, parentOf(links, x), fuel - 1) in
     proof
 
 -- Two nodes in one class before a union are in one class after it.
--- Waits on: 3 (the two results of rootAfterUnion become one rootIfMerged value on each
---   side, with equal arguments: congruence). The let-bound calls to rootAfterUnion
---   meet their requires at the call sites (no diagnostic), so slice 1 is met here.
--- Diagnostic (1, the let tail): "unionKeepsEquiv's result must imply findRoot(linkUnion(
---   links, a, b), x, fuel + 1) == findRoot(linkUnion(links, a, b), y, fuel + 1); in this
---   branch nothing is known of it". The tail is a let, so W3 applies; the congruence step
---   is not reached in the current run.
 unionKeepsEquiv : (links: Link, a: int, b: int, x: int, y: int, fuel: int) -> Proof<findRoot(linkUnion(links, a, b), x, fuel + 1) == findRoot(linkUnion(links, a, b), y, fuel + 1)>
   requires rootWithin(links, x, fuel) and rootWithin(links, y, fuel) and findRoot(links, x, fuel) == findRoot(links, y, fuel) and isRoot(links, a) and isRoot(links, b) and 0 <= fuel
 unionKeepsEquiv = (links, a, b, x, y, fuel) ->
@@ -191,60 +174,57 @@ unionKeepsEquiv = (links, a, b, x, y, fuel) ->
 -- One union, then rollback to a mark that the union did not remove, gives the links that
 -- rollback to that mark gives from the old forest. This is the one-step case of
 -- rollbackRestoresLinks.
--- Waits on: 4 (unfold unionRoots, popOne and markOf on a variable forest; W1), 2 (match on
---   f, which gives the new forest its shape, and the if in rollbackTo), 3 (the two
---   rollbackTo calls must take equal forest values after the match on f).
--- Diagnostic (1, the proof tail): "unionThenRollback's result must imply linksOf(
---   rollbackTo(unionRoots(f, a, b), mark)) == linksOf(rollbackTo(f, mark)); in this branch
---   nothing is known of it". The body is a bare proof, so W3 applies as well.
 unionThenRollback : (f: Forest, a: int, b: int, mark: int) -> Proof<linksOf(rollbackTo(unionRoots(f, a, b), mark)) == linksOf(rollbackTo(f, mark))>
   requires 0 <= mark and mark <= markOf(f)
-unionThenRollback = (f, a, b, mark) -> proof
+unionThenRollback = (f, a, b, mark) -> match f {
+  MkForest { links: links, history: history } -> proof
+}
 
 -- General rollback: any sequence of operations after a mark, then rollback to that
 -- mark, leaves the links that rollback gives on the forest before the sequence. Every
 -- Op is total (unionRoots accepts any two nodes), so the sequence needs no requirement.
 -- The mark may be any mark at or below the forest's own mark, not only its own.
--- Waits on: 1 (the let-bound instance of unionThenRollback, and the recursive call's
---   Proof), 2 (the match on ops and on op), 4 (unfold applyAll, applyOp and
---   unionRoots; W1), 5 (structural recursion: rest is smaller than ops).
--- Diagnostics (2): the recursive requires 0 <= mark and mark <= markOf(unionRoots(f, a,
---   b)) is not known (W1 for unionRoots, W2 for the +1). The match tail reports the
---   result as not known (W3). The [] branch and the let-bound unionThenRollback call
---   raise no diagnostic.
 let rec rollbackRestoresLinks : (f: Forest, ops: Array<Op>, mark: int) -> Proof<linksOf(rollbackTo(applyAll(f, ops), mark)) == linksOf(rollbackTo(f, mark))>
   requires 0 <= mark and mark <= markOf(f)
-  = (f, ops, mark) -> match ops {
-  [] -> proof,
-  [op, ...rest] -> match op {
-    Union { a: a, b: b } ->
-      let step = unionThenRollback(f, a, b, mark) in
-      let later = rollbackRestoresLinks(unionRoots(f, a, b), rest, mark) in
-      proof
+  = (f, ops, mark) -> match f {
+  MkForest { links: links, history: history } -> match ops {
+    [] -> proof,
+    [op, ...rest] -> match op {
+      Union { a: a, b: b } ->
+        let step = unionThenRollback(f, a, b, mark) in
+        let later = rollbackRestoresLinks(unionRoots(f, a, b), rest, mark) in
+        proof
+    }
   }
 }
 
 -- The instance of rollbackRestoresLinks for one union, rolled back to the mark taken
 -- before it. It needs no root check: unionRoots is total.
--- Waits on: 1 (the let-bound instance of rollbackRestoresLinks), 4 (unfold applyAll and
---   the rollbackTo of the result; W1), 2 (the if in rollbackTo).
--- Diagnostics (2): the instance's requires 0 <= markOf(f) and markOf(f) <= markOf(f) are
---   not known. The first conjunct is the length lower bound (W2); the second is a
---   reflexive bound, also W2. The let tail reports the result a second time (W3).
--- markOf is nonnegative, but the decider does not derive that array fact here.
 undoRestoresLinks : (f: Forest, a: int, b: int) -> Proof<linksOf(rollbackTo(unionRoots(f, a, b), markOf(f))) == linksOf(f)>
   requires 0 <= markOf(f)
-undoRestoresLinks = (f, a, b) ->
-  let general = rollbackRestoresLinks(f, [Union { a: a, b: b }], markOf(f)) in
-  proof
+undoRestoresLinks = (f, a, b) -> match f {
+  MkForest { links: links, history: history } ->
+    let general = rollbackRestoresLinks(f, [Union { a: a, b: b }], markOf(f)) in
+    proof
+}
 
--- Rollback to a mark lands on exactly that mark, when the mark is reachable. The
--- termination checker does not yet recognize popOne(f) as smaller than f. The proof
--- also needs the decider to unfold rollbackHistory and derive the length after a pop.
+-- Rollback reaches the requested mark by consuming the history tail. The helper
+-- measures that array directly, so every recursive call uses the tail bound by match.
+let rec rollbackHistoryLandsOnMark : (links: Link, history: Array<Link>, mark: int) -> Proof<markOf(rollbackHistory(links, history, mark)) == mark>
+  requires 0 <= mark and mark <= Array.length(history)
+  = (links, history, mark) ->
+  if Array.length(history) <= mark then proof
+  else match history {
+    [prior, ...rest] ->
+      let later = rollbackHistoryLandsOnMark(prior, rest, mark) in
+      proof,
+    [] -> proof
+  }
+
 let rec rollbackLandsOnMark : (f: Forest, mark: int) -> Proof<markOf(rollbackTo(f, mark)) == mark>
   requires 0 <= mark and mark <= markOf(f)
-  = (f, mark) ->
-  if markOf(f) <= mark then proof
-  else
-    let rest = rollbackLandsOnMark(popOne(f), mark) in
-    proof
+  = (f, mark) -> match f {
+    MkForest { links: links, history: history } ->
+      let historyMark = rollbackHistoryLandsOnMark(links, history, mark) in
+      proof
+  }

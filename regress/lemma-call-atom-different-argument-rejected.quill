@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-call-atom-different-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish positive(b)
+-- note: design.md#implication. A known call atom says nothing of the same call over an argument the facts do not prove equal.
+
+positive = x -> 0 < x
+
+otherArgument : (a: int, b: int) -> Proof<positive(b)>
+  requires positive(a)
+otherArgument = (a, b) -> proof

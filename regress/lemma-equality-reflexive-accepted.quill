@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-equality-reflexive-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. An int or a string equals itself, because its type holds no float.
+
+intSelf : (n: int) -> Proof<n == n>
+intSelf = n -> proof
+
+stringSelf : (s: string) -> Proof<s == s>
+stringSelf = s -> proof
+
+floatStated : (x: float) -> Proof<x == x>
+  requires x == x
+floatStated = x -> proof

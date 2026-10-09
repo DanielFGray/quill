@@ -209,7 +209,7 @@ main = ok(accept(7))
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(filepath.Join(dir, "trip.quill"), runtime, out, true); err != nil {
+	if err := build(filepath.Join(dir, "trip.quill"), runtime, out, true, false); err != nil {
 		t.Fatal(err)
 	}
 	probe := `import { at2, accept } from "./trip.js";
@@ -273,7 +273,7 @@ func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hun
 		t.Fatalf("%s: not an accepted entry with a main", entry)
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out, true); err != nil {
+	if err := build(entry, runtime, out, true, false); err != nil {
 		t.Fatalf("%s: %v", entry, err)
 	}
 	writeDriveModule(t, out)
@@ -472,7 +472,7 @@ func dedupe(values []any) []any {
 // refused, with the refusal's reason.
 func checkedRunRefusal(t *testing.T, entry, runtime string) (string, bool) {
 	t.Helper()
-	err := build(entry, runtime, t.TempDir(), true)
+	err := build(entry, runtime, t.TempDir(), true, false)
 	if err == nil {
 		return "", false
 	}

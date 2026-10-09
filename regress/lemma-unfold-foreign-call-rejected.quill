@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-unfold-foreign-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: cannot unfold host
+-- note: design.md#lemmas. A foreign function has no checked body, so the decider cannot add its equation.
+
+import foreign js global {
+  host : int -> int as "host"
+}
+
+hostFact : (n: int) -> Proof<host(n) == n>
+hostFact = n -> proof

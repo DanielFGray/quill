@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-nested-calls-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A nested call unfolds from the innermost call out, so eight layers fit in the four rounds.
+
+type Crate = | Packed { inner: int }
+
+wrap = n -> Packed { inner: n }
+unwrap = b -> match b { Packed { inner: v } -> v }
+
+eightLayers : (n: int) -> Proof<unwrap(wrap(unwrap(wrap(unwrap(wrap(unwrap(wrap(unwrap(wrap(unwrap(wrap(unwrap(wrap(unwrap(wrap(n)))))))))))))))) == n>
+eightLayers = n -> proof

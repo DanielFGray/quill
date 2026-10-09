@@ -14,7 +14,7 @@ func TestRejectsVerdictIsEmittedAsItsEffect(t *testing.T) {
 rejects "missing argument right" { add(1) }
 rejects "anything" { add(1, 2) }
 `
-	module := EmitTestModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source})
+	module := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Tests: true})
 	for _, want := range []string{
 		"export const $test0 = Succeed(null);\n",
 		"export const $test1 = Fail({ _tag: \"ExpectFailed\", message: \"the code was accepted\" });\n",
@@ -31,7 +31,7 @@ func TestRejectsBracedCodeIsNotEmitted(t *testing.T) {
 	source := `add : (left: int, right: int) -> int = (a, b) -> a + b
 rejects "missing argument right" { add(1) }
 `
-	module := EmitTestModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source})
+	module := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Tests: true})
 	if strings.Contains(module.JS, "add(1)") {
 		t.Errorf("the braced code was written into the test build:\n%s", module.JS)
 	}

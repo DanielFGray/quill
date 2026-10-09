@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-call-atom-congruence-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#implication. A known pure call atom matches the same call over arguments the facts prove equal.
+
+positive = x -> 0 < x
+
+sameArgument : (a: int, b: int) -> Proof<positive(b)>
+  requires positive(a) and a == b
+sameArgument = (a, b) -> proof

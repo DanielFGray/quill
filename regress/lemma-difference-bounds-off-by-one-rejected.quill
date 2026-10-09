@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-difference-bounds-off-by-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish mark <= rest
+-- note: design.md#refinement-decider. A non-strict bound does not tighten, so mark <= size with size == rest + 1 leaves mark == rest + 1 open.
+
+offByOne : (mark: int, size: int, rest: int) -> Proof<mark <= rest>
+  requires mark <= size and size == rest + 1
+offByOne = (mark, size, rest) -> proof

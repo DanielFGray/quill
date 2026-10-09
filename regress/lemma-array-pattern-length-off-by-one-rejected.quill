@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-array-pattern-length-off-by-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: tailBound requires 0 <= k and k <= Array.length(t), of which k <= Array.length(t) is not known here
+-- note: design.md#lemmas. An array arm fixes the length exactly, so k <= Array.length(xs) leaves k == 1 + Array.length(t) open.
+
+tailBound : (t: Array<int>, k: int) -> Proof<0 <= k>
+  requires 0 <= k and k <= Array.length(t)
+tailBound = (t, k) -> proof
+
+useArm : (xs: Array<int>, k: int) -> Proof<0 <= k>
+  requires 0 <= k and k <= Array.length(xs)
+useArm = (xs, k) -> match xs { [h, ...t] -> let bound = tailBound(t, k) in proof, [] -> proof }

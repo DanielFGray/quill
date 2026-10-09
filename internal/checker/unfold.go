@@ -16,12 +16,15 @@ const (
 )
 
 type unfoldFunction struct {
-	id           DeclarationID
-	name         string
-	module       string
-	body         syntax.Expr
-	typ          types.Type
-	bindings     decider.Bindings
+	id       DeclarationID
+	name     string
+	module   string
+	body     syntax.Expr
+	typ      types.Type
+	bindings decider.Bindings
+	// kindBinding says what the types show of a binding id of the definition's
+	// module, answered by the module's own unifier.
+	kindBinding  func(id int) bindingKind
 	identities   map[string]DeclarationID
 	constructors map[string]constructor
 }
@@ -30,7 +33,7 @@ type unfoldFunction struct {
 // It uses the same facts and no case split: an unknown branch adds no equation.
 func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool {
 	if !c.unfoldingEnabled || c.checkingTermination {
-		return decider.Entails(demand, facts, c.bindings, c.pureCall)
+		return decider.Entails(demand, facts, c.bindings, c.typing())
 	}
 	freshIDs := map[int]int{}
 	demand = c.canonicalizeUnfoldNames(demand, c.identities, freshIDs)
@@ -42,15 +45,24 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	known := append([]syntax.Expr(nil), facts...)
 	var exposed []syntax.Expr
 	unfolded := map[string]struct{}{}
+	lengthFacts := map[string]struct{}{}
 	work := &unfoldBudget{remaining: maxUnfoldSteps}
 	for round := 0; round < maxUnfoldRounds; round++ {
 		roots := append([]syntax.Expr{demand}, known...)
 		roots = append(roots, exposed...)
+		for _, fact := range c.arrayLengthFacts(roots) {
+			key := structuralExprKey(fact, c.bindings)
+			if _, present := lengthFacts[key]; !present {
+				lengthFacts[key] = struct{}{}
+				known = append(known, fact)
+				roots = append(roots, fact)
+			}
+		}
 		exposed = nil
 		added := false
 		seenThisRound := map[string]struct{}{}
 		for _, root := range roots {
-			walkSyntaxUntil(root, func(node syntax.Expr) bool {
+			walkInnermostFirst(root, func(node syntax.Expr) bool {
 				call, ok := node.(*syntax.Call)
 				if !ok {
 					return false
@@ -63,10 +75,12 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 					return false
 				}
 				seenThisRound[key] = struct{}{}
-				if !work.spend() {
+				definition, found := c.unfoldDefinition(call)
+				// Only a call with a definition is an attempted unfolding; a primitive
+				// such as Array.length costs nothing.
+				if found && !work.spend() {
 					return true
 				}
-				definition, found := c.unfoldDefinition(call)
 				if !found {
 					c.reportUnfoldFailure(call)
 					return false
@@ -82,6 +96,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 				right = c.constructorTerms(right)
 				unfolded[key] = struct{}{}
 				known = append(known, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: right})
+				known = append(known, c.unfoldedTruth(call, right, known)...)
 				added = true
 				return false
 			})
@@ -103,7 +118,27 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	if work.capped {
 		c.unfoldCapHits++
 	}
-	return decider.Entails(demand, known, c.bindings, c.pureCall)
+	for _, fact := range c.arrayLengthFacts(append([]syntax.Expr{demand}, known...)) {
+		if _, present := lengthFacts[structuralExprKey(fact, c.bindings)]; !present {
+			known = append(known, fact)
+		}
+	}
+	return decider.Entails(demand, known, c.bindings, c.typing())
+}
+
+// unfoldedTruth carries a known call atom into its definition. When the call
+// holds, its unfolded body holds, and the decider then reads the body's
+// conjuncts as facts. When the call is known false, the body is false. The
+// equation `call == body` alone does not give this: the decider reads an
+// equality as congruence, not as a statement about each conjunct.
+func (c *Checker) unfoldedTruth(call *syntax.Call, body syntax.Expr, facts []syntax.Expr) []syntax.Expr {
+	if c.entailsWithoutUnfolding(call, facts) {
+		return []syntax.Expr{body}
+	}
+	if c.entailsWithoutUnfolding(&syntax.Unary{Operator: syntax.Not, Operand: call}, facts) {
+		return []syntax.Expr{&syntax.Unary{Operator: syntax.Not, Operand: body}}
+	}
+	return nil
 }
 
 type unfoldBudget struct {
@@ -172,7 +207,7 @@ func (c *Checker) canonicalUnfoldName(id DeclarationID) string {
 }
 
 func (c *Checker) canonicalizeUnfoldNames(expression syntax.Expr, identities map[string]DeclarationID, freshIDs map[int]int) syntax.Expr {
-	definition := unfoldFunction{bindings: c.bindings, identities: identities, constructors: c.constructors}
+	definition := unfoldFunction{bindings: c.bindings, kindBinding: c.bindingKindOf, identities: identities, constructors: c.constructors}
 	return c.cloneForUnfold(definition, expression, nil, freshIDs)
 }
 
@@ -305,10 +340,10 @@ func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, 
 			return nil, false
 		}
 		scrutinee := c.cloneForUnfold(definition, n.Value, substitutions, freshIDs)
-		constructor, found := c.knownConstructor(scrutinee, facts, work)
-		if work.exhausted {
-			return nil, false
+		if len(n.Arms) > 0 && n.Arms[0].Pattern.Kind == syntax.ArrayPattern {
+			return c.unfoldArrayMatch(definition, n, scrutinee, substitutions, freshIDs, facts, discovered, work)
 		}
+		constructor, found := c.knownConstructor(scrutinee, facts)
 		if !found {
 			*discovered = append(*discovered, scrutinee)
 			return nil, false
@@ -359,13 +394,13 @@ func (c *Checker) entailsWithoutUnfolding(demand syntax.Expr, facts []syntax.Exp
 	for i, fact := range facts {
 		converted[i] = c.constructorTerms(fact)
 	}
-	if decider.Entails(demand, converted, c.bindings, c.pureCall) {
+	if decider.Entails(demand, converted, c.bindings, c.typing()) {
 		return true
 	}
-	return decider.Entails(c.expandPredicateAlias(demand), expandFacts(c, converted), c.bindings, c.pureCall)
+	return decider.Entails(c.expandPredicateAlias(demand), expandFacts(c, converted), c.bindings, c.typing())
 }
 
-func (c *Checker) knownConstructor(scrutinee syntax.Expr, facts []syntax.Expr, work *unfoldBudget) (*syntax.Construct, bool) {
+func (c *Checker) knownConstructor(scrutinee syntax.Expr, facts []syntax.Expr) (*syntax.Construct, bool) {
 	converted := make([]syntax.Expr, len(facts))
 	for i, fact := range facts {
 		converted[i] = c.constructorTerms(fact)
@@ -376,9 +411,6 @@ func (c *Checker) knownConstructor(scrutinee syntax.Expr, facts []syntax.Expr, w
 			candidate, ok := node.(*syntax.Construct)
 			if !ok {
 				return false
-			}
-			if !work.spend() {
-				return true
 			}
 			if c.entailsWithoutUnfolding(&syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: candidate}, converted) {
 				matched = candidate
@@ -441,6 +473,9 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 			if freshIDs[id] == 0 {
 				c.bindingSeq++
 				freshIDs[id] = c.bindingSeq
+				if definition.kindBinding != nil {
+					c.clonedKinds[c.bindingSeq] = definition.kindBinding(id)
+				}
 			}
 			out := &syntax.Name{ExprInfo: n.ExprInfo, Text: n.Text, Kind: n.Kind}
 			c.bindings[out] = freshIDs[id]
@@ -794,4 +829,168 @@ func (c *Checker) pureType(t types.Type) bool {
 	}
 	_, _, _, effectful := types.EffectParts(c.u.Resolve(t))
 	return !effectful
+}
+
+// arrayLengthFacts states what the language fixes about array lengths. Every length
+// the demand or the facts mention is at least 0, and the length of an array literal
+// is its element count plus the lengths of its spreads.
+func (c *Checker) arrayLengthFacts(roots []syntax.Expr) []syntax.Expr {
+	var bounds []syntax.Expr
+	seen := map[string]struct{}{}
+	for _, root := range roots {
+		walkSyntaxUntil(root, func(node syntax.Expr) bool {
+			call, ok := node.(*syntax.Call)
+			if !ok || !c.isArrayLength(call) {
+				return false
+			}
+			key := structuralExprKey(call, c.bindings)
+			if _, done := seen[key]; !done {
+				seen[key] = struct{}{}
+				bounds = append(bounds, &syntax.Binary{Operator: syntax.LessEqual, Left: &syntax.Literal{Kind: syntax.IntLit, Value: "0"}, Right: call})
+				if equation, ok := c.literalLengthEquation(call); ok {
+					bounds = append(bounds, equation)
+				}
+			}
+			return false
+		})
+	}
+	return bounds
+}
+
+func (c *Checker) isArrayLength(call *syntax.Call) bool {
+	member, ok := call.Function.(*syntax.Select)
+	if !ok || member.Field != "length" || len(call.Arguments) != 1 {
+		return false
+	}
+	qualifier, ok := member.Value.(*syntax.Name)
+	if !ok {
+		return false
+	}
+	if id, canonical := c.unfoldNameIDs[qualifier.Text]; canonical {
+		return id == CoreArrayDeclarationID
+	}
+	return qualifier.Text == "Array" && c.bindings[qualifier] == 0
+}
+
+// literalLengthEquation states the length of an array literal: each element adds
+// one, and a spread adds the length of the array it spreads.
+func (c *Checker) literalLengthEquation(length *syntax.Call) (syntax.Expr, bool) {
+	array, ok := length.Arguments[0].(*syntax.Array)
+	if !ok {
+		return nil, false
+	}
+	count := 0
+	var spreads []syntax.Expr
+	for _, element := range array.Elements {
+		if element.Spread {
+			spreads = append(spreads, &syntax.Call{Function: length.Function, Arguments: []syntax.Expr{element.Value}})
+		} else {
+			count++
+		}
+	}
+	var total syntax.Expr = &syntax.Literal{Kind: syntax.IntLit, Value: strconv.Itoa(count)}
+	for _, spread := range spreads {
+		total = &syntax.Binary{Operator: syntax.Plus, Left: total, Right: spread}
+	}
+	return &syntax.Binary{Operator: syntax.Equal, Left: length, Right: total}, true
+}
+
+// unfoldArrayMatch selects the arm of a match on an array whose shape a fact
+// states, as `xs == [a, ...rest]`. An arm is skipped only when the literal's
+// length rules it out and taken only when the literal's length guarantees it, so
+// an undecided shape adds no equation.
+func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.MatchExpr, scrutinee syntax.Expr, substitutions map[int]syntax.Expr, freshIDs map[int]int, facts []syntax.Expr, discovered *[]syntax.Expr, work *unfoldBudget) (syntax.Expr, bool) {
+	literal := c.knownArray(scrutinee, facts)
+	if literal == nil {
+		*discovered = append(*discovered, scrutinee)
+		return nil, false
+	}
+	prefix := 0 // elements before the first spread: the literal has at least this many
+	exact := true
+	for _, element := range literal.Elements {
+		if element.Spread {
+			exact = false
+			break
+		}
+		prefix++
+	}
+	for _, arm := range match.Arms {
+		fixed, rest := arm.Pattern.Shape()
+		taken := (!rest && exact && fixed == len(literal.Elements)) || (rest && fixed <= prefix)
+		excluded := (!rest && fixed < prefix) || (!rest && exact && fixed != len(literal.Elements)) || (rest && exact && fixed > len(literal.Elements))
+		if !taken {
+			if excluded {
+				continue
+			}
+			return nil, false
+		}
+		branch := cloneSubstitutions(substitutions)
+		position := 0
+		for _, element := range arm.Pattern.Elements {
+			switch element.Kind {
+			case syntax.VariablePattern:
+				if id, ok := bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
+					branch[id] = literal.Elements[position].Value
+				}
+				position++
+			case syntax.RestPattern:
+				if element.Binding == nil {
+					continue
+				}
+				remaining := literal.Elements[position:]
+				var value syntax.Expr = &syntax.Array{Elements: remaining}
+				if len(remaining) == 1 && remaining[0].Spread {
+					value = remaining[0].Value
+				}
+				if id, ok := bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
+					branch[id] = value
+				}
+			default:
+				return nil, false
+			}
+		}
+		return c.unfoldBody(definition, arm.Body, branch, freshIDs, facts, discovered, work)
+	}
+	return nil, false
+}
+
+// knownArray finds an array literal the facts equal to the scrutinee.
+func (c *Checker) knownArray(scrutinee syntax.Expr, facts []syntax.Expr) *syntax.Array {
+	converted := make([]syntax.Expr, len(facts))
+	for i, fact := range facts {
+		converted[i] = c.constructorTerms(fact)
+	}
+	var matched *syntax.Array
+	for _, fact := range converted {
+		if walkSyntaxUntil(fact, func(node syntax.Expr) bool {
+			candidate, ok := node.(*syntax.Array)
+			if !ok {
+				return false
+			}
+			if c.entailsWithoutUnfolding(&syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: candidate}, converted) {
+				matched = candidate
+				return true
+			}
+			return false
+		}) {
+			return matched
+		}
+	}
+	return nil
+}
+
+// walkInnermostFirst visits every node with its descendants before it, so a
+// nested call `f(g(x))` unfolds g first and f can read the result in one round.
+func walkInnermostFirst(expression syntax.Expr, visit func(syntax.Expr) bool) bool {
+	var nodes []syntax.Expr
+	walkSyntaxUntil(expression, func(node syntax.Expr) bool {
+		nodes = append(nodes, node)
+		return false
+	})
+	for i := len(nodes) - 1; i >= 0; i-- {
+		if visit(nodes[i]) {
+			return true
+		}
+	}
+	return false
 }

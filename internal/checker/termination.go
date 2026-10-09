@@ -246,7 +246,7 @@ func (c *Checker) localUnfoldFunctions(declarations []syntax.Decl) map[string]un
 		}
 		functions[name] = unfoldFunction{
 			id: c.identities[name], name: name, body: body, typ: c.u.Resolve(c.env[name]),
-			module: c.file, bindings: bindings, identities: identities, constructors: constructors,
+			module: c.file, bindings: bindings, kindBinding: c.bindingKindOf, identities: identities, constructors: constructors,
 		}
 	}
 	return functions

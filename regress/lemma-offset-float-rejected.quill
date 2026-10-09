@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-offset-float-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish roundTrip(x) == x
+-- note: design.md#refinement-decider. An offset chain folds only on an int; a float rounds, so (0.1 + 1.0) - 1.0 is not 0.1.
+
+roundTrip = n -> n + 1.0 - 1.0
+
+floatOffset : (x: float) -> Proof<roundTrip(x) == x>
+floatOffset = x -> proof

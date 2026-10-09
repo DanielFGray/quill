@@ -50,7 +50,7 @@ func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, e
 	if err := validateOutputNames(files); err != nil {
 		return 0, err
 	}
-	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Tests: true})
+	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Tests: true, CheckInt: true})
 	if len(result.Diagnostics) > 0 {
 		return 0, fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
 	}

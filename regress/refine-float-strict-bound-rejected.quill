@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refine-float-strict-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: h requires x <= 0, which is not known here
+-- note: design.md#refinement-decider. A strict bound closes by one only on an int, and the type decides: a float x < 1 leaves 0.5 in range.
+
+h : (j: float) -> float
+  requires j <= 0
+h = j -> j
+
+bad : (x: float) -> float
+  requires x < 1
+bad = x -> h(x)

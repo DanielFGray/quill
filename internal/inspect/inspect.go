@@ -69,11 +69,13 @@ type Input struct {
 	Files   []SourceFile `json:"files"`
 	Runtime string       `json:"runtime"`
 	// Tests selects a test build: each file's emitted module also exports its
-	// test declarations (emit.EmitTestModule). A production build leaves it false.
+	// test declarations. A production build leaves it false.
 	Tests bool `json:"tests,omitempty"`
 	// Checked selects a checked build: each demand the checker discharged is also
-	// asserted at run time (emit.EmitCheckedModule). A production build leaves it false.
+	// asserted at run time. A production build leaves it false.
 	Checked bool `json:"checked,omitempty"`
+	// CheckInt checks int arithmetic results in emitted modules.
+	CheckInt bool `json:"checkInt,omitempty"`
 }
 
 // SourceFile is one module's name and text.
@@ -196,14 +198,9 @@ func compile(in Input) Result {
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {
 			origin := emit.Origin{Name: file.Name, Source: in.Files[i].Source, Declarations: spans}
-			emitModule := emit.EmitModule
-			if in.Tests {
-				emitModule = emit.EmitTestModule
-			}
-			if in.Checked {
-				emitModule = emit.EmitCheckedModule
-			}
-			module := emitModule(program, in.Runtime, origin)
+			module := emit.EmitModule(program, in.Runtime, origin, emit.Options{
+				Tests: in.Tests, Checked: in.Checked, CheckInt: in.CheckInt,
+			})
 			fr.Emitted = module.JS
 			fr.SourceMap = module.Map.JSON()
 		}

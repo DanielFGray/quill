@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-contradictory-facts-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#implication. Facts that no value satisfies prove any goal: the branch cannot run.
+
+positive = x -> 0 < x
+
+emptyRange : (n: int) -> Proof<1 == 2>
+  requires 0 < n and n <= 0
+emptyRange = n -> proof
+
+closedBelow : (n: int) -> Proof<1 == 2>
+  requires 0 <= n and n <= 0 and 0 < n
+closedBelow = n -> proof
+
+atomBothWays : (a: int, b: int) -> Proof<1 == 2>
+  requires positive(a) and not positive(b) and a == b
+atomBothWays = (a, b) -> proof

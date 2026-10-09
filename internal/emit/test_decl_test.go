@@ -45,8 +45,8 @@ func TestProductionBuildIgnoresTests(t *testing.T) {
 	plain := checkSource(t, "app.quill", testedProgram)
 	withTests := checkSource(t, "app.quill", testDeclarations+testedProgram)
 
-	bare := EmitModule(plain, absRuntime(t), Origin{Name: "app.quill", Source: testedProgram})
-	built := EmitModule(withTests, absRuntime(t), Origin{Name: "app.quill", Source: testDeclarations + testedProgram})
+	bare := EmitModule(plain, absRuntime(t), Origin{Name: "app.quill", Source: testedProgram}, Options{})
+	built := EmitModule(withTests, absRuntime(t), Origin{Name: "app.quill", Source: testDeclarations + testedProgram}, Options{})
 	if built.JS != bare.JS {
 		t.Fatalf("production JavaScript differs with tests present:\n--- without\n%s\n--- with\n%s", bare.JS, built.JS)
 	}
@@ -59,7 +59,7 @@ func TestProductionBuildIgnoresTests(t *testing.T) {
 // succeeds, and the breaking test fails with the source text of its claim.
 func TestTestBuildRunsEachTest(t *testing.T) {
 	source := testDeclarations + testedProgram
-	module := EmitTestModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source})
+	module := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Tests: true})
 	out, err := runNodeOn(t, module.JS, runnerSource(t))
 	if err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, out, module.JS)
@@ -82,7 +82,7 @@ func TestTestBuildRunsWithProvidedFake(t *testing.T) {
 		"  expect(now == 1)\n" +
 		"}\n" +
 		"main = ok(0)\n"
-	module := EmitTestModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source})
+	module := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Tests: true})
 	out, err := runNodeOn(t, module.JS, runnerSource(t))
 	if err != nil {
 		t.Fatalf("node: %v\n%s\n%s", err, out, module.JS)

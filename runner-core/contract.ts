@@ -123,6 +123,7 @@ export type SourceFile = typeof SourceFile.Type;
 export const Input = Schema.Struct({
   files: Schema.Array(SourceFile),
   runtime: Schema.String,
+  checkInt: Schema.optionalKey(Schema.Boolean),
 });
 export type Input = typeof Input.Type;
 

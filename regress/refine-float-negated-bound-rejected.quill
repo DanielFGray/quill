@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refine-float-negated-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish b < a
+-- note: design.md#refinement-decider. For a float, not (a <= b) does not give b < a, because a NaN makes both false.
+
+swapped : (a: float, b: float) -> Proof<b < a>
+  requires not (a <= b)
+swapped = (a, b) -> proof

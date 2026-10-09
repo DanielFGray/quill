@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-difference-bounds-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. Comparisons between terms with closed int offsets are difference constraints. A strict bound on ints tightens by one.
+
+belowSuccessor : (mark: int, size: int, rest: int) -> Proof<mark <= rest>
+  requires mark < size and size == rest + 1
+belowSuccessor = (mark, size, rest) -> proof
+
+chained : (a: int, b: int, c: int) -> Proof<a + 2 <= c>
+  requires a + 1 <= b and b + 1 <= c
+chained = (a, b, c) -> proof

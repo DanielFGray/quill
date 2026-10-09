@@ -1,6 +1,6 @@
 // Command quill checks Quill modules and compiles them to JavaScript.
 //
-//	quill build -runtime <specifier> [-o dir] [-checked] entry.quill
+//	quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill
 //	quill check [-json] <entry.quill>...
 //	quill test -runtime <path> <entry.quill>...
 //
@@ -26,7 +26,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test") {
-		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>...")
+		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>...")
 		os.Exit(2)
 	}
 	if os.Args[1] == "test" {
@@ -62,12 +62,13 @@ func main() {
 	runtime := flags.String("runtime", "", "the runtime module specifier written into each import (required)")
 	out := flags.String("o", ".", "the output directory")
 	checked := flags.Bool("checked", false, "assert every demand the checker discharged at run time")
+	checkInt := flags.Bool("check-int", false, "check int arithmetic results at run time")
 	_ = flags.Parse(os.Args[2:])
 	if *runtime == "" || flags.NArg() != 1 {
 		flags.Usage()
 		os.Exit(2)
 	}
-	if err := build(flags.Arg(0), *runtime, *out, *checked); err != nil {
+	if err := build(flags.Arg(0), *runtime, *out, *checked, *checkInt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -75,7 +76,7 @@ func main() {
 
 // build compiles entry and writes each module's JavaScript. checked selects the
 // checked emission (design.md#checked-run).
-func build(entry, runtime, out string, checked bool) error {
+func build(entry, runtime, out string, checked, checkInt bool) error {
 	files, err := withImports(entry)
 	if err != nil {
 		return err
@@ -83,7 +84,7 @@ func build(entry, runtime, out string, checked bool) error {
 	if err := validateOutputNames(files); err != nil {
 		return err
 	}
-	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked})
+	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked, CheckInt: checkInt})
 	if len(result.Diagnostics) > 0 {
 		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
 	}

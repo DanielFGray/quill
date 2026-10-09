@@ -28,6 +28,9 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatal("no program/compiler/types/*.quill files; the port is missing")
 	}
+	// The unifier proof is a separate, self-contained model. Include it in the
+	// same check gate so changes to the proof engine cannot silently break it.
+	paths = append(paths, "compiler/types/lemmas/unifier.quill")
 	for _, path := range paths {
 		source := compilerTypesSource(t, path)
 		name := filepath.Base(path)
@@ -724,7 +727,7 @@ func compilerTypesSource(t *testing.T, rel string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(rel) == "types.quill" {
+	if filepath.Base(rel) == "types.quill" || filepath.Dir(rel) == "compiler/types/lemmas" {
 		return source
 	}
 	library, err := os.ReadFile("compiler/types/types.quill")

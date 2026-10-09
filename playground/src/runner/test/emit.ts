@@ -1,6 +1,6 @@
 // Compiles Quill sources to emitted JS through the WASM bridge, the same route the
 // playground takes, so a runner test runs what the compiler makes now. The compiler
-// is built from the Go source on first use.
+// is built from the Go source before the tests start.
 import { readFileSync } from "node:fs";
 import { runInThisContext } from "node:vm";
 import { Schema } from "effect";
@@ -21,8 +21,6 @@ const Compiled = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
 });
 
-let quillCompile: Promise<(input: string) => string> | undefined;
-
 const load = async (): Promise<(input: string) => string> => {
   const { wasm, glue } = buildQuillWasm();
   runInThisContext(glue);
@@ -37,6 +35,8 @@ const load = async (): Promise<(input: string) => string> => {
   return globalThis.quillCompile;
 };
 
+const quillCompile = await load();
+
 /** A flat compiler fixture, read from testdata/. */
 export const example = (file: string): QuillSource => ({
   name: file,
@@ -45,10 +45,8 @@ export const example = (file: string): QuillSource => ({
 
 /** Emitted modules for the sources, named by the file they are imported as (`lib.quill` is `lib.js`). */
 export const emit = async (runtime: string, files: ReadonlyArray<QuillSource>) => {
-  quillCompile ??= load();
-  const compile = await quillCompile;
   const result = Schema.decodeUnknownSync(Compiled)(
-    JSON.parse(compile(JSON.stringify({ runtime, files }))),
+    JSON.parse(quillCompile(JSON.stringify({ runtime, files, checkInt: true }))),
   );
   if (result.error !== undefined) throw new Error(result.error);
   const problems = result.diagnostics ?? [];

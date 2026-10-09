@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-array-pattern-facts-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. An array arm states the length and the elements it matches, the unfolder selects an array arm from them, and the length of an array is never negative.
+
+firstOr = xs -> match xs { [h, ..._] -> h, [] -> 0 }
+
+tailBound : (t: Array<int>, k: int) -> Proof<0 <= k>
+  requires 0 <= k and k <= Array.length(t)
+tailBound = (t, k) -> proof
+
+needsHead : (xs: Array<int>, h: int) -> Proof<h == h>
+  requires firstOr(xs) == h
+needsHead = (xs, h) -> proof
+
+useArm : (xs: Array<int>, k: int) -> Proof<0 <= k>
+  requires 0 <= k and k < Array.length(xs)
+useArm = (xs, k) -> match xs { [h, ...t] -> let bound = tailBound(t, k) in let head = needsHead(xs, h) in proof, [] -> proof }

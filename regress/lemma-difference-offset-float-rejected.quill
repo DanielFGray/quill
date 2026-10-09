@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-difference-offset-float-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish 1 < 0
+-- note: design.md#numbers-and-conditions. A float has no such contract: n + 1 <= n holds at infinity, so an offset on a float adds no difference edge.
+
+floatOffset : (n: float) -> Proof<1 < 0>
+  requires n + 1 <= n
+floatOffset = n -> proof

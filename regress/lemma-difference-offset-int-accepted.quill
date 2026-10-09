@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-difference-offset-int-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#numbers-and-conditions. An int stays inside ±(2^53 - 1) by the int contract, so n + 1 <= n is contradictory facts for an int n and proves any goal.
+
+offsetContradiction : (n: int) -> Proof<1 < 0>
+  requires n + 1 <= n
+offsetContradiction = n -> proof

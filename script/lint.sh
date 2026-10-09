@@ -19,7 +19,7 @@
 # Usage:
 #   script/lint.sh                 # every source directory
 #   script/lint.sh internal/emit   # one path, for a fast loop
-set -uo pipefail
+set -euo pipefail
 
 cd "$(dirname "$0")/.."
 

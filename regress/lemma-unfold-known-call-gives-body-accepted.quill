@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-unfold-known-call-gives-body-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A call known true makes its unfolded body known, so a conjunct of the body is a fact.
+
+inRange = (n, k) -> 0 < k and 0 <= n
+
+bodyConjunct : (n: int, k: int) -> Proof<0 < k>
+  requires inRange(n, k)
+bodyConjunct = (n, k) -> proof

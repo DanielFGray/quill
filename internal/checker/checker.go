@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"quill/internal/decider"
@@ -436,9 +437,16 @@ type Checker struct {
 	bounds                  map[int]decider.Interval
 	bindings                decider.Bindings
 	bindingSeq              int
-	branchFacts             []branchFact
-	lambdaBounds            map[int]decider.Interval
-	factTail                syntax.Expr
+	// bindingTypes maps a binding id to its type, so the decider can ask whether a
+	// name is an int (decider.Typing).
+	bindingTypes map[int]types.Type
+	// clonedKinds holds the kind of each fresh binding id an unfolding makes.
+	clonedKinds map[int]bindingKind
+	// pureMembers keeps the purity of each foreign record member already looked up.
+	pureMembers  map[string]bool
+	branchFacts  []branchFact
+	lambdaBounds map[int]decider.Interval
+	factTail     syntax.Expr
 	// knownFacts is the set of check atoms known at the current point
 	// (design.md#fact-lifetime): a check tested true by `if ok`. A `requires`
 	// naming one of them is discharged by implication.
@@ -512,7 +520,7 @@ func newChecker(file string) *Checker {
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
-		unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
+		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, pureMembers: map[string]bool{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
 	}
 	c.installPreludeBuiltins()
 	c.bindCore()
@@ -1055,7 +1063,154 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	}
 }
 
+// typing gives the decider what syntax does not show: which calls are pure and
+// which terms are ints or hold no float.
+func (c *Checker) typing() decider.Typing {
+	// The decider asks about the same call node many times, and the answer reads
+	// the type environment, so it is kept for the life of one entailment.
+	pure := map[*syntax.Call]bool{}
+	return decider.Typing{
+		Pure: func(call *syntax.Call) bool {
+			answer, known := pure[call]
+			if !known {
+				answer = c.pureCall(call)
+				pure[call] = answer
+			}
+			return answer
+		},
+		IsInt:   func(x syntax.Expr) bool { return c.termKind(x)&kindInt != 0 },
+		NoFloat: func(x syntax.Expr) bool { return c.termKind(x)&kindNoFloat != 0 },
+	}
+}
+
+// bindingKind says what the types show of a term: it is an int, or it holds no
+// float at any depth. A term of unknown type has neither, so rules that need
+// either stay off for it.
+type bindingKind uint8
+
+const (
+	kindInt bindingKind = 1 << iota
+	kindNoFloat
+)
+
+// termKind reads the kind of a name, a call or an array length from the checker's types.
+func (c *Checker) termKind(x syntax.Expr) bindingKind {
+	switch n := x.(type) {
+	case *syntax.Name:
+		if id := c.bindings[n]; id != 0 {
+			return c.bindingKindOf(id)
+		}
+		if callee := c.calleeType(n); callee != nil {
+			return c.typeKind(callee)
+		}
+	case *syntax.Call:
+		if c.isArrayLength(n) {
+			return kindInt | kindNoFloat
+		}
+		if name, ok := n.Function.(*syntax.Name); ok && c.bindings[name] == 0 {
+			if callee := c.calleeType(name); callee != nil {
+				if function, ok := c.u.Resolve(callee).(types.Func); ok {
+					return c.resultKind(function, n.Arguments)
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// resultKind is the kind of a call's value. A result that is a bare type variable
+// is the type of the arguments that share it, so the call has that argument's kind.
+func (c *Checker) resultKind(function types.Func, arguments []syntax.Expr) bindingKind {
+	result := c.u.Resolve(function.Result())
+	if variable, ok := result.(types.Var); ok {
+		for i, parameter := range function.Parameters() {
+			if shared, same := c.u.Resolve(parameter).(types.Var); same && shared.Name == variable.Name && i < len(arguments) {
+				return c.termKind(arguments[i])
+			}
+		}
+		return 0
+	}
+	return c.typeKind(result)
+}
+
+// bindingKindOf is the kind of a binding id bound here, or of a fresh copy of
+// such a binding made by an unfolding.
+func (c *Checker) bindingKindOf(id int) bindingKind {
+	if kind, cloned := c.clonedKinds[id]; cloned {
+		return kind
+	}
+	if typ, ok := c.bindingTypes[id]; ok {
+		return c.typeKind(typ)
+	}
+	return 0
+}
+
+func (c *Checker) typeKind(t types.Type) bindingKind {
+	resolved := c.u.Resolve(t)
+	if types.Equal(resolved, types.Int) {
+		return kindInt | kindNoFloat
+	}
+	if c.floatFree(resolved, map[string]bool{}) {
+		return kindNoFloat
+	}
+	return 0
+}
+
+// floatFree reports whether a value of type t holds no float: not as the value,
+// a type argument, or a field of a declared constructor. An unresolved variable
+// or a function may hold one, so it is not float-free.
+func (c *Checker) floatFree(t types.Type, seen map[string]bool) bool {
+	switch n := c.u.Resolve(t).(type) {
+	case types.Primitive:
+		return !types.Equal(n, types.Float)
+	case types.Refined:
+		return c.floatFree(n.Base, seen)
+	case types.Apply:
+		if n.Con.Name == "Effect" {
+			return false
+		}
+		for _, arg := range n.Args {
+			if !c.floatFree(arg, seen) {
+				return false
+			}
+		}
+		if seen[n.Con.Name] {
+			return true
+		}
+		seen[n.Con.Name] = true
+		for _, con := range c.constructors {
+			if con.parent != n.Con.Name {
+				continue
+			}
+			for _, field := range con.fields {
+				if !c.floatFree(field, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// calleeType is the declared type of a top-level function named by a call.
+func (c *Checker) calleeType(name *syntax.Name) types.Type {
+	if id, found := c.unfoldNameIDs[name.Text]; found {
+		if typ := c.unfoldTypes[id]; typ != nil {
+			return typ
+		}
+		if definition, exists := c.unfoldDefinitions[id]; exists {
+			return definition.typ
+		}
+		return nil
+	}
+	return c.env[name.Text]
+}
+
 func (c *Checker) pureCall(call *syntax.Call) bool {
+	if member, ok := call.Function.(*syntax.Select); ok {
+		return c.pureMember(member)
+	}
 	name, ok := call.Function.(*syntax.Name)
 	if !ok {
 		return false
@@ -4463,6 +4618,7 @@ func copyEnv(src map[string]localBinding) map[string]localBinding {
 func (c *Checker) bindLocal(child map[string]localBinding, name string, typ types.Type) {
 	c.bindingSeq++
 	child[name] = localBinding{typ: typ, id: c.bindingSeq}
+	c.bindingTypes[c.bindingSeq] = typ
 }
 
 func copyBounds(src map[int]decider.Interval) map[int]decider.Interval {
@@ -4967,7 +5123,64 @@ func (c *Checker) matchPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 		}
 		return &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: term}, true
 	}
-	return nil, false
+	return c.arrayPatternFact(scrutinee, pattern, child)
+}
+
+// arrayPatternFact states what an array pattern fixes about its scrutinee: the
+// length (`[a, b]` is 2, `[a, ...rest]` is 1 plus the length of rest, `[a, ..._]`
+// is at least 1) and, when every part has a term, the elements themselves
+// (`xs == [a, ...rest]`). A wildcard part has no term, so only the length remains.
+func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern, child map[string]localBinding) (syntax.Expr, bool) {
+	fixed, hasRest := pattern.Shape()
+	length := func(of syntax.Expr) syntax.Expr {
+		return &syntax.Call{Function: &syntax.Select{Value: &syntax.Name{Text: types.Array.Name}, Field: "length"}, Arguments: []syntax.Expr{of}}
+	}
+	count := &syntax.Literal{Kind: syntax.IntLit, Value: strconv.Itoa(fixed)}
+	var elements []syntax.ArrayElement
+	complete := true
+	var lengthFact syntax.Expr
+	if !hasRest {
+		lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: count}
+	}
+	for _, element := range pattern.Elements {
+		switch element.Kind {
+		case syntax.RestPattern:
+			if element.Binding == nil {
+				lengthFact = &syntax.Binary{Operator: syntax.LessEqual, Left: count, Right: length(scrutinee)}
+				complete = false
+				continue
+			}
+			rest, bound := c.patternBindingTerm(*element.Binding, child)
+			if !bound {
+				complete = false
+				continue
+			}
+			lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: &syntax.Binary{Operator: syntax.Plus, Left: count, Right: length(rest)}}
+			elements = append(elements, syntax.ArrayElement{Value: rest, Spread: true})
+		case syntax.VariablePattern:
+			term, bound := c.patternBindingTerm(*element.Binding, child)
+			if !bound {
+				complete = false
+				continue
+			}
+			elements = append(elements, syntax.ArrayElement{Value: term})
+		default:
+			term, bound := c.matchPatternTerm(element, child)
+			if !bound {
+				complete = false
+				continue
+			}
+			elements = append(elements, syntax.ArrayElement{Value: term})
+		}
+	}
+	if lengthFact == nil {
+		return nil, false
+	}
+	if !complete {
+		return lengthFact, true
+	}
+	elementFact := &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: &syntax.Array{Elements: elements}}
+	return &syntax.Binary{Operator: syntax.And, Left: lengthFact, Right: elementFact}, true
 }
 
 // anyArrayPattern reports whether any arm is an array pattern, which is what
@@ -5166,4 +5379,40 @@ func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type) {
 	if err := c.u.SimplifyEffectRows(t); err != nil {
 		c.report(span, name, err.Error(), t, nil)
 	}
+}
+
+// pureMember reports whether `Module.member` names a function of a foreign
+// record, such as `Array.length`, whose type has no effect. Such a call is a
+// value of its arguments, so the decider may merge two equal calls.
+func (c *Checker) pureMember(member *syntax.Select) bool {
+	qualifier, ok := member.Value.(*syntax.Name)
+	if !ok || c.bindings[qualifier] != 0 {
+		return false
+	}
+	declared := qualifier.Text
+	if id, canonical := c.unfoldNameIDs[declared]; canonical {
+		declared = id.Name
+	}
+	// Building the surface maps the record's whole type, so a found answer is kept.
+	key := declared + "." + member.Field
+	if answer, known := c.pureMembers[key]; known {
+		return answer
+	}
+	methods, ok := serviceSurface(c.u.Resolve(c.env[declared]))
+	if !ok {
+		return false
+	}
+	for _, method := range methods {
+		if method.Label != member.Field {
+			continue
+		}
+		function, ok := c.u.Resolve(method.Type).(types.Func)
+		if !ok {
+			return false
+		}
+		_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
+		c.pureMembers[key] = !effectful
+		return !effectful
+	}
+	return false
 }
