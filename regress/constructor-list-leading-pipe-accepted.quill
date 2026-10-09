@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: constructor-list-leading-pipe-accepted
+-- outcome: ACCEPTED
+-- feature: algebraic-data-types
+-- role: must-compile
+-- note: The leading pipe remains valid for a constructor list.
+
+type Out = | Result { low: int, high: int } | Empty | Missing
+
+main = ok(())

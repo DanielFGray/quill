@@ -352,6 +352,19 @@ Quill has both declared type parameters and inferred let-polymorphism, as Standa
 and Haskell do. A reserved
 applied type carries its declared arity to the parser.
 
+<a id="constructor-lists-without-leading-pipe"></a>
+
+### A constructor list may omit its first pipe
+
+`type X = A { a: int } | B | C` declares the same constructor list as
+`type X = | A { a: int } | B | C`. The first pipe is optional when the first
+constructor has named fields. Later constructors still need `|` separators.
+A fieldless first constructor still needs `|`, and positional payloads remain
+unsupported. `UpperName {` cannot start a type expression: applications use
+`<`, and inline record types start with `{`. The parser uses one token of
+lookahead to identify the constructor. Empty named fields, as in `A {}`, parse
+in either form.
+
 <a id="protocols"></a>
 
 ### Protocols take higher-kinded parameters

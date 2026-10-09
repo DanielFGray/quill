@@ -253,7 +253,8 @@ P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | Alias
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
-                    ( BracedFields | "|" Constructor { "|" Constructor } | RefinedDecl )
+                    ( BracedFields | "|" Constructor { "|" Constructor }
+                    | UpperName BracedFields { "|" Constructor } | RefinedDecl )
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
@@ -458,6 +459,15 @@ A type declaration is a type name plus a list of constructors, and an error
 declaration is a name plus its fields. Both take named fields (P18, P19): a
 constructor has named fields, never a positional payload. One payload syntax
 serves ADTs, errors, records, and construction.
+
+The first constructor may omit its leading `|` when it has named fields. Later
+constructors still need `|` separators. The explicit leading `|` remains valid
+and means the same thing. A fieldless first constructor, such as `Unit`, still
+needs `|`. Positional payloads remain unsupported. An `UpperName` followed by
+`{` cannot start a type expression: a type application uses `<`, and an inline
+record type starts with `{`. The parser distinguishes the forms with one token
+of lookahead. Empty named fields are accepted in either form, as in
+`type X = A {}` and `type X = | A {}`.
 
 ```
 type Shape =

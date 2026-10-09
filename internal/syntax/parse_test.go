@@ -743,6 +743,55 @@ func TestRecordTypeDeclaresItsOwnConstructor(t *testing.T) {
 	}
 }
 
+func TestConstructorListMayOmitLeadingPipe(t *testing.T) {
+	withoutPipe, diagnostics := syntax.Parse("constructors.quill", "type X = A { a: int } | B | C")
+	if len(diagnostics) != 0 {
+		t.Fatalf("omitted-pipe constructor list failed to parse: %v", diagnostics)
+	}
+	withPipe, diagnostics := syntax.Parse("constructors.quill", "type X = | A { a: int } | B | C")
+	if len(diagnostics) != 0 {
+		t.Fatalf("explicit-pipe constructor list failed to parse: %v", diagnostics)
+	}
+	if got, want := describeFile(withoutPipe), describeFile(withPipe); got != want {
+		t.Fatalf("declarations differ:\nwithout pipe: %s\nwith pipe:    %s", got, want)
+	}
+	if _, diagnostics := syntax.Parse("fieldless.quill", "type X = A"); len(diagnostics) == 0 {
+		t.Fatal("a fieldless first constructor without a leading pipe was accepted")
+	}
+	if _, diagnostics := syntax.Parse("fieldless.quill", "type X = | A"); len(diagnostics) != 0 {
+		t.Fatalf("a fieldless constructor with a leading pipe failed to parse: %v", diagnostics)
+	}
+}
+
+func TestUppercaseRefinedTypeBase(t *testing.T) {
+	file, diagnostics := syntax.Parse("refined.quill", "type X = Foo where p -> p > 0")
+	if len(diagnostics) != 0 {
+		t.Fatalf("uppercase refined type failed to parse: %v", diagnostics)
+	}
+	declaration, ok := file.Declarations[0].(*syntax.RefinedDecl)
+	if !ok || types.Print(declaration.Base) != "Foo" {
+		t.Fatalf("refined declaration = %#v, want base Foo", file.Declarations[0])
+	}
+}
+
+func TestEmptyConstructorFieldsMatchExplicitPipeForm(t *testing.T) {
+	withoutPipe, withoutDiagnostics := syntax.Parse("empty-fields.quill", "type X = A {}")
+	withPipe, withDiagnostics := syntax.Parse("empty-fields.quill", "type X = | A {}")
+	if len(withoutDiagnostics) != 0 || len(withDiagnostics) != 0 {
+		t.Fatalf("empty constructor fields: omitted pipe diagnostics %v, explicit pipe diagnostics %v", withoutDiagnostics, withDiagnostics)
+	}
+	if got, want := describeFile(withoutPipe), describeFile(withPipe); got != want {
+		t.Fatalf("empty-field declarations differ:\nomitted pipe: %s\nexplicit pipe: %s", got, want)
+	}
+}
+
+func TestConstructorFieldsCannotHaveRefinementClause(t *testing.T) {
+	_, diagnostics := syntax.Parse("refined-constructor.quill", "type X = A { a: int } where p -> true")
+	if !parseDiagHas(diagnostics, "a refinement needs a simple base type, not a constructor with fields") {
+		t.Fatalf("diagnostics = %v, want the constructor refinement diagnostic", diagnostics)
+	}
+}
+
 // The load-bearing part of design.md#type-parameters, and the reason it was not only a new production.
 // An applied type name must carry the constructor its DECLARATION states. A bare
 // name claims zero arguments and is applied to one, and the unifier rejects
