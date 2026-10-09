@@ -1,0 +1,16 @@
+# Known parser diagnostic-localization findings, one key per line.
+#
+# A key is "<file>:<edit-line> <op> -> line <diag-line> (<production>)". The test
+# fails when a finding is not listed here, so a newly introduced far diagnostic is
+# a regression and a fixed finding forces this list smaller only after a human
+# removes the stale line.
+#
+# Every entry below is the same root cause: an edit that unbalances a delimiter
+# (deleting a closing `}` or inserting an opening `(`) leaves the parser scanning
+# forward for the matching token, and it reports the error at a later token,
+# several lines from the edit. The error is real (the program is rejected); only
+# its location is poor. Filed as one bug task; do not fix parse.go in this task.
+
+../../program/geometry/tiling.quill:124 delete -> line 127 (P33 Match)
+../../regress/emit-effect-through-generic.quill:17 insert -> line 22 (P41 Args)
+../../regress/linear-array-workers.quill:62 delete -> line 67 (P33 Match)
