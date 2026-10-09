@@ -185,7 +185,7 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 			return numericInterval{}, false
 		}
 		a, ok := intervalValue(n.Operand, binder, env, bindings)
-		if !ok || a.bounds.HiExpr != nil || a.symbol != nil {
+		if !ok || a.symbol != nil {
 			return numericInterval{}, false
 		}
 		return numericInterval{bounds: Interval{Lo: -a.bounds.Hi, Hi: -a.bounds.Lo, LoOpen: a.bounds.HiOpen, HiOpen: a.bounds.LoOpen}, varying: a.varying}, true
@@ -195,10 +195,13 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 		}
 		a, aok := intervalValue(n.Left, binder, env, bindings)
 		b, bok := intervalValue(n.Right, binder, env, bindings)
-		if !aok || !bok || a.bounds.HiExpr != nil || b.bounds.HiExpr != nil || a.symbol != nil || b.symbol != nil {
+		if !aok || !bok || a.symbol != nil || b.symbol != nil {
 			return numericInterval{}, false
 		}
 		if n.Operator == syntax.Star && a.varying && b.varying {
+			return numericInterval{}, false
+		}
+		if n.Operator == syntax.Star && (symbolic(a) || symbolic(b)) {
 			return numericInterval{}, false
 		}
 		if n.Operator == syntax.Plus {

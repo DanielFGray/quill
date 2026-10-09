@@ -12,7 +12,7 @@
 --
 -- The blockers are the same three as in unifier.quill: W1 (a call is not unfolded
 -- where its arguments are not constructors), W2 (the decider proves a goal only when
--- it matches a known fact: no arithmetic, no equality of two atoms), and W3 (a
+-- it matches a known fact or a comparison follows from difference bounds), and W3 (a
 -- requires is not known to a body whose tail is proof, let or match). See the header
 -- of unifier.quill for the evidence.
 
@@ -48,11 +48,10 @@ relaxCell = (rows, i, j, k) ->
 -- The pivot column k is a column of row i by the requires cellIn(rows, i, k). That
 -- fact reaches relaxCell's requires at the call. The other two cellIn atoms need
 -- j < length from the else branch, which the decider does not derive (W2).
--- Waits on: 5 (the measure), W2 (the recursive requires 0 <= j + 1 is not derived from
---   0 <= j, and the cellIn atoms need j < length from the else branch).
+-- Waits on: 5 (the measure), W2 (the cellIn atoms need j < length from the else branch).
 -- Diagnostics (2): "relaxCell requires cellIn(rows, i, j) and cellIn(rows, i, k) and
 --   cellIn(rows, k, j), which is not known here"; "relaxRowFrom requires cellIn(rows, i,
---   k) and rowFull(rows, k) and 0 <= j + 1, which is not known here".
+--   k) and rowFull(rows, k) and j + 1 <= Array.length(rows), which is not known here".
 let rec relaxRowFrom : (rows: Array<Array<int>>, i: int, k: int, j: int) -> Array<int>
   requires cellIn(rows, i, k) and rowFull(rows, k) and 0 <= j
   = (rows, i, k, j) ->
@@ -77,9 +76,9 @@ relaxKeepsPathBound = (rows, i, j, k) ->
 -- Waits on: 1 (the let-bound recursive Proof: its requires are met at the call site once
 --   W2 is met), 2 (the if on j >= length, and the else-branch fact j < length), 4
 --   (unfold relaxRowFrom and Array.length of a cons; W1), 5 (the measure: the recursive
---   call needs 0 <= j + 1 and j + 1 <= length; the induction is written in the body).
+--   call needs j + 1 <= length; the induction is written in the body).
 -- Diagnostics (3): the then-branch reports the result as not known, because relaxRowFrom
---   is not unfolded (W1). The recursive requires 0 <= j + 1 and j + 1 <= length is not
+--   is not unfolded (W1). The recursive requires j + 1 <= length is not
 --   known (W2). The let tail reports the result a second time (W3).
 let rec relaxRowKeepsLength : (rows: Array<Array<int>>, i: int, k: int, j: int) -> Proof<Array.length(relaxRowFrom(rows, i, k, j)) == Array.length(rows) - j>
   requires cellIn(rows, i, k) and rowFull(rows, k) and 0 <= j and j <= Array.length(rows)

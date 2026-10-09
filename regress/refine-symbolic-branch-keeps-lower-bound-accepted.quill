@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-symbolic-branch-keeps-lower-bound-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A symbolic array-length branch keeps a numeric lower bound for arithmetic at a call.
+
+h : (j: int) -> int requires 0 <= j
+h = j -> j
+b : (xs: Array<int>, j: int) -> int requires 0 <= j
+b = (xs, j) -> if j >= Array.length(xs) then 0 else h(j + 1)
+c : (xs: Array<int>, j: int) -> int requires 0 <= j
+c = (xs, j) -> if Array.length(xs) <= j then 0 else h(j + 1)

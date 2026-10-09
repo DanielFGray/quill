@@ -855,13 +855,20 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 			args[name] = n.Arguments[i]
 		}
 	}
-	predicate := predicateToSyntax(precondition.Predicate, args)
-	if c.entails(predicate, c.knownFactsAt(nil)) {
+	conjuncts := predicateConjuncts(precondition.Predicate)
+	var unproven []types.PredicateExpr
+	for _, conjunct := range conjuncts {
+		if !c.demandHolds(predicateToSyntax(conjunct, args)) {
+			unproven = append(unproven, conjunct)
+		}
+	}
+	if len(unproven) == 0 {
 		return
 	}
-	if decider.DecidePredicateEnv(predicate, c.bounds, c.bindings) == decider.True {
-		return
-	}
+	// Only the unproven conjuncts reach the checks below, so the atom the
+	// bound-untested and near-fact checks read is the one that failed.
+	unprovenDemand := conjoinPredicates(unproven)
+	predicate := predicateToSyntax(unprovenDemand, args)
 	replace := make(map[string]string, len(precondition.Params))
 	for i, name := range precondition.Params {
 		if i < len(n.Arguments) {
@@ -869,16 +876,64 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 		}
 	}
 	callee := c.preconditionCalleeName(n.Function)
-	demand := types.PredicateString(precondition.Predicate, replace)
+	demand := types.PredicateString(unprovenDemand, replace)
+	partial := len(unproven) < len(conjuncts)
+	subject := callee + " requires " + demand
+	if partial {
+		// The whole demand stays in the text so the reader sees what the callee asks
+		// for; the clause names the conjuncts that are not proven.
+		subject = callee + " requires " + types.PredicateString(precondition.Predicate, replace) +
+			", of which " + demand + " " + notKnownVerb(len(unproven)) + " not known here"
+	}
 	if ok := c.boundButUntested(predicate, local); ok != "" {
-		c.report(n.Span, "call", callee+" requires "+demand+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
+		c.report(n.Span, "call", subject+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
 		return
 	}
 	if near, found := c.nearFact(predicate); found {
-		c.report(n.Span, "call", callee+" requires "+demand+". "+c.nearFactMessage(near, predicate), nil, nil)
+		c.report(n.Span, "call", subject+". "+c.nearFactMessage(near, predicate), nil, nil)
 		return
 	}
-	c.report(n.Span, "call", callee+" requires "+demand+", which is not known here", nil, nil)
+	if partial {
+		c.report(n.Span, "call", subject, nil, nil)
+		return
+	}
+	c.report(n.Span, "call", subject+", which is not known here", nil, nil)
+}
+
+// demandHolds reports whether one conjunct of a requires demand is already
+// proven at the call: the facts in hand entail it, or the decider decides it.
+func (c *Checker) demandHolds(conjunct syntax.Expr) bool {
+	if c.entails(conjunct, c.knownFactsAt(nil)) {
+		return true
+	}
+	return decider.DecidePredicateEnv(conjunct, c.bounds, c.bindings) == decider.True
+}
+
+// predicateConjuncts splits a demand at its top-level `and`s, so each conjunct
+// is proven or reported on its own. A demand with no `and` is its own only conjunct.
+func predicateConjuncts(pred types.PredicateExpr) []types.PredicateExpr {
+	if b, ok := pred.(types.PredBinary); ok && b.Op == "and" {
+		return append(predicateConjuncts(b.Left), predicateConjuncts(b.Right)...)
+	}
+	return []types.PredicateExpr{pred}
+}
+
+// conjoinPredicates joins conjuncts back into one `and` demand, left to right.
+// A single conjunct is returned as it is, so a one-atom demand keeps its text.
+func conjoinPredicates(parts []types.PredicateExpr) types.PredicateExpr {
+	joined := parts[0]
+	for _, part := range parts[1:] {
+		joined = types.PredBinary{Op: "and", Left: joined, Right: part}
+	}
+	return joined
+}
+
+// notKnownVerb agrees "is" or "are" with the count of unproven conjuncts.
+func notKnownVerb(count int) string {
+	if count == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // nearFact finds a known result fact that names the same predicate as the demand

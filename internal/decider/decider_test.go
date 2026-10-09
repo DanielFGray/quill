@@ -344,6 +344,40 @@ func TestEntailsArithmetic(t *testing.T) {
 	}
 }
 
+func TestEntailsArithmeticWithSymbolicUpperBound(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "0 <= j"),
+		val(t, "j < Array.length(xs)"),
+	}
+	demand := val(t, "0 <= j + 1")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "j", bindings, 1)
+		setName(t, expr, "xs", bindings, 2)
+		setName(t, expr, "Array", bindings, 3)
+	}
+	if !Entails(demand, facts, bindings) {
+		t.Error("a symbolic upper bound must not hide the numeric lower bound used by arithmetic")
+	}
+}
+
+func TestEntailsSymbolicLowerKeepsNumericLowerBound(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "0 <= j"),
+		val(t, "j >= Array.length(xs)"),
+	}
+	demand := val(t, "0 <= j + 1")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "j", bindings, 1)
+		setName(t, expr, "xs", bindings, 2)
+		setName(t, expr, "Array", bindings, 3)
+	}
+	if !Entails(demand, facts, bindings) {
+		t.Error("a symbolic lower fact must not drop the known numeric lower bound used by arithmetic")
+	}
+}
+
 // Congruence must not leak into atoms: from `x == y` and a check `isPublic(x)`
 // the decider must not prove `isPublic(y)`, because a check reads external state
 // (design.md#fact-atoms). Atoms match by binding identity, never by congruence.

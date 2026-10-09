@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refine-conjunction-one-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: guard requires 0 <= i and i < Array.length(xs), of which i < Array.length(xs) is not known here
+-- role: must-reject
+-- note: A conjunction is reported by its unproven conjuncts only; 0 <= i is known here and is not named.
+
+guard : (xs: Array<int>, i: int) -> int requires 0 <= i and i < Array.length(xs)
+guard = (xs, i) -> Array.at(xs, i)
+
+bad : (xs: Array<int>, i: int) -> int requires 0 <= i
+bad = (xs, i) -> guard(xs, i)

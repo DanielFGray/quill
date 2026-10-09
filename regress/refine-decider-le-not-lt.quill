@@ -3,7 +3,7 @@
 -- outcome: REJECTED
 -- phase: check
 -- feature: refinement-types
--- diagnostic: at2 requires 0 <= j and j < Array.length(xs), which is not known here
+-- diagnostic: at2 requires 0 <= j and j < Array.length(xs), of which j < Array.length(xs) is not known here
 -- role: must-reject
 -- note: A closed upper bound does not prove the corresponding strict bound.
 
