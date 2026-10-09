@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-local-recursion
+-- outcome: REJECTED
+-- phase: parse
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: P30a LetExpr
+
+lemma : unit -> Proof<0 <= 0> requires 0 <= 0
+lemma = u -> let rec loop = n -> loop(n) in proof

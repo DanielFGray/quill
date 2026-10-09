@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-measure-wrong-bound
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call prove does not descend
+
+let rec prove : (n: int) -> Proof<0 <= 0> requires 10 <= n = n ->
+  if 1 <= n then prove(n - 1) else proof

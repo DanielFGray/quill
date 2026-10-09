@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-termination-catch-all-pattern
+-- outcome: REJECTED
+-- phase: parse
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: P19a PayloadField
+
+type Nat = | Zero | Succ { previous: Nat }
+
+let rec prove : (n: Nat) -> Proof<0 <= 0> = n -> match n {
+  m -> prove(m)
+}

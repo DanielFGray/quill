@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-termination-structural
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. The recursive call uses a field bound by a match on the parameter.
+
+type Nat = | Zero | Succ { previous: Nat }
+
+let rec prove : (n: Nat) -> Proof<0 <= 0> = n -> match n {
+  Zero -> proof,
+  Succ { previous: previous } -> prove(previous)
+}

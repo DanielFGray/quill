@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-termination-mutual-no-common-position
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: has no common descending parameter position
+
+type Nat = | Zero | Succ { previous: Nat }
+
+let rec first : (n: int, tree: Nat) -> Proof<0 <= 0> = (n, tree) -> second(tree, n)
+let rec second : (tree: Nat, n: int) -> Proof<0 <= 0> = (tree, n) -> first(n, tree)

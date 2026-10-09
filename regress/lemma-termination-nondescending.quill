@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-termination-nondescending
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call prove does not descend
+
+let rec prove : (n: int) -> Proof<0 <= 0> = n -> prove(n)
+
+let rec anything : unit -> a = u -> anything(u)
+
+usesAnything : unit -> Proof<0 <= 0> requires 0 <= 0
+usesAnything = u -> anything(u)

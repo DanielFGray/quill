@@ -573,14 +573,28 @@ that the checker knows to hold at a point in the program.
     The definition of a pure, total function is an equation that the decider unfolds
     one step where its argument is a known constructor: where `xs == Cons(h, t)` is
     known, `length(xs)` is `1 + length(t)`. A lemma and a function it unfolds are
-    total: pure, with exhaustive matches, and terminating. Each recursive call has a
-    structurally smaller argument, or an int measure that the decider proves
-    decreases and stays at or above 0. A lemma cannot relate checks: they state
-    external state, which no body proves. The emitter erases a lemma call, because a
-    pure, total call that returns unit has no effect. Source: refinement reflection
+    total: pure, with exhaustive matches, and terminating. The checker applies this
+    rule to each lemma and each pure function that its proof unfolds. Each recursive
+    call in a recursive group must descend at one shared parameter position. A call
+    descends when its argument is a variable bound by a pattern inside a match on
+    that parameter, or when the parameter is an `int` with `requires 0 <= m` (or the
+    equivalent `m >= 0`) and the decider proves `m' + 1 <= m` and `0 <= m'` at the
+    call. The measure uses the function parameter's binding; a shadowed name is not
+    that parameter. The rule does not use
+    lexicographic orders or size-change graphs. It reports a call when it cannot
+    prove descent. A lemma or an unfolded function also fails if its body calls a
+    service, a check, or a foreign function. A function with a bare type-variable
+    result cannot supply a lemma's proof. Exhaustiveness remains the match check's
+    job ([exhaustiveness](#exhaustiveness)). A lemma cannot relate checks: they
+    state external state, which no body proves. The emitter erases a lemma call,
+    because a pure, total call that returns unit has no effect. The rule follows
+    refinement reflection
     and Proof by Logical Evaluation in Liquid Haskell ([Vazou et al., POPL
-    2018](https://arxiv.org/abs/1711.03842)); Dafny's
-    [`lemma`](https://dafny.org/dafny/QuickReference), which is erased in the same way.
+    2018](https://arxiv.org/abs/1711.03842)). It uses the structural and metric
+    measures described by Vazou et al.; full size-change termination handles more
+    call patterns and has a PSPACE-complete decision problem ([Lee, Jones and
+    Ben-Amram, POPL 2001](https://doi.org/10.1145/360204.360210)). Dafny's
+    [`lemma`](https://dafny.org/dafny/QuickReference) is erased in the same way.
     **Unsourced:** the cost of unfolding and termination checks; the self-hosted
     unifier ([target program 4](#target-programs)) measures it.
 

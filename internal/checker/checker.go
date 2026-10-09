@@ -2004,6 +2004,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
+	c.checkLemmaTermination(file.Declarations)
 	return program, c.diagnostics
 }
 

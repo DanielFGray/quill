@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-measure-greater-equal
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: The checker accepts the equivalent precondition n >= 0.
+
+let rec prove : (n: int) -> Proof<0 <= 0> requires n >= 0 = n ->
+  if 1 <= n then prove(n - 1) else proof

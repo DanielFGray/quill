@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-measure
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. The recursive call decreases a nonnegative integer measure.
+
+let rec prove : (n: int) -> Proof<0 <= 0> requires 0 <= n = n ->
+  if 1 <= n then prove(n - 1) else proof

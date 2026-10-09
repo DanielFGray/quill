@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-measure-different-let
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: The call uses the original measured parameter and a differently named local binding.
+
+let rec prove : (n: int, k: int) -> Proof<0 <= 0> requires 0 <= n = (n, k) ->
+  let k2 = k in if 1 <= n then prove(n - 1, k2) else proof

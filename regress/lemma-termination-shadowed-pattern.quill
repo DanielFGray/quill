@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-termination-shadowed-pattern
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call prove does not descend
+
+type Box = | Wrap { v: int }
+
+let rec prove : (n: int, b: Box) -> Proof<0 <= 0> requires 0 <= n = (n, b) ->
+  match b { Wrap { v: n } -> if 1 <= n then prove(n - 1, b) else proof }

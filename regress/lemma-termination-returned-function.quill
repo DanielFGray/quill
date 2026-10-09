@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-termination-returned-function
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: checked function prove is used as a value
+
+get : unit -> int -> Proof<0 <= 0>
+
+let rec prove : (n: int) -> Proof<0 <= 0> = n -> get(())(n - 1)
+
+get = u -> prove

@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: lemma-termination-effect
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: effectful call read is not allowed
+
+service file : { read: unit -> string }
+import foreign js global {
+  readHost : unit -> string as "readHost"
+}
+
+lemma : unit -> Proof<0 <= 0> requires 0 <= 0
+lemma = u -> let ignored = file.read(()) in proof
+
+foreignLemma : unit -> Proof<0 <= 0> requires 0 <= 0
+foreignLemma = u -> let ignored = readHost(()) in proof
