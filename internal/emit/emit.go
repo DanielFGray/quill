@@ -1968,9 +1968,11 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 				return loop.worker + "(" + strings.Join(callArgs, ", ") + ")"
 			}
 		}
-		// A foreign member comes first: its declaration is the promise the whole
-		// boundary is built on, so it outranks the intrinsics a program could
-		// shadow by declaring a member under a runtime name.
+		if name.Intrinsic != checker.NoIntrinsic {
+			if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
+				return text
+			}
+		}
 		if binding, isForeign := e.foreignMember(name.Text); isForeign {
 			return e.foreignUse(n, binding, args, stmts)
 		}
@@ -2039,7 +2041,7 @@ func (e *emitter) foreignBindingUse(bind checker.Binding) (string, bool) {
 		head, args = call.Function, call.Arguments
 	}
 	name, isName := head.(*checker.Name)
-	if !isName {
+	if !isName || name.Intrinsic != checker.NoIntrinsic {
 		return "", false
 	}
 	member, isForeign := e.foreignMember(name.Text)

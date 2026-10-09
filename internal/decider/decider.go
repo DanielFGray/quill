@@ -16,7 +16,9 @@
 package decider
 
 import (
+	"math"
 	"strconv"
+	"strings"
 
 	"quill/internal/syntax"
 )
@@ -30,6 +32,13 @@ type Interval struct {
 	Lo, Hi         float64
 	LoOpen, HiOpen bool
 	HiExpr         syntax.Expr
+	HiExprOpen     bool
+	HiExprs        []SymbolicUpperBound
+}
+
+type SymbolicUpperBound struct {
+	Expr syntax.Expr
+	Open bool
 }
 
 const (
@@ -162,7 +171,7 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 		return numericInterval{bounds: Interval{Lo: value, Hi: value}}, true
 	}
 	for _, bounds := range env {
-		if bounds.HiExpr != nil && SameExpr(bounds.HiExpr, x, bindings) {
+		if hasUpperExpr(bounds, x, bindings) {
 			return numericInterval{symbol: x}, true
 		}
 	}
@@ -221,18 +230,24 @@ func compareIntervals(a, b numericInterval, op syntax.Kind, bindings Bindings) D
 		}
 		return compareIntervals(b, a, reversed, bindings)
 	}
-	if a.bounds.HiExpr != nil && b.symbol != nil && SameExpr(a.bounds.HiExpr, b.symbol, bindings) {
+	if open, matches := symbolicUpperOpen(a.bounds, b.symbol, bindings); matches {
 		switch op {
 		case syntax.Less, syntax.LessEqual:
-			if a.bounds.HiOpen || op == syntax.LessEqual {
+			if open || op == syntax.LessEqual {
 				return True
 			}
 		case syntax.Greater, syntax.GreaterEqual:
-			return False
+			if open {
+				return False
+			}
 		case syntax.Equal:
-			return False
+			if open {
+				return False
+			}
 		case syntax.NotEqual:
-			return True
+			if open {
+				return True
+			}
 		}
 	}
 	if symbolic(a) || symbolic(b) {
@@ -267,8 +282,28 @@ func compareIntervals(a, b numericInterval, op syntax.Kind, bindings Bindings) D
 	return Unknown
 }
 
+func symbolicUpperOpen(bounds Interval, expr syntax.Expr, bindings Bindings) (bool, bool) {
+	if expr == nil {
+		return false, false
+	}
+	if bounds.HiExpr != nil && SameExpr(bounds.HiExpr, expr, bindings) {
+		return bounds.HiExprOpen || bounds.HiOpen, true
+	}
+	for _, upper := range bounds.HiExprs {
+		if SameExpr(upper.Expr, expr, bindings) {
+			return upper.Open, true
+		}
+	}
+	return false, false
+}
+
+func hasUpperExpr(bounds Interval, expr syntax.Expr, bindings Bindings) bool {
+	_, found := symbolicUpperOpen(bounds, expr, bindings)
+	return found
+}
+
 func symbolic(value numericInterval) bool {
-	return value.bounds.HiExpr != nil || value.symbol != nil
+	return value.bounds.HiExpr != nil || len(value.bounds.HiExprs) != 0 || value.symbol != nil
 }
 
 // SameExpr reports whether two expressions are the same value: structurally
@@ -434,15 +469,24 @@ func and(a, b Decision) Decision {
 	return Unknown
 }
 
-// Entails reports whether demand follows from the known facts by propositional
-// implication over atoms (design.md#implication): the same atom (by binding
-// identity, never spelling), `A and B` gives A, and A gives `A or B`. It decides
-// the propositional part only; alias expansion and result facts are the checker's
-// concern and are folded into the facts before this runs, after the checker has
-// first compared the demand by name. Facts are atoms — a bool expression or a
-// check call — so a conjunction in a fact contributes both of its conjuncts.
-func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings) bool {
-	return entails(demand, closeFacts(facts), bindings)
+// Entails reports whether demand follows from the known facts (design.md#implication):
+// the same atom (by binding identity, never spelling), `A and B` gives A, and A
+// gives `A or B`. Facts are atoms — a bool expression or a check call — so a
+// conjunction in a fact contributes both of its conjuncts. On top of that
+// propositional part, it decides equality by congruence closure and numeric
+// comparisons by difference bounds, joined with each other
+// (design.md#refinement-decider): from `a == b` the closure knows `f(a) == f(b)`
+// and passes each derived equality between itself and the bounds, so an equality
+// substitutes one side for the other inside a bound. The join is sound and
+// incomplete. Alias expansion and result facts are the checker's concern and are
+// folded into the facts before this runs, after the checker has first compared
+// the demand by name.
+func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCalls ...func(*syntax.Call) bool) bool {
+	var pureCall func(*syntax.Call) bool
+	if len(pureCalls) != 0 {
+		pureCall = pureCalls[0]
+	}
+	return entails(demand, closeFacts(facts), bindings, pureCall)
 }
 
 // closeFacts adds the conjuncts of every `A and B` fact to the fact set, so a
@@ -465,13 +509,62 @@ func closeFacts(facts []syntax.Expr) []syntax.Expr {
 	return closed
 }
 
-func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings) bool {
+// entails splits the facts once, builds one congruence closure over their
+// equalities, and decides. Equality facts seed the closure; numeric comparison
+// facts become difference bounds; everything else is an atom matched by syntax.
+// The demand's subterms join the closure before it closes, so a term the demand
+// introduces still takes part in congruence.
+func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCall func(*syntax.Call) bool) bool {
+	cc := newCongruence(bindings, pureCall)
+	var comparisons []*syntax.Binary
+	for _, fact := range facts {
+		binary, ok := fact.(*syntax.Binary)
+		if !ok {
+			continue
+		}
+		switch binary.Operator {
+		case syntax.Equal:
+			cc.unionExpr(binary.Left, binary.Right)
+		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+			comparisons = append(comparisons, binary)
+			cc.index(binary.Left)
+			cc.index(binary.Right)
+		}
+	}
+	for i, left := range comparisons {
+		if left.Operator != syntax.LessEqual {
+			continue
+		}
+		for _, right := range comparisons[i+1:] {
+			if right.Operator == syntax.LessEqual && cc.equal(left.Left, right.Right) && cc.equal(left.Right, right.Left) {
+				cc.unionExpr(left.Left, left.Right)
+			}
+		}
+	}
+	cc.index(demand)
+	cc.close()
+	return entailsClosed(demand, facts, comparisons, cc, bindings)
+}
+
+// entailsClosed decides one demand against the shared closure and bounds. A
+// conjunction and a disjunction recurse. An equality reads the closure, and a
+// numeric comparison reads the difference bounds after the closure canonicalises
+// its operands. Any other demand is an atom: it is matched by binding identity
+// against the facts, never by congruence, because congruence is sound only for
+// pure values and an atom can be a check (design.md#fact-atoms).
+func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
 	if binary, ok := demand.(*syntax.Binary); ok {
 		switch binary.Operator {
 		case syntax.And:
-			return entails(binary.Left, facts, bindings) && entails(binary.Right, facts, bindings)
+			return entailsClosed(binary.Left, facts, comparisons, cc, bindings) &&
+				entailsClosed(binary.Right, facts, comparisons, cc, bindings)
 		case syntax.Or:
-			return entails(binary.Left, facts, bindings) || entails(binary.Right, facts, bindings)
+			return entailsClosed(binary.Left, facts, comparisons, cc, bindings) ||
+				entailsClosed(binary.Right, facts, comparisons, cc, bindings)
+		case syntax.Equal:
+			return cc.equal(binary.Left, binary.Right)
+		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+			return intervalEntails(binary, comparisons, cc, bindings)
 		}
 	}
 	for _, fact := range facts {
@@ -480,6 +573,374 @@ func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings) bool {
 		}
 	}
 	return false
+}
+
+// intervalEntails decides a numeric comparison from the difference bounds the
+// comparison facts state. Each fact's operands and the demand's operands are
+// canonicalised through the closure first, so an equality fact substitutes one
+// expression for the other inside a bound (the equality/difference-bound
+// exchange of design.md#refinement-decider).
+func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
+	env := make(map[int]Interval, len(comparisons))
+	for _, cmp := range comparisons {
+		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings)
+	}
+	canonical := &syntax.Binary{
+		Operator: demand.Operator,
+		Left:     cc.canonical(demand.Left),
+		Right:    cc.canonical(demand.Right),
+	}
+	return DecidePredicateEnv(canonical, env, bindings) == True
+}
+
+// narrowFact records one numeric comparison as an interval bound on its name
+// side. The bound side is a closed int (a literal bound) or, for an upper edge,
+// a symbolic expression carried in HiExpr, as the checker does for array lengths
+// (design.md#refinement-decider). A symbolic lower edge has no representation and is
+// dropped: the join stays sound by staying incomplete.
+func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, bindings Bindings) {
+	name, ok := left.(*syntax.Name)
+	bound := right
+	if !ok {
+		name, ok = right.(*syntax.Name)
+		bound = left
+		op = reverseComparison(op)
+	}
+	if !ok {
+		return
+	}
+	id, recorded := bindings[name]
+	if !recorded {
+		return
+	}
+	if value, closed := ClosedValue(bound); closed {
+		var interval Interval
+		switch op {
+		case syntax.Greater:
+			interval = Interval{Lo: value, LoOpen: true, Hi: math.Inf(1)}
+		case syntax.GreaterEqual:
+			interval = Interval{Lo: value, Hi: math.Inf(1)}
+		case syntax.Less:
+			interval = Interval{Lo: math.Inf(-1), Hi: value, HiOpen: true}
+		case syntax.LessEqual:
+			interval = Interval{Lo: math.Inf(-1), Hi: value}
+		default:
+			return
+		}
+		mergeBound(env, id, interval)
+		return
+	}
+	if op == syntax.Less || op == syntax.LessEqual {
+		mergeBound(env, id, Interval{Lo: math.Inf(-1), Hi: math.Inf(1), HiOpen: op == syntax.Less, HiExprOpen: op == syntax.Less, HiExpr: bound})
+	}
+}
+
+// mergeBound tightens one name's interval in place, keeping the tightest lower
+// and upper edges, as the checker's intersectBound does.
+func mergeBound(env map[int]Interval, id int, next Interval) {
+	prior, ok := env[id]
+	if !ok {
+		env[id] = next
+		return
+	}
+	if next.HiExpr != nil {
+		if prior.HiExpr != nil && SameExpr(prior.HiExpr, next.HiExpr, nil) {
+			prior.HiExprOpen = prior.HiExprOpen || next.HiExprOpen || next.HiOpen
+		} else if !hasUpperExpr(prior, next.HiExpr, nil) {
+			prior.HiExprs = append(prior.HiExprs, SymbolicUpperBound{Expr: next.HiExpr, Open: next.HiExprOpen || next.HiOpen})
+		} else if next.HiExprOpen || next.HiOpen {
+			for i := range prior.HiExprs {
+				if SameExpr(prior.HiExprs[i].Expr, next.HiExpr, nil) {
+					prior.HiExprs[i].Open = true
+				}
+			}
+		}
+	}
+	for _, upper := range next.HiExprs {
+		if !hasUpperExpr(prior, upper.Expr, nil) {
+			prior.HiExprs = append(prior.HiExprs, upper)
+		} else if upper.Open {
+			if prior.HiExpr != nil && SameExpr(prior.HiExpr, upper.Expr, nil) {
+				prior.HiExprOpen = true
+			}
+			for i := range prior.HiExprs {
+				if SameExpr(prior.HiExprs[i].Expr, upper.Expr, nil) {
+					prior.HiExprs[i].Open = true
+				}
+			}
+		}
+	}
+	if next.Lo > prior.Lo || (next.Lo == prior.Lo && next.LoOpen) {
+		prior.Lo, prior.LoOpen = next.Lo, next.LoOpen
+	}
+	if next.Hi < prior.Hi || (next.Hi == prior.Hi && next.HiOpen && !prior.HiOpen) {
+		prior.Hi, prior.HiOpen = next.Hi, next.HiOpen
+		if next.HiExpr != nil {
+			prior.HiExpr = next.HiExpr
+			prior.HiExprOpen = next.HiExprOpen || next.HiOpen
+		}
+	}
+	env[id] = prior
+}
+
+func reverseComparison(op syntax.Kind) syntax.Kind {
+	switch op {
+	case syntax.Greater:
+		return syntax.Less
+	case syntax.GreaterEqual:
+		return syntax.LessEqual
+	case syntax.Less:
+		return syntax.Greater
+	case syntax.LessEqual:
+		return syntax.GreaterEqual
+	default:
+		return op
+	}
+}
+
+// congruence is a congruence closure over expression terms: union-find plus the
+// closure step that merges two applications whose functions and arguments are
+// already merged (design.md#refinement-decider, from Nelson and Oppen, JACM 1980). A
+// term is a name, a literal, a field select, a call, a unary or a binary; names
+// are identified by the binding they refer to, never by spelling. Any other node
+// is an opaque leaf, distinct from every other node, so it only ever merges by
+// an explicit equality.
+type congruence struct {
+	bindings Bindings
+	pureCall func(*syntax.Call) bool
+	byKey    map[string]int
+	opaque   map[syntax.Expr]int
+	terms    []cterm
+	parent   []int
+	rank     []uint8
+}
+
+// cterm is one term in the closure. The kind names which fields hold; args holds
+// the child term indexes for the compound kinds (a call's first child is its
+// function). expr is the first node that introduced the term, used to
+// canonicalise an operand back to syntax.
+type cterm struct {
+	kind    ctermKind
+	key     string
+	text    string
+	id      int
+	litKind syntax.Kind
+	value   string
+	op      syntax.Kind
+	field   string
+	args    []int
+	expr    syntax.Expr
+}
+
+type ctermKind uint8
+
+const (
+	ctName ctermKind = iota
+	ctLiteral
+	ctSelect
+	ctCall
+	ctUnary
+	ctBinary
+	ctOpaque
+)
+
+func newCongruence(bindings Bindings, pureCall func(*syntax.Call) bool) *congruence {
+	return &congruence{bindings: bindings, pureCall: pureCall, byKey: map[string]int{}, opaque: map[syntax.Expr]int{}}
+}
+
+// index returns the term index for x, creating it and its subterms, deduplicated
+// by structure so that two structurally equal expressions are one term.
+func (c *congruence) index(x syntax.Expr) int {
+	switch n := x.(type) {
+	case *syntax.Name:
+		return c.atom(ctName, nameKey(n.Text, c.bindings[n]), n.Text, c.bindings[n], 0, "", x)
+	case *syntax.Literal:
+		return c.atom(ctLiteral, literalKey(n.Kind, n.Value), "", 0, n.Kind, n.Value, x)
+	case *syntax.Select:
+		v := c.index(n.Value)
+		key := "S" + n.Field + "#" + strconv.Itoa(v)
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		i := c.newTerm(cterm{kind: ctSelect, key: key, field: n.Field, args: []int{v}, expr: x})
+		c.byKey[key] = i
+		return i
+	case *syntax.Call:
+		if c.pureCall == nil || !c.pureCall(n) {
+			return c.opaqueTerm(x)
+		}
+		f := c.index(n.Function)
+		args := make([]int, len(n.Arguments))
+		key := c.callKey(f, n.Arguments, args)
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		all := make([]int, 0, len(args)+1)
+		all = append(all, f)
+		all = append(all, args...)
+		i := c.newTerm(cterm{kind: ctCall, key: key, args: all, expr: x})
+		c.byKey[key] = i
+		return i
+	case *syntax.Unary:
+		o := c.index(n.Operand)
+		key := "U" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(o)
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		i := c.newTerm(cterm{kind: ctUnary, key: key, op: n.Operator, args: []int{o}, expr: x})
+		c.byKey[key] = i
+		return i
+	case *syntax.Binary:
+		l := c.index(n.Left)
+		r := c.index(n.Right)
+		key := "B" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(l) + "#" + strconv.Itoa(r)
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		i := c.newTerm(cterm{kind: ctBinary, key: key, op: n.Operator, args: []int{l, r}, expr: x})
+		c.byKey[key] = i
+		return i
+	default:
+		return c.opaqueTerm(x)
+	}
+}
+
+func (c *congruence) opaqueTerm(x syntax.Expr) int {
+	if i, ok := c.opaque[x]; ok {
+		return i
+	}
+	i := c.newTerm(cterm{kind: ctOpaque, expr: x})
+	c.opaque[x] = i
+	return i
+}
+
+// callKey builds a call's structural key while filling args with the argument
+// term indexes, so the key and the children are computed in one walk.
+func (c *congruence) callKey(f int, arguments []syntax.Expr, args []int) string {
+	var sb strings.Builder
+	sb.WriteString("C")
+	sb.WriteString(strconv.Itoa(len(arguments)))
+	sb.WriteByte('#')
+	sb.WriteString(strconv.Itoa(f))
+	for i, a := range arguments {
+		args[i] = c.index(a)
+		sb.WriteByte('#')
+		sb.WriteString(strconv.Itoa(args[i]))
+	}
+	return sb.String()
+}
+
+// atom returns the term index for a name or a literal, deduplicated by key.
+func (c *congruence) atom(kind ctermKind, key, text string, id int, litKind syntax.Kind, value string, x syntax.Expr) int {
+	if i, ok := c.byKey[key]; ok {
+		return i
+	}
+	i := c.newTerm(cterm{kind: kind, key: key, text: text, id: id, litKind: litKind, value: value, expr: x})
+	c.byKey[key] = i
+	return i
+}
+
+func (c *congruence) newTerm(t cterm) int {
+	i := len(c.terms)
+	c.terms = append(c.terms, t)
+	c.parent = append(c.parent, i)
+	c.rank = append(c.rank, 0)
+	return i
+}
+
+// nameKey identifies a name by its text and the binding it refers to, so a
+// shadowing binding of one spelling is a different term.
+func nameKey(text string, id int) string {
+	return "N" + strconv.Itoa(id) + "#" + text
+}
+
+func literalKey(kind syntax.Kind, value string) string {
+	return "L" + strconv.Itoa(int(kind)) + "#" + value
+}
+
+func (c *congruence) find(i int) int {
+	for c.parent[i] != i {
+		c.parent[i] = c.parent[c.parent[i]]
+		i = c.parent[i]
+	}
+	return i
+}
+
+func (c *congruence) union(a, b int) bool {
+	ra, rb := c.find(a), c.find(b)
+	if ra == rb {
+		return false
+	}
+	if c.rank[ra] < c.rank[rb] {
+		ra, rb = rb, ra
+	}
+	c.parent[rb] = ra
+	if c.rank[ra] == c.rank[rb] {
+		c.rank[ra]++
+	}
+	return true
+}
+
+// unionExpr merges the terms for two expressions, indexing both.
+func (c *congruence) unionExpr(a, b syntax.Expr) bool {
+	return c.union(c.index(a), c.index(b))
+}
+
+// close runs the congruence step to a fixed point: any two compound terms whose
+// operator matches and whose children are pairwise merged become one class.
+func (c *congruence) close() {
+	for changed := true; changed; {
+		changed = false
+		sig := make(map[string]int, len(c.terms))
+		for i := range c.terms {
+			if !compound(c.terms[i].kind) {
+				continue
+			}
+			s := c.signature(i)
+			if j, ok := sig[s]; ok {
+				if c.union(i, j) {
+					changed = true
+				}
+			} else {
+				sig[s] = i
+			}
+		}
+	}
+}
+
+func compound(kind ctermKind) bool {
+	return kind == ctSelect || kind == ctCall || kind == ctUnary || kind == ctBinary
+}
+
+// signature names a compound term by its operator and the class of each child.
+func (c *congruence) signature(i int) string {
+	t := c.terms[i]
+	var sb strings.Builder
+	switch t.kind {
+	case ctSelect:
+		sb.WriteString("S")
+		sb.WriteString(t.field)
+	case ctCall:
+		sb.WriteString("C")
+	default:
+		sb.WriteString(strconv.Itoa(int(t.op)))
+	}
+	for _, a := range t.args {
+		sb.WriteByte('#')
+		sb.WriteString(strconv.Itoa(c.find(a)))
+	}
+	return sb.String()
+}
+
+// equal reports whether two expressions are in one class after closure.
+func (c *congruence) equal(a, b syntax.Expr) bool {
+	return c.find(c.index(a)) == c.find(c.index(b))
+}
+
+// canonical rewrites an expression to the first node of its class, so two equal
+// expressions become one node and an equality substitutes inside a bound.
+func (c *congruence) canonical(x syntax.Expr) syntax.Expr {
+	return c.terms[c.find(c.index(x))].expr
 }
 
 func or(a, b Decision) Decision {

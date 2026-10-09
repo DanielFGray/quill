@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refine-decider-le-not-lt
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: at2 requires 0 <= j and j < Array.length(xs), which is not known here
+-- role: must-reject
+-- note: A closed upper bound does not prove the corresponding strict bound.
+
+at2 : (xs: Array<int>, i: int) -> int requires 0 <= i and i < Array.length(xs)
+at2 = (xs, i) -> Array.at(xs, i)
+
+bad : (xs: Array<int>, j: int) -> int requires 0 <= j and j <= Array.length(xs)
+bad = (xs, j) -> at2(xs, j)

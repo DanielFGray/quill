@@ -15,7 +15,8 @@ checker applies, `F` is a form the compiler derives. A `D` number is a decision 
 the design record, `doc/design.md`.
 
 Production numbers are stable labels, not reading order. The lexical block is
-P1-P10, declarations P11-P19, types P20-P29, expressions P30-P51. Types are
+P1-P10, declarations P11-P19, types P20-P29, expressions P30-P50. P51 names the
+fixed core module. Types are
 explained before the declarations that mention them, and expressions last.
 
 ---
@@ -23,9 +24,10 @@ explained before the declarations that mention them, and expressions last.
 ## 1. Lexical
 
 Names split on their first letter, so a parser can tell a constructor from a
-value without a symbol table. A name that starts with a capital is a type or a
-constructor; anything else is a value, a label, or a variable. A wrong-class name
-is a lexical error, not a scope error.
+value without a symbol table. In expressions, a name that starts with a capital
+is a type or a constructor; anything else is a value, a label, or a variable.
+P19h also allows a capitalized foreign value member to declare a namespace.
+A wrong-class name is a lexical error, not a scope error.
 
 ```
 P1   Comment        ::= "--" { any char up to but not including newline }
@@ -267,7 +269,7 @@ P19d ForeignDecl   ::= "import" "foreign" ForeignHost ForeignTarget
 P19e ForeignHost   ::= LowerName
 P19f ForeignTarget ::= StringLit | "global"
 P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember
-P19h ForeignValueMember ::= [ ForeignKind ] LowerName ":" Type [ ForeignAlias ]
+P19h ForeignValueMember ::= [ ForeignKind ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 P19i ForeignKind   ::= "method" | "property" | "effect" | "default"
 P19j ForeignAlias  ::= "as" StringLit
 ```
@@ -413,7 +415,7 @@ main = do { n <- fork(left), m <- fork(right), ok(m) }
 
 **The error boundary is the declared E (design.md#js-error).** JavaScript has one failure
 channel for both an expected failure and a bug, and only the author knows which
-one a function means. The prelude's `JsError` carries the name, message, stack and
+one a function means. Core's `JsError` carries the name, message, stack and
 original value, and it is an error TAG, so it can sit in an E row: a member whose
 E includes it fails in a typed way that main must handle, and a member whose E is
 `never` turns the same throw into a defect. There is no fixed rule that can be
@@ -991,17 +993,17 @@ function is written here.
 
 ## 10. Builtins
 
-The initial environment holds the primitives below before any declaration is
-read. It is the only name the grammar does not produce.
+The compiler reads the fixed, embedded core module from `internal/syntax/core.quill`
+before it reads a program's declarations. The checker resolves core names to that
+module's declaration identities.
 
-```
-P51  InitialEnv ::= "ok" | "err" | the reserved type names
-```
+P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 
 | name | type | note |
 |---|---|---|
+| `core.quill` | the fixed core declarations | embedded by the compiler; names resolve by declaration identity |
 | `ok` | `a -> Effect<{}, never, a>` | lifts a value |
-| `err` | `e -> Effect<{}, e, never>` | lifts a typed failure |
+| `err` | no first-class type | a direct call infers the typed failure from its argument |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
 | `/` | `(float, float) -> float` | no integer division; `div` is not in this grammar |
 | `++` | `(string, string) -> string` | |
@@ -1134,7 +1136,7 @@ So it goes in scope through P19d, a file that declares `Unknown` reports S7, and
 program cannot build a value of it - which is the point, because only the host can
 produce one.
 
-`JsError` is the prelude's error tag for the host's one failure channel:
+`JsError` is core's error tag for the host's one failure channel:
 
 ```
 error JsError { name: string, message: string, stack: string, original: Unknown }

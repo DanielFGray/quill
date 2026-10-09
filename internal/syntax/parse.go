@@ -275,10 +275,11 @@ func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
 	if kind != ForeignValue {
 		p.pos++
 	}
-	name, err := p.expect(LowerName, "P19h ForeignValueMember")
-	if err != nil {
-		return ForeignMember{}, err
+	name := p.token()
+	if name.Kind != LowerName && name.Kind != UpperName {
+		return ForeignMember{}, p.fail("P19h ForeignValueMember", "use a name here")
 	}
+	p.pos++
 	if _, err := p.expect(Colon, "P19h ForeignValueMember"); err != nil {
 		return ForeignMember{}, err
 	}

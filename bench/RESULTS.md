@@ -690,3 +690,21 @@ export const isOdd = (n) => $rec2(1, n);
 The sweep is a diagnostic command, not a test: it prints counts and compares nothing, so a
 change in the numbers is a change to measure, not a failure. Run it with `-v` to list the groups
 still on the stack, or pass a file to measure one source.
+
+## Decider cost on the corpus
+
+Command: `go run ./bench/cmd/decider`. It parses the 223-file regress corpus once,
+then times `checker.CheckAll` over a warmup and nine samples and reports the median
+milliseconds per full check. The decider is the only code the slice changes, so the
+difference between a run before and after the change is the decider's added cost:
+congruence closure plus the equality/difference-bound exchange.
+
+Measured on a loaded shared machine (load average ~7 while other slices ran).
+
+| Version | Median ms per full check (range over runs) |
+|---|---:|
+| before (syntax-only `Entails`, commit e06cedd) | 164 (148–187) |
+| after (congruence closure and the bound exchange) | 137 (106–169) |
+
+The runs did not resolve any added cost. The corpus rarely uses equality, so
+this is not a measurement of equality-heavy programs (design.md#refinement-decider).

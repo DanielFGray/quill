@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refine-decider-arithmetic
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A function's own `requires 0 <= j` is a fact inside its body, so a call that needs `0 <= j + 1` is discharged by the decider's difference bounds (ts-56361b).
+
+need : (j: int) -> int requires 0 <= j + 1
+need = j -> j
+
+outer : (j: int) -> int requires 0 <= j
+outer = j -> need(j)

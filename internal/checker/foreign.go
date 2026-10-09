@@ -18,10 +18,8 @@ import (
 // checker requires it (design.md#foreign-names-its-host).
 const jsHost = "js"
 
-// ForeignBinding is one member of an `import foreign` block, recorded as the
-// facts emission needs and as nothing else. The way 22c4477 recorded a
-// constructor's representation, this is decided once here and read later by a
-// component that does no inference.
+// ForeignBinding records the source and declared type of one foreign member for
+// emission. The checker resolves its signature before emission reads it.
 //
 // Host is the foreign world the member comes from; `js` is the only one a checked
 // program can name (S21). Module is the package specifier, and it is empty for a
@@ -82,12 +80,15 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []For
 			binding.Params = member.Params
 		default:
 			typ := c.expandAliases(member.Type)
-			c.env[member.Name] = typ
+			id := DeclarationID{Module: origin, Name: member.Name}
+			if id != coreErr {
+				c.env[member.Name] = typ
+				c.schemes[member.Name] = types.Qualified{Type: typ}
+			}
 			// The Ref and Map rule a written top-level type already follows: a
 			// member whose type mentions a mutable value shares its variables
 			// rather than being instantiated afresh at each use.
 			c.monomorphic[member.Name] = types.ContainsConstructor(typ, "Ref", "Map")
-			c.schemes[member.Name] = types.Qualified{Type: typ}
 			c.foreignMembers[member.Name] = binding
 			binding.Type = typ
 		}
@@ -140,7 +141,7 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	//
 	// An `effect` member is the exception, and it is the exception design.md#effect-members is for. It
 	// returns a runtime Effect VALUE rather than performing, which is what lets the
-	// runtime prelude declare operations whose callbacks QUILL'S runtime calls. A
+	// runtime operations declare functions whose callbacks Quill's runtime calls. A
 	// callback there is called by us, so its typed error is ordinary and travels in
 	// the member's own E like any other.
 	if member.Kind != syntax.ForeignEffect {
@@ -465,7 +466,7 @@ func HoldsCase(errorRow types.Type, name string) bool {
 // nothing else, because they are the only thing the loop binds here: a signature's
 // own variables stay variables, which is what a generalisation at each use needs.
 //
-// A ForeignType has no Type, and the prelude's Unknown is one, so it passes through.
+// A ForeignType has no value signature, so its Type remains nil.
 func (c *Checker) resolvedForeign() []ForeignBinding {
 	out := make([]ForeignBinding, len(c.foreign))
 	for i, binding := range c.foreign {

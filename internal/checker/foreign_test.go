@@ -30,8 +30,13 @@ main = ok(epochMillis(stamped))
 	for _, binding := range program.Foreign {
 		byName[binding.Name] = binding
 	}
-	if len(program.Foreign) != 8 {
-		t.Fatalf("program records %d foreign members, want 7 and the prelude's Unknown: %+v", len(program.Foreign), program.Foreign)
+	if len(program.Foreign) != 15 {
+		t.Fatalf("program records %d foreign members, want the core and date-fns declarations: %+v", len(program.Foreign), program.Foreign)
+	}
+	for _, name := range []string{"Unknown", "Exit", "Array", "Seq", "ok", "err", "proof", "acquireRelease"} {
+		if _, found := byName[name]; !found {
+			t.Errorf("core foreign declaration %s is missing from the program", name)
+		}
 	}
 	for _, want := range []struct {
 		name    string
@@ -73,14 +78,18 @@ main = ok(cosh(0.5))
 	if len(diagnostics) != 0 {
 		t.Fatalf("a global foreign import was rejected: %v", diagnostics)
 	}
-	if len(program.Foreign) != 2 {
-		t.Fatalf("program records %d members, want the global cosh and the prelude's Unknown: %+v", len(program.Foreign), program.Foreign)
+	if len(program.Foreign) != 9 {
+		t.Fatalf("program records %d members, want the core declarations and global cosh: %+v", len(program.Foreign), program.Foreign)
 	}
-	global := program.Foreign[1]
+	byName := map[string]ForeignBinding{}
+	for _, binding := range program.Foreign {
+		byName[binding.Name] = binding
+	}
+	global := byName["cosh"]
 	if global.Name != "cosh" || global.Module != "" || global.JSName != "Math.cosh" {
 		t.Fatalf("global member recorded as %+v", global)
 	}
-	if unknown := program.Foreign[0]; unknown.Name != "Unknown" || unknown.Module != "" {
+	if unknown := byName["Unknown"]; unknown.Name != "Unknown" || unknown.Module != "" {
 		t.Fatalf("the prelude's Unknown recorded as %+v", unknown)
 	}
 }

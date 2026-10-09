@@ -91,7 +91,6 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			continue
 		}
 		c := newChecker(path)
-		c.installBuiltins()
 		c.externalImplementations = globalImplementations
 		var importedRows []types.Type
 		var importRefs []ImportRef
@@ -121,8 +120,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				ex, found := dep.exports[n.Text]
 				if found && ex.protocol != nil {
 					c.protocols[n.Text] = *ex.protocol
-					c.importDeclaration(n.Text, ex.identity)
-					c.seededImports[n.Text] = true
+					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					continue
 				}
 				if !found || !ex.public {
@@ -133,15 +131,13 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 					continue
 				}
 				if ex.alias != nil {
-					c.seededImports[n.Text] = true
-					c.importDeclaration(n.Text, ex.identity)
+					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					c.typeParams[n.Text] = ex.alias.params
 					c.aliases[n.Text] = *ex.alias
 					continue
 				}
 				names = append(names, n.Text)
-				c.seededImports[n.Text] = true
-				c.importDeclaration(n.Text, ex.identity)
+				c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 				c.env[n.Text] = ex.typ
 				if ex.qualified.Type != nil {
 					c.schemes[n.Text] = ex.qualified
@@ -324,6 +320,13 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 
 func (c *Checker) importDeclaration(name string, id DeclarationID) {
 	c.identities[name] = id
+}
+
+func (c *Checker) bindImportedDeclaration(name string, id DeclarationID, span syntax.Span) {
+	if existing, ok := c.identities[name]; ok && existing.Module == coreModule && !c.shadowableCore[existing] {
+		c.report(span, name, "S7: duplicate declaration", nil, nil)
+	}
+	c.importDeclaration(name, id)
 }
 
 func modulePublicRow(file *syntax.File, program *Program, c *Checker) types.Type {

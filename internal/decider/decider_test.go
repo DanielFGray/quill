@@ -291,3 +291,147 @@ func TestEntails(t *testing.T) {
 		t.Error("a disjunction must not prove a conjunction")
 	}
 }
+
+// Congruence closure proves equality by transitivity and function congruence
+// (design.md#refinement-decider, design.md#lemmas): from the two rootAfterUnion results and
+// the equality of the old roots, the two post-union walks are equal. This is
+// the equality half of the unionKeepsEquiv lemma in
+// program/compiler/types/lemmas/unifier.quill (the step that waits on slice 3).
+func TestEntailsCongruence(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "findRoot(linkUnion(links, a, b), x, fuel + 1) == rootIfMerged(findRoot(links, x, fuel), a, b)"),
+		val(t, "findRoot(linkUnion(links, a, b), y, fuel + 1) == rootIfMerged(findRoot(links, y, fuel), a, b)"),
+		val(t, "findRoot(links, x, fuel) == findRoot(links, y, fuel)"),
+	}
+	demand := val(t, "findRoot(linkUnion(links, a, b), x, fuel + 1) == findRoot(linkUnion(links, a, b), y, fuel + 1)")
+	if !Entails(demand, facts, nil, func(*syntax.Call) bool { return true }) {
+		t.Error("congruence must prove the two post-union roots equal")
+	}
+}
+
+// The equality/difference-bound exchange (design.md#refinement-decider): an equality
+// between two lengths substitutes one side for the other inside a bound, so the
+// inner Array.at index of cellAt in program/compiler/types/lemmas/closure.quill
+// is in bounds.
+func TestEntailsEqualityBoundExchange(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "Array.length(Array.at(rows, i)) == Array.length(rows)"),
+		val(t, "0 <= j"),
+		val(t, "j < Array.length(rows)"),
+	}
+	demand := val(t, "j < Array.length(Array.at(rows, i))")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "j", bindings, 1)
+		setName(t, expr, "rows", bindings, 2)
+		setName(t, expr, "i", bindings, 3)
+	}
+	if !Entails(demand, facts, bindings, func(*syntax.Call) bool { return true }) {
+		t.Error("an equality between lengths must substitute into the bound")
+	}
+}
+
+// Difference bounds decide arithmetic from a comparison fact: `0 <= j` gives
+// `0 <= j + 1`. This is the regress case ts-56361b.
+func TestEntailsArithmetic(t *testing.T) {
+	facts := []syntax.Expr{val(t, "0 <= j")}
+	demand := val(t, "0 <= j + 1")
+	bindings := Bindings{}
+	setName(t, facts[0], "j", bindings, 1)
+	setName(t, demand, "j", bindings, 1)
+	if !Entails(demand, facts, bindings) {
+		t.Error("0 <= j must entail 0 <= j + 1")
+	}
+}
+
+// Congruence must not leak into atoms: from `x == y` and a check `isPublic(x)`
+// the decider must not prove `isPublic(y)`, because a check reads external state
+// (design.md#fact-atoms). Atoms match by binding identity, never by congruence.
+func TestEntailsCongruenceDoesNotEquateChecks(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "x == y"),
+		val(t, "isPublic(x)"),
+	}
+	demand := val(t, "isPublic(y)")
+	if Entails(demand, facts, nil) {
+		t.Error("an equality of arguments must not equate two check atoms")
+	}
+}
+
+func TestEntailsReciprocalBoundsGiveCongruence(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "a <= b"),
+		val(t, "b <= a"),
+	}
+	demand := val(t, "f(a) == f(b)")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "a", bindings, 1)
+		setName(t, expr, "b", bindings, 2)
+		setName(t, expr, "f", bindings, 3)
+	}
+	if !Entails(demand, facts, bindings, func(*syntax.Call) bool { return true }) {
+		t.Error("reciprocal non-strict bounds must prove congruent applications equal")
+	}
+}
+
+func TestEntailsImpureCallsDoNotCongruence(t *testing.T) {
+	facts := []syntax.Expr{val(t, "x == y")}
+	demand := val(t, "sample(x) == sample(y)")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "x", bindings, 1)
+		setName(t, expr, "y", bindings, 2)
+		setName(t, expr, "sample", bindings, 3)
+	}
+	if Entails(demand, facts, bindings, func(*syntax.Call) bool { return false }) {
+		t.Error("impure calls must not be equated by congruence")
+	}
+}
+
+func TestEntailsLessEqualSymbolicBoundIsClosed(t *testing.T) {
+	facts := []syntax.Expr{
+		val(t, "0 <= j"),
+		val(t, "j <= Array.length(xs)"),
+	}
+	demand := val(t, "j < Array.length(xs)")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "j", bindings, 1)
+		setName(t, expr, "xs", bindings, 2)
+		setName(t, expr, "Array", bindings, 3)
+	}
+	if Entails(demand, facts, bindings) {
+		t.Error("a closed upper bound must not prove a strict comparison")
+	}
+}
+
+func TestEntailsClosedSymbolicUpperBoundKeepsEqualityPossible(t *testing.T) {
+	facts := []syntax.Expr{val(t, "i <= n")}
+	bindings := Bindings{}
+	for _, expr := range facts {
+		setName(t, expr, "i", bindings, 1)
+		setName(t, expr, "n", bindings, 2)
+	}
+	for _, source := range []string{"i >= n", "i == n"} {
+		demand := val(t, source)
+		setName(t, demand, "i", bindings, 1)
+		setName(t, demand, "n", bindings, 2)
+		if Entails(demand, facts, bindings) {
+			t.Errorf("i <= n must not disprove %s", source)
+		}
+	}
+}
+
+func TestEntailsKeepsMultipleSymbolicUpperBounds(t *testing.T) {
+	facts := []syntax.Expr{val(t, "0 <= i"), val(t, "i <= n")}
+	demand := val(t, "i <= n")
+	bindings := Bindings{}
+	for _, expr := range append(facts, demand) {
+		setName(t, expr, "i", bindings, 1)
+		setName(t, expr, "n", bindings, 2)
+	}
+	if !Entails(demand, facts, bindings) {
+		t.Error("the symbolic upper bound must survive an existing lower bound")
+	}
+}

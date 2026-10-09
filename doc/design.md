@@ -438,8 +438,11 @@ that the checker knows to hold at a point in the program.
    congruence: from `a == b` it knows `f(a) == f(b)`, by congruence closure ([Nelson and
    Oppen, JACM 1980](https://doi.org/10.1145/322186.322198)). It passes each equality it
    derives between the closure and the difference bounds. That join is sound and
-   incomplete. **Unsourced:** its cost; the [lemmas](#lemmas) of target program 4
-   measure it.
+   incomplete. The benchmark runs did not resolve any added cost: the [decider
+   benchmark](bench/cmd/decider/main.go) checks the 223-file regress corpus in a median of
+   ~0.14 s per full check, and the before and after medians overlap (see
+   [bench/RESULTS.md](bench/RESULTS.md)). The corpus rarely uses equality, so this
+   is not a measurement of equality-heavy programs.
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
@@ -1259,7 +1262,7 @@ the conversion.
    is called directly. A member declared to return Effect performs at the call. This is
    the trust of a `.d.ts` file, as in ReScript, Gleam and PureScript.
 4. <a id="js-error"></a>**Errors are JsError, and the type decides.** JavaScript has one
-   failure channel for expected failures and bugs, and Quill has two. A prelude JsError
+   failure channel for expected failures and bugs, and Quill has two. The core's JsError
    carries the name, the message, the stack and the original value. If the declared E
    includes JsError, a throw or a rejection is a typed failure. If E is `never`, it is a
    defect. For synchronous code, `Result<JsError, A>` catches, and a plain return type
@@ -1438,7 +1441,7 @@ from data at run time is given up. Sources: Rust's [serde derive](https://serde.
 [ppx_deriving_yojson](https://github.com/ocaml-ppx/ppx_deriving_yojson).
 
 - <a id="pure-decode"></a>Decode is pure:
-  `Decode.decode : Unknown -> Result<DecodeError, a>`. A prelude type `Unknown` stands
+  `Decode.decode : Unknown -> Result<DecodeError, a>`. The core type `Unknown` stands
   for any JavaScript value, and it also types FFI values that have no declared type.
 - <a id="option-fields"></a>For a decoded Option field, an absent key, undefined and
   null decode to None. Encode writes no key for None. Deriving rejects

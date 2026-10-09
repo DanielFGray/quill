@@ -1,0 +1,20 @@
+import foreign js global {
+  type Unknown,
+  type Exit<a>,
+  Array : {
+    length: Array<a> -> int,
+    -- The checker proves this bound before the runtime reads the array.
+    at: (xs: Array<a>, i: int) -> a requires 0 <= i and i < Array.length(xs),
+    -- The runtime uses a loop, so folding does not grow the call stack.
+    fold: (Array<a>, b, (b, a) -> b) -> b
+  },
+  -- Seq is a lazy range; the compiler lowers its only consumer, fold, to a loop.
+  Seq : { fold: (Seq<a>, b, (b, a) -> b) -> b },
+  ok : a -> Effect<{}, never, a>,
+  -- The foreign grammar requires a signature and err has no first-class type.
+  err : unit,
+  proof : unit,
+  effect acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a>
+}
+
+error JsError { name: string, message: string, stack: string, original: Unknown }

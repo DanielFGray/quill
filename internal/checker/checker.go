@@ -404,7 +404,6 @@ type Checker struct {
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[string]bool
-	seededImports           map[string]bool
 	protocols               map[string]protocolInfo
 	implementations         map[string]implementationInfo
 	externalImplementations map[string]implementationInfo
@@ -473,14 +472,17 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 }
 
 func newChecker(file string) *Checker {
-	return &Checker{
+	c := &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
-		adtNames: map[string]bool{}, seededImports: map[string]bool{},
+		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
 	}
+	c.installPreludeBuiltins()
+	c.bindCore()
+	return c
 }
 func (c *Checker) freshType() types.Var {
 	c.fresh++
@@ -919,7 +921,7 @@ func (c *Checker) differingParameter(aliasName string, factAtom, demand syntax.E
 // `A or B`. The decider decides the propositional part over syntax atoms; alias
 // expansion is the checker's.
 func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
-	if decider.Entails(demand, facts, c.bindings) {
+	if decider.Entails(demand, facts, c.bindings, c.pureCall) {
 		return true
 	}
 	expandedDemand := c.expandPredicateAlias(demand)
@@ -927,7 +929,23 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	for i, f := range facts {
 		expandedFacts[i] = c.expandPredicateAlias(f)
 	}
-	return decider.Entails(expandedDemand, expandedFacts, c.bindings)
+	return decider.Entails(expandedDemand, expandedFacts, c.bindings, c.pureCall)
+}
+
+func (c *Checker) pureCall(call *syntax.Call) bool {
+	name, ok := call.Function.(*syntax.Name)
+	if !ok {
+		return false
+	}
+	if _, local := c.bindings[name]; local {
+		return false
+	}
+	function, ok := c.u.Resolve(c.env[name.Text]).(types.Func)
+	if !ok {
+		return false
+	}
+	_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
+	return !effectful
 }
 
 // knownFactsAt lists the facts known at the current point as atoms: the check
@@ -1380,13 +1398,15 @@ func predicateInterval(binder string, predicate syntax.Expr) (decider.Interval, 
 // seqType builds the Seq type over one element type. Seq is a builtin type
 // constructor, one parameter, like Ref and Map.
 func (c *Checker) seqType(element types.Type) types.Type {
-	return types.Apply{Con: types.NewCon("Seq", types.Param{Name: "a"}), Args: []types.Type{element}}
+	return types.Apply{Con: types.NewCon("Seq", c.typeParams["Seq"]...), Args: []types.Type{element}}
 }
-func (c *Checker) installBuiltins() {
-	for _, name := range []string{"Ref", "Map", "Array", "Seq", "ok", "err", "proof", "Exit", "acquireRelease", "true", "false"} {
+func (c *Checker) installPreludeBuiltins() {
+	for _, name := range []string{"Ref", "Map", "true", "false"} {
 		id := DeclarationID{Module: coreModule, Name: name}
 		c.identities[name] = id
-		c.shadowableCore[id] = name == "ok" || name == "err" || name == "acquireRelease"
+	}
+	for _, name := range []string{"ok", "err", "acquireRelease"} {
+		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}
 	refParameter := types.Param{}
 	c.typeParams["Ref"] = []types.Param{refParameter}
@@ -1421,66 +1441,75 @@ func (c *Checker) installBuiltins() {
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
 		types.Entry{Label: "andThen", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, optionB)}, optionB)},
 	))
-	// Array is the sequence type: a JavaScript array, which a program cannot
-	// change in place, so nothing here writes to one and no operation is
-	// monomorphic. fold is the left fold and compiles to a JavaScript loop, so its
-	// stack use does not grow with the array.
-	arrayElement, mapped, arrayAccumulator := c.freshType(), c.freshType(), c.freshType()
+	// Array is immutable, so its operations do not need a mutable-value restriction.
+	arrayElement, mapped := c.freshType(), c.freshType()
 	array := types.ArrayOf(arrayElement)
-	c.typeParams[types.Array.Name] = types.Array.Params
 	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
-	// Array.at carries a precondition on its function type (design.md#preconditions):
-	// the index must be in bounds. The predicate names the two parameters, so an
-	// alias such as `get = Array.at` inherits the demand and a call through it is
-	// discharged by the decider from the type, not by a demand pinned to the
-	// selection node.
-	arrayAt := types.Function([]types.Type{array, types.Int}, arrayElement).WithPrecondition(
-		[]string{"xs", "i"},
-		types.PredBinary{
-			Op:    "and",
-			Left:  types.PredBinary{Op: "<=", Left: types.PredInt{Text: "0"}, Right: types.PredName{Name: "i"}},
-			Right: types.PredBinary{Op: "<", Left: types.PredName{Name: "i"}, Right: types.PredCall{Function: types.PredSelect{Value: types.PredName{Name: "Array"}, Field: "length"}, Arguments: []types.PredicateExpr{types.PredName{Name: "xs"}}}},
-		})
 	c.env[types.Array.Name] = types.Record(types.Row(
-		types.Entry{Label: "fold", Type: types.Function([]types.Type{array, arrayAccumulator, types.Function([]types.Type{arrayAccumulator, arrayElement}, arrayAccumulator)}, arrayAccumulator)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
-		types.Entry{Label: "length", Type: types.Function([]types.Type{array}, types.Int)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
-		types.Entry{Label: "at", Type: arrayAt},
 	))
-	// Seq is a lazy sequence. A closed range `0..n` (P37h) is the one built-in
-	// producer, and Seq.fold is the only consumer: it compiles to a JavaScript
-	// for-loop, so a deep range allocates nothing and its stack use does not
-	// grow. The lazy-sequence round (design.md#range-folds) adds take, map and
-	// the pull interface, and with it the unbounded `0..` form.
-	seqElement, seqAccumulator := c.freshType(), c.freshType()
-	seq := c.seqType(seqElement)
-	c.typeParams["Seq"] = []types.Param{{Name: "a"}}
-	c.env["Seq"] = types.Record(types.Row(
-		types.Entry{Label: "fold", Type: types.Function([]types.Type{seq, seqAccumulator, types.Function([]types.Type{seqAccumulator, seqElement}, seqAccumulator)}, seqAccumulator)},
-	))
-	a := c.freshType()
-	c.env["ok"] = types.Function([]types.Type{a}, types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, a))
-	// The core proof identity is a unit value. Name resolution turns it into a
-	// literal only while the global name still resolves to this declaration.
-	// err is a language item whose error row depends on its argument. It has no
-	// first-class type, so only a direct call can resolve to the intrinsic.
-	resource := c.freshType()
-	r, e := c.freshRow(), c.freshRow()
-	exit := types.Apply{Con: types.NewCon("Exit", types.Param{}), Args: []types.Type{c.freshType()}}
-	c.typeParams["Exit"] = []types.Param{{}}
-	acquire := types.EffectOf(types.Record(r), e, resource)
-	release := types.Function([]types.Type{resource, exit}, types.EffectOf(types.Record(r), e, types.Unit))
-	c.env["acquireRelease"] = types.Function([]types.Type{acquire, release}, acquire)
-	for _, n := range []string{"true", "false"} {
-		c.env[n] = types.Apply{Con: types.NewCon("bool")}
+	c.typeParams["Seq"] = syntax.CoreTypeParams("Seq")
+	c.typeParams[types.Array.Name] = types.Array.Params
+	// true and false are parser keywords, so foreign declarations cannot name them.
+	for _, name := range []string{"true", "false"} {
+		c.env[name] = types.Apply{Con: types.NewCon("bool")}
 	}
 }
+
+func (c *Checker) bindCore() {
+	arrayMethods := c.env[types.Array.Name]
+	for _, declaration := range syntax.Core() {
+		foreign, ok := declaration.(*syntax.ForeignDecl)
+		if ok {
+			c.foreign = append(c.foreign, c.bindForeignDecl(foreign, coreModule)...)
+		}
+	}
+	if coreArray, ok := c.env[types.Array.Name].(types.RecordType); ok {
+		if methods, ok := arrayMethods.(types.RecordType); ok {
+			merged := mergeCoreRecords(coreArray, methods)
+			c.env[types.Array.Name] = merged
+			c.schemes[types.Array.Name] = types.Qualified{Type: merged}
+		}
+	}
+}
+
+func mergeCoreRecords(primary, extra types.Type) types.RecordType {
+	entries := append(coreRecordEntries(primary), coreRecordEntries(extra)...)
+	seen := make(map[string]bool, len(entries))
+	unique := entries[:0]
+	for _, entry := range entries {
+		if !seen[entry.Label] {
+			unique = append(unique, entry)
+			seen[entry.Label] = true
+		}
+	}
+	return types.Record(types.Row(unique...))
+}
+
+func coreRecordEntries(record types.Type) []types.Entry {
+	value, ok := record.(types.RecordType)
+	if !ok {
+		return nil
+	}
+	var entries []types.Entry
+	for row := value.Row(); ; {
+		member, ok := row.(types.RowExtend)
+		if !ok {
+			break
+		}
+		entries = append(entries, types.Entry{Label: member.Label, Type: member.Value(), Variance: member.Variance})
+		row = member.Tail()
+	}
+	return entries
+}
+
 func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
-	// The prelude's declarations come first, so a file that declares a prelude
-	// name is a duplicate of it (S7).
+	// Core and prelude declarations precede user declarations. Core names are
+	// reserved except for the core values that support local shadowing.
 	withPrelude := *file
-	withPrelude.Declarations = append(slices.Clone(syntax.Prelude()), file.Declarations...)
+	withPrelude.Declarations = append(slices.Clone(syntax.Core()), syntax.Prelude()...)
+	withPrelude.Declarations = append(withPrelude.Declarations, file.Declarations...)
 	file = &withPrelude
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
@@ -1592,15 +1621,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.publicSigs[d.Name] = true
 			}
 		case *syntax.ImportDecl:
-			// Names are seeded by CheckAll before check runs. A missing seed
-			// means the importer was checked alone or the module was absent.
-			for _, n := range d.Names {
-				if !c.seededImports[n.Text] {
-					c.report(n.Span, n.Text, "S16: import could not be resolved", nil, nil)
-				}
-			}
+			// CheckAll resolves imports before checking declarations.
 		case *syntax.ForeignDecl:
-			c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
+			if !syntax.IsCoreDeclaration(d) {
+				c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
+			}
 		case *syntax.ProtocolDecl:
 			c.declare(d.Name, d.Span, origin)
 			c.protocols[d.Name] = protocolInfo{declaration: d, owner: c.file}
@@ -2566,6 +2591,9 @@ func (c *Checker) declare(name string, span syntax.Span, module string) {
 }
 
 func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
+	if syntax.IsCoreDeclaration(declaration) {
+		return coreModule
+	}
 	if syntax.IsPreludeDeclaration(declaration) {
 		return "prelude.quill"
 	}

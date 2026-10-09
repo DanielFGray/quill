@@ -6,9 +6,22 @@ import (
 	"strings"
 	"testing"
 
+	"quill/internal/decider"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
+
+func TestPureCallDoesNotUseShadowedGlobalType(t *testing.T) {
+	callee := &syntax.Name{Text: "f"}
+	checker := &Checker{
+		u:        types.New(),
+		env:      map[string]types.Type{"f": types.Function([]types.Type{types.Int}, types.Int)},
+		bindings: decider.Bindings{callee: 1},
+	}
+	if checker.pureCall(&syntax.Call{Function: callee}) {
+		t.Fatal("a local binding must not use the global function's purity")
+	}
+}
 
 // The shipped examples define the checker boundary: nine fragments/programs
 // must infer successfully, while each intentionally invalid example has its
