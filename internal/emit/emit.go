@@ -56,6 +56,7 @@ func EmitCheckedModule(program *checker.Program, runtimeSpecifier string, origin
 }
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, withTests, checked bool) Module {
+	program = renameReserved(program)
 	e := &emitter{
 		runtime:           runtimeSpecifier,
 		locals:            map[string]bool{},

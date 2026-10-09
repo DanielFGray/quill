@@ -1,0 +1,390 @@
+package emit
+
+import (
+	"fmt"
+
+	"quill/internal/checker"
+	"quill/internal/syntax"
+)
+
+// A Quill binding name that is a JavaScript reserved word reaches the emitted
+// module as an identifier and is rejected by a strict-mode (ES module) loader.
+// Quill's grammar reserves only its own keywords, so `public`, `static`, `yield`
+// and the rest are valid Quill binding names but invalid JavaScript ones. The
+// emitter renames every such binding once, here, before emission, so the many
+// places that write a name verbatim write a valid one.
+//
+// renameReserved returns a copy of program in which every value binding whose
+// name is a reserved word - a top-level binding, a lambda parameter, a let or do
+// binding, or a pattern variable - is renamed to a fresh `$`-prefixed name, at
+// its definition and every use. The `$` prefix cannot occur in a Quill name, so
+// a fresh name cannot collide with a source name, and the emitter's own temp
+// names never use a reserved word as their base, so a fresh name cannot collide
+// with one of those either. Property names (record fields), constructor names
+// and export names are left as the author wrote them.
+func renameReserved(program *checker.Program) *checker.Program {
+	reserved := jsReservedWords()
+	counter := 0
+	fresh := func(base string) string {
+		counter++
+		return fmt.Sprintf("$%s%d", base, counter)
+	}
+
+	out := *program
+	out.Bindings = make([]checker.Binding, len(program.Bindings))
+	top := map[string]string{}
+	for i, bind := range program.Bindings {
+		out.Bindings[i] = bind
+		if bind.Imported || !reserved[bind.Name] {
+			continue
+		}
+		top[bind.Name] = fresh(bind.Name)
+		out.Bindings[i].Name = top[bind.Name]
+	}
+	if program.Main != nil {
+		main := *program.Main
+		out.Main = &main
+	}
+	out.Order = renameGroups(program.Order, top)
+	out.BoundedGroups = renameKeys(program.BoundedGroups, top)
+
+	env := &renameEnv{names: top}
+	for i := range out.Bindings {
+		out.Bindings[i].Value = renameExpr(out.Bindings[i].Value, env, reserved, fresh)
+	}
+	if out.Main != nil {
+		out.Main.Value = renameExpr(out.Main.Value, env, reserved, fresh)
+	}
+	out.Tests = make([]checker.Test, len(program.Tests))
+	for i, test := range program.Tests {
+		out.Tests[i] = test
+		out.Tests[i].Value = renameExpr(test.Value, env, reserved, fresh)
+	}
+	out.Implementations = make([]checker.CheckedImplementation, len(program.Implementations))
+	for i, implementation := range program.Implementations {
+		out.Implementations[i] = implementation
+		methods := make([]checker.CheckedMethod, len(implementation.Methods))
+		for j, method := range implementation.Methods {
+			methods[j] = method
+			methods[j].Value = renameExpr(method.Value, env, reserved, fresh)
+		}
+		out.Implementations[i].Methods = methods
+	}
+	out.DefaultLayers = make([]checker.Layer, len(program.DefaultLayers))
+	for i, layer := range program.DefaultLayers {
+		out.DefaultLayers[i] = layer
+		out.DefaultLayers[i].Value = renameExpr(layer.Value, env, reserved, fresh)
+	}
+	out.RefinedTypes = make([]checker.RefinedType, len(program.RefinedTypes))
+	for i, refined := range program.RefinedTypes {
+		out.RefinedTypes[i] = refined
+		inner := env
+		if reserved[refined.Binder] {
+			inner = &renameEnv{parent: env, names: map[string]string{refined.Binder: fresh(refined.Binder)}}
+			out.RefinedTypes[i].Binder = inner.names[refined.Binder]
+		}
+		out.RefinedTypes[i].Predicate = renameExpr(refined.Predicate, inner, reserved, fresh)
+	}
+	return &out
+}
+
+// renameGroups renames the binding names in the hazard order, which names the
+// same top-level bindings renameReserved renames in Bindings.
+func renameGroups(groups [][]string, top map[string]string) [][]string {
+	if len(top) == 0 {
+		return groups
+	}
+	out := make([][]string, len(groups))
+	for i, group := range groups {
+		out[i] = renameGroupSet(group, top)
+	}
+	return out
+}
+
+// renameGroupSet renames the binding names in a slice of names.
+func renameGroupSet(names []string, top map[string]string) []string {
+	if len(top) == 0 {
+		return names
+	}
+	out := make([]string, len(names))
+	for i, name := range names {
+		if renamed, ok := top[name]; ok {
+			out[i] = renamed
+		} else {
+			out[i] = name
+		}
+	}
+	return out
+}
+
+// renameKeys renames the keys of a name set.
+func renameKeys(set map[string]bool, top map[string]string) map[string]bool {
+	if len(top) == 0 {
+		return set
+	}
+	out := make(map[string]bool, len(set))
+	for name, value := range set {
+		if renamed, ok := top[name]; ok {
+			out[renamed] = value
+		} else {
+			out[name] = value
+		}
+	}
+	return out
+}
+
+// renameEnv maps a bound source name to the emitted name its references take,
+// one frame per scope, so a reference resolves to the nearest binder above it.
+type renameEnv struct {
+	parent *renameEnv
+	names  map[string]string
+}
+
+func (r *renameEnv) lookup(name string) (string, bool) {
+	for env := r; env != nil; env = env.parent {
+		if text, ok := env.names[name]; ok {
+			return text, true
+		}
+	}
+	return "", false
+}
+
+func (r *renameEnv) extend(bindings map[string]string) *renameEnv {
+	if len(bindings) == 0 {
+		return r
+	}
+	return &renameEnv{parent: r, names: bindings}
+}
+
+// renameBinding claims one binding name: a reserved name takes a fresh name,
+// anything else keeps its own, and either way the mapping is recorded.
+func renameBinding(env *renameEnv, name string, reserved map[string]bool, fresh func(string) string) (*renameEnv, string) {
+	emitted := name
+	if reserved[name] {
+		emitted = fresh(name)
+	}
+	return env.extend(map[string]string{name: emitted}), emitted
+}
+
+// renameExpr returns a copy of x with every reserved-word binding renamed and
+// every reference to a renamed binding following it. The input is not modified.
+// The walk mirrors checker.UniquifyLocals, which is the checker-package form of
+// the same job for member names; this one is the reserved-word form and also
+// renames free references to the top-level bindings renameReserved renumbered,
+// through the env it is seeded with.
+func renameExpr(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh func(string) string) checker.Expr {
+	if x == nil {
+		return nil
+	}
+	switch n := x.(type) {
+	case *checker.Name:
+		if text, ok := env.lookup(n.Text); ok && text != n.Text {
+			out := *n
+			out.Text = text
+			return &out
+		}
+		return n
+	case *checker.Lambda:
+		inner, params := renameBindings(env, n.Parameters, reserved, fresh)
+		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: params, Body: renameExpr(n.Body, inner, reserved, fresh)}
+	case *checker.Call:
+		args := make([]checker.Expr, len(n.Arguments))
+		for i, arg := range n.Arguments {
+			args[i] = renameExpr(arg, env, reserved, fresh)
+		}
+		return &checker.Call{ExprInfo: n.ExprInfo, Function: renameExpr(n.Function, env, reserved, fresh), Arguments: args}
+	case *checker.Construct:
+		fields := make([]checker.RecordField, len(n.Fields))
+		for i, f := range n.Fields {
+			fields[i] = checker.RecordField{Label: f.Label, Value: renameExpr(f.Value, env, reserved, fresh)}
+		}
+		return &checker.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Representation: n.Representation, Fields: fields}
+	case *checker.Record:
+		fields := make([]checker.RecordField, len(n.Fields))
+		for i, f := range n.Fields {
+			fields[i] = checker.RecordField{Label: f.Label, Value: renameExpr(f.Value, env, reserved, fresh)}
+		}
+		return &checker.Record{ExprInfo: n.ExprInfo, Fields: fields}
+	case *checker.Update:
+		fields := make([]checker.RecordField, len(n.Fields))
+		for i, f := range n.Fields {
+			fields[i] = checker.RecordField{Label: f.Label, Value: renameExpr(f.Value, env, reserved, fresh)}
+		}
+		return &checker.Update{ExprInfo: n.ExprInfo, Base: renameExpr(n.Base, env, reserved, fresh), Fields: fields}
+	case *checker.Select:
+		return &checker.Select{ExprInfo: n.ExprInfo, Value: renameExpr(n.Value, env, reserved, fresh),
+			Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
+	case *checker.Unary:
+		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: renameExpr(n.Operand, env, reserved, fresh)}
+	case *checker.Binary:
+		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator,
+			Left: renameExpr(n.Left, env, reserved, fresh), Right: renameExpr(n.Right, env, reserved, fresh)}
+	case *checker.Range:
+		return &checker.Range{ExprInfo: n.ExprInfo, Lo: renameExpr(n.Lo, env, reserved, fresh), Hi: renameExpr(n.Hi, env, reserved, fresh)}
+	case *checker.If:
+		return &checker.If{ExprInfo: n.ExprInfo, Condition: renameExpr(n.Condition, env, reserved, fresh),
+			Then: renameExpr(n.Then, env, reserved, fresh), Else: renameExpr(n.Else, env, reserved, fresh)}
+	case *checker.Match:
+		value := renameExpr(n.Value, env, reserved, fresh)
+		arms := make([]checker.Arm, len(n.Arms))
+		for i := range n.Arms {
+			arm := &n.Arms[i]
+			inner, pattern := renamePattern(env, arm.Pattern, reserved, fresh)
+			arms[i] = checker.Arm{Pattern: pattern,
+				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
+				Body:                  renameExpr(arm.Body, inner, reserved, fresh)}
+		}
+		return &checker.Match{ExprInfo: n.ExprInfo, Value: value, Arms: arms, Representation: n.Representation}
+	case *checker.Do:
+		steps := make([]checker.Step, len(n.Steps))
+		inner := env
+		for i, step := range n.Steps {
+			steps[i] = checker.Step{Name: step.Name, Value: renameExpr(step.Value, inner, reserved, fresh)}
+			if step.Name != "" {
+				var emitted string
+				inner, emitted = renameBinding(inner, step.Name, reserved, fresh)
+				steps[i].Name = emitted
+			}
+		}
+		return &checker.Do{ExprInfo: n.ExprInfo, Steps: steps}
+	case *checker.Let:
+		bindings := make([]checker.LetBinding, len(n.Bindings))
+		inner := env
+		for i, b := range n.Bindings {
+			value := renameExpr(b.Value, inner, reserved, fresh)
+			var emitted string
+			inner, emitted = renameBinding(inner, b.Name, reserved, fresh)
+			bindings[i] = checker.LetBinding{Name: emitted, Value: value}
+		}
+		return &checker.Let{ExprInfo: n.ExprInfo, Bindings: bindings, Body: renameExpr(n.Body, inner, reserved, fresh)}
+	case *checker.Provide:
+		return &checker.Provide{ExprInfo: n.ExprInfo, LayersExpr: renameExpr(n.LayersExpr, env, reserved, fresh),
+			Layers: n.Layers, Body: renameExpr(n.Body, env, reserved, fresh)}
+	case *checker.Array:
+		elements := make([]checker.ArrayElement, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = checker.ArrayElement{Value: renameExpr(element.Value, env, reserved, fresh), Spread: element.Spread}
+		}
+		return &checker.Array{ExprInfo: n.ExprInfo, Elements: elements}
+	}
+	return x
+}
+
+func renameBindings(env *renameEnv, names []string, reserved map[string]bool, fresh func(string) string) (*renameEnv, []string) {
+	emitted := make([]string, len(names))
+	for i, name := range names {
+		var out string
+		env, out = renameBinding(env, name, reserved, fresh)
+		emitted[i] = out
+	}
+	return env, emitted
+}
+
+// remapRepresentations rekeys a per-pattern representation map from an old
+// pattern tree to its renamed copy. Renaming changes binding names, never shape,
+// so the two trees walk in lockstep.
+func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]checker.Representation) map[*syntax.Pattern]checker.Representation {
+	if len(repr) == 0 {
+		return repr
+	}
+	out := make(map[*syntax.Pattern]checker.Representation, len(repr))
+	var walk func(old, new *syntax.Pattern)
+	walk = func(old, new *syntax.Pattern) {
+		if r, ok := repr[old]; ok {
+			out[new] = r
+		}
+		for i := range old.Elements {
+			walk(&old.Elements[i], &new.Elements[i])
+		}
+	}
+	walk(&old, &new)
+	return out
+}
+
+// renamePattern returns the arm's scope extended with the pattern's bindings,
+// alongside a copy of the pattern carrying the emitted names.
+func renamePattern(env *renameEnv, pattern syntax.Pattern, reserved map[string]bool, fresh func(string) string) (*renameEnv, syntax.Pattern) {
+	out := pattern
+	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
+	bindings := make(map[string]string, len(pattern.Fields))
+	for i, field := range pattern.Fields {
+		emitted := field.Binding.Name
+		if reserved[emitted] {
+			emitted = fresh(emitted)
+		}
+		out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Binding: syntax.Binding{Span: field.Binding.Span, Name: emitted}}
+		bindings[field.Binding.Name] = emitted
+	}
+	out.Elements = make([]syntax.Pattern, len(pattern.Elements))
+	for i, element := range pattern.Elements {
+		var renamed syntax.Pattern
+		env, renamed = renameElementPattern(env, element, reserved, fresh, bindings)
+		out.Elements[i] = renamed
+	}
+	if pattern.Binding != nil {
+		emitted := pattern.Binding.Name
+		if reserved[emitted] {
+			emitted = fresh(emitted)
+		}
+		out.Binding = &syntax.Binding{Span: pattern.Binding.Span, Name: emitted}
+		bindings[pattern.Binding.Name] = emitted
+	}
+	return env.extend(bindings), out
+}
+
+// renameElementPattern renames one nested array element pattern, accumulating
+// its bindings so later siblings resolve past earlier ones.
+func renameElementPattern(env *renameEnv, pattern syntax.Pattern, reserved map[string]bool, fresh func(string) string, bindings map[string]string) (*renameEnv, syntax.Pattern) {
+	out := pattern
+	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
+	for i, field := range pattern.Fields {
+		emitted := field.Binding.Name
+		if reserved[emitted] {
+			emitted = fresh(emitted)
+		}
+		out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Binding: syntax.Binding{Span: field.Binding.Span, Name: emitted}}
+		bindings[field.Binding.Name] = emitted
+	}
+	out.Elements = make([]syntax.Pattern, len(pattern.Elements))
+	inner := env
+	for i, element := range pattern.Elements {
+		var renamed syntax.Pattern
+		inner, renamed = renameElementPattern(inner, element, reserved, fresh, bindings)
+		out.Elements[i] = renamed
+	}
+	if pattern.Binding != nil {
+		emitted := pattern.Binding.Name
+		if reserved[emitted] {
+			emitted = fresh(emitted)
+		}
+		out.Binding = &syntax.Binding{Span: pattern.Binding.Span, Name: emitted}
+		bindings[pattern.Binding.Name] = emitted
+	}
+	return inner.extend(bindings), out
+}
+
+// jsReservedWords is every word JavaScript refuses as a binding identifier in an
+// ES module, which is always strict: the keywords, the strict-mode and module
+// future-reserved words, and eval/arguments. Quill reserves only its own
+// keywords, so any of these can be a Quill binding name.
+func jsReservedWords() map[string]bool {
+	words := [...]string{
+		// keywords
+		"await", "break", "case", "catch", "class", "const", "continue",
+		"debugger", "default", "delete", "do", "else", "enum", "export",
+		"extends", "false", "finally", "for", "function", "if", "import",
+		"in", "instanceof", "new", "null", "return", "super", "switch",
+		"this", "throw", "true", "try", "typeof", "var", "void", "while",
+		"with", "yield",
+		// strict-mode future reserved words
+		"implements", "interface", "let", "package", "private", "protected",
+		"public", "static",
+		// restricted in strict mode
+		"eval", "arguments",
+	}
+	set := make(map[string]bool, len(words))
+	for _, word := range words {
+		set[word] = true
+	}
+	return set
+}

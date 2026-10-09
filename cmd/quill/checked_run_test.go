@@ -27,9 +27,6 @@ import (
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
 	"../../regress/emit-foreign-members.quill": "host-kit",
-	// The emitter writes a binding named public as a strict-mode reserved word.
-	"../../regress/fact-check-guarded.quill": "strict mode reserved word",
-	"../../program/showcase/facts.quill":     "strict mode reserved word",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the
