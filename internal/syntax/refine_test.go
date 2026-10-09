@@ -29,6 +29,51 @@ func TestRefinedDeclParses(t *testing.T) {
 	}
 }
 
+// A `>` or `>=` comparison inside an inline refinement that sits in a type
+// argument parses as the comparison, not as the closing angle: the parser reads
+// `Effect<r, e, int where p -> p > 0>` and the argument still closes at its `>`
+// (doc/grammar.md section 2, inline refinements).
+func TestComparisonInTypeArgumentRefinementParses(t *testing.T) {
+	for source, operator := range map[string]string{
+		"f : Effect<r, e, int where p -> p > 0>":  ">",
+		"f : Effect<r, e, int where p -> p >= 0>": ">=",
+		"f : Effect<r, e, int where p -> p < 1>":  "<",
+	} {
+		file, diagnostics := syntax.Parse("refine.quill", source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("%s: %v", source, diagnostics)
+		}
+		app := file.Declarations[0].(*syntax.TypeSig).Type.(types.Apply)
+		if len(app.Args) != 3 {
+			t.Fatalf("%s: Effect has %d arguments, want 3", source, len(app.Args))
+		}
+		inline, ok := app.Args[2].(types.Inline)
+		if !ok {
+			t.Fatalf("%s: third argument is %T, want an inline refinement", source, app.Args[2])
+		}
+		predicate, ok := inline.Predicate.(types.PredBinary)
+		if !ok || predicate.Op != operator {
+			t.Fatalf("%s: predicate is %#v, want a %s comparison", source, inline.Predicate, operator)
+		}
+		if !types.Equal(inline.Base, types.Int) {
+			t.Fatalf("%s: base = %s, want int", source, types.Print(inline.Base))
+		}
+	}
+}
+
+// The form that carried no comparison keeps parsing: the closing angle is still
+// read as the closer when nothing follows it that can begin an operand.
+func TestComparisonlessRefinementStillParses(t *testing.T) {
+	file, diagnostics := syntax.Parse("refine.quill", "f : Effect<r, e, bool where b -> b => mayRead(path)>")
+	if len(diagnostics) != 0 {
+		t.Fatalf("the comparisonless refinement must keep parsing: %v", diagnostics)
+	}
+	inline := file.Declarations[0].(*syntax.TypeSig).Type.(types.Apply).Args[2].(types.Inline)
+	if got := types.Print(inline); got != "bool where b -> b => mayRead(path)" {
+		t.Fatalf("inline prints as %q, want the implication", got)
+	}
+}
+
 // `where` now stands in a type position for an inline refinement: a structural
 // predicate-qualified type `bool where b -> b => c`, distinct from the nominal
 // `type Name = T where x -> e` (design.md#refined-types-are-nominal). The parser accepts the

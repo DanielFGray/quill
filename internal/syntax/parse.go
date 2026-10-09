@@ -1273,8 +1273,8 @@ func (p *parser) readNamedType(token Token) (types.Type, *Diagnostic) {
 
 // readProofType reads the argument of Proof<P> as a predicate and desugars the
 // whole to `unit where _ -> P` (design.md#proof-values). The predicate is read with the
-// expression grammar inside an angle-depth, so a `>` in a comparison closes the
-// fact rather than comparing.
+// expression grammar inside an angle-depth, so a comparison `>` in the fact is
+// read as a comparison and only an unmatched `>` closes the angle.
 func (p *parser) readProofType() (types.Type, *Diagnostic) {
 	p.pos++ // the opening <
 	p.angleDepth++
@@ -1547,10 +1547,12 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 	for {
 		op := p.token()
 		// A `>` or `>=` inside angle brackets closes the type argument list
-		// rather than compares (P24 AppType): a where predicate such as
-		// `bool where b -> b => mayRead(path)` leaves the closing angle for
-		// readTypeArguments to consume.
-		if p.angleDepth > 0 && (op.Kind == Greater || op.Kind == GreaterEqual) {
+		// (P24 AppType) only when the token after it cannot begin a comparison
+		// operand; otherwise it is the comparison (P37c). A where predicate such
+		// as `int where p -> p > 0` reads the `>` as the comparison and leaves the
+		// unmatched closing angle for readTypeArguments to consume, while
+		// `bool where b -> b => mayRead(path)` still ends at the angle.
+		if p.angleDepth > 0 && (op.Kind == Greater || op.Kind == GreaterEqual) && !p.comparisonOperand() {
 			return left, nil
 		}
 		// The pipe binds looser than every binary operator (design.md#pipe): its
@@ -1589,6 +1591,27 @@ func (p *parser) readBinary(minimum int) (Expr, *Diagnostic) {
 		}
 		left = &Binary{ExprInfo: p.info(left.Info().Span.Start, right.Info().Span.End), Operator: op.Kind, Left: left, Right: right}
 	}
+}
+
+// comparisonOperand reports whether the token after a `>` or `>=` inside angle
+// brackets begins the right operand of a comparison, rather than leaving the `>`
+// as the type argument's closing angle (P24 AppType). A closing angle is
+// followed by a token that continues or ends the type, or by the next
+// declaration's head — a name followed by `=`, `:` or a test/rejects string. A
+// comparison is followed by an operand: a literal, a bracket, a constructor, a
+// unary minus, or a name that is not a declaration head.
+func (p *parser) comparisonOperand() bool {
+	switch next := p.peek(1).Kind; next {
+	case Minus, UpperName, IntLit, FloatLit, StringLit, True, False, LBrace, LParen, LBracket:
+		return true
+	case LowerName:
+		switch p.peek(2).Kind {
+		case Assign, Colon, StringLit:
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // pipePrecedence sits below every binary operator: a pipe's left side reads as

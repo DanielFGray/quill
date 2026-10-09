@@ -125,6 +125,16 @@ refinement is distinct from a named refined type: it has no name and no `check`
 value, its identity is its predicate, and it is checked by implication, never
 unified (design.md#refined-types-are-nominal).
 
+An inline refinement sits in a type argument exactly as any other type does:
+`Effect<r, e, int where p -> p > 0>` is the `int` argument refined by `p > 0`.
+The parser tells the argument's closing `>` from a comparison `>` inside the
+predicate by what follows it: a comparison is followed by an operand (a literal,
+a bracket, a constructor, a unary minus, or a name that is not a declaration
+head), while a closing angle is followed by a token that continues or ends the
+type (`,` `>` `->` `)` `|` `}` `=` `:` or the end of the file) or by the next
+declaration's head. So `p > 0` reads the `>` as the comparison, and the
+unmatched `>` closes the argument.
+
 An application head may be a type variable (`f<a>`). At unification, matching
 `f<a>` with a declared constructor application binds `f` to that constructor
 applied to its leading arguments and matches `a` against the remaining trailing
@@ -1309,6 +1319,7 @@ language can satisfy it by erasing `E`.
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
 | `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
 | `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (design.md#grammar-rules-found-by-derivation/design.md#grammar-rules-found-by-derivation). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
+| `>` | comparison (P37c), type-argument closer (P24) | a comparison is followed by an operand; a closer is followed by a token that continues or ends the type, or by the next declaration's head. Section 2 states the rule for an inline refinement in a type argument. |
 
 Two of these are worth a second line. A record entry and a labelled type are the
 same production (P21), which is why `{ file: { readFile: string -> bytes } }`
