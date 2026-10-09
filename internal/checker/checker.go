@@ -1195,6 +1195,18 @@ func (c *Checker) proofFacts(inline types.Inline, sCall *syntax.Call, checkedCal
 	return []fact{{atom: atom, checkText: c.sourceSlice(atom.Info().Span)}}
 }
 
+func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, checked Expr) {
+	inline, isProof := c.u.Resolve(result).(types.Inline)
+	if !isProof || !types.Equal(inline.Base, types.Unit) {
+		return
+	}
+	sCall, isCall := source.(*syntax.Call)
+	checkedCall, isCheckedCall := checked.(*Call)
+	if isCall && isCheckedCall {
+		c.knownFacts = append(c.knownFacts, c.proofFacts(inline, sCall, checkedCall)...)
+	}
+}
+
 // resultFactOf reads the fact a type's result declares and holds its body to
 // (design.md#result-facts, design.md#proof-values): a `bool where b -> b => P` value type or a
 // proof `unit where _ -> P`, directly or inside an Effect result. It returns nil
@@ -3649,13 +3661,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			steps = append(steps, Step{Name: name, Value: v})
 			// A proof result makes its fact known for the rest of the block,
 			// bound or not (design.md#proof-values).
-			if inline, isProof := c.u.Resolve(a).(types.Inline); isProof && types.Equal(inline.Base, types.Unit) {
-				if sCall, ok := s.Value.(*syntax.Call); ok {
-					if checkedCall, ok := v.(*Call); ok {
-						c.knownFacts = append(c.knownFacts, c.proofFacts(inline, sCall, checkedCall)...)
-					}
-				}
-			}
+			c.addProofResultFact(a, s.Value, v)
 		}
 		c.resultFactTail = savedTail
 		c.knownFacts = savedKnown
@@ -3664,6 +3670,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
 		child := copyEnv(local)
+		savedKnown := c.knownFacts
 		bindings := make([]LetBinding, 0, len(n.Bindings))
 		seen := map[string]bool{}
 		for _, binding := range n.Bindings {
@@ -3674,8 +3681,10 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			value := c.infer(binding.Value, child)
 			bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
 			c.bindLocal(child, binding.Name, value.Info().Type)
+			c.addProofResultFact(value.Info().Type, binding.Value, value)
 		}
 		body := c.infer(n.Body, child)
+		c.knownFacts = savedKnown
 		return &Let{ExprInfo: info(body.Info().Type), Bindings: bindings, Body: body}
 	case *syntax.IfExpr:
 		condition := c.infer(n.Condition, local)

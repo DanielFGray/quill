@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-let-proof-fact-shadow-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: requires
+-- note: design.md#proof-values. The let-bound fact applies to the binding's argument, not a later shadowing binding.
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> if 1 <= n then proof else proof
+
+needsApproval : (n: int) -> unit requires 0 <= n
+needsApproval = n -> ()
+
+shadowed : (n: int) -> unit requires 1 <= n
+shadowed = n -> let evidence = lemma(n) in let n = 0 - 5 in needsApproval(n)

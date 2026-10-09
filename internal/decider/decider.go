@@ -470,9 +470,11 @@ func and(a, b Decision) Decision {
 }
 
 // Entails reports whether demand follows from the known facts (design.md#implication):
-// the same atom (by binding identity, never spelling), `A and B` gives A, and A
-// gives `A or B`. Facts are atoms — a bool expression or a check call — so a
-// conjunction in a fact contributes both of its conjuncts. On top of that
+// the same atom (by binding identity, never spelling), `A and B` gives A, A
+// gives `A or B`, and `not C` gives the comparison C denies — the form a false
+// branch records its condition in. Facts are atoms — a bool expression or a
+// check call — so a conjunction in a fact contributes both of its conjuncts.
+// On top of that
 // propositional part, it decides equality by congruence closure and numeric
 // comparisons by difference bounds, joined with each other
 // (design.md#refinement-decider): from `a == b` the closure knows `f(a) == f(b)`
@@ -489,17 +491,37 @@ func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, pureCal
 	return entails(demand, closeFacts(facts), bindings, pureCall)
 }
 
-// closeFacts adds the conjuncts of every `A and B` fact to the fact set, so a
-// demand of one conjunct matches its own atom (design.md#implication: `A and B` gives A,
-// applied transitively — a fact `A and (B and C)` makes A, B and C each known).
+// closeFacts adds the forms of a fact the decider can read, so a demand meets
+// them without a search of its own: the conjuncts of every `A and B`
+// (design.md#implication: `A and B` gives A, applied transitively — a fact `A and (B and C)`
+// makes A, B and C each known), and the comparison every `not C` denies. A
+// false branch records its condition as `not (n <= 0)`, which is the fact
+// `n > 0`; a fact only in its negated form would otherwise reach no rule at
+// all. The negated form stays in the set beside its comparison, so a demand of
+// either still matches, and `not (not C)` unwraps to C.
 func closeFacts(facts []syntax.Expr) []syntax.Expr {
 	closed := make([]syntax.Expr, 0, len(facts))
 	var flatten func(syntax.Expr)
 	flatten = func(fact syntax.Expr) {
-		if and, ok := fact.(*syntax.Binary); ok && and.Operator == syntax.And {
-			flatten(and.Left)
-			flatten(and.Right)
-			return
+		switch n := fact.(type) {
+		case *syntax.Binary:
+			if n.Operator == syntax.And {
+				flatten(n.Left)
+				flatten(n.Right)
+				return
+			}
+		case *syntax.Unary:
+			if n.Operator == syntax.Not {
+				if inner, ok := n.Operand.(*syntax.Unary); ok && inner.Operator == syntax.Not {
+					flatten(inner.Operand)
+					return
+				}
+				closed = append(closed, fact)
+				if comparison, ok := complement(n.Operand); ok {
+					closed = append(closed, comparison)
+				}
+				return
+			}
 		}
 		closed = append(closed, fact)
 	}
@@ -507,6 +529,36 @@ func closeFacts(facts []syntax.Expr) []syntax.Expr {
 		flatten(fact)
 	}
 	return closed
+}
+
+// complement returns the comparison equivalent to `not x`, when x is one: the
+// negation of each ordering and of each equality, over the same two operands.
+// It states no more than the fact it comes from, so it is sound whatever the
+// operands hold; the whole-number step of a strict bound happens where the
+// bound is recorded, in narrowFact.
+func complement(x syntax.Expr) (syntax.Expr, bool) {
+	comparison, ok := x.(*syntax.Binary)
+	if !ok {
+		return nil, false
+	}
+	var denied syntax.Kind
+	switch comparison.Operator {
+	case syntax.Less:
+		denied = syntax.GreaterEqual
+	case syntax.LessEqual:
+		denied = syntax.Greater
+	case syntax.Greater:
+		denied = syntax.LessEqual
+	case syntax.GreaterEqual:
+		denied = syntax.Less
+	case syntax.Equal:
+		denied = syntax.NotEqual
+	case syntax.NotEqual:
+		denied = syntax.Equal
+	default:
+		return nil, false
+	}
+	return &syntax.Binary{Operator: denied, Left: comparison.Left, Right: comparison.Right}, true
 }
 
 // entails splits the facts once, builds one congruence closure over their
@@ -614,14 +666,19 @@ func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, b
 		return
 	}
 	if value, closed := ClosedValue(bound); closed {
+		// A closed bound is int arithmetic, and int holds an integer
+		// (design.md#numbers-and-conditions), so the comparison's other side is
+		// an int too — float and int do not unify. A strict bound therefore
+		// closes by one: `n > 0` is `n >= 1`, and `n < 5` is `n <= 4`. Without
+		// the step the negated form of `n <= 0` proves nothing of `n`.
 		var interval Interval
 		switch op {
 		case syntax.Greater:
-			interval = Interval{Lo: value, LoOpen: true, Hi: math.Inf(1)}
+			interval = Interval{Lo: value + 1, Hi: math.Inf(1)}
 		case syntax.GreaterEqual:
 			interval = Interval{Lo: value, Hi: math.Inf(1)}
 		case syntax.Less:
-			interval = Interval{Lo: math.Inf(-1), Hi: value, HiOpen: true}
+			interval = Interval{Lo: math.Inf(-1), Hi: value - 1}
 		case syntax.LessEqual:
 			interval = Interval{Lo: math.Inf(-1), Hi: value}
 		default:

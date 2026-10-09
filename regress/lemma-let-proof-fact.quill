@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-let-proof-fact
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. A let-bound Proof introduces its fact in the let body.
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> if 1 <= n then proof else proof
+
+needsApproval : (n: int) -> unit requires 0 <= n
+needsApproval = n -> ()
+
+useLemma : (n: int) -> unit requires 1 <= n
+useLemma = n -> let evidence = lemma(n) in needsApproval(n)

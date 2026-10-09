@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-let-proof-fact-scope-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: requires
+-- note: design.md#proof-values. Pins a rejected use outside the function that has the proof.
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> if 1 <= n then proof else proof
+
+needsApproval : (n: int) -> unit requires 0 <= n
+needsApproval = n -> ()
+
+inside : (n: int) -> unit requires 1 <= n
+inside = n -> let evidence = lemma(n) in needsApproval(n)
+
+outside : (n: int) -> unit
+outside = n -> needsApproval(n)
