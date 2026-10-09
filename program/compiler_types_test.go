@@ -30,7 +30,7 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 	}
 	// The unifier proof is a separate, self-contained model. Include it in the
 	// same check gate so changes to the proof engine cannot silently break it.
-	paths = append(paths, "compiler/types/lemmas/unifier.quill")
+	paths = append(paths, "compiler/types/lemmas/unifier.quill.md")
 	for _, path := range paths {
 		source := compilerTypesSource(t, path)
 		name := filepath.Base(path)
