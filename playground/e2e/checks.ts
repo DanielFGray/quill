@@ -58,18 +58,22 @@ export const checkExample = async (
   expect(consoleErrors).toEqual([]);
 };
 
+const terminalStatus =
+  /succeeded|failed with a typed error|died with a defect|was interrupted|timed out|Worker crashed/;
+
+// A drawing program can run on past this check (a WebGL animation does), and a short one can
+// finish before the check looks, so the check accepts either state: the run's report, or the
+// Running label while it is still going. Only the report is final; checkExample asserts it.
 const runExample = async (page: Page): Promise<void> => {
   await expect(page.getByRole("button", { name: "Run" })).toBeEnabled();
   await page.getByRole("button", { name: "Run" }).click();
   if ((await page.locator('iframe[title="Program canvas"]').count()) > 0) {
-    await expect(page.getByText("Running…")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: terminalStatus }).or(page.getByText("Running…")),
+    ).toBeVisible();
     return;
   }
-  await expect(
-    page.getByRole("heading", {
-      name: /succeeded|failed with a typed error|died with a defect|was interrupted|timed out|Worker crashed/,
-    }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: terminalStatus })).toBeVisible();
 };
 
 const assertChecks = async (page: Page, checks: ReadonlyArray<ExampleCheck>): Promise<void> => {
@@ -99,18 +103,15 @@ const assertChecks = async (page: Page, checks: ReadonlyArray<ExampleCheck>): Pr
     } else if (check.kind === "probe") {
       let results = [] as ReturnType<typeof checkProbes>;
       await expect
-        .poll(
-          async () => {
-            const shot = await page.locator('iframe[title="Program canvas"]').screenshot();
-            const png = PNG.sync.read(shot);
-            results = checkProbes(
-              { width: png.width, height: png.height, data: [...png.data] },
-              check.probes,
-            );
-            return results.every((result) => result.ok);
-          },
-          { timeout: 5000 },
-        )
+        .poll(async () => {
+          const shot = await page.locator('iframe[title="Program canvas"]').screenshot();
+          const png = PNG.sync.read(shot);
+          results = checkProbes(
+            { width: png.width, height: png.height, data: [...png.data] },
+            check.probes,
+          );
+          return results.every((result) => result.ok);
+        })
         .toBe(true);
       expect(results.filter((result) => !result.ok)).toEqual([]);
       expect(results.map((result) => result.name)).toEqual(check.probes.map((probe) => probe.name));

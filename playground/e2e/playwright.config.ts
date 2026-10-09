@@ -29,6 +29,9 @@ export default defineConfig({
     {
       name: "firefox",
       testIgnore: "runaway.spec.ts",
+      // Firefox waits past the 5 s default when the machine is loaded. A wait that passes
+      // returns as soon as its element appears, so a longer limit costs nothing at idle.
+      expect: { timeout: 15_000 },
       use: {
         ...devices["Desktop Firefox"],
         launchOptions: { firefoxUserPrefs: { "fission.webContentIsolationStrategy": 1 } },
