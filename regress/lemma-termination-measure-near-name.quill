@@ -1,10 +1,10 @@
 -- quill-regress
 -- id: lemma-termination-measure-near-name
--- outcome: REJECTED
+-- outcome: ACCEPTED
 -- phase: check
 -- feature: proof-values
--- role: must-reject
--- diagnostic: recursive call prove does not descend
+-- role: must-compile
+-- note: design.md#lemmas. Branch facts prove descent for the first integer parameter.
 
 let rec prove : (n: int, nx: int) -> Proof<0 <= 0> requires 0 <= nx = (n, nx) ->
   if 1 <= n then prove(n - 1, nx) else proof

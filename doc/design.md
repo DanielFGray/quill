@@ -584,9 +584,10 @@ that the checker knows to hold at a point in the program.
     rule to each lemma and each pure function that its proof unfolds. Each recursive
     call in a recursive group must descend at one shared parameter position. A call
     descends when its argument is a variable bound by a pattern inside a match on
-    that parameter, or when the parameter is an `int` with `requires 0 <= m` (or the
-    equivalent `m >= 0`) and the decider proves `m' + 1 <= m` and `0 <= m'` at the
-    call. The measure uses the function parameter's binding; a shadowed name is not
+    that parameter, or when the parameter is an `int`, the argument falls by a positive
+    integer literal, and the decider proves the decrease and a lower bound for the new
+    argument from the function precondition and branch facts at the call. The measure
+    uses the function parameter's binding; a shadowed name is not
     that parameter. The rule does not use
     lexicographic orders or size-change graphs. It reports a call when it cannot
     prove descent. A lemma or an unfolded function also fails if its body calls a
@@ -602,6 +603,8 @@ that the checker knows to hold at a point in the program.
     call patterns and has a PSPACE-complete decision problem ([Lee, Jones and
     Ben-Amram, POPL 2001](https://doi.org/10.1145/360204.360210)). Dafny's
     [`lemma`](https://dafny.org/dafny/QuickReference) is erased in the same way.
+    **Unsourced.** Integer descent assumes `int` arithmetic is exact; this remains open
+    in the int contract decision, prog task `ts-cded48`.
     The first measurement used `go run ./cmd/quill check` three times per file. The
     best wall time for `closure.quill` changed from 0.30 s to 0.063 s, and its diagnostic
     count changed from 9 to 10. The best time for `unifier.quill` changed from 0.30 s to

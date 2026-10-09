@@ -97,10 +97,21 @@ popOne = f -> match f {
   }
 }
 
--- Pops history until its length is mark. The int measure is markOf(f) - mark: it
--- falls by one per call and stays at or above 0 while the call runs.
-let rec rollbackTo = (f, mark) ->
-  if markOf(f) <= mark then f else rollbackTo(popOne(f), mark)
+-- Pops history until its length is mark. The helper recurses on the shorter history.
+rollbackHistory : (links: Link, history: Array<Link>, mark: int) -> Forest
+  requires 0 <= mark
+let rec rollbackHistory = (links, history, mark) ->
+  if Array.length(history) <= mark then MkForest { links: links, history: history }
+  else match history {
+    [prior, ...rest] -> rollbackHistory(prior, rest, mark),
+    [] -> MkForest { links: links, history: history }
+  }
+
+rollbackTo : (f: Forest, mark: int) -> Forest
+  requires 0 <= mark
+rollbackTo = (f, mark) -> match f {
+  MkForest { links: links, history: history } -> rollbackHistory(links, history, mark)
+}
 
 -- Applies one operation. Only Union exists, so this is the one place an Op is read.
 applyOp = (f, op) -> match op {
@@ -220,19 +231,16 @@ let rec rollbackRestoresLinks : (f: Forest, ops: Array<Op>, mark: int) -> Proof<
 -- Diagnostics (2): the instance's requires 0 <= markOf(f) and markOf(f) <= markOf(f) are
 --   not known. The first conjunct is the length lower bound (W2); the second is a
 --   reflexive bound, also W2. The let tail reports the result a second time (W3).
+-- markOf is nonnegative, but the decider does not derive that array fact here.
 undoRestoresLinks : (f: Forest, a: int, b: int) -> Proof<linksOf(rollbackTo(unionRoots(f, a, b), markOf(f))) == linksOf(f)>
+  requires 0 <= markOf(f)
 undoRestoresLinks = (f, a, b) ->
   let general = rollbackRestoresLinks(f, [Union { a: a, b: b }], markOf(f)) in
   proof
 
--- Rollback to a mark lands on exactly that mark, when the mark is reachable.
--- Waits on: 1 (the let-bound recursive Proof), 5 (the measure markOf(f) - mark: the
---   recursive call needs 0 <= mark and mark <= markOf(popOne(f))), 4 (unfold popOne and
---   markOf on a variable forest; W1), 2 (the if).
--- Diagnostics (3): the then-branch reports markOf(rollbackTo(f, mark)) == mark as not
---   known, because rollbackTo is not unfolded (W1). The recursive requires 0 <= mark and
---   mark <= markOf(popOne(f)) is not known (W1 and W2). The let tail reports the result
---   a second time (W3).
+-- Rollback to a mark lands on exactly that mark, when the mark is reachable. The
+-- termination checker does not yet recognize popOne(f) as smaller than f. The proof
+-- also needs the decider to unfold rollbackHistory and derive the length after a pop.
 let rec rollbackLandsOnMark : (f: Forest, mark: int) -> Proof<markOf(rollbackTo(f, mark)) == mark>
   requires 0 <= mark and mark <= markOf(f)
   = (f, mark) ->

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-termination-guard-and
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A short-circuit and guard supplies the lower bound at its call.
+
+let rec countdown : (fuel: int) -> bool = fuel ->
+  0 < fuel and countdown(fuel - 1)

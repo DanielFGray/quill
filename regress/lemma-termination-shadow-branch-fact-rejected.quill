@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-termination-shadow-branch-fact-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call prove does not descend
+
+let rec prove : (n: int, k: int) -> Proof<0 <= 0> = (n, k) ->
+  if 1 <= k then
+    let k = n - 5 in prove(n, k - 1)
+  else proof

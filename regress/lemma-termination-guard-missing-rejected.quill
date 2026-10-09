@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lemma-termination-guard-missing-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call prove does not descend
+
+let rec prove : (fuel: int) -> Proof<0 <= 0> = fuel -> prove(fuel - 1)

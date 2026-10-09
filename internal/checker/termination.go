@@ -440,7 +440,7 @@ func callDescends(c *Checker, call recursiveCall, caller, callee terminationFunc
 			if name, ok := call.call.Arguments[position].(*syntax.Name); ok && call.desc[position][name.Text] {
 				return true
 			}
-			if call.measureAllowed && call.measureOwners[position] && position < len(params) && types.Equal(params[position], types.Int) && parameterHasNonnegativePrecondition(caller.typ, position) {
+			if call.measureAllowed && call.measureOwners[position] && position < len(params) && types.Equal(params[position], types.Int) {
 				arg := call.call.Arguments[position]
 				facts := append([]syntax.Expr(nil), call.facts...)
 				if precondition := functionPrecondition(caller.typ, caller.body); precondition != nil {
@@ -552,42 +552,6 @@ func parameterName(body syntax.Expr, position int) *syntax.Name {
 	}
 }
 
-func parameterHasNonnegativePrecondition(t types.Type, position int) bool {
-	for {
-		function, ok := t.(types.Func)
-		if !ok {
-			return false
-		}
-		if position < len(function.Parameters()) {
-			pre := function.Precondition()
-			if pre == nil || position >= len(function.ParameterNames()) {
-				return false
-			}
-			return predicateHasNonnegativeFact(pre.Predicate, function.ParameterNames()[position])
-		}
-		position -= len(function.Parameters())
-		t = function.Result()
-	}
-}
-
-func predicateHasNonnegativeFact(predicate types.PredicateExpr, parameter string) bool {
-	condition, ok := predicate.(types.PredBinary)
-	if !ok {
-		return false
-	}
-	if condition.Op == "and" {
-		return predicateHasNonnegativeFact(condition.Left, parameter) || predicateHasNonnegativeFact(condition.Right, parameter)
-	}
-	left, leftOK := condition.Left.(types.PredInt)
-	right, rightOK := condition.Right.(types.PredName)
-	if condition.Op == "<=" && leftOK && left.Text == "0" && rightOK && right.Name == parameter {
-		return true
-	}
-	leftName, leftOK := condition.Left.(types.PredName)
-	rightInt, rightOK := condition.Right.(types.PredInt)
-	return condition.Op == ">=" && leftOK && leftName.Name == parameter && rightOK && rightInt.Text == "0"
-}
-
 func recursiveCalls(expression syntax.Expr, parameters []string) []recursiveCall {
 	with := func(base map[string]bool, names ...string) map[string]bool {
 		copy := copyNames(base)
@@ -670,10 +634,24 @@ func recursiveCalls(expression syntax.Expr, parameters []string) []recursiveCall
 			walk(n.Condition, locals, owner, smaller, facts, measureAllowed)
 			walk(n.Then, locals, owner, smaller, append(append([]syntax.Expr{}, facts...), n.Condition), measureAllowed)
 			negated := &syntax.Unary{Operator: syntax.Not, Operand: n.Condition}
-			walk(n.Else, locals, owner, smaller, append(append([]syntax.Expr{}, facts...), negated), measureAllowed)
+			elseFacts := append(append([]syntax.Expr{}, facts...), negated)
+			if disjunction, ok := n.Condition.(*syntax.Binary); ok && disjunction.Operator == syntax.Or {
+				elseFacts = append(elseFacts,
+					&syntax.Unary{Operator: syntax.Not, Operand: disjunction.Left},
+					&syntax.Unary{Operator: syntax.Not, Operand: disjunction.Right},
+				)
+			}
+			walk(n.Else, locals, owner, smaller, elseFacts, measureAllowed)
 		case *syntax.Binary:
 			walk(n.Left, locals, owner, smaller, facts, measureAllowed)
-			walk(n.Right, locals, owner, smaller, facts, measureAllowed)
+			rightFacts := facts
+			switch n.Operator {
+			case syntax.And:
+				rightFacts = append(append([]syntax.Expr{}, facts...), n.Left)
+			case syntax.Or:
+				rightFacts = append(append([]syntax.Expr{}, facts...), &syntax.Unary{Operator: syntax.Not, Operand: n.Left})
+			}
+			walk(n.Right, locals, owner, smaller, rightFacts, measureAllowed)
 		case *syntax.Unary:
 			walk(n.Operand, locals, owner, smaller, facts, measureAllowed)
 		case *syntax.Construct:
