@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-result-call
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A call to another lemma returns the declared proof.
+
+base : (n: int) -> Proof<0 <= n> requires 0 <= n
+base = n -> proof
+
+forward : (n: int) -> Proof<0 <= n> requires 0 <= n
+forward = n -> base(n)
+
+forwardLet : (n: int) -> Proof<0 <= n> requires 0 <= n
+forwardLet = n -> let evidence = base(n) in evidence
+main = ok(())

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-result-record-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: declared Proof result (
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> { forged: true }
+main = ok(())

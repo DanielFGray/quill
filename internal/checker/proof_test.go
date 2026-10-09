@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"strings"
 	"testing"
 
 	"quill/internal/types"
@@ -19,8 +20,22 @@ ensure = (check, failure) -> do {
   ok(proof)
 }
 `)
-	if !hasDiagnostic(diagnostics, "ensure", "result must imply check") {
+	if !hasDiagnostic(diagnostics, "proof", "this proof must establish check") {
 		t.Fatalf("a Proof result whose fact is not established must be rejected: %v", diagnostics)
+	}
+}
+
+func TestOrdinaryProofResultReportsOneTypeDiagnostic(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> 0
+main = ok(())
+`)
+	if len(diagnostics) != 1 {
+		t.Fatalf("ordinary Proof result body must produce one diagnostic, got %v", diagnostics)
+	}
+	if !strings.Contains(diagnostics[0].Message, "declared Proof result") || !strings.Contains(diagnostics[0].Message, "body of type int") {
+		t.Fatalf("diagnostic must name the declared Proof result and body type: %v", diagnostics[0])
 	}
 }
 

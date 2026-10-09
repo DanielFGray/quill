@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-result-refinement-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this value must imply
+
+need : (v: int where v -> 0 <= v) -> unit
+need = v -> ()
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> let result = need(-1) in proof
+main = ok(())

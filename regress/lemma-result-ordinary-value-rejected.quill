@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-result-ordinary-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: declared Proof result (unit where _ -> 0 <= n) cannot accept body of type int
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> 0
+main = ok(())

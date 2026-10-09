@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-result-match
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. Each exhaustive match arm returns proof evidence.
+
+choose : (flag: bool) -> Proof<0 <= 0> requires 0 <= 0
+choose = flag -> match flag {
+  true -> proof,
+  false -> proof
+}
+main = ok(())

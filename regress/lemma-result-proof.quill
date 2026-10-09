@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-result-proof
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. The `proof` form returns evidence for the declared proposition.
+
+reflexive : (n: int) -> Proof<0 <= n> requires 0 <= n
+reflexive = n -> proof
+main = ok(())

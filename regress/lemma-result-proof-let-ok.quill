@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-result-proof-let-ok
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. An expected Proof type reaches `proof` through let and `ok`.
+
+direct : (n: int) -> Proof<0 <= n> requires 0 <= n
+direct = n -> let x = 0 in proof
+
+effectful : (n: int) -> Effect<{}, never, Proof<0 <= n>> requires 0 <= n
+effectful = n -> ok(let x = 0 in proof)
+
+main = ok(())

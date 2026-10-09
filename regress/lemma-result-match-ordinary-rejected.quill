@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-result-match-ordinary-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: declared Proof result
+
+choose : (flag: bool) -> Proof<0 <= 0> requires 0 <= 0
+choose = flag -> match flag {
+  true -> proof,
+  false -> 0
+}
+main = ok(())

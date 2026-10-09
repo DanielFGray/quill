@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-result-string-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: declared Proof result (unit where _ -> 0 <= n) cannot accept body of type string
+
+lemma : (n: int) -> Proof<0 <= n> requires 1 <= n
+lemma = n -> "forged"
+main = ok(())

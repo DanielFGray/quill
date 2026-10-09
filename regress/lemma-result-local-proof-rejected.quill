@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-result-local-proof-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: declared Proof result
+
+take : unit -> unit
+take = x -> ()
+
+lemma : (proof: unit) -> Proof<0 <= 0> requires 0 <= 0
+lemma = proof -> take(proof)
+main = ok(())

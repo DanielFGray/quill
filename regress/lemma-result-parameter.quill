@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-result-parameter
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. A function can return a Proof parameter with the same fact.
+
+preserve : (n: int, evidence: Proof<0 <= n>) -> Proof<0 <= n>
+preserve = (n, evidence) -> evidence
+main = ok(())

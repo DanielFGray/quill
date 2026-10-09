@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: lemma-result-recursive
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A recursive call returns the proof declared by the recursive function.
+
+type Nat = | Zero | Succ { previous: Nat }
+
+base : (n: Nat) -> Proof<0 <= 0> requires 0 <= 0
+base = n -> proof
+
+let rec proveTrue : (n: Nat) -> Proof<0 <= 0> = n -> match n {
+  Zero -> base(n),
+  Succ { previous: previous } -> proveTrue(previous)
+}
+main = ok(())
