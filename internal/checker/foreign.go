@@ -113,7 +113,7 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 		c.report(member.Span, member.Name, "a foreign signature cannot state "+types.PredicateString(fact, nil)+" in what it returns: only running the check makes it true", nil, nil)
 		return
 	}
-	if producesProof(member.Type) {
+	if c.producesProof(member.Type) {
 		c.report(member.Span, member.Name, "a foreign function cannot produce a fact", nil, nil)
 		return
 	}
@@ -536,8 +536,89 @@ func DeclaredResult(declared types.Type) types.Type {
 // in a record field, a union case, a collection or an Effect value, not only at
 // the top. A Proof is the unit refinement `unit where _ -> P`. A Proof the
 // compiler did not build is evidence nothing checked (design.md#no-forged-facts).
-func producesProof(declared types.Type) bool {
-	return types.ContainsUnitRefinement(foreignMemberResult(declared))
+func (c *Checker) producesProof(declared types.Type) bool {
+	active := map[namedTypeVisit]bool{}
+	finished := map[namedTypeVisit]bool{}
+	var walk func(types.Type, *namedTypeShape) bool
+	walk = func(t types.Type, resolver *namedTypeShape) bool {
+		if types.ContainsUnitRefinement(t) {
+			return true
+		}
+		if applied, ok := t.(types.Apply); ok {
+			id := c.namedTypeIdentity(applied.Con.Name, resolver)
+			if id != (DeclarationID{}) {
+				key := namedTypeVisitFor(id, applied.Args)
+				// Only unit-ness of a type argument can turn a substituted inline
+				// refinement into Proof. Contained unit refinements are caught above.
+				// Repeating this finite state closes both ordinary and argument-changing
+				// cycles without treating a growing concrete type as a new state.
+				if !active[key] && !finished[key] {
+					if shape := c.namedTypeShapeForApply(applied, id, resolver); shape != nil {
+						replacements := map[string]types.Type{}
+						for i, param := range shape.params {
+							if i < len(applied.Args) {
+								replacements["rigid/"+shape.name+"/"+param.Name] = applied.Args[i]
+							}
+						}
+						active[key] = true
+						for _, field := range shape.fields {
+							if walk(types.Substitute(field, replacements), shape) {
+								delete(active, key)
+								return true
+							}
+						}
+						delete(active, key)
+						finished[key] = true
+					}
+				}
+			}
+		}
+		for _, child := range typeChildren(t) {
+			if walk(child, resolver) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(foreignMemberResult(declared), nil)
+}
+
+type namedTypeVisit struct {
+	identity DeclarationID
+	unitArgs string
+}
+
+func namedTypeVisitFor(identity DeclarationID, args []types.Type) namedTypeVisit {
+	states := make([]byte, len(args))
+	for i, arg := range args {
+		if types.Equal(arg, types.Unit) {
+			states[i] = 'u'
+		} else {
+			states[i] = 'o'
+		}
+	}
+	return namedTypeVisit{identity: identity, unitArgs: string(states)}
+}
+
+func (c *Checker) namedTypeIdentity(name string, resolver *namedTypeShape) DeclarationID {
+	if resolver != nil {
+		if identity, found := resolver.references[name]; found {
+			return identity
+		}
+	}
+	return c.identities[name]
+}
+
+func (c *Checker) namedTypeShapeForApply(applied types.Apply, identity DeclarationID, resolver *namedTypeShape) *namedTypeShape {
+	if resolver != nil {
+		if shape := resolver.dependencies[identity]; shape != nil {
+			return shape
+		}
+	}
+	if shape := c.namedTypeShapes[identity]; shape != nil {
+		return shape
+	}
+	return c.namedTypeShape(applied.Con.Name)
 }
 
 // foreignMemberResult follows the declared arrow chain to the final codomain. It

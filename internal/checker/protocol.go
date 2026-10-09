@@ -222,6 +222,7 @@ func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 					c.report(constraint.Span, constraint.Protocol, "protocol: constraint kind mismatch: "+err.Error(), argument, nil)
 					continue
 				}
+				c.validateTypeStructure(argument, constraint.Span)
 				actual, err := c.u.KindOf(argument)
 				if err != nil || actual != c.protocolParameterKind(protocol, i) {
 					c.report(constraint.Span, constraint.Protocol, "protocol: constraint kind mismatch", argument, nil)

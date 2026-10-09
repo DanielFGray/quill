@@ -172,6 +172,9 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 					c.typeParams[n.Text] = ex.typeParams
 					c.adtNames[n.Text] = true
 					c.typeOwners[n.Text] = ex.owner
+					if ex.shape != nil {
+						c.importNamedTypeShape(ex.shape)
+					}
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -255,6 +258,7 @@ type export struct {
 	public       bool
 	protocol     *protocolInfo
 	alias        *aliasInfo
+	shape        *namedTypeShape
 	owner        string
 	// typeHead says the export names a nominal type itself, as opposed to only a
 	// constructor, a value, or an alias. `pub type Color = | Red | Green` exports
@@ -331,7 +335,12 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[name] {
 			continue
 		}
-		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: ctor.parent == name}
+		isTypeHead := ctor.parent == name
+		var shape *namedTypeShape
+		if isTypeHead {
+			shape = c.namedTypeShape(ctor.parent)
+		}
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead, shape: shape}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
 		}
@@ -349,7 +358,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if _, ok := out[name]; ok {
 			continue
 		}
-		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file, typeHead: true}
+		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file, typeHead: true, shape: c.namedTypeShape(name)}
 	}
 	for name, alias := range c.aliases {
 		if !public[name] {

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-import-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. Importing a named type must preserve its declaration identity while checking its constructor fields.
+
+import "foreign-proof-named-import-lib.quill" { ImportedHolder, Imported }
+import foreign js global { makeImported : unit -> ImportedHolder as "makeImported" }
+main = ok(())

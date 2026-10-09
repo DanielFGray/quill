@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-import-outer-only-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. The public outer shape retains the identity and fields of its private named field type after importing only the outer type.
+
+import "foreign-proof-named-import-lib.quill" { PublicEnvelope }
+import foreign js global { makeEnvelope : unit -> PublicEnvelope as "makeEnvelope" }
+main = ok(())

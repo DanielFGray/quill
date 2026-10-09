@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-proof-named-generic-growing-recursion-controls
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: Recursive generic arguments may grow syntactically while preserving the finite non-unit argument state.
+
+type Spiral<a> = | End | Step { value: a, next: Spiral<Array<a>> }
+import foreign js global { makeSpiral : unit -> Spiral<int> as "makeSpiral" }
+main = ok(())

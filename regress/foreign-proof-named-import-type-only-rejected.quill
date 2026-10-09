@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-import-type-only-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. The imported type declaration carries its field shape even when the caller imports no constructor value.
+
+import "foreign-proof-named-import-lib.quill" { ImportedHolder }
+import foreign js global { makeImported : unit -> ImportedHolder as "makeImported" }
+main = ok(())

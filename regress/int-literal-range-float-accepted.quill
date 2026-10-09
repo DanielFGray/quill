@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: int-literal-range-float-accepted
+-- outcome: ACCEPTED
+-- feature: integer-literals
+-- role: must-compile
+
+value = 9007199254740993.0

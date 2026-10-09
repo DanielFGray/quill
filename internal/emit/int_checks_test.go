@@ -12,8 +12,9 @@ import (
 )
 
 func TestIntChecksUseDefectAndLeaveOtherNumbersAlone(t *testing.T) {
-	source := `test "overflow" = expect(9007199254740991 + 1 == 0)
-test "negation overflow" = expect(-9007199254740992 == 0)
+	source := `import foreign js global { outside : unit -> int as "unsafeInt.outside" }
+test "overflow" = expect(9007199254740991 + 1 == 0)
+test "negation overflow" = expect(-outside(()) == 0)
 test "subtraction overflow" = expect(-9007199254740991 - 1 == 0)
 test "multiplication overflow" = expect(9007199254740991 * 2 == 0)
 test "in range" = do { expect(9007199254740990 + 1 == 9007199254740991) }
@@ -37,7 +38,8 @@ test "float" = expect(9007199254740992.0 + 1.0 == 9007199254740992.0)
 		t.Fatal(err)
 	}
 	runner := `import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
-import { $tests } from './program.mjs';
+globalThis.unsafeInt = { outside: () => 9007199254740992 };
+const { $tests } = await import('./program.mjs');
 const outcomes = [];
 for (const test of $tests) {
   const exit = await Run(test.effect);

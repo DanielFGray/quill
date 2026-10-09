@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: int-literal-range-predicate-alias-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: int literal out of safe range
+-- feature: integer-literals
+-- role: must-reject
+
+alias below(n) = n < 9007199254740992

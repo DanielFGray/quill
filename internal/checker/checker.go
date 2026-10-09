@@ -411,6 +411,7 @@ type Checker struct {
 	monomorphic             map[string]bool
 	open                    map[string]bool // group members still being inferred; uses share their type
 	constructors            map[string]constructor
+	namedTypeShapes         map[DeclarationID]*namedTypeShape
 	typeParams              map[string][]types.Param
 	typeOwners              map[string]string
 	identities              map[string]DeclarationID
@@ -515,7 +516,7 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 func newChecker(file string) *Checker {
 	c := &Checker{
 		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{},
+		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
@@ -1865,6 +1866,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		if predicate, ok := declaration.(*syntax.PredicateAliasDecl); ok {
 			c.collectPredicateAlias(predicate)
+			c.validateIntPredicate(predicate.Body, predicate.Span)
 		}
 	}
 	// First pass installs names and constructor shapes, allowing forward references.
@@ -3067,12 +3069,16 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 			c.validateTypeStructureWithArity(part, span, allowPartial)
 		}
 		c.validateTypeStructureWithArity(x.Result(), span, allowPartial)
+		if precondition := x.Precondition(); precondition != nil {
+			c.validateIntPredicate(precondition.Predicate, span)
+		}
 	case types.Refined:
 		// A use of a named refined type validates its base here; the predicate
 		// is checked once at the declaration, not again at every use.
 		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
 	case types.Inline:
 		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
+		c.validateIntPredicate(x.Predicate, span)
 	case types.RecordType:
 		c.validateTypeStructureWithArity(x.Row(), span, allowPartial)
 	case types.RowExtend:
@@ -3821,6 +3827,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: x.Info().Span, Type: t} }
 	switch n := x.(type) {
 	case *syntax.Literal:
+		if n.Kind == syntax.IntLit && !intLiteralInSafeRange(n.Value) {
+			c.report(n.Info().Span, n.Value, "int literal out of safe range: "+n.Value, nil, nil)
+		}
 		return &Literal{ExprInfo: info(n.Type), Value: n.Value}
 	case *syntax.Name:
 		if n.Kind == syntax.UpperName {

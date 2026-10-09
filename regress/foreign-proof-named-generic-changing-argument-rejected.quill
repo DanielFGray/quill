@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-generic-changing-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: A recursive generic instantiation must inspect a second argument state that turns a substituted unit refinement into Proof.
+
+type Chain<a> = | Node { value: a where x -> 0 <= 0, rest: Chain<unit> }
+import foreign js global { makeChain : unit -> Chain<int> as "makeChain" }
+main = ok(())

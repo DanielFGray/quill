@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: int-literal-range-protocol-constraint-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: int literal out of safe range
+-- feature: integer-literals
+-- role: must-reject
+
+protocol P<a> { use: a -> int }
+value : P<Proof<0 <= 9007199254740992>> => int
+value = 0

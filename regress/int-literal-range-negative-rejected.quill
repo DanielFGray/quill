@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: int-literal-range-negative-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: int literal out of safe range
+-- feature: integer-literals
+-- role: must-reject
+
+value = -9007199254740992

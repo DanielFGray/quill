@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-generic-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. Substituting unit for the named field's type parameter exposes its unit refinement, even though the foreign result type argument is only unit.
+
+type Holder<a> = | Holds { value: a where x -> 0 <= 0 }
+import foreign js global { makeHolder : unit -> Holder<unit> as "makeHolder" }
+main = ok(())

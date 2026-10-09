@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: int-literal-range-endpoints-accepted
+-- outcome: ACCEPTED
+-- feature: integer-literals
+-- role: must-compile
+
+low = -9007199254740991
+high = 9007199254740991

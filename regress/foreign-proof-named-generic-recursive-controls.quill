@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-proof-named-generic-recursive-controls
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: A generic recursive result with ordinary fields terminates during foreign result inspection and remains legal.
+
+type Spine<a> = | End | Next { value: a, rest: Spine<a> }
+import foreign js global { makeSpine : unit -> Spine<unit> as "makeSpine" }
+main = ok(())

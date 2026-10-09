@@ -586,7 +586,10 @@ that the checker knows to hold at a point in the program.
     [lemma](#lemmas), whose body the checker proves. A [Proof](#proof-values), a
     [result fact](#result-facts) and a `requires` carry a fact from one of these
     sources and introduce none of their own. A foreign declaration cannot return a
-    `Proof` or a type that contains one. So a foreign signature, a service member
+    `Proof` or a type that contains one. The checker follows named type fields,
+    substitutes generic arguments, and retains field shapes across imports even
+    when only the type is imported. Recursive traversal retains argument properties
+    that can change whether a field contains a Proof. So a foreign signature, a service member
     and a derived decoder cannot state an effectful fact in a result, and they may
     carry a [`requires`](#preconditions). A derived decoder checks pure predicates
     only.
@@ -1335,7 +1338,11 @@ rec`](#let-rec).
 
 1. `int` is a finite JavaScript number whose integer value is within ±(2^53 - 1).
    This is the int contract. Every int value and intermediate result must meet it,
-   including results of `+`, `-`, `*` and unary minus. The decider assumes the contract: it treats int
+   including results of `+`, `-`, `*` and unary minus. The checker rejects written
+   int literals outside this range before JavaScript can round them. It checks
+   the written integer exactly, including literals in type predicates.
+   Decimal float literals keep their binary64 behavior.
+   The decider assumes the contract: it treats int
    arithmetic as exact and never NaN, with no further proof, so a proof is sound for
    every program that meets the contract. A program that breaks it is outside the
    proofs, and the checks below find the break at run time. A float and a term of

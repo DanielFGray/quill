@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-proof-named-generic-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: a foreign function cannot produce a fact
+-- note: design.md#no-forged-facts. Generic constructor fields must be substituted when checking a named result.
+
+type Holder<a> = | Holds { value: a }
+import foreign js global { makeHolder : unit -> Holder<Proof<0 <= 0>> as "makeHolder" }
+main = ok(())

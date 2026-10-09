@@ -1091,9 +1091,9 @@ console.log(JSON.stringify([value,events]));`
 
 func TestBinaryEmissionPreservesNumericGrouping(t *testing.T) {
 	program := checkSource(t, "numeric-grouping.quill", `
-type Zero = int where p -> p == 0
-value : Zero
-value = 9007199254740992 + (-9007199254740992 + -1)
+type Zero = float where p -> p == 0.0
+value : float
+value = 9007199254740992.0 + (-9007199254740992.0 + -1.0)
 productLeft = (5126995459855082.0 * 4.068404507960275) * 0.150069511251125
 productRight = 5126995459855082.0 * (4.068404507960275 * 0.150069511251125)
 main = ok({ checked: Zero.check(value), leftGroup: productLeft == 3130253629913848.0, rightGroup: productRight == 3130253629913847.0 })

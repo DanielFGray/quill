@@ -29,20 +29,17 @@ main = ok(Result {
 	}
 }
 
-// A proof the checker admits must hold at run time: the decider folds with the
-// same binary64 arithmetic the emitted JavaScript runs, so a value admitted
-// into a refined type passes its own check under node. The two expressions are
-// precision loss with safe literals and a value beyond the int64 range
-// (design.md#numbers-and-conditions).
-func TestBinary64ProofAgreesWithRuntime(t *testing.T) {
+// These float expressions preserve binary64 rounding through the emitted
+// refinement checks (design.md#numbers-and-conditions).
+func TestBinary64RefinementChecksAgreeWithRuntime(t *testing.T) {
 	program := checkSource(t, "refine-binary64.quill", `
-type One = int where p -> p == 1
-type Positive = int where p -> p > 0
+type One = float where p -> p == 1.0
+type Positive = float where p -> p > 0.0
 
-x : One
-x = (9007199254740991 + 2) - 9007199254740991
-b : Positive
-b = 9223372036854775807 + 1
+x : float
+x = (9007199254740991.0 + 2.0) - 9007199254740991.0
+b : float
+b = 9223372036854775807.0 + 1.0
 
 type Out = | Result { one: Option<One>, big: Option<Positive> }
 
@@ -63,20 +60,17 @@ main = ok(Result {
 	}
 }
 
-// A proof holds only if the emitted JavaScript runs the operations in the same
-// order: + and * are not associative in binary64, so a parenthesised operand
-// must keep its grouping (design.md#numbers-and-conditions). A value admitted
-// into a refined type passes its own check under node only when the emitter
-// preserves the grouping the decider folded.
-func TestBinary64GroupingAgreesWithRuntime(t *testing.T) {
+// Float operations keep their source grouping because + and * are not
+// associative in binary64 (design.md#numbers-and-conditions).
+func TestBinary64RefinementChecksPreserveGrouping(t *testing.T) {
 	program := checkSource(t, "refine-grouping.quill", `
-type Zero = int where p -> p == 0
-type Mul = int where p -> p == 243194379878006752
+type Zero = float where p -> p == 0.0
+type Mul = float where p -> p == 243194379878006752.0
 
-z : Zero
-z = 9007199254740992 + (-9007199254740992 + -1)
-m : Mul
-m = 9007199254740991 * (9 * 3)
+z : float
+z = 9007199254740992.0 + (-9007199254740992.0 + -1.0)
+m : float
+m = 9007199254740991.0 * (9.0 * 3.0)
 
 type Out = | Result { z: Option<Zero>, m: Option<Mul> }
 
