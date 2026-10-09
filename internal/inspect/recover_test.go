@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"quill/internal/emit"
 )
 
 func twoFiles() Input {
@@ -76,4 +78,19 @@ func jsonOf(t *testing.T, r Result) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+// A refusal is named work the emitter does not do yet. It comes back as its
+// reason alone, with no Go stack, because the reason is what the author needs.
+func TestARefusalBecomesItsReasonAsAnInternalDiagnostic(t *testing.T) {
+	in := twoFiles()
+
+	r := recovered(in, func(Input) Result { panic(emit.Unlowerable("checked build: f is emitted as a shared loop")) })
+
+	if len(r.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v", r.Diagnostics)
+	}
+	if got := r.Diagnostics[0].Message; got != "checked build: f is emitted as a shared loop" {
+		t.Errorf("message = %q, want the refusal's reason alone", got)
+	}
 }

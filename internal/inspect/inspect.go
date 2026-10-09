@@ -71,6 +71,9 @@ type Input struct {
 	// Tests selects a test build: each file's emitted module also exports its
 	// test declarations (emit.EmitTestModule). A production build leaves it false.
 	Tests bool `json:"tests,omitempty"`
+	// Checked selects a checked build: each demand the checker discharged is also
+	// asserted at run time (emit.EmitCheckedModule). A production build leaves it false.
+	Checked bool `json:"checked,omitempty"`
 }
 
 // SourceFile is one module's name and text.
@@ -140,9 +143,19 @@ func crashResult(in Input, value any) Result {
 		Files: files,
 		Diagnostics: []Diagnostic{{
 			Phase:   PhaseInternal,
-			Message: fmt.Sprintf("the compiler crashed: %v\n\n%s", value, debug.Stack()),
+			Message: panicMessage(value),
 		}},
 	}
+}
+
+// panicMessage is the diagnostic text for a panic. A refusal is named work the
+// emitter does not do yet, so its reason is the whole message. Any other panic is
+// a defect, and it keeps the Go stack.
+func panicMessage(value any) string {
+	if refusal, ok := value.(emit.Unlowerable); ok {
+		return string(refusal)
+	}
+	return fmt.Sprintf("the compiler crashed: %v\n\n%s", value, debug.Stack())
 }
 
 // compile is the real body of Compile, separated so recovered can wrap it.
@@ -186,6 +199,9 @@ func compile(in Input) Result {
 			emitModule := emit.EmitModule
 			if in.Tests {
 				emitModule = emit.EmitTestModule
+			}
+			if in.Checked {
+				emitModule = emit.EmitCheckedModule
 			}
 			module := emitModule(program, in.Runtime, origin)
 			fr.Emitted = module.JS

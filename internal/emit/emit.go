@@ -32,24 +32,30 @@ type Module struct {
 // one JavaScript call. Top-level bindings are plain exported consts in
 // the hazard order the checker's Program.Order carries (design.md#top-level-order): no IIFE.
 func Emit(program *checker.Program, runtimeSpecifier string) string {
-	return emit(program, runtimeSpecifier, nil, false).JS
+	return emit(program, runtimeSpecifier, nil, false, false).JS
 }
 
 // EmitModule is Emit with a source map. The JavaScript is the same text Emit
 // returns: the map is a separate output, and recording it adds nothing to the code.
 // A production build never emits the program's tests.
 func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin, false)
+	return emit(program, runtimeSpecifier, &origin, false, false)
 }
 
 // EmitTestModule is EmitModule for a test build. The module also exports each
 // test as an Effect, and `$tests` lists them in source order as { name, effect }
 // for the runner.
 func EmitTestModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin, true)
+	return emit(program, runtimeSpecifier, &origin, true, false)
 }
 
-func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, withTests bool) Module {
+// EmitCheckedModule is EmitModule for a checked build: every demand the checker
+// discharged is also asserted at run time (design.md#checked-run).
+func EmitCheckedModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
+	return emit(program, runtimeSpecifier, &origin, false, true)
+}
+
+func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, withTests, checked bool) Module {
 	e := &emitter{
 		runtime:           runtimeSpecifier,
 		locals:            map[string]bool{},
@@ -59,6 +65,11 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, wit
 		dictionaryImports: map[string]dictionaryImport{},
 		modulePath:        program.ModulePath,
 		w:                 newWriter(origin),
+		checked:           checked,
+		refined:           map[string]checker.RefinedType{},
+	}
+	for _, refined := range program.RefinedTypes {
+		e.refined[refined.Name] = refined
 	}
 	e.linear = analyzeLinear(program)
 	e.file(program, withTests)
@@ -67,6 +78,14 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, wit
 
 type emitter struct {
 	runtime string
+	// checked selects a checked build: entryChecks returns the run-time assertions.
+	checked bool
+	// refined maps each refined type this module declares by name, so a checked
+	// build finds the predicate a refined parameter names.
+	refined map[string]checker.RefinedType
+	// entryChecks holds the assertions the next blockBody writes before the body.
+	// blockBody takes them when it starts, so a nested body never sees them.
+	entryChecks []string
 	// locals holds every name the current scope binds: parameters, match
 	// bindings, lifted let bindings, imports.
 	locals map[string]bool
@@ -417,6 +436,11 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		// checker promised and the emitter cannot plan is refused rather than
 		// emitted as calls that overflow (design.md#stack-safe-recursion).
 		if plan := e.mutualDriver(program, item.bindings, bindings); plan != nil {
+			for _, name := range item.bindings {
+				if bind, ok := bindings[name]; ok {
+					e.refuseUncheckedLoop(bind)
+				}
+			}
 			if !first {
 				e.str("\n")
 			}
@@ -716,6 +740,7 @@ func (e *emitter) writeStatements(stmts []string) {
 // topFunction emits a top-level function binding with the parameter list in its type.
 func (e *emitter) topFunction(bind checker.Binding) {
 	if plan, ok := e.linear[bind.Name]; ok {
+		e.refuseUncheckedLoop(bind)
 		e.linearFunction(bind, plan)
 		return
 	}
@@ -793,13 +818,33 @@ func (e *emitter) topFunction(bind checker.Binding) {
 	defer func() {
 		e.dictionaryParams = oldDictionaryParams
 	}()
+	checks := e.demandChecks(bind, params)
 	e.withLocals(append(append([]string{}, dictionaryParams...), params...), func() {
 		e.stack = append(e.stack, tailContext{name: bind.Name, params: params, dictionaries: dictionaryParams})
 		defer func() { e.stack = e.stack[:len(e.stack)-1] }()
 		allParams := append(append([]string{}, dictionaryParams...), params...)
 		e.f("(%s) => ", strings.Join(allParams, ", "))
+		e.entryChecks = checks
 		e.blockBody(body)
 	})
+}
+
+// refuseUncheckedLoop stops a checked build at a function the emitter runs as a
+// loop shared with other code (a linear loop, or a let bounded group) and that
+// has demands. A linear loop reassigns array parameters through offsets, so an
+// entry assertion written there would read the wrong value. The build names the
+// function rather than dropping its checks.
+func (e *emitter) refuseUncheckedLoop(bind checker.Binding) {
+	if !e.checked {
+		return
+	}
+	if _, isLambda := bind.Value.(*checker.Lambda); !isLambda {
+		return
+	}
+	params, _ := lambdaChain(bind.Value)
+	if len(e.demandChecks(bind, params)) > 0 {
+		refuse("checked build: %s is emitted as a shared loop, and its demands are not checked there yet", bind.Name)
+	}
 }
 
 // lambdaChain flattens nested lambdas into the parameter list and the
@@ -821,6 +866,10 @@ func lambdaChain(x checker.Expr) ([]string, checker.Expr) {
 // (a value match's switch, a self tail-recursive loop, a branch) and as a bare
 // arrow expression otherwise. It reports whether it wrote a block.
 func (e *emitter) blockBody(body checker.Expr) bool {
+	// The entry checks belong to this body only. Taking them here, before any
+	// nested body is written, keeps a lambda inside the body from claiming them.
+	checks := e.entryChecks
+	e.entryChecks = nil
 	// A self tail call in any tail position becomes a loop, so pure tail
 	// recursion is not bounded by the JavaScript stack (design.md#stack-safe-recursion). The trial run
 	// is the same walk that rewrites, so `while (true)` appears only around a
@@ -831,7 +880,12 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 		oldDictionaryParams, _, dictionaryDeclarations := e.snapshotDictionaries(loop.dictionaries)
 		if stmts, converted := e.scratchStmts(body, &loop); converted {
 			e.dictionaryParams = oldDictionaryParams
+			// The checks sit inside the loop, so each iteration tests the arguments
+			// of the self tail call that reached it.
 			e.str("{\n  while (true) {\n")
+			for _, check := range checks {
+				e.f("    %s\n", check)
+			}
 			for _, declaration := range dictionaryDeclarations {
 				e.f("    %s\n", declaration)
 			}
@@ -861,6 +915,9 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 		}
 		stmts, _ := e.stmts(body, loop)
 		e.str("{\n")
+		for _, check := range checks {
+			e.str(indent(check, "  "))
+		}
 		for _, stmt := range stmts {
 			e.str(indent(stmt, "  "))
 		}
@@ -868,10 +925,11 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 		return true
 	}
 	if isEffectType(body.Info().Type) {
-		return e.effBody(body)
+		return e.effBody(body, checks)
 	}
 	var stmts []string
 	text := e.jsWith(body, &stmts)
+	stmts = append(checks, stmts...)
 	if len(stmts) == 0 {
 		// An arrow whose body is an object literal parenthesizes it: a bare `{`
 		// would parse as the arrow's block.
@@ -1544,9 +1602,12 @@ type rewrittenName struct {
 
 // effBody emits an Effect-typed lambda body and reports whether it wrote a
 // block.
-func (e *emitter) effBody(body checker.Expr) bool {
+// effBody writes an Effect-typed body. checks run before the body is built, so a
+// failed demand is raised when the function is called, not when the effect runs.
+func (e *emitter) effBody(body checker.Expr, checks []string) bool {
 	var stmts []string
 	text := e.effWith(body, &stmts)
+	stmts = append(checks, stmts...)
 	if len(stmts) == 0 {
 		e.str(text)
 		return false

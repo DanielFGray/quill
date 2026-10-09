@@ -14,7 +14,7 @@ import (
 
 func TestBuildWritesEachModuleWithItsRuntimeImport(t *testing.T) {
 	out := t.TempDir()
-	if err := build("../../testdata/j-do-failure.quill", "/rt/index.js", out); err != nil {
+	if err := build("../../testdata/j-do-failure.quill", "/rt/index.js", out, false); err != nil {
 		t.Fatal(err)
 	}
 	js, err := os.ReadFile(filepath.Join(out, "j-do-failure.js"))
@@ -65,7 +65,7 @@ func TestCheckDiagnosticIncludesSourceLineAndCaret(t *testing.T) {
 }
 
 func TestBuildReportsDiagnosticsWithTheirPosition(t *testing.T) {
-	err := build("../../testdata/g-rejected.quill", "rt", t.TempDir())
+	err := build("../../testdata/g-rejected.quill", "rt", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "g-rejected.quill:21:8: S4") {
 		t.Fatalf("want the S4 diagnostic at its position, got %v", err)
 	}
@@ -101,7 +101,7 @@ func TestBuildReportsParseDiagnosticForImportLikeText(t *testing.T) {
 	if err := os.WriteFile(entry, []byte(phantomImportLikeSource()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := build(entry, "rt", t.TempDir())
+	err := build(entry, "rt", t.TempDir(), false)
 	if err == nil {
 		t.Fatal("a malformed entry built successfully")
 	}
@@ -121,7 +121,7 @@ func TestBuildLoadsIndentedImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := build(filepath.Join(dir, "entry.quill"), "/rt/index.js", out); err != nil {
+	if err := build(filepath.Join(dir, "entry.quill"), "/rt/index.js", out, false); err != nil {
 		t.Fatalf("an indented import did not load: %v", err)
 	}
 	for _, name := range []string{"entry.js", "lib.js"} {
@@ -139,7 +139,7 @@ func TestBuildReportsMalformedSourceDiagnostics(t *testing.T) {
 	if err := os.WriteFile(entry, []byte("x =\nmain = ok(())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := build(entry, "rt", t.TempDir())
+	err := build(entry, "rt", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "entry.quill:") {
 		t.Fatalf("want the entry's parse diagnostic, got %v", err)
 	}
@@ -219,7 +219,7 @@ func TestBuildNestedTransitiveModulesExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out); err != nil {
+	if err := build(entry, runtime, out, false); err != nil {
 		t.Fatalf("a nested transitive import did not build: %v", err)
 	}
 	for _, name := range []string{"entry.js", "lib/a.js", "lib/b.js", "entry.js.map", "lib/a.js.map", "lib/b.js.map"} {
@@ -270,4 +270,28 @@ func fileNames(files []inspect.SourceFile) []string {
 		names[i] = f.Name
 	}
 	return names
+}
+
+// A checked build of a program with no requires clause and no refinement has
+// nothing to assert, so its output equals the unchecked build byte for byte.
+func TestCheckedBuildWithNoDemandEqualsTheUncheckedBuild(t *testing.T) {
+	const entry = "../../testdata/j-do-failure.quill"
+	plain, checked := t.TempDir(), t.TempDir()
+	if err := build(entry, "/rt/index.js", plain, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(entry, "/rt/index.js", checked, true); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(plain, "j-do-failure.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(checked, "j-do-failure.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("checked build differs with nothing to assert:\n%s\n---\n%s", got, want)
+	}
 }

@@ -626,6 +626,51 @@ An effectful fact meets this demand as evidence that its check succeeded. The
 Sources: [Ada 2012 contracts](https://www.adaic.org/ada-resources/standards/). Moy, Dimoulas and Felleisen, ["Effectful Software
 Contracts" (POPL 2024)](https://doi.org/10.1145/3632930). [Liquid Haskell](https://github.com/ucsd-progsys/liquidhaskell)'s dependent function types.
 
+<a id="checked-run"></a>
+
+### Checked run
+
+`quill build -checked` tests the checker's proofs again at run time. Each demand the
+checker discharged becomes an assertion. An assertion that fails in an accepted program
+means a proof was wrong, in the checker or in the [decider](#refinement-decider). The
+source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://arxiv.org/abs/1403.3336)).
+
+1. **What is asserted.** Each `requires` clause of a top-level function is tested at
+   function entry, over the clause's own parameter names. A tail-recursive body tests it
+   again at the top of each loop iteration, so a self tail call is tested too. Each
+   parameter of a nominal [refined type](#refined-types-are-nominal) is tested with that
+   type's `check` at function entry. The effect of a function is built when the function
+   is called, so an effectful function tests its demands at that call, which is the call
+   the checker proved.
+2. **How a failure shows.** The assertion throws an `Error` named `RefinementViolation`.
+   Its message names the function, the clause or the refined type, and the arguments:
+   `RefinementViolation: <function> requires <clause>; arguments {…}`, or
+   `RefinementViolation: <function> expects <type>; arguments {…}`. Inside a runtime step
+   the runtime takes the throw as a defect, as it takes any throw: `run()` returns an Exit
+   whose cause is a `Die` holding a [JsError](#js-error) with that `name`. The build adds no
+   exit code. A program's `main` does not call `process.exit`, so node's status for a
+   defect is unchanged.
+3. **The flag.** `quill build -checked` sets `inspect.Input.Checked`, which selects
+   `emit.EmitCheckedModule`. Without the flag the emitted text is the production text,
+   byte for byte. A test builds a program both ways and compares the two.
+4. **A clause the emitter cannot render stops the build.** The emitter renders
+   comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
+   names, and `Array.length(xs)`. A clause with a user predicate, a fact atom or an
+   implication stops the build. The stop names the clause. It is never skipped.
+5. **Not covered yet.** Lambdas and local functions. A refined type declared in another
+   module. A refined field inside a record or a union.
+6. **What the test asserts.** `TestCheckedRun` (in `cmd/quill`) builds each ACCEPTED
+   regress file with a `main`, and each program entry with a `main`, in checked mode. It
+   runs the build under node and calls each exported function with boundary inputs for
+   its parameter types: 0, 1 and -1 for int; the interval ends of a refined int, each
+   plus and minus one; both booleans; the strings `""` and `"a"`; empty and one-element
+   arrays. A `RefinementViolation` that names the function the driver called is that
+   export's own contract. The driver cannot know that its arguments meet the contract, so
+   the test records it and does not fail on it. A `RefinementViolation` that names any
+   other function means an accepted call broke a proof, and the test fails. A separate
+   non-vacuity test calls an export with an input its `requires` forbids, from JavaScript,
+   and expects the throw.
+
 <a id="types-erase"></a>
 
 ### Types erase, except in derived implementations and constructor tags
