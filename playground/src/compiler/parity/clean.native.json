@@ -1,0 +1,744 @@
+{
+  "files": [
+    {
+      "name": "clean.quill",
+      "parse": {
+        "kind": "file",
+        "span": {
+          "start": {
+            "line": 4,
+            "col": 1,
+            "offset": 164
+          },
+          "end": {
+            "line": 10,
+            "col": 2,
+            "offset": 289
+          }
+        },
+        "text": "clean.quill",
+        "children": [
+          {
+            "kind": "service",
+            "span": {
+              "start": {
+                "line": 4,
+                "col": 1,
+                "offset": 164
+              },
+              "end": {
+                "line": 4,
+                "col": 44,
+                "offset": 207
+              }
+            },
+            "text": "out",
+            "type": "{ printLine: (string -\u003e unit) }"
+          },
+          {
+            "kind": "value",
+            "span": {
+              "start": {
+                "line": 6,
+                "col": 1,
+                "offset": 209
+              },
+              "end": {
+                "line": 6,
+                "col": 36,
+                "offset": 244
+              }
+            },
+            "text": "greet",
+            "type": "\u003cunknown\u003e",
+            "children": [
+              {
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "start": {
+                    "line": 6,
+                    "col": 10,
+                    "offset": 218
+                  },
+                  "end": {
+                    "line": 6,
+                    "col": 36,
+                    "offset": 244
+                  }
+                },
+                "type": "a1 -\u003e a3",
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "start": {
+                        "line": 6,
+                        "col": 10,
+                        "offset": 218
+                      },
+                      "end": {
+                        "line": 6,
+                        "col": 14,
+                        "offset": 222
+                      }
+                    },
+                    "text": "name"
+                  },
+                  {
+                    "kind": "binary",
+                    "role": "body",
+                    "span": {
+                      "start": {
+                        "line": 6,
+                        "col": 19,
+                        "offset": 227
+                      },
+                      "end": {
+                        "line": 6,
+                        "col": 36,
+                        "offset": 244
+                      }
+                    },
+                    "text": "++",
+                    "type": "a3",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "role": "left",
+                        "span": {
+                          "start": {
+                            "line": 6,
+                            "col": 19,
+                            "offset": 227
+                          },
+                          "end": {
+                            "line": 6,
+                            "col": 28,
+                            "offset": 236
+                          }
+                        },
+                        "text": "Hello, ",
+                        "type": "string"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "right",
+                        "span": {
+                          "start": {
+                            "line": 6,
+                            "col": 32,
+                            "offset": 240
+                          },
+                          "end": {
+                            "line": 6,
+                            "col": 36,
+                            "offset": 244
+                          }
+                        },
+                        "text": "name",
+                        "type": "a2"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "main",
+            "span": {
+              "start": {
+                "line": 8,
+                "col": 1,
+                "offset": 246
+              },
+              "end": {
+                "line": 10,
+                "col": 2,
+                "offset": 289
+              }
+            },
+            "text": "main",
+            "type": "a11",
+            "children": [
+              {
+                "kind": "do",
+                "role": "body",
+                "span": {
+                  "start": {
+                    "line": 8,
+                    "col": 8,
+                    "offset": 253
+                  },
+                  "end": {
+                    "line": 10,
+                    "col": 2,
+                    "offset": 289
+                  }
+                },
+                "type": "a10",
+                "children": [
+                  {
+                    "kind": "step",
+                    "span": {
+                      "start": {
+                        "line": 9,
+                        "col": 3,
+                        "offset": 260
+                      },
+                      "end": {
+                        "line": 9,
+                        "col": 30,
+                        "offset": 287
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "call",
+                        "role": "value",
+                        "span": {
+                          "start": {
+                            "line": 9,
+                            "col": 3,
+                            "offset": 260
+                          },
+                          "end": {
+                            "line": 9,
+                            "col": 30,
+                            "offset": 287
+                          }
+                        },
+                        "type": "a9",
+                        "children": [
+                          {
+                            "kind": "select",
+                            "role": "function",
+                            "span": {
+                              "start": {
+                                "line": 9,
+                                "col": 3,
+                                "offset": 260
+                              },
+                              "end": {
+                                "line": 9,
+                                "col": 16,
+                                "offset": 273
+                              }
+                            },
+                            "text": "printLine",
+                            "type": "a6",
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "value",
+                                "span": {
+                                  "start": {
+                                    "line": 9,
+                                    "col": 3,
+                                    "offset": 260
+                                  },
+                                  "end": {
+                                    "line": 9,
+                                    "col": 6,
+                                    "offset": 263
+                                  }
+                                },
+                                "text": "out",
+                                "type": "a5"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "call",
+                            "role": "argument",
+                            "span": {
+                              "start": {
+                                "line": 9,
+                                "col": 17,
+                                "offset": 274
+                              },
+                              "end": {
+                                "line": 9,
+                                "col": 29,
+                                "offset": 286
+                              }
+                            },
+                            "type": "a8",
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "function",
+                                "span": {
+                                  "start": {
+                                    "line": 9,
+                                    "col": 17,
+                                    "offset": 274
+                                  },
+                                  "end": {
+                                    "line": 9,
+                                    "col": 22,
+                                    "offset": 279
+                                  }
+                                },
+                                "text": "greet",
+                                "type": "a7"
+                              },
+                              {
+                                "kind": "literal",
+                                "role": "argument",
+                                "span": {
+                                  "start": {
+                                    "line": 9,
+                                    "col": 23,
+                                    "offset": 280
+                                  },
+                                  "end": {
+                                    "line": 9,
+                                    "col": 28,
+                                    "offset": 285
+                                  }
+                                },
+                                "text": "Ada",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "checked": {
+        "kind": "program",
+        "span": {
+          "start": {
+            "line": 6,
+            "col": 1,
+            "offset": 209
+          },
+          "end": {
+            "line": 10,
+            "col": 2,
+            "offset": 289
+          }
+        },
+        "text": "clean.quill",
+        "children": [
+          {
+            "kind": "binding",
+            "span": {
+              "start": {
+                "line": 6,
+                "col": 1,
+                "offset": 209
+              },
+              "end": {
+                "line": 6,
+                "col": 36,
+                "offset": 244
+              }
+            },
+            "text": "greet",
+            "type": "string -\u003e string",
+            "children": [
+              {
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "start": {
+                    "line": 6,
+                    "col": 10,
+                    "offset": 218
+                  },
+                  "end": {
+                    "line": 6,
+                    "col": 36,
+                    "offset": 244
+                  }
+                },
+                "type": "string -\u003e string",
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "start": {
+                        "line": 0,
+                        "col": 0,
+                        "offset": 0
+                      },
+                      "end": {
+                        "line": 0,
+                        "col": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "name"
+                  },
+                  {
+                    "kind": "binary",
+                    "role": "body",
+                    "span": {
+                      "start": {
+                        "line": 6,
+                        "col": 19,
+                        "offset": 227
+                      },
+                      "end": {
+                        "line": 6,
+                        "col": 36,
+                        "offset": 244
+                      }
+                    },
+                    "text": "++",
+                    "type": "string",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "role": "left",
+                        "span": {
+                          "start": {
+                            "line": 6,
+                            "col": 19,
+                            "offset": 227
+                          },
+                          "end": {
+                            "line": 6,
+                            "col": 28,
+                            "offset": 236
+                          }
+                        },
+                        "text": "Hello, ",
+                        "type": "string"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "right",
+                        "span": {
+                          "start": {
+                            "line": 6,
+                            "col": 32,
+                            "offset": 240
+                          },
+                          "end": {
+                            "line": 6,
+                            "col": 36,
+                            "offset": 244
+                          }
+                        },
+                        "text": "name",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "binding",
+            "span": {
+              "start": {
+                "line": 8,
+                "col": 1,
+                "offset": 246
+              },
+              "end": {
+                "line": 10,
+                "col": 2,
+                "offset": 289
+              }
+            },
+            "text": "main",
+            "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e",
+            "effect": {
+              "arity": 0,
+              "a": "unit",
+              "e": {
+                "tags": []
+              },
+              "r": {
+                "capabilities": [
+                  {
+                    "label": "out",
+                    "type": "{ printLine: (string -\u003e unit) }",
+                    "fields": [
+                      {
+                        "name": "printLine",
+                        "type": "string -\u003e unit",
+                        "params": ["string"],
+                        "result": "unit"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "children": [
+              {
+                "kind": "do",
+                "role": "body",
+                "span": {
+                  "start": {
+                    "line": 8,
+                    "col": 8,
+                    "offset": 253
+                  },
+                  "end": {
+                    "line": 10,
+                    "col": 2,
+                    "offset": 289
+                  }
+                },
+                "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e",
+                "effect": {
+                  "arity": 0,
+                  "a": "unit",
+                  "e": {
+                    "tags": []
+                  },
+                  "r": {
+                    "capabilities": [
+                      {
+                        "label": "out",
+                        "type": "{ printLine: (string -\u003e unit) }",
+                        "fields": [
+                          {
+                            "name": "printLine",
+                            "type": "string -\u003e unit",
+                            "params": ["string"],
+                            "result": "unit"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "step",
+                    "span": {
+                      "start": {
+                        "line": 9,
+                        "col": 3,
+                        "offset": 260
+                      },
+                      "end": {
+                        "line": 9,
+                        "col": 30,
+                        "offset": 287
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "call",
+                        "role": "value",
+                        "span": {
+                          "start": {
+                            "line": 9,
+                            "col": 3,
+                            "offset": 260
+                          },
+                          "end": {
+                            "line": 9,
+                            "col": 30,
+                            "offset": 287
+                          }
+                        },
+                        "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e",
+                        "effect": {
+                          "arity": 0,
+                          "a": "unit",
+                          "e": {
+                            "tags": []
+                          },
+                          "r": {
+                            "capabilities": [
+                              {
+                                "label": "out",
+                                "type": "{ printLine: (string -\u003e unit) }",
+                                "fields": [
+                                  {
+                                    "name": "printLine",
+                                    "type": "string -\u003e unit",
+                                    "params": ["string"],
+                                    "result": "unit"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "children": [
+                          {
+                            "kind": "service-read",
+                            "role": "function",
+                            "span": {
+                              "start": {
+                                "line": 9,
+                                "col": 3,
+                                "offset": 260
+                              },
+                              "end": {
+                                "line": 9,
+                                "col": 16,
+                                "offset": 273
+                              }
+                            },
+                            "text": "out.printLine",
+                            "type": "string -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
+                          },
+                          {
+                            "kind": "call",
+                            "role": "argument",
+                            "span": {
+                              "start": {
+                                "line": 9,
+                                "col": 17,
+                                "offset": 274
+                              },
+                              "end": {
+                                "line": 9,
+                                "col": 29,
+                                "offset": 286
+                              }
+                            },
+                            "type": "string",
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "function",
+                                "span": {
+                                  "start": {
+                                    "line": 9,
+                                    "col": 17,
+                                    "offset": 274
+                                  },
+                                  "end": {
+                                    "line": 9,
+                                    "col": 22,
+                                    "offset": 279
+                                  }
+                                },
+                                "text": "greet",
+                                "type": "string -\u003e string"
+                              },
+                              {
+                                "kind": "literal",
+                                "role": "argument",
+                                "span": {
+                                  "start": {
+                                    "line": 9,
+                                    "col": 23,
+                                    "offset": 280
+                                  },
+                                  "end": {
+                                    "line": 9,
+                                    "col": 28,
+                                    "offset": 285
+                                  }
+                                },
+                                "text": "Ada",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "name": "greet",
+          "type": "string -\u003e string",
+          "public": false,
+          "span": {
+            "start": {
+              "line": 6,
+              "col": 1,
+              "offset": 209
+            },
+            "end": {
+              "line": 6,
+              "col": 36,
+              "offset": 244
+            }
+          }
+        },
+        {
+          "name": "main",
+          "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e",
+          "public": false,
+          "span": {
+            "start": {
+              "line": 8,
+              "col": 1,
+              "offset": 246
+            },
+            "end": {
+              "line": 10,
+              "col": 2,
+              "offset": 289
+            }
+          },
+          "effect": {
+            "arity": 0,
+            "a": "unit",
+            "e": {
+              "tags": []
+            },
+            "r": {
+              "capabilities": [
+                {
+                  "label": "out",
+                  "type": "{ printLine: (string -\u003e unit) }",
+                  "fields": [
+                    {
+                      "name": "printLine",
+                      "type": "string -\u003e unit",
+                      "params": ["string"],
+                      "result": "unit"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "publicRow": {
+        "capabilities": []
+      },
+      "requirements": {
+        "capabilities": [
+          {
+            "label": "out",
+            "type": "{ printLine: (string -\u003e unit) }",
+            "fields": [
+              {
+                "name": "printLine",
+                "type": "string -\u003e unit",
+                "params": ["string"],
+                "result": "unit"
+              }
+            ]
+          }
+        ]
+      },
+      "emitted": "import { gen } from \"/quill-runtime/emitter.js\";\nimport { FlatMap, Run, Service, Succeed } from \"/quill-runtime/index.js\";\n\nexport const greet = (name) =\u003e \"Hello, \" + name;\n\nexport const main = gen(function* () {\n  return FlatMap(Service(\"out\"), ($cap) =\u003e Succeed($cap.printLine(greet(\"Ada\"))));\n});\n\nexport function run($host = new Map()) {\n  const $services = new Map($host);\n  const $missing = [\"out\"].filter(($label) =\u003e !$services.has($label));\n  if ($missing.length \u003e 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n  const $host0 = $services.get(\"out\");\n  $services.set(\"out\", { \"printLine\": ($a0) =\u003e $host0[\"printLine\"]($a0) });\n  return Run(main, $services);\n}\n",
+      "sourceMap": "{\"version\":3,\"sources\":[\"clean.quill\"],\"sourcesContent\":[\"-- The clean half of the parity fixtures: one service, one pure binding, one main. It\\n-- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.\\n\\nservice out : { printLine: string -\\u003e unit }\\n\\ngreet = (name) -\\u003e \\\"Hello, \\\" ++ name\\n\\nmain = do {\\n  out.printLine(greet(\\\"Ada\\\"))\\n}\\n\"],\"names\":[],\"mappings\":\";;;AAKA,+BAA+B;;AAE/B,oBACsB;SAApB,QAAA\"}"
+    }
+  ],
+  "diagnostics": []
+}

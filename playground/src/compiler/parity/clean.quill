@@ -1,0 +1,10 @@
+-- The clean half of the parity fixtures: one service, one pure binding, one main. It
+-- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.
+
+service out : { printLine: string -> unit }
+
+greet = (name) -> "Hello, " ++ name
+
+main = do {
+  out.printLine(greet("Ada"))
+}

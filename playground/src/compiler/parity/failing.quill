@@ -1,0 +1,4 @@
+-- The failing half of the parity fixtures: a parse error, so the Result carries one parse
+-- diagnostic and no emitted module. See wasm-parity.test.ts.
+
+x = = 1
