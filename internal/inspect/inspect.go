@@ -68,6 +68,9 @@ import (
 type Input struct {
 	Files   []SourceFile `json:"files"`
 	Runtime string       `json:"runtime"`
+	// Tests selects a test build: each file's emitted module also exports its
+	// test declarations (emit.EmitTestModule). A production build leaves it false.
+	Tests bool `json:"tests,omitempty"`
 }
 
 // SourceFile is one module's name and text.
@@ -98,7 +101,11 @@ type FileResult struct {
 // a Diagnostic in the Result, and a panic anywhere in the phases becomes one
 // too, so one bad input cannot end the process for its caller.
 func Compile(in Input) Result {
-	return recovered(in, compile)
+	result := recovered(in, compile)
+	for i := range result.Diagnostics {
+		result.Diagnostics[i].Text = Render(result.Diagnostics[i:i+1], in.Files)
+	}
+	return result
 }
 
 // recovered runs one compile step and turns a panic into a Result. It takes the
@@ -175,7 +182,12 @@ func compile(in Input) Result {
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {
-			module := emit.EmitModule(program, in.Runtime, emit.Origin{Name: file.Name, Source: in.Files[i].Source, Declarations: spans})
+			origin := emit.Origin{Name: file.Name, Source: in.Files[i].Source, Declarations: spans}
+			emitModule := emit.EmitModule
+			if in.Tests {
+				emitModule = emit.EmitTestModule
+			}
+			module := emitModule(program, in.Runtime, origin)
 			fr.Emitted = module.JS
 			fr.SourceMap = module.Map.JSON()
 		}

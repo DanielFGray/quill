@@ -1,0 +1,5 @@
+-- A test file with one failing test. quill test prints its message and exits 1.
+double = (n) -> n + n
+
+test "double doubles" = expect(double(2) == 4)
+test "double triples by mistake" = expect(double(3) == 8)

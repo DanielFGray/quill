@@ -79,6 +79,7 @@ export const Diagnostic = Schema.Struct({
   file: Schema.String,
   span: Span,
   message: Schema.String,
+  text: Schema.String,
   left: Schema.optionalKey(Schema.String),
   right: Schema.optionalKey(Schema.String),
 });

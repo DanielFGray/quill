@@ -41,7 +41,7 @@ func (r *recognizer) ends(n *ebnf, pos int) uint64 {
 		return 0
 	case ebnfRef:
 		if tokenClasses[n.text] {
-			if pos < len(r.tokens) && r.tokens[pos] == classToken(n.text) {
+			if pos < len(r.tokens) && r.matchesClass(n.text, r.tokens[pos]) {
 				return 1 << uint(pos+1)
 			}
 			return 0
@@ -89,6 +89,16 @@ func (r *recognizer) ends(n *ebnf, pos int) uint64 {
 		}
 		return cur
 	}
+}
+
+// matchesClass reports whether a token is an instance of a token class. A
+// contextual word is a LowerName too: `test` names a value wherever a LowerName
+// is allowed, and the grammar says so with "test"~ (doc/grammar.md, legend).
+func (r *recognizer) matchesClass(class, token string) bool {
+	if token == classToken(class) {
+		return true
+	}
+	return class == "LowerName" && r.doc.contextual[token]
 }
 
 // shortest returns the shortest token string a node derives. It builds the host

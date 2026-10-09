@@ -59,6 +59,15 @@ type MainDecl struct {
 	Constraints []ProtocolConstraint
 	Body        Expr
 }
+
+// TestDecl is P17e: `test "name" = body`. The body is an Effect whose requirements
+// are empty and whose value is unit (S24). The declaration binds no name, so no
+// other declaration can refer to it, and a production build emits none of it.
+type TestDecl struct {
+	Span Span
+	Name string
+	Body Expr
+}
 type TypeSig struct {
 	Span        Span
 	Public      bool
@@ -272,6 +281,7 @@ type TypeField struct {
 func (*ValueDecl) declaration()          {}
 func (*RecDecl) declaration()            {}
 func (*MainDecl) declaration()           {}
+func (*TestDecl) declaration()           {}
 func (*TypeSig) declaration()            {}
 func (*ServiceDecl) declaration()        {}
 func (*TypeDecl) declaration()           {}

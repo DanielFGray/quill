@@ -32,6 +32,9 @@ type ebnf struct {
 	kind  ebnfKind
 	text  string // the literal, or the name a ref points at
 	items []*ebnf
+	// contextual marks a literal written "word"~: the word is a keyword where the
+	// grammar puts it, and also a LowerName everywhere a LowerName is allowed.
+	contextual bool
 	// novel marks a node a mutation added: every derivation through it is a
 	// derivation the original grammar did not have.
 	novel bool
@@ -51,6 +54,8 @@ type grammarDoc struct {
 	rules map[string]*ebnf  // by nonterminal name
 	ids   map[string]string // nonterminal name -> production ID
 	order []string          // nonterminal names in document order
+	// contextual holds every word written "word"~ anywhere in the grammar.
+	contextual map[string]bool
 }
 
 func loadGrammar(t testing.TB) *grammarDoc {
@@ -60,7 +65,7 @@ func loadGrammar(t testing.TB) *grammarDoc {
 		t.Fatal(err)
 	}
 	lines := strings.Split(string(document), "\n")
-	doc := &grammarDoc{rules: map[string]*ebnf{}, ids: map[string]string{}}
+	doc := &grammarDoc{rules: map[string]*ebnf{}, ids: map[string]string{}, contextual: map[string]bool{}}
 	for i := 0; i < len(lines); i++ {
 		id, ok := productionID(lines[i])
 		if !ok || proseProductions[id] {
@@ -86,6 +91,9 @@ func loadGrammar(t testing.TB) *grammarDoc {
 			if n.kind == ebnfRef && !tokenClasses[n.text] && doc.rules[n.text] == nil {
 				t.Fatalf("%s refers to %s, which the grammar reader does not define", doc.ids[name], n.text)
 			}
+			if n.kind == ebnfLit && n.contextual {
+				doc.contextual[n.text] = true
+			}
 		})
 	}
 	return doc
@@ -101,7 +109,7 @@ func walkEBNF(n *ebnf, visit func(*ebnf)) {
 // cloneEBNF copies a tree and returns the old-to-new node map, so a mutation can
 // be applied at the copy of a site found in the original.
 func cloneEBNF(n *ebnf, mapping map[*ebnf]*ebnf) *ebnf {
-	c := &ebnf{kind: n.kind, text: n.text, novel: n.novel, skipNovel: n.skipNovel}
+	c := &ebnf{kind: n.kind, text: n.text, contextual: n.contextual, novel: n.novel, skipNovel: n.skipNovel}
 	for _, item := range n.items {
 		c.items = append(c.items, cloneEBNF(item, mapping))
 	}
@@ -112,6 +120,9 @@ func cloneEBNF(n *ebnf, mapping map[*ebnf]*ebnf) *ebnf {
 func (n *ebnf) String() string {
 	switch n.kind {
 	case ebnfLit:
+		if n.contextual {
+			return `"` + n.text + `"~`
+		}
 		return `"` + n.text + `"`
 	case ebnfRef:
 		return n.text
@@ -149,7 +160,7 @@ func parseEBNF(body string) (*ebnf, error) {
 			}
 			tokens = append(tokens, ebnfToken{'q', body[i+1 : i+1+end]})
 			i += end + 2
-		case strings.ContainsRune("|{}[]()", rune(c)):
+		case strings.ContainsRune("|{}[]()~", rune(c)):
 			tokens = append(tokens, ebnfToken{'p', string(c)})
 			i++
 		case c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z':
@@ -212,7 +223,12 @@ func (p *ebnfParser) sequence() (*ebnf, error) {
 		p.pos++
 		switch {
 		case tok.kind == 'q':
-			items = append(items, &ebnf{kind: ebnfLit, text: tok.text})
+			lit := &ebnf{kind: ebnfLit, text: tok.text}
+			if p.peekPunct("~") {
+				p.pos++
+				lit.contextual = true
+			}
+			items = append(items, lit)
 		case tok.kind == 'i':
 			items = append(items, &ebnf{kind: ebnfRef, text: tok.text})
 		default:

@@ -70,6 +70,7 @@ const (
 	OkIntrinsic
 	ErrIntrinsic
 	AcquireReleaseIntrinsic
+	ExpectIntrinsic
 )
 
 const coreModule = "<core>"
@@ -79,6 +80,7 @@ var (
 	coreErr            = DeclarationID{Module: coreModule, Name: "err"}
 	coreProof          = DeclarationID{Module: coreModule, Name: "proof"}
 	coreAcquireRelease = DeclarationID{Module: coreModule, Name: "acquireRelease"}
+	coreExpect         = DeclarationID{Module: coreModule, Name: "expect"}
 )
 
 var (
@@ -229,6 +231,15 @@ type Binding struct {
 	Dictionaries []types.Predicate
 }
 
+// Test is one checked P17e declaration. Value is an Effect with empty
+// requirements and a unit value (S24). A production build never emits it; a test
+// build emits it as an exported Effect the runner executes.
+type Test struct {
+	Name  string
+	Type  types.Type
+	Value Expr
+}
+
 // ImportRef records one P19b for the emitter.
 type ImportRef struct {
 	Path  string // resolved module path (File.Name of the target)
@@ -240,7 +251,10 @@ type Program struct {
 	Bindings        []Binding
 	Implementations []CheckedImplementation
 	Main            *Binding
-	Order           [][]string
+	// Tests are the file's test declarations, in source order. They bind no name,
+	// so no binding refers to them, and Order does not hold them.
+	Tests []Test
+	Order [][]string
 	// BoundedGroups maps every member of a `let bounded` recursive group to true.
 	// The checker verified the promise for these groups and rejects the ones that
 	// cannot hold it, so the emitter runs them as one driver loop and must not
@@ -1417,7 +1431,7 @@ func (c *Checker) installPreludeBuiltins() {
 		id := DeclarationID{Module: coreModule, Name: name}
 		c.identities[name] = id
 	}
-	for _, name := range []string{"ok", "err", "acquireRelease"} {
+	for _, name := range []string{"ok", "err", "acquireRelease", "expect"} {
 		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}
 	refParameter := types.Param{}
@@ -1901,8 +1915,15 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
 	}
 	c.auditResidualTypes(file, program)
-	c.rangePositions(program)
 	c.auditBounded(file, program)
+	// Tests come after the production audits, so a test body cannot be the use
+	// that decides a production type the audit should have reported.
+	for _, d := range file.Declarations {
+		if test, ok := d.(*syntax.TestDecl); ok {
+			program.Tests = append(program.Tests, c.checkTest(test))
+		}
+	}
+	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
@@ -1913,6 +1934,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
+	}
+	for i := range program.Tests {
+		c.resolveTypes(program.Tests[i].Value)
+		c.elaborateDictionaries(program.Tests[i].Value, nil)
 	}
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
@@ -1938,6 +1963,23 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
 	return program, c.diagnostics
+}
+
+// checkTest infers one test body against Effect<{}, E, unit> (S24). The requirement
+// record is closed and empty, so a service the body needs and no provide supplies
+// fails to unify here, where the test is written, and not when the runner runs it.
+func (c *Checker) checkTest(d *syntax.TestDecl) Test {
+	c.activePredicates = nil
+	t := types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), types.Unit)
+	c.currentBindingName = d.Name
+	e := c.inferExpected(d.Body, nil, t)
+	c.currentBindingName = ""
+	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
+	c.closeEffects(d.Span, d.Name, t)
+	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
+		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
+	}
+	return Test{Name: d.Name, Type: c.u.Resolve(t), Value: e}
 }
 
 // hostContract is what main still needs after every provide around it and
@@ -2311,14 +2353,34 @@ func isSeqFold(program *Program, call *Call) bool {
 	return ok && base.Declaration == CoreSeqDeclarationID && sel.Field == "fold"
 }
 
-// walkChecked visits every node of every binding and method value, with its
-// parent, in the order the checker built them.
-func walkChecked(program *Program, visit func(Expr, Expr)) {
-	for _, binding := range program.Bindings {
-		walkExpr(binding.Value, nil, visit)
+// expressionRoots lists every expression the program owns: bindings, main, each
+// implementation's methods, and each test. A whole-program walk takes its roots
+// from here, so a new kind of expression declaration is walked when it is added
+// here, and cannot be skipped by a rule that walks only some of them.
+func (p *Program) expressionRoots() []Expr {
+	var roots []Expr
+	for _, binding := range p.Bindings {
+		roots = append(roots, binding.Value)
 	}
-	if program.Main != nil {
-		walkExpr(program.Main.Value, nil, visit)
+	if p.Main != nil {
+		roots = append(roots, p.Main.Value)
+	}
+	for _, implementation := range p.Implementations {
+		for _, method := range implementation.Methods {
+			roots = append(roots, method.Value)
+		}
+	}
+	for _, test := range p.Tests {
+		roots = append(roots, test.Value)
+	}
+	return roots
+}
+
+// walkChecked visits every node of every expression root, with its parent, in
+// the order the checker built them.
+func walkChecked(program *Program, visit func(Expr, Expr)) {
+	for _, root := range program.expressionRoots() {
+		walkExpr(root, nil, visit)
 	}
 }
 
@@ -3013,6 +3075,37 @@ func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding
 	return c.identities[name.Text] == coreErr
 }
 
+// isBuiltinExpectCall reports whether fn names the core expect. A local binding
+// of the same name shadows it, as it does for ok and err.
+func (c *Checker) isBuiltinExpectCall(fn syntax.Expr, local map[string]localBinding) bool {
+	name, ok := fn.(*syntax.Name)
+	if !ok {
+		return false
+	}
+	if _, shadowed := local[name.Text]; shadowed {
+		return false
+	}
+	return c.identities[name.Text] == coreExpect
+}
+
+// expectCall checks expect(c) (S25). The condition is a bool. The call's
+// requirements are empty and its error row holds ExpectFailed, whose message is
+// the condition's source text, so a failing test names the claim that broke.
+func (c *Checker) expectCall(n *syntax.Call, local map[string]localBinding) Expr {
+	if len(n.Arguments) != 1 {
+		c.report(n.Span, "expect", "S25: expect takes one bool argument", nil, nil)
+		return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: c.freshType()}, Text: "expect"}
+	}
+	condition := n.Arguments[0]
+	arg := c.infer(condition, local)
+	c.unify(condition.Info().Span, "expect", types.Bool, arg.Info().Type)
+	info := func(t types.Type) ExprInfo { return ExprInfo{Span: n.Span, Type: t} }
+	message := &Literal{ExprInfo: info(types.String), Value: "expect(" + c.sourceSlice(condition.Info().Span) + ") failed"}
+	fn := &Name{ExprInfo: info(c.freshType()), Text: "expect", Declaration: coreExpect, Intrinsic: ExpectIntrinsic}
+	failure := types.Case("ExpectFailed", types.Apply{Con: types.NewCon("ExpectFailed")}, c.freshRow())
+	return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), failure, types.Unit)), Function: fn, Arguments: []Expr{arg, message}}
+}
+
 func intrinsicFor(id DeclarationID) Intrinsic {
 	switch id {
 	case coreOK:
@@ -3211,6 +3304,10 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 			c.report(n.Span, n.Text, "err-as-a-value: err can only be called directly as err(error)", nil, nil)
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
+		if declaration == coreExpect {
+			c.report(n.Span, n.Text, "expect-as-a-value: expect can only be called directly as expect(condition)", nil, nil)
+			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
+		}
 		if t, ok := c.env[n.Text]; ok {
 			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
 				instance := c.u.InstantiateQualified(scheme)
@@ -3251,6 +3348,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding) Expr {
 		c.bounds = priorBounds
 		return &Lambda{ExprInfo: info(types.NamedFunction(parameterTypes, names, body.Info().Type)), Parameters: names, Body: body}
 	case *syntax.Call:
+		if c.isBuiltinExpectCall(n.Function, local) {
+			return c.expectCall(n, local)
+		}
 		if c.isBuiltinErrCall(n.Function, local) && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local)
 			argType := c.u.Resolve(arg.Info().Type)

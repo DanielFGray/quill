@@ -26,6 +26,7 @@ type Diagnostic struct {
 	File    string `json:"file"`
 	Span    Span   `json:"span"`
 	Message string `json:"message"`
+	Text    string `json:"text"`
 	Left    string `json:"left,omitempty"`
 	Right   string `json:"right,omitempty"`
 }

@@ -13,8 +13,14 @@ import foreign js global {
   ok : a -> Effect<{}, never, a>,
   -- The foreign grammar requires a signature and err has no first-class type.
   err : unit,
+  -- expect has no first-class type either: a call is checked as a test assertion
+  -- (S25), and the core name carries its identity.
+  expect : unit,
   proof : unit,
   effect acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a>
 }
 
 error JsError { name: string, message: string, stack: string, original: Unknown }
+
+-- The typed failure of a false expect(c) (S25). It names the claim that broke.
+error ExpectFailed { message: string }

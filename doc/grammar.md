@@ -14,6 +14,11 @@ Numbering used here: `P` is a syntactic production, `S` is a static rule the
 checker applies, `F` is a form the compiler derives. A `D` number is a decision in
 the design record, `doc/design.md`.
 
+A quoted word followed by `~` is a contextual word: the grammar reads it as a
+keyword where it stands, and it is also a LowerName everywhere a LowerName is
+allowed. `"test"~` is the only one. The mark is for the test harness, which must
+not treat a valid name as an invalid input.
+
 Production numbers are stable labels, not reading order. The lexical block is
 P1-P10, declarations P11-P19, types P20-P29, expressions P30-P50. P51 names the
 fixed core module. Types are
@@ -234,7 +239,7 @@ Two consequences, and both shrink the grammar instead of growing it:
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
-                    | RecDecl | BoundedDecl
+                    | RecDecl | BoundedDecl | TestDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
@@ -259,6 +264,7 @@ P17a TypeSig       ::= [ "pub" ] LowerName Annotation
 P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
 P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
 P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Expr
+P17e TestDecl      ::= "test"~ StringLit "=" Expr
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName ":" Expr
@@ -1004,6 +1010,7 @@ P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 | `core.quill` | the fixed core declarations | embedded by the compiler; names resolve by declaration identity |
 | `ok` | `a -> Effect<{}, never, a>` | lifts a value |
 | `err` | no first-class type | a direct call infers the typed failure from its argument |
+| `expect` | no first-class type | `expect(c)` with `c: bool` has type `Effect<{}, ExpectFailed, unit>`; see S25 |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
 | `/` | `(float, float) -> float` | no integer division; `div` is not in this grammar |
 | `++` | `(string, string) -> string` | |
@@ -1266,6 +1273,16 @@ S23  An Option in a foreign member's signature is allowed only as the member's o
      A NESTED `Option<Option<a>>` is refused by the same rule, because a host
      answer cannot distinguish "absent" from "a value that is itself absent". That
      is the reason design.md#nullable-option keeps Option tagged rather than a nullable value.
+S24  A test declaration's body is an Effect whose requirements R are the empty
+     record and whose value is unit. Its error row E is any row. `quill test`
+     runs each test with no host, so a service the body needs and no `provide`
+     supplies is refused at the test, not left to fail when it runs.
+S25  `expect(c)` takes one argument, a bool. Its type is Effect<{}, ExpectFailed,
+     unit>, where ExpectFailed is a core error with one field, `message: string`.
+     The message is the source text of c, written `expect(<text>) failed`, so a
+     failing test names the claim that broke. `expect` is a call only: a bare
+     `expect` with no call is refused. A local binding named `expect` shadows
+     the builtin, as it does for `ok` and `err`.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -1637,3 +1654,62 @@ closing `)` is immediately followed by `=>`. `(Foldable<f>) -> x` and
 production: P43 already parses a name followed by field access. The checker
 uses a local value before a service label, and uses ordinary record selection
 when neither applies.
+
+## 19. Derivation record: `test` declarations and `expect`
+
+Checked before applying P17e, against the grammar as it stood. The form is
+`test "name" = Expr`, a declaration whose name is a string. Its first two tokens
+are a LowerName spelled `test` and a StringLit, the same contextual word the
+`foreign` form uses (P19d), so `test` is not a reserved word.
+
+### Witness and derivation
+
+Witness: `test "alerts post" = ok(1)`
+
+1. P11 File → P12 Decl → P17e TestDecl.
+2. P17e reads the LowerName `test`, then StringLit `"alerts post"` (P6), then `=`.
+3. Expr → `ok(1)`, by the existing expression productions.
+
+Termination: P17e recurses into Expr only, as P17 does, so the nesting bound is
+the one the expression parser already has. P17e adds no production that reaches
+Decl again.
+
+### Why the witness selects P17e and nothing else
+
+P17 ValueDecl and P17a TypeSig each need LowerName followed by `=` or `:`. The
+second token here is a StringLit, so neither derives the witness. The other
+alternatives of P12 begin with a reserved word, and P17e is the only one that
+begins LowerName StringLit.
+
+The reverse case is also unchanged: `test = 1` and `test: int` still derive P17
+and P17a, because `=` and `:` are not StringLit. A name `test` used as a value
+needs no escape. An expression never starts a declaration, so `test "x"` in
+expression position is not a new derivation: a call still needs parentheses.
+
+### Why `test` is marked `"test"~`
+
+The mark records what the grammar already says: `test` is a LowerName, so
+`test = 1` derives P17 with the name `test`. Without the mark, the grammar
+would present `test` as a reserved word, and the derivation check would reject
+the valid declaration `test = 1`. The mark is read by the test harness only;
+the parser does not use it.
+
+### `pub` is refused
+
+A test is not exported. Its name is a string, so no other file can name it, and a
+`pub` prefix on it has nothing to export. The parser refuses `pub test`, as it
+refuses `pub main` (P17b).
+
+### `expect(c)` is not a production
+
+`expect` is an ordinary LowerName call (P43 with one argument, P44 name). The
+grammar gains no production for it. Its meaning is a static rule, S25, and its
+row in the builtins table. Its message is derived from the source span of `c`,
+so the grammar needs no string argument.
+
+### What this does not break
+
+Every existing declaration keeps its derivation. Section 3's P12 gains one
+alternative, and no existing witness reaches it. The `test` form has no
+recursive alternative and no `pub` variant, so the oracle in
+`internal/syntax/grammar_oracle_test.go` finds no new ambiguity with P17 or P17a.

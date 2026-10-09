@@ -32,16 +32,24 @@ type Module struct {
 // one JavaScript call. Top-level bindings are plain exported consts in
 // the hazard order the checker's Program.Order carries (design.md#top-level-order): no IIFE.
 func Emit(program *checker.Program, runtimeSpecifier string) string {
-	return emit(program, runtimeSpecifier, nil).JS
+	return emit(program, runtimeSpecifier, nil, false).JS
 }
 
 // EmitModule is Emit with a source map. The JavaScript is the same text Emit
 // returns: the map is a separate output, and recording it adds nothing to the code.
+// A production build never emits the program's tests.
 func EmitModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
-	return emit(program, runtimeSpecifier, &origin)
+	return emit(program, runtimeSpecifier, &origin, false)
 }
 
-func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Module {
+// EmitTestModule is EmitModule for a test build. The module also exports each
+// test as an Effect, and `$tests` lists them in source order as { name, effect }
+// for the runner.
+func EmitTestModule(program *checker.Program, runtimeSpecifier string, origin Origin) Module {
+	return emit(program, runtimeSpecifier, &origin, true)
+}
+
+func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, withTests bool) Module {
 	e := &emitter{
 		runtime:           runtimeSpecifier,
 		locals:            map[string]bool{},
@@ -53,7 +61,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin) Mod
 		w:                 newWriter(origin),
 	}
 	e.linear = analyzeLinear(program)
-	e.file(program)
+	e.file(program, withTests)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap()}
 }
 
@@ -357,7 +365,7 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 	}
 }
 
-func (e *emitter) file(program *checker.Program) {
+func (e *emitter) file(program *checker.Program, withTests bool) {
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	for _, bind := range program.Bindings {
 		e.topLevel[bind.Name] = true
@@ -426,6 +434,9 @@ func (e *emitter) file(program *checker.Program) {
 				e.str(text)
 			}
 		}
+	}
+	if withTests {
+		e.emitTests(program.Tests)
 	}
 	if program.Main != nil {
 		e.str("\n")
@@ -615,6 +626,24 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 	saved.appendMarksFrom(e.w, saved.line)
 	e.w = saved
 	return text
+}
+
+// emitTests writes each test as `export const $testN = <effect>`, then the list
+// `$tests` the runner reads, in source order. A Quill name cannot start with `$`,
+// so these names never collide with a binding of the program.
+func (e *emitter) emitTests(tests []checker.Test) {
+	entries := make([]string, len(tests))
+	for i, test := range tests {
+		name := "$test" + strconv.Itoa(i)
+		e.str("\n")
+		e.str(e.bindingText(checker.Binding{Name: name, Type: test.Type, Value: test.Value}))
+		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
+	}
+	e.str("\nexport const $tests = [\n")
+	for _, entry := range entries {
+		e.str(entry)
+	}
+	e.str("];\n")
 }
 
 // binding emits `export const name = <expr>;`. A call initializer carries the
@@ -2087,6 +2116,14 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 		if len(args) == 2 {
 			values := e.callArgs(args, stmts)
 			return e.use("AcquireRelease") + "(" + values[0] + ", " + values[1] + ")", true
+		}
+	case checker.ExpectIntrinsic:
+		// args are the condition and its message (S25). The failure is the
+		// ExpectFailed case of the error row, shaped as every tagged error is.
+		if len(args) == 2 {
+			values := e.callArgs(args, stmts)
+			return "(" + values[0] + " ? " + e.marked(e.use("Succeed"), call) + "(null) : " +
+				e.marked(e.use("Fail"), call) + "({ _tag: \"ExpectFailed\", message: " + values[1] + " }))", true
 		}
 	}
 	return "", false

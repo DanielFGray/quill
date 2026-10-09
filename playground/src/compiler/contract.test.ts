@@ -6,6 +6,10 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { Response } from "./contract";
 
+const crashMessage =
+  "the compiler crashed: the emitter fell over\n\ngoroutine 1 [running]:\n" +
+  "inspect.compile()\n\tquill/internal/inspect/inspect.go:103 +0x1e2\n";
+
 const crashed = {
   files: [
     { name: "lib.quill", bindings: [] },
@@ -16,9 +20,8 @@ const crashed = {
       phase: "internal",
       file: "",
       span: { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 0, offset: 0 } },
-      message:
-        "the compiler crashed: the emitter fell over\n\ngoroutine 1 [running]:\n" +
-        "inspect.compile()\n\tquill/internal/inspect/inspect.go:103 +0x1e2\n",
+      message: crashMessage,
+      text: `:0:0: ${crashMessage}`,
     },
   ],
 };
@@ -38,6 +41,7 @@ describe("contract", () => {
     expect(crash?.file).toBe("");
     expect(crash?.span.start).toEqual({ line: 0, col: 0, offset: 0 });
     expect(crash?.message).toContain("the compiler crashed:");
+    expect(crash?.text).toBe(`:0:0: ${crashMessage}`);
     expect(response.files.map((f) => f.name)).toEqual(["lib.quill", "app.quill"]);
     for (const file of response.files) {
       expect(file.bindings).toEqual([]);

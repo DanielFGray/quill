@@ -1,0 +1,152 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The runner's output is one line per test, and the exit status is 1 exactly when
+// a test fails. These run the real runtime under node, so they skip without node,
+// as the other node tests do.
+const runtimePath = "../../runtime/js/index.js"
+
+func requireNode(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node is not on the PATH; quill test runs the tests under node")
+	}
+}
+
+func TestRunTestsPassingFile(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{"../../program/tests/arithmetic.quill"}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 {
+		t.Fatalf("status %d, want 0; output:\n%s", status, out.String())
+	}
+	for _, want := range []string{
+		"ok arithmetic.quill: double doubles\n",
+		"ok arithmetic.quill: double of zero is zero\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q; output:\n%s", want, out.String())
+		}
+	}
+	// One entry prints no path header: its output is the test lines alone.
+	if strings.HasPrefix(out.String(), "== ") {
+		t.Errorf("a single entry printed a path header; output:\n%s", out.String())
+	}
+}
+
+func TestRunTestsFailingFilePrintsItsMessage(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{"../../program/tests/broken.quill"}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 1 {
+		t.Fatalf("status %d, want 1; output:\n%s", status, out.String())
+	}
+	want := "FAIL broken.quill: double triples by mistake: expect(double(3) == 8) failed\n"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks %q; output:\n%s", want, out.String())
+	}
+	if !strings.Contains(out.String(), "ok broken.quill: double doubles\n") {
+		t.Errorf("the passing test in the same file did not print ok; output:\n%s", out.String())
+	}
+}
+
+// Two entries with one file name in different directories are two programs: both
+// run, and the output names each path before its lines. Before entries were
+// loaded separately, the second one's output replaced the first's.
+func TestRunTestsKeepsSameNamedEntriesApart(t *testing.T) {
+	requireNode(t)
+	dir := t.TempDir()
+	first := filepath.Join(dir, "a", "t.quill")
+	second := filepath.Join(dir, "b", "t.quill")
+	for path, source := range map[string]string{
+		first:  "test \"from a\" = expect(1 == 1)\n",
+		second: "test \"from b\" = expect(1 == 2)\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	status, err := runTests([]string{first, second}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 1 {
+		t.Fatalf("status %d, want 1; output:\n%s", status, out.String())
+	}
+	for _, want := range []string{
+		"== " + first + "\nok t.quill: from a\n",
+		"== " + second + "\nFAIL t.quill: from b: expect(1 == 2) failed\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q; output:\n%s", want, out.String())
+		}
+	}
+}
+
+// An entry given twice runs once.
+func TestRunTestsRunsARepeatedEntryOnce(t *testing.T) {
+	requireNode(t)
+	entry := "../../program/tests/arithmetic.quill"
+	var out bytes.Buffer
+	if _, err := runTests([]string{entry, entry}, runtimePath, &out); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "ok arithmetic.quill: double doubles\n"); n != 1 {
+		t.Fatalf("the first test ran %d times, want 1; output:\n%s", n, out.String())
+	}
+}
+
+// check prints a path header only when it is given several entries, so one
+// file's diagnostics read as they did before entries were checked separately.
+func TestCheckHeaderAppearsOnlyForSeveralEntries(t *testing.T) {
+	dir := t.TempDir()
+	one := filepath.Join(dir, "a", "bad.quill")
+	two := filepath.Join(dir, "b", "bad.quill")
+	for _, path := range []string{one, two} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("main = ok(missing)\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	single := check([]string{one}, false)
+	if single == nil || strings.HasPrefix(single.Error(), "== ") {
+		t.Fatalf("one entry: want diagnostics without a header, got %v", single)
+	}
+	both := check([]string{one, two}, false)
+	for _, want := range []string{"== " + one + "\n", "== " + two + "\n"} {
+		if both == nil || !strings.Contains(both.Error(), want) {
+			t.Errorf("two entries: output lacks header %q; got %v", want, both)
+		}
+	}
+}
+
+// A file that does not check runs no test: the compile error is returned.
+func TestRunTestsRefusesMissingEntry(t *testing.T) {
+	var out bytes.Buffer
+	if _, err := runTests([]string{"../../program/tests/does-not-exist.quill"}, runtimePath, &out); err == nil {
+		t.Fatal("a missing entry ran")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("a missing entry printed output: %s", out.String())
+	}
+}

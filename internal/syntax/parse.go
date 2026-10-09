@@ -154,6 +154,12 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		}
 		return p.readValueDecl(false, pubTok)
 	case LowerName:
+		if isTestHead(start, p.peek(1)) {
+			if public {
+				return nil, p.fail("P17e TestDecl", "test cannot be marked pub")
+			}
+			return p.readTestDecl()
+		}
 		return p.readValueDecl(public, pubTok)
 	case Let:
 		return p.readRecDecl(public, pubTok)
@@ -162,6 +168,30 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		return nil, p.fail("P12 Decl", "pub must precede a service, type, error, signature, value, let rec or let bounded declaration")
 	}
 	return nil, p.fail("P12 Decl", "start an import, service, type, error, signature, main, value, let rec or let bounded declaration")
+}
+
+// isTestHead reports whether a LowerName token starts P17e. The word is read by
+// its spelling and the StringLit after it: a ValueDecl or TypeSig needs `=` or
+// `:` there, so `test "name"` cannot be a value named test.
+func isTestHead(word, next Token) bool {
+	return word.Text == testKeyword && next.Kind == StringLit
+}
+
+// P17e TestDecl. The name is read the way P19b reads its path.
+func (p *parser) readTestDecl() (Decl, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(StringLit, "P17e TestDecl")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(Assign, "P17e TestDecl"); err != nil {
+		return nil, err
+	}
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &TestDecl{Span: p.span(start), Name: escapes.Replace(name.Text[1 : len(name.Text)-1]), Body: body}, nil
 }
 
 // P19b ImportDecl.
@@ -214,6 +244,10 @@ func (p *parser) readImportName() (ImportedName, *Diagnostic) {
 // followed by the member's own name. A program may still name a value `global`;
 // that name is read as a name wherever a name is expected, and as the keyword
 // only in this one place.
+// testKeyword is the word P17e reads. It is a LowerName token, so a program may
+// still name a value `test`; the StringLit after it selects the declaration.
+const testKeyword = "test"
+
 const (
 	foreignKeyword  = "foreign"
 	globalKeyword   = "global"
@@ -2119,7 +2153,7 @@ func (p *parser) declarationHead() bool {
 	case Service, Type, Error, Main, Let, Import, Pub:
 		return true
 	case LowerName:
-		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon
+		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon || isTestHead(p.token(), p.peek(1))
 	}
 	return false
 }

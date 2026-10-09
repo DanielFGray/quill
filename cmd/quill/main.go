@@ -2,6 +2,7 @@
 //
 //	quill build -runtime <specifier> [-o dir] entry.quill
 //	quill check [-json] <entry.quill>...
+//	quill test -runtime <path> <entry.quill>...
 //
 // It compiles the entry and every module it imports, found by file name beside
 // it, and writes <name>.js and <name>.js.map for each into the output directory.
@@ -24,9 +25,24 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check") {
-		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] entry.quill | quill check [-json] <entry.quill>...")
+	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test") {
+		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>...")
 		os.Exit(2)
+	}
+	if os.Args[1] == "test" {
+		flags := flag.NewFlagSet("test", flag.ExitOnError)
+		runtime := flags.String("runtime", "", "the runtime module the tests import, as a path (required)")
+		_ = flags.Parse(os.Args[2:])
+		if *runtime == "" || flags.NArg() == 0 {
+			fmt.Fprintln(os.Stderr, "usage: quill test -runtime <path> <entry.quill>...")
+			os.Exit(2)
+		}
+		status, err := runTests(flags.Args(), *runtime, os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(status)
 	}
 	if os.Args[1] == "check" {
 		flags := flag.NewFlagSet("check", flag.ExitOnError)
@@ -63,7 +79,7 @@ func build(entry, runtime, out string) error {
 	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime})
 	if len(result.Diagnostics) > 0 {
-		return fmt.Errorf("%s", formatDiagnostics(result.Diagnostics, files))
+		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
@@ -83,51 +99,55 @@ func build(entry, runtime, out string) error {
 	return nil
 }
 
+// check compiles each entry as its own program and reports the diagnostics of the
+// entries that fail. With several entries, text output starts each failing entry
+// with its path. JSON output is one array of every entry's diagnostics.
 func check(entries []string, jsonOutput bool) error {
-	var files []inspect.SourceFile
+	entries = uniqueEntries(entries)
+	var failed []inspect.Diagnostic
+	var text strings.Builder
 	for _, entry := range entries {
-		loaded, err := withImports(entry)
+		files, err := withImports(entry)
 		if err != nil {
 			return err
 		}
-		files = append(files, loaded...)
+		result := inspect.Compile(inspect.Input{Files: files})
+		if len(result.Diagnostics) == 0 {
+			continue
+		}
+		failed = append(failed, result.Diagnostics...)
+		if len(entries) > 1 {
+			fmt.Fprintf(&text, "== %s\n", entry)
+		}
+		fmt.Fprintf(&text, "%s\n", inspect.Render(result.Diagnostics, files))
 	}
-	result := inspect.Compile(inspect.Input{Files: files})
-	if len(result.Diagnostics) == 0 {
+	if len(failed) == 0 {
 		return nil
 	}
 	if jsonOutput {
-		data, err := json.MarshalIndent(result.Diagnostics, "", "  ")
+		data, err := json.Marshal(failed)
 		if err != nil {
 			return err
 		}
 		return fmt.Errorf("%s", data)
 	}
-	return fmt.Errorf("%s", formatDiagnostics(result.Diagnostics, files))
+	return fmt.Errorf("%s", strings.TrimSuffix(text.String(), "\n"))
 }
 
-func formatDiagnostics(diagnostics []inspect.Diagnostic, files []inspect.SourceFile) string {
-	sources := make(map[string]string, len(files))
-	for _, file := range files {
-		sources[file.Name] = file.Source
-	}
-	blocks := make([]string, 0, len(diagnostics))
-	for _, d := range diagnostics {
-		block := fmt.Sprintf("%s:%d:%d: %s", d.File, d.Span.Start.Line, d.Span.Start.Col, d.Message)
-		if source, ok := sources[d.File]; ok {
-			lines := strings.Split(source, "\n")
-			if line := d.Span.Start.Line; line > 0 && line <= len(lines) {
-				text := lines[line-1]
-				width := d.Span.End.Col - d.Span.Start.Col
-				if width < 1 {
-					width = 1
-				}
-				block += fmt.Sprintf("\n%s\n%s%s", text, strings.Repeat(" ", max(0, d.Span.Start.Col-1)), strings.Repeat("^", width))
-			}
+// uniqueEntries drops an entry given twice, by its cleaned path, so one file
+// runs or is reported once.
+func uniqueEntries(entries []string) []string {
+	seen := map[string]bool{}
+	var unique []string
+	for _, entry := range entries {
+		clean := filepath.Clean(entry)
+		if seen[clean] {
+			continue
 		}
-		blocks = append(blocks, block)
+		seen[clean] = true
+		unique = append(unique, entry)
 	}
-	return strings.Join(blocks, "\n\n")
+	return unique
 }
 
 // withImports reads the entry and, transitively, every module it imports. The
