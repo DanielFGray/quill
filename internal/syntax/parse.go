@@ -2266,7 +2266,16 @@ func (p *parser) match(kind Kind) bool {
 }
 func (p *parser) expect(kind Kind, production string) (Token, *Diagnostic) {
 	if p.token().Kind != kind {
-		return Token{}, p.fail(production, "use "+kind.String()+" here")
+		diagnostic := p.fail(production, "use "+kind.String()+" here")
+		previous := p.previous()
+		if p.pos > 0 && p.token().Span.Start.Line > previous.Span.End.Line {
+			// The construct could have continued through the previous token, so anchor
+			// a missing-token diagnostic there while retaining the found token's text.
+			end := previous.Span.End
+			diagnostic.Token.Span = Span{Start: end, End: end}
+			diagnostic.SourceLine = located(p.name, p.source, Token{Span: diagnostic.Token.Span}, production, diagnostic.Message).SourceLine
+		}
+		return Token{}, diagnostic
 	}
 	return p.take(), nil
 }

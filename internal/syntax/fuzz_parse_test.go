@@ -39,10 +39,8 @@ import (
 // another.
 //
 // The random edits are scaled to each file's size. A targeted pass follows them,
-// because a random edit rarely picks a delimiter: it deletes the closing delimiters
-// of each file and inserts opening ones at seeded positions. The delimiter class is
-// the one the random edits miss, and an edit that unbalances a delimiter is
-// reported at a later token.
+// because a random edit rarely picks a delimiter: it deletes the first closing
+// delimiters of each file and inserts opening ones at seeded positions.
 
 const (
 	// editTokens is the token count per random edit: a file gets one random edit

@@ -61,6 +61,45 @@ func TestExamplesParse(t *testing.T) {
 	}
 }
 
+func TestExpectedTokenAfterLineBreakPointsToPreviousTokenEnd(t *testing.T) {
+	for _, test := range []struct {
+		name, source, message string
+		line, column          int
+	}{
+		{
+			name:    "missing match brace",
+			source:  "f = xs -> match xs {\n  [] -> 0,\n  [h, ...t] -> h\n\ng : int\ng = 1\n",
+			message: "use } here",
+			line:    3,
+			column:  17,
+		},
+		{
+			name:    "missing call parenthesis",
+			source:  "f = id(1\ng = 2\n",
+			message: "use ) here",
+			line:    1,
+			column:  9,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := syntax.Parse("missing-close.quill", test.source)
+			if len(diagnostics) == 0 {
+				t.Fatal("parse succeeded without the closing delimiter")
+			}
+			diagnostic := diagnostics[0]
+			if got := diagnostic.Token.Span.Start.Line; got != test.line {
+				t.Errorf("diagnostic line = %d, want previous token line %d", got, test.line)
+			}
+			if got := diagnostic.Token.Span.Start.Column; got != test.column {
+				t.Errorf("diagnostic column = %d, want previous token end column %d", got, test.column)
+			}
+			if !strings.Contains(diagnostic.Error(), test.message) {
+				t.Errorf("diagnostic = %q, want %q", diagnostic.Error(), test.message)
+			}
+		})
+	}
+}
+
 func TestRequiresAppliesToWholeArrowChain(t *testing.T) {
 	file, diagnostics := syntax.Parse("requires.quill", "f : (x: int) -> int -> int requires x > 0")
 	if len(diagnostics) != 0 {
