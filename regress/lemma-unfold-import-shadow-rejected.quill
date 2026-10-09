@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-import-shadow-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish f(n) == n + 1
+-- note: design.md#lemmas. f must not resolve its imported helper to this module's helper.
+
+import "lemma-unfold-import-lib.quill" { f }
+
+helper : (n: int) -> int
+helper = n -> n + 1
+
+importedHelperMustStayLocal : (n: int) -> Proof<f(n) == n + 1>
+importedHelperMustStayLocal = n -> proof

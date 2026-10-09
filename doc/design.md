@@ -571,9 +571,15 @@ that the checker knows to hold at a point in the program.
     value, m))> requires member(j, m)`. The body writes the case splits, as `match`
     and `if`, and the induction, as a recursive call on a smaller argument. The
     decider checks each step with no case split of its own ([implication](#implication)).
-    The definition of a pure, total function is an equation that the decider unfolds
-    one step where its argument is a known constructor: where `xs == Cons(h, t)` is
-    known, `length(xs)` is `1 + length(t)`. A lemma and a function it unfolds are
+    A pure, total function contributes an equation for each call in the demand or a
+    known fact. The checker substitutes the arguments into the body. It selects an
+    `if` branch only when the decider proves its condition or its negation from the
+    known facts and earlier equations. It selects a `match` arm only when the scrutinee
+    is known to equal a constructor. For example, where `xs == Cons(h, t)` is known,
+    `length(xs)` becomes `1 + length(t)`. The checker unfolds for at most four rounds.
+    It spends at most 64 steps on attempted unfoldings and branch decisions per
+    entailment. A cap leaves the remaining calls opaque. A lemma and a function it
+    unfolds are
     total: pure, with exhaustive matches, and terminating. The checker applies this
     rule to each lemma and each pure function that its proof unfolds. Each recursive
     call in a recursive group must descend at one shared parameter position. A call
@@ -596,8 +602,20 @@ that the checker knows to hold at a point in the program.
     call patterns and has a PSPACE-complete decision problem ([Lee, Jones and
     Ben-Amram, POPL 2001](https://doi.org/10.1145/360204.360210)). Dafny's
     [`lemma`](https://dafny.org/dafny/QuickReference) is erased in the same way.
-    **Unsourced:** the cost of unfolding and termination checks; the self-hosted
-    unifier ([target program 4](#target-programs)) measures it.
+    The first measurement used `go run ./cmd/quill check` three times per file. The
+    best wall time for `closure.quill` changed from 0.30 s to 0.063 s, and its diagnostic
+    count changed from 9 to 10. The best time for `unifier.quill` changed from 0.30 s to
+    0.095 s, and its count changed from 23 to 33. The added messages identify calls that
+    the termination checker rejected. The four-round regression hit the round cap twice
+    because entailment checks the original demand and its alias-expanded form. The
+    65-call checker test hit the 64-step cap once. The measurements cover the command's
+    wall time, not an isolated decider cost. On three
+    larger files, the best times before and after were 0.138 s and 0.144 s for
+    `program/compiler/types/types.quill`, 0.050 s and 0.052 s for
+    `program/geometry/tiling.quill`, and 0.055 s and 0.057 s for
+    `program/geometry/lorentz.quill`. Each time is the best of three
+    `go run ./cmd/quill check` runs. The first `types.quill` run after the change took
+    1.881 s while the Go command compiled; the other two runs set the best time.
 
 Decoding a refined type decodes the base and then checks the predicate. An index proved
 to be in bounds gives `Array.at(xs, i)` with no Option. The target programs for facts are

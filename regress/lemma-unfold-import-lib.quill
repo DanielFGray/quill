@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-unfold-import-lib
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. Exported functions keep the identity of names in their defining module.
+
+helper : (n: int) -> int
+helper = n -> n
+
+pub f : (n: int) -> int
+f = n -> helper(n)

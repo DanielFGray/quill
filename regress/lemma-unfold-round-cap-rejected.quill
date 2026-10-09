@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: lemma-unfold-round-cap-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#lemmas. The four-round limit may leave a nested call opaque, so the demand remains unproved.
+
+f0 : (n: int) -> int
+f0 = n -> n + 1
+f1 : (n: int) -> int
+f1 = n -> f0(n)
+f2 : (n: int) -> int
+f2 = n -> f1(n)
+f3 : (n: int) -> int
+f3 = n -> f2(n)
+f4 : (n: int) -> int
+f4 = n -> f3(n)
+f5 : (n: int) -> int
+f5 = n -> f4(n)
+
+deepFact : (n: int) -> Proof<f5(n) == n + 1>
+deepFact = n -> proof

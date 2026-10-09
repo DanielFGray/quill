@@ -450,7 +450,17 @@ type Checker struct {
 	resultFactTail bool
 	// currentBindingName is the name of the binding whose body is being inferred,
 	// so a result-fact diagnostic names the function it belongs to.
-	currentBindingName string
+	currentBindingName  string
+	unfoldDefinitions   map[DeclarationID]unfoldFunction
+	localFunctions      map[string]unfoldFunction
+	verifiedUnfolding   map[DeclarationID]unfoldFunction
+	unfoldTypes         map[DeclarationID]types.Type
+	unfoldNameIDs       map[string]DeclarationID
+	unfoldingEnabled    bool
+	checkingTermination bool
+	unfoldNeeded        bool
+	unfoldCapHits       int
+	unfoldIssues        map[string]bool
 }
 
 type branchFact struct {
@@ -502,6 +512,7 @@ func newChecker(file string) *Checker {
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
+		unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
 	}
 	c.installPreludeBuiltins()
 	c.bindCore()
@@ -1005,7 +1016,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 		convertedFacts[i] = c.constructorTerms(fact)
 	}
 	facts = convertedFacts
-	if decider.Entails(demand, facts, c.bindings, c.pureCall) {
+	if c.unfoldEntailment(demand, facts) {
 		return true
 	}
 	expandedDemand := c.expandPredicateAlias(demand)
@@ -1013,7 +1024,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	for i, f := range facts {
 		expandedFacts[i] = c.expandPredicateAlias(f)
 	}
-	return decider.Entails(expandedDemand, expandedFacts, c.bindings, c.pureCall)
+	return c.unfoldEntailment(expandedDemand, expandedFacts)
 }
 
 func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
@@ -1052,8 +1063,25 @@ func (c *Checker) pureCall(call *syntax.Call) bool {
 	if _, constructor := c.constructors[name.Text]; constructor {
 		return true
 	}
-	if _, local := c.bindings[name]; local {
+	if c.bindings[name] != 0 {
 		return false
+	}
+	if id, found := c.unfoldNameIDs[name.Text]; found {
+		typ := c.unfoldTypes[id]
+		if typ == nil {
+			if definition, exists := c.unfoldDefinitions[id]; exists {
+				typ = definition.typ
+			}
+		}
+		if typ == nil {
+			return false
+		}
+		function, ok := c.u.Resolve(typ).(types.Func)
+		if !ok {
+			return false
+		}
+		_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
+		return !effectful
 	}
 	function, ok := c.u.Resolve(c.env[name.Text]).(types.Func)
 	if !ok {
@@ -1891,6 +1919,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.env["main"] = c.expandAliases(d.Type)
 		}
 	}
+	c.localFunctions = c.localUnfoldFunctions(file.Declarations)
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
@@ -2103,6 +2132,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
 	c.checkLemmaTermination(file.Declarations)
+	for name, id := range c.identities {
+		if typ := c.env[name]; typ != nil {
+			c.unfoldTypes[id] = c.u.Resolve(typ)
+		}
+	}
 	return program, c.diagnostics
 }
 

@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-effectful-function-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: cannot unfold readRemote
+-- note: design.md#lemmas. A function that reads a service is effectful and has no equation the decider can use.
+
+service remote : { read: int -> int }
+
+readRemote : (n: int) -> Effect<{ remote: { read: int -> int } }, never, int>
+readRemote = n -> remote.read(n)
+
+readFact : (n: int) -> Proof<readRemote(n) == readRemote(n)>
+readFact = n -> proof

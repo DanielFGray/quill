@@ -28,6 +28,9 @@ type recursiveCall struct {
 
 // checkLemmaTermination checks each lemma and every local function it calls.
 func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
+	priorTermination := c.checkingTermination
+	c.checkingTermination = true
+	defer func() { c.checkingTermination = priorTermination }()
 	functions := map[string]terminationFunction{}
 	var functionNames []string
 	for _, declaration := range declarations {
@@ -49,6 +52,7 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 	if len(functions) == 0 {
 		return
 	}
+	c.localFunctions = c.localUnfoldFunctions(declarations)
 
 	graph := map[string][]string{}
 	callGraph := map[string][]string{}
@@ -84,21 +88,27 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 	for _, name := range functionNames {
 		function := functions[name]
 		if isProofResult(function.typ) {
+			c.unfoldNeeded = true
 			include(name)
 		}
 	}
 
 	activeFunctions := map[string]terminationFunction{}
-	for name := range needed {
-		activeFunctions[name] = functions[name]
+	allFunctions := map[string]bool{}
+	// An importing proof may need any function from this module. Check every
+	// declaration for certification, but report failures only along local proofs.
+	for name, function := range functions {
+		activeFunctions[name] = function
+		allFunctions[name] = true
 	}
-	groups := stronglyConnectedNames(activeFunctions, activeCallGraph(needed, activeFunctions, callGraph))
+	groups := stronglyConnectedNames(activeFunctions, activeCallGraph(allFunctions, activeFunctions, callGraph))
 	groupOf := map[string][]string{}
 	for _, group := range groups {
 		for _, name := range group {
 			groupOf[name] = group
 		}
 	}
+	rejected := map[string]bool{}
 	// A lemma's definition is erased (design.md#lemmas), so a reference to a
 	// lemma other than as the callee of a direct call has nothing to emit.
 	// Reject it in every function the module declares, not only those a lemma
@@ -119,23 +129,29 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 		}
 	}
 	for _, name := range functionNames {
-		if !needed[name] {
-			continue
-		}
 		function := functions[name]
 		for _, reference := range references(function.body, nil) {
-			if !reference.call && needed[reference.name] {
-				c.report(function.span, reference.name, "lemma termination: checked function "+reference.name+" is used as a value", nil, nil)
+			if !reference.call && functions[reference.name].name != "" {
+				if needed[name] {
+					c.report(function.span, reference.name, "lemma termination: checked function "+reference.name+" is used as a value", nil, nil)
+				}
+				rejected[name] = true
 			}
 		}
 		if effect := c.effectInSourceBody(function.body); effect != "" {
-			c.report(function.span, name, "lemma termination: effectful call "+effect+" is not allowed", nil, nil)
+			if needed[name] {
+				c.report(function.span, name, "lemma termination: effectful call "+effect+" is not allowed", nil, nil)
+			}
+			rejected[name] = true
 		}
 		group := groupOf[name]
 		calls := recursiveCalls(function.body, parameterNames(function.body))
 		for _, call := range calls {
 			if resultIsTypeVariable(functions[call.callee].typ) && call.callee != "" {
-				c.report(call.call.Span, call.callee, "lemma result cannot pass through call to "+call.callee+" because its result is a type variable", nil, nil)
+				if needed[name] {
+					c.report(call.call.Span, call.callee, "lemma result cannot pass through call to "+call.callee+" because its result is a type variable", nil, nil)
+				}
+				rejected[name] = true
 			}
 		}
 		if !isRecursiveName(name, group, callGraph) || name != group[0] {
@@ -143,8 +159,11 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 		}
 		positions := commonDescentPositions(group, functions)
 		if len(positions) == 0 {
-			if name == group[0] {
+			if name == group[0] && needed[name] {
 				c.report(function.span, name, "lemma termination: recursive group "+strings.Join(group, ", ")+" has no common descending parameter position", nil, nil)
+			}
+			for _, member := range group {
+				rejected[member] = true
 			}
 			continue
 		}
@@ -171,10 +190,66 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 				if validPosition >= 0 && callDescends(c, call, functions[member], functions[call.callee], []int{validPosition}) {
 					continue
 				}
-				c.report(call.call.Span, call.callee, "lemma termination: recursive call "+call.callee+" does not descend at one shared parameter position", nil, nil)
+				if needed[member] {
+					c.report(call.call.Span, call.callee, "lemma termination: recursive call "+call.callee+" does not descend at one shared parameter position", nil, nil)
+				}
+				rejected[member] = true
 			}
 		}
 	}
+	for changed := true; changed; {
+		changed = false
+		for name := range allFunctions {
+			if rejected[name] {
+				continue
+			}
+			for _, callee := range graph[name] {
+				if rejected[callee] {
+					rejected[name] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	c.verifiedUnfolding = map[DeclarationID]unfoldFunction{}
+	for name := range allFunctions {
+		if rejected[name] {
+			continue
+		}
+		definition, found := c.localFunctions[name]
+		if !found || !c.unfoldableType(definition.typ) {
+			continue
+		}
+		c.verifiedUnfolding[definition.id] = definition
+	}
+}
+
+func (c *Checker) localUnfoldFunctions(declarations []syntax.Decl) map[string]unfoldFunction {
+	functions := map[string]unfoldFunction{}
+	bindings := make(decider.Bindings, len(c.bindings))
+	for name, id := range c.bindings {
+		bindings[name] = id
+	}
+	identities := make(map[string]DeclarationID, len(c.identities))
+	for name, id := range c.identities {
+		identities[name] = id
+	}
+	constructors := make(map[string]constructor, len(c.constructors))
+	for name, value := range c.constructors {
+		constructors[name] = value
+	}
+	for _, declaration := range declarations {
+		name, body, ok := valueDeclName(declaration)
+		if !ok {
+			continue
+		}
+		functions[name] = unfoldFunction{
+			id: c.identities[name], name: name, body: body, typ: c.u.Resolve(c.env[name]),
+			module: c.file, bindings: bindings, identities: identities, constructors: constructors,
+		}
+	}
+	return functions
 }
 
 func typeCalls(t types.Type) []reference {

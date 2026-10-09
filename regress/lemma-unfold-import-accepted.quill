@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-import-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. Imported f keeps using the helper from its defining module.
+
+import "lemma-unfold-import-lib.quill" { f }
+
+helper : (n: int) -> int
+helper = n -> n + 1
+
+importedHelperIdentity : (n: int) -> Proof<f(n) == n>
+importedHelperIdentity = n -> proof

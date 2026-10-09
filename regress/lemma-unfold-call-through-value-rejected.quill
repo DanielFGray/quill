@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-unfold-call-through-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: cannot unfold f
+-- note: design.md#lemmas. A call through a function parameter has no local definition to unfold.
+
+applyFact : (f: int -> int, n: int) -> Proof<f(n) == n>
+applyFact = (f, n) -> proof

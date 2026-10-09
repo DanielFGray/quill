@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-unfold-two-calls-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. The decider adds equations for calls with different arguments in one entailment.
+
+increment : (n: int) -> int
+increment = n -> n + 1
+
+twoIncrementFacts : (n: int, m: int) -> Proof<increment(n) == n + 1 and increment(m) == m + 1>
+twoIncrementFacts = (n, m) -> proof

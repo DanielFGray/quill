@@ -12,6 +12,17 @@ import (
 // cycles (S14), requiring pub targets (S15), and composing each importer's
 // Requirements from imported PublicRows.
 func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	// Imported proofs can unfold definitions from modules with no local lemmas.
+	// Collect certified bodies first, then check every module with that set.
+	programs, diagnostics, verified, unfoldTypes, needed := checkAll(files, nil, nil)
+	if !needed {
+		return programs, diagnostics
+	}
+	programs, diagnostics, _, _, _ = checkAll(files, verified, unfoldTypes)
+	return programs, diagnostics
+}
+
+func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFunction, unfoldTypes map[DeclarationID]types.Type) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -84,6 +95,9 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 	}
 	states := map[string]*mod{}
 	programs := map[string]*Program{}
+	verified := map[DeclarationID]unfoldFunction{}
+	verifiedTypes := map[DeclarationID]types.Type{}
+	neededUnfolding := false
 
 	for _, path := range order {
 		file := byPath[path]
@@ -92,6 +106,11 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		}
 		c := newChecker(path)
 		c.externalImplementations = globalImplementations
+		c.unfoldDefinitions = unfoldDefinitions
+		if unfoldTypes != nil {
+			c.unfoldTypes = unfoldTypes
+		}
+		c.unfoldingEnabled = unfoldDefinitions != nil
 		var importedRows []types.Type
 		var importRefs []ImportRef
 		var importedBindings []Binding
@@ -162,6 +181,13 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
 		}
 		program, _ := c.check(file)
+		neededUnfolding = neededUnfolding || c.unfoldNeeded
+		for id, definition := range c.verifiedUnfolding {
+			verified[id] = definition
+		}
+		for id, typ := range c.unfoldTypes {
+			verifiedTypes[id] = typ
+		}
 		publicRow := modulePublicRow(file, program, c)
 		reqs := []types.Type{publicRow}
 		reqs = append(reqs, importedRows...)
@@ -215,7 +241,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		program.Tests = append(program.Tests, forms...)
 		sortTestsBySource(program.Tests)
 	}
-	return programs, diagnostics
+	return programs, diagnostics, verified, verifiedTypes, neededUnfolding
 }
 
 type export struct {
