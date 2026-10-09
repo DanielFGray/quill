@@ -184,7 +184,8 @@ func (Func) isType() {}
 // Precondition is the demand `requires P` a function makes of its caller at
 // every call (design.md#preconditions). P is a predicate over the function's
 // parameter names, listed in Params in parameter order, so a call substitutes
-// argument i for the name Params[i].
+// argument i for the name Params[i]. A function type with no parameter names
+// names no parameter, so its Params holds none.
 type Precondition struct {
 	Params    []string
 	Predicate PredicateExpr
@@ -268,8 +269,14 @@ func NamedFunction(parameters []Type, names []string, result Type) Func {
 }
 
 // WithPrecondition returns f carrying a `requires` demand over the given
-// parameter names. The names must match f's parameter order: Params[i] is the
-// name the predicate uses for parameter i.
+// parameter names: Params[i] is the name the predicate uses for parameter i, so
+// the list names every parameter in order and uses the empty string for one the
+// predicate does not use. A function type written without names, as `int -> int`,
+// has none to give, and its predicate names no parameter either.
+//
+// The package takes the list as it is given and cannot tell a short one from a
+// correct one, so a walk that pairs the demand with a call compares the two
+// lengths rather than indexing into either (design.md#preconditions).
 func (f Func) WithPrecondition(params []string, predicate PredicateExpr) Func {
 	f.precondition = &Precondition{Params: append([]string(nil), params...), Predicate: predicate}
 	return f
@@ -786,7 +793,11 @@ func nodeKey(t Type) any {
 	case RowCase:
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 2, label: t.Label, variance: t.Variance, length: len(t.parts)}
 	case Func:
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts)}
+		// A function is its parts and what a walk must carry with them: the
+		// parameter names and the `requires` demand (design.md#preconditions). Both are
+		// fields a clone can change, so a key of the parts alone names one
+		// function by another and the walk returns the wrong one.
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts), names: sliceKey(t.names), precondition: t.precondition}
 	case RecordType:
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}
 	case Apply:
@@ -800,8 +811,11 @@ func nodeKey(t Type) any {
 	return nil
 }
 
-// A slice can appear under different labels or node forms. The header and length
-// distinguish those nodes without comparing their descendants.
+// A nodeIdentity is one node: the storage its children live in, the kind that
+// says how to read that storage, and beside it whatever the node carries that a
+// copy of it can change. One kind carries two such fields. A function keeps its
+// parameter names and its `requires` demand (design.md#preconditions), which are as much
+// part of the node as its parts.
 type nodeIdentity struct {
 	parts    any
 	kind     uint8
@@ -810,8 +824,16 @@ type nodeIdentity struct {
 	params   any
 	arity    int
 	variance Variance
+	// names is the storage the declared parameter names live in and
+	// precondition is the demand. Every other kind fills neither, so nil says the
+	// function carries none.
+	names        any
+	precondition any
 }
 
+// A slice can appear under different labels or node forms. The header and length
+// distinguish those nodes without comparing their descendants.
+//
 // A typed pointer retains the backing slice and gives copied nodes the same
 // child-storage identity. Empty slices have no descendants to revisit.
 func sliceKey[T any](s []T) any {

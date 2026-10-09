@@ -897,6 +897,27 @@ func TestSharedArgumentsDoNotHideConstructorMismatch(t *testing.T) {
 	}
 }
 
+// TestSharedPartsDoNotHideAPreconditionMismatch is the same question one level
+// down (design.md#preconditions): two function types with the same parameters and
+// result and different `requires` demands, reached through a pair of types that
+// share their parts. A unification remembers the pairs it has already been
+// inside, so the pair it stops at must be the pair it was in, and not a pair
+// that only shares its parts with it.
+func TestSharedPartsDoNotHideAPreconditionMismatch(t *testing.T) {
+	atMostZero := PredBinary{Op: "<=", Left: PredInt{Text: "0"}, Right: PredName{Name: "n"}}
+	atMostOne := PredBinary{Op: "<=", Left: PredInt{Text: "1"}, Right: PredName{Name: "n"}}
+	plain := NamedFunction([]Type{Int}, []string{"n"}, String)
+	demanding := plain.WithPrecondition([]string{"n"}, atMostZero)
+	otherPlain := NamedFunction([]Type{Int}, []string{"n"}, String)
+	otherDemanding := otherPlain.WithPrecondition([]string{"n"}, atMostOne)
+
+	left := Function([]Type{plain, demanding}, Int)
+	right := Function([]Type{otherPlain, otherDemanding}, Int)
+	if err := New().Unify(left, right); err == nil {
+		t.Fatal("two function types that require different bounds unified")
+	}
+}
+
 func TestFreshRowTailsCannotCaptureTheOtherEffectArgument(t *testing.T) {
 	u := New()
 	e := RowVar{Name: "errors"}

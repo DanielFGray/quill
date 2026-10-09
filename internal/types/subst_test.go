@@ -257,6 +257,43 @@ func TestInstantiatePreservesSharedSubterms(t *testing.T) {
 	}
 }
 
+// A function type is more than the shape of its parameters and result: the
+// `requires` demand it makes of its caller (design.md#preconditions) and the
+// names it gives its parameters belong to it. A walk that rebuilds a type
+// remembers every node it has been inside, so it must tell these functions
+// apart, or it hands the first back for the second and the rebuilt type has
+// lost a demand.
+//
+// The clones share their parts slice with the function they came from, which
+// is the state a clone brings with it, so the parts alone cannot tell one from
+// another.
+func TestResolveKeepsFuncsApartByPreconditionAndNames(t *testing.T) {
+	u := New()
+	plain := NamedFunction([]Type{Int}, []string{"n"}, String)
+	demanding := plain.WithPrecondition([]string{"n"}, PredBinary{Op: "<=", Left: PredInt{Text: "0"}, Right: PredName{Name: "n"}})
+	renamed := plain
+	renamed.names = []string{"x"} // the same parameter, named otherwise
+
+	walked := Function([]Type{plain, demanding, renamed}, plain)
+	rebuilt, ok := u.Resolve(walked).(Func)
+	if !ok {
+		t.Fatalf("Resolve(%s) is not a function type", Print(walked))
+	}
+	parameters := rebuilt.Parameters()
+	if len(parameters) != 3 {
+		t.Fatalf("Resolve(%s) has %d parameters, want 3", Print(walked), len(parameters))
+	}
+	if demand := parameters[1].(Func).Precondition(); demand == nil {
+		t.Errorf("Resolve returned %s for the function that requires 0 <= n: the walk gave back the one without the demand",
+			Print(parameters[1]))
+	} else if got := PredicateString(demand.Predicate, nil); got != "0 <= n" {
+		t.Errorf("the rebuilt demand is %q, want %q", got, "0 <= n")
+	}
+	if names := parameters[2].(Func).ParameterNames(); len(names) != 1 || names[0] != "x" {
+		t.Errorf("Resolve returned the parameter names %v, want [x]", names)
+	}
+}
+
 func TestResolveRowMemberVariables(t *testing.T) {
 	u := New()
 	a := Var{Name: "a"}
