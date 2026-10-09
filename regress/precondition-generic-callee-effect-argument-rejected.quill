@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: precondition-generic-callee-effect-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: preconditions
+-- role: must-reject
+-- diagnostic: needsChecked requires apply(check, b)
+-- note: design.md#implication. A predicate call to a generic function is typed by its arguments, so apply(check, a) has the Effect type of check and is opaque; it does not establish apply(check, b) when a == b.
+
+apply = (f, x) -> f(x)
+
+check : int -> Effect<{}, never, bool>
+check = n -> ok(true)
+
+needsChecked : (n: int) -> int
+  requires apply(check, n)
+needsChecked = n -> n
+
+use : (a: int, b: int) -> Effect<{}, never, int>
+  requires a == b and apply(check, a)
+use = (a, b) -> ok(needsChecked(b))

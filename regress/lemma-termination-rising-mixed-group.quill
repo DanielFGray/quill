@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-termination-rising-mixed-group
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call mix does not descend
+-- note: design.md#lemmas. One call rises at position 1 and another falls at position 2, so no position is shared.
+
+let rec mix : (n: int, a: int, b: int) -> Proof<0 <= 0> requires 0 <= a and 0 <= b = (n, a, b) ->
+  if a < n then mix(n, a + 1, b) else if 1 <= b then mix(n, a, b - 1) else proof

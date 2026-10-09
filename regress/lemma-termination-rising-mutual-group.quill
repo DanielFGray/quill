@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-termination-rising-mutual-group
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call
+-- note: design.md#lemmas. A group of two functions never uses the rising measure, even for a self-call; a rises toward n and then b falls.
+
+let rec a : (n: int, j: int) -> Proof<0 <= 0> = (n, j) ->
+  if j < n then a(n, j + 1)
+  else if 1 <= j then b(n, j - 1)
+  else proof
+let rec b : (n: int, j: int) -> Proof<0 <= 0> = (n, j) ->
+  if 1 <= j then a(n, j - 1) else proof

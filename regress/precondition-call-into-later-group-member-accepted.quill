@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: precondition-call-into-later-group-member-accepted
+-- outcome: ACCEPTED
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#implication. A demand is discharged after every body is inferred, so a call into a later member of a recursive group has its solved int type, and under a == b the branch fact about step(a) is the fact needs asks for step(b).
+
+positive = x -> 0 < x
+
+needs : (n: int) -> int
+  requires positive(n)
+needs = n -> n
+
+first = (a, b) -> if a == b then (if positive(step(a)) then needs(step(b)) else 0) else 0
+
+step = n -> first(n, n) + 1

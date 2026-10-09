@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-termination-rising-bound-parameter-changes
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call climb does not descend
+-- note: design.md#lemmas. The bound is m, and the call passes m + 1 for m.
+
+let rec climb : (m: int, j: int) -> Proof<0 <= 0> requires 0 <= j = (m, j) ->
+  if j >= m then proof else climb(m + 1, j + 1)

@@ -1,0 +1,27 @@
+-- quill-regress
+-- id: precondition-check-call-effect-opaque-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: preconditions
+-- role: must-reject
+-- diagnostic: needsChecked requires check(b)
+-- note: design.md#refinement-decider. A call whose type is an Effect is opaque, so running check(a) does not establish check(b) when a == b.
+
+check : int -> Effect<{}, never, bool>
+check = n -> ok(true)
+
+needsChecked : (n: int) -> int
+  requires check(n)
+needsChecked = n -> n
+
+use : (a: int, b: int) -> Effect<{}, never, int>
+  requires a == b
+use = (a, b) -> do {
+  passed <- check(a),
+  if passed then ok(needsChecked(b)) else ok(0)
+}
+
+main = do {
+  value <- use(1, 1),
+  ok(value)
+}

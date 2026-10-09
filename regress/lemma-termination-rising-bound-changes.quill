@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-termination-rising-bound-changes
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call climb does not descend
+-- note: design.md#lemmas. The call passes n + 1 for n, so the bound differs at each level.
+
+let rec climb : (n: int, j: int) -> Proof<0 <= 0> requires 0 <= j = (n, j) ->
+  if j >= n then proof else climb(n + 1, j + 1)

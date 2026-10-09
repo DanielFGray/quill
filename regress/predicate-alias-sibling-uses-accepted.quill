@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: predicate-alias-sibling-uses-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: Two uses of one predicate alias in one conjunction, with different arguments, both expand. The recursion guard covers one expansion path, not the whole expression.
+
+alias rowFull(rows, i) = 0 <= i and i < Array.length(rows) and Array.length(Array.at(rows, i)) == Array.length(rows)
+
+alias cellIn(rows, i, j) = rowFull(rows, i) and 0 <= j and j < Array.length(rows)
+
+needsCell : (rows: Array<Array<int>>, k: int, j: int) -> int
+  requires cellIn(rows, k, j)
+needsCell = (rows, k, j) -> 0
+
+bothRows : (rows: Array<Array<int>>, i: int, k: int, j: int) -> int
+  requires rowFull(rows, i) and rowFull(rows, k) and 0 <= j
+bothRows = (rows, i, k, j) -> if j >= Array.length(rows) then 0 else needsCell(rows, k, j)
+
+main = ok(0)

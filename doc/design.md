@@ -561,7 +561,15 @@ that the checker knows to hold at a point in the program.
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
    `A or B`; declared result facts; the definitions that [lemmas](#lemmas) unfold; and
    the arithmetic and equalities of item 2. A pure call is also the same atom as a
-   call to the same function over arguments the facts prove equal. Facts that no
+   call to the same function over arguments the facts prove equal. A call is pure when
+   its own type, read after unification, is neither an Effect nor a type variable; a
+   selected call and a call to a local function count. A call in a `requires` predicate
+   is typed like any call: the callee is instantiated and unified with the argument
+   types. A call whose type is a type variable is opaque, because it could be an Effect.
+   A foreign function is pure only under the foreign `pure` marker. The checker queues
+   each call's `requires` demand with the facts in hand and discharges every demand
+   once all bodies of the module are inferred, so no demand reads a type that a later
+   binding still decides. Facts that no
    value satisfies meet every demand, because the branch cannot run. A demand that
    needs more is an error that names the facts in hand.
 10. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
@@ -621,7 +629,28 @@ that the checker knows to hold at a point in the program.
     descends when its argument is a variable bound by a pattern inside a match on
     that parameter, or when the parameter is an `int`, the argument falls by a positive
     integer literal, and the decider proves the decrease and a lower bound for the new
-    argument from the function precondition and branch facts at the call. The measure
+    argument from the function precondition and branch facts at the call. A call also
+    descends when the parameter is an `int`, the argument is the parameter plus a
+    positive integer literal, and the decider proves that the argument is at most a
+    bound term B. Each candidate B is the greater side of a known comparison
+    (`p < B`, `p <= B`, `B > p`, `B >= p`, or `p + k <= B`, with `not` of a comparison
+    flipped); no other search finds bounds. B names only parameters that the call
+    passes unchanged, in the same position, and module-level functions, so B has the
+    same value at every level of a self-recursive call. The measure is B minus the
+    parameter: it falls by the literal and stays at least 0, which is the metric
+    measure of Vazou et al. read upward. The rising rule applies to a function's
+    calls to itself; a mutually recursive group still needs the falling or structural
+    rule. A recursive group has one measure, chosen once for the whole group: a
+    parameter position and a kind (structural, falling, or rising with one bound B),
+    tried in that order at each position. Every recursive call in the group must
+    decrease that measure; a call is never accepted on its own, because one call
+    that rises and another that falls at the same position can loop. The rising kind
+    is limited to a group of one function, because B is written in that function's
+    parameter names, so "the same value at every level" has no meaning between two
+    different functions. The step must be an integer literal of at least 1. B names a module-level function or value only through a name
+    with no local binding, because a local of the same name can depend on the rising
+    parameter. A call that is neither falling nor rising, or that rises at a position other
+    than the one the group shares, does not descend. The measure
     uses the function parameter's binding; a shadowed name is not
     that parameter. The rule does not use
     lexicographic orders or size-change graphs. It reports a call when it cannot

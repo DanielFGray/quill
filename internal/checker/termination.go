@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -167,27 +168,13 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 			}
 			continue
 		}
-		validPosition := -1
-		for _, position := range positions {
-			valid := true
-			for _, member := range group {
-				for _, call := range recursiveCalls(functions[member].body, parameterNames(functions[member].body)) {
-					if containsName(group, call.callee) && !callDescends(c, call, functions[member], functions[call.callee], []int{position}) {
-						valid = false
-					}
-				}
-			}
-			if valid {
-				validPosition = position
-				break
-			}
-		}
+		measure, chosen := chooseMeasure(c, group, functions, positions)
 		for _, member := range group {
 			for _, call := range recursiveCalls(functions[member].body, parameterNames(functions[member].body)) {
 				if !containsName(group, call.callee) {
 					continue
 				}
-				if validPosition >= 0 && callDescends(c, call, functions[member], functions[call.callee], []int{validPosition}) {
+				if chosen && callDescends(c, call, functions[member], functions[call.callee], measure) {
 					continue
 				}
 				if needed[member] {
@@ -432,32 +419,220 @@ func containsName(names []string, want string) bool {
 	return false
 }
 
-func callDescends(c *Checker, call recursiveCall, caller, callee terminationFunction, positions []int) bool {
+// callDescends reports whether the call decreases the group's measure.
+func callDescends(c *Checker, call recursiveCall, caller, callee terminationFunction, measure groupMeasure) bool {
+	position := measure.position
 	params, _ := functionParameters(caller.typ)
 	calleeParams, _ := functionParameters(callee.typ)
-	for _, position := range positions {
-		if position < len(call.call.Arguments) && position < len(calleeParams) {
-			if name, ok := call.call.Arguments[position].(*syntax.Name); ok && call.desc[position][name.Text] {
-				return true
+	if position >= len(call.call.Arguments) || position >= len(calleeParams) {
+		return false
+	}
+	if measure.kind == structuralMeasure {
+		name, ok := call.call.Arguments[position].(*syntax.Name)
+		return ok && call.desc[position][name.Text]
+	}
+	if !call.measureAllowed || !call.measureOwners[position] || position >= len(params) || !types.Equal(params[position], types.Int) {
+		return false
+	}
+	facts := callFacts(call, caller)
+	if measure.kind == risingMeasure {
+		return c.risesToBound(call, caller, position, measure.bound, facts)
+	}
+	parameter := parameterName(caller.body, position)
+	bindFunctionParameter(parameter, caller.body, c.bindings)
+	metric, nonnegative := measureGoals(call.call.Arguments[position], parameter)
+	metricGoal := metric.(*syntax.Binary)
+	metricProved := decider.SameExpr(metricGoal.Left, metricGoal.Right, c.bindings) || c.entails(metric, facts)
+	return metricProved && c.entails(nonnegative, facts)
+}
+
+// groupMeasure is the one measure that every recursive call of a group must
+// decrease: a parameter position and a kind. A rising measure also fixes its
+// bound B, the same term for every call.
+type groupMeasure struct {
+	position int
+	kind     measureKind
+	bound    syntax.Expr
+}
+
+type measureKind int
+
+const (
+	structuralMeasure measureKind = iota
+	fallingMeasure
+	risingMeasure
+)
+
+// chooseMeasure returns the first measure, by position and then kind, that
+// every recursive call in the group decreases. A rising measure applies only
+// to a group of one function.
+func chooseMeasure(c *Checker, group []string, functions map[string]terminationFunction, positions []int) (groupMeasure, bool) {
+	type groupCall struct {
+		member string
+		call   recursiveCall
+	}
+	var calls []groupCall
+	for _, member := range group {
+		for _, call := range recursiveCalls(functions[member].body, parameterNames(functions[member].body)) {
+			if containsName(group, call.callee) {
+				calls = append(calls, groupCall{member, call})
 			}
-			if call.measureAllowed && call.measureOwners[position] && position < len(params) && types.Equal(params[position], types.Int) {
-				arg := call.call.Arguments[position]
-				facts := append([]syntax.Expr(nil), call.facts...)
-				if precondition := functionPrecondition(caller.typ, caller.body); precondition != nil {
-					facts = append(facts, precondition)
-				}
-				parameter := parameterName(caller.body, position)
-				bindFunctionParameter(parameter, caller.body, c.bindings)
-				metric, nonnegative := measureGoals(arg, parameter)
-				metricGoal := metric.(*syntax.Binary)
-				metricProved := decider.SameExpr(metricGoal.Left, metricGoal.Right, c.bindings) || c.entails(metric, facts)
-				if metricProved && c.entails(nonnegative, facts) {
-					return true
+		}
+	}
+	all := func(measure groupMeasure) bool {
+		for _, entry := range calls {
+			if !callDescends(c, entry.call, functions[entry.member], functions[entry.call.callee], measure) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, position := range positions {
+		for _, kind := range []measureKind{structuralMeasure, fallingMeasure} {
+			if measure := (groupMeasure{position: position, kind: kind}); all(measure) {
+				return measure, true
+			}
+		}
+		if len(group) != 1 {
+			continue
+		}
+		for _, entry := range calls {
+			for _, bound := range c.risingCandidates(entry.call, functions[entry.member], position) {
+				if measure := (groupMeasure{position: position, kind: risingMeasure, bound: bound}); all(measure) {
+					return measure, true
 				}
 			}
 		}
 	}
-	return false
+	return groupMeasure{}, false
+}
+
+func callFacts(call recursiveCall, caller terminationFunction) []syntax.Expr {
+	facts := append([]syntax.Expr(nil), call.facts...)
+	if precondition := functionPrecondition(caller.typ, caller.body); precondition != nil {
+		facts = append(facts, precondition)
+	}
+	return facts
+}
+
+// risingStep returns the rising argument's parameter-plus-literal shape: the
+// step must be an integer literal of at least 1 and the left side must be the
+// parameter itself (by binding identity).
+func (c *Checker) risingStep(call recursiveCall, function terminationFunction, position int) (*syntax.Name, *syntax.Binary, bool) {
+	argument, ok := call.call.Arguments[position].(*syntax.Binary)
+	if !ok || argument.Operator != syntax.Plus {
+		return nil, nil, false
+	}
+	step, ok := argument.Right.(*syntax.Literal)
+	if !ok || step.Kind != syntax.IntLit {
+		return nil, nil, false
+	}
+	amount, closed := decider.ClosedValue(step)
+	parameter := parameterName(function.body, position)
+	bindFunctionParameter(parameter, function.body, c.bindings)
+	if !closed || amount < 1 || amount != math.Trunc(amount) || !decider.SameExpr(argument.Left, parameter, c.bindings) {
+		return nil, nil, false
+	}
+	return parameter, argument, true
+}
+
+// risingCandidates lists the bounds the facts at the call offer for a rising
+// argument: the greater side of each known comparison whose lesser side is the
+// parameter, or the parameter plus a literal, and that the call keeps unchanged.
+func (c *Checker) risingCandidates(call recursiveCall, function terminationFunction, position int) []syntax.Expr {
+	if position >= len(call.call.Arguments) || !call.measureAllowed || !call.measureOwners[position] {
+		return nil
+	}
+	parameter, _, ok := c.risingStep(call, function, position)
+	if !ok {
+		return nil
+	}
+	var candidates []syntax.Expr
+	for _, bound := range risingBounds(callFacts(call, function), parameter, c.bindings) {
+		if c.boundIsShared(bound, call, function) {
+			candidates = append(candidates, bound)
+		}
+	}
+	return candidates
+}
+
+// risesToBound reports whether the call's argument rises by a positive integer
+// literal and stays at or below the group's bound B. B names only parameters the
+// call passes unchanged, so it has the same value at every level, and the
+// measure B - parameter falls by the literal and stays at least 0
+// (design.md#lemmas).
+func (c *Checker) risesToBound(call recursiveCall, function terminationFunction, position int, bound syntax.Expr, facts []syntax.Expr) bool {
+	_, argument, ok := c.risingStep(call, function, position)
+	return ok && c.boundIsShared(bound, call, function) && c.entails(&syntax.Binary{Operator: syntax.LessEqual, Left: argument, Right: bound}, facts)
+}
+
+// risingBounds lists the greater side of each known comparison whose lesser
+// side is the parameter, or the parameter plus a literal.
+func risingBounds(facts []syntax.Expr, parameter *syntax.Name, bindings decider.Bindings) []syntax.Expr {
+	var bounds []syntax.Expr
+	var visit func(syntax.Expr)
+	visit = func(fact syntax.Expr) {
+		switch n := fact.(type) {
+		case *syntax.Unary:
+			if comparison, ok := n.Operand.(*syntax.Binary); ok && n.Operator == syntax.Not {
+				visit(&syntax.Binary{Operator: negateComparison(comparison.Operator), Left: comparison.Left, Right: comparison.Right})
+			}
+		case *syntax.Binary:
+			lesser, greater := n.Left, n.Right
+			switch n.Operator {
+			case syntax.And:
+				visit(n.Left)
+				visit(n.Right)
+				return
+			case syntax.Less, syntax.LessEqual:
+			case syntax.Greater, syntax.GreaterEqual:
+				lesser, greater = greater, lesser
+			default:
+				return
+			}
+			if sum, ok := lesser.(*syntax.Binary); ok && sum.Operator == syntax.Plus {
+				if _, closed := decider.ClosedValue(sum.Right); closed {
+					lesser = sum.Left
+				}
+			}
+			if decider.SameExpr(lesser, parameter, bindings) {
+				bounds = append(bounds, greater)
+			}
+		}
+	}
+	for _, fact := range facts {
+		visit(fact)
+	}
+	return bounds
+}
+
+// boundIsShared reports whether bound names only parameters of function that
+// the call passes back unchanged, plus module-level functions.
+func (c *Checker) boundIsShared(bound syntax.Expr, call recursiveCall, function terminationFunction) bool {
+	parameters := parameterNames(function.body)
+	shared := true
+	walkSyntaxUntil(bound, func(node syntax.Expr) bool {
+		name, ok := node.(*syntax.Name)
+		if !ok {
+			return false
+		}
+		position := slices.Index(parameters, name.Text)
+		if position < 0 {
+			// A name with a binding id is a local; only an unbound name that the
+			// module environment declares is module-level.
+			if _, global := c.env[name.Text]; !global || c.bindings[name] != 0 {
+				shared = false
+			}
+			return !shared
+		}
+		parameter := &syntax.Name{Text: name.Text}
+		bindFunctionParameter(parameter, function.body, c.bindings)
+		passed, ok := call.call.Arguments[position].(*syntax.Name)
+		_, bound := c.bindings[name]
+		shared = ok && passed.Text == name.Text && c.bindings[passed] == c.bindings[parameter] && (!bound || c.bindings[name] == c.bindings[parameter])
+		return !shared
+	})
+	return shared
 }
 
 func bindFunctionParameter(target *syntax.Name, body syntax.Expr, bindings decider.Bindings) {

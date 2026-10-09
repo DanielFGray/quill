@@ -324,15 +324,19 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[string]boo
 	case *syntax.Call:
 		if name, ok := n.Function.(*syntax.Name); ok {
 			if info, ok := c.predicateAliases[name.Text]; ok && !seen[name.Text] && len(n.Arguments) == len(info.params) {
-				seen[name.Text] = true
 				args := make(map[string]syntax.Expr, len(info.params))
 				for i, param := range info.params {
 					args[param] = c.expandPredicateAliasSeen(n.Arguments[i], seen)
 				}
-				return c.expandPredicateAliasSeen(predicateToSyntax(info.body, args), seen)
+				// seen guards the current expansion path only, so a sibling use of
+				// the same alias with other arguments still expands.
+				seen[name.Text] = true
+				expanded := c.expandPredicateAliasSeen(predicateToSyntax(info.body, args), seen)
+				delete(seen, name.Text)
+				return expanded
 			}
 		}
-		return &syntax.Call{Function: c.expandPredicateAliasSeen(n.Function, seen), Arguments: expandExprs(n.Arguments, seen, c.expandPredicateAliasSeen)}
+		return c.copyCallType(n, &syntax.Call{Function: c.expandPredicateAliasSeen(n.Function, seen), Arguments: expandExprs(n.Arguments, seen, c.expandPredicateAliasSeen)})
 	case *syntax.Binary:
 		return &syntax.Binary{Operator: n.Operator, Left: c.expandPredicateAliasSeen(n.Left, seen), Right: c.expandPredicateAliasSeen(n.Right, seen)}
 	case *syntax.Unary:
@@ -363,12 +367,15 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 	case types.PredCall:
 		if name, ok := p.Function.(types.PredName); ok {
 			if info, ok := c.predicateAliases[name.Name]; ok && !seen[name.Name] && len(p.Arguments) == len(info.params) {
-				seen[name.Name] = true
 				repl := make(map[string]types.PredicateExpr, len(info.params))
 				for i, param := range info.params {
 					repl[param] = c.expandPredicateAliasExprSeen(p.Arguments[i], seen)
 				}
-				return c.expandPredicateAliasExprSeen(substitutePredicate(info.body, repl), seen)
+				// seen guards the current expansion path only, as in expandPredicateAliasSeen.
+				seen[name.Name] = true
+				expanded := c.expandPredicateAliasExprSeen(substitutePredicate(info.body, repl), seen)
+				delete(seen, name.Name)
+				return expanded
 			}
 		}
 		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen)}

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-termination-rising-shadowed
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call climb does not descend
+-- note: design.md#lemmas. The rising name j is a local that shadows the parameter.
+
+let rec climb : (n: int, j: int) -> Proof<0 <= 0> = (n, j) ->
+  let j = 5 in if j >= n then proof else climb(n, j + 1)

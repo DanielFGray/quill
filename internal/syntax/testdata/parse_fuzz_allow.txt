@@ -27,5 +27,6 @@
 ../../regress/effect-value-positions.quill:31 insert -> line 34 (P41 Args)
 ../../regress/fact-compose-chain.quill:21 insert -> line 24 (P45 Paren)
 ../../regress/lemma-match-arm.quill:14 insert -> line 17 (P45 Paren)
+../../regress/lemma-termination-rising-bounce.quill:10 delete -> line 13 (P45 Paren)
 ../../regress/linear-array-workers.quill:68 insert -> line 71 (P52 Array)
 ../../regress/service-default-build-root-context.quill:21 insert -> line 24 (P45 Paren)

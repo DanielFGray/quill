@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-call-atom-local-callee-accepted
+-- outcome: ACCEPTED
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#refinement-decider. A call to a local function is pure when the call's type is not an Effect, so the branch fact about h(a) is the fact needs asks for h(b) when a == b.
+
+positive = x -> 0 < x
+
+needs : (n: int) -> int
+  requires positive(n)
+needs = n -> n
+
+use : (a: int, b: int) -> int
+  requires a == b
+use = (a, b) -> let h = x -> x in if positive(h(a)) then needs(h(b)) else 0

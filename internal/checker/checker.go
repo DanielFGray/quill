@@ -3,6 +3,7 @@ package checker
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -443,8 +444,13 @@ type Checker struct {
 	bindingTypes map[int]types.Type
 	// clonedKinds holds the kind of each fresh binding id an unfolding makes.
 	clonedKinds map[int]bindingKind
-	// pureMembers keeps the purity of each foreign record member already looked up.
-	pureMembers  map[string]bool
+	// callTypes holds the result type inference gave each call node. Purity is read
+	// from it after unification (pureCall), and a copy of a call node carries it.
+	callTypes map[*syntax.Call]types.Type
+	// demands holds the `requires` obligations of the calls in the module. They are
+	// discharged once every body is inferred (dischargeDemands), because purity of
+	// a call depends on its solved type, and a type can depend on any binding.
+	demands      []deferredDemand
 	branchFacts  []branchFact
 	lambdaBounds map[int]decider.Interval
 	factTail     syntax.Expr
@@ -521,7 +527,7 @@ func newChecker(file string) *Checker {
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
-		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, pureMembers: map[string]bool{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
+		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
 	}
 	c.installPreludeBuiltins()
 	c.bindCore()
@@ -1056,7 +1062,7 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 		for i, argument := range n.Arguments {
 			args[i] = c.constructorTerms(argument)
 		}
-		return &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args}
+		return c.copyCallType(n, &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args})
 	case *syntax.Select:
 		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field}
 	default:
@@ -1208,43 +1214,140 @@ func (c *Checker) calleeType(name *syntax.Name) types.Type {
 	return c.env[name.Text]
 }
 
+// pureCall reports whether a call is pure: its value has a type other than
+// Effect (design.md#refinement-decider). The type is read after unification, so
+// a selected call and a callee that was an inference variable at the call are
+// judged by what they returned. A result that is still a type variable is
+// opaque: it could be an Effect. A foreign function is pure only under the
+// foreign `pure` marker, which gives its declared result a non-Effect type.
 func (c *Checker) pureCall(call *syntax.Call) bool {
-	if member, ok := call.Function.(*syntax.Select); ok {
-		return c.pureMember(member)
-	}
-	name, ok := call.Function.(*syntax.Name)
-	if !ok {
+	result := c.callResultType(call)
+	if result == nil {
 		return false
 	}
-	if _, constructor := c.constructors[name.Text]; constructor {
-		return true
-	}
-	if c.bindings[name] != 0 {
+	resolved := c.u.Resolve(result)
+	if _, unresolved := resolved.(types.Var); unresolved {
 		return false
 	}
-	if id, found := c.unfoldNameIDs[name.Text]; found {
-		typ := c.unfoldTypes[id]
-		if typ == nil {
-			if definition, exists := c.unfoldDefinitions[id]; exists {
-				typ = definition.typ
+	_, _, _, effectful := types.EffectParts(resolved)
+	return !effectful
+}
+
+// callResultType is the type of the call expression, or nil when it has none.
+// Inference records the type of each call it visits. A call built from a
+// declared predicate (`requires f(x)`) is typed the same way when it is first
+// asked about: the callee is instantiated and unified with the argument types.
+func (c *Checker) callResultType(call *syntax.Call) types.Type {
+	if typ, ok := c.callTypes[call]; ok {
+		return typ
+	}
+	typ := c.inferPredicateCall(call)
+	if typ != nil {
+		c.callTypes[call] = typ
+	}
+	return typ
+}
+
+// inferPredicateCall infers a call that no body contains. An argument whose
+// type is not at hand leaves its parameter free, so a generic result stays a
+// type variable and the call is opaque.
+func (c *Checker) inferPredicateCall(call *syntax.Call) types.Type {
+	var callee types.Type
+	switch function := call.Function.(type) {
+	case *syntax.Name:
+		if con, constructor := c.constructors[function.Text]; constructor {
+			result, _ := c.instantiateConstructor(con)
+			return result
+		}
+		if id := c.bindings[function]; id != 0 {
+			callee = c.bindingTypes[id]
+		} else if declared := c.calleeType(function); declared != nil {
+			callee = declared
+			if !c.monomorphic[function.Text] {
+				callee = c.u.Instantiate(declared)
 			}
 		}
-		if typ == nil {
-			return false
-		}
-		function, ok := c.u.Resolve(typ).(types.Func)
-		if !ok {
-			return false
-		}
-		_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
-		return !effectful
+	case *syntax.Select:
+		callee = c.memberFunctionType(function)
 	}
-	function, ok := c.u.Resolve(c.env[name.Text]).(types.Func)
-	if !ok {
-		return false
+	if callee == nil {
+		return nil
 	}
-	_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
-	return !effectful
+	function, ok := c.u.Resolve(callee).(types.Func)
+	if !ok || len(function.Parameters()) != len(call.Arguments) {
+		return nil
+	}
+	for i, parameter := range function.Parameters() {
+		if argument := c.termType(call.Arguments[i]); argument != nil {
+			// A mismatch leaves this argument unconstrained; flow rules, not purity, report it.
+			_ = c.u.Unify(parameter, argument)
+		}
+	}
+	return function.Result()
+}
+
+// termType is the type of a predicate argument when the checker has it: a bound
+// name, a declared function, a literal or a call. It is nil otherwise.
+func (c *Checker) termType(x syntax.Expr) types.Type {
+	switch n := x.(type) {
+	case *syntax.Name:
+		if id := c.bindings[n]; id != 0 {
+			return c.bindingTypes[id]
+		}
+		if declared := c.calleeType(n); declared != nil && !c.monomorphic[n.Text] {
+			return c.u.Instantiate(declared)
+		} else {
+			return declared
+		}
+	case *syntax.Literal:
+		return n.Type
+	case *syntax.Call:
+		return c.callResultType(n)
+	}
+	return nil
+}
+
+// copyCallType gives a copy of a call node the type recorded for the original.
+func (c *Checker) copyCallType(from, to *syntax.Call) *syntax.Call {
+	if typ, ok := c.callTypes[from]; ok {
+		c.callTypes[to] = typ
+	}
+	return to
+}
+
+// deferredDemand is a call's `requires` obligation with the facts that held at
+// the call. The facts are copies: the scopes that built them are gone by the time
+// the demand is discharged.
+type deferredDemand struct {
+	call         *syntax.Call
+	precondition *types.Precondition
+	local        map[string]localBinding
+	known        []fact
+	branch       []branchFact
+	bounds       map[int]decider.Interval
+	binding      string
+}
+
+// deferDemand queues a call's `requires` obligation for dischargeDemands.
+func (c *Checker) deferDemand(call *syntax.Call, precondition *types.Precondition, local map[string]localBinding) {
+	c.demands = append(c.demands, deferredDemand{
+		call: call, precondition: precondition, local: maps.Clone(local),
+		known: slices.Clone(c.knownFacts), branch: slices.Clone(c.branchFacts),
+		bounds: copyBounds(c.bounds), binding: c.currentBindingName,
+	})
+}
+
+// dischargeDemands checks the queued obligations under the facts each call had,
+// once the enclosing binding's types are solved.
+func (c *Checker) dischargeDemands() {
+	queued := c.demands
+	c.demands = nil
+	known, branch, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
+	for _, d := range queued {
+		c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = d.known, d.branch, d.bounds, d.binding
+		c.dischargePrecondition(d.call, d.precondition, d.local)
+	}
+	c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding
 }
 
 // knownFactsAt lists the facts known at the current point as atoms: the check
@@ -2288,7 +2391,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
+	// Every body is inferred and every type is solved, so a call's purity is final.
+	c.dischargeDemands()
 	c.checkLemmaTermination(file.Declarations)
+	if len(c.demands) != 0 {
+		panic("checker: a requires demand was queued after the module's demands were discharged")
+	}
 	for name, id := range c.identities {
 		if typ := c.env[name]; typ != nil {
 			c.unfoldTypes[id] = c.u.Resolve(typ)
@@ -3816,6 +3924,14 @@ func resultTailChecksItself(expression syntax.Expr) bool {
 }
 
 func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
+	e := c.inferNode(x, local, expected)
+	if call, ok := x.(*syntax.Call); ok && e != nil {
+		c.callTypes[call] = e.Info().Type
+	}
+	return e
+}
+
+func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
 	if expected != nil {
 		expected = c.u.Resolve(expected)
 	}
@@ -4005,7 +4121,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 			checkArgument(i, arg, args[i])
 		}
 		if precondition := function.Precondition(); precondition != nil {
-			c.dischargePrecondition(n, precondition, local)
+			c.deferDemand(n, precondition, local)
 		}
 		return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
 	case *syntax.Construct:
@@ -5390,38 +5506,37 @@ func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type) {
 	}
 }
 
-// pureMember reports whether `Module.member` names a function of a foreign
-// record, such as `Array.length`, whose type has no effect. Such a call is a
-// value of its arguments, so the decider may merge two equal calls.
-func (c *Checker) pureMember(member *syntax.Select) bool {
+// memberFunctionType is the declared type of `value.member` when value has a
+// record type that declares member as a function, such as `Array.length` on a
+// foreign record or a field of a record parameter. It is nil otherwise.
+func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 	qualifier, ok := member.Value.(*syntax.Name)
-	if !ok || c.bindings[qualifier] != 0 {
-		return false
-	}
-	declared := qualifier.Text
-	if id, canonical := c.unfoldNameIDs[declared]; canonical {
-		declared = id.Name
-	}
-	// Building the surface maps the record's whole type, so a found answer is kept.
-	key := declared + "." + member.Field
-	if answer, known := c.pureMembers[key]; known {
-		return answer
-	}
-	methods, ok := serviceSurface(c.u.Resolve(c.env[declared]))
 	if !ok {
-		return false
+		return nil
 	}
-	for _, method := range methods {
-		if method.Label != member.Field {
-			continue
-		}
-		function, ok := c.u.Resolve(method.Type).(types.Func)
+	var holder types.Type
+	if id := c.bindings[qualifier]; id != 0 {
+		holder = c.bindingTypes[id]
+	} else if id, canonical := c.unfoldNameIDs[qualifier.Text]; canonical {
+		holder = c.env[id.Name]
+	} else {
+		holder = c.env[qualifier.Text]
+	}
+	if holder == nil {
+		return nil
+	}
+	record, ok := c.u.Resolve(holder).(types.RecordType)
+	if !ok {
+		return nil
+	}
+	for row := record.Row(); ; {
+		extend, ok := row.(types.RowExtend)
 		if !ok {
-			return false
+			return nil
 		}
-		_, _, _, effectful := types.EffectParts(c.u.Resolve(function.Result()))
-		c.pureMembers[key] = !effectful
-		return !effectful
+		if extend.Label == member.Field {
+			return c.u.Instantiate(extend.Value())
+		}
+		row = extend.Tail()
 	}
-	return false
 }

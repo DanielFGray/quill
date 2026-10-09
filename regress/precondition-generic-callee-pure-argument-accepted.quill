@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: precondition-generic-callee-pure-argument-accepted
+-- outcome: ACCEPTED
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#implication. A predicate call to a generic function is typed by its arguments, so apply(double, a) has type int and is pure; it is the same atom as apply(double, b) when a == b.
+
+apply = (f, x) -> f(x)
+
+double : int -> int
+double = n -> n * 2
+
+positive = x -> 0 < x
+
+needs : (n: int) -> int
+  requires positive(apply(double, n))
+needs = n -> n
+
+use : (a: int, b: int) -> int
+  requires a == b and positive(apply(double, a))
+use = (a, b) -> needs(b)

@@ -24,7 +24,10 @@ type unfoldFunction struct {
 	bindings decider.Bindings
 	// kindBinding says what the types show of a binding id of the definition's
 	// module, answered by the module's own unifier.
-	kindBinding  func(id int) bindingKind
+	kindBinding func(id int) bindingKind
+	// bindingType gives the type of a binding id of the definition, so a copy of the
+	// binding keeps it. It is nil for a definition whose types are not at hand.
+	bindingType  func(id int) types.Type
 	identities   map[string]DeclarationID
 	constructors map[string]constructor
 }
@@ -207,7 +210,7 @@ func (c *Checker) canonicalUnfoldName(id DeclarationID) string {
 }
 
 func (c *Checker) canonicalizeUnfoldNames(expression syntax.Expr, identities map[string]DeclarationID, freshIDs map[int]int) syntax.Expr {
-	definition := unfoldFunction{bindings: c.bindings, kindBinding: c.bindingKindOf, identities: identities, constructors: c.constructors}
+	definition := unfoldFunction{bindings: c.bindings, kindBinding: c.bindingKindOf, bindingType: func(id int) types.Type { return c.bindingTypes[id] }, identities: identities, constructors: c.constructors}
 	return c.cloneForUnfold(definition, expression, nil, freshIDs)
 }
 
@@ -476,6 +479,11 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 				if definition.kindBinding != nil {
 					c.clonedKinds[c.bindingSeq] = definition.kindBinding(id)
 				}
+				if definition.bindingType != nil {
+					if typ := definition.bindingType(id); typ != nil {
+						c.bindingTypes[c.bindingSeq] = typ
+					}
+				}
 			}
 			out := &syntax.Name{ExprInfo: n.ExprInfo, Text: n.Text, Kind: n.Kind}
 			c.bindings[out] = freshIDs[id]
@@ -505,7 +513,7 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 		for i, argument := range n.Arguments {
 			arguments[i] = c.cloneForUnfold(definition, argument, substitutions, freshIDs)
 		}
-		return &syntax.Call{ExprInfo: n.ExprInfo, Function: c.cloneForUnfold(definition, n.Function, substitutions, freshIDs), Arguments: arguments}
+		return c.copyCallType(n, &syntax.Call{ExprInfo: n.ExprInfo, Function: c.cloneForUnfold(definition, n.Function, substitutions, freshIDs), Arguments: arguments})
 	case *syntax.Construct:
 		fields := make([]syntax.PayloadField, len(n.Fields))
 		for i, field := range n.Fields {

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-termination-rising-bound-local-shadows-global
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: recursive call climb does not descend
+-- note: design.md#lemmas. The bound len is a local that shadows a module-level value and depends on the rising parameter j.
+
+len = 100
+
+let rec climb : (n: int, j: int) -> Proof<0 <= 0> = (n, j) ->
+  let len = j + 5 in if j < len then climb(n, j + 1) else proof

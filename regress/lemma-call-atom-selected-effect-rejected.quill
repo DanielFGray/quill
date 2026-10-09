@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-call-atom-selected-effect-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish r.holds(b)
+-- note: design.md#refinement-decider. A call selected from a record that returns an Effect is opaque, so the atom for b is not the atom for a even when a == b.
+
+sameArgument : (r: { holds: (int) -> Effect<{}, never, bool> }, a: int, b: int) -> Proof<r.holds(b)>
+  requires r.holds(a) and a == b
+sameArgument = (r, a, b) -> proof

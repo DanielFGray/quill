@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-call-atom-selected-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. A call selected from a record is pure when its result is not an Effect, so a known atom matches the same call over arguments the facts prove equal.
+
+sameArgument : (r: { holds: (int) -> bool }, a: int, b: int) -> Proof<r.holds(b)>
+  requires r.holds(a) and a == b
+sameArgument = (r, a, b) -> proof
