@@ -99,6 +99,25 @@ func (c *Checker) checkLemmaTermination(declarations []syntax.Decl) {
 			groupOf[name] = group
 		}
 	}
+	// A lemma's definition is erased (design.md#lemmas), so a reference to a
+	// lemma other than as the callee of a direct call has nothing to emit.
+	// Reject it in every function the module declares, not only those a lemma
+	// reaches: a lemma passed as a value from ordinary code would leave a
+	// dangling reference after erasure. A lemma imported from another module is
+	// not in functions, so its type is read from c.env.
+	for _, name := range functionNames {
+		function := functions[name]
+		for _, reference := range references(function.body, nil) {
+			typ := functions[reference.name].typ
+			if typ == nil {
+				typ = c.env[reference.name]
+			}
+			if reference.call || !IsLemmaFunction(typ) {
+				continue
+			}
+			c.report(function.span, reference.name, "lemma termination: lemma "+reference.name+" is used as a value; a lemma can only be called", nil, nil)
+		}
+	}
 	for _, name := range functionNames {
 		if !needed[name] {
 			continue
@@ -233,6 +252,16 @@ func isProofResult(t types.Type) bool {
 	}
 	inline, ok := t.(types.Inline)
 	return ok && types.Equal(inline.Base, types.Unit)
+}
+
+// IsLemmaFunction reports whether t is a function whose result, after every
+// arrow, is a Proof. A bare Proof value is not a lemma: the emitter keeps its
+// binding, so using one as a value does not dangle after erasure.
+func IsLemmaFunction(t types.Type) bool {
+	if _, ok := t.(types.Func); !ok {
+		return false
+	}
+	return isProofResult(t)
 }
 
 func functionParameters(t types.Type) ([]types.Type, []string) {

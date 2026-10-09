@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-used-as-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: lemma myLemma is used as a value
+
+myLemma : (n: int) -> Proof<0 <= 0>
+myLemma = n -> proof
+
+apply : (f: int -> Proof<0 <= 0>, n: int) -> unit
+apply = (f, n) -> ()
+
+use = n -> apply(myLemma, n)

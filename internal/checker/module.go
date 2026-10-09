@@ -94,6 +94,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 		c.externalImplementations = globalImplementations
 		var importedRows []types.Type
 		var importRefs []ImportRef
+		var importedBindings []Binding
 		for _, d := range file.Declarations {
 			imp, ok := d.(*syntax.ImportDecl)
 			if !ok {
@@ -137,6 +138,7 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 					continue
 				}
 				names = append(names, n.Text)
+				importedBindings = append(importedBindings, Binding{Name: n.Text, Type: ex.typ, Imported: true})
 				c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 				c.env[n.Text] = ex.typ
 				if ex.qualified.Type != nil {
@@ -186,6 +188,10 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 				program.Bindings[i].Imported = true
 			}
 		}
+		// An imported value binding carries its resolved type, so the emitter can
+		// drop a lemma import from the import clause by type (design.md#lemmas):
+		// the exporting module erased the lemma's definition and export.
+		program.Bindings = append(program.Bindings, importedBindings...)
 		states[path] = &mod{
 			program:   program,
 			exports:   collectExports(file, program, c),

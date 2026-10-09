@@ -387,8 +387,19 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 
 func (e *emitter) file(program *checker.Program, withTests bool) {
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
+	importedLemmas := map[string]bool{}
 	for _, bind := range program.Bindings {
 		e.topLevel[bind.Name] = true
+		// A lemma is ghost code: its definition and its export compile to
+		// nothing, so it is left out of the emitted module (design.md#lemmas).
+		if checker.IsLemmaFunction(bind.Type) {
+			if bind.Imported {
+				// An imported lemma is erased, so the importing module must not
+				// import a name the exporting module no longer exports.
+				importedLemmas[bind.Name] = true
+			}
+			continue
+		}
 		if bind.Imported {
 			continue
 		}
@@ -482,7 +493,20 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		if len(imp.Names) == 0 {
 			continue
 		}
-		e.f("import { %s } from %s;\n", strings.Join(imp.Names, ", "), strconv.Quote(e.moduleSpecifier(imp.Path)))
+		names := make([]string, 0, len(imp.Names))
+		for _, name := range imp.Names {
+			// An imported lemma is erased at its call site, so the importing
+			// module must not import the name either: the exporting module
+			// erased its definition and export.
+			if importedLemmas[name] {
+				continue
+			}
+			names = append(names, name)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		e.f("import { %s } from %s;\n", strings.Join(names, ", "), strconv.Quote(e.moduleSpecifier(imp.Path)))
 	}
 	e.emitDictionaryImports()
 	if len(e.emitterImports) > 0 {
@@ -2055,6 +2079,17 @@ func objectLiteralBody(x checker.Expr) bool {
 func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
+		// A call to a top-level lemma is ghost code: it returns a Proof value
+		// (unit), so it erases to null and evaluates no argument. A lemma is
+		// never referenced except as a direct callee here, because the checker
+		// rejects a lemma used as a value (design.md#lemmas). A local or a
+		// parameter that happens to have a Proof-returning function type is not
+		// a lemma: its arguments are still evaluated.
+		if name.Declaration != (checker.DeclarationID{}) {
+			if _, isForeign := e.foreignMember(name.Text); !isForeign && checker.IsLemmaFunction(name.Info().Type) {
+				return "null"
+			}
+		}
 		if len(e.stack) > 0 {
 			loop := &e.stack[len(e.stack)-1]
 			if name.Text == loop.name && loop.worker != "" && len(args) == len(loop.params) {
@@ -2474,6 +2509,13 @@ func (e *emitter) hoistLet(n *checker.Let, stmts *[]string, emitValue func(check
 	names := make([]string, 0, len(n.Bindings))
 	for _, binding := range n.Bindings {
 		value := rewriteNames(binding.Value, subst)
+		// A let-bound lemma call is ghost code: its value is the Proof null, so
+		// the binding emits nothing and references to the name read null. The
+		// call's arguments are not evaluated.
+		if e.lemmaCall(value) {
+			subst[binding.Name] = "null"
+			continue
+		}
 		// A hoisted binding leaves the let's scope and lands in the enclosing
 		// body, so it always takes a fresh numbered name. The source name would
 		// collide with an enclosing declaration, and two sibling lets that
@@ -2926,6 +2968,13 @@ func (e *emitter) effLetFrom(n *checker.Let, i int, stmts *[]string) string {
 		return e.effWith(n.Body, stmts)
 	}
 	binding := n.Bindings[i]
+	// A let-bound lemma call is ghost code: drop the binding and read null for
+	// its name in the bindings and body that follow.
+	if e.lemmaCall(binding.Value) {
+		rest := &checker.Let{ExprInfo: n.ExprInfo, Bindings: n.Bindings[i+1:], Body: n.Body}
+		rest = rewriteNames(rest, map[string]string{binding.Name: "null"}).(*checker.Let)
+		return e.effLetFrom(rest, 0, stmts)
+	}
 	value := e.effValue(binding.Value)
 	var b strings.Builder
 	b.WriteString("(() => { const " + binding.Name + " = " + value + "; ")
@@ -3087,6 +3136,25 @@ func (e *emitter) declaration(bind checker.Binding) syntax.Span {
 func isFunc(t types.Type) bool {
 	_, ok := t.(types.Func)
 	return ok
+}
+
+// lemmaCall reports whether value is a direct call to a top-level lemma (not a
+// foreign member whose result happens to be a Proof, and not a local or
+// parameter with a Proof-returning function type). A direct let-bound lemma
+// call is erased by dropping the binding rather than by emitting null.
+func (e *emitter) lemmaCall(value checker.Expr) bool {
+	call, ok := value.(*checker.Call)
+	if !ok {
+		return false
+	}
+	name, ok := call.Function.(*checker.Name)
+	if !ok || name.Declaration == (checker.DeclarationID{}) {
+		return false
+	}
+	if _, isForeign := e.foreignMember(name.Text); isForeign {
+		return false
+	}
+	return checker.IsLemmaFunction(name.Info().Type)
 }
 
 func isEffectType(t types.Type) bool {

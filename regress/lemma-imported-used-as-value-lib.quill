@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lemma-imported-used-as-value-lib
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+
+pub myLemma : (n: int) -> Proof<0 <= 0>
+myLemma = n -> proof
