@@ -1,0 +1,31 @@
+-- showcase: compiles
+-- Type features in one file: a refinement type, a sum type with exhaustive match,
+-- bounds-proven array indexing, a checked refinement, and an unannotated field access.
+
+type Port = int where p -> p >= 0 and p < 65536
+
+type Shape =
+  | Circle { radius: int }
+  | Rect { width: int, height: int }
+
+area : Shape -> int
+area = s -> match s {
+  Circle { radius: r } -> 3 * r * r,
+  Rect { width: w, height: h } -> w * h
+}
+
+-- The index comes from 0..length, so the decider proves Array.at is in bounds.
+sum : Array<int> -> int
+sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Array.at(xs, i))
+
+accept : Port -> int
+accept = p -> p
+
+classify = n -> match Port.check(n) {
+  Some { value: p } -> accept(p),
+  None -> -1
+}
+
+xs = Array.map([{ x: 1, y: 2 }, { x: 3, y: 4 }], p -> p.x)
+
+main = ok(area(Rect { width: 3, height: 4 }) + sum(xs) + classify(8080))

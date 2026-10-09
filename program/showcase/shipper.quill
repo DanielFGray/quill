@@ -1,0 +1,81 @@
+-- showcase: compiles
+-- Everything together: refinements, a sum type, a protocol, a fact, proven indexing, pipe and
+-- capture, typed errors handled at main, and host services (fs, net, clock) a platform supplies.
+
+-- A log shipper: read a log file from a sandboxed directory, count lines by severity,
+-- and post a summary to a collector on a validated port.
+-- fs, net and clock are host services; a platform supplies them (future: node, deno, workers).
+
+-- Refinements: a Port and a Percent are ints the compiler knows are in range.
+type Port = int where p -> p >= 1 and p < 65536
+type Percent = int where n -> n >= 0 and n <= 100
+
+type Severity = | Debug | Info | Warn | Error
+
+error Denied { path: string }
+error Unreachable { port: int }
+
+-- Host services. `requires` states a fact the caller must have established.
+alias insideRoot(path) = fs.isInside(path)
+
+service fs : {
+  isInside: string -> bool,
+  readLines: (path: string) -> Array<string> requires insideRoot(path)
+}
+service net : { post: (port: Port, body: string) -> unit }
+service clock : { now: unit -> int }
+
+-- GDP: the only way to get `insideRoot` is to ask the filesystem.
+checkPath : (path: string) -> Effect<r, never, bool where b -> b => insideRoot(path)>
+checkPath = path -> fs.isInside(path)
+
+-- A protocol: anything that can be summarised into one number.
+protocol Weighted<a> {
+  weight: a -> int
+}
+
+implement Weighted<Severity> {
+  weight = s -> match s {
+    Debug -> 0,
+    Info -> 1,
+    Warn -> 5,
+    Error -> 20
+  }
+}
+
+-- Generic over any Weighted element; the instance is passed as a hidden argument.
+total : (Weighted<a>) => Array<a> -> int
+total = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + Weighted.weight(Array.at(xs, i)))
+
+-- Proven indexing: i comes from the range, so Array.at needs no runtime check.
+share : int -> Option<Percent>
+share = n -> Percent.check(n)
+
+classify : string -> Severity
+classify = line -> Info
+
+-- Data-first and pipe: x |> f(a) is f(x, a); f(a, _) is a lambda.
+summarise : Array<string> -> int
+summarise = lines -> lines |> Array.map(classify(_)) |> total(_)
+
+report = (path, port) -> do {
+  inside <- checkPath(path),
+  if inside then do {
+    lines <- fs.readLines(path),
+    started <- clock.now(),
+    if summarise(lines) > 10 then net.post(port, "alert") else ok(())
+  } else err(Denied { path: path })
+}
+
+service out : { printLine: string -> unit }
+
+ship = match Port.check(8080) {
+  Some { value: port } -> report("/var/log/app.log", port),
+  None -> err(Unreachable { port: 8080 })
+}
+
+-- main handles every typed error, so none escapes to the host.
+main = match ship {
+  Denied { path: p } -> out.printLine("denied"),
+  Unreachable { port: n } -> out.printLine("unreachable")
+}

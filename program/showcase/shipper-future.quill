@@ -1,0 +1,33 @@
+-- showcase: blocked
+-- The shipper written against the whole design. It does not build until each listed
+-- piece lands. When it compiles, change the status line to `compiles`.
+--   core + prelude:  `import "quill/prelude"` (ts-21e6c4, ts-f331aa)
+--   declared operator: `infixl 6 <> = append`, imported by name (design.md#operators)
+--   backtick infix:  a `max` b (design.md#operators)
+--   lemma:           a function with `requires` and a Proof result (ep-b18a90)
+--   string interpolation and derived Show (ts-c843cf)
+
+import "quill/prelude"
+
+type Port = int where p -> p >= 1 and p < 65536
+type Severity = | Debug | Info | Warn | Error
+
+error Denied { path: string }
+
+service fs : { readLines: (path: string) -> Array<string> requires insideRoot(path) }
+alias insideRoot(path) = fs.isInside(path)
+
+-- A lemma: appending never loses an element.
+appendKeepsLength : (xs: Array<int>, ys: Array<int>) -> Proof<Array.length(xs ++ ys) == Array.length(xs) + Array.length(ys)>
+
+-- Bare pipe into a one-argument function, no `_`.
+summarise : Array<string> -> int
+summarise = lines -> lines |> Array.map(classify(_)) |> total
+
+limit : int -> int
+limit = n -> n `max` 100
+
+greeting : Severity -> string
+greeting = s -> "level ${s}"
+
+main = ok(0)

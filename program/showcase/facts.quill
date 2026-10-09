@@ -1,0 +1,27 @@
+-- showcase: compiles
+-- A fact (ghost of a departed proof): readFile demands mayRead, and the only
+-- producer is a check whose true result implies it.
+
+error Denied { user: string, path: string }
+
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
+
+canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead = (user, path) -> do {
+  public <- policy.isPublic(path),
+  if public then ok(true) else policy.owns(user, path)
+}
+
+report = (user, path) -> do {
+  allowed <- canRead(user, path),
+  if allowed then file.readFile(user, path) else err(Denied { user: user, path: path })
+}
+
+main = ok(0)

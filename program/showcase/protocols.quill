@@ -1,0 +1,20 @@
+-- showcase: compiles
+-- A protocol over a type constructor, an instance, and a bare method binding.
+
+protocol Functor<f> {
+  map: (a -> b, f<a>) -> f<b>
+}
+
+map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
+
+type Box<a> = | MkBox { value: a }
+
+implement Functor<Box> {
+  map = (f, box) -> match box {
+    MkBox { value: x } -> MkBox { value: f(x) }
+  }
+}
+
+boxed = map(x -> x + 1, MkBox { value: 41 })
+
+main = ok(0)

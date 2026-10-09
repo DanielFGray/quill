@@ -1,0 +1,15 @@
+-- showcase: rejects file.readFile requires mayRead(user, path), which is not known here
+-- The same program without the check: no check, no fact.
+
+service policy : {
+  isPublic: (path: string) -> bool,
+  owns: (user: string, path: string) -> bool
+}
+
+alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
+
+service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
+
+leak = (user, path) -> file.readFile(user, path)
+
+main = ok(0)
