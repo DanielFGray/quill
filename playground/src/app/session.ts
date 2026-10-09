@@ -2,7 +2,7 @@
 // capabilities. It lives in the URL hash, so a link reproduces it: JSON, deflated with the
 // platform's CompressionStream, then base64url. No dependency.
 import { Effect, Schema } from "effect";
-import { SourceFile } from "../compiler/contract";
+import { SourceFile } from "@quill/runner-core/contract";
 
 export const Session = Schema.Struct({
   files: Schema.NonEmptyArray(SourceFile),

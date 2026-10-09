@@ -66,7 +66,7 @@ describe("rewriteImports", () => {
     if (Result.isFailure(out)) expect(out.failure.reason).toBe("syntax");
   });
   it("rewrites the real runtime graph inside the runtime namespace", () => {
-    const dir = new URL("../../../runtime/js/", import.meta.url);
+    const dir = new URL("../runtime/js/", import.meta.url);
     const shipped = readdirSync(dir).filter(
       (file) => file.endsWith(".js") && !file.endsWith(".test.js") && file !== "fixture.js",
     );

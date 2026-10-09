@@ -2,12 +2,12 @@
 // the real runner, so a stub that does not do what it claims fails here.
 import { Effect, Result } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { CapabilityRow, Result as CompileResult } from "../compiler/contract";
-import { run, ModuleHost } from "../runner/client";
-import { nodeLayer } from "../runner/test/node";
-import { emptyHost, mergeStubs, staticGaps } from "./host-stubs";
-import { runRequest, runnables } from "./run";
-import { compileFiles, repoSource } from "./test/compile";
+import type { CapabilityRow, Result as CompileResult } from "@quill/runner-core/contract";
+import { emptyHost, mergeStubs, staticGaps } from "@quill/runner-core/host-stubs";
+import { run, ModuleHost } from "./client";
+import { nodeLayer } from "./test/node";
+import { runRequest, runnables } from "../app/run";
+import { compileFiles, repoSource } from "../app/test/compile";
 
 const layer = await nodeLayer();
 const specifier = (await Effect.runPromise(Effect.service(ModuleHost).pipe(Effect.provide(layer))))

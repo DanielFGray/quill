@@ -13,7 +13,7 @@ import { runInThisContext } from "node:vm";
 import { Effect, Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildQuillWasm } from "./build";
-import { Response } from "./contract";
+import { Response } from "@quill/runner-core/contract";
 
 const runtime = "/quill-runtime/index.js";
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Response));

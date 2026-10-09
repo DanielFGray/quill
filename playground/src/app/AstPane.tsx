@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import type { FileResult, Node, Result } from "../compiler/contract";
+import type { FileResult, Node, Result } from "@quill/runner-core/contract";
 import { pathAt, pathTo } from "./spans";
 import type { Workspace } from "./workspace";
 

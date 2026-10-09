@@ -1,5 +1,5 @@
 // Fixtures come from the real WASM build: nothing here is hand-written JSON, so a drift
-// between internal/inspect and contract.ts fails as a CompilerError of stage "decode".
+// between internal/inspect and runner-core/contract.ts fails as a CompilerError of stage "decode".
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { runInThisContext } from "node:vm";
@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildQuillWasm, repoRoot } from "./build";
 import { Compiler, CompilerError, layerFrom } from "./compiler";
-import { byteToIndex, indexToByte } from "./offsets";
+import { byteToIndex, indexToByte } from "@quill/runner-core/offsets";
 
 const sources = (dir: string) => {
   const root = join(repoRoot, dir);

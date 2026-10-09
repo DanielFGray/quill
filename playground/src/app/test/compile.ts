@@ -6,7 +6,7 @@ import { runInThisContext } from "node:vm";
 import { Effect } from "effect";
 import { buildQuillWasm, repoRoot } from "../../compiler/build";
 import { Compiler, CompilerError, layerFrom } from "../../compiler/compiler";
-import type { SourceFile } from "../../compiler/contract";
+import type { SourceFile } from "@quill/runner-core/contract";
 
 /** A repository source file, loaded for a compiler or runner test. */
 export const repoSource = (dir: string, name: string): SourceFile => ({

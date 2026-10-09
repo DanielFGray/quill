@@ -2,7 +2,7 @@
 // state of the latest run. The runner (src/runner) does the work; this is the page's side.
 import { Effect, Option } from "effect";
 import { createMemo, createSignal } from "solid-js";
-import type { Binding, FileResult, Result } from "../compiler/contract";
+import type { Binding, FileResult, Result } from "@quill/runner-core/contract";
 import { run, runFrame, type RunRequest } from "../runner/client";
 import type { RunReport, RunnerError, RunnerHandle } from "../runner/protocol";
 import type { AppRuntime, Workspace } from "./workspace";

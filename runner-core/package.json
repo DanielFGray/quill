@@ -1,0 +1,17 @@
+{
+  "name": "@quill/runner-core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  },
+  "dependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "acorn": "^8.18.0",
+    "effect": "^4.0.0",
+    "error-stack-parser": "^2.1.4"
+  },
+  "devDependencies": {
+    "vitest": "^5.0.3"
+  }
+}

@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import type { Binding, CapabilityRow, ErrorRow, Result } from "../compiler/contract";
+import type { Binding, CapabilityRow, ErrorRow, Result } from "@quill/runner-core/contract";
 import type { Workspace } from "./workspace";
 
 /** Each module's bindings with their E and R rows, and the module's own rows. Clicking a binding moves the cursor to it. */

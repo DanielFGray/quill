@@ -29,9 +29,12 @@ bun run build
 
 ## Shape
 
-- `src/compiler/` loads the WASM compiler and owns the TypeScript form of the
-  `internal/inspect` contract. Go is the source of truth: when the contract changes, it
+- `src/compiler/` loads the WASM compiler. The TypeScript form of the `internal/inspect`
+  contract is `@quill/runner-core/contract` (`runner-core/contract.ts`), which the playground
+  imports as a workspace package. Go is the source of truth: when the contract changes, it
   changes in `internal/inspect` first.
+- `runner-core/` is the DOM-free runner (`@quill/runner-core`): the execute, display, trace
+  and host-stub code the Worker and the node CLI share. See `runner-core/AGENTS.md`.
 - `src/runner/` runs emitted modules in a Worker against a recording host.
 - `src/app/` is the UI.
 

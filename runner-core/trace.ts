@@ -1,6 +1,6 @@
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
-import type { FileResult, Node, Span } from "../compiler/contract";
-import { indexToByte } from "../compiler/offsets";
+import type { FileResult, Node, Span } from "./contract";
+import { indexToByte } from "./offsets";
 import type { TraceEvent } from "./protocol";
 
 export interface MappedTrace {

@@ -1,6 +1,6 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { For, Show, createMemo, createSignal } from "solid-js";
-import type { Diagnostic, Result } from "../compiler/contract";
+import type { Diagnostic, Result } from "@quill/runner-core/contract";
 import { Editor } from "./Editor";
 import { moduleName } from "./run";
 

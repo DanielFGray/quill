@@ -1,7 +1,7 @@
 // The compiler as an Effect service. The WASM module loads once, when the layer builds, and
 // stays resident. `compile` runs on the calling thread: see the note on `layerFrom`.
 import { Context, Effect, Layer, Schema } from "effect";
-import { Response, type Input, type Result, type SourceFile } from "./contract";
+import { Response, type Input, type Result, type SourceFile } from "@quill/runner-core/contract";
 
 export class CompilerError extends Schema.TaggedError<CompilerError>()("CompilerError", {
   stage: Schema.Literals(["load", "call", "decode"]),

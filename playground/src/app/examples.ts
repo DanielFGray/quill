@@ -1,4 +1,4 @@
-import type { SourceFile } from "../compiler/contract";
+import type { SourceFile } from "@quill/runner-core/contract";
 import type { ExampleDefinition } from "../examples/define";
 
 const definitions = import.meta.glob<ExampleDefinition>("../../../examples/*/example.ts", {

@@ -62,10 +62,7 @@ export const quillRunner = (): Plugin => {
       if (!template.includes(BUNDLE_MARKER)) {
         throw new Error("frame.html holds no bundle marker");
       }
-      return template.replace(
-        BUNDLE_MARKER,
-        () => `<script>\n${inline(entry.code)}\n</script>`,
-      );
+      return template.replace(BUNDLE_MARKER, () => `<script>\n${inline(entry.code)}\n</script>`);
     }));
   return {
     name: "quill-runner",

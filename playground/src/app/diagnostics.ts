@@ -1,6 +1,6 @@
 import type { Diagnostic as LintDiagnostic } from "@codemirror/lint";
-import type { Diagnostic } from "../compiler/contract";
-import { indexOf } from "../compiler/offsets";
+import type { Diagnostic } from "@quill/runner-core/contract";
+import { indexOf } from "@quill/runner-core/offsets";
 
 /**
  * Turns compiler diagnostics into editor markers. `source` is the text the compiler saw, which

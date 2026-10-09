@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { run, ModuleHost } from "./client";
 import { emit, example } from "./test/emit";
 import { nodeLayer } from "./test/node";
-import { parseStackSite } from "./execute";
 
 const layer = await nodeLayer();
 const host = Effect.service(ModuleHost).pipe(Effect.provide(layer));
@@ -48,21 +47,6 @@ const jDoFailure = (hostSource: string, timeoutMs?: number) =>
 const fails = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
 
 describe("run", () => {
-  it("parses Chromium and Firefox stack formats to a published module site", () => {
-    const entry = "https://quill.test/quill-run/abc/main.js";
-    expect(
-      parseStackSite("Error\n    at Fail (https://quill.test/quill-run/abc/main.js:12:7)", entry),
-    ).toEqual({
-      module: "main.js",
-      line: 11,
-      column: 6,
-    });
-    expect(parseStackSite("Fail@https://quill.test/quill-run/abc/main.js:12:7", entry)).toEqual({
-      module: "main.js",
-      line: 11,
-      column: 6,
-    });
-  });
   it("runs a program whose modules import each other", async () => {
     const report = await Effect.runPromise(
       start(

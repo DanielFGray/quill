@@ -14,9 +14,9 @@ import {
   type Ending,
   type FrameFile,
   type RunnerHandle,
-  type TimelineEvent,
 } from "./protocol";
-import { runFile, runtimeFile } from "./rewrite";
+import type { TimelineEvent } from "@quill/runner-core/protocol";
+import { runFile, runtimeFile } from "@quill/runner-core/rewrite";
 import { runtimeModules } from "./runtime-text";
 import { FrameHost } from "./frame-host";
 

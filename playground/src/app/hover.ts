@@ -1,6 +1,6 @@
 // The type shown when the pointer rests on an expression: the innermost checked node under it.
-import type { Node } from "../compiler/contract";
-import { indexToByte } from "../compiler/offsets";
+import type { Node } from "@quill/runner-core/contract";
+import { indexToByte } from "@quill/runner-core/offsets";
 import { spanToRange, typedAt, type IndexRange } from "./spans";
 
 /** What to show over the text between `from` and `to` while the pointer rests on it. */

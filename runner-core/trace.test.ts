@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FileResult, Node } from "../compiler/contract";
+import type { FileResult, Node } from "./contract";
 import { createTraceMapper } from "./trace";
 
 const position = (line: number, col: number, offset: number) => ({ line, col, offset });

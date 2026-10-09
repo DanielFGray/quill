@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Call, Display, TimelineEvent } from "../runner/protocol";
-import { callLog, callText, children, endingView, faultText, preview } from "./report";
+import type { Call, Display, TimelineEvent } from "@quill/runner-core/protocol";
+import { callText, faultText, preview } from "@quill/runner-core/timeline-text";
+import { callLog, children, endingView } from "./report";
 
 const text = (value: string): Display => ({ _tag: "string", value });
 const ok = (fn: string, arg: string): Call => ({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Node, Position } from "../compiler/contract";
+import type { Node, Position } from "@quill/runner-core/contract";
 import { typeHover } from "./hover";
 import { pathAt, pathTo, typedAt } from "./spans";
 

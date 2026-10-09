@@ -17,7 +17,7 @@ import {
   type Property,
 } from "acorn";
 import { Option, Predicate, Result, Schema } from "effect";
-import type { Capability, CapabilityRow, Field } from "../compiler/contract";
+import type { Capability, CapabilityRow, Field } from "./contract";
 
 export class HostError extends Schema.TaggedError<HostError>()("HostError", {
   reason: Schema.Literals(["syntax", "shape"]),

@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import { displayValue } from "./display";
 
 // The real runtime, so the Ref identity table and the Map layout are the shipped ones.
-const runtimeUrl = pathToFileURL(
-  new URL("../../../runtime/js/index.js", import.meta.url).pathname,
-).href;
+const runtimeUrl = pathToFileURL(new URL("../runtime/js/index.js", import.meta.url).pathname).href;
 const runtime = await import(/* @vite-ignore */ runtimeUrl);
 const refModule = await import(/* @vite-ignore */ new URL("./ref.js", runtimeUrl).href);
 

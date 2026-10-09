@@ -1,8 +1,8 @@
 // Finding the node at a place in the source. A tree's spans are UTF-8 byte offsets into the text
 // the compiler saw; the editor speaks UTF-16 indexes into the text it shows. Everything here is in
-// bytes, and `indexToByte` / `byteToIndex` (src/compiler/offsets.ts) are the two doors.
-import type { Node, Span } from "../compiler/contract";
-import { byteToIndex } from "../compiler/offsets";
+// bytes, and `indexToByte` / `byteToIndex` (@quill/runner-core/offsets.ts) are the two doors.
+import type { Node, Span } from "@quill/runner-core/contract";
+import { byteToIndex } from "@quill/runner-core/offsets";
 
 export interface IndexRange {
   readonly from: number;

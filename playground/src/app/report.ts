@@ -1,6 +1,8 @@
 // A RunReport reduced to what the Output pane draws, and a Display reduced to what a row of
 // the tree shows. No view code here: the pane renders what these return.
-import type { Call, Display, Ending, HostFault, TimelineEvent } from "../runner/protocol";
+import type { Call, Display, HostFault, TimelineEvent } from "@quill/runner-core/protocol";
+import { displayLine, preview } from "@quill/runner-core/timeline-text";
+import type { Ending } from "../runner/protocol";
 
 /** One line of the call log: a call, or a host fault, in event order. */
 export type LogEntry =
@@ -28,55 +30,6 @@ export function callLog(events: ReadonlyArray<TimelineEvent>): ReadonlyArray<Log
   });
 }
 
-export const faultText = (fault: HostFault): string =>
-  fault._tag === "MissingCapability"
-    ? fault.fn === undefined
-      ? `the host source has no capability "${fault.label}"`
-      : `the capability "${fault.label}" has no function "${fault.fn}"`
-    : `${fault.label}.${fault.fn} threw: ${fault.message}`;
-
-/** `label.fn(arg, arg)`, as the call log shows a call. */
-export const callText = (call: Call): string =>
-  `${call.label}.${call.fn}(${call.args.map((a) => preview(a)).join(", ")})`;
-
-const previewLimit = 60;
-
-/** A Display on one line. A long one is cut short, because the tree below it shows the rest. */
-export function preview(display: Display, limit: number = previewLimit): string {
-  const text = oneLine(display);
-  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
-}
-
-const oneLine = (display: Display): string => {
-  switch (display._tag) {
-    case "unit":
-      return "()";
-    case "string":
-      return JSON.stringify(display.value);
-    case "number":
-    case "bool":
-      return String(display.value);
-    case "bytes":
-      return `<${display.value.length} bytes>`;
-    case "tagged":
-      return display.fields.length === 0
-        ? display.tag
-        : `${display.tag} { ${display.fields.map((f) => `${f.name}: ${oneLine(f.value)}`).join(", ")} }`;
-    case "record":
-      return `{ ${display.fields.map((f) => `${f.name}: ${oneLine(f.value)}`).join(", ")} }`;
-    case "list":
-      return `[${display.items.map(oneLine).join(", ")}]`;
-    case "map":
-      return `{${display.entries.map((e) => `${oneLine(e.key)} => ${oneLine(e.value)}`).join(", ")}}`;
-    case "ref":
-      return `ref #${display.id} ${oneLine(display.value)}`;
-    case "function":
-      return `<function ${display.name}>`;
-    case "opaque":
-      return `<${display.description}>`;
-  }
-};
-
 /** What a tree row of `display` expands into: a label for the row and the value under it. */
 export interface Child {
   readonly label: string;
@@ -91,7 +44,7 @@ export function children(display: Display): ReadonlyArray<Child> {
     case "list":
       return display.items.map((value, index) => ({ label: String(index), value }));
     case "map":
-      return display.entries.map((e) => ({ label: oneLine(e.key), value: e.value }));
+      return display.entries.map((e) => ({ label: displayLine(e.key), value: e.value }));
     case "ref":
       return [{ label: "value", value: display.value }];
     default:

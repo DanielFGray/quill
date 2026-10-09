@@ -1,9 +1,9 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { Result } from "effect";
 import { Show } from "solid-js";
-import type { Binding } from "../compiler/contract";
+import type { Binding } from "@quill/runner-core/contract";
 import { Editor } from "./Editor";
-import { mergeStubs, staticGaps, type Gap } from "./host-stubs";
+import { mergeStubs, staticGaps, type Gap } from "@quill/runner-core/host-stubs";
 import type { Workspace } from "./workspace";
 
 /**

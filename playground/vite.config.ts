@@ -9,5 +9,9 @@ export default defineConfig({
   // The curated examples live in the repository root and load through the example picker.
   server: { fs: { allow: [".."] } },
   // The tests exercise the compiler and the runner, not the DOM.
-  test: { environment: "node", exclude: ["e2e/**", "node_modules/**"] },
+  test: {
+    environment: "node",
+    exclude: ["e2e/**", "node_modules/**"],
+    include: ["src/**/*.test.ts", "../runner-core/**/*.test.ts"],
+  },
 });

@@ -1,7 +1,9 @@
 import { For, Show, createSignal, untrack } from "solid-js";
-import type { Call, Display, RunReport, TimelineEvent } from "../runner/protocol";
-import { callText, children, endingView, faultText, preview } from "./report";
-import type { MappedTrace } from "../runner/trace";
+import type { Call, Display, TimelineEvent } from "@quill/runner-core/protocol";
+import type { RunReport } from "../runner/protocol";
+import { callText, faultText, preview } from "@quill/runner-core/timeline-text";
+import { children, endingView } from "./report";
+import type { MappedTrace } from "@quill/runner-core/trace";
 import type { Runner } from "./run";
 
 /**

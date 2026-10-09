@@ -5,8 +5,8 @@
 import { Array as Arr, Effect, type ManagedRuntime } from "effect";
 import { createMemo, createSignal } from "solid-js";
 import { Compiler, type CompilerError } from "../compiler/compiler";
-import type { Node, Result, SourceFile, Span } from "../compiler/contract";
-import { indexToByte } from "../compiler/offsets";
+import type { Node, Result, SourceFile, Span } from "@quill/runner-core/contract";
+import { indexToByte } from "@quill/runner-core/offsets";
 import type { FrameHost } from "../runner/frame-host";
 import type { ModuleHost, WorkerHost } from "../runner/client";
 import { encodeSession, type Session } from "./session";

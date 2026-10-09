@@ -6,9 +6,9 @@
 // its synthetic URL, so stacks name published modules and execute's site
 // mapping works unchanged.
 import { Result, Schema } from "effect";
-import { execute } from "./execute";
-import { FrameEnvelope } from "./protocol";
-import { rewriteImports, runFile, runtimeFile } from "./rewrite";
+import { execute } from "@quill/runner-core/execute";
+import { FrameEnvelope, workerEvent } from "./protocol";
+import { rewriteImports, runFile, runtimeFile } from "@quill/runner-core/rewrite";
 
 const decodeEnvelope = Schema.decodeUnknownSync(FrameEnvelope);
 
@@ -57,7 +57,9 @@ const loadAndExecute = async (envelope: FrameEnvelope): Promise<void> => {
   map.type = "importmap";
   map.textContent = JSON.stringify({ imports });
   document.head.appendChild(map);
-  await execute(envelope.request, (message) => toParent(message));
+  const result = await execute(envelope.request, (message) => toParent(workerEvent(message)));
+  if (result.kind === "loadFailed") toParent({ _tag: "NotLoaded", ...result });
+  else toParent({ _tag: "Done", exit: result.exit, durationMs: result.durationMs });
 };
 
 window.parent.postMessage({ tag: "frame-ready" }, "*");

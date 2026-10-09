@@ -9,18 +9,26 @@
 import { Predicate } from "effect";
 import ErrorStackParser from "error-stack-parser";
 import { displayValue, type RefIdentity } from "./display";
-import type { Display, RunExit, Site, TraceEvent, WorkerEvent, WorkerRequest } from "./protocol";
+import type { Display, HostFault, RunExit, Site, TimelineEvent, TraceEvent } from "./protocol";
 
-type Event = typeof WorkerEvent.Encoded;
 type EncodedExit = typeof RunExit.Encoded;
-type Send = (event: Event) => void;
+export type ExecutionRequest = {
+  readonly entryUrl: string;
+  readonly runtimeUrl: string;
+  readonly hostSource: string;
+  readonly binding: string;
+};
+export type ExecutionResult =
+  | { readonly kind: "completed"; readonly exit: EncodedExit; readonly durationMs: number }
+  | { readonly kind: "loadFailed"; readonly what: Reason["what"]; readonly message: string };
+type Send = (event: TimelineEvent) => void;
 
-export const execute = async (request: WorkerRequest, send: Send): Promise<void> => {
+export const execute = async (request: ExecutionRequest, send: Send): Promise<ExecutionResult> => {
   try {
-    await executeRun(request, send);
+    return { kind: "completed", ...(await executeRun(request, send)) };
   } catch (thrown) {
-    if (thrown instanceof Unloadable) send({ _tag: "NotLoaded", ...thrown.reason });
-    else throw thrown;
+    if (thrown instanceof Unloadable) return { kind: "loadFailed", ...thrown.reason };
+    throw thrown;
   }
 };
 
@@ -38,25 +46,26 @@ class Unloadable {
   }
 }
 
-const executeRun = async (request: WorkerRequest, send: Send): Promise<void> => {
+const executeRun = async (
+  request: ExecutionRequest,
+  send: Send,
+): Promise<{ readonly exit: EncodedExit; readonly durationMs: number }> => {
   const runtime = await loadRuntime(request.runtimeUrl);
   const stub = await loadStub(request.hostSource, (text) => send({ _tag: "Print", text }));
   const row = recordingRow(stub, runtime.refIdentity, send);
   const restore = runtime.observe({
     report: (event) => {
-      const trace = toTraceEvent(event, runtime.refIdentity, request.entryUrl);
-      if (trace !== undefined) send({ _tag: "Trace", trace });
+      send(toTraceEvent(event, runtime.refIdentity, request.entryUrl));
     },
   });
   try {
     const effect = await loadBinding(request.entryUrl, request.binding);
     const started = performance.now();
     const exit = await runtime.run(effect, row);
-    send({
-      _tag: "Done",
+    return {
       exit: readExit(exit, runtime.refIdentity),
       durationMs: performance.now() - started,
-    });
+    };
   } finally {
     restore();
   }
@@ -245,8 +254,7 @@ const loadStub = async (hostSource: string, print: (text: string) => void): Prom
 // is sent as it happens.
 const recordingRow = (stub: Stub, refIdentity: RefIdentity, send: Send): Map<string, object> => {
   const show = (value: unknown): Display => displayValue(value, refIdentity);
-  const fault = (fault: Extract<Event, { readonly _tag: "Fault" }>["fault"]) =>
-    send({ _tag: "Fault", fault });
+  const fault = (fault: HostFault) => send({ _tag: "Fault", fault });
 
   const record =
     (label: string, fn: string, impl: (...args: Array<unknown>) => unknown) =>
