@@ -26,9 +26,8 @@ import (
 // list does not name and on a listed entry that now runs, so the list stays exact
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
-	"../../regress/emit-foreign-members.quill":                  "host-kit",
-	"../../regress/lemma-match-arm.quill":                       "not a pure form the emitter renders",
-	"../../regress/predicate-alias-sibling-uses-accepted.quill": "requires calls cellIn(rows, k, j), which is not a pure form the emitter renders",
+	"../../regress/emit-foreign-members.quill": "host-kit",
+	"../../regress/lemma-match-arm.quill":      "not a pure form the emitter renders",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the

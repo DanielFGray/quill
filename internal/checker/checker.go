@@ -231,6 +231,10 @@ type Binding struct {
 	Public       bool
 	Imported     bool // bound from another module; emitter must not redefine it
 	Dictionaries []types.Predicate
+	// Requires is the function's `requires` predicate with predicate aliases
+	// expanded, or nil when the function has none. A checked build renders it
+	// (design.md#checked-run); the alias table stays in the checker.
+	Requires types.PredicateExpr
 }
 
 // Test is one checked P17e declaration. Value is an Effect with empty
@@ -2584,7 +2588,17 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.env[name] = t
 	c.monomorphic[name] = types.ContainsConstructor(t, "Ref", "Map")
 	c.schemes[name] = types.Qualified{Type: t, Predicates: constraints}
-	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints}
+	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t)}
+}
+
+// expandedRequires is the `requires` predicate of a function type with its
+// predicate aliases expanded, or nil for a type with no demand.
+func (c *Checker) expandedRequires(t types.Type) types.PredicateExpr {
+	function, ok := c.u.Resolve(t).(types.Func)
+	if !ok || function.Precondition() == nil {
+		return nil
+	}
+	return c.expandPredicateAliasExpr(function.Precondition().Predicate)
 }
 
 func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string]string) {

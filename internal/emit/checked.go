@@ -47,7 +47,7 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 		names[name] = params[i]
 	}
 	clause := types.PredicateString(precondition.Predicate, nil)
-	condition := "!(" + predicateJS(precondition.Predicate, names, bind.Name) + ")"
+	condition := "!(" + predicateJS(bind.Requires, names, bind.Name) + ")"
 	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
 }
 
@@ -86,6 +86,15 @@ func predicateJS(pred types.PredicateExpr, names map[string]string, function str
 		if length, isLength := p.Function.(types.PredSelect); isLength && length.Field == "length" && len(p.Arguments) == 1 {
 			if module, isName := length.Value.(types.PredName); isName && module.Name == "Array" {
 				return "(" + predicateJS(p.Arguments[0], names, function) + ").length"
+			}
+		}
+		if at, isAt := p.Function.(types.PredSelect); isAt && at.Field == "at" && len(p.Arguments) == 2 {
+			if module, isName := at.Value.(types.PredName); isName && module.Name == "Array" {
+				// An out-of-range read gives undefined. A predicate that states its
+				// bounds before the read never makes one, because `&&`
+				// short-circuits; the checker does not yet require that order
+				// (design.md#checked-run).
+				return "(" + predicateJS(p.Arguments[0], names, function) + ")[" + predicateJS(p.Arguments[1], names, function) + "]"
 			}
 		}
 		refuse("checked build: %s requires calls %s, which is not a pure form the emitter renders", function, types.PredicateString(p, nil))
