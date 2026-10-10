@@ -433,6 +433,21 @@ Modal Effects" (POPL 2026).
   reads a field. The declaration is a union with one constructor that takes the type's
   name. Protocols attach to it: `implement Add<V4>` gives `v + w`. A record with the
   same fields is not a V4.
+- <a id="field-access"></a>**Field access on an inferred parameter.** A dot on a value
+  whose type the checker does not yet know gives the value the constraint "has field x
+  of type t". The constraint is an open record, `{ x: t | r }`. A record value meets it
+  by unification. A single-constructor ADT meets it through its one constructor's
+  fields, because its values are the untagged object those fields make: the emitter
+  writes no tag for one constructor, so `.x` reads the same property. An annotated
+  parameter of an open record type takes such a value too. A multi-constructor type
+  has a tag and no record view, so the access is rejected with S8, which says to
+  annotate the parameter with its type. The view applies only where the constraint is
+  expected, and only one way: an expected record accepts a single-constructor ADT, and
+  an expected ADT never accepts a record value, so a record with V4's fields is still
+  not a V4. Prior art: GHC's `HasField "x" r a` constraint
+  ([OverloadedRecordDot](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/overloaded_record_dot.html)),
+  which GHC solves for every record type with field x. This language keeps S8 for
+  multi-constructor types, which GHC accepts when the field is in every constructor.
 - <a id="type-and-constructor-share-a-name"></a>**Namespace.** The type and its
   constructor share the name, and `import { V4 }` brings both. The grammar's rule
   against duplicate declarations allows that pair and no other.
@@ -506,8 +521,12 @@ that the checker knows to hold at a point in the program.
    proof of `a <= b` from a refuted `b < a` or from `a` and `b` being one term (a NaN
    fails each), and the folding of `(t + 1) - 1` to `t`. A difference edge that carries
    an offset also needs an int base. Facts such as `n + 1 <= n` are contradictory for an int
-   and prove any goal. An equality `a == a` holds only where the types leave out
-   floats, because `===` is false for NaN. An entailed strict order, `a < b` or `a > b`,
+   and prove any goal. An equality `a == a` fails for a float scalar, because the emitted `===` is false for
+   NaN. It holds for a record, a union value or an array, whatever its contents, because
+   the emitted `==` on those is `DataEqual`, which holds a NaN equal to itself; so
+   `lookup(t, q) == lookup(t, q)` over `Res<v>` is provable. It does not hold for a bare
+   type variable: a fact over `x: a` is read at every instantiation, and `a` may be a
+   float scalar. The `let` rule below uses this same test. An entailed strict order, `a < b` or `a > b`,
    proves `a != b` for floats as well as ints: a true order has two non-NaN operands that
    differ. A weak order does not, since `a <= b` allows `a == b`.
    A weak order with a stated disequality gives the strict order: `a <= b` and `a != b`
@@ -544,10 +563,26 @@ that the checker knows to hold at a point in the program.
    right operand is checked under the left being true (`and`) or false (`or`), as an
    `if` branch is, in a predicate and in ordinary code alike. A `Proof` goal is checked
    with its `requires` clause known. Predicate aliases expand first, so an alias is checked
-   at each use. The checker takes the expression from the `PredicateExpr` the parser keeps
-   (`types` cannot hold syntax), so a diagnostic points at the start of the signature, not
-   at the call. A predicate with a fact atom, an Effect-valued check call such as
-   `mayRead(user, path)`, is not yet checked: it is not a bool expression. A refined type's
+   at each use. The checker takes the expression from the `PredicateExpr` the parser keeps,
+   and each predicate node keeps the source range it was read from (`types.Span`, the
+   mirror of the syntax span, since `types` cannot import `syntax`). A range names its
+   file (`Pos.File`, the name the parser was given), because an imported signature keeps
+   the offsets of its own module. The checker quotes a range's text only from its own
+   file, so no range from another module is read against this module's source. A demand
+   that fails inside a predicate of this module points at the failing call and its text.
+   A demand that fails at a call to an imported function reports at the call, in the
+   caller's file, and names the file, line and column where the `requires` is declared,
+   because the caller is the one place it can be fixed and the declaration is where the
+   fix is written. Positions live in the predicate nodes rather than beside the `Func`,
+   because a function type is copied, substituted and compared as a value, and the
+   positions travel with those copies without a second channel. A node the checker builds
+   has no range, and points at the signature as before. A fact atom, an Effect-valued check call such as
+   `mayRead(user, path)` or a service method, reads as the bool it reports: a call whose
+   result is `Effect<R, E, bool>` has type `bool` while a predicate is checked, because a
+   predicate states what a successful check established, and the atom's own demand is
+   checked like any call's (the same reading as the latent propositions of Typed Racket,
+   Tobin-Hochstadt and Felleisen, [ICFP 2010](https://doi.org/10.1145/1863543.1863561),
+   where a test's result is a proposition about its argument). A refined type's
    own predicate takes the same path already. The rule is Dafny's well-formedness of
    `requires`, which checks each clause under the clauses before it
    ([DafnyRef, requires clause](https://dafny.org/latest/DafnyRef/DafnyRef#sec-requires-clause)),
@@ -677,22 +712,26 @@ that the checker knows to hold at a point in the program.
     `if` branch only when the decider proves its condition or its negation from the
     known facts and earlier equations. It selects a `match` arm only when the scrutinee
     is known to equal a constructor, or, for an array pattern, to equal an array
-    literal whose length fixes the arm. A `let` whose value is pure (its type is not an
-    Effect, its type holds no float, and every call in it is pure) makes `name == value` known in its body, with
+    literal whose length fixes the arm. A record pattern that names only some fields, or
+    none, gives the same fact in its arm: the omitted fields stand for fresh terms. A `let` whose value is pure (its type is not an
+    Effect, its type equals itself as above, and every call in it is pure) makes `name == value` known in its body, with
     the name's binding identity; a `let` of an effectful value adds nothing. A `let` of a
-    value whose type may hold a float adds nothing either, because the decider's `==` is
-    the emitted `===` and a NaN does not equal itself. This is
+    float scalar or of a value of a bare type variable adds nothing either, because the
+    emitted `===` is false for a NaN. This is
     the singleton-type rule of Liquid Haskell (Rondon, Kawaguchi and Jhala, PLDI 2008,
     [doi.org/10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602)). When a
     known equation `t == L` has an array literal L on either side, and
     `Array.length(t)` occurs in the demand or the facts, `Array.length(t)` equals
     `Array.length(L)`, and the literal's own length equation follows. A match arm states the length and the
     elements its array pattern matches, and every `Array.length` is at least 0. A
-    call known to hold also makes its unfolded body known. The checker unfolds the
+    call known to hold also makes its unfolded body known. A demand that is such a
+    call, alone or under `and`, `or` and `not`, is proved through the same unfolded
+    body: the equation `call == body` is known, and the decider matches a call atom
+    only against facts. The checker unfolds the
     innermost calls first, and a call with no definition, such as `Array.length`,
     costs no step. For example, where `xs == Cons(h, t)` is known,
     `length(xs)` becomes `1 + length(t)`. The checker unfolds for at most four rounds.
-    It spends at most 64 steps on attempted unfoldings and branch decisions per
+    It spends at most 128 steps on attempted unfoldings and branch decisions per
     entailment. A cap leaves the remaining calls opaque. A lemma and a function it
     unfolds are
     total: pure, with exhaustive matches, and terminating. The checker applies this
@@ -747,7 +786,7 @@ that the checker knows to hold at a point in the program.
     0.095 s, and its count changed from 23 to 33. The added messages identify calls that
     the termination checker rejected. The four-round regression hit the round cap twice
     because entailment checks the original demand and its alias-expanded form. The
-    65-call checker test hit the 64-step cap once. The measurements cover the command's
+    checker test with one call more than the step cap hit it once (the cap was then 64). The measurements cover the command's
     wall time, not an isolated decider cost. On three
     larger files, the best times before and after were 0.138 s and 0.144 s for
     `program/compiler/types/types.quill`, 0.050 s and 0.052 s for
@@ -1660,6 +1699,34 @@ Module rows are inferred, not declared, because a declared row is a promise that
 compiler does not check against use. This follows from [rows are
 inferred](#rows-are-inferred). The grammar states the import syntax.
 
+<a id="module-paths"></a>
+
+### Module identities and output paths
+
+File builds identify each Quill module by its cleaned absolute source path. A relative
+import resolves from its importer's directory. Absolute and relative spellings of the
+same path load one module. This is a lexical path rule; it does not resolve symbolic
+links. Virtual modules can use relative names in the same directory tree.
+
+The loaded modules' common directory is the source root. Each output path is the
+source path relative to that root, with `.quill` or `.quill.md` replaced by `.js`.
+Source maps sit beside their JavaScript files. Builds reject sources that would write
+the same output path. Every output stays under the selected output directory. The
+entry can sit in a subdirectory: `source/app/main.quill` importing
+`../lib/value.quill` produces `output/app/main.js` and `output/lib/value.js`.
+
+The same mapping serves the build command, the test command, and the compiler's Node
+test drivers. Ordinary imports and protocol dictionary imports use the JavaScript
+target relative to the importer. Removing one common prefix from every source path
+preserves these distances, including imports above the entry directory. The runtime
+import uses the supplied specifier.
+
+Ordinary JavaScript imports contain only value names the emitted code references,
+tracked by checked declaration identity. Types and lemmas erase. Constructor
+expressions emit inline as strings, tagged objects, or plain objects, according to
+their checked representation. They need no JavaScript export binding. Imported
+values take precedence over core foreign bindings of the same name.
+
 <a id="import-javascript"></a>
 
 ### Importing JavaScript
@@ -2347,6 +2414,19 @@ insertion at the same and another key, lookup preservation under rotations,
 subtree ordering, stored height correctness, and balance after updates. Ordering
 uses the core integer comparisons. A string comparator or a generic order
 requires its own proved laws before extending the key type.
+
+The proofs are in `program/compiler/types/lemmas/ordered_map*.quill`, and
+`ordered_map_laws.quill` names each headline law. The invariants are the recursive
+predicates `isBst` (order), `heightOk` (stored heights) and `isAvl` (the balance
+bound), after the plan in Nipkow's [Functional Algorithms,
+Verified!](https://functional-algorithms-verified.org/), AVL chapter. Every law about
+`insert` and `remove` requires `isBst` and `heightOk`, because rebalancing reads the
+stored heights to name a child's shape. The balance laws also require `isAvl`.
+`insertFound` and `removeMissing` give the same-key lookup, `insertOther` and
+`removeOther` the other keys, `insertBst` and `removeBst` the order,
+`insertHeightOk` and `removeHeightOk` the stored heights, and `insertAvl` and
+`removeAvl` the balance bound and a height that moves by at most one. Checking the
+whole set takes about 110 s and 1.6 GB, so a change to a lemma file costs that.
 
 Prior art: [Conchon and Filliâtre's persistent union-find paper,
 section 1](https://usr.lmf.cnrs.fr/~jcf/publis/puf-wml07.pdf) describes the pure

@@ -1096,35 +1096,39 @@ func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Typ
 	return function.WithPrecondition(names, predicate), nil
 }
 
+// predicateFromExpr converts a parsed predicate to its types form. Each node keeps
+// the source range it was read from, so a demand that fails inside it points at
+// that text (design.md#predicate-demands).
 func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
+	at := predicateSpan(expr.Info().Span)
 	switch n := expr.(type) {
 	case *Name:
-		return types.PredName{Name: n.Text}, true
+		return types.PredName{Name: n.Text, At: at}, true
 	case *Literal:
 		if n.Kind == IntLit {
-			return types.PredInt{Text: n.Value}, true
+			return types.PredInt{Text: n.Value, At: at}, true
 		}
 		if n.Kind == StringLit {
-			return types.PredString{Text: n.Value}, true
+			return types.PredString{Text: n.Value, At: at}, true
 		}
 	case *Unary:
 		operand, ok := predicateFromExpr(n.Operand)
 		if ok && (n.Operator == Not || n.Operator == Minus) {
-			return types.PredUnary{Op: n.Operator.String(), Operand: operand}, true
+			return types.PredUnary{Op: n.Operator.String(), Operand: operand, At: at}, true
 		}
 	case *Binary:
 		left, lok := predicateFromExpr(n.Left)
 		right, rok := predicateFromExpr(n.Right)
 		if lok && rok {
 			if n.Operator == FatArrow {
-				return types.PredImplies{Left: left, Right: right}, true
+				return types.PredImplies{Left: left, Right: right, At: at}, true
 			}
-			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right}, true
+			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right, At: at}, true
 		}
 	case *Select:
 		value, ok := predicateFromExpr(n.Value)
 		if ok {
-			return types.PredSelect{Value: value, Field: n.Field}, true
+			return types.PredSelect{Value: value, Field: n.Field, At: at}, true
 		}
 	case *Call:
 		function, ok := predicateFromExpr(n.Function)
@@ -1138,9 +1142,21 @@ func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 				return nil, false
 			}
 		}
-		return types.PredCall{Function: function, Arguments: arguments}, true
+		return types.PredCall{Function: function, Arguments: arguments, At: at}, true
 	}
 	return nil, false
+}
+
+// predicateSpan is a source range in the types form of a predicate's span.
+func typesPos(p Position) types.Pos {
+	return types.Pos{File: p.File, Offset: p.Offset, Line: p.Line, Column: p.Column}
+}
+
+func predicateSpan(span Span) types.Span {
+	return types.Span{
+		Start: typesPos(span.Start),
+		End:   typesPos(span.End),
+	}
 }
 
 func (p *parser) readFunctionTypeParams(row bool) ([]types.Type, []string, bool, *Diagnostic) {

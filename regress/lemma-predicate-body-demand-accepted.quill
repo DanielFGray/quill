@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-predicate-body-demand-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A demand that is a pure recursive predicate call is proved through its unfolded body: the node is below the bound when its key and both subtrees are.
+
+type Tree = | Leaf | Node { left: Tree, key: int, right: Tree }
+
+let rec below = (tree, bound) -> match tree {
+  Leaf -> true,
+  Node { left: left, key: key, right: right } -> key < bound and below(left, bound) and below(right, bound)
+}
+
+mk = (left, key, right) -> Node { left: left, key: key, right: right }
+
+belowNode : (left: Tree, key: int, right: Tree, bound: int) -> Proof<below(mk(left, key, right), bound)>
+  requires key < bound and below(left, bound) and below(right, bound)
+belowNode = (left, key, right, bound) -> proof

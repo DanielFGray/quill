@@ -15,6 +15,7 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/inspect"
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 	"quill/internal/testutil"
 	"quill/internal/types"
@@ -278,12 +279,16 @@ func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hun
 	}
 	writeDriveModule(t, out)
 	copyForeignFixtures(t, filepath.Dir(entry), out)
+	outputNames, err := moduleOutputNames(files)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, file := range files {
 		program := programs[file.Name]
 		if program == nil {
 			continue
 		}
-		for _, spec := range driveCallsFor(t, file.Name, program) {
+		for _, spec := range driveCallsFor(t, outputNames[file.Name], program) {
 			driven, stopped, missing := driveOne(t, entry, out, runtime, spec)
 			if missing != "" {
 				return nil, nil, missing
@@ -367,7 +372,7 @@ func parseDriveOutput(t *testing.T, entry string, output []byte) ([]driveResult,
 // and skipped by name, so the gap is visible in the test output.
 func driveCallsFor(t *testing.T, module string, program *checker.Program) []driveCall {
 	t.Helper()
-	jsModule := strings.TrimSuffix(module, ".quill") + ".js"
+	jsModule := modulepath.Stem(module) + ".js"
 	var calls []driveCall
 	for _, binding := range program.Bindings {
 		if binding.Imported {
@@ -536,7 +541,7 @@ func loadEntry(entry string) ([]inspect.SourceFile, map[string]*checker.Program,
 	if len(diagnostics) > 0 {
 		return nil, nil, false
 	}
-	program := programs[filepath.Base(entry)]
+	program := programs[files[0].Name]
 	return files, programs, program != nil && program.Main != nil
 }
 

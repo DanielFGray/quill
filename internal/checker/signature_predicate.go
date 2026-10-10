@@ -10,11 +10,12 @@ import (
 // inside it meets its own `requires` through the ordinary demand code: an index
 // read `Array.at(xs, i)` needs its bounds from the conjuncts to its left, and a
 // user function needs its demand likewise (design.md#predicate-demands). Predicate
-// aliases expand first. A predicate that names a parameter the lambda does not
-// bind is left alone, as the assumed-fact code leaves it. So is a predicate with a
-// fact atom, an Effect-valued check call such as `mayRead(user, path)`: it is not a
-// bool expression, so the ordinary path cannot type it (design.md#predicate-demands). span is where a
-// diagnostic points: the predicate holds no source positions.
+// aliases expand first. A fact atom, an Effect-valued check call such as a service
+// method, reads as the bool it reports, so its own demand is checked like any
+// call's. A predicate that names a parameter the lambda does not bind is left
+// alone, as the assumed-fact code leaves it. span is where a diagnostic points
+// for a node with no source range of its own. The nodes the parser read keep
+// theirs (design.md#predicate-demands), so a failing read points at itself.
 func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) {
 	for _, name := range params {
 		if _, bound := local[name]; !bound {
@@ -23,14 +24,13 @@ func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []strin
 	}
 	pred = c.expandPredicateAliasExpr(pred)
 	expression := c.constructorTerms(c.predicateSyntaxAt(pred, params, local, c.signatureSpan(span)))
-	if c.hasFactAtom(expression) {
-		return
-	}
 	// The enclosing binding's queued demands are not solved yet; this predicate's
 	// are discharged on their own.
 	queued := c.demands
 	c.demands = nil
+	c.readingPredicate = true
 	c.infer(expression, local, nil)
+	c.readingPredicate = false
 	c.dischargeDemands()
 	c.demands = queued
 }
@@ -61,9 +61,9 @@ func placeAt(expression syntax.Expr, span syntax.Span) syntax.Expr {
 }
 
 // signatureSpan is where a diagnostic about the current binding's signature
-// predicate points: the start of its type signature, or of the lambda when the
-// binding has none. The span is empty, so a diagnostic names its operands by
-// value instead of quoting source text that is not the predicate.
+// predicate points, for a node the checker built: the start of its type
+// signature, or of the lambda when the binding has none. The span is empty, so
+// a diagnostic names that node's operands by value instead of quoting text.
 func (c *Checker) signatureSpan(fallback syntax.Span) syntax.Span {
 	for _, declaration := range c.currentDeclarations {
 		if signature, ok := declaration.(*syntax.TypeSig); ok && signature.Name == c.currentBindingName {
@@ -71,29 +71,4 @@ func (c *Checker) signatureSpan(fallback syntax.Span) syntax.Span {
 		}
 	}
 	return syntax.Span{Start: fallback.Start, End: fallback.Start}
-}
-
-// hasFactAtom reports whether a predicate calls a function whose result is an
-// Effect: a check atom, true only once its check has run.
-func (c *Checker) hasFactAtom(expression syntax.Expr) bool {
-	return walkSyntaxUntil(expression, func(node syntax.Expr) bool {
-		call, ok := node.(*syntax.Call)
-		if !ok {
-			return false
-		}
-		if member, ok := call.Function.(*syntax.Select); ok {
-			// A service method always runs as an Effect.
-			if qualifier, ok := member.Value.(*syntax.Name); ok && c.bindings[qualifier] == 0 {
-				if _, service := c.services[qualifier.Text]; service {
-					return true
-				}
-			}
-		}
-		result := c.callResultType(call)
-		if result == nil {
-			return false
-		}
-		_, _, _, effect := types.EffectParts(c.u.Resolve(result))
-		return effect
-	})
 }

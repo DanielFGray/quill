@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: lemma-partial-pattern-arm-fact-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. An arm that leaves a field out of its pattern still tells the checker the scrutinee is that constructor, with a fresh name for the omitted field, so a call on the scrutinee unfolds in the arm.
+
+type T = | E | N { v: int, h: int }
+
+get = t -> match t {
+  E -> 0,
+  N { v: v } -> v
+}
+
+same = t -> match t {
+  E -> 0,
+  N { v: v } -> v
+}
+
+getIsSame : (t: T) -> Proof<get(t) == same(t)>
+getIsSame = t ->
+  match t {
+    E -> proof,
+    N { v: v } -> proof
+  }

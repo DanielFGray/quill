@@ -13,7 +13,7 @@ import (
 
 const (
 	maxUnfoldRounds = 4
-	maxUnfoldSteps  = 64
+	maxUnfoldSteps  = 128
 )
 
 type unfoldFunction struct {
@@ -52,6 +52,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	known := append([]syntax.Expr(nil), facts...)
 	var exposed []syntax.Expr
 	unfolded := map[string]struct{}{}
+	bodies := map[string]syntax.Expr{}
 	lengthFacts := map[string]struct{}{}
 	work := &unfoldBudget{remaining: maxUnfoldSteps}
 	for round := 0; round < maxUnfoldRounds; round++ {
@@ -102,6 +103,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 				}
 				right = c.constructorTerms(right)
 				unfolded[key] = struct{}{}
+				bodies[key] = right
 				known = append(known, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: right})
 				known = append(known, c.unfoldedTruth(call, right, known)...)
 				added = true
@@ -130,7 +132,48 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 			known = append(known, fact)
 		}
 	}
-	return decider.Entails(demand, known, c.bindings, c.typing())
+	if decider.Entails(demand, known, c.bindings, c.typing()) {
+		return true
+	}
+	expanded, changed := c.expandBooleanCalls(demand, bodies, maxUnfoldRounds)
+	return changed && decider.Entails(expanded, known, c.bindings, c.typing())
+}
+
+// expandBooleanCalls replaces a call by its unfolded body where the call is a
+// whole demand or an operand of and, or and not. The equation call == body is
+// known, so the body holds exactly when the call does; the decider matches an atom
+// only against facts, so a demand that is a recursive predicate is proved through
+// its body. depth bounds the nesting of bodies that name further unfolded calls.
+func (c *Checker) expandBooleanCalls(demand syntax.Expr, bodies map[string]syntax.Expr, depth int) (syntax.Expr, bool) {
+	switch n := demand.(type) {
+	case *syntax.Binary:
+		if n.Operator != syntax.And && n.Operator != syntax.Or {
+			return demand, false
+		}
+		left, leftChanged := c.expandBooleanCalls(n.Left, bodies, depth)
+		right, rightChanged := c.expandBooleanCalls(n.Right, bodies, depth)
+		if !leftChanged && !rightChanged {
+			return demand, false
+		}
+		return &syntax.Binary{Operator: n.Operator, Left: left, Right: right}, true
+	case *syntax.Unary:
+		if n.Operator != syntax.Not {
+			return demand, false
+		}
+		operand, changed := c.expandBooleanCalls(n.Operand, bodies, depth)
+		if !changed {
+			return demand, false
+		}
+		return &syntax.Unary{Operator: syntax.Not, Operand: operand}, true
+	case *syntax.Call:
+		body, ok := bodies[structuralExprKey(n, c.bindings)]
+		if !ok || depth == 0 {
+			return demand, false
+		}
+		inner, _ := c.expandBooleanCalls(body, bodies, depth-1)
+		return inner, true
+	}
+	return demand, false
 }
 
 // unfoldedTruth carries a known call atom into its definition. When the call

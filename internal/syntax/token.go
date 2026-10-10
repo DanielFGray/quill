@@ -8,7 +8,10 @@ type Token struct {
 	Span Span
 }
 
+// Position names a point in the source file File. Offsets are only meaningful
+// in that file, so a checker reads a span's text only from the file it names.
 type Position struct {
+	File   string
 	Offset int
 	Line   int
 	Column int

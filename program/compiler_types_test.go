@@ -740,6 +740,13 @@ func compilerTypesSource(t *testing.T, rel string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if filepath.Base(rel) == "tree_unifier.quill" {
+		orderedMap, err := os.ReadFile("../stdlib/ordered_map.quill")
+		if err != nil {
+			t.Fatal(err)
+		}
+		library = append(append(orderedMap, '\n'), library...)
+	}
 	if filepath.Base(rel) == "pure_forest.quill" {
 		prototype, err := os.ReadFile("compiler/types/pure_unifier.quill")
 		if err != nil {

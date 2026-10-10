@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-type-variable-equality-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish x == x
+-- note: design.md#refinement-decider. A fact over a type variable is read at every instantiation, including a float scalar whose === is false for NaN, so a bare type variable does not equal itself.
+
+refl : (x: a) -> Proof<x == x>
+refl = x -> proof
+
+needsSelf : (y: float) -> int
+  requires y == y
+needsSelf = y -> 1
+
+nanCaller : (y: float) -> int
+nanCaller = y -> let p = refl(y) in needsSelf(y)
+
+main = ok(nanCaller(0.0 / 0.0))

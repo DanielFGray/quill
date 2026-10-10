@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"testing"
 
 	"quill/internal/inspect"
+	"quill/internal/modulepath"
 	"quill/internal/testutil"
 )
 
@@ -36,11 +36,16 @@ func TestEmittedModulesParseUnderNode(t *testing.T) {
 				t.Skipf("rejected, nothing emitted: %v", result.Diagnostics[0].Message)
 				return
 			}
+			outputNames, err := moduleOutputNames(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outDir := t.TempDir()
 			for _, file := range result.Files {
 				if file.Emitted == "" {
 					continue
 				}
-				path := filepath.Join(t.TempDir(), strings.TrimSuffix(file.Name, ".quill")+".js")
+				path := filepath.Join(outDir, modulepath.Stem(outputNames[file.Name])+".js")
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
 				}

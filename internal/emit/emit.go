@@ -73,6 +73,9 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 
 type emitter struct {
 	runtime string
+	// Only names referenced by emitted code need a JavaScript import. Types,
+	// inline constructors and erased lemma calls leave no such reference.
+	valueReferences map[checker.DeclarationID]bool
 	// checked selects a checked build: entryChecks returns the run-time assertions.
 	checked       bool
 	checkInt      bool
@@ -438,17 +441,17 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 
 func (e *emitter) file(program *checker.Program, withTests bool) {
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
-	importedLemmas := map[string]bool{}
+	e.valueReferences = map[checker.DeclarationID]bool{}
+	for _, imp := range program.Imports {
+		for _, name := range imp.Names {
+			e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: name}] = false
+		}
+	}
 	for _, bind := range program.Bindings {
 		e.topLevel[bind.Name] = true
 		// A lemma is ghost code: its definition and its export compile to
 		// nothing, so it is left out of the emitted module (design.md#lemmas).
 		if checker.IsLemmaFunction(bind.Type) {
-			if bind.Imported {
-				// An imported lemma is erased, so the importing module must not
-				// import a name the exporting module no longer exports.
-				importedLemmas[bind.Name] = true
-			}
 			continue
 		}
 		if bind.Imported {
@@ -546,10 +549,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		}
 		names := make([]string, 0, len(imp.Names))
 		for _, name := range imp.Names {
-			// An imported lemma is erased at its call site, so the importing
-			// module must not import the name either: the exporting module
-			// erased its definition and export.
-			if importedLemmas[name] {
+			if !e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: name}] {
 				continue
 			}
 			names = append(names, name)
@@ -858,7 +858,7 @@ func (e *emitter) topFunction(bind checker.Binding) {
 						values = append(values, e.dictionaryValue(source))
 					}
 					values = append(values, arguments...)
-					e.f("%s(%s)", name.Text, strings.Join(values, ", "))
+					e.f("%s(%s)", e.referenceName(name), strings.Join(values, ", "))
 				})
 			} else {
 				arguments := make([]string, arrowArity(bind.Type))
@@ -2197,7 +2197,7 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 				values = append(values, e.dictionaryValue(source))
 			}
 			values = append(values, e.callArgs(args, stmts)...)
-			return name.Text + "(" + strings.Join(values, ", ") + ")"
+			return e.referenceName(name) + "(" + strings.Join(values, ", ") + ")"
 		}
 	}
 	if selected, ok := head.(*checker.Select); ok {
@@ -2943,7 +2943,14 @@ func (e *emitter) name(n *checker.Name) string {
 	if binding, isForeign := e.foreignMember(n.Text); isForeign {
 		return e.foreignUse(n, binding, nil, nil)
 	}
-	return e.applyNameDictionaries(n.Text, n.Info().Dictionaries, n.Info().Type)
+	return e.applyNameDictionaries(e.referenceName(n), n.Info().Dictionaries, n.Info().Type)
+}
+
+func (e *emitter) referenceName(n *checker.Name) string {
+	if _, imported := e.valueReferences[n.Declaration]; imported {
+		e.valueReferences[n.Declaration] = true
+	}
+	return n.Text
 }
 
 func (e *emitter) applyNameDictionaries(name string, sources []checker.DictionaryArgument, typ types.Type) string {

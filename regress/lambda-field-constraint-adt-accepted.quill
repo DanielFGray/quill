@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lambda-field-constraint-adt-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: adt
+-- role: must-compile
+-- note: design.md#field-access. A single-constructor ADT satisfies the inferred constraint "has field x" through its constructor's fields, so the value is read as the untagged object it is.
+type Coord = | Point { x: int, y: int }
+getX = p -> p.x
+main = ok(getX(Point { x: 1, y: 2 }))

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lambda-field-constraint-shared-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: design.md#field-access. One inferred field access serves a record and a single-constructor ADT at two call sites: the constraint is generalised, not fixed by its first use.
+type Coord = | Point { x: int, y: int }
+getX = p -> p.x
+main = ok(getX(Point { x: 1, y: 2 }) + getX({ x: 3, y: 4 }))

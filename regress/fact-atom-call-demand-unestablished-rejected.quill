@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: fact-atom-call-demand-unestablished-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Array.at requires
+-- feature: composed-facts
+-- role: must-reject
+-- note: design.md#predicate-demands. A fact atom reads as a bool in a predicate, and its own call demand (here an index read inside the atom's argument) must be established by the conjuncts to its left.
+
+service policy : { allows: (n: int) -> bool }
+
+alias allowed(xs) = policy.allows(Array.at(xs, 0))
+
+measure : (xs: Array<int>) -> Effect<r, never, int> requires allowed(xs)
+measure = xs -> ok(0)

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-atom-call-demand-established-accepted
+-- outcome: ACCEPTED
+-- feature: composed-facts
+-- role: must-compile
+-- note: design.md#predicate-demands. A fact atom reads as a bool in a predicate, and its own call demand (here an index read inside the atom's argument) is established when the bound is stated first.
+
+service policy : { allows: (n: int) -> bool }
+
+alias allowed(xs) = policy.allows(Array.at(xs, 0))
+
+measure : (xs: Array<int>) -> Effect<r, never, int> requires 0 < Array.length(xs) and allowed(xs)
+measure = xs -> ok(0)

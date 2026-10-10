@@ -198,6 +198,9 @@ type Precondition struct {
 // and the types package cannot import the syntax package without a cycle.
 type PredicateExpr interface {
 	isPredicateExpr()
+	// Source is the range the predicate node was read from, or the zero span for
+	// a node the checker built.
+	Source() Span
 }
 
 // PredName is a name in a predicate. A name a parameter stands for is written as
@@ -207,18 +210,26 @@ type PredicateExpr interface {
 type PredName struct {
 	Name string
 	ID   int
+	At   Span
 }
 
 // PredInt is an integer literal, kept as written.
-type PredInt struct{ Text string }
+type PredInt struct {
+	Text string
+	At   Span
+}
 
 // PredString is a string literal in a predicate.
-type PredString struct{ Text string }
+type PredString struct {
+	Text string
+	At   Span
+}
 
 // PredUnary is `not` or a negation (`-`), with Op one of "not" or "-".
 type PredUnary struct {
 	Op      string
 	Operand PredicateExpr
+	At      Span
 }
 
 // PredBinary is a comparison, `and`/`or`, or an arithmetic operation. Op is the
@@ -227,12 +238,14 @@ type PredUnary struct {
 type PredBinary struct {
 	Op          string
 	Left, Right PredicateExpr
+	At          Span
 }
 
 // PredSelect is a field read, as in `Array.length`.
 type PredSelect struct {
 	Value PredicateExpr
 	Field string
+	At    Span
 }
 
 // PredCall is a call, as in `Array.length(xs)`. It is also the form of a check
@@ -241,6 +254,7 @@ type PredSelect struct {
 type PredCall struct {
 	Function  PredicateExpr
 	Arguments []PredicateExpr
+	At        Span
 }
 
 // PredImplies is the implication atom `a => b`: when a holds, b holds. In an
@@ -248,16 +262,41 @@ type PredCall struct {
 // the right side is the fact the true result implies (design.md#result-facts).
 type PredImplies struct {
 	Left, Right PredicateExpr
+	At          Span
+}
+
+// Span is the source range a predicate node was read from. A node built by the
+// checker has the zero Span. types cannot import the syntax package, which owns the
+// parser's span, so this mirrors it: the diagnostic that points at a predicate
+// converts it back (design.md#predicate-demands).
+type Span struct {
+	Start, End Pos
+}
+
+// Pos is a point in the source file File: a byte offset, and the line and column
+// the parser counts it at. The file is the one the parser read the point from,
+// so a span from an imported module names that module.
+type Pos struct {
+	File                 string
+	Offset, Line, Column int
 }
 
 func (PredName) isPredicateExpr()    {}
+func (p PredName) Source() Span      { return p.At }
 func (PredInt) isPredicateExpr()     {}
+func (p PredInt) Source() Span       { return p.At }
 func (PredString) isPredicateExpr()  {}
+func (p PredString) Source() Span    { return p.At }
 func (PredUnary) isPredicateExpr()   {}
+func (p PredUnary) Source() Span     { return p.At }
 func (PredBinary) isPredicateExpr()  {}
+func (p PredBinary) Source() Span    { return p.At }
 func (PredSelect) isPredicateExpr()  {}
+func (p PredSelect) Source() Span    { return p.At }
 func (PredCall) isPredicateExpr()    {}
+func (p PredCall) Source() Span      { return p.At }
 func (PredImplies) isPredicateExpr() {}
+func (p PredImplies) Source() Span   { return p.At }
 
 // Function builds one function type from its parameters and result.
 func Function(parameters []Type, result Type) Func {
@@ -903,6 +942,9 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 	case PredName:
 		o, ok := b.(PredName)
 		if !ok {
+			return false
+		}
+		if a.ID != o.ID {
 			return false
 		}
 		if renamed, found := rename[a.Name]; found {

@@ -113,18 +113,34 @@ func predicateOpName(kind syntax.Kind) (string, bool) {
 // they name this lambda's parameter bindings. A signature's Proof names its
 // parameters by spelling, and the body may rebind those spellings (design.md#proof-values).
 func (c *Checker) tagParameterProofs(child map[string]localBinding, names []string) {
-	repl := make(map[string]types.PredicateExpr, len(names))
-	for _, name := range names {
-		repl[name] = types.PredName{Name: name, ID: child[name].id}
-	}
 	for _, name := range names {
 		binding := child[name]
-		binding.typ = types.MapInlines(binding.typ, proofMap(func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
-			return substitutePredNames(pred, repl, bound)
-		}))
+		binding.typ = tagProofNames(binding.typ, child, names)
 		child[name] = binding
 		c.bindingTypes[binding.id] = binding.typ
 	}
+}
+
+// tagProofNames rewrites the Proof predicates in t so that each spelled parameter
+// name in names carries that parameter's binding ID in child. A lambda's declared
+// result names its parameters the same way, so the body's expected type is tagged
+// with the same rewrite (design.md#proof-values).
+func tagProofNames(t types.Type, child map[string]localBinding, names []string) types.Type {
+	ids := make(map[string]int, len(names))
+	for _, name := range names {
+		ids[name] = child[name].id
+	}
+	// Each name keeps its own span: the occurrence in the signature is where a
+	// demand that fails on it points.
+	return types.MapInlines(t, proofMap(func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
+		return mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
+			id, ok := ids[name.Name]
+			if !ok || name.ID != 0 || slices.Contains(bound, name.Name) {
+				return name
+			}
+			return types.PredName{Name: name.Name, ID: id, At: name.At}
+		})
+	}))
 }
 
 // proofMap lifts a predicate rewrite to the Proof refinements of a type: a
@@ -159,19 +175,19 @@ func mapPredNames(pred types.PredicateExpr, f func(types.PredName) types.Predica
 	case types.PredName:
 		return f(p)
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: mapPredNames(p.Operand, f)}
+		return types.PredUnary{Op: p.Op, Operand: mapPredNames(p.Operand, f), At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f)}
+		return types.PredBinary{Op: p.Op, Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f), At: p.At}
 	case types.PredSelect:
-		return types.PredSelect{Value: mapPredNames(p.Value, f), Field: p.Field}
+		return types.PredSelect{Value: mapPredNames(p.Value, f), Field: p.Field, At: p.At}
 	case types.PredCall:
 		arguments := make([]types.PredicateExpr, len(p.Arguments))
 		for i, argument := range p.Arguments {
 			arguments[i] = mapPredNames(argument, f)
 		}
-		return types.PredCall{Function: mapPredNames(p.Function, f), Arguments: arguments}
+		return types.PredCall{Function: mapPredNames(p.Function, f), Arguments: arguments, At: p.At}
 	case types.PredImplies:
-		return types.PredImplies{Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f)}
+		return types.PredImplies{Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f), At: p.At}
 	}
 	return pred
 }
@@ -180,6 +196,15 @@ func mapPredNames(pred types.PredicateExpr, f func(types.PredName) types.Predica
 // rendered as that binding, so the decider compares it by identity.
 func (c *Checker) proofFact(pred types.PredicateExpr) fact {
 	args := map[string]syntax.Expr{}
+	c.bindTaggedNames(pred, args)
+	atom := predicateToSyntax(pred, args)
+	return fact{atom: atom, checkText: c.sourceSlice(atom.Info().Span)}
+}
+
+// bindTaggedNames adds to args each name of pred that carries a binding ID, bound
+// to that binding. predicateToSyntax reads args by predBindingKey, so a tagged
+// name reads its binding and never a spelled name in the same scope.
+func (c *Checker) bindTaggedNames(pred types.PredicateExpr, args map[string]syntax.Expr) {
 	mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
 		if name.ID != 0 {
 			node := &syntax.Name{Text: name.Name}
@@ -188,8 +213,19 @@ func (c *Checker) proofFact(pred types.PredicateExpr) fact {
 		}
 		return name
 	})
-	atom := predicateToSyntax(pred, args)
-	return fact{atom: atom, checkText: c.sourceSlice(atom.Info().Span)}
+}
+
+func syntaxPos(p types.Pos) syntax.Position {
+	return syntax.Position{File: p.File, Offset: p.Offset, Line: p.Line, Column: p.Column}
+}
+
+// syntaxSpan is a predicate node's span in the syntax package's form. A node the
+// checker built has the zero span, and placeAt gives it the signature's span.
+func syntaxSpan(span types.Span) syntax.Span {
+	return syntax.Span{
+		Start: syntaxPos(span.Start),
+		End:   syntaxPos(span.End),
+	}
 }
 
 // predBindingKey is the key a name takes in predicateToSyntax's argument map. A

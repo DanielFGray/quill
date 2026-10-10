@@ -39,12 +39,25 @@ func TestCleanCorpusHasCompleteDictionaryElaboration(t *testing.T) {
 	}
 	roots := 0
 	clean := 0
+	var paths []string
 	err = filepath.WalkDir("../../program", func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() || filepath.Ext(path) != ".quill" {
-			return nil
+		if !entry.IsDir() && filepath.Ext(path) == ".quill" {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := importedPaths(t, paths)
+	for _, path := range paths {
+		// A file another file imports is checked, with its dictionaries, as part
+		// of that importer's closure; checking it again as a root repeats the work.
+		if imported[normalizePath(path)] {
+			continue
 		}
 		roots++
 		t.Run(path, func(t *testing.T) {
@@ -57,10 +70,6 @@ func TestCleanCorpusHasCompleteDictionaryElaboration(t *testing.T) {
 				assertProgramDictionaries(t, program)
 			}
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	if roots == 0 || clean == 0 {
 		t.Fatalf("program roots=%d, clean=%d", roots, clean)
@@ -211,4 +220,26 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 	default:
 		t.Fatalf("unhandled checked expression %T", expression)
 	}
+}
+
+// importedPaths returns the normalized paths that some file in paths imports.
+func importedPaths(t *testing.T, paths []string) map[string]bool {
+	t.Helper()
+	imported := map[string]bool{}
+	for _, path := range paths {
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		file, _ := syntax.Parse(normalizePath(path), string(source))
+		if file == nil {
+			continue
+		}
+		for _, declaration := range file.Declarations {
+			if declared, ok := declaration.(*syntax.ImportDecl); ok {
+				imported[normalizePath(modulepath.Resolve(normalizePath(path), declared.Path))] = true
+			}
+		}
+	}
+	return imported
 }

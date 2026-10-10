@@ -1,0 +1,112 @@
+-- An ordered map retains earlier versions when a key changes.
+pub type OrderedMap<a> =
+  | MapEmpty
+  | MapNode { left: OrderedMap<a>, key: int, value: a, right: OrderedMap<a>, height: int }
+
+pub type MapLookup<a> = | Missing | Found { value: a }
+
+pub let rec lookup = (map, query) -> match map {
+  MapEmpty -> Missing,
+  MapNode { left: left, key: key, value: value, right: right } ->
+    if query == key then Found { value: value }
+    else if query < key then lookup(left, query)
+    else lookup(right, query)
+}
+
+pub let rec insert = (map, key, value) -> match map {
+  MapEmpty -> node(MapEmpty, key, value, MapEmpty),
+  MapNode { left: left, key: rootKey, value: rootValue, right: right } ->
+    if key == rootKey then node(left, key, value, right)
+    else if key < rootKey then rebalance(insert(left, key, value), rootKey, rootValue, right)
+    else rebalance(left, rootKey, rootValue, insert(right, key, value))
+}
+
+pub let rec remove = (map, key) -> match map {
+  MapEmpty -> MapEmpty,
+  MapNode { left: left, key: rootKey, value: rootValue, right: right } ->
+    if key == rootKey then removeRoot(left, right)
+    else if key < rootKey then rebalance(remove(left, key), rootKey, rootValue, right)
+    else rebalance(left, rootKey, rootValue, remove(right, key))
+}
+
+pub let rec fold = (map, initial, step) -> match map {
+  MapEmpty -> initial,
+  MapNode { left: left, key: key, value: value, right: right } ->
+    fold(right, step(fold(left, initial, step), key, value), step)
+}
+
+pub let rec size = map -> match map {
+  MapEmpty -> 0,
+  MapNode { left: left, right: right } -> size(left) + 1 + size(right)
+}
+
+pub height = map -> match map {
+  MapEmpty -> 0,
+  MapNode { height: height } -> height
+}
+
+pub node = (left, key, value, right) -> MapNode {
+  left: left, key: key, value: value, right: right,
+  height: maximum(height(left), height(right)) + 1
+}
+
+pub maximum = (left, right) -> if left < right then right else left
+
+-- A rotation receives its subtrees directly, so both pivot nodes exist.
+pub rotateLeft = (a, key, value, b, pivotKey, pivotValue, c) ->
+  node(node(a, key, value, b), pivotKey, pivotValue, c)
+
+pub rotateRight = (a, pivotKey, pivotValue, b, key, value, c) ->
+  node(a, pivotKey, pivotValue, node(b, key, value, c))
+
+-- Updates change one child height by at most one. One rotation, or two when
+-- the taller child's inner subtree is taller, restores the AVL height bound.
+pub rebalance = (left, key, value, right) ->
+  match left {
+    MapEmpty -> match right {
+      MapEmpty -> node(left, key, value, right),
+      MapNode { left: b, key: pivotKey, value: pivotValue, right: c } ->
+        if height(right) > 1 then balanceRight(left, key, value, b, pivotKey, pivotValue, c)
+        else node(left, key, value, right)
+    },
+    MapNode { left: a, key: pivotKey, value: pivotValue, right: b } ->
+      if height(left) > height(right) + 1 then balanceLeft(a, pivotKey, pivotValue, b, key, value, right)
+      else match right {
+        MapEmpty -> node(left, key, value, right),
+        MapNode { left: rb, key: rightKey, value: rightValue, right: rc } ->
+          if height(right) > height(left) + 1 then balanceRight(left, key, value, rb, rightKey, rightValue, rc)
+          else node(left, key, value, right)
+      }
+  }
+
+pub balanceLeft = (a, pivotKey, pivotValue, b, key, value, c) -> match b {
+  MapEmpty -> rotateRight(a, pivotKey, pivotValue, b, key, value, c),
+  MapNode { left: ba, key: middleKey, value: middleValue, right: bb } ->
+    if height(a) >= height(b) then rotateRight(a, pivotKey, pivotValue, b, key, value, c)
+    else node(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c))
+}
+
+pub balanceRight = (a, key, value, b, pivotKey, pivotValue, c) -> match b {
+  MapEmpty -> rotateLeft(a, key, value, b, pivotKey, pivotValue, c),
+  MapNode { left: ba, key: middleKey, value: middleValue, right: bb } ->
+    if height(c) >= height(b) then rotateLeft(a, key, value, b, pivotKey, pivotValue, c)
+    else node(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c))
+}
+
+pub removeRoot = (left, right) -> match right {
+  MapEmpty -> left,
+  MapNode { left: a, key: key, value: value, right: b } -> match takeMinimum(a, key, value, b) {
+    Minimum { key: nextKey, value: nextValue, rest: rest } -> rebalance(left, nextKey, nextValue, rest)
+  }
+}
+
+pub type MapMinimum<a> = | Minimum { key: int, value: a, rest: OrderedMap<a> }
+
+-- The four arguments describe an existing root, so extraction has no missing case.
+pub let rec takeMinimum = (left, key, value, right) -> match left {
+  MapEmpty -> Minimum { key: key, value: value, rest: right },
+  MapNode { left: a, key: childKey, value: childValue, right: b } -> match takeMinimum(a, childKey, childValue, b) {
+    Minimum { key: firstKey, value: firstValue, rest: rest } ->
+      Minimum { key: firstKey, value: firstValue, rest: rebalance(rest, key, value, right) }
+  }
+}

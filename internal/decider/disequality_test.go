@@ -116,3 +116,14 @@ func TestRefutedStrictOrderDoesNotTightenFloats(t *testing.T) {
 		t.Error("query != key and not (query < key) must not entail key < query for floats: either may be NaN")
 	}
 }
+
+// A constructed value compares with DataEqual, which holds a NaN equal to itself,
+// so it equals itself whatever its fields hold; a float scalar does not.
+func TestConstructedValueEqualsItselfWithFloatField(t *testing.T) {
+	if !entailsFrom(t, floatTyping, "Box { x: q } == Box { x: q }") {
+		t.Error("a constructed value with a float field must equal itself")
+	}
+	if entailsFrom(t, floatTyping, "q == q") {
+		t.Error("a float scalar must not equal itself: NaN")
+	}
+}

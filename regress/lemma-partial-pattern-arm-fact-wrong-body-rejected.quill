@@ -1,0 +1,27 @@
+-- quill-regress
+-- id: lemma-partial-pattern-arm-fact-wrong-body-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#lemmas. The same lemma with a function that differs by one is not proved: the arm fact names the omitted field with a fresh name, never the value the other function returns.
+
+type T = | E | N { v: int, h: int }
+
+get = t -> match t {
+  E -> 0,
+  N { v: v } -> v
+}
+
+other = t -> match t {
+  E -> 0,
+  N { v: v } -> v + 1
+}
+
+getIsOther : (t: T) -> Proof<get(t) == other(t)>
+getIsOther = t ->
+  match t {
+    E -> proof,
+    N { v: v } -> proof
+  }

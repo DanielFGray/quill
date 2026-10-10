@@ -1,0 +1,20 @@
+import "../../../../stdlib/ordered_map.quill" { OrderedMap, MapLookup, MapEmpty, Missing, Found, lookup, insert, remove, fold, size }
+
+-- Count events per integer category. Earlier reports retain their counts.
+addEvent = (counts, category) -> match lookup(counts, category) {
+  Missing -> insert(counts, category, 1),
+  Found { value: count } -> insert(counts, category, count + 1)
+}
+let rec countEvents = (categories, counts) -> match categories {
+  [] -> counts,
+  [category, ...rest] -> countEvents(rest, addEvent(counts, category))
+}
+type Report = { categories: int, events: int, retainedEvents: int, codes: Array<int> }
+firstReport = countEvents([4, 2, 4, 8, 2, 4], MapEmpty)
+currentReport = addEvent(remove(firstReport, 8), 2)
+main = ok(Report {
+  categories: size(currentReport),
+  events: fold(currentReport, 0, (total, category, count) -> total + count),
+  retainedEvents: fold(firstReport, 0, (total, category, count) -> total + count),
+  codes: fold(currentReport, [], (codes, category, count) -> [...codes, category])
+})

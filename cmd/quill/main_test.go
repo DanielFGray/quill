@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"quill/internal/testutil"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -133,7 +135,7 @@ func TestWithImportsIgnoresImportLikeTextInStringsAndComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("text resembling an import caused a filesystem read: %v", err)
 	}
-	if len(files) != 1 || files[0].Name != "entry.quill" {
+	if len(files) != 1 || files[0].Name != filepath.Join(dir, "entry.quill") {
 		names := make([]string, len(files))
 		for i, f := range files {
 			names[i] = f.Name
@@ -215,7 +217,7 @@ func TestLiterateModulesImportAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 2 || files[1].Name != "lib.quill.md" {
+	if len(files) != 2 || files[1].Name != filepath.Join(dir, "lib.quill.md") {
 		t.Fatalf("loaded files %v, want entry and lib.quill.md", fileNames(files))
 	}
 	out := t.TempDir()
@@ -261,14 +263,14 @@ func TestBuildAndTestRejectModuleOutputCollisions(t *testing.T) {
 	}
 	out := filepath.Join(dir, "out")
 	err = build(entry, runtime, out, false, false)
-	if err == nil || !strings.Contains(err.Error(), `"lib.quill"`) || !strings.Contains(err.Error(), `"lib.quill.md"`) {
+	if err == nil || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill"))) || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill.md"))) {
 		t.Fatalf("build error does not name both colliding sources: %v", err)
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("build created output before reporting collision: %v", err)
 	}
 	var output strings.Builder
-	if _, err := runTests([]string{entry}, runtime, &output); err == nil || !strings.Contains(err.Error(), `"lib.quill.md"`) || !strings.Contains(err.Error(), `"lib.quill"`) {
+	if _, err := runTests([]string{entry}, runtime, &output); err == nil || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill.md"))) || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill"))) {
 		t.Fatalf("test runner error does not name both colliding sources: %v", err)
 	}
 }
@@ -297,7 +299,7 @@ func phantomImportLikeSource() string {
 
 // writeNestedFixture writes the transitive nested fixture and returns its
 // directory and entry path: the entry imports lib/a and lib/b by
-// entry-rooted names, while lib/a imports b beside itself. The entry's lib/b
+// paths relative to the entry, while lib/a imports b beside itself. The entry's lib/b
 // import uses a non-canonical spelling that names the same file.
 func writeNestedFixture(t *testing.T) (string, string) {
 	t.Helper()
@@ -319,15 +321,15 @@ func writeNestedFixture(t *testing.T) (string, string) {
 }
 
 // Discovery resolves each relative import from its importer's directory and
-// names every source relative to the entry root. Spellings that name one file
+// names every source by its cleaned absolute path. Spellings that name one file
 // visit it once.
 func TestWithImportsResolvesTransitiveImportsRelativeToImporter(t *testing.T) {
-	_, entry := writeNestedFixture(t)
+	dir, entry := writeNestedFixture(t)
 	files, err := withImports(entry)
 	if err != nil {
 		t.Fatalf("a nested transitive import did not load: %v", err)
 	}
-	wantNames := []string{"entry.quill", "lib/a.quill", "lib/b.quill"}
+	wantNames := []string{entry, filepath.Join(dir, "lib/a.quill"), filepath.Join(dir, "lib/b.quill")}
 	if len(files) != len(wantNames) {
 		t.Fatalf("discovered %v, want %v", fileNames(files), wantNames)
 	}
@@ -340,11 +342,11 @@ func TestWithImportsResolvesTransitiveImportsRelativeToImporter(t *testing.T) {
 	for _, f := range files {
 		byName[f.Name] = f.Source
 	}
-	if byName["lib/b.quill"] != "pub value = 7\n" {
-		t.Fatalf("lib/b.quill holds %q, want the file beside its importer", byName["lib/b.quill"])
+	if byName[filepath.Join(dir, "lib/b.quill")] != "pub value = 7\n" {
+		t.Fatalf("lib/b.quill holds %q, want the file beside its importer", byName[filepath.Join(dir, "lib/b.quill")])
 	}
-	if !strings.Contains(byName["lib/a.quill"], "import \"b.quill\"") {
-		t.Fatalf("lib/a.quill holds %q, want the transitive import", byName["lib/a.quill"])
+	if !strings.Contains(byName[filepath.Join(dir, "lib/a.quill")], "import \"b.quill\"") {
+		t.Fatalf("lib/a.quill holds %q, want the transitive import", byName[filepath.Join(dir, "lib/a.quill")])
 	}
 }
 
@@ -403,6 +405,152 @@ func TestBuildNestedTransitiveModulesExecute(t *testing.T) {
 	}
 	if got != 14 {
 		t.Fatalf("got %v, want 14", got)
+	}
+}
+
+func TestBuildImportsOutsideEntryDirectory(t *testing.T) {
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spelling := range []string{"relative", "absolute", "mixed"} {
+		t.Run(spelling, func(t *testing.T) {
+			dir := t.TempDir()
+			library := filepath.Join(dir, "source/lib/value.quill")
+			entry := filepath.Join(dir, "source/app/main.quill")
+			importPath := "../lib/value.quill"
+			if spelling != "relative" {
+				importPath = library
+			}
+			source := "import " + strconv.Quote(importPath) + " { value }\n"
+			want := "7"
+			outputs := []string{"app/main", "lib/value", "lib/nested/leaf"}
+			if spelling == "mixed" {
+				source += "import \"relay.quill\" { result }\n"
+				want = "14"
+				outputs = append(outputs, "app/relay")
+			}
+			expression := "value"
+			if spelling == "mixed" {
+				expression = "value + result"
+			}
+			source += "test \"value\" = expect(" + expression + " == " + want + ")\nmain = ok(" + expression + ")\n"
+			for name, content := range map[string]string{
+				entry:   source,
+				library: "import \"nested/leaf.quill\" { seed }\npub value = seed + 2\n",
+				filepath.Join(dir, "source/lib/nested/leaf.quill"): "pub seed = 5\n",
+				filepath.Join(dir, "source/app/relay.quill"):       "import \"../lib/./value.quill\" { value }\npub result = value\n",
+			} {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			files, err := withImports(entry)
+			if err != nil || len(files) != len(outputs) {
+				t.Fatalf("loaded %d modules, want %d: %v", len(files), len(outputs), err)
+			}
+			out := filepath.Join(dir, "output")
+			if err := build(entry, runtime, out, false, false); err != nil {
+				t.Fatal(err)
+			}
+			// Source directories must not receive outputs from parent imports.
+			if err := filepath.WalkDir(dir, func(path string, item os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !item.IsDir() && (strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".js.map")) {
+					relative, err := filepath.Rel(out, path)
+					if err != nil || !filepath.IsLocal(relative) {
+						t.Errorf("output escaped: %s", path)
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range outputs {
+				for _, suffix := range []string{".js", ".js.map"} {
+					if _, err := os.Stat(filepath.Join(out, name+suffix)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			writeDriveModule(t, out)
+			runner := filepath.Join(out, "run.mjs")
+			if err := os.WriteFile(runner, []byte("import { run } from './app/main.js';\nconst exit = await run();\nconst [value, ok] = exit.value();\nif (!ok) process.exit(1);\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+			if err != nil || string(got) != want {
+				t.Fatalf("node: %v, got %s, want %s", err, got, want)
+			}
+			var transcript bytes.Buffer
+			if code, err := runTests([]string{entry}, runtime, &transcript); err != nil || code != 0 {
+				t.Fatalf("test runner: %v\n%s", err, &transcript)
+			}
+		})
+	}
+}
+
+func TestBuildImportedDataAndValuesExecute(t *testing.T) {
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const library = `pub type Color = | Red | Green
+pub type Event = | Empty | Value { number: int }
+pub type Box = { number: int }
+pub origin = Value { number: 7 }
+pub count = 3
+pub id = value -> value
+pub ok = value -> value
+pub lemma : (n: int) -> Proof<n == n>
+lemma = n -> proof
+`
+	for _, c := range []struct{ name, source, want string }{
+		{"type-only", "import \"lib.quill\" { Color }\nidentity : Color -> Color\nidentity = x -> x\nmain = ok(3)\n", "3"},
+		{"nullary", "import \"lib.quill\" { Color, Red }\nidentity : Color -> Color\nidentity = x -> x\nmain = ok(identity(Red))\n", `"Red"`},
+		{"imported-core-name", "import \"lib.quill\" { ok }\nimport \"effects.quill\" { make }\nmain = ok(make(5))\n", "5"},
+		{"payload-and-values", `import "lib.quill" { Event, Empty, Value, Box, origin, count, id, lemma }
+read : Event -> int
+read = event -> match event { Empty -> 0, Value { number: n } -> n }
+box : Box
+box = Box { number: count }
+evidence = lemma(count)
+main = ok(id(read(origin) + read(Value { number: box.number }) + read(Empty)))
+`, "10"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			entry := filepath.Join(dir, "entry.quill")
+			for name, source := range map[string]string{"entry.quill": c.source, "lib.quill": library, "effects.quill": "pub make = value -> ok(value)\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := filepath.Join(dir, "out")
+			if err := build(entry, runtime, out, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(out, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runner := filepath.Join(out, "run.mjs")
+			if err := os.WriteFile(runner, []byte(`import {run} from './entry.js';
+const [value, ok] = (await run()).value();
+if (!ok) process.exit(1);
+process.stdout.write(JSON.stringify(value));
+`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+			if err != nil || string(output) != c.want {
+				t.Fatalf("node: %v, result %s, want %s", err, output, c.want)
+			}
+		})
 	}
 }
 

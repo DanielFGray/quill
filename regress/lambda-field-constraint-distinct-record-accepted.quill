@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lambda-field-constraint-distinct-record-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: design.md#field-access. A distinct record type with field x satisfies the inferred constraint "has field x". Its name stays distinct everywhere else.
+type V4 = { x: int, y: int }
+getX = p -> p.x
+main = ok(getX(V4 { x: 1, y: 2 }))

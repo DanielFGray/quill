@@ -477,8 +477,12 @@ type Checker struct {
 	unfoldNameIDs       map[string]DeclarationID
 	unfoldingEnabled    bool
 	checkingTermination bool
-	unfoldNeeded        bool
-	unfoldCapHits       int
+	// readingPredicate is set while a signature predicate is checked as an
+	// expression: a call whose result is Effect<R, E, bool> is a fact atom there,
+	// and reads as the bool it reports (design.md#predicate-demands).
+	readingPredicate bool
+	unfoldNeeded     bool
+	unfoldCapHits    int
 	// unfoldHints holds why calls could not be unfolded during the latest entails
 	// query. A call that cannot unfold stays an atom, so the hints matter only when
 	// the goal then fails.
@@ -630,6 +634,18 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	if a, ok := actual.(types.Inline); ok {
 		return c.unify(span, name, expected, c.u.Resolve(a.Base))
 	}
+	// A record type that a field access inferred is a constraint, "has field x of
+	// type t". A single-constructor ADT satisfies it through its one constructor's
+	// fields, which is the untagged object its values are (design.md#field-access).
+	if view, ok := c.singleConstructorRecord(expected, actual); ok {
+		return c.unify(span, name, expected, view)
+	}
+	if _, record := c.u.Resolve(expected).(types.RecordType); record {
+		if app, ok := c.u.Resolve(actual).(types.Apply); ok && len(c.constructorsOf(app.Con.Name)) > 1 {
+			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(actual)+" has more than one constructor. Annotate the parameter with its type", nil, nil)
+			return false
+		}
+	}
 	// A plain unification first: two structurally equal types, both refined, meet
 	// without widening. Only when it fails does the covariant widening of an
 	// inline refinement apply (design.md#refined-types-are-nominal): a refined value nested in a
@@ -638,6 +654,42 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		return true
 	}
 	return c.unify(span, name, expected, widenInlineRefinements(actual, types.Covariant))
+}
+
+// constructorsOf lists the constructors of the named type, in no fixed order.
+func (c *Checker) constructorsOf(typeName string) []constructor {
+	var found []constructor
+	for _, con := range c.constructors {
+		if con.parent == typeName {
+			found = append(found, con)
+		}
+	}
+	return found
+}
+
+// singleConstructorRecord is the record a single-constructor ADT presents where a
+// record is expected: its one constructor's fields, in declaration order. It
+// applies only when expected is a record and actual is that ADT. A multi-constructor
+// type has no such record, because its values carry a tag.
+func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Type, bool) {
+	if _, record := c.u.Resolve(expected).(types.RecordType); !record {
+		return nil, false
+	}
+	app, ok := c.u.Resolve(actual).(types.Apply)
+	if !ok {
+		return nil, false
+	}
+	constructors := c.constructorsOf(app.Con.Name)
+	if len(constructors) != 1 {
+		return nil, false
+	}
+	_, fields := c.instantiateConstructor(constructors[0])
+	var row types.Type = types.RowEmpty{}
+	order := constructors[0].order
+	for i := len(order) - 1; i >= 0; i-- {
+		row = types.Member(order[i], fields[order[i]], row)
+	}
+	return types.Record(row), true
 }
 
 // widenInlineRefinements replaces every inline refinement in a covariant position
@@ -830,9 +882,26 @@ func (c *Checker) valueText(value syntax.Expr) (naming, check string) {
 	return "this value", "n"
 }
 
+// declaredAt names where a predicate is declared when that is another module. A
+// demand that fails at a call reports at the call, so this is how the reader
+// finds the requires that asked for it. A predicate of this module, a predicate
+// of an embedded source, or one the checker built, names nothing.
+func (c *Checker) declaredAt(pred types.PredicateExpr) string {
+	start := pred.Source().Start
+	if start.File == "" || normalizePath(start.File) == c.file || syntax.BuiltinFile(start.File) {
+		return ""
+	}
+	return fmt.Sprintf(" (declared at %s:%d:%d)", start.File, start.Line, start.Column)
+}
+
 // sourceSlice reads one span back out of the file being checked. Spans outside
-// the source read as empty, so a diagnostic never slices out of range.
+// the source read as empty, so a diagnostic never slices out of range. A span
+// read from another module (an imported signature's predicate) has offsets into
+// that module's source, so it reads as empty here too.
 func (c *Checker) sourceSlice(span syntax.Span) string {
+	if normalizePath(span.Start.File) != c.file {
+		return ""
+	}
 	start, end := span.Start.Offset, span.End.Offset
 	if start < 0 || end < start || end > len(c.source) {
 		return ""
@@ -912,6 +981,7 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 		subject = callee + " requires " + types.PredicateString(precondition.Predicate, replace) +
 			", of which " + demand + " " + notKnownVerb(len(unproven)) + " not known here"
 	}
+	subject += c.declaredAt(precondition.Predicate)
 	if ok := c.boundButUntested(predicate, local); ok != "" {
 		c.report(n.Span, "call", subject+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
 		return
@@ -1116,9 +1186,18 @@ func constructorValue(name *syntax.Name, arguments []syntax.Expr, constructors m
 // typing gives the decider what syntax does not show: which calls are pure and
 // which terms are ints or hold no float.
 func (c *Checker) typing() decider.Typing {
-	// The decider asks about the same call node many times, and the answer reads
-	// the type environment, so it is kept for the life of one entailment.
+	// The decider asks about the same node many times, and the answer reads the
+	// type environment, so purity and kind are kept for the life of one entailment.
 	pure := map[*syntax.Call]bool{}
+	kinds := map[syntax.Expr]bindingKind{}
+	kindOf := func(x syntax.Expr) bindingKind {
+		kind, known := kinds[x]
+		if !known {
+			kind = c.termKind(x)
+			kinds[x] = kind
+		}
+		return kind
+	}
 	return decider.Typing{
 		Pure: func(call *syntax.Call) bool {
 			answer, known := pure[call]
@@ -1128,8 +1207,8 @@ func (c *Checker) typing() decider.Typing {
 			}
 			return answer
 		},
-		IsInt:   func(x syntax.Expr) bool { return c.termKind(x)&kindInt != 0 },
-		NoFloat: func(x syntax.Expr) bool { return c.termKind(x)&kindNoFloat != 0 },
+		IsInt:   func(x syntax.Expr) bool { return kindOf(x)&kindInt != 0 },
+		NoFloat: func(x syntax.Expr) bool { return kindOf(x)&kindNoFloat != 0 },
 	}
 }
 
@@ -1206,45 +1285,27 @@ func (c *Checker) typeKind(t types.Type) bindingKind {
 	if types.Equal(resolved, types.Int) {
 		return kindInt | kindNoFloat
 	}
-	if c.floatFree(resolved, map[string]bool{}) {
+	if c.equalsItself(resolved) {
 		return kindNoFloat
 	}
 	return 0
 }
 
-// floatFree reports whether a value of type t holds no float: not as the value,
-// a type argument, or a field of a declared constructor. An unresolved variable
-// or a function may hold one, so it is not float-free.
-func (c *Checker) floatFree(t types.Type, seen map[string]bool) bool {
+// equalsItself reports whether a value of type t is equal to itself under the
+// emitted ==. A float scalar is compared with ===, which is false for NaN. Any
+// value of a declared type or an array, whatever its contents, is compared with
+// DataEqual, which holds a NaN equal to itself. A bare type variable stays
+// unknown: a fact over it is read at every instantiation, including a float
+// scalar. An Effect and a function are not data. The kind keeps its historical
+// name kindNoFloat.
+func (c *Checker) equalsItself(t types.Type) bool {
 	switch n := c.u.Resolve(t).(type) {
 	case types.Primitive:
 		return !types.Equal(n, types.Float)
 	case types.Refined:
-		return c.floatFree(n.Base, seen)
+		return c.equalsItself(n.Base)
 	case types.Apply:
-		if n.Con.Name == "Effect" {
-			return false
-		}
-		for _, arg := range n.Args {
-			if !c.floatFree(arg, seen) {
-				return false
-			}
-		}
-		if seen[n.Con.Name] {
-			return true
-		}
-		seen[n.Con.Name] = true
-		for _, con := range c.constructors {
-			if con.parent != n.Con.Name {
-				continue
-			}
-			for _, field := range con.fields {
-				if !c.floatFree(field, seen) {
-					return false
-				}
-			}
-		}
-		return true
+		return n.Con.Name != "Effect"
 	}
 	return false
 }
@@ -1270,6 +1331,9 @@ func (c *Checker) calleeType(name *syntax.Name) types.Type {
 // opaque: it could be an Effect. A foreign function is pure only under the
 // foreign `pure` marker, which gives its declared result a non-Effect type.
 func (c *Checker) pureCall(call *syntax.Call) bool {
+	if pure, decided := c.declaredCallPurity(call); decided {
+		return pure
+	}
 	result := c.callResultType(call)
 	if result == nil {
 		return false
@@ -1280,6 +1344,30 @@ func (c *Checker) pureCall(call *syntax.Call) bool {
 	}
 	_, _, _, effectful := types.EffectParts(resolved)
 	return !effectful
+}
+
+// declaredCallPurity answers from a declared function's result type alone when
+// that type is not a bare variable: the argument types cannot turn a type with a
+// fixed head into an effect, so there is no need to instantiate the callee and
+// unify the arguments, which costs a copy of the whole signature per call node.
+func (c *Checker) declaredCallPurity(call *syntax.Call) (pure, decided bool) {
+	name, ok := call.Function.(*syntax.Name)
+	if !ok || c.bindings[name] != 0 {
+		return false, false
+	}
+	if _, constructor := c.constructors[name.Text]; constructor {
+		return false, false
+	}
+	function, ok := c.calleeType(name).(types.Func)
+	if !ok || len(function.Parameters()) != len(call.Arguments) {
+		return false, false
+	}
+	result := function.Result()
+	if _, unresolved := result.(types.Var); unresolved {
+		return false, false
+	}
+	_, _, _, effectful := types.EffectParts(result)
+	return !effectful, true
 }
 
 // callResultType is the type of the call expression, or nil when it has none.
@@ -1461,25 +1549,25 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		if arg, ok := args[predBindingKey(p)]; ok {
 			return arg
 		}
-		return &syntax.Name{Text: p.Name}
+		return &syntax.Name{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Text: p.Name}
 	case types.PredInt:
-		return &syntax.Literal{Kind: syntax.IntLit, Value: p.Text}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.IntLit, Value: p.Text}
 	case types.PredString:
-		return &syntax.Literal{Kind: syntax.StringLit, Value: p.Text}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.StringLit, Value: p.Text}
 	case types.PredUnary:
-		return &syntax.Unary{Operator: predicateOp(p.Op), Operand: predicateToSyntax(p.Operand, args)}
+		return &syntax.Unary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: predicateOp(p.Op), Operand: predicateToSyntax(p.Operand, args)}
 	case types.PredBinary:
-		return &syntax.Binary{Operator: predicateOp(p.Op), Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
+		return &syntax.Binary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: predicateOp(p.Op), Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
 	case types.PredSelect:
-		return &syntax.Select{Value: predicateToSyntax(p.Value, args), Field: p.Field}
+		return &syntax.Select{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Value: predicateToSyntax(p.Value, args), Field: p.Field}
 	case types.PredCall:
 		arguments := make([]syntax.Expr, len(p.Arguments))
 		for i, argument := range p.Arguments {
 			arguments[i] = predicateToSyntax(argument, args)
 		}
-		return &syntax.Call{Function: predicateToSyntax(p.Function, args), Arguments: arguments}
+		return &syntax.Call{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Function: predicateToSyntax(p.Function, args), Arguments: arguments}
 	case types.PredImplies:
-		return &syntax.Binary{Operator: syntax.FatArrow, Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
+		return &syntax.Binary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: syntax.FatArrow, Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
 	}
 	return nil
 }
@@ -1680,6 +1768,7 @@ func (c *Checker) predicateSyntax(pred types.PredicateExpr, params []string, loc
 			args[name] = node
 		}
 	}
+	c.bindTaggedNames(pred, args)
 	return predicateToSyntax(pred, args)
 }
 
@@ -3708,6 +3797,12 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 		names[i] = p.Name
 	}
 	c.tagParameterProofs(child, names)
+	// The body is checked against the tagged result, so its proofs name the lambda's
+	// bindings. The lambda's own type keeps the declared spelling (declaredResult).
+	declaredResult := bodyExpected
+	if bodyExpected != nil {
+		bodyExpected = tagProofNames(bodyExpected, child, names)
+	}
 	// Hold the body to a declared result fact (design.md#result-facts): a `bool where
 	// b -> b => P` result checks every tail path by implication, not by
 	// unification.
@@ -3771,7 +3866,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			if rf == nil {
 				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
 			}
-			resultType = c.u.Resolve(bodyExpected)
+			resultType = c.u.Resolve(declaredResult)
 		}
 	}
 	result := types.NamedFunction(parameterTypes, names, resultType)
@@ -3824,6 +3919,7 @@ func (c *Checker) inlineFactKnownAt(inline types.Inline, local map[string]localB
 		c.bindings[node] = binding.id
 		args[name] = node
 	}
+	c.bindTaggedNames(predicate, args)
 	fact := predicateToSyntax(predicate, args)
 	return c.entails(fact, c.knownFactsAt(tail))
 }
@@ -3873,13 +3969,13 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 }
 
 // addLetEquation makes `name == value` known in the let body when the value is
-// pure: its type is not an Effect, holds no float, and every call in it is pure. The name keeps
+// pure: its type is not an Effect and equals itself (equalsItself), and every call in it is pure. The name keeps
 // its binding identity, so the decider reads the equation as a definition of
 // that binding (design.md#lemmas). An effectful value adds nothing.
 func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, valueType types.Type) {
-	// The decider's `==` is the emitted `===`, which is false for NaN, so the name
-	// equals its value only where the type holds no float.
-	if !c.pureType(valueType) || isProofResult(valueType) || !c.floatFree(valueType, map[string]bool{}) {
+	// The name equals its value only where the value equals itself under the
+	// emitted ==: not a float scalar, whose === is false for NaN.
+	if !c.pureType(valueType) || isProofResult(valueType) || !c.equalsItself(valueType) {
 		return
 	}
 	pure := true
@@ -4011,6 +4107,11 @@ func resultTailChecksItself(expression syntax.Expr) bool {
 func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
 	e := c.inferNode(x, local, expected)
 	if call, ok := x.(*syntax.Call); ok && e != nil {
+		if c.readingPredicate {
+			if _, _, value, effect := types.EffectParts(c.u.Resolve(e.Info().Type)); effect && c.u.Resolve(value) == types.Bool {
+				e.Info().Type = types.Bool
+			}
+		}
 		c.callTypes[call] = e.Info().Type
 	}
 	return e
@@ -4350,16 +4451,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			resolved = c.u.Resolve(record.Row())
 		}
 		if app, ok := resolved.(types.Apply); ok {
-			var found *constructor
-			count := 0
-			for _, con := range c.constructors {
-				if con.parent == app.Con.Name {
-					count++
-					found = &con
-				}
-			}
-			if count == 1 && found != nil {
-				ct, fields := c.instantiateConstructor(*found)
+			if constructors := c.constructorsOf(app.Con.Name); len(constructors) == 1 {
+				ct, fields := c.instantiateConstructor(constructors[0])
 				result := ct
 				if f, ok := result.(types.Func); ok {
 					result = f.Result()
@@ -5284,11 +5377,9 @@ func (c *Checker) matchPatternTerm(pattern syntax.Pattern, child map[string]loca
 		}
 		boundFields := map[string]syntax.Expr{}
 		for _, field := range pattern.Fields {
-			term, bound := c.patternBindingTerm(field.Binding, child)
-			if !bound {
-				return nil, false
+			if term, bound := c.patternBindingTerm(field.Binding, child); bound {
+				boundFields[field.Name] = term
 			}
-			boundFields[field.Name] = term
 		}
 		con, ok := c.constructors[pattern.Name]
 		if !ok {
@@ -5298,7 +5389,9 @@ func (c *Checker) matchPatternTerm(pattern syntax.Pattern, child map[string]loca
 		for i, field := range con.order {
 			term, found := boundFields[field]
 			if !found {
-				return nil, false
+				// A field the pattern leaves out or ignores still has a value. A fresh
+				// name stands for it, so the arm fact names the whole constructor.
+				term = c.unnamedFieldTerm(con, field)
 			}
 			arguments[i] = term
 		}
@@ -5312,9 +5405,24 @@ func (c *Checker) matchPatternTerm(pattern syntax.Pattern, child map[string]loca
 	}
 }
 
+// unnamedFieldTerm is a fresh name for a constructor field a pattern does not
+// bind. Each call makes a distinct binding, so two ignored fields are never read
+// as the same value. An int field keeps its type, so the decider can still use it.
+func (c *Checker) unnamedFieldTerm(con constructor, field string) syntax.Expr {
+	var typ types.Type = c.freshType()
+	if declared, ok := con.fields[field]; ok && types.Equal(declared, types.Int) {
+		typ = types.Int
+	}
+	c.bindingSeq++
+	c.bindingTypes[c.bindingSeq] = typ
+	node := &syntax.Name{Text: "_" + field, Kind: syntax.LowerName}
+	c.bindings[node] = c.bindingSeq
+	return node
+}
+
 // patternBindingTerm names a pattern field's binding. A field with no binding
-// in scope, such as a wildcard, has no term: two of them would read as the same
-// name and the arm fact would equate distinct fields.
+// in scope, such as a wildcard, has no term here; matchPatternTerm gives it a
+// fresh name.
 func (c *Checker) patternBindingTerm(binding syntax.Binding, child map[string]localBinding) (syntax.Expr, bool) {
 	local, ok := child[binding.Name]
 	if !ok {

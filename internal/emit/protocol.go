@@ -2,7 +2,6 @@ package emit
 
 import (
 	"encoding/hex"
-	"path/filepath"
 	"quill/internal/modulepath"
 	"sort"
 	"strconv"
@@ -222,18 +221,9 @@ func (e *emitter) emitDictionaryImports() {
 }
 
 func (e *emitter) moduleSpecifier(module string) string {
-	target := modulepath.Stem(module) + ".js"
-	if e.modulePath == "" || filepath.IsAbs(target) || filepath.IsAbs(e.modulePath) {
-		return target
-	}
-	from := filepath.Dir(e.modulePath)
-	relative, err := filepath.Rel(from, target)
+	relative, err := modulepath.Specifier(e.modulePath, module)
 	if err != nil {
-		return target
-	}
-	relative = filepath.ToSlash(relative)
-	if !strings.HasPrefix(relative, "./") && !strings.HasPrefix(relative, "../") {
-		relative = "./" + relative
+		refuse("module import: %s", err)
 	}
 	return relative
 }

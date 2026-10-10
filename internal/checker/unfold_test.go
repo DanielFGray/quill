@@ -29,7 +29,7 @@ func TestUnfoldRoundCapCountsAliasPasses(t *testing.T) {
 	}
 }
 
-func TestUnfoldWorkCapStopsAt64Calls(t *testing.T) {
+func TestUnfoldWorkCapStopsAtTheStepLimit(t *testing.T) {
 	checker := newChecker("unfold-work-cap.quill")
 	checker.unfoldingEnabled = true
 	var demand syntax.Expr

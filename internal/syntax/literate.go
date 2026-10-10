@@ -24,7 +24,7 @@ func literateSource(name, source string) (string, []Diagnostic) {
 	state := markdownProse
 	fenceChar := byte(0)
 	fenceLength := 0
-	openPosition := Position{Line: 1, Column: 1}
+	openPosition := Position{File: name, Line: 1, Column: 1}
 	line := 1
 	for start := 0; start < len(masked); line++ {
 		end := start
@@ -43,7 +43,7 @@ func literateSource(name, source string) (string, []Diagnostic) {
 				fenceChar, fenceLength = char, count
 				if char == '`' && strings.TrimRight(info, " \t") == "quill" {
 					state = quillCode
-					openPosition = Position{Offset: start + indent, Line: line, Column: indent + 1}
+					openPosition = Position{File: name, Offset: start + indent, Line: line, Column: indent + 1}
 				} else {
 					state = otherFence
 				}

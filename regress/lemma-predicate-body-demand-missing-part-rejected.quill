@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: lemma-predicate-body-demand-missing-part-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#lemmas. Without the right subtree below the bound the node is not below it.
+
+type Tree = | Leaf | Node { left: Tree, key: int, right: Tree }
+
+let rec below = (tree, bound) -> match tree {
+  Leaf -> true,
+  Node { left: left, key: key, right: right } -> key < bound and below(left, bound) and below(right, bound)
+}
+
+mk = (left, key, right) -> Node { left: left, key: key, right: right }
+
+belowNode : (left: Tree, key: int, right: Tree, bound: int) -> Proof<below(mk(left, key, right), bound)>
+  requires key < bound and below(left, bound)
+belowNode = (left, key, right, bound) -> proof

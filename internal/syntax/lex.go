@@ -15,7 +15,7 @@ func Lex(file, source string) ([]Token, []Diagnostic) {
 }
 
 func lex(file, source string) ([]Token, []Diagnostic) {
-	l := lexer{file: file, source: source, position: Position{Line: 1, Column: 1}}
+	l := lexer{file: file, source: source, position: Position{File: file, Line: 1, Column: 1}}
 	for l.position.Offset < len(source) {
 		l.scan()
 	}

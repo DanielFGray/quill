@@ -14,6 +14,18 @@ const preludeSource = `type Option<a> = | None | Some { value: a }
 `
 
 // Core returns the fixed declarations that every module receives from core.quill.
+// The embedded sources are parsed under these names, so a span names its file.
+const (
+	coreFileName    = "core.quill"
+	preludeFileName = "prelude.quill"
+)
+
+// BuiltinFile reports whether a span's file is one of the embedded sources. A
+// declaration there is part of the language, not of a module the user wrote.
+func BuiltinFile(name string) bool {
+	return name == coreFileName || name == preludeFileName
+}
+
 func Core() []Decl { return core().Declarations }
 
 // CoreTypeParams returns the declared type parameters for a core type constructor.
@@ -54,7 +66,7 @@ func IsPreludeDeclaration(d Decl) bool {
 }
 
 var core = sync.OnceValue(func() *File {
-	file, diagnostics := parse("core.quill", coreSource, coreTypeParams())
+	file, diagnostics := parse(coreFileName, coreSource, coreTypeParams())
 	if len(diagnostics) != 0 {
 		panic("the core does not parse: " + diagnostics[0].Error())
 	}
@@ -62,7 +74,7 @@ var core = sync.OnceValue(func() *File {
 })
 
 var prelude = sync.OnceValue(func() *File {
-	file, diagnostics := parse("prelude.quill", preludeSource, nil)
+	file, diagnostics := parse(preludeFileName, preludeSource, nil)
 	if len(diagnostics) != 0 {
 		panic("the prelude does not parse: " + diagnostics[0].Message)
 	}
@@ -74,8 +86,8 @@ var prelude = sync.OnceValue(func() *File {
 var reservedConstructors = sync.OnceValue(func() map[string][]types.Param {
 	declared := map[string][]types.Param{}
 	for _, source := range []struct{ name, text string }{
-		{name: "core.quill", text: coreSource},
-		{name: "prelude.quill", text: preludeSource},
+		{name: coreFileName, text: coreSource},
+		{name: preludeFileName, text: preludeSource},
 	} {
 		tokens, _ := Lex(source.name, source.text)
 		for name, params := range declaredConstructors(tokens) {

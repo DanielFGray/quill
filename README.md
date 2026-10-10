@@ -49,6 +49,7 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Lehmann and Tanter ([POPL 2017](https://doi.org/10.1145/3009837.3009856))** — refinement typing.
 - **Vazou, Tanter, Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132))** — Liquid Types.
 - **Vazou et al., ["Refinement Reflection" (POPL 2018)](https://arxiv.org/abs/1711.03842)** — lemmas as checked functions, and the one-step unfolding of a function's definition ([lemmas](doc/design.md#lemmas)).
+- **Nipkow and Dirix, ["Functional Algorithms, Verified!"](https://functional-algorithms-verified.org/)** — the plan of the ordered map's proofs: invariants as recursive predicates, and a lemma for each rotation and each case of rebalancing ([ordered-map](doc/design.md#ordered-map)).
 - **Lee, Jones and Ben-Amram, ["The Size-Change Principle for Program Termination" (POPL 2001)](https://doi.org/10.1145/360204.360210)** — prior art for deciding termination from recursive calls ([lemmas](doc/design.md#lemmas)).
 - **Nelson and Oppen, ["Fast decision procedures based on congruence closure" (JACM 1980)](https://doi.org/10.1145/322186.322198)** — equality with congruence in the decider ([refinement-decider](doc/design.md#refinement-decider)).
 - **[Dafny](https://dafny.org/)** — `lemma` with `requires` and `ensures`, erased from the compiled program ([lemmas](doc/design.md#lemmas)).

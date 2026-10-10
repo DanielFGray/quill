@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lambda-field-constraint-record-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-values-and-update
+-- role: must-compile
+-- note: design.md#field-access. An inferred field access on a lambda parameter is the constraint "has field x", which a record with an open row satisfies.
+getX = p -> p.x
+main = ok(getX({ x: 1, y: 2 }))

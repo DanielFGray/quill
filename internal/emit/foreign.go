@@ -95,7 +95,7 @@ func isJSIdentifier(name string) bool {
 func (e *emitter) bindForeignMembers(program *checker.Program) {
 	e.foreign = make(map[string]checker.ForeignBinding, len(program.Foreign))
 	for _, binding := range program.Foreign {
-		if binding.Kind == syntax.ForeignType {
+		if binding.Kind == syntax.ForeignType || e.topLevel[binding.Name] {
 			continue
 		}
 		e.foreign[binding.Name] = binding

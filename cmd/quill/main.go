@@ -81,7 +81,8 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 	if err != nil {
 		return err
 	}
-	if err := validateOutputNames(files); err != nil {
+	outputNames, err := moduleOutputNames(files)
+	if err != nil {
 		return err
 	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked, CheckInt: checkInt})
@@ -92,7 +93,7 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 		return err
 	}
 	for _, f := range result.Files {
-		base := filepath.Join(out, modulepath.Stem(f.Name)+".js")
+		base := filepath.Join(out, modulepath.Stem(outputNames[f.Name])+".js")
 		if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil {
 			return err
 		}
@@ -106,16 +107,12 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 	return nil
 }
 
-func validateOutputNames(files []inspect.SourceFile) error {
-	seen := make(map[string]string, len(files))
-	for _, file := range files {
-		stem := modulepath.Stem(file.Name)
-		if previous, ok := seen[stem]; ok && previous != file.Name {
-			return fmt.Errorf("modules %q and %q both write %q.js", previous, file.Name, stem)
-		}
-		seen[stem] = file.Name
+func moduleOutputNames(files []inspect.SourceFile) (map[string]string, error) {
+	names := make([]string, len(files))
+	for i, file := range files {
+		names[i] = file.Name
 	}
-	return nil
+	return modulepath.OutputNames(names)
 }
 
 // check compiles each entry as its own program and reports the diagnostics of the
@@ -170,8 +167,8 @@ func uniqueEntries(entries []string) []string {
 }
 
 // withImports reads the entry and, transitively, every module it imports. The
-// names are normalized relative to the entry's directory: the entry's base
-// name is the root, and each relative import resolves from its importer's
+// names are canonical absolute paths, so absolute and relative imports of one
+// file share one identity. Each relative import resolves from its importer's
 // directory through the shared modulepath contract.
 //
 // Imports are the parser's ordinary ImportDecl declarations, so text that only
@@ -181,7 +178,10 @@ func uniqueEntries(entries []string) []string {
 // parser diagnostics, so gathering reports no parse error itself and invents
 // no imports from what did not parse.
 func withImports(entry string) ([]inspect.SourceFile, error) {
-	dir := filepath.Dir(entry)
+	entry, err := filepath.Abs(entry)
+	if err != nil {
+		return nil, err
+	}
 	var files []inspect.SourceFile
 	seen := map[string]bool{}
 	var visit func(name string) error
@@ -191,11 +191,7 @@ func withImports(entry string) ([]inspect.SourceFile, error) {
 			return nil
 		}
 		seen[name] = true
-		path := name
-		if !filepath.IsAbs(name) {
-			path = filepath.Join(dir, name)
-		}
-		source, err := os.ReadFile(path)
+		source, err := os.ReadFile(name)
 		if err != nil {
 			return err
 		}
@@ -215,5 +211,5 @@ func withImports(entry string) ([]inspect.SourceFile, error) {
 		}
 		return nil
 	}
-	return files, visit(filepath.Base(entry))
+	return files, visit(entry)
 }

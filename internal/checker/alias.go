@@ -378,15 +378,15 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 				return expanded
 			}
 		}
-		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen)}
+		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen), At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen)}
+		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), At: p.At}
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen)}
+		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen), At: p.At}
 	case types.PredSelect:
-		return types.PredSelect{Value: c.expandPredicateAliasExprSeen(p.Value, seen), Field: p.Field}
+		return types.PredSelect{Value: c.expandPredicateAliasExprSeen(p.Value, seen), Field: p.Field, At: p.At}
 	case types.PredImplies:
-		return types.PredImplies{Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen)}
+		return types.PredImplies{Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), At: p.At}
 	}
 	return pred
 }
@@ -410,19 +410,19 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 		}
 		return p
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl)}
+		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl), At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl)}
+		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), At: p.At}
 	case types.PredSelect:
-		return types.PredSelect{Value: substitutePredicate(p.Value, repl), Field: p.Field}
+		return types.PredSelect{Value: substitutePredicate(p.Value, repl), Field: p.Field, At: p.At}
 	case types.PredCall:
 		args := make([]types.PredicateExpr, len(p.Arguments))
 		for i, a := range p.Arguments {
 			args[i] = substitutePredicate(a, repl)
 		}
-		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args}
+		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args, At: p.At}
 	case types.PredImplies:
-		return types.PredImplies{Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl)}
+		return types.PredImplies{Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), At: p.At}
 	}
 	return pred
 }

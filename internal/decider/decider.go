@@ -566,7 +566,10 @@ func arithmetic(x syntax.Expr) bool {
 	return false
 }
 
-// noFloat reports whether x is known to hold no float, so that x equals itself.
+// noFloat reports whether x equals itself under the emitted ==. A float scalar
+// compares with ===, which is false for NaN. A record, a union value or an array
+// compares with DataEqual, which holds a NaN equal to itself, so a constructed
+// value equals itself whatever its fields hold.
 func (c *congruence) noFloat(x syntax.Expr) bool {
 	switch n := x.(type) {
 	case *syntax.Literal:
@@ -575,20 +578,7 @@ func (c *congruence) noFloat(x syntax.Expr) bool {
 		if (n.Text == "true" || n.Text == "false") && c.bindings[n] == 0 {
 			return true
 		}
-	case *syntax.Construct:
-		for _, field := range n.Fields {
-			if !c.noFloat(field.Value) {
-				return false
-			}
-		}
-		return true
-	case *syntax.Array:
-		// A spread element is an array, and its elements are what matter.
-		for _, element := range n.Elements {
-			if !c.noFloat(element.Value) {
-				return false
-			}
-		}
+	case *syntax.Construct, *syntax.Array:
 		return true
 	}
 	if arithmetic(x) {

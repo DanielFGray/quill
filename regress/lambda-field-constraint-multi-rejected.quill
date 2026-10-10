@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lambda-field-constraint-multi-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S8: field access requires a record or single-constructor ADT, and Shape has more than one constructor. Annotate the parameter with its type
+-- feature: adt
+-- role: must-reject
+-- note: design.md#field-access. A multi-constructor type has a tag, so it has no record view; the field access stays rejected and the message says to annotate the parameter.
+type Shape = | Dot { x: int } | Line { x: int, y: int }
+getX = p -> p.x
+main = ok(getX(Dot { x: 1 }))
