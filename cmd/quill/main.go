@@ -21,7 +21,6 @@ import (
 
 	"quill/internal/inspect"
 	"quill/internal/modulepath"
-	"quill/internal/syntax"
 )
 
 func main() {
@@ -182,34 +181,13 @@ func withImports(entry string) ([]inspect.SourceFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	var files []inspect.SourceFile
-	seen := map[string]bool{}
-	var visit func(name string) error
-	visit = func(name string) error {
-		name = filepath.Clean(name)
-		if seen[name] {
-			return nil
-		}
-		seen[name] = true
-		source, err := os.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		files = append(files, inspect.SourceFile{Name: name, Source: string(source)})
-		file, _ := syntax.Parse(name, string(source))
-		if file == nil {
-			return nil
-		}
-		for _, decl := range file.Declarations {
-			imp, ok := decl.(*syntax.ImportDecl)
-			if !ok {
-				continue
-			}
-			if err := visit(modulepath.Resolve(name, imp.Path)); err != nil {
-				return err
-			}
-		}
-		return nil
+	modules, err := modulepath.LoadModules(entry)
+	if err != nil {
+		return nil, err
 	}
-	return files, visit(entry)
+	files := make([]inspect.SourceFile, len(modules))
+	for i, module := range modules {
+		files[i] = inspect.SourceFile{Name: module.Name, Source: module.Source}
+	}
+	return files, nil
 }
