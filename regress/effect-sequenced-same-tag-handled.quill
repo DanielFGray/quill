@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: effect-sequenced-same-tag-handled
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: sequencing two steps that raise the same tag leaves one E member (row unification, design.md#e-scoped-labels), so one arm handles both raise sites.
+error Bad { why: string }
+service out : { printLine: string -> unit }
+check = n -> if n > 0 then ok(n) else err(Bad { why: "a" })
+check2 = n -> if n > 10 then ok(n) else err(Bad { why: "b" })
+pipeline = do {
+  a <- check(1),
+  b <- check2(a),
+  out.printLine("ok")
+}
+main = match pipeline {
+  Bad { why: w } -> out.printLine(w)
+}

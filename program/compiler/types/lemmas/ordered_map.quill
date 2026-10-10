@@ -10,6 +10,9 @@ pub lookupEmpty = query -> proof
 pub lookupRoot : (left: OrderedMap<a>, key: int, value: a, right: OrderedMap<a>) -> Proof<lookup(node(left, key, value, right), key) == Found(value)>
 pub lookupRoot = (left, key, value, right) -> proof
 
+pub lookupLiteralRoot : (left: OrderedMap<a>, key: int, value: a, right: OrderedMap<a>) -> Proof<lookup(MapNode { left: left, key: key, value: value, right: right, height: 0 }, key) == Found { value: value }>
+pub lookupLiteralRoot = (left, key, value, right) -> proof
+
 pub lookupLeft : (left: OrderedMap<a>, key: int, value: a, right: OrderedMap<a>, query: int) -> Proof<lookup(node(left, key, value, right), query) == lookup(left, query)>
   requires query < key
 pub lookupLeft = (left, key, value, right, query) -> proof

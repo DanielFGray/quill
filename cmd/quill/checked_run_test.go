@@ -28,7 +28,6 @@ import (
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
 	"../../regress/emit-foreign-members.quill": "host-kit",
-	"../../regress/lemma-match-arm.quill":      "a constructor; the emitter does not render a constructor in a clause",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the
@@ -240,6 +239,50 @@ console.log(JSON.stringify([
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("assertions:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestCheckedRunRecordAndArrayPredicateLiterals(t *testing.T) {
+	dir := t.TempDir()
+	source := `pub gate : (record: { xs: Array<int> }, xs: Array<int>) -> int
+  requires record == { xs: [] } and xs == []
+gate = (record, xs) -> 1
+
+main = ok(gate({ xs: [] }, []))
+`
+	entry := filepath.Join(dir, "literal.quill")
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := build(entry, runtime, out, true, false); err != nil {
+		t.Fatalf("checked build refused: %v", err)
+	}
+	probe := `import { gate } from "./literal.js";
+const attempt = (run) => { try { return String(run()); } catch (thrown) { return thrown.name + ": " + thrown.message; } };
+console.log(JSON.stringify([attempt(() => gate({ xs: [] }, [])), attempt(() => gate({ xs: [2] }, []))]));
+`
+	if err := os.WriteFile(filepath.Join(out, "probe.mjs"), []byte(probe), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "probe.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("probe output %q: %v", stdout, err)
+	}
+	want := []string{
+		"1",
+		`RefinementViolation: gate requires record == { xs: [] } and xs == []; arguments {"record":{"xs":[2]},"xs":[]}`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("checked predicate literals:\ngot  %q\nwant %q", got, want)
 	}
 }
 

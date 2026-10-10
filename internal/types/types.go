@@ -193,8 +193,8 @@ type Precondition struct {
 
 // PredicateExpr is a precondition predicate: the fragment the refinement
 // decider can decide (design.md#refinement-decider), built from comparisons,
-// `and`/`or`/`not`, integer arithmetic, parameter names, and calls such as
-// Array.length. It lives here because a precondition is part of a function type,
+// `and`/`or`/`not`, arithmetic, parameter names, pure calls, and literal values,
+// including constructors, records, and arrays. It lives here because a precondition is part of a function type,
 // and the types package cannot import the syntax package without a cycle.
 type PredicateExpr interface {
 	isPredicateExpr()
@@ -223,6 +223,40 @@ type PredInt struct {
 type PredString struct {
 	Text string
 	At   Span
+}
+
+// PredFloat is a float literal, kept as written.
+type PredFloat struct {
+	Text string
+	At   Span
+}
+
+// PredBool is a boolean literal.
+type PredBool struct {
+	Value bool
+	At    Span
+}
+
+// PredRecord is a constructor or record value. An empty Constructor names an
+// anonymous record. Fields retain source order for stable printing and emission.
+type PredRecord struct {
+	Constructor string
+	Fields      []PredField
+	// Representation is "tagged", "plain", or "string" when the checker has
+	// resolved the constructor; it is empty for an anonymous record or an
+	// unresolved source predicate.
+	Representation string
+	At             Span
+}
+type PredField struct {
+	Name  string
+	Value PredicateExpr
+}
+
+// PredArray is an array literal.
+type PredArray struct {
+	Elements []PredicateExpr
+	At       Span
 }
 
 // PredUnary is `not` or a negation (`-`), with Op one of "not" or "-".
@@ -293,6 +327,14 @@ func (PredInt) isPredicateExpr()     {}
 func (p PredInt) Source() Span       { return p.At }
 func (PredString) isPredicateExpr()  {}
 func (p PredString) Source() Span    { return p.At }
+func (PredFloat) isPredicateExpr()   {}
+func (p PredFloat) Source() Span     { return p.At }
+func (PredBool) isPredicateExpr()    {}
+func (p PredBool) Source() Span      { return p.At }
+func (PredRecord) isPredicateExpr()  {}
+func (p PredRecord) Source() Span    { return p.At }
+func (PredArray) isPredicateExpr()   {}
+func (p PredArray) Source() Span     { return p.At }
 func (PredUnary) isPredicateExpr()   {}
 func (p PredUnary) Source() Span     { return p.At }
 func (PredBinary) isPredicateExpr()  {}
@@ -963,6 +1005,36 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 	case PredString:
 		o, ok := b.(PredString)
 		return ok && a.Text == o.Text
+	case PredFloat:
+		o, ok := b.(PredFloat)
+		return ok && a.Text == o.Text
+	case PredBool:
+		o, ok := b.(PredBool)
+		return ok && a.Value == o.Value
+	case PredRecord:
+		o, ok := b.(PredRecord)
+		if !ok || a.Constructor != o.Constructor || len(a.Fields) != len(o.Fields) {
+			return false
+		}
+		// A record's fields are named, so their written order does not matter.
+		for _, field := range a.Fields {
+			i := slices.IndexFunc(o.Fields, func(other PredField) bool { return other.Name == field.Name })
+			if i < 0 || !equalPredicate(field.Value, o.Fields[i].Value, rename) {
+				return false
+			}
+		}
+		return true
+	case PredArray:
+		o, ok := b.(PredArray)
+		if !ok || len(a.Elements) != len(o.Elements) {
+			return false
+		}
+		for i := range a.Elements {
+			if !equalPredicate(a.Elements[i], o.Elements[i], rename) {
+				return false
+			}
+		}
+		return true
 	case PredUnary:
 		o, ok := b.(PredUnary)
 		return ok && a.Op == o.Op && equalPredicate(a.Operand, o.Operand, rename)

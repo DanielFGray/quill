@@ -11,9 +11,56 @@ import (
 	"strings"
 	"testing"
 
+	"quill/internal/checker"
 	"quill/internal/inspect"
 	"quill/internal/syntax"
 )
+
+func TestCoreDiagnosticUsesItsEditedSourceInTextAndJSON(t *testing.T) {
+	coreSource, ok := syntax.BuiltinSource(syntax.CoreFileName)
+	if !ok {
+		t.Fatal("embedded core source is unavailable")
+	}
+	edited := strings.Replace(coreSource, "name: string, message:", "name: string, name: string, message:", 1)
+	if edited == coreSource {
+		t.Fatal("the core no longer holds the line this test edits")
+	}
+	coreSource = edited
+	files := []inspect.SourceFile{{Name: "user.quill", Source: "main = ok(1)\n"}}
+	result := inspect.Compile(inspect.Input{
+		Files:         files,
+		CheckerConfig: checker.Config{CoreSource: coreSource},
+	})
+	if len(result.Diagnostics) == 0 {
+		t.Fatal("edited core produced no diagnostic")
+	}
+	diagnostic := result.Diagnostics[0]
+	if diagnostic.File != syntax.CoreFileName || !strings.Contains(diagnostic.Message, "duplicate label") {
+		t.Fatalf("diagnostic = %+v, want duplicate label in %s", diagnostic, syntax.CoreFileName)
+	}
+	if !strings.Contains(diagnostic.Text, "name: string, name: string, message:") {
+		t.Fatalf("diagnostic text does not quote edited core line:\n%s", diagnostic.Text)
+	}
+	checked := []entryCheck{{entry: "user.quill", files: files, diagnostics: result.Diagnostics}}
+	var textOut, textErr bytes.Buffer
+	if err := writeCheck(checked, false, &textOut, &textErr); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(textErr.String(), "core.quill:") || !strings.Contains(textErr.String(), "name: string, name: string, message:") {
+		t.Fatalf("plain output does not identify and quote the edited core:\n%s", textErr.String())
+	}
+	var jsonOut, jsonErr bytes.Buffer
+	if err := writeCheck(checked, true, &jsonOut, &jsonErr); err != nil {
+		t.Fatal(err)
+	}
+	var jsonDiagnostics []inspect.Diagnostic
+	if err := json.Unmarshal(jsonOut.Bytes(), &jsonDiagnostics); err != nil {
+		t.Fatalf("invalid JSON diagnostics: %v\n%s", err, jsonOut.String())
+	}
+	if len(jsonDiagnostics) != 1 || jsonDiagnostics[0].File != syntax.CoreFileName || !strings.Contains(jsonDiagnostics[0].Text, "name: string, name: string, message:") {
+		t.Fatalf("JSON diagnostics = %+v, want one diagnostic in %s", jsonDiagnostics, syntax.CoreFileName)
+	}
+}
 
 func TestBuildWritesEachModuleWithItsRuntimeImport(t *testing.T) {
 	out := t.TempDir()

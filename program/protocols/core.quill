@@ -76,8 +76,8 @@ implement Functor<Tree> {
   map = (f, tree) -> match tree {
     Tip { value: value } -> Tip { value: f(value) },
     Fork { left: left, right: right } -> Fork {
-      left: Functor.map(f, left),
-      right: Functor.map(f, right)
+      left: map(f, left),
+      right: map(f, right)
     }
   }
 }
@@ -85,9 +85,9 @@ implement Functor<Tree> {
 implement Foldable<Tree> {
   fold = (step, initial, tree) -> match tree {
     Tip { value: value } -> step(initial, value),
-    Fork { left: left, right: right } -> Foldable.fold(
+    Fork { left: left, right: right } -> fold(
       step,
-      Foldable.fold(step, initial, left),
+      fold(step, initial, left),
       right
     )
   }

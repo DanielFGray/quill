@@ -76,6 +76,9 @@ type Input struct {
 	Checked bool `json:"checked,omitempty"`
 	// CheckInt checks int arithmetic results in emitted modules.
 	CheckInt bool `json:"checkInt,omitempty"`
+	// CheckerConfig carries per-compile checker options. It is process-local:
+	// the trace writer is not part of the JSON request or response.
+	CheckerConfig checker.Config `json:"-"`
 }
 
 // SourceFile is one module's name and text.
@@ -180,7 +183,7 @@ func compile(in Input) Result {
 		return result
 	}
 
-	programs, diags := checker.CheckAll(parsed)
+	programs, diags := in.CheckerConfig.CheckAll(parsed)
 	for _, d := range diags {
 		result.Diagnostics = append(result.Diagnostics, checkDiagnostic(d))
 	}

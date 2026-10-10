@@ -387,6 +387,16 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 		return types.PredSelect{Value: c.expandPredicateAliasExprSeen(p.Value, seen), Field: p.Field, At: p.At}
 	case types.PredImplies:
 		return types.PredImplies{Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), At: p.At}
+	case types.PredRecord:
+		fields := make([]types.PredField, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = types.PredField{Name: field.Name, Value: c.expandPredicateAliasExprSeen(field.Value, seen)}
+		}
+		p.Fields = fields
+		return p
+	case types.PredArray:
+		p.Elements = expandPreds(p.Elements, seen, c.expandPredicateAliasExprSeen)
+		return p
 	}
 	return pred
 }
@@ -423,6 +433,20 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args, At: p.At}
 	case types.PredImplies:
 		return types.PredImplies{Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), At: p.At}
+	case types.PredRecord:
+		fields := make([]types.PredField, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = types.PredField{Name: field.Name, Value: substitutePredicate(field.Value, repl)}
+		}
+		p.Fields = fields
+		return p
+	case types.PredArray:
+		elements := make([]types.PredicateExpr, len(p.Elements))
+		for i, element := range p.Elements {
+			elements[i] = substitutePredicate(element, repl)
+		}
+		p.Elements = elements
+		return p
 	}
 	return pred
 }

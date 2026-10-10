@@ -63,8 +63,76 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		}
 		p.Operand = c.typedRequires(p.Operand, unary.Operand)
 		return p
+	case types.PredRecord:
+		if record, ok := tree.(*Record); ok {
+			p.Fields = typedPredicateFields(p.Fields, record.Fields, c.typedRequires)
+		}
+		if construct, ok := tree.(*Construct); ok {
+			p.Representation = predicateRepresentation(construct.Representation)
+			p.Fields = typedPredicateFields(p.Fields, construct.Fields, c.typedRequires)
+		}
+		return p
+	case types.PredName:
+		if construct, ok := tree.(*Construct); ok && len(construct.Fields) == 0 {
+			return types.PredRecord{Constructor: construct.Constructor, Representation: predicateRepresentation(construct.Representation), At: p.At}
+		}
+		return p
+	case types.PredCall:
+		if construct, ok := tree.(*Construct); ok {
+			fields := make([]types.PredField, len(construct.Fields))
+			for i, field := range construct.Fields {
+				value := types.PredicateExpr(nil)
+				if i < len(p.Arguments) {
+					value = c.typedRequires(p.Arguments[i], field.Value)
+				}
+				fields[i] = types.PredField{Name: field.Label, Value: value}
+			}
+			return types.PredRecord{Constructor: construct.Constructor, Representation: predicateRepresentation(construct.Representation), Fields: fields, At: p.At}
+		}
+		if call, ok := tree.(*Call); ok {
+			for i := range p.Arguments {
+				if i < len(call.Arguments) {
+					p.Arguments[i] = c.typedRequires(p.Arguments[i], call.Arguments[i])
+				}
+			}
+		}
+		return p
+	case types.PredArray:
+		if array, ok := tree.(*Array); ok {
+			for i := range p.Elements {
+				if i < len(array.Elements) {
+					p.Elements[i] = c.typedRequires(p.Elements[i], array.Elements[i].Value)
+				}
+			}
+		}
+		return p
 	}
 	return pred
+}
+
+func predicateRepresentation(representation Representation) string {
+	switch representation {
+	case TaggedObject:
+		return "tagged"
+	case PlainObject:
+		return "plain"
+	case StringLiteral:
+		return "string"
+	default:
+		return ""
+	}
+}
+
+func typedPredicateFields(fields []types.PredField, checked []RecordField, walk func(types.PredicateExpr, Expr) types.PredicateExpr) []types.PredField {
+	for i := range fields {
+		for _, field := range checked {
+			if field.Label == fields[i].Name {
+				fields[i].Value = walk(fields[i].Value, field.Value)
+				break
+			}
+		}
+	}
+	return fields
 }
 
 // predicateSyntaxAt is predicateSyntax with every node placed at span.
@@ -83,8 +151,12 @@ func placeAt(expression syntax.Expr, span syntax.Span) syntax.Expr {
 			switch literal.Kind {
 			case syntax.IntLit:
 				literal.Type = types.Int
+			case syntax.FloatLit:
+				literal.Type = types.Float
 			case syntax.StringLit:
 				literal.Type = types.String
+			case syntax.True, syntax.False:
+				literal.Type = types.Bool
 			}
 		}
 		return false

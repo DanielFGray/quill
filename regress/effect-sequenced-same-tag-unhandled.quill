@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: effect-sequenced-same-tag-unhandled
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4: main leaves a typed error unhandled
+-- feature: main-boundary
+-- role: must-reject
+-- note: merging same-tag members keeps the tag (one member stands for the label), so an unhandled tag still reaches main as S4.
+error Bad { why: string }
+service out : { printLine: string -> unit }
+check = n -> if n > 0 then ok(n) else err(Bad { why: "a" })
+check2 = n -> if n > 10 then ok(n) else err(Bad { why: "b" })
+pipeline = do {
+  a <- check(1),
+  b <- check2(a),
+  out.printLine("ok")
+}
+main = pipeline

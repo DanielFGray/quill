@@ -295,14 +295,31 @@ Extensible Records and Variants" (Nottingham NOTTCS-TR-96-3, 1996).
 
 <a id="e-scoped-labels"></a>
 
-### The error row uses scoped labels
+### Composing E merges a label; handling removes one occurrence
 
-E may hold a label more than once, and a handler removes one occurrence, so a handler
-that re-raises the tag it caught type-checks (Leijen 2005, "Extensible records with
-scoped labels"). The printer shows E as a set. R keeps its [lacks-set](#r-lacks-set): E
-records what may go wrong, and R is a set of handles on the world. Measured on 377
-corpus bindings, composing do-block rows by unifying open rows gave 326 identical E and
-R rows, 39 that differed only in variable names, and 11 with an extra open tail.
+Composing error rows merges members that share a label, as R does: their payload
+types unify and one member stands for the label. This is Leijen's rule for row
+unification (Leijen 2005, ["Extensible records with scoped
+labels"](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)): unifying two rows that both carry label
+l unifies the two l fields and the tails. Do-block
+steps and match arms compose this way (`composeRows` has one merge path for both
+row kinds; R keeps its lacks-set tail and E keeps a plain tail), so two raise
+sites for one tag leave one member, and one handler arm handles every raise site
+of the tag.
+
+A label still occurs twice when a row variable is instantiated with a row that
+already holds the label: a helper typed `Effect<r, (e | Boom), int>` called on an
+action that raises Boom yields `Boom | Boom`. composeRows merges that pair when the
+call is a do-block step, but not when the call stands alone, so one handler arm
+handles the first form and `main` reports the second unhandled. Whether E should be
+a set, as R is, is an open decision. What scoped labels still buy is the handler rule: a handler
+removes ONE occurrence, so a handler that re-raises the tag it caught
+type-checks — the caught occurrence is gone and the re-raised one stands in its
+place. The printer shows E as a set. R keeps its [lacks-set](#r-lacks-set): E
+records what may go wrong, and R is a set of handles on the world. When do-block composition
+first became unification of open rows (before composition merged a label), 377 corpus
+bindings gave 326 E and R rows identical to the previous rule, 39 that differed only in
+variable names, and 11 with an extra open tail.
 
 <a id="rows-open-at-use"></a>
 
@@ -398,6 +415,15 @@ in either form.
 A protocol compiles to a dictionary, which is a record of its methods (Wadler and Blott,
 "How to make ad-hoc polymorphism less ad hoc", POPL 1989), so its declaration is written
 as a record type and its implementation as a record value.
+
+An implementation method body has the same value-name scope as top-level code. The
+method definitions do not bind names in that scope. A bare generic operation therefore
+resolves to its top-level constrained binding and passes its dictionary, including when
+the call is recursive. This follows Haskell 2010 section 4.3.2, where instance method
+equations do not shadow the class method:
+[Haskell 2010 Report, instance declarations](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-760004.3.2).
+Without a top-level binding, the bare name is unbound; the qualified protocol method
+remains available.
 
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
@@ -645,7 +671,8 @@ that the checker knows to hold at a point in the program.
    is the callee's with each argument substituted for the parameter it binds
    (the dependent application rule, Rondon, Kawaguchi and Jhala, "Liquid Types", PLDI 2008,
    [doi:10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602), rule T-App).
-   A pure argument (a name, a literal, arithmetic, a select, a pure call) substitutes
+   A pure argument (a name, any literal, a constructor or record value, an array,
+   arithmetic, a select, a pure call) substitutes
    as a predicate whose names carry their binding IDs. Any other argument, such as an
    effect, a lambda or a call that is not pure, substitutes a fresh name that no
    written predicate uses, so a fact about it proves no goal. A parameter's own Proof
@@ -657,7 +684,19 @@ that the checker knows to hold at a point in the program.
    expression to narrow. A demand is never a Proof parameter: a demand is
    [`requires`](#preconditions). Check-or-fail is a library function:
    `ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>`.
-9. <a id="implication"></a>**Implication without case splits.** A demand is met when it
+9. <a id="predicate-terms"></a>**Predicate terms use the expression grammar's pure
+   literal values.** A predicate can contain integer, float, string and boolean
+   literals, constructor or record values, and array literals. A checker converts
+   syntax terms to predicate terms in one place, then adds binding identities and
+   checks call purity. Predicate terms convert back to ordinary expressions before
+   proof, so float equality keeps the IEEE rule of
+   [equality and identity](#equality-and-identity), while record and array equality
+   keeps data identity. Checked builds render these terms using the same data equality
+   helper as ordinary expressions. This lets a lemma state its actual constructor
+   case instead of naming it through a helper. Liquid Haskell also admits literals
+   and data constructors in refinement predicates
+   ([specification](https://ucsd-progsys.github.io/liquidhaskell/specifications/)).
+10. <a id="implication"></a>**Implication without case splits.** A demand is met when it
    follows from the known facts by these steps: the same atom after substitution (two
    calls are the same atom when their functions and arguments are the same); an alias
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
@@ -677,7 +716,7 @@ that the checker knows to hold at a point in the program.
    so its proof errors appear once the type errors are fixed. Facts that no
    value satisfies meet every demand, because the branch cannot run. A demand that
    needs more is an error that names the facts in hand.
-10. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
+11. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
     of its do block, and it leaves that scope only as a Proof or a refined value. An
     inferred type drops a refinement that names a variable whose scope has ended. A
     `provide` of a service rebinds the service's label, so a fact that names the label
@@ -693,7 +732,7 @@ that the checker knows to hold at a point in the program.
     proof conversion where membership survives, section 4.3. In Quill, that
     conversion is a [lemma](#lemmas). The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
-11. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
+12. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
     only from running a check ([narrowing](#narrowing)). A pure fact comes from
     narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
     [lemma](#lemmas), whose body the checker proves. A pure `let` also gives a fact: the
@@ -708,7 +747,7 @@ that the checker knows to hold at a point in the program.
     and a derived decoder cannot state an effectful fact in a result, and they may
     carry a [`requires`](#preconditions). A derived decoder checks pure predicates
     only.
-12. <a id="lemmas"></a>**Lemmas.** A lemma is a function with a `requires P` and a
+13. <a id="lemmas"></a>**Lemmas.** A lemma is a function with a `requires P` and a
     `Proof<Q>` result. The checker proves its body, as it proves every Proof result.
     Its parameters act as "for all" variables that each call instantiates, so the
     logic has no quantifiers:

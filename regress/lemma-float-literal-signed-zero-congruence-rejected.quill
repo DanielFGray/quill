@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-float-literal-signed-zero-congruence-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish positive(a) == positive(b)
+-- note: design.md#equality-and-identity. IEEE equality says -0.0 equals 0.0, but that equation cannot merge the two values for congruence.
+
+positive : (x: float) -> bool
+positive = x -> 1.0 / x > 0.0
+
+bad : (a: float, b: float) -> Proof<positive(a) == positive(b)>
+  requires a == -0.0 and b == 0.0 and -0.0 == 0.0
+bad = (a, b) -> proof

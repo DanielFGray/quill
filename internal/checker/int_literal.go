@@ -28,6 +28,14 @@ func (c *Checker) validateIntPredicate(predicate types.PredicateExpr, span synta
 		c.validateIntPredicate(value.Right, span)
 	case types.PredSelect:
 		c.validateIntPredicate(value.Value, span)
+	case types.PredRecord:
+		for _, field := range value.Fields {
+			c.validateIntPredicate(field.Value, span)
+		}
+	case types.PredArray:
+		for _, element := range value.Elements {
+			c.validateIntPredicate(element, span)
+		}
 	case types.PredCall:
 		c.validateIntPredicate(value.Function, span)
 		for _, argument := range value.Arguments {

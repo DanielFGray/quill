@@ -12,9 +12,7 @@ import (
 func explainUnfold(t *testing.T, path string) string {
 	t.Helper()
 	var trace bytes.Buffer
-	checker.ExplainUnfold = &trace
-	defer func() { checker.ExplainUnfold = nil }()
-	results, err := check([]string{path})
+	results, err := checkWithConfig([]string{path}, checker.Config{ExplainUnfold: &trace})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,12 +66,26 @@ func TestExplainUnfoldReportsAFailureWithoutACap(t *testing.T) {
 	}
 }
 
-// With the trace off, a rejected file prints nothing to the trace writer.
-func TestExplainUnfoldOffWritesNothing(t *testing.T) {
-	var trace bytes.Buffer
-	checker.ExplainUnfold = nil
-	_, _ = check([]string{"../../regress/lemma-unfold-round-cap-rejected.quill"})
-	if trace.Len() != 0 {
-		t.Errorf("trace = %q", trace.String())
+// Independent checks in one process send traces only to the writer in their Config.
+func TestExplainUnfoldWritersArePerCheck(t *testing.T) {
+	var first, second bytes.Buffer
+	if _, err := checkWithConfig([]string{"../../regress/lemma-unfold-round-cap-rejected.quill"}, checker.Config{ExplainUnfold: &first}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkWithConfig([]string{"../../regress/lemma-float-equality-signed-zero-rejected.quill"}, checker.Config{ExplainUnfold: &second}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(first.String(), "round cap reached") || strings.Contains(first.String(), "positive(") {
+		t.Fatalf("first trace contains the wrong check's output:\n%s", first.String())
+	}
+	if !strings.Contains(second.String(), "positive(") || strings.Contains(second.String(), "round cap reached") {
+		t.Fatalf("second trace contains the wrong check's output:\n%s", second.String())
+	}
+	firstBefore, secondBefore := first.String(), second.String()
+	if _, err := check([]string{"../../regress/lemma-unfold-round-cap-rejected.quill"}); err != nil {
+		t.Fatal(err)
+	}
+	if first.String() != firstBefore || second.String() != secondBefore {
+		t.Fatal("a check with the zero Config wrote to a prior check's trace writer")
 	}
 }

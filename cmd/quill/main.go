@@ -54,10 +54,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "usage: quill check [-json] [-explain-unfold] <entry.quill>...")
 			os.Exit(2)
 		}
+		config := checker.Config{}
 		if *explain {
-			checker.ExplainUnfold = os.Stdout
+			config.ExplainUnfold = os.Stdout
 		}
-		results, err := check(flags.Args())
+		results, err := checkWithConfig(flags.Args(), config)
 		if err == nil {
 			err = writeCheck(results, *jsonOutput, os.Stdout, os.Stderr)
 		}
@@ -139,6 +140,10 @@ type entryCheck struct {
 // outcome, in the order given. A program with diagnostics is a result, not an error.
 // The error is for a failure to read an entry or an import.
 func check(entries []string) ([]entryCheck, error) {
+	return checkWithConfig(entries, checker.Config{})
+}
+
+func checkWithConfig(entries []string, config checker.Config) ([]entryCheck, error) {
 	entries = uniqueEntries(entries)
 	results := make([]entryCheck, 0, len(entries))
 	for _, entry := range entries {
@@ -146,7 +151,7 @@ func check(entries []string) ([]entryCheck, error) {
 		if err != nil {
 			return nil, err
 		}
-		result := inspect.Compile(inspect.Input{Files: files})
+		result := inspect.Compile(inspect.Input{Files: files, CheckerConfig: config})
 		results = append(results, entryCheck{entry: entry, files: files, diagnostics: result.Diagnostics})
 	}
 	return results, nil

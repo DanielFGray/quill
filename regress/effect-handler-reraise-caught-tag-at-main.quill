@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: effect-handler-reraise-caught-tag-at-main
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a handler removes one occurrence, so an arm that re-raises the tag it caught leaves the tag in E for the outer match at main (design.md#e-scoped-labels).
+error Boom { why: string }
+service out : { printLine: string -> unit }
+inner = match err(Boom { why: "first" }) {
+  Boom { why: m } -> err(Boom { why: m })
+}
+main = match inner {
+  Boom { why: w } -> out.printLine(w)
+}

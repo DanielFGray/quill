@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refine-float-literal-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: this proof must establish x < -1.0
+-- note: design.md#predicate-terms. The known float bound does not establish this stronger literal bound.
+
+bad : (x: float) -> Proof<x < -1.0>
+  requires x <= 0.0
+bad = x -> proof

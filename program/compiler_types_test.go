@@ -55,6 +55,36 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 	}
 }
 
+func TestOrderedMapLemmasCheckAgainstTheStdlib(t *testing.T) {
+	paths := []string{"../stdlib/ordered_map.quill", "compiler/types/lemmas/ordered_map.quill"}
+	files := make([]*syntax.File, 0, len(paths))
+	for _, path := range paths {
+		var source []byte
+		if strings.HasPrefix(path, "compiler/") {
+			source = compilerTypesSource(t, path)
+		} else {
+			var err error
+			source, err = os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		file, parseDiagnostics := syntax.Parse(path, string(source))
+		if len(parseDiagnostics) != 0 {
+			t.Fatalf("%s parse diagnostics: %v", path, parseDiagnostics)
+		}
+		files = append(files, file)
+	}
+	_, diagnostics := checker.CheckAll(files)
+	if len(diagnostics) != 0 {
+		var messages []string
+		for _, diagnostic := range diagnostics {
+			messages = append(messages, diagnostic.Error())
+		}
+		t.Fatalf("ordered-map lemma diagnostics:\n%s", strings.Join(messages, "\n"))
+	}
+}
+
 // TestCompilerTypesRunCases runs run_cases.quill through the typegen path
 // (parse → check → emit → node) and asserts the oracle fields, including the
 // rollback negative control.

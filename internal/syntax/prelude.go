@@ -20,6 +20,10 @@ const (
 	preludeFileName = "prelude.quill"
 )
 
+// CoreFileName is the file name every core span carries, embedded or parsed
+// from a Config's core source. A diagnostic in the core names this file.
+const CoreFileName = coreFileName
+
 // BuiltinFile reports whether a span's file is one of the embedded sources. A
 // declaration there is part of the language, not of a module the user wrote.
 func BuiltinFile(name string) bool {
@@ -27,6 +31,26 @@ func BuiltinFile(name string) bool {
 }
 
 func Core() []Decl { return core().Declarations }
+
+// BuiltinSource returns the embedded source of a builtin file by the name its
+// spans carry ("core.quill" or "prelude.quill"). A diagnostic in a builtin
+// file is quoted from here, never from a user file at the same line.
+func BuiltinSource(name string) (string, bool) {
+	switch name {
+	case coreFileName:
+		return coreSource, true
+	case preludeFileName:
+		return preludeSource, true
+	}
+	return "", false
+}
+
+// ParseCore parses a replacement core source under the core's file name, so
+// its spans name the core file. A Config carries this source for a test that
+// checks against an edited core; the embedded core stays parsed once.
+func ParseCore(source string) (*File, []Diagnostic) {
+	return parse(coreFileName, source, coreTypeParams())
+}
 
 // CoreTypeParams returns the declared type parameters for a core type constructor.
 func CoreTypeParams(name string) []types.Param {
@@ -40,16 +64,6 @@ var coreTypeParams = sync.OnceValue(func() map[string][]types.Param {
 		"Seq":            {{Name: "a"}},
 	}
 })
-
-// IsCoreDeclaration reports whether d is one of the embedded core declarations.
-func IsCoreDeclaration(d Decl) bool {
-	for _, declaration := range core().Declarations {
-		if d == declaration {
-			return true
-		}
-	}
-	return false
-}
 
 // Prelude returns the declarations every module starts with from the prelude.
 func Prelude() []Decl { return prelude().Declarations }

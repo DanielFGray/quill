@@ -15,6 +15,11 @@ func Render(diagnostics []Diagnostic, files []SourceFile) string {
 	for _, diagnostic := range diagnostics {
 		block := fmt.Sprintf("%s:%d:%d: %s", diagnostic.File, diagnostic.Span.Start.Line, diagnostic.Span.Start.Col, diagnostic.Message)
 		source, ok := sources[diagnostic.File]
+		// A diagnostic in the core or the prelude carries its source, since that
+		// file is not among the user's.
+		if diagnostic.Source != "" {
+			source, ok = diagnostic.Source, true
+		}
 		if !ok {
 			blocks = append(blocks, block)
 			continue

@@ -30,7 +30,7 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 
 ### Rows and effects
 - **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
-- **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — error rows may hold a label more than once; a handler removes one occurrence ([e-scoped-labels](doc/design.md#e-scoped-labels)).
+- **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — composing error rows merges a label; a handler removes one occurrence, so it may re-raise the tag it caught ([e-scoped-labels](doc/design.md#e-scoped-labels)).
 - **Rémy-style AlgorithmW_Effects.hs** — row unification with lacks-sets ([r-lacks-set](doc/design.md#r-lacks-set)).
 - **Tang and Lindley, ["Rows and Capabilities as Modal Effects" (POPL 2026)](https://arxiv.org/abs/2507.10301)** — rows and capabilities in one treatment ([r-is-a-record](doc/design.md#r-is-a-record)).
 - **Tang et al., ["Modal Effect Types" (OOPSLA 2025)](https://arxiv.org/abs/2407.11816)** — modal effect typing.
@@ -54,6 +54,7 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Nelson and Oppen, ["Fast decision procedures based on congruence closure" (JACM 1980)](https://doi.org/10.1145/322186.322198)** — equality with congruence in the decider ([refinement-decider](doc/design.md#refinement-decider)).
 - **[Dafny](https://dafny.org/)** — `lemma` with `requires` and `ensures`, erased from the compiled program ([lemmas](doc/design.md#lemmas)).
 - **Ada 2012 contracts; Moy, Dimoulas, Felleisen, ["Effectful Software Contracts" (POPL 2024)](https://doi.org/10.1145/3632930)** — precondition design ([preconditions](doc/design.md#preconditions)).
+- **[Liquid Haskell specifications](https://ucsd-progsys.github.io/liquidhaskell/specifications/)** — literals, records and constructors as terms of a refinement predicate ([predicate-terms](doc/design.md#predicate-terms)).
 
 ### Linearity
 - **Tang et al., ["Soundly Handling Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383)** — linear types in effect systems.
@@ -139,6 +140,7 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Haskell [RebindableSyntax](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/rebindable_syntax.html)** — the rejected alternative: syntax binds to the name in scope.
 - **PureScript [`Prim`](https://pursuit.purescript.org/builtins/docs/Prim)** — the compiler gives only `Prim`, and each module imports its prelude.
 - **[Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html)** — a name clash between imports is an error at the use, not at the import.
+- **[Haskell 2010, section 4.3.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-760004.3.2)** — method definitions in an instance bind no names in their bodies, so a method body reaches the top-level name ([protocol-declarations](doc/design.md#protocol-declarations)).
 
 ### Pipe and capture ([pipe](doc/design.md#pipe), [capture](doc/design.md#capture))
 - **Gleam [pipelines](https://tour.gleam.run/functions/pipelines/) and [function captures](https://tour.gleam.run/functions/function-captures/)** — a pipe that passes its left side first, and a one-hole capture.

@@ -4,13 +4,13 @@
 -- phase: check
 -- feature: refinement-types
 -- role: must-reject
--- diagnostic: float and int do not unify
--- note: design.md#refinement-decider. A strict bound closes by one only on an int, and the type decides: a float x < 1 leaves 0.5 in range. A float bound cannot take a literal yet (`requires j <= 0.0` is not a pure predicate), so the case is rejected as a type error and does not reach that proof.
+-- diagnostic: h requires x <= 0.0, which is not known here
+-- note: design.md#refinement-decider. A strict float bound does not imply this non-positive bound, so the call must be rejected at the proof.
 
 h : (j: float) -> float
-  requires j <= 0
+  requires j <= 0.0
 h = j -> j
 
 bad : (x: float) -> float
-  requires x < 1
+  requires x < 1.0
 bad = x -> h(x)

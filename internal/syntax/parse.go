@@ -912,7 +912,7 @@ func (p *parser) readPredicateAliasDecl(public bool, pubTok, start Token) (Decl,
 	if err != nil {
 		return nil, err
 	}
-	predicate, ok := predicateFromExpr(body)
+	predicate, ok := PredicateFromExpr(body)
 	if !ok {
 		return nil, p.fail("P14i PredicateAlias", "an alias body must be a predicate")
 	}
@@ -1060,7 +1060,7 @@ func (p *parser) readTypeClause(row, demand bool) (types.Type, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		predicateExpr, ok := predicateFromExpr(predicate)
+		predicateExpr, ok := PredicateFromExpr(predicate)
 		if !ok {
 			return nil, p.fail("P23a RefinedDecl", "an inline refinement predicate must be a predicate")
 		}
@@ -1099,17 +1099,17 @@ func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Typ
 	if err != nil {
 		return nil, err
 	}
-	predicate, ok := predicateFromExpr(predicateExpr)
+	predicate, ok := PredicateFromExpr(predicateExpr)
 	if !ok {
 		return nil, p.fail("P20 FunctionType", "requires must be a pure predicate")
 	}
 	return function.WithPrecondition(names, predicate), nil
 }
 
-// predicateFromExpr converts a parsed predicate to its types form. Each node keeps
+// PredicateFromExpr converts a parsed predicate to its types form. Each node keeps
 // the source range it was read from, so a demand that fails inside it points at
 // that text (design.md#predicate-demands).
-func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
+func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 	at := predicateSpan(expr.Info().Span)
 	switch n := expr.(type) {
 	case *Name:
@@ -1118,17 +1118,23 @@ func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 		if n.Kind == IntLit {
 			return types.PredInt{Text: n.Value, At: at}, true
 		}
+		if n.Kind == FloatLit {
+			return types.PredFloat{Text: n.Value, At: at}, true
+		}
 		if n.Kind == StringLit {
 			return types.PredString{Text: n.Value, At: at}, true
 		}
+		if n.Kind == True || n.Kind == False {
+			return types.PredBool{Value: n.Kind == True, At: at}, true
+		}
 	case *Unary:
-		operand, ok := predicateFromExpr(n.Operand)
+		operand, ok := PredicateFromExpr(n.Operand)
 		if ok && (n.Operator == Not || n.Operator == Minus) {
 			return types.PredUnary{Op: n.Operator.String(), Operand: operand, At: at}, true
 		}
 	case *Binary:
-		left, lok := predicateFromExpr(n.Left)
-		right, rok := predicateFromExpr(n.Right)
+		left, lok := PredicateFromExpr(n.Left)
+		right, rok := PredicateFromExpr(n.Right)
 		if lok && rok {
 			if n.Operator == FatArrow {
 				return types.PredImplies{Left: left, Right: right, At: at}, true
@@ -1136,25 +1142,69 @@ func predicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right, At: at}, true
 		}
 	case *Select:
-		value, ok := predicateFromExpr(n.Value)
+		value, ok := PredicateFromExpr(n.Value)
 		if ok {
 			return types.PredSelect{Value: value, Field: n.Field, At: at}, true
 		}
 	case *Call:
-		function, ok := predicateFromExpr(n.Function)
+		function, ok := PredicateFromExpr(n.Function)
 		if !ok {
 			return nil, false
 		}
 		arguments := make([]types.PredicateExpr, len(n.Arguments))
 		for i, argument := range n.Arguments {
-			arguments[i], ok = predicateFromExpr(argument)
+			arguments[i], ok = PredicateFromExpr(argument)
 			if !ok {
 				return nil, false
 			}
 		}
 		return types.PredCall{Function: function, Arguments: arguments, At: at}, true
+	case *Construct:
+		name, ok := n.Constructor.(*Name)
+		if !ok {
+			return nil, false
+		}
+		fields, ok := predicateFields(n.Fields)
+		if !ok {
+			return nil, false
+		}
+		return types.PredRecord{Constructor: name.Text, Fields: fields, At: at}, true
+	case *RecordExpr:
+		if n.Base != nil {
+			return nil, false
+		}
+		fields, ok := predicateFields(n.Fields)
+		if !ok {
+			return nil, false
+		}
+		return types.PredRecord{Fields: fields, At: at}, true
+	case *Array:
+		elements := make([]types.PredicateExpr, len(n.Elements))
+		for i, element := range n.Elements {
+			if element.Spread {
+				return nil, false
+			}
+			var ok bool
+			elements[i], ok = PredicateFromExpr(element.Value)
+			if !ok {
+				return nil, false
+			}
+		}
+		return types.PredArray{Elements: elements, At: at}, true
 	}
 	return nil, false
+}
+
+func predicateFields(fields []PayloadField) ([]types.PredField, bool) {
+	out := make([]types.PredField, len(fields))
+	for i, field := range fields {
+		value, ok := PredicateFromExpr(field.Value)
+		if !ok {
+			return nil, false
+		}
+		out[i] = types.PredField{Name: field.Name, Value: value}
+	}
+	return out, true
 }
 
 // predicateSpan is a source range in the types form of a predicate's span.
@@ -1323,7 +1373,7 @@ func (p *parser) readProofType() (types.Type, *Diagnostic) {
 	if !p.closeAngle() {
 		return nil, p.fail("Proof", "use > to close the fact")
 	}
-	pred, ok := predicateFromExpr(predicate)
+	pred, ok := PredicateFromExpr(predicate)
 	if !ok {
 		return nil, p.fail("Proof", "Proof takes a predicate")
 	}
@@ -1733,7 +1783,7 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 				value = &Call{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Function: value, Arguments: args}
 			}
 		case LBrace:
-			if p.stops[p.pos] || (p.peek(1).Kind != LowerName && p.peek(1).Kind != RBrace) {
+			if p.stops[p.pos] || !payloadBrace(p.tokens, p.pos) {
 				return value, nil
 			}
 			fields, err := p.readPayload()
@@ -2017,24 +2067,46 @@ func (p *parser) readStep() (Step, *Diagnostic) {
 	return Step{Span: p.span(start), Binding: binding, Value: value}, nil
 }
 
-// P33's delimiter can also start P42's optional postfix payload. Try complete
-// productions, including a shorter scrutinee if greedy postfix parsing consumed
-// the body brace. This is grammar backtracking, not a restriction on scrutinees.
+// readMatch reads `match` scrutinee `{` arms `}`. P33's arm block opener can
+// also start P42's optional postfix payload on the scrutinee, so a greedy
+// scrutinee can read it as a payload and fail (`match f { x -> 1 }` reads `{
+// x -> 1 }` as a payload for `f` and stops at the `->`). When the first attempt
+// fails before the arm block opener is found, each payload brace the scrutinee
+// read is retried as a stop, which ends the scrutinee there and opens the arm
+// block at that brace.
+//
+// A brace at or past the block opener is not a candidate. Past it the arms have
+// begun, and a payload's `name: value` field can never be an arm's `pattern ->
+// body`, so no shorter scrutinee can read those tokens as arms. Inside the arms
+// a brace belongs to a pattern, a payload, or a nested match, and a nested
+// match's own readMatch has already tried that brace as a stop. Retrying it here
+// re-reads the same arms for no new production, and the nested matches in those
+// arms then re-scan their own arms in turn: the two multiply, so one unbalanced
+// brace makes the cost grow with every enclosing match.
 func (p *parser) readMatch() (Expr, *Diagnostic) {
 	start := p.take()
 	mark := p.mark()
-	result, best := p.matchBody(start)
-	if best == nil {
-		return result, nil
+	result, opened, err := p.matchBody(start)
+	if err == nil || opened {
+		return result, err
 	}
-	end := p.pos
-	for candidate := end - 1; candidate >= mark.pos; candidate-- {
-		if p.tokens[candidate].Kind != LBrace || p.stops[candidate] {
+	return p.retryScrutinee(start, mark, p.pos, err)
+}
+
+// retryScrutinee re-reads a failed match through matchBody, once per payload
+// brace below limit, with that brace marked as a stop. limit is the position the
+// first attempt reached: a brace at or beyond it was not read as a payload, so
+// stopping it cannot end the scrutinee earlier. The first retry that reads a
+// complete match wins; otherwise the furthest failure is the diagnostic, and the
+// parser is restored to the match's first token for the caller to report it.
+func (p *parser) retryScrutinee(start Token, mark checkpoint, limit int, best *Diagnostic) (Expr, *Diagnostic) {
+	for candidate := limit - 1; candidate >= mark.pos; candidate-- {
+		if p.tokens[candidate].Kind != LBrace || p.stops[candidate] || !payloadBrace(p.tokens, candidate) {
 			continue
 		}
 		p.restore(mark)
 		p.stops[candidate] = true
-		result, err := p.matchBody(start)
+		result, _, err := p.matchBody(start)
 		delete(p.stops, candidate)
 		if err == nil {
 			return result, nil
@@ -2047,19 +2119,34 @@ func (p *parser) readMatch() (Expr, *Diagnostic) {
 	return nil, best
 }
 
-func (p *parser) matchBody(start Token) (Expr, *Diagnostic) {
+// payloadBrace reports whether the brace at i can start P42's optional postfix
+// payload, which opens before a field name or a closer. Any other brace is read
+// as a delimiter by the production that owns it, never as a payload, so marking
+// it as a stop cannot change how far a scrutinee reads.
+func payloadBrace(tokens []Token, i int) bool {
+	switch tokens[i+1].Kind {
+	case LowerName, RBrace:
+		return true
+	}
+	return false
+}
+
+// matchBody reads the scrutinee, the arm block opener and the arms. opened
+// reports whether it got past the opener, so a failure in the arms is not
+// retried as a shorter scrutinee.
+func (p *parser) matchBody(start Token) (match Expr, opened bool, err *Diagnostic) {
 	value, err := p.readExpr()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if _, err := p.expect(LBrace, "P33 Match"); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	arms, err := readItems(p, RBrace, "P33 Match", p.readArm)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
-	return &MatchExpr{ExprInfo: p.info(start.Span.Start, p.previous().Span.End), Value: value, Arms: arms}, nil
+	return &MatchExpr{ExprInfo: p.info(start.Span.Start, p.previous().Span.End), Value: value, Arms: arms}, true, nil
 }
 
 func (p *parser) readArm() (Arm, *Diagnostic) {

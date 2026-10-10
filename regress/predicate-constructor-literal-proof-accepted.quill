@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: predicate-constructor-literal-proof-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#predicate-terms. A proof may state a constructor value with its fields directly.
+
+type Tree = | Empty | Node { key: int, value: int }
+type Lookup = | Missing | Found { value: int }
+
+lookup = tree -> match tree {
+  Empty -> Missing,
+  Node { key: key, value: value } -> Found { value: value }
+}
+
+rootLookup : (query: int) -> Proof<lookup(Node { key: 0, value: 7 }) == Found { value: 7 }>
+  requires query == 0
+rootLookup = query -> proof
+
+emptyArray : (xs: Array<int>) -> Proof<xs == []>
+  requires xs == []
+emptyArray = xs -> proof
+
+main = ok(rootLookup(0))

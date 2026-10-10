@@ -386,6 +386,57 @@ func TestParserEditLocalization(t *testing.T) {
 	}
 }
 
+// A match nested in the arm body of a match, with one closing brace deleted,
+// makes every enclosing match run to the end of the file before it fails. The
+// retry that resolves the scrutinee's payload-versus-arm-block ambiguity once
+// scanned every brace of that failed read, including the braces inside the
+// arms, so each enclosing match re-read the arms once per brace and the nested
+// matches re-read them in turn. One deleted brace then multiplied the cost by
+// the braces of every enclosing match: the corpus file catalog.quill hung in
+// readMatch this way, and this shape reproduces it at the smallest size that
+// still exceeds parseTimeout.
+func TestNestedMatchSurvivesADeletedClosingBrace(t *testing.T) {
+	const depth = 10
+	var b strings.Builder
+	b.WriteString("v = match a {\n")
+	for level := 1; level <= depth; level++ {
+		b.WriteString(strings.Repeat("  ", level) + "A { f: g } -> match a {\n")
+	}
+	b.WriteString(strings.Repeat("  ", depth+1) + "A { f: g } -> 1,\n")
+	b.WriteString(strings.Repeat("  ", depth+1) + "B { f: g } -> C { f: g }\n")
+	for level := depth; level >= 1; level-- {
+		b.WriteString(strings.Repeat("  ", level) + "},\n")
+		b.WriteString(strings.Repeat("  ", level) + "B { f: g } -> C { f: g }\n")
+	}
+	b.WriteString("}\n")
+	source := b.String()
+
+	closer := strings.Index(source, "\n"+strings.Repeat("  ", depth)+"},")
+	brace := closer + 1 + len(strings.Repeat("  ", depth))
+	edited := source[:brace] + source[brace+1:]
+
+	diags, panicked, hung := parseGuarded("nested-match.quill", edited)
+	if panicked {
+		t.Fatal("the parser panicked on a nested match with one brace deleted")
+	}
+	if hung {
+		t.Fatal("a nested match with one closing brace deleted did not terminate")
+	}
+	if len(diags) != 1 {
+		for _, d := range diags {
+			t.Errorf("diagnostic at line %d [%s]: %s", d.Token.Span.Start.Line, d.Production, d.Message)
+		}
+		t.Fatalf("want one diagnostic for the unclosed arm block, got %d", len(diags))
+	}
+	diag := diags[0]
+	if diag.Production != "P33 Match" {
+		t.Fatalf("diagnostic production = %q, want P33 Match", diag.Production)
+	}
+	if !spanInside(diag, len(edited)) {
+		t.Fatalf("diagnostic span outside the file: %s", diag.Error())
+	}
+}
+
 func loadAllowlist(t *testing.T) map[string]bool {
 	data, err := os.ReadFile(allowPath)
 	if os.IsNotExist(err) {

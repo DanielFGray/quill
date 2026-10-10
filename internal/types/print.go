@@ -307,6 +307,29 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 		return p.Text
 	case PredString:
 		return strconv.Quote(p.Text)
+	case PredFloat:
+		return p.Text
+	case PredBool:
+		return strconv.FormatBool(p.Value)
+	case PredRecord:
+		fields := make([]string, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = field.Name + ": " + PredicateString(field.Value, replace)
+		}
+		body := strings.Join(fields, ", ")
+		if p.Constructor != "" {
+			if body == "" {
+				return p.Constructor
+			}
+			return p.Constructor + " { " + body + " }"
+		}
+		return "{ " + body + " }"
+	case PredArray:
+		elements := make([]string, len(p.Elements))
+		for i, element := range p.Elements {
+			elements[i] = PredicateString(element, replace)
+		}
+		return "[" + strings.Join(elements, ", ") + "]"
 	case PredUnary:
 		return p.Op + parenthesise(PredicateString(p.Operand, replace), precApply, precApply)
 	case PredBinary:

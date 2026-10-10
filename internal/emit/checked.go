@@ -75,6 +75,41 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		return p.Text
 	case types.PredString:
 		return strconv.Quote(p.Text)
+	case types.PredFloat:
+		return p.Text
+	case types.PredBool:
+		return strconv.FormatBool(p.Value)
+	case types.PredArray:
+		elements := make([]string, len(p.Elements))
+		for i, element := range p.Elements {
+			elements[i] = e.predicateJS(element, names, function)
+		}
+		return "[" + strings.Join(elements, ", ") + "]"
+	case types.PredRecord:
+		fields := make([]string, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = field.Name + ": " + e.predicateJS(field.Value, names, function)
+		}
+		if p.Constructor == "" {
+			return "{ " + strings.Join(fields, ", ") + " }"
+		}
+		switch p.Representation {
+		case "tagged":
+			if len(fields) == 0 {
+				return constructorValue(p.Constructor, checker.TaggedObject)
+			}
+			return "{ _tag: " + strconv.Quote(p.Constructor) + ", " + strings.Join(fields, ", ") + " }"
+		case "plain":
+			if len(fields) == 0 {
+				return constructorValue(p.Constructor, checker.PlainObject)
+			}
+			return "{ " + strings.Join(fields, ", ") + " }"
+		case "string":
+			if len(fields) == 0 {
+				return constructorValue(p.Constructor, checker.StringLiteral)
+			}
+		}
+		refuse("checked build: %s requires contains constructor %s, whose resolved representation cannot render its fields", function, p.Constructor)
 	case types.PredUnary:
 		switch p.Op {
 		case "not":

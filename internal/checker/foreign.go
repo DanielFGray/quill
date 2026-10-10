@@ -690,6 +690,18 @@ func predicateHasCheck(pred types.PredicateExpr, effectParams map[string]bool) b
 		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
 	case types.PredSelect:
 		return predicateHasCheck(p.Value, effectParams)
+	case types.PredRecord:
+		for _, field := range p.Fields {
+			if predicateHasCheck(field.Value, effectParams) {
+				return true
+			}
+		}
+	case types.PredArray:
+		for _, element := range p.Elements {
+			if predicateHasCheck(element, effectParams) {
+				return true
+			}
+		}
 	case types.PredImplies:
 		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
 	}

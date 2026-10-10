@@ -1,0 +1,11 @@
+
+-- quill-regress
+-- id: refine-float-literal-fact-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#predicate-terms. A float fact proves the corresponding inclusive float bound.
+
+nonPositive : (x: float) -> Proof<x <= 0.0>
+  requires x < 0.0
+nonPositive = x -> proof

@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -11,11 +12,42 @@ import (
 	"quill/internal/types"
 )
 
+// Config is the checker's configuration, as go/types takes a Config value
+// (Config.Trace, Config.Error) and checks through its method. The zero Config
+// is the default: no unfold trace, the embedded core. Only a caller that sets
+// a field constructs one.
+type Config struct {
+	// ExplainUnfold, when set, receives a plain-text block for each demand
+	// the facts in hand failed to entail. A nil writer is the off state.
+	ExplainUnfold io.Writer
+	// CoreSource is a replacement for the embedded core's source. Empty
+	// means the embedded core. A non-empty source is parsed under the
+	// core's file name, so its spans name the core file.
+	CoreSource string
+}
+
+// Check checks a parsed file and returns a separate tree containing inferred types.
+// Files that import other modules should be checked with CheckAll so those
+// imports resolve; a lone Check still accepts a file with no imports.
+func (c Config) Check(file *syntax.File) (*Program, []Diagnostic) {
+	programs, diagnostics := c.CheckAll([]*syntax.File{file})
+	if programs == nil {
+		return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
+	}
+	if p, ok := programs[normalizePath(file.Name)]; ok {
+		return p, diagnostics
+	}
+	for _, p := range programs {
+		return p, diagnostics
+	}
+	return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
+}
+
 // CheckAll checks a set of modules together, resolving imports by path, rejecting
 // cycles (S14), requiring pub targets (S15), and composing each importer's
 // Requirements from imported PublicRows.
-func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
-	return CheckAllCached(nil, files)
+func (c Config) CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	return c.CheckAllCached(nil, files)
 }
 
 // CheckAllCached is CheckAll for a caller that checks many file sets which share
@@ -25,15 +57,44 @@ func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
 // on the protocol implementations declared anywhere in the set, and the cache
 // holds only results made under the same implementations. A nil cache checks
 // everything.
-func CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
+func (c Config) CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	// A cached module skips the proof search the trace reports on.
+	if c.ExplainUnfold != nil {
+		cache = nil
+	}
+	settings := checkSettings{config: c, core: c.core()}
 	// Imported proofs can unfold definitions from modules with no local lemmas.
 	// Collect certified bodies first, then check every module with that set.
-	programs, diagnostics, verified, unfoldTypes, needed := checkAll(cache, 0, files, nil, nil)
+	programs, diagnostics, verified, unfoldTypes, needed := checkAll(settings, cache, 0, files, unfolding{})
 	if !needed {
 		return programs, diagnostics
 	}
-	programs, diagnostics, _, _, _ = checkAll(cache, 1, files, verified, unfoldTypes)
+	programs, diagnostics, _, _, _ = checkAll(settings, cache, 1, files, unfolding{definitions: verified, types: unfoldTypes})
 	return programs, diagnostics
+}
+
+// core is the core a check with this Config runs with: the embedded core, or
+// the parse of CoreSource. A CoreSource that does not parse is a programming
+// error in the caller, so it panics.
+func (c Config) core() []syntax.Decl {
+	if c.CoreSource == "" {
+		return syntax.Core()
+	}
+	file, diagnostics := syntax.ParseCore(c.CoreSource)
+	if len(diagnostics) != 0 {
+		panic("the Config core does not parse: " + diagnostics[0].Error())
+	}
+	return file.Declarations
+}
+
+// CheckAll checks a set of modules together with the zero Config.
+func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	return Config{}.CheckAll(files)
+}
+
+// CheckAllCached is CheckAllCached with the zero Config.
+func CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	return Config{}.CheckAllCached(cache, files)
 }
 
 // ModuleCache holds the checked state of modules for CheckAllCached. The first
@@ -42,6 +103,7 @@ func CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Progr
 type ModuleCache struct {
 	passes          [2]map[string]*moduleState
 	implementations string
+	coreSource      string
 }
 
 // moduleState is one checked module and what a later check needs to reuse it.
@@ -57,7 +119,19 @@ type moduleState struct {
 	needed      bool
 }
 
-func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFunction, unfoldTypes map[DeclarationID]types.Type) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
+type checkSettings struct {
+	config Config
+	core   []syntax.Decl
+}
+
+type unfolding struct {
+	definitions map[DeclarationID]unfoldFunction
+	types       map[DeclarationID]types.Type
+}
+
+func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syntax.File, unfold unfolding) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
+	cfg := settings.config
+	unfoldDefinitions, unfoldTypes := unfold.definitions, unfold.types
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -83,8 +157,9 @@ func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefiniti
 		}
 	}
 	if cache != nil {
-		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature {
+		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature || cache.coreSource != cfg.CoreSource {
 			cache.implementations = signature
+			cache.coreSource = cfg.CoreSource
 			cache.passes = [2]map[string]*moduleState{}
 		}
 		if cache.passes[pass] == nil {
@@ -158,7 +233,7 @@ func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefiniti
 				continue
 			}
 		}
-		c := newChecker(path)
+		c := newConfiguredChecker(path, cfg, settings.core)
 		c.externalImplementations = globalImplementations
 		c.unfoldDefinitions = unfoldDefinitions
 		if unfoldTypes != nil {
@@ -313,7 +388,7 @@ func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefiniti
 	// is read.
 	for _, path := range order {
 		program := programs[path]
-		forms := rejectsTests(files, path, diagnostics)
+		forms := rejectsTests(cfg, files, path, diagnostics)
 		if len(forms) == 0 {
 			continue
 		}

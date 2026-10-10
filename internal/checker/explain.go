@@ -9,13 +9,6 @@ import (
 	"quill/internal/syntax"
 )
 
-// ExplainUnfold, when set, receives a plain-text block for each demand the facts
-// in hand failed to entail: the calls the unfolder spent steps on, whether a cap
-// was hit, and the facts at the final entailment (design.md#lemmas). The checker
-// computes nothing for it when it is nil. A caller sets it before checking and
-// clears it after; checks run while it is set share the one writer.
-var ExplainUnfold io.Writer
-
 var explainLock sync.Mutex
 
 // unfoldTrace records one unfoldEntailment pass. A nil trace is the off state:
@@ -31,7 +24,7 @@ type unfoldTrace struct {
 }
 
 func (c *Checker) newUnfoldTrace(label string) *unfoldTrace {
-	if ExplainUnfold == nil {
+	if c.config.ExplainUnfold == nil {
 		return nil
 	}
 	return &unfoldTrace{checker: c, label: label}
@@ -84,7 +77,7 @@ func (c *Checker) keepTrace(t *unfoldTrace) {
 func (c *Checker) flushTraces(demand syntax.Expr, proved bool) {
 	traces := c.unfoldTraces
 	c.unfoldTraces = nil
-	if len(traces) == 0 || ExplainUnfold == nil {
+	if len(traces) == 0 || c.config.ExplainUnfold == nil {
 		return
 	}
 	if proved {
@@ -121,7 +114,7 @@ func (c *Checker) flushTraces(demand syntax.Expr, proved bool) {
 	}
 	explainLock.Lock()
 	defer explainLock.Unlock()
-	_, _ = io.WriteString(ExplainUnfold, out.String()+"\n")
+	_, _ = io.WriteString(c.config.ExplainUnfold, out.String()+"\n")
 }
 
 // demandPlace names the first source position found in the demand. A demand the

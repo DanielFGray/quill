@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: predicate-array-literal-requires-accepted
+-- outcome: ACCEPTED
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#predicate-terms. An empty array can be stated directly in a demand.
+
+type Wrapper = | Wrap { value: int }
+
+accept : (wrapped: Wrapper, xs: Array<int>) -> unit
+  requires wrapped == Wrap { value: 0 } and xs == []
+accept = (wrapped, xs) -> ()
+
+main = ok(accept(Wrap { value: 0 }, []))

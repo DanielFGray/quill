@@ -332,8 +332,11 @@ type CheckedMethod struct {
 	Dictionaries []types.Predicate
 }
 type Diagnostic struct {
-	File        string
-	Span        syntax.Span
+	File string
+	Span syntax.Span
+	// Source is the text of File when File is the core or the prelude, which is
+	// not among the user's files; empty otherwise.
+	Source      string
 	Name        string
 	Left, Right types.Type
 	Message     string
@@ -507,6 +510,13 @@ type Checker struct {
 	unfoldNeeded     bool
 	unfoldCapHits    int
 	unfoldTraces     []*unfoldTrace
+	// config is the Config that started this check. Its unfold trace writer is
+	// per check, so two checks in one process with different writers do not
+	// share output.
+	config Config
+	// core is the core this check runs with: the embedded one, or the parse of
+	// config.CoreSource, shared by every module of one check.
+	core []syntax.Decl
 	// unfoldHints holds why calls could not be unfolded during the latest entails
 	// query. A call that cannot unfold stays an atom, so the hints matter only when
 	// the goal then fails.
@@ -540,26 +550,19 @@ type refinementInfo struct {
 	span syntax.Span
 }
 
-// Check checks a parsed file and returns a separate tree containing inferred types.
-// Files that import other modules should be checked with CheckAll so those
-// imports resolve; a lone Check still accepts a file with no imports.
+// Check checks a parsed file with the zero Config. Files that import other
+// modules should be checked with CheckAll so those imports resolve.
 func Check(file *syntax.File) (*Program, []Diagnostic) {
-	programs, diagnostics := CheckAll([]*syntax.File{file})
-	if programs == nil {
-		return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
-	}
-	if p, ok := programs[normalizePath(file.Name)]; ok {
-		return p, diagnostics
-	}
-	for _, p := range programs {
-		return p, diagnostics
-	}
-	return &Program{PublicRow: types.RowEmpty{}, Requirements: types.RowEmpty{}}, diagnostics
+	return Config{}.Check(file)
 }
 
 func newChecker(file string) *Checker {
+	return newConfiguredChecker(file, Config{}, syntax.Core())
+}
+
+func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Checker {
 	c := &Checker{
-		file: file, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
+		file: file, config: config, core: core, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[string]bool{},
@@ -580,7 +583,17 @@ func (c *Checker) freshRow() types.RowVar {
 	return types.RowVar{Name: fmt.Sprintf("%s/check/r%d", c.file, c.fresh), Level: 1}
 }
 func (c *Checker) report(span syntax.Span, name, message string, left, right types.Type) {
-	c.diagnostics = append(c.diagnostics, Diagnostic{File: c.file, Span: span, Name: name, Message: message, Left: left, Right: right})
+	file := c.file
+	var source string
+	if syntax.BuiltinFile(span.Start.File) {
+		file = span.Start.File
+		if file == syntax.CoreFileName && c.config.CoreSource != "" {
+			source = c.config.CoreSource
+		} else {
+			source, _ = syntax.BuiltinSource(file)
+		}
+	}
+	c.diagnostics = append(c.diagnostics, Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message, Left: left, Right: right})
 }
 func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 	if err := c.u.Unify(a, b); err != nil {
@@ -1168,6 +1181,29 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 			fields[i] = syntax.PayloadField{Span: field.Span, Name: field.Name, Value: c.constructorTerms(field.Value)}
 		}
 		return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Fields: fields}
+	case *syntax.RecordExpr:
+		fields := make([]syntax.PayloadField, len(n.Fields))
+		for i, field := range n.Fields {
+			fields[i] = syntax.PayloadField{Span: field.Span, Name: field.Name, Value: c.constructorTerms(field.Value)}
+		}
+		var base syntax.Expr
+		if n.Base != nil {
+			base = c.constructorTerms(n.Base)
+		}
+		return &syntax.RecordExpr{ExprInfo: n.ExprInfo, Base: base, Fields: fields}
+	case *syntax.Array:
+		// A spread array here comes from an array pattern fact. Keep that shape as
+		// written; it describes a prefix and a rest binding, not an array literal.
+		for _, element := range n.Elements {
+			if element.Spread {
+				return n
+			}
+		}
+		elements := make([]syntax.ArrayElement, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = syntax.ArrayElement{Value: c.constructorTerms(element.Value)}
+		}
+		return &syntax.Array{ExprInfo: n.ExprInfo, Elements: elements}
 	case *syntax.Call:
 		name, namedFunction := n.Function.(*syntax.Name)
 		if namedFunction {
@@ -1581,6 +1617,30 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.IntLit, Value: p.Text}
 	case types.PredString:
 		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.StringLit, Value: p.Text}
+	case types.PredFloat:
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.FloatLit, Value: p.Text}
+	case types.PredBool:
+		kind, value := syntax.False, "false"
+		if p.Value {
+			kind, value = syntax.True, "true"
+		}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: kind, Value: value}
+	case types.PredRecord:
+		fields := make([]syntax.PayloadField, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = syntax.PayloadField{Name: field.Name, Value: predicateToSyntax(field.Value, args)}
+		}
+		if p.Constructor == "" {
+			return &syntax.RecordExpr{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Fields: fields}
+		}
+		name := &syntax.Name{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Text: p.Constructor, Kind: syntax.UpperName}
+		return &syntax.Construct{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Constructor: name, Fields: fields}
+	case types.PredArray:
+		elements := make([]syntax.ArrayElement, len(p.Elements))
+		for i, element := range p.Elements {
+			elements[i] = syntax.ArrayElement{Value: predicateToSyntax(element, args)}
+		}
+		return &syntax.Array{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Elements: elements}
 	case types.PredUnary:
 		return &syntax.Unary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: predicateOp(p.Op), Operand: predicateToSyntax(p.Operand, args)}
 	case types.PredBinary:
@@ -1599,44 +1659,6 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 	return nil
 }
 
-// syntaxToPredicate converts a call in a fact to its predicate form: the
-// reverse of predicateToSyntax, for the check atom a `<-` step runs. A check is
-// a call, so its function and arguments become the same nodes the parser builds
-// for a `requires` predicate; the checker compares the two by SameExpr.
-func syntaxToPredicate(expr syntax.Expr) (types.PredicateExpr, bool) {
-	switch n := expr.(type) {
-	case *syntax.Name:
-		return types.PredName{Name: n.Text}, true
-	case *syntax.Literal:
-		if n.Kind == syntax.IntLit {
-			return types.PredInt{Text: n.Value}, true
-		}
-		if n.Kind == syntax.StringLit {
-			return types.PredString{Text: n.Value}, true
-		}
-	case *syntax.Select:
-		value, ok := syntaxToPredicate(n.Value)
-		if !ok {
-			return nil, false
-		}
-		return types.PredSelect{Value: value, Field: n.Field}, true
-	case *syntax.Call:
-		function, ok := syntaxToPredicate(n.Function)
-		if !ok {
-			return nil, false
-		}
-		arguments := make([]types.PredicateExpr, len(n.Arguments))
-		for i, argument := range n.Arguments {
-			arguments[i], ok = syntaxToPredicate(argument)
-			if !ok {
-				return nil, false
-			}
-		}
-		return types.PredCall{Function: function, Arguments: arguments}, true
-	}
-	return nil, false
-}
-
 // checkAtom returns the predicate form of a check atom: the call a `<-` step
 // runs, whose result is the value a later `if` tests. It is a call to a
 // bool-returning callee (design.md#fact-atoms), which the caller has already seen
@@ -1646,7 +1668,7 @@ func (c *Checker) checkAtom(value syntax.Expr) (types.PredicateExpr, bool) {
 	if !ok {
 		return nil, false
 	}
-	return syntaxToPredicate(call)
+	return syntax.PredicateFromExpr(call)
 }
 
 // checkAtomSyntax is checkAtom widened to the value's type: a name whose type is
@@ -1657,7 +1679,7 @@ func (c *Checker) checkAtomSyntax(value syntax.Expr, typ types.Type) (types.Pred
 		return c.checkAtom(call)
 	}
 	if _, ok := value.(*syntax.Name); ok && c.isEffectBool(typ) {
-		return syntaxToPredicate(value)
+		return syntax.PredicateFromExpr(value)
 	}
 	return nil, false
 }
@@ -2054,7 +2076,7 @@ func (c *Checker) installPreludeBuiltins() {
 
 func (c *Checker) bindCore() {
 	arrayMethods := c.env[types.Array.Name]
-	for _, declaration := range syntax.Core() {
+	for _, declaration := range c.core {
 		foreign, ok := declaration.(*syntax.ForeignDecl)
 		if ok {
 			c.foreign = append(c.foreign, c.bindForeignDecl(foreign, coreModule)...)
@@ -2099,11 +2121,17 @@ func coreRecordEntries(record types.Type) []types.Entry {
 	return entries
 }
 
+// isCoreDecl reports whether d is one of the core declarations this check runs
+// with, embedded or replacement.
+func (c *Checker) isCoreDecl(d syntax.Decl) bool {
+	return slices.Contains(c.core, d)
+}
+
 func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// Core and prelude declarations precede user declarations. Core names are
 	// reserved except for the core values that support local shadowing.
 	withPrelude := *file
-	withPrelude.Declarations = append(slices.Clone(syntax.Core()), syntax.Prelude()...)
+	withPrelude.Declarations = append(slices.Clone(c.core), syntax.Prelude()...)
 	withPrelude.Declarations = append(withPrelude.Declarations, file.Declarations...)
 	file = &withPrelude
 	c.source = file.Source
@@ -2216,7 +2244,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.ImportDecl:
 			// CheckAll resolves imports before checking declarations.
 		case *syntax.ForeignDecl:
-			if !syntax.IsCoreDeclaration(d) {
+			if !c.isCoreDecl(d) {
 				c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
 			}
 		case *syntax.ProtocolDecl:
@@ -2378,7 +2406,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.localFunctions = c.localUnfoldFunctions(file.Declarations)
-	implementations := c.checkImplementationMethods(file.Declarations)
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		var names []string
@@ -2429,7 +2456,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(names, cases, tail))
 	}
-	program := &Program{ModulePath: c.file, Implementations: implementations, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}}
+	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}}
 	for _, d := range file.Declarations {
 		refined, ok := d.(*syntax.RefinedDecl)
 		if !ok {
@@ -2479,6 +2506,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.resolveTypes(b.Value)
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
 	}
+	// Implementation methods use the same finalized top-level schemes as other
+	// bodies. Checking them before values are inferred leaves constrained aliases
+	// without their predicates in scope.
+	program.Implementations = c.checkImplementationMethods(file.Declarations)
 	c.auditResidualTypes(file, program)
 	c.auditBounded(file, program)
 	// Tests come after the production audits, so a test body cannot be the use
@@ -3270,7 +3301,7 @@ func (c *Checker) declare(name string, span syntax.Span, module string) {
 }
 
 func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
-	if syntax.IsCoreDeclaration(declaration) {
+	if c.isCoreDecl(declaration) {
 		return coreModule
 	}
 	if syntax.IsPreludeDeclaration(declaration) {
@@ -5156,9 +5187,15 @@ func (c *Checker) composeRows(span syntax.Span, rows []types.Type) types.Type {
 		}
 		walk(row)
 	}
-	if !union && len(members) > 1 {
-		// A record row is a set, so members sharing a label merge: their types unify
-		// and one member stands for the label (design.md#r-lacks-set).
+	if len(members) > 1 {
+		// Both row kinds merge members sharing a label: their types unify and
+		// one member stands for the label. For R this is the set rule
+		// (design.md#r-lacks-set). For E this is row unification (Leijen 2005,
+		// "Extensible records with scoped labels"; design.md#e-scoped-labels):
+		// composing do-block rows unifies the open rows, so sequencing two
+		// steps that raise the same tag leaves one member, and one handler
+		// arm handles every raise site. A label repeats only when a row is
+		// explicitly extended with a label it already holds.
 		slices.SortStableFunc(members, func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) })
 		merged := members[:0]
 		for _, member := range members {

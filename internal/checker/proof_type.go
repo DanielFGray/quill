@@ -45,57 +45,58 @@ func (c *Checker) argumentPredicate(argument syntax.Expr, local map[string]local
 // pureTerm converts a pure syntax term to a predicate term. Each name the term
 // reads keeps its binding ID.
 func (c *Checker) pureTerm(expression syntax.Expr, local map[string]localBinding) (types.PredicateExpr, bool) {
+	predicate, ok := syntax.PredicateFromExpr(expression)
+	if !ok || !c.pureTermCalls(expression) {
+		return nil, false
+	}
+	return mapPredNames(predicate, func(name types.PredName) types.PredicateExpr {
+		if binding, found := local[name.Name]; found {
+			name.ID = binding.id
+		}
+		return name
+	}), true
+}
+
+func (c *Checker) pureTermCalls(expression syntax.Expr) bool {
 	switch e := expression.(type) {
-	case *syntax.Name:
-		if binding, ok := local[e.Text]; ok {
-			return types.PredName{Name: e.Text, ID: binding.id}, true
-		}
-		return types.PredName{Name: e.Text}, true
-	case *syntax.Literal:
-		switch e.Kind {
-		case syntax.IntLit:
-			return types.PredInt{Text: e.Value}, true
-		case syntax.StringLit:
-			return types.PredString{Text: e.Value}, true
-		}
-	case *syntax.Select:
-		value, ok := c.pureTerm(e.Value, local)
-		return types.PredSelect{Value: value, Field: e.Field}, ok
-	case *syntax.Unary:
-		op, ok := predicateOpName(e.Operator)
-		if !ok {
-			return nil, false
-		}
-		operand, ok := c.pureTerm(e.Operand, local)
-		return types.PredUnary{Op: op, Operand: operand}, ok
-	case *syntax.Binary:
-		op, ok := predicateOpName(e.Operator)
-		if !ok {
-			return nil, false
-		}
-		left, ok := c.pureTerm(e.Left, local)
-		if !ok {
-			return nil, false
-		}
-		right, ok := c.pureTerm(e.Right, local)
-		return types.PredBinary{Op: op, Left: left, Right: right}, ok
 	case *syntax.Call:
-		if !c.pureCall(e) {
-			return nil, false
+		if !c.pureCall(e) || !c.pureTermCalls(e.Function) {
+			return false
 		}
-		function, ok := c.pureTerm(e.Function, local)
-		if !ok {
-			return nil, false
-		}
-		arguments := make([]types.PredicateExpr, len(e.Arguments))
-		for i, argument := range e.Arguments {
-			if arguments[i], ok = c.pureTerm(argument, local); !ok {
-				return nil, false
+		for _, argument := range e.Arguments {
+			if !c.pureTermCalls(argument) {
+				return false
 			}
 		}
-		return types.PredCall{Function: function, Arguments: arguments}, true
+	case *syntax.Construct:
+		for _, field := range e.Fields {
+			if !c.pureTermCalls(field.Value) {
+				return false
+			}
+		}
+	case *syntax.RecordExpr:
+		if e.Base != nil {
+			return false
+		}
+		for _, field := range e.Fields {
+			if !c.pureTermCalls(field.Value) {
+				return false
+			}
+		}
+	case *syntax.Array:
+		for _, item := range e.Elements {
+			if item.Spread || !c.pureTermCalls(item.Value) {
+				return false
+			}
+		}
+	case *syntax.Select:
+		return c.pureTermCalls(e.Value)
+	case *syntax.Unary:
+		return c.pureTermCalls(e.Operand)
+	case *syntax.Binary:
+		return c.pureTermCalls(e.Left) && c.pureTermCalls(e.Right)
 	}
-	return nil, false
+	return true
 }
 
 // predicateOpName is the predicate operator whose syntax kind is kind: the inverse
@@ -174,6 +175,20 @@ func mapPredNames(pred types.PredicateExpr, f func(types.PredName) types.Predica
 	switch p := pred.(type) {
 	case types.PredName:
 		return f(p)
+	case types.PredRecord:
+		fields := make([]types.PredField, len(p.Fields))
+		for i, field := range p.Fields {
+			fields[i] = types.PredField{Name: field.Name, Value: mapPredNames(field.Value, f)}
+		}
+		p.Fields = fields
+		return p
+	case types.PredArray:
+		elements := make([]types.PredicateExpr, len(p.Elements))
+		for i, element := range p.Elements {
+			elements[i] = mapPredNames(element, f)
+		}
+		p.Elements = elements
+		return p
 	case types.PredUnary:
 		return types.PredUnary{Op: p.Op, Operand: mapPredNames(p.Operand, f), At: p.At}
 	case types.PredBinary:

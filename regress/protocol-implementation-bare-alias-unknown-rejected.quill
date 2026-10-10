@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: protocol-implementation-bare-alias-unknown-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name
+-- feature: protocols
+-- role: must-reject
+protocol BareAliasUnboundFunctor<f> { map: (a -> b, f<a>) -> f<b> }
+type Tree<a> = | Tip { value: a }
+implement BareAliasUnboundFunctor<Tree> {
+  map = (f, tree) -> map(f, tree)
+}

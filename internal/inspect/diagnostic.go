@@ -27,8 +27,10 @@ type Diagnostic struct {
 	Span    Span   `json:"span"`
 	Message string `json:"message"`
 	Text    string `json:"text"`
-	Left    string `json:"left,omitempty"`
-	Right   string `json:"right,omitempty"`
+	// Source quotes a core or prelude diagnostic; see checker.Diagnostic.Source.
+	Source string `json:"-"`
+	Left   string `json:"left,omitempty"`
+	Right  string `json:"right,omitempty"`
 }
 
 // Span is a source range. Start is inclusive and End is exclusive.
@@ -62,7 +64,7 @@ func parseDiagnostic(d syntax.Diagnostic) Diagnostic {
 }
 
 func checkDiagnostic(d checker.Diagnostic) Diagnostic {
-	out := Diagnostic{Phase: PhaseCheck, File: d.File, Span: spanOf(d.Span), Message: d.Message}
+	out := Diagnostic{Phase: PhaseCheck, File: d.File, Span: spanOf(d.Span), Message: d.Message, Source: d.Source}
 	if d.Left != nil {
 		out.Left = types.Print(d.Left)
 	}

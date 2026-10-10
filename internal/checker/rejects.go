@@ -22,7 +22,7 @@ const rejectsProbe = "$reject"
 // the way to keep the module's state clean. Probes cost one check of the program
 // per form, and a probe holds no test or rejects form, so the probes do not nest.
 // moduleDiagnostics are the diagnostics of the module set without any probe.
-func rejectsTests(files []*syntax.File, path string, moduleDiagnostics []Diagnostic) []Test {
+func rejectsTests(cfg Config, files []*syntax.File, path string, moduleDiagnostics []Diagnostic) []Test {
 	var tests []Test
 	for _, file := range files {
 		if normalizePath(file.Name) != path {
@@ -36,7 +36,7 @@ func rejectsTests(files []*syntax.File, path string, moduleDiagnostics []Diagnos
 			tests = append(tests, Test{
 				Name:    "rejects " + strconv.Quote(form.Diagnostic),
 				Span:    form.Span,
-				Failure: rejectsFailure(files, path, form, moduleDiagnostics),
+				Failure: rejectsFailure(cfg, files, path, form, moduleDiagnostics),
 			})
 		}
 	}
@@ -46,8 +46,8 @@ func rejectsTests(files []*syntax.File, path string, moduleDiagnostics []Diagnos
 // rejectsFailure is the verdict on one rejects form: "" when one of the form's
 // diagnostics contains the form's diagnostic string, otherwise the message the test
 // fails with.
-func rejectsFailure(files []*syntax.File, path string, form *syntax.RejectsDecl, moduleDiagnostics []Diagnostic) string {
-	_, probe := CheckAll(rejectsProbeFiles(files, path, form))
+func rejectsFailure(cfg Config, files []*syntax.File, path string, form *syntax.RejectsDecl, moduleDiagnostics []Diagnostic) string {
+	_, probe := cfg.CheckAll(rejectsProbeFiles(files, path, form))
 	var inside []string
 	for _, d := range formDiagnostics(probe, moduleDiagnostics) {
 		if strings.Contains(d.Message, form.Diagnostic) {

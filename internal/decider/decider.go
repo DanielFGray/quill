@@ -18,6 +18,7 @@ package decider
 import (
 	"math"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -367,6 +368,38 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 			}
 		}
 		return true
+	case *syntax.RecordExpr:
+		b, ok := right.(*syntax.RecordExpr)
+		if !ok || (a.Base == nil) != (b.Base == nil) || len(a.Fields) != len(b.Fields) {
+			return false
+		}
+		if a.Base != nil && !SameExpr(a.Base, b.Base, bindings) {
+			return false
+		}
+		for _, field := range a.Fields {
+			found := false
+			for _, other := range b.Fields {
+				if field.Name == other.Name {
+					found = SameExpr(field.Value, other.Value, bindings)
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	case *syntax.Array:
+		b, ok := right.(*syntax.Array)
+		if !ok || len(a.Elements) != len(b.Elements) {
+			return false
+		}
+		for i, element := range a.Elements {
+			if element.Spread != b.Elements[i].Spread || !SameExpr(element.Value, b.Elements[i].Value, bindings) {
+				return false
+			}
+		}
+		return true
 	case *syntax.Unary:
 		b, ok := right.(*syntax.Unary)
 		return ok && a.Operator == b.Operator && SameExpr(a.Operand, b.Operand, bindings)
@@ -578,7 +611,7 @@ func (c *congruence) noFloat(x syntax.Expr) bool {
 		if (n.Text == "true" || n.Text == "false") && c.bindings[n] == 0 {
 			return true
 		}
-	case *syntax.Construct, *syntax.Array:
+	case *syntax.Construct, *syntax.RecordExpr, *syntax.Array:
 		return true
 	}
 	if arithmetic(x) {
@@ -1116,6 +1149,42 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 		}
 		termArgs := append([]int(nil), args...)
 		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: name.Text, field: fieldNames.String(), args: termArgs, expr: x})
+		c.byKey[key] = i
+		return i
+	case *syntax.RecordExpr:
+		if n.Base != nil {
+			return c.opaqueTerm(x)
+		}
+		fields := append([]syntax.PayloadField(nil), n.Fields...)
+		sort.Slice(fields, func(i, j int) bool { return fields[i].Name < fields[j].Name })
+		args := make([]int, len(fields))
+		key := "R"
+		var fieldNames strings.Builder
+		for i, field := range fields {
+			args[i] = c.index(field.Value)
+			key += "#" + field.Name + "=" + strconv.Itoa(args[i])
+			fieldNames.WriteString(strconv.Quote(field.Name))
+		}
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: "<record>", field: fieldNames.String(), args: args, expr: x})
+		c.byKey[key] = i
+		return i
+	case *syntax.Array:
+		args := make([]int, len(n.Elements))
+		key := "A"
+		for i, element := range n.Elements {
+			if element.Spread {
+				return c.opaqueTerm(x)
+			}
+			args[i] = c.index(element.Value)
+			key += "#" + strconv.Itoa(args[i])
+		}
+		if i, ok := c.byKey[key]; ok {
+			return i
+		}
+		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: "<array>", args: args, expr: x})
 		c.byKey[key] = i
 		return i
 	case *syntax.Unary:

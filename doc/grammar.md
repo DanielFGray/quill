@@ -110,7 +110,9 @@ P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
 A refined type is declared as the right side of a named type declaration (P14,
 P23a): `type Port = int where p -> p >= 0 and p < 65536`. The base `T` is a
 simple type, `x` is a binder, and the predicate `e` is an ordinary pure
-expression (`and`, `or`, `not`, comparisons, calls) over `x`. The binder `x` is
+expression (`and`, `or`, `not`, comparisons, calls) over `x`. Predicate terms
+include all expression literals, constructor and record values, and array
+literals (design.md#predicate-terms). The binder `x` is
 in scope inside `e` and nowhere else, and it does not reach the base `T`. A
 function or union base is parenthesised, because the base is one simple type:
 `type F = (int -> int) where f -> f(0) > 0`. The checker binds the name `Port`

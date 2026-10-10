@@ -1,0 +1,40 @@
+-- quill-regress
+-- id: protocol-implementation-bare-alias-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+protocol BareAliasFunctor<f> { map: (a -> b, f<a>) -> f<b> }
+protocol BareAliasFoldable<f> { fold: ((b, a) -> b, b, f<a>) -> b }
+
+map : (BareAliasFunctor<f>) => (a -> b, f<a>) -> f<b> = BareAliasFunctor.map
+fold : (BareAliasFoldable<f>) => ((b, a) -> b, b, f<a>) -> b = BareAliasFoldable.fold
+
+type Tree<a> =
+  | Tip { value: a }
+  | Fork { left: Tree<a>, right: Tree<a> }
+
+implement BareAliasFunctor<Tree> {
+  map = (f, tree) -> match tree {
+    Tip { value: value } -> Tip { value: f(value) },
+    Fork { left: left, right: right } -> Fork {
+      left: map(f, left),
+      right: map(f, right)
+    }
+  }
+}
+
+implement BareAliasFoldable<Tree> {
+  fold = (step, initial, tree) -> match tree {
+    Tip { value: value } -> step(initial, value),
+    Fork { left: left, right: right } -> fold(
+      step,
+      fold(step, initial, left),
+      right
+    )
+  }
+}
+
+total = fold((sum, n) -> sum + n, 0, map(n -> n * 10, Fork { left: Tip { value: 1 }, right: Tip { value: 2 } }))
+shifted = n -> total + n
+service out : { printLine: string -> unit }
+main = out.printLine(if total == 30 then "ok" else "fail")
