@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-disequality-from-weak-order-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#refinement-decider. A weak order allows q == k, so it does not entail q != k. The strict order in lemma-disequality-from-order-accepted does.
+
+ne : (k: int, q: int) -> Proof<q != k>
+  requires q <= k
+ne = (k, q) -> proof

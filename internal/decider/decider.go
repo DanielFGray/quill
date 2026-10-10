@@ -782,7 +782,7 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			// its type holds no float. A float equality needs the fact itself.
 			return (cc.noFloat(binary.Left) && cc.noFloat(binary.Right)) || statedEquality(binary, facts, bindings)
 		case syntax.NotEqual:
-			return entailsDisequality(binary.Left, binary.Right, facts, cc)
+			return entailsDisequality(binary.Left, binary.Right, facts, comparisons, cc, bindings)
 		case syntax.LessEqual, syntax.GreaterEqual:
 			// Reflexivity and the negation test below hold for ints only: a NaN
 			// float is not `<=` itself, and the absence of `b < a` does not give
@@ -811,7 +811,7 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			}
 		}
 		if equality, ok := negation.Operand.(*syntax.Binary); ok && equality.Operator == syntax.Equal {
-			return entailsDisequality(equality.Left, equality.Right, facts, cc)
+			return entailsDisequality(equality.Left, equality.Right, facts, comparisons, cc, bindings)
 		}
 		// `not (a <= b)` is `a > b`, which the bounds decide.
 		if comparison, ok := complement(negation.Operand, cc.typing.isInt); ok {
@@ -856,10 +856,15 @@ var (
 	falseName = &syntax.Name{Text: "false"}
 )
 
+// entailsDisequality decides `left != right`. It holds when a stated `!=` fact
+// or a refuted equality gives it, or when the facts entail either order. A true
+// `<` or `>` in emitted code has two non-NaN operands that differ, so the order
+// proves the disequality for floats as well as ints.
+//
 // A disequality remains valid when congruence proves either operand equal to
 // the corresponding operand in the fact. Compare both orders because equality
 // is symmetric, while the source spelling of != need not be canonical.
-func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congruence) bool {
+func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
 	if cc.equal(&syntax.Binary{Operator: syntax.Equal, Left: left, Right: right}, falseName) {
 		return true
 	}
@@ -870,6 +875,11 @@ func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congru
 		}
 		if (cc.equal(left, comparison.Left) && cc.equal(right, comparison.Right)) ||
 			(cc.equal(left, comparison.Right) && cc.equal(right, comparison.Left)) {
+			return true
+		}
+	}
+	for _, order := range []syntax.Kind{syntax.Less, syntax.Greater} {
+		if entailsClosed(&syntax.Binary{Operator: order, Left: left, Right: right}, facts, comparisons, cc, bindings) {
 			return true
 		}
 	}

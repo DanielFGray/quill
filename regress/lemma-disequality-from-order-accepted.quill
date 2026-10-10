@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-disequality-from-order-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. A strict order between ints entails the disequality of its operands: q < k leaves no room for q == k, so the else branch of an ordered lookup can assume q != k.
+
+ne : (k: int, q: int) -> Proof<q != k>
+  requires q < k
+ne = (k, q) -> proof

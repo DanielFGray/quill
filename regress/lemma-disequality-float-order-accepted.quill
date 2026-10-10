@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-disequality-float-order-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. A float order is true only for two non-NaN operands that differ, so q < k entails q != k for floats too. The weak order is not enough for either type.
+
+neFloat : (k: float, q: float) -> Proof<q != k>
+  requires q < k
+neFloat = (k, q) -> proof
