@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: index-read-requires-order-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Array.at requires 0 <= 0 and 0 < Array.length(xs)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-types. The bound after the read does not count: only conjuncts to its left.
+
+first : (xs: Array<int>) -> int
+  requires Array.at(xs, 0) > 0 and 0 < Array.length(xs)
+first = xs -> 0

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // A Unifier solves for the metavariables in a set of types: it binds them,
@@ -308,10 +309,43 @@ type typeMapper struct {
 	nodes    map[any]Type
 	variable func(Type) Type
 	effect   func(Apply) Apply
+	inline   func(Inline, []string) Inline
+	// bound is the parameter names of the function types around the node being
+	// mapped, sorted and without repeats. A name a function declares is its own
+	// parameter inside that function, not a name of an enclosing scope.
+	bound []string
+}
+
+// scopedKey is a node's memo key within one set of bound names: one node may be
+// reached under different bindings, and each reach maps it separately.
+type scopedKey struct {
+	node  any
+	bound string
+}
+
+// MapInlines rewrites every inline refinement in t with f, leaving the shape of t
+// as it is. f receives the parameter names of the function types that enclose the
+// refinement. A checker uses it to substitute names inside the predicates of a Proof.
+func MapInlines(t Type, f func(in Inline, bound []string) Inline) Type {
+	m := typeMapper{nodes: map[any]Type{}, inline: f}
+	m.variable = func(v Type) Type { return v }
+	return m.mapType(t)
+}
+
+// enterScope adds names to the bound set and returns the function that restores it.
+func (m *typeMapper) enterScope(names []string) func() {
+	saved := m.bound
+	bound := append(append([]string(nil), saved...), names...)
+	slices.Sort(bound)
+	m.bound = slices.Compact(bound)
+	return func() { m.bound = saved }
 }
 
 func (m *typeMapper) mapType(t Type) Type {
 	key := nodeKey(t)
+	if key != nil {
+		key = scopedKey{node: key, bound: strings.Join(m.bound, ",")}
+	}
 	if done, ok := m.nodes[key]; key != nil && ok {
 		return done
 	}
@@ -345,6 +379,7 @@ func (m *typeMapper) mapType(t Type) Type {
 		node.Args = make([]Type, len(source))
 		parts, result = node.Args, node
 	case Func:
+		defer m.enterScope(node.ParameterNames())()
 		source = node.parts
 		node.parts = make([]Type, len(source))
 		parts, result = node.parts, node
@@ -363,6 +398,9 @@ func (m *typeMapper) mapType(t Type) Type {
 	case Refined:
 		return Refined{Name: node.Name, Base: m.mapType(node.Base)}
 	case Inline:
+		if m.inline != nil {
+			node = m.inline(node, m.bound)
+		}
 		return Inline{Base: m.mapType(node.Base), Binder: node.Binder, Predicate: node.Predicate}
 	default:
 		return t

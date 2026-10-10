@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-effect-function-param-scope-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#proof-values. The parameter f's Proof names its own parameter n. Calling f(k) states 0 <= k, not 0 <= n, so the goal about the outer n fails. The inner n must not be read as the outer n.
+
+g : (n: int, k: int, f: (n: int) -> Effect<{}, never, Proof<0 <= n>>) -> Effect<{}, never, Proof<0 <= n>>
+  requires 0 <= k
+g = (n, k, f) -> let h = f(k) in do {
+  h,
+  ok(proof)
+}

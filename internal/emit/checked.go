@@ -90,10 +90,10 @@ func predicateJS(pred types.PredicateExpr, names map[string]string, function str
 		}
 		if at, isAt := p.Function.(types.PredSelect); isAt && at.Field == "at" && len(p.Arguments) == 2 {
 			if module, isName := at.Value.(types.PredName); isName && module.Name == "Array" {
-				// An out-of-range read gives undefined. A predicate that states its
-				// bounds before the read never makes one, because `&&`
-				// short-circuits; the checker does not yet require that order
-				// (design.md#checked-run).
+				// The checker accepts a read only when the conjuncts before it entail
+				// its bounds (design.md#predicate-demands). JavaScript `&&` and `||` skip
+				// their right side in that same left-to-right order, so this read
+				// never sees an index out of range.
 				return "(" + predicateJS(p.Arguments[0], names, function) + ")[" + predicateJS(p.Arguments[1], names, function) + "]"
 			}
 		}

@@ -200,8 +200,14 @@ type PredicateExpr interface {
 	isPredicateExpr()
 }
 
-// PredName is a parameter name in a precondition predicate.
-type PredName struct{ Name string }
+// PredName is a name in a predicate. A name a parameter stands for is written as
+// the parameter's name with ID 0, and is read where the predicate is used. Once a
+// call substitutes an argument for it, the argument's name carries the binding's
+// ID, so the name keeps the binding it was written for (design.md#proof-values).
+type PredName struct {
+	Name string
+	ID   int
+}
 
 // PredInt is an integer literal, kept as written.
 type PredInt struct{ Text string }

@@ -1063,16 +1063,23 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	switch n := expression.(type) {
 	case *syntax.Binary:
 		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.constructorTerms(n.Left), Right: c.constructorTerms(n.Right)}
+	case *syntax.Unary:
+		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: c.constructorTerms(n.Operand)}
+	case *syntax.Construct:
+		fields := make([]syntax.PayloadField, len(n.Fields))
+		for i, field := range n.Fields {
+			fields[i] = syntax.PayloadField{Span: field.Span, Name: field.Name, Value: c.constructorTerms(field.Value)}
+		}
+		return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Fields: fields}
 	case *syntax.Call:
 		name, namedFunction := n.Function.(*syntax.Name)
 		if namedFunction {
-			con, constructor := c.constructors[name.Text]
-			if constructor && len(n.Arguments) == len(con.order) {
-				fields := make([]syntax.PayloadField, len(n.Arguments))
-				for i, argument := range n.Arguments {
-					fields[i] = syntax.PayloadField{Name: con.order[i], Value: c.constructorTerms(argument)}
+			if term, constructor := constructorValue(name, n.Arguments, c.constructors, c.bindings); constructor {
+				term.ExprInfo = n.ExprInfo
+				for i := range term.Fields {
+					term.Fields[i].Value = c.constructorTerms(term.Fields[i].Value)
 				}
-				return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: name, Fields: fields}
+				return term
 			}
 		}
 		args := make([]syntax.Expr, len(n.Arguments))
@@ -1083,15 +1090,27 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	case *syntax.Select:
 		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field}
 	case *syntax.Name:
-		// A constructor with no fields is the same value whether written bare or
-		// applied, so both reach the decider as one Construct term.
-		if con, nullary := c.constructors[n.Text]; nullary && c.bindings[n] == 0 && len(con.order) == 0 {
-			return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: n}
+		if term, constructor := constructorValue(n, nil, c.constructors, c.bindings); constructor {
+			return term
 		}
 		return expression
 	default:
 		return expression
 	}
+}
+
+// constructorValue gives constructor values one representation before declaration
+// names are canonicalised. A bound name can shadow a constructor.
+func constructorValue(name *syntax.Name, arguments []syntax.Expr, constructors map[string]constructor, bindings decider.Bindings) (*syntax.Construct, bool) {
+	con, found := constructors[name.Text]
+	if !found || bindings[name] != 0 || len(arguments) != len(con.order) {
+		return nil, false
+	}
+	fields := make([]syntax.PayloadField, len(arguments))
+	for i, argument := range arguments {
+		fields[i] = syntax.PayloadField{Name: con.order[i], Value: argument}
+	}
+	return &syntax.Construct{ExprInfo: name.ExprInfo, Constructor: name, Fields: fields}, true
 }
 
 // typing gives the decider what syntax does not show: which calls are pure and
@@ -1439,7 +1458,7 @@ func (c *Checker) introduceImplication(condition syntax.Expr, local map[string]l
 func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) syntax.Expr {
 	switch p := pred.(type) {
 	case types.PredName:
-		if arg, ok := args[p.Name]; ok {
+		if arg, ok := args[predBindingKey(p)]; ok {
 			return arg
 		}
 		return &syntax.Name{Text: p.Name}
@@ -1597,46 +1616,25 @@ func (c *Checker) narrowFacts(value syntax.Expr, checked Expr) []fact {
 	return facts
 }
 
-// proofFacts computes the facts a proof result introduces at a call: the fact the
-// proof carries, substituted over the call's arguments, plus any result fact the
-// carried check declares (design.md#proof-values). Atom identity survives substitution: an
-// argument that is a check stays that check's structural call, compared by
-// function and arguments, never rebound to a fresh name.
-func (c *Checker) proofFacts(inline types.Inline, sCall *syntax.Call, checkedCall *Call) []fact {
-	function, ok := c.u.Resolve(checkedCall.Function.Info().Type).(types.Func)
-	if !ok {
-		return nil
-	}
-	names := function.ParameterNames()
-	// A proof whose fact is one parameter is that parameter's check: narrow it,
-	// so its own declared result fact is introduced too.
-	if name, ok := inline.Predicate.(types.PredName); ok {
-		for i, pname := range names {
-			if pname == name.Name && i < len(sCall.Arguments) && i < len(checkedCall.Arguments) {
-				return c.narrowFacts(sCall.Arguments[i], checkedCall.Arguments[i])
-			}
-		}
-	}
-	args := make(map[string]syntax.Expr, len(names))
-	for i, pname := range names {
-		if i < len(sCall.Arguments) {
-			args[pname] = sCall.Arguments[i]
-		}
-	}
-	atom := predicateToSyntax(inline.Predicate, args)
-	return []fact{{atom: atom, checkText: c.sourceSlice(atom.Info().Span)}}
-}
-
+// addProofResultFact introduces the fact a Proof-valued result states, when the
+// step or let that produced it runs it (design.md#proof-values). The result's
+// predicate already names the bindings it is about (design.md#proof-values), so
+// the fact is the predicate itself. The one exception is a call whose proof is a
+// parameter's check: that check's own result fact needs the call's argument syntax.
 func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, checked Expr) {
 	inline, isProof := c.u.Resolve(result).(types.Inline)
 	if !isProof || !types.Equal(inline.Base, types.Unit) {
 		return
 	}
-	sCall, isCall := source.(*syntax.Call)
-	checkedCall, isCheckedCall := checked.(*Call)
-	if isCall && isCheckedCall {
-		c.knownFacts = append(c.knownFacts, c.proofFacts(inline, sCall, checkedCall)...)
+	if call, isCall := source.(*syntax.Call); isCall {
+		if checkedCall, isCheckedCall := checked.(*Call); isCheckedCall {
+			if facts, narrowed := c.narrowProofCall(call, checkedCall); narrowed {
+				c.knownFacts = append(c.knownFacts, facts...)
+				return
+			}
+		}
 	}
+	c.knownFacts = append(c.knownFacts, c.proofFact(inline.Predicate))
 }
 
 // resultFactOf reads the fact a type's result declares and holds its body to
@@ -3709,6 +3707,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 		}
 		names[i] = p.Name
 	}
+	c.tagParameterProofs(child, names)
 	// Hold the body to a declared result fact (design.md#result-facts): a `bool where
 	// b -> b => P` result checks every tail path by implication, not by
 	// unification.
@@ -3728,8 +3727,12 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	savedKnown := c.knownFacts
 	if function, ok := c.u.Resolve(expected).(types.Func); ok {
 		if precondition := function.Precondition(); precondition != nil {
+			c.checkPredicateDemands(precondition.Predicate, precondition.Params, child, lambda.Info().Span)
 			assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
 			c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
+		}
+		if rf != nil && proofResult(rf.expected) {
+			c.checkPredicateDemands(rf.predicate, rf.params, child, lambda.Info().Span)
 		}
 		for _, parameterType := range parameterTypes {
 			proof, ok := c.u.Resolve(parameterType).(types.Inline)
@@ -3922,6 +3925,24 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.knownFacts = priorKnown
 	joined := c.join(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
 	return &If{ExprInfo: ExprInfo{Span: expression.Span, Type: joined}, Condition: condition, Then: thenBranch, Else: elseBranch}
+}
+
+// inferRightOperand infers the right operand of a binary operator. `and` and
+// `or` short-circuit, so the right operand runs only where the left is true (`and`)
+// or false (`or`): it is checked under that fact, as an `if` branch is, and a call
+// there meets its `requires` from the conjuncts to its left (design.md#narrowing).
+func (c *Checker) inferRightOperand(n *syntax.Binary, local map[string]localBinding) Expr {
+	if n.Operator != syntax.And && n.Operator != syntax.Or {
+		return c.infer(n.Right, local, nil)
+	}
+	truth := n.Operator == syntax.And
+	priorFacts, priorBounds := c.branchFacts, c.bounds
+	c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: n.Left, value: truth})
+	c.bounds = copyBounds(priorBounds)
+	c.narrowBranch(n.Left, truth, local)
+	right := c.infer(n.Right, local, nil)
+	c.branchFacts, c.bounds = priorFacts, priorBounds
+	return right
 }
 
 func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBinding, expected types.Type) Expr {
@@ -4187,7 +4208,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if precondition := function.Precondition(); precondition != nil {
 			c.deferDemand(n, precondition, local)
 		}
-		return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
+		return &Call{ExprInfo: info(c.applyCallResult(function, n.Arguments, local)), Function: fn, Arguments: args}
 	case *syntax.Construct:
 		name, ok := n.Constructor.(*syntax.Name)
 		if !ok {
@@ -4389,7 +4410,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		return &Unary{ExprInfo: info(out), Operator: n.Operator, Operand: v}
 	case *syntax.Binary:
 		l := c.infer(n.Left, local, nil)
-		r := c.infer(n.Right, local, nil)
+		r := c.inferRightOperand(n, local)
 		var out types.Type = c.freshType()
 		switch n.Operator {
 		case syntax.Plus, syntax.Minus, syntax.Star:

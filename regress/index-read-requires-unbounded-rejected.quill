@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: index-read-requires-unbounded-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Array.at requires 0 <= 0 and 0 < Array.length(xs)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-types. A read in a requires needs its bounds entailed by the conjuncts before it.
+
+first : (xs: Array<int>) -> int
+  requires Array.at(xs, 0) > 0
+first = xs -> 0

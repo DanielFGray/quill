@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: lemma-unfold-constructor-result-wrong-payload-rejected
+-- outcome: REJECTED
+-- feature: proof-values
+-- role: must-reject
+-- phase: check
+-- diagnostic: this proof must establish lookup(Empty) == Present(0)
+-- note: design.md#lemmas. A missing lookup result cannot equal a present result with a payload.
+
+type Tree = | Empty | Node { value: int, rest: Tree }
+type Found = | Missing | Present { value: int }
+let rec lookup = tree -> match tree {
+ Empty -> Missing,
+ Node { value: value, rest: rest } -> lookup(rest)
+}
+wrongLaw : (tree: Tree) -> Proof<lookup(Empty) == Present(0)>
+wrongLaw = tree -> proof
+main = ok(lookup(Empty))

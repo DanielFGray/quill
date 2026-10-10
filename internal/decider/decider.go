@@ -356,6 +356,17 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 			}
 		}
 		return true
+	case *syntax.Construct:
+		b, ok := right.(*syntax.Construct)
+		if !ok || len(a.Fields) != len(b.Fields) || !SameExpr(a.Constructor, b.Constructor, bindings) {
+			return false
+		}
+		for i, field := range a.Fields {
+			if field.Name != b.Fields[i].Name || !SameExpr(field.Value, b.Fields[i].Value, bindings) {
+				return false
+			}
+		}
+		return true
 	case *syntax.Unary:
 		b, ok := right.(*syntax.Unary)
 		return ok && a.Operator == b.Operator && SameExpr(a.Operand, b.Operand, bindings)
@@ -794,7 +805,8 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			return sameComparison(binary, comparisons, cc) || intervalEntails(binary, comparisons, cc, bindings) || (whole && differenceEntails(binary, facts, cc))
 		case syntax.Less, syntax.Greater:
 			whole := cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right)
-			return sameComparison(binary, comparisons, cc) || intervalEntails(binary, comparisons, cc, bindings) || (whole && differenceEntails(binary, facts, cc))
+			return sameComparison(binary, comparisons, cc) || intervalEntails(binary, comparisons, cc, bindings) || (whole && differenceEntails(binary, facts, cc)) ||
+				strictFromWeak(binary, facts, comparisons, cc, bindings)
 		}
 	}
 	if negation, ok := demand.(*syntax.Unary); ok && negation.Operator == syntax.Not {
@@ -865,8 +877,42 @@ var (
 // the corresponding operand in the fact. Compare both orders because equality
 // is symmetric, while the source spelling of != need not be canonical.
 func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
-	if cc.equal(&syntax.Binary{Operator: syntax.Equal, Left: left, Right: right}, falseName) {
+	if statedDisequality(left, right, facts, cc) {
 		return true
+	}
+	for _, order := range []syntax.Kind{syntax.Less, syntax.Greater} {
+		if entailsClosed(&syntax.Binary{Operator: order, Left: left, Right: right}, facts, comparisons, cc, bindings) {
+			return true
+		}
+	}
+	return false
+}
+
+// strictFromWeak decides `a < b` or `a > b` from the weak order and a stated
+// disequality: `a <= b` with `a != b` gives `a < b`. It is a tightening rule, not
+// a case split. It holds for floats too: an entailed `a <= b` is true in emitted
+// code only when neither operand is NaN, so `a != b` then leaves the strict order.
+// Only a stated disequality counts, because an order-derived one would make this
+// rule and entailsDisequality call each other.
+func strictFromWeak(strict *syntax.Binary, facts []syntax.Expr, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
+	weak := syntax.LessEqual
+	if strict.Operator == syntax.Greater {
+		weak = syntax.GreaterEqual
+	}
+	return statedDisequality(strict.Left, strict.Right, facts, cc) &&
+		entailsClosed(&syntax.Binary{Operator: weak, Left: strict.Left, Right: strict.Right}, facts, comparisons, cc, bindings)
+}
+
+// statedDisequality holds when a `!=` fact, or a refuted equality, gives `left != right`.
+func statedDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congruence) bool {
+	// Equality is symmetric, but the closure keeps `a == b` and `b == a` as two terms.
+	for _, equality := range []*syntax.Binary{
+		{Operator: syntax.Equal, Left: left, Right: right},
+		{Operator: syntax.Equal, Left: right, Right: left},
+	} {
+		if cc.equal(equality, falseName) {
+			return true
+		}
 	}
 	for _, fact := range facts {
 		comparison, ok := fact.(*syntax.Binary)
@@ -875,11 +921,6 @@ func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, comparison
 		}
 		if (cc.equal(left, comparison.Left) && cc.equal(right, comparison.Right)) ||
 			(cc.equal(left, comparison.Right) && cc.equal(right, comparison.Left)) {
-			return true
-		}
-	}
-	for _, order := range []syntax.Kind{syntax.Less, syntax.Greater} {
-		if entailsClosed(&syntax.Binary{Operator: order, Left: left, Right: right}, facts, comparisons, cc, bindings) {
 			return true
 		}
 	}
@@ -1060,6 +1101,7 @@ const (
 	ctLiteral
 	ctSelect
 	ctCall
+	ctConstruct
 	ctUnary
 	ctBinary
 	ctOpaque
@@ -1109,15 +1151,17 @@ func (c *congruence) index(x syntax.Expr) int {
 		}
 		args := make([]int, len(n.Fields))
 		key := "K" + name.Text
+		var fieldNames strings.Builder
 		for i, field := range n.Fields {
 			args[i] = c.index(field.Value)
 			key += "#" + field.Name + "=" + strconv.Itoa(args[i])
+			fieldNames.WriteString(strconv.Quote(field.Name))
 		}
 		if i, ok := c.byKey[key]; ok {
 			return i
 		}
 		termArgs := append([]int(nil), args...)
-		i := c.newTerm(cterm{kind: ctCall, key: key, text: name.Text, args: termArgs, expr: x})
+		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: name.Text, field: fieldNames.String(), args: termArgs, expr: x})
 		c.byKey[key] = i
 		return i
 	case *syntax.Unary:
@@ -1350,7 +1394,7 @@ func (c *congruence) close() {
 }
 
 func compound(kind ctermKind) bool {
-	return kind == ctSelect || kind == ctCall || kind == ctUnary || kind == ctBinary
+	return kind == ctSelect || kind == ctCall || kind == ctConstruct || kind == ctUnary || kind == ctBinary
 }
 
 // signature names a compound term by its operator and the class of each child.
@@ -1363,6 +1407,10 @@ func (c *congruence) signature(i int) string {
 		sb.WriteString(t.field)
 	case ctCall:
 		sb.WriteString("C")
+	case ctConstruct:
+		sb.WriteString("K")
+		sb.WriteString(strconv.Quote(t.text))
+		sb.WriteString(t.field)
 	default:
 		sb.WriteString(strconv.Itoa(int(t.op)))
 	}

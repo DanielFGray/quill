@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: index-read-requires-bounded-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types. Bounds first, then the read, including a nested read.
+
+first : (xs: Array<int>) -> int
+  requires 0 < Array.length(xs) and Array.at(xs, 0) > 0
+first = xs -> 0
+
+cell : (rows: Array<Array<int>>, i: int) -> int
+  requires 0 <= i and i < Array.length(rows) and Array.length(Array.at(rows, i)) > 0
+cell = (rows, i) -> 0
+
+main = ok(0)

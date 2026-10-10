@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: index-read-alias-bounded-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types. The use site's earlier conjunct bounds the alias's read after expansion.
+
+alias firstPositive(xs) = Array.at(xs, 0) > 0
+
+needsFirst : (xs: Array<int>) -> int
+  requires 0 < Array.length(xs) and firstPositive(xs)
+needsFirst = xs -> 0
+
+main = ok(0)

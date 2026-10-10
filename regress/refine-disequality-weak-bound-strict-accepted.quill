@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: refine-disequality-weak-bound-strict-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A weak bound with a disequality gives the strict bound: the or form, a weak bound in either orientation, and a refuted strict order for ints.
+
+needsLess : (key: int, query: int) -> int
+  requires key < query
+needsLess = (key, query) -> key
+
+headOrEmpty : (xs: Array<int>) -> int
+  requires Array.length(xs) == 0 or Array.at(xs, 0) > 0
+headOrEmpty = xs -> 0
+
+weakThenDifferent : (key: int, query: int) -> int
+  requires key <= query and query != key
+weakThenDifferent = (key, query) -> needsLess(key, query)
+
+refutedOrder : (key: int, query: int) -> int
+  requires query != key and not (query < key)
+refutedOrder = (key, query) -> needsLess(key, query)
+
+main = ok(0)

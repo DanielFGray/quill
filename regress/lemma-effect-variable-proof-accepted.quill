@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-effect-variable-proof-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#proof-values. A let binding of an effect keeps the Proof its source carries, so a do step that runs the binding introduces it.
+
+viaLet : (n: int, e: Effect<{}, never, Proof<0 <= n>>) -> Effect<{}, never, Proof<0 <= n>>
+viaLet = (n, e) -> let f = e in do {
+  f,
+  ok(proof)
+}

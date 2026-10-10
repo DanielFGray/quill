@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-constructor-result-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A constructor returned by a certified recursive function is the same value as that constructor in a proof goal.
+
+type Tree = | Empty | Node { value: int, rest: Tree }
+type Found = | Missing | Present { value: int }
+let rec lookup = tree -> match tree {
+ Empty -> Missing,
+ Node { value: value, rest: rest } -> lookup(rest)
+}
+emptyLaw : (tree: Tree) -> Proof<lookup(Empty) == Missing>
+emptyLaw = tree -> proof
+main = ok(lookup(Empty))

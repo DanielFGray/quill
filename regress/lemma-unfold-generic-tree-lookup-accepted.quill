@@ -1,0 +1,29 @@
+-- quill-regress
+-- id: lemma-unfold-generic-tree-lookup-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. Generic tree lookup proves empty, root and branch laws over its running functions and optional result.
+
+type IntTree<a> = | TreeEmpty | TreeNode { left: IntTree<a>, key: int, value: a, right: IntTree<a>, height: int }
+type TreeLookup<a> = | TreeMissing | TreeFound { value: a }
+let rec treeLookup = (tree, query) -> match tree {
+ TreeEmpty -> TreeMissing,
+ TreeNode { left: left, key: key, value: value, right: right, height: height } ->
+  if query == key then treeFound(value)
+  else if query < key then treeLookup(left, query)
+  else treeLookup(right, query)
+}
+treeFound = value -> TreeFound { value: value }
+treeNode = (left, key, value, right) -> TreeNode { left: left, key: key, value: value, right: right, height: 1 }
+lookupEmpty : (query: int) -> Proof<treeLookup(TreeEmpty, query) == TreeMissing>
+lookupEmpty = query -> proof
+lookupRoot : (left: IntTree<a>, key: int, value: a, right: IntTree<a>) -> Proof<treeLookup(treeNode(left, key, value, right), key) == treeFound(value)>
+lookupRoot = (left, key, value, right) -> proof
+lookupLeft : (left: IntTree<a>, key: int, value: a, right: IntTree<a>, query: int) -> Proof<treeLookup(treeNode(left, key, value, right), query) == treeLookup(left, query)>
+ requires query < key
+lookupLeft = (left, key, value, right, query) -> proof
+lookupRight : (left: IntTree<a>, key: int, value: a, right: IntTree<a>, query: int) -> Proof<treeLookup(treeNode(left, key, value, right), query) == treeLookup(right, query)>
+ requires key < query
+lookupRight = (left, key, value, right, query) -> proof
+main = ok(())

@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-effect-call-nonpure-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#proof-values. The argument h(n) is a call through a parameter, so it has no predicate term. The call's Proof names a fresh name for it, which no goal about n can match, so the goal fails.
+
+keep : (m: int) -> Effect<{}, never, Proof<m == m>>
+keep = m -> ok(proof)
+
+viaNonPure : (n: int, h: (x: int) -> int) -> Effect<{}, never, Proof<0 <= n>>
+viaNonPure = (n, h) -> let g = keep(h(n)) in do {
+  g,
+  ok(proof)
+}

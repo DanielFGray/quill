@@ -37,7 +37,10 @@ type unfoldFunction struct {
 // It uses the same facts and no case split: an unknown branch adds no equation.
 func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool {
 	if !c.unfoldingEnabled || c.checkingTermination {
-		return decider.Entails(demand, facts, c.bindings, c.typing())
+		// Array lengths are non-negative whether or not a lemma unfolds.
+		roots := append([]syntax.Expr{demand}, facts...)
+		withLengths := append(append([]syntax.Expr(nil), facts...), c.arrayLengthFacts(roots, facts)...)
+		return decider.Entails(demand, withLengths, c.bindings, c.typing())
 	}
 	freshIDs := map[int]int{}
 	demand = c.canonicalizeUnfoldNames(demand, c.identities, freshIDs)
@@ -467,44 +470,17 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 	}
 	switch n := expression.(type) {
 	case *syntax.Name:
-		if id := definition.bindings[n]; id != 0 {
-			if replacement, ok := substitutions[id]; ok {
-				return cloneCallerExpr(replacement, c.bindings)
-			}
-			if freshIDs[id] == 0 {
-				c.bindingSeq++
-				freshIDs[id] = c.bindingSeq
-				if definition.kindBinding != nil {
-					c.clonedKinds[c.bindingSeq] = definition.kindBinding(id)
-				}
-				if definition.bindingType != nil {
-					if typ := definition.bindingType(id); typ != nil {
-						c.bindingTypes[c.bindingSeq] = typ
-					}
-				}
-			}
-			out := &syntax.Name{ExprInfo: n.ExprInfo, Text: n.Text, Kind: n.Kind}
-			c.bindings[out] = freshIDs[id]
-			return out
+		if term, constructor := constructorValue(n, nil, definition.constructors, definition.bindings); constructor {
+			return c.cloneForUnfold(definition, term, substitutions, freshIDs)
 		}
-		if declaration := definition.identities[n.Text]; declaration != (DeclarationID{}) {
-			return &syntax.Name{ExprInfo: n.ExprInfo, Text: c.canonicalUnfoldName(declaration), Kind: n.Kind}
-		}
-		out := &syntax.Name{ExprInfo: n.ExprInfo, Text: n.Text, Kind: n.Kind}
-		if id := definition.bindings[n]; id != 0 {
-			c.bindings[out] = id
-		}
-		return out
+		return c.cloneUnfoldName(definition, n, substitutions, freshIDs)
 	case *syntax.Literal:
 		return &syntax.Literal{ExprInfo: n.ExprInfo, Kind: n.Kind, Value: n.Value}
 	case *syntax.Call:
 		if name, ok := n.Function.(*syntax.Name); ok {
-			if con, found := definition.constructors[name.Text]; found && len(n.Arguments) == len(con.order) {
-				fields := make([]syntax.PayloadField, len(n.Arguments))
-				for i, argument := range n.Arguments {
-					fields[i] = syntax.PayloadField{Name: con.order[i], Value: c.cloneForUnfold(definition, argument, substitutions, freshIDs)}
-				}
-				return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: c.cloneForUnfold(definition, name, substitutions, freshIDs), Fields: fields}
+			if term, constructor := constructorValue(name, n.Arguments, definition.constructors, definition.bindings); constructor {
+				term.ExprInfo = n.ExprInfo
+				return c.cloneForUnfold(definition, term, substitutions, freshIDs)
 			}
 		}
 		arguments := make([]syntax.Expr, len(n.Arguments))
@@ -517,7 +493,14 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 		for i, field := range n.Fields {
 			fields[i] = syntax.PayloadField{Span: field.Span, Name: field.Name, Value: c.cloneForUnfold(definition, field.Value, substitutions, freshIDs)}
 		}
-		return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: c.cloneForUnfold(definition, n.Constructor, substitutions, freshIDs), Fields: fields}
+		// The constructor's identifier names its declaration; its fields hold values.
+		var constructor syntax.Expr
+		if name, ok := n.Constructor.(*syntax.Name); ok {
+			constructor = c.cloneUnfoldName(definition, name, substitutions, freshIDs)
+		} else {
+			constructor = c.cloneForUnfold(definition, n.Constructor, substitutions, freshIDs)
+		}
+		return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: constructor, Fields: fields}
 	case *syntax.RecordExpr:
 		fields := make([]syntax.PayloadField, len(n.Fields))
 		for i, field := range n.Fields {
@@ -566,6 +549,33 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 	default:
 		return expression
 	}
+}
+
+func (c *Checker) cloneUnfoldName(definition unfoldFunction, name *syntax.Name, substitutions map[int]syntax.Expr, freshIDs map[int]int) syntax.Expr {
+	if id := definition.bindings[name]; id != 0 {
+		if replacement, ok := substitutions[id]; ok {
+			return cloneCallerExpr(replacement, c.bindings)
+		}
+		if freshIDs[id] == 0 {
+			c.bindingSeq++
+			freshIDs[id] = c.bindingSeq
+			if definition.kindBinding != nil {
+				c.clonedKinds[c.bindingSeq] = definition.kindBinding(id)
+			}
+			if definition.bindingType != nil {
+				if typ := definition.bindingType(id); typ != nil {
+					c.bindingTypes[c.bindingSeq] = typ
+				}
+			}
+		}
+		out := &syntax.Name{ExprInfo: name.ExprInfo, Text: name.Text, Kind: name.Kind}
+		c.bindings[out] = freshIDs[id]
+		return out
+	}
+	if declaration := definition.identities[name.Text]; declaration != (DeclarationID{}) {
+		return &syntax.Name{ExprInfo: name.ExprInfo, Text: c.canonicalUnfoldName(declaration), Kind: name.Kind}
+	}
+	return &syntax.Name{ExprInfo: name.ExprInfo, Text: name.Text, Kind: name.Kind}
 }
 
 func cloneCallerExpr(expression syntax.Expr, bindings decider.Bindings) syntax.Expr {

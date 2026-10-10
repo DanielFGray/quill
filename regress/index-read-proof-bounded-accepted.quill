@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: index-read-proof-bounded-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types. The requires clause bounds the read in the Proof goal.
+
+firstAgrees : (xs: Array<int>) -> Proof<Array.at(xs, 0) == Array.at(xs, 0)>
+  requires 0 < Array.length(xs)
+firstAgrees = xs -> proof
+
+main = ok(0)

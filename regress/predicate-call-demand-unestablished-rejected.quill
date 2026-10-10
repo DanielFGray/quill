@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: predicate-call-demand-unestablished-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: isSmall requires 0 <= n
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#predicate-demands. A user function called in a requires clause meets its own requires; the earlier conjuncts do not establish it.
+
+isSmall : (n: int) -> bool
+  requires 0 <= n
+isSmall = n -> n < 10
+
+wrapped : (n: int) -> int
+  requires isSmall(n)
+wrapped = n -> n

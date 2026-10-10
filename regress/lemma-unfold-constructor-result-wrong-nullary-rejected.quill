@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-constructor-result-wrong-nullary-rejected
+-- outcome: REJECTED
+-- feature: proof-values
+-- role: must-reject
+-- phase: check
+-- diagnostic: this proof must establish missing(n) == Removed
+-- note: design.md#lemmas. Unfolding preserves the distinction between two constructors with no fields.
+
+type Found = | Missing | Removed
+missing = n -> Missing
+wrongLaw : (n: int) -> Proof<missing(n) == Removed>
+wrongLaw = n -> proof
+main = ok(missing(0))

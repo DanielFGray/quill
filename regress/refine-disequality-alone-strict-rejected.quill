@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refine-disequality-alone-strict-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A disequality alone does not give a strict bound: a may be below b.
+
+positive : (a: int, b: int) -> int
+  requires 0 < a
+positive = (a, b) -> a
+
+useIt : (a: int) -> int
+  requires a != 0
+useIt = a -> positive(a, 0)

@@ -147,7 +147,7 @@ func TestArrayAtPreconditionSurvivesAliasing(t *testing.T) {
 get = Array.at
 read = xs -> get(xs, -1)
 `)
-	if !hasDiagnostic(diagnostics, "call", "get requires 0 <= -1 and -1 < Array.length(xs), which is not known here") {
+	if !hasDiagnostic(diagnostics, "call", "get requires 0 <= -1 and -1 < Array.length(xs), of which 0 <= -1 is not known here") {
 		t.Fatalf("an aliased out-of-bounds index must be refused at the inner call: %v", diagnostics)
 	}
 }

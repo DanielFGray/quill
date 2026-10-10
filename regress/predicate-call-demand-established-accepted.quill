@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: predicate-call-demand-established-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#predicate-demands. The same call, with its bound stated first in the conjunction, meets its requires.
+
+isSmall : (n: int) -> bool
+  requires 0 <= n
+isSmall = n -> n < 10
+
+wrapped : (n: int) -> int
+  requires 0 <= n and isSmall(n)
+wrapped = n -> n
