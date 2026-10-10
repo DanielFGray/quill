@@ -31,8 +31,16 @@ func parse(name, source string, reserved map[string][]types.Param) (*File, []Dia
 	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics,
 		stops: map[int]bool{}, constructors: constructors}
 	file := &File{Name: name, Source: source}
+	// anchor is the first token of the declaration that recovery belongs to. An
+	// attempt that does not start a line at or left of the anchor's column continues
+	// that declaration, so a failure in it recovers from the anchor, not from the
+	// attempt.
+	anchor := -1
 	for p.token().Kind != EOF {
 		start := p.mark()
+		if anchor < 0 || (startsLine(p.tokens, start.pos) && p.tokens[start.pos].Span.Start.Column <= p.tokens[anchor].Span.Start.Column) {
+			anchor = start.pos
+		}
 		p.scope++
 		decl, err := p.readDecl()
 		if err != nil {
@@ -40,9 +48,11 @@ func parse(name, source string, reserved map[string][]types.Param) (*File, []Dia
 				p.diagnostics = append(p.diagnostics, *err)
 			}
 			p.unions = p.unions[:start.unions]
-			p.recover(start.pos)
+			p.recover(anchor, start.pos)
+			anchor = p.pos
 			continue
 		}
+		anchor = start.pos
 		file.Declarations = append(file.Declarations, decl)
 	}
 	p.checkAnnotations()
@@ -2214,28 +2224,34 @@ func (p *parser) checkAnnotations() {
 }
 
 // recover resumes at a later declaration head that starts a line at or left of the
-// failed declaration's column. A head inside a bracket the failed declaration left
-// open is not a declaration: the bracket's contents are fields, arms or inner
-// bindings. So the depth is counted from the declaration's first token, and a head
-// counts only at depth zero, like rustc's parser skips a balanced block when it
-// recovers (https://rustc-dev-guide.rust-lang.org/the-parser.html).
-func (p *parser) recover(start int) {
-	anchor := p.tokens[start].Span.Start
+// anchor declaration's column. A head inside a bracket the anchor left open is not a
+// declaration: the bracket's contents are fields, arms or inner bindings. So the
+// depth is counted from the anchor, and a head counts only at depth zero, like
+// rustc's parser skips a balanced block when it recovers
+// (https://rustc-dev-guide.rust-lang.org/the-parser.html). start is the failed
+// attempt's first token; recovery always consumes at least that token.
+func (p *parser) recover(anchor, start int) {
+	at := p.tokens[anchor].Span.Start
 	if p.pos <= start {
 		p.pos = start + 1
 	}
 	depth := 0
-	for i := start; i < p.pos; i++ {
+	for i := anchor; i < p.pos; i++ {
 		depth = bracketDepth(depth, p.tokens[i].Kind)
 	}
 	for p.token().Kind != EOF {
 		tok := p.token()
-		if depth == 0 && tok.Span.Start.Line > anchor.Line && tok.Span.Start.Column <= anchor.Column && p.declarationHead() {
+		if depth == 0 && tok.Span.Start.Line > at.Line && tok.Span.Start.Column <= at.Column && p.declarationHead() {
 			return
 		}
 		depth = bracketDepth(depth, tok.Kind)
 		p.pos++
 	}
+}
+
+// startsLine reports whether token i is the first token on its line.
+func startsLine(tokens []Token, i int) bool {
+	return i == 0 || tokens[i-1].Span.End.Line < tokens[i].Span.Start.Line
 }
 
 // bracketDepth is the open-bracket depth after a token of kind. An unmatched

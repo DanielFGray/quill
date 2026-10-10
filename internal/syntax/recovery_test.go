@@ -33,3 +33,65 @@ other = 2
 		t.Fatalf("diagnostic at line %d, want the swapped line 5", line)
 	}
 }
+
+// A failed attempt that starts mid-line continues the declaration before it, so
+// recovery must measure columns from that declaration. Each source below has one
+// error, on the edited line, followed by a let chain at column 3. The chain must
+// not restart as declarations: the file has one diagnostic.
+func TestRecoveryMeasuresColumnsFromTheDeclarationBeforeAMidLineError(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		line   int
+	}{
+		{
+			name: "deleted parenthesis in the parameters",
+			source: `pub f = a, b) ->
+  let x = g(a) in
+  let y = h(b) in
+  proof
+
+pub g = 1
+`,
+			line: 1,
+		},
+		{
+			name: "deleted let in the body",
+			source: `pub f = (a) ->
+  whole = g(a) in
+  let x = g(a) in
+  proof
+
+pub g = 1
+`,
+			line: 2,
+		},
+		{
+			// The declaration ends early at `y`. The indented `let` lines are not
+			// declarations: they are the rest of the body, so recovery must skip them.
+			name: "indented let lines after an early end",
+			source: `f = x -> y
+  let x = 1 in
+  let z = 2 in
+  z
+
+g = 3
+`,
+			line: 2,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, diagnostics := syntax.Parse("chain.quill", c.source)
+			if len(diagnostics) != 1 {
+				for _, d := range diagnostics {
+					t.Errorf("diagnostic at %d:%d: %s", d.Token.Span.Start.Line, d.Token.Span.Start.Column, d.Message)
+				}
+				t.Fatalf("want exactly one diagnostic, got %d", len(diagnostics))
+			}
+			if line := diagnostics[0].Token.Span.Start.Line; line != c.line {
+				t.Fatalf("diagnostic at line %d, want the edited line %d", line, c.line)
+			}
+		})
+	}
+}
