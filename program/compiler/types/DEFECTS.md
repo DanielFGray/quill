@@ -7,9 +7,12 @@ The library is `types.quill`. The Go harness compiles each case with that librar
 
 The oracle is the 34 test functions in `internal/types/unify_test.go`.
 
-- 33 functions are ported and passing at full size, including
-  `TestSharedSubtermsUnifyIsLinear`, `TestDeepChainUnifies`, and
-  `TestPathologicalDoesNotHang` (depths 60 and 20000, 2000 bindings).
+- 33 functions have ported inputs. The current oracle table executes and passes
+  29 of its 31 subtests. It skips `TestDeepChainUnifies` and
+  `TestPathologicalDoesNotHang`. `run_cases.quill` covers two other functions.
+  The unchanged skipped modules overflow the JavaScript stack: the pathological
+  case in `deepType` at depth 20000, and the deep-chain case during input
+  registration at depth 2000. Full-depth correctness is not restored.
 - 1 function is not fully ported:
   - `TestUnifyChecksConstructorContract`. Its three malformed applications are
     tested in both operand forms. Its Go zero-value function and row nodes cannot
@@ -22,8 +25,8 @@ The oracle table is `TestCompilerTypesUnifierOracle` (31 subtests). Run:
 ```
 
 The Node process has a 60-second deadline. Input sizes and expected results are
-unchanged. `TestPathologicalDoesNotHang` takes about 11 s of it; see
-"Stack-safe execution".
+unchanged. There is no current successful duration for the original pathological
+case at depth 20000 and 2000 bindings. See "Stack-safe execution".
 
 ## Closed gaps
 
@@ -74,9 +77,19 @@ probes `effectTail` and `effectBuild` pass at 20000.
 ./script/safe-go-test.sh ./program/ -run TestCompilerTypesRecursionMeasurements -v
 ```
 
-All 31 oracle functions pass, including `TestPathologicalDoesNotHang`, with the
-original inputs and the 60-second Node deadline. No flag, catch, reduced input,
-or second calling convention is involved.
+The current oracle run passes 29 subtests and skips two. The diagnostic probes
+above do not prove that the skipped cases pass. The restoration design and
+measured builder costs are in
+[design.md#stack-safe-recursion](../../../doc/design.md#stack-safe-recursion).
+Accumulator builders survive full depth, but registration, unification, and
+resolve still overflow on those constructed inputs. The proposed recursive
+design needs compiler support for work after a recursive return. Constructor
+transformation alone does not cover it. A source worklist rewrite is an
+alternative whose whole-program cost remains unmeasured.
+
+The performance results below describe earlier emitter implementations. They
+are historical measurements, not evidence that the current pure emitter runs
+the full-depth case.
 
 The price of the trampoline is time, not stack. A pure loop
 (`count(n - 1)(acc + 1)`, 3,000,000 iterations, one process) takes 3.07 s, about
@@ -131,8 +144,8 @@ here differs from the table above.
 | deep 2000, many 800 | 46.0 s | 2.9 s |
 | deep 20000, many 2000 (the oracle size) | over 110 s, killed | 12.8 s |
 
-Inside the full `./program/` run the case takes 11.3 s against the 60-second
-deadline. At the oracle size the profile is now `Map` key tokenization
+In that earlier full `./program/` run the case took 11.3 s against the 60-second
+deadline. At the oracle size that profile showed `Map` key tokenization
 (`compositeData`, `hashTokens`, about a third), fiber overhead, and garbage
 collection. The printer's list does not appear in it.
 

@@ -492,7 +492,13 @@ that the checker knows to hold at a point in the program.
    tightens a strict int bound by one. Over ints, a bound on a difference of two
    terms, `a - b <= k`, is the edge `a <= b + k`; `a - (b + k)` is read as
    `(a - b) - k`; a class that holds an int literal supplies `k`; and `a <= b` with
-   `b <= a` proves `a == b`. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
+   `b <= a` proves `a == b`. Difference-graph bounds, offsets and distances are exact
+   integers. An offset is an int within ±(2^53 - 1). A chain of offsets is summed
+   innermost step first, and it is read only while every partial sum stays in that
+   range; a chain that leaves it keeps its whole term. Distances use
+   [math/big](https://pkg.go.dev/math/big), not int64, because Bellman-Ford runs to its
+   round limit when a negative cycle exists, and one walk can then sum more edges than
+   there are vertices, each near 2^54, so no int64 bound holds. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
    is exact and never NaN, whatever its form (name, literal, arithmetic or call result).
    The checker's types decide whether a term is an int, never the shape of a literal:
    `x < 1` makes x no int. Four rules need an int and stay off for a float or a term of
@@ -1938,6 +1944,97 @@ a refusal.
 WebAssembly tail calls cover tail calls only, and Wasm stack switching (WasmFX) is not
 yet standard. Sources: [Stopify (Baxter et al., PLDI 2018)](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html); [js_of_ocaml](https://ocsigen.org/js_of_ocaml/)'s double
 translation; [Reynolds 1972](https://doi.org/10.1145/800194.805852), defunctionalised continuations.
+
+#### Full-depth unifier restoration
+
+The current oracle table executes 29 of its 31 cases. It skips
+`TestDeepChainUnifies` and `TestPathologicalDoesNotHang`. A passing table run
+therefore does not prove full-depth correctness. On Node v26.3.0, the unchanged
+case modules fail with `RangeError`: the pathological case in `deepType`, before
+binding its depth-20000 type, and the depth-2000 case in input registration.
+Neither measurement reaches a successful depth-20000, 2000-binding result.
+
+**Restoration design, proposed by the delegate.** Use accumulator loops for
+builders. An accumulator holds the result constructed so far. Preserve the
+recursive algorithms for graph walks only if a compact opt-in emitter can run
+their work after recursive returns without host-stack growth. Such support is
+missing. This is a requirement to investigate, not an extension of the current
+`let bounded` contract or approval of the previously rejected mechanical machine.
+Typed source worklists remain an alternative to measure before that choice.
+A worklist stores pending visits and completion actions as data and processes
+them in a tail loop. No whole-program measurement of that alternative was made
+in this investigation.
+
+Each walk needs the following treatment. These requirements apply to arbitrary
+input graphs, not just the direction of one test's function chain.
+
+| Walk | Required form and preserved behavior |
+|---|---|
+| `plainChain`, `deepType`, `sharedChain` | Self tail calls with a constructed accumulator. `sharedChain` must put the same child in both fields, preserving identity and linear construction. `arrow` and `duplicate` are function calls, so constructor-only transformation does not apply to their current call sites. |
+| `stones` | Self tail call with a string accumulator. All characters are `x`, so the result is independent of construction direction. |
+| `bindBranches`, `manyBindings` | Self tail call with accumulated success. Evaluate every original unification in its original descending order, even after a false result. The current `both` is eager. Short-circuiting these operations would change state. Their full rewrite cost is unmeasured. |
+| `registerType`, `registerKey`, `registerPair`, `registerArgs` | Pending child visits and completion actions, or emitted return frames. Mark nodes active before descent and complete after descent. Preserve cycle rejection, shared-node reuse, variable registration order, and the first error. Merely marking the group bounded fails because `registerKey` uses the returned result. |
+| `adjust`, `adjustNode`, `adjustArgs`, `adjustEntries` | Ordered pending visits, or emitted return frames. Preserve the occurs check, level lowering, older-variable pruning, and undo entries. A codomain-only chain can follow tail edges, but a domain child has a pending sibling. That general group is not a tail group. |
+| `unify` and its recursive helpers | Ordered pending pairs with path completion actions, or emitted return frames. Finish a child before its sibling, restore diagnostic paths, and retain the first mismatch and transaction rollback. Calls in a match scrutinee have work after returning. |
+| `resolveSeen`, `resolveCell`, `resolvePairParts`, `resolveArgs` | Pending node completion and variable compression, or emitted return frames. Insert the output node into the memo before child visits, then fill its children. Trail variable compression after the recursive result returns. Constructor transformation alone does not handle `resolvePoint(u, cell, resolveSeen(...))` or `Ref.set` after descent. |
+| `equalSeen`, `sameArgsSeen` | Ordered pending pairs, or emitted return frames, with the current shared-node memo and failure order. The pathological case compares resolved depth-20000 types, so fixing unification alone leaves this assertion exposed. |
+
+The existing tail-modulo-constructor proposal can cover a recursive result stored
+directly in a constructor field. It cannot cover registration's completion mark,
+resolve's compression, or general matching on a returned result. In
+`resolvePairParts`, both fields can recurse. Handling only one field leaves the
+other direction dependent on the host stack. The printer is also a recursive
+walk with string concatenation after descent. The two deep cases have empty
+messages and do not call it, so this restoration does not prove deep printing.
+
+**Measured builder cost.** Scratch modules used the current `types.quill` plus
+one builder at a time, compiled at the same file path. Sizes compare the original
+builder with its accumulator replacement, including any wrapper. Gzip uses
+level 9. Durations are medians of five calls in one Node process and exclude
+module load. The timing probes use the same accumulator forms with constant
+leaves. A separate iterative check counted the exact depths and checked shared
+child identity.
+
+| Builder | Depth | Median duration | Raw byte change | Gzip byte change |
+|---|---:|---:|---:|---:|
+| `deepType` form | 20000 | 25.09 ms | +290 | +46 |
+| `plainChain` form | 2000 | 0.97 ms | +259 | +35 |
+| `sharedChain` form | 20000 | 7.72 ms | +150 | +1 |
+| `stones` form | 2000 | 0.095 ms | +290 | +47 |
+
+Building a full-depth input does not restore its walks. With those inputs built
+outside the measured walk, `registerType`, `unify`, and `resolve` overflow on
+both the depth-20000 codomain chain and the depth-2000 domain chain. `adjust`
+and `equal` overflow on the depth-20000 chain. On the depth-2000 domain chain,
+they complete in 38.37 ms and 50.40 ms respectively. All five walks overflow
+on a depth-20000 shared chain. These are independent diagnostic calls, not the
+complete oracle and not a successful pathological duration. A top frame in
+Map hashing can occur after the caller has consumed the stack. The original
+depth-2000 case's trace identifies the repeating registration frames directly.
+
+The existing recursion measurement still passes its ten diagnostic subtests.
+It reports the plain builder's first overflow at 8576, structural descent at
+8944, and shared and deep unification probes at 544 on this run. These boundaries
+describe this Node process, not portable language limits. Reproduction commands
+and scratch logs for this investigation are recorded in the restoration task.
+
+**Compiler work required by the proposed recursive design.**
+`internal/emit/mutual.go` accepts only saturated tail calls. A compact extension
+needs ordered return states and storage for live values across non-tail calls,
+including result matches, node updates, and both constructor children.
+`internal/checker/bounded.go` must accept exactly the call plan the emitter can
+run. Scope resolution, aliases, captured values, and refusal of unsupported
+calls retain their current constraints. The array-specific linear rewrite in
+`internal/emit/linear.go` does not supply this graph traversal mechanism.
+
+The earlier whole-program machine remains rejected: `bench/RESULTS.md` records
+12,815 to 27,407 gzip bytes on `types.quill`, despite execution near parity.
+That result fails [speed and size first](#speed-and-size-first). The follow-up
+must measure a compact emitted plan against source worklists on the whole
+unchanged program before choosing either. It must then execute all 31 cases
+without skips and measure the original pathological case at depth 20000 and
+2000 bindings. Constructor support alone cannot close this gap. The proposed
+follow-up is tracked in prog; the restoration task remains open.
 
 <a id="operator-protocols"></a>
 
