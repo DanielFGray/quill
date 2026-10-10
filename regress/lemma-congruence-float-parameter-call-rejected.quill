@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-congruence-float-parameter-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#numbers-and-conditions. A float result may be NaN, so equal arguments do not give an equal-to-itself result.
+
+viaFloat : (g: int -> float, a: int, b: int) -> Proof<g(a) == g(b)>
+  requires a == b
+viaFloat = (g, a, b) -> proof

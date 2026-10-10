@@ -475,7 +475,10 @@ type Checker struct {
 	checkingTermination bool
 	unfoldNeeded        bool
 	unfoldCapHits       int
-	unfoldIssues        map[string]bool
+	// unfoldHints holds why calls could not be unfolded during the latest entails
+	// query. A call that cannot unfold stays an atom, so the hints matter only when
+	// the goal then fails.
+	unfoldHints []string
 }
 
 type branchFact struct {
@@ -527,7 +530,7 @@ func newChecker(file string) *Checker {
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
-		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{}, unfoldIssues: map[string]bool{},
+		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{},
 	}
 	c.installPreludeBuiltins()
 	c.bindCore()
@@ -1031,6 +1034,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 		convertedFacts[i] = c.constructorTerms(fact)
 	}
 	facts = convertedFacts
+	c.unfoldHints = nil
 	if c.unfoldEntailment(demand, facts) {
 		return true
 	}
@@ -1120,6 +1124,12 @@ func (c *Checker) termKind(x syntax.Expr) bindingKind {
 					return c.resultKind(function, n.Arguments)
 				}
 			}
+			return 0
+		}
+		// A call through a parameter or a record field has no declaration; its
+		// instantiated result type is the evidence.
+		if result := c.callResultType(n); result != nil {
+			return c.typeKind(result)
 		}
 	}
 	return 0
@@ -3761,7 +3771,7 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 			tail = name
 		}
 		if !c.inlineFactKnownAt(proof, local, tail) {
-			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil), nil, nil)
+			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.unfoldHintText(), nil, nil)
 		}
 		return &Literal{ExprInfo: info(expected), Value: ""}
 	}

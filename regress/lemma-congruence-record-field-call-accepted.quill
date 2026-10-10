@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-congruence-record-field-call-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#implication. A call through a record parameter's field stays an atom and congruence proves the goal.
+
+viaRecord : (r: { holds: int -> bool }, a: int, b: int) -> Proof<r.holds(a) == r.holds(b)>
+  requires a == b
+viaRecord = (r, a, b) -> proof

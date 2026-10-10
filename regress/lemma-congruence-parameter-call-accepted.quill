@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-congruence-parameter-call-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#implication. A call through a function parameter has no definition to unfold, so it stays an atom and congruence proves the goal.
+
+viaParam : (g: int -> bool, a: int, b: int) -> Proof<g(a) == g(b)>
+  requires a == b
+viaParam = (g, a, b) -> proof

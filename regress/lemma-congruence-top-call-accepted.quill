@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-congruence-top-call-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#implication. A top-level pure call over equal arguments gives equal results.
+
+f : int -> bool
+f = n -> n > 0
+
+top : (a: int, b: int) -> Proof<f(a) == f(b)>
+  requires a == b
+top = (a, b) -> proof

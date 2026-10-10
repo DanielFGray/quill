@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,7 +86,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 					return true
 				}
 				if !found {
-					c.reportUnfoldFailure(call)
+					c.recordUnfoldHint(call)
 					return false
 				}
 				right, expanded, discovered := c.unfoldCall(definition, call, known, work)
@@ -214,7 +215,9 @@ func (c *Checker) canonicalizeUnfoldNames(expression syntax.Expr, identities map
 	return c.cloneForUnfold(definition, expression, nil, freshIDs)
 }
 
-func (c *Checker) reportUnfoldFailure(call *syntax.Call) {
+// recordUnfoldHint notes why a call in a Proof goal has no definition to unfold.
+// The call stays an atom for congruence; the note surfaces only if the goal fails.
+func (c *Checker) recordUnfoldHint(call *syntax.Call) {
 	if !isProofResult(c.env[c.currentBindingName]) || c.checkingTermination {
 		return
 	}
@@ -242,27 +245,18 @@ func (c *Checker) reportUnfoldFailure(call *syntax.Call) {
 	} else {
 		return
 	}
-	span := call.Info().Span
-	if span.Start.Line == 0 {
-		for _, declaration := range c.currentDeclarations {
-			switch d := declaration.(type) {
-			case *syntax.ValueDecl:
-				if d.Name == c.currentBindingName {
-					span = d.Span
-				}
-			case *syntax.RecDecl:
-				if d.Name == c.currentBindingName {
-					span = d.Span
-				}
-			}
-		}
+	hint := "cannot unfold " + callee + ": " + why
+	if !slices.Contains(c.unfoldHints, hint) {
+		c.unfoldHints = append(c.unfoldHints, hint)
 	}
-	key := fmt.Sprintf("%s:%d:%d:%s", c.file, span.Start.Offset, span.End.Offset, callee)
-	if c.unfoldIssues[key] {
-		return
+}
+
+// unfoldHintText is the suffix a failed goal's diagnostic carries.
+func (c *Checker) unfoldHintText() string {
+	if len(c.unfoldHints) == 0 {
+		return ""
 	}
-	c.unfoldIssues[key] = true
-	c.report(span, callee, "cannot unfold "+callee+": "+why, nil, nil)
+	return " (hint: " + strings.Join(c.unfoldHints, "; ") + ")"
 }
 
 func (c *Checker) localFunctionFor(name string) (unfoldFunction, bool) {

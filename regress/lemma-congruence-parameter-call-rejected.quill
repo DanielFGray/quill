@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-congruence-parameter-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#implication. Without a == b, g(a) == g(b) is not known; the failed goal carries the cannot-unfold hint.
+
+unrelated : (g: int -> bool, a: int, b: int) -> Proof<g(a) == g(b)>
+unrelated = (g, a, b) -> proof
