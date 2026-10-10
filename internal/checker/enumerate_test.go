@@ -70,14 +70,14 @@ func TestEnumerateIllTypedDeclaredSites(t *testing.T) {
 	variants, rejected, parseRejected, rejectedLocal, rejectedElsewhere := 0, 0, 0, 0, 0
 	for _, file := range accepted {
 		choices := byFile[file.Name]
-		if len(choices) > 40 {
+		if limit := enumerateVariantLimit(file); len(choices) > limit {
 			seed := int64(0x6e756c6c)
 			for _, b := range []byte(file.Name) {
 				seed = seed*31 + int64(b)
 			}
 			rng := rand.New(rand.NewSource(seed))
 			rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
-			choices = choices[:40]
+			choices = choices[:limit]
 		}
 		moduleSet := enumerateDependencies(file, accepted)
 		// A variant changes one file; its imports check once for all its variants.
@@ -532,6 +532,20 @@ func enumerateCallDeclarations(program *Program) map[string]DeclarationID {
 
 func enumerateSpanKey(span syntax.Span) string {
 	return fmt.Sprintf("%d:%d", span.Start.Offset, span.End.Offset)
+}
+
+// enumerateVariantLimit is how many mutated variants of a file the test checks.
+// Each variant rechecks the whole file, and a file that states proofs
+// (`Proof<...>`) discharges them again each time, at 0.1 to 0.4 s a variant where
+// an ordinary file costs a few milliseconds. The 13 proof files in the corpus
+// took 80 of the test's 114 s at 40 variants each. The sites of a proof file
+// are ordinary call arguments and function results, so a few variants of each
+// exercise the same type rules.
+func enumerateVariantLimit(file *syntax.File) int {
+	if strings.Contains(file.Source, "Proof<") {
+		return 6
+	}
+	return 40
 }
 
 func enumerateCorpus(t *testing.T) ([]*syntax.File, []*syntax.File, error) {
