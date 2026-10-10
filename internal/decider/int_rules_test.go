@@ -1,6 +1,7 @@
 package decider
 
 import (
+	"fmt"
 	"testing"
 
 	"quill/internal/syntax"
@@ -104,10 +105,41 @@ func TestFloatDifferenceIsNotMoved(t *testing.T) {
 	}
 }
 
+// A chain of bounds `x_i <= x_(i+1) + w_i` around a cycle is a cycle of
+// difference edges. The cycle is infeasible exactly when its weights sum to a
+// negative int. The sums here pass 2^53, where float64 drops the low bit.
+func cycleFacts(weights ...int64) []string {
+	facts := make([]string, len(weights))
+	for i, w := range weights {
+		next := (i + 1) % len(weights)
+		if w < 0 {
+			facts[i] = fmt.Sprintf("x%d <= x%d - %d", i, next, -w)
+		} else {
+			facts[i] = fmt.Sprintf("x%d <= x%d + %d", i, next, w)
+		}
+	}
+	return facts
+}
+
+// Path sums are exact ints. In each cycle below, float64 rounds a partial sum
+// past 2^53 and gets the sign of the cycle wrong. The first cycle sums to -1, so
+// its facts are contradictory; float64 misses the contradiction and proves
+// nothing. The second sums to 0, so its facts hold with every bound tight; a
+// float64 sum that reads it as negative would prove the false bound below.
+func TestDifferenceSumsAreExactNearSafeInt(t *testing.T) {
+	const m = 9007199254740991 // 2^53 - 1
+	missed := cycleFacts(m-2, m, -(m - 1), -m)
+	if !entailsFrom(t, intTyping, "x0 <= x1", missed...) {
+		t.Error("contradictory facts summing to -1 must entail any bound")
+	}
+	phantom := cycleFacts(m, 4, -(m - 1), -1, m-5, -(m - 1))
+	if entailsFrom(t, intTyping, "x0 <= x1 + 9007199254740990", phantom...) {
+		t.Error("facts summing to 0 must not entail x0 - x1 <= 2^53 - 2")
+	}
+}
+
 // The moved constant must be an exact int: a bound beyond ±(2^53 - 1) does not
-// move, and a bound at ±(2^53 - 1) never proves a tighter one. The decider may
-// refuse a proof at the extreme (the shortest-path sums leave the exact range),
-// so the boundary asserts soundness, not completeness.
+// move, and a bound at ±(2^53 - 1) never proves a tighter one.
 func TestMovedDifferenceConstantIsBoundedBySafeInt(t *testing.T) {
 	if !entailsFrom(t, intTyping, "n <= j + 4503599627370496", "n - j <= 4503599627370496") {
 		t.Error("a difference bound inside the exact range must move")

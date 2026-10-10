@@ -17,6 +17,7 @@ package decider
 
 import (
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -1457,9 +1458,11 @@ func differenceEntails(demand *syntax.Binary, facts []syntax.Expr, cc *congruenc
 	return graph.infeasible()
 }
 
+// differenceEdge is `to - from <= bound`, or `<` when strict. A bound is an exact
+// int: each offset is within ±(2^53 - 1), so a bound is within ±(2^54 - 2).
 type differenceEdge struct {
 	from, to int
-	bound    float64
+	bound    int64
 	strict   bool
 	// whole says both sides are ints, so a strict bound closes by one.
 	whole bool
@@ -1487,7 +1490,7 @@ func (g *differenceGraph) node(x syntax.Expr) int {
 }
 
 // operand splits one side into a vertex and a closed offset.
-func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok bool) {
+func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset int64, ok bool) {
 	if moved, shifted := g.cc.moveOffsetOutOfSubtrahend(x); shifted {
 		x = moved
 	}
@@ -1495,7 +1498,7 @@ func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok
 		if value != math.Trunc(value) || math.Abs(value) > maxSafeInt {
 			return 0, 0, false
 		}
-		return g.node(nil), value, true
+		return g.node(nil), int64(value), true
 	}
 	if base, total, stepped := splitOffset(x); stepped {
 		// A step moves the term exactly only on an int, even when the steps sum to zero
@@ -1504,7 +1507,7 @@ func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok
 		if !g.cc.typing.isInt(base) {
 			return 0, 0, false
 		}
-		return g.node(base), total, true
+		return g.node(base), int64(total), true
 	}
 	return g.node(x), 0, true
 }
@@ -1583,32 +1586,40 @@ func shiftedBy(term syntax.Expr, k float64) syntax.Expr {
 // infeasible reports whether the constraints close a negative cycle. The
 // constant-zero vertex is pinned: its distance to itself is zero.
 func (g *differenceGraph) infeasible() bool {
-	// A distance is a closed bound minus a count of strict edges, each worth an
+	// A distance is an exact int bound minus a count of strict edges, each worth an
 	// infinitesimal. A cycle of bound 0 with one strict edge is then negative.
+	//
+	// The bound is a big.Int because a relaxation walk can outgrow int64: a negative
+	// cycle keeps lowering distances until the round limit, so one walk can
+	// sum far more edges than there are vertices, each near 2^54.
 	type distance struct {
-		bound  float64
+		bound  *big.Int
 		strict int
 	}
 	less := func(a, b distance) bool {
-		return a.bound < b.bound || (a.bound == b.bound && a.strict > b.strict)
+		c := a.bound.Cmp(b.bound)
+		return c < 0 || (c == 0 && a.strict > b.strict)
 	}
 	weights := make([]distance, len(g.edges))
 	for i, edge := range g.edges {
 		switch {
 		case !edge.strict:
-			weights[i] = distance{bound: edge.bound}
+			weights[i] = distance{bound: big.NewInt(edge.bound)}
 		case edge.whole:
-			weights[i] = distance{bound: edge.bound - 1}
+			weights[i] = distance{bound: big.NewInt(edge.bound - 1)}
 		default:
-			weights[i] = distance{bound: edge.bound, strict: 1}
+			weights[i] = distance{bound: big.NewInt(edge.bound), strict: 1}
 		}
 	}
 	// Every vertex starts at distance zero, the standard test for any negative cycle.
 	dist := make([]distance, g.nodes)
+	for i := range dist {
+		dist[i].bound = new(big.Int)
+	}
 	for round := 0; round <= g.nodes; round++ {
 		changed := false
 		for i, edge := range g.edges {
-			next := distance{bound: dist[edge.from].bound + weights[i].bound, strict: dist[edge.from].strict + weights[i].strict}
+			next := distance{bound: new(big.Int).Add(dist[edge.from].bound, weights[i].bound), strict: dist[edge.from].strict + weights[i].strict}
 			if less(next, dist[edge.to]) {
 				dist[edge.to] = next
 				changed = true
