@@ -1,0 +1,183 @@
+-- Key bounds. allLess and allGreater (ordered_map.quill lemmas) bound every key of a tree.
+-- Rebalancing rebuilds a tree from the same keys, so it keeps a bound that holds for the
+-- joined key and both subtrees. insert and remove then keep the ordering through it.
+import "../../../../stdlib/ordered_map.quill" {
+  OrderedMap, MapEmpty, MapNode, height, node, maximum, rotateLeft, rotateRight,
+  rebalance, balanceLeft, balanceRight
+}
+import "./ordered_map.quill" { allLess, allGreater, heightOk, lessNode, greaterNode }
+import "./ordered_map_order.quill" { lessIntro, greaterIntro }
+import "./ordered_map_height.quill" { heightParts }
+
+-- The keys of a tree are all below a bound. A rebuilt tree holds the same keys, so
+-- rotation and rebalance keep that when the key and both subtrees are within the bound.
+pub rotateLeftLess : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>, bound: int) -> Proof<allLess(rotateLeft(a, key, value, b, pivotKey, pivotValue, c), bound)>
+  requires key < bound and pivotKey < bound and allLess(a, bound) and allLess(b, bound) and allLess(c, bound)
+pub rotateLeftLess = (a, key, value, b, pivotKey, pivotValue, c, bound) ->
+  let inner = lessIntro(a, key, value, b, bound) in
+  let outer = lessIntro(node(a, key, value, b), pivotKey, pivotValue, c, bound) in
+  proof
+
+pub rotateRightLess : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>, bound: int) -> Proof<allLess(rotateRight(a, pivotKey, pivotValue, b, key, value, c), bound)>
+  requires key < bound and pivotKey < bound and allLess(a, bound) and allLess(b, bound) and allLess(c, bound)
+pub rotateRightLess = (a, pivotKey, pivotValue, b, key, value, c, bound) ->
+  let inner = lessIntro(b, key, value, c, bound) in
+  let outer = lessIntro(a, pivotKey, pivotValue, node(b, key, value, c), bound) in
+  proof
+
+pub balanceRightLess : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>, bound: int) -> Proof<allLess(balanceRight(a, key, value, b, pivotKey, pivotValue, c), bound)>
+  requires key < bound and pivotKey < bound and allLess(a, bound) and allLess(b, bound) and allLess(c, bound) and heightOk(b)
+pub balanceRightLess = (a, key, value, b, pivotKey, pivotValue, c, bound) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateLeftLess(a, key, value, b, pivotKey, pivotValue, c, bound) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(c) >= height(b) then
+        let rotated = rotateLeftLess(a, key, value, b, pivotKey, pivotValue, c, bound) in
+        proof
+      else
+        let middle = lessNode(ba, middleKey, middleValue, bb, bound) in
+        let left = lessIntro(a, key, value, ba, bound) in
+        let right = lessIntro(bb, pivotKey, pivotValue, c, bound) in
+        let whole = lessIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c), bound) in
+        proof
+  }
+
+pub balanceLeftLess : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>, bound: int) -> Proof<allLess(balanceLeft(a, pivotKey, pivotValue, b, key, value, c), bound)>
+  requires key < bound and pivotKey < bound and allLess(a, bound) and allLess(b, bound) and allLess(c, bound) and heightOk(b)
+pub balanceLeftLess = (a, pivotKey, pivotValue, b, key, value, c, bound) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateRightLess(a, pivotKey, pivotValue, b, key, value, c, bound) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(a) >= height(b) then
+        let rotated = rotateRightLess(a, pivotKey, pivotValue, b, key, value, c, bound) in
+        proof
+      else
+        let middle = lessNode(ba, middleKey, middleValue, bb, bound) in
+        let left = lessIntro(a, pivotKey, pivotValue, ba, bound) in
+        let right = lessIntro(bb, key, value, c, bound) in
+        let whole = lessIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c), bound) in
+        proof
+  }
+
+pub rebalanceLess : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, bound: int) -> Proof<allLess(rebalance(left, key, value, right), bound)>
+  requires key < bound and allLess(left, bound) and allLess(right, bound) and heightOk(left) and heightOk(right)
+pub rebalanceLess = (left, key, value, right, bound) ->
+  match left {
+    MapEmpty -> match right {
+      MapEmpty -> let whole = lessIntro(left, key, value, right, bound) in proof,
+      MapNode { left: b, key: pivotKey, value: pivotValue, right: c, height: pivotHeight } ->
+        if height(right) > 1 then
+          let opened = lessNode(b, pivotKey, pivotValue, c, bound) in
+          let parts = heightParts(b, pivotKey, pivotValue, c) in
+          let rotated = balanceRightLess(MapEmpty, key, value, b, pivotKey, pivotValue, c, bound) in
+          proof
+        else let whole = lessIntro(left, key, value, right, bound) in proof
+    },
+    MapNode { left: a, key: pivotKey, value: pivotValue, right: b, height: leftHeight } ->
+      if height(left) > height(right) + 1 then
+        let opened = lessNode(a, pivotKey, pivotValue, b, bound) in
+        let parts = heightParts(a, pivotKey, pivotValue, b) in
+        let rotated = balanceLeftLess(a, pivotKey, pivotValue, b, key, value, right, bound) in
+        proof
+      else match right {
+        MapEmpty -> let whole = lessIntro(left, key, value, right, bound) in proof,
+        MapNode { left: rb, key: rightKey, value: rightValue, right: rc, height: rightHeight } ->
+          if height(right) > height(left) + 1 then
+            let opened = lessNode(rb, rightKey, rightValue, rc, bound) in
+            let parts = heightParts(rb, rightKey, rightValue, rc) in
+            let rotated = balanceRightLess(left, key, value, rb, rightKey, rightValue, rc, bound) in
+            proof
+          else let whole = lessIntro(left, key, value, right, bound) in proof
+      }
+  }
+
+-- The keys of a tree are all above a bound. A rebuilt tree holds the same keys, so
+-- rotation and rebalance keep that when the key and both subtrees are within the bound.
+pub rotateLeftGreater : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>, bound: int) -> Proof<allGreater(rotateLeft(a, key, value, b, pivotKey, pivotValue, c), bound)>
+  requires bound < key and bound < pivotKey and allGreater(a, bound) and allGreater(b, bound) and allGreater(c, bound)
+pub rotateLeftGreater = (a, key, value, b, pivotKey, pivotValue, c, bound) ->
+  let inner = greaterIntro(a, key, value, b, bound) in
+  let outer = greaterIntro(node(a, key, value, b), pivotKey, pivotValue, c, bound) in
+  proof
+
+pub rotateRightGreater : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>, bound: int) -> Proof<allGreater(rotateRight(a, pivotKey, pivotValue, b, key, value, c), bound)>
+  requires bound < key and bound < pivotKey and allGreater(a, bound) and allGreater(b, bound) and allGreater(c, bound)
+pub rotateRightGreater = (a, pivotKey, pivotValue, b, key, value, c, bound) ->
+  let inner = greaterIntro(b, key, value, c, bound) in
+  let outer = greaterIntro(a, pivotKey, pivotValue, node(b, key, value, c), bound) in
+  proof
+
+pub balanceRightGreater : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>, bound: int) -> Proof<allGreater(balanceRight(a, key, value, b, pivotKey, pivotValue, c), bound)>
+  requires bound < key and bound < pivotKey and allGreater(a, bound) and allGreater(b, bound) and allGreater(c, bound) and heightOk(b)
+pub balanceRightGreater = (a, key, value, b, pivotKey, pivotValue, c, bound) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateLeftGreater(a, key, value, b, pivotKey, pivotValue, c, bound) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(c) >= height(b) then
+        let rotated = rotateLeftGreater(a, key, value, b, pivotKey, pivotValue, c, bound) in
+        proof
+      else
+        let middle = greaterNode(ba, middleKey, middleValue, bb, bound) in
+        let left = greaterIntro(a, key, value, ba, bound) in
+        let right = greaterIntro(bb, pivotKey, pivotValue, c, bound) in
+        let whole = greaterIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c), bound) in
+        proof
+  }
+
+pub balanceLeftGreater : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>, bound: int) -> Proof<allGreater(balanceLeft(a, pivotKey, pivotValue, b, key, value, c), bound)>
+  requires bound < key and bound < pivotKey and allGreater(a, bound) and allGreater(b, bound) and allGreater(c, bound) and heightOk(b)
+pub balanceLeftGreater = (a, pivotKey, pivotValue, b, key, value, c, bound) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateRightGreater(a, pivotKey, pivotValue, b, key, value, c, bound) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(a) >= height(b) then
+        let rotated = rotateRightGreater(a, pivotKey, pivotValue, b, key, value, c, bound) in
+        proof
+      else
+        let middle = greaterNode(ba, middleKey, middleValue, bb, bound) in
+        let left = greaterIntro(a, pivotKey, pivotValue, ba, bound) in
+        let right = greaterIntro(bb, key, value, c, bound) in
+        let whole = greaterIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c), bound) in
+        proof
+  }
+
+pub rebalanceGreater : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, bound: int) -> Proof<allGreater(rebalance(left, key, value, right), bound)>
+  requires bound < key and allGreater(left, bound) and allGreater(right, bound) and heightOk(left) and heightOk(right)
+pub rebalanceGreater = (left, key, value, right, bound) ->
+  match left {
+    MapEmpty -> match right {
+      MapEmpty -> let whole = greaterIntro(left, key, value, right, bound) in proof,
+      MapNode { left: b, key: pivotKey, value: pivotValue, right: c, height: pivotHeight } ->
+        if height(right) > 1 then
+          let opened = greaterNode(b, pivotKey, pivotValue, c, bound) in
+          let parts = heightParts(b, pivotKey, pivotValue, c) in
+          let rotated = balanceRightGreater(MapEmpty, key, value, b, pivotKey, pivotValue, c, bound) in
+          proof
+        else let whole = greaterIntro(left, key, value, right, bound) in proof
+    },
+    MapNode { left: a, key: pivotKey, value: pivotValue, right: b, height: leftHeight } ->
+      if height(left) > height(right) + 1 then
+        let opened = greaterNode(a, pivotKey, pivotValue, b, bound) in
+        let parts = heightParts(a, pivotKey, pivotValue, b) in
+        let rotated = balanceLeftGreater(a, pivotKey, pivotValue, b, key, value, right, bound) in
+        proof
+      else match right {
+        MapEmpty -> let whole = greaterIntro(left, key, value, right, bound) in proof,
+        MapNode { left: rb, key: rightKey, value: rightValue, right: rc, height: rightHeight } ->
+          if height(right) > height(left) + 1 then
+            let opened = greaterNode(rb, rightKey, rightValue, rc, bound) in
+            let parts = heightParts(rb, rightKey, rightValue, rc) in
+            let rotated = balanceRightGreater(left, key, value, rb, rightKey, rightValue, rc, bound) in
+            proof
+          else let whole = greaterIntro(left, key, value, right, bound) in proof
+      }
+  }
+

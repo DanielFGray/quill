@@ -1,0 +1,22 @@
+-- The laws of the ordered map's running functions (stdlib/ordered_map.quill), by name.
+-- Importing them here makes one check cover every lemma file they depend on.
+--
+-- A tree is ordered when isBst holds and keeps correct stored heights when heightOk
+-- holds (ordered_map.quill lemmas). Every law below requires both, because insert and
+-- remove end in rebalance, whose branches read the stored heights. The balance laws
+-- also require isAvl (ordered_map_avl.quill).
+--
+-- 1. insert:  lookup(insert(t, k, v), k) == Found(v)              insertFound
+--             q != k: lookup(insert(t, k, v), q) == lookup(t, q)   insertOther
+-- 2. remove:  lookup(remove(t, k), k) == Missing                  removeMissing
+--             q != k: lookup(remove(t, k), q) == lookup(t, q)      removeOther
+-- 3. order:   isBst(insert(t, k, v)), isBst(remove(t, k))         insertBst, removeBst
+-- 4. balance: heightOk and isAvl are kept, and the height grows
+--             by at most one (insert) or shrinks by at most one (remove)
+--                                                                  insertHeightOk, removeHeightOk,
+--                                                                  insertAvl, removeAvl
+import "./ordered_map_insert.quill" { insertFound, insertOther, insertBst }
+import "./ordered_map_remove.quill" { removeMissing, removeOther, removeBst }
+import "./ordered_map_height.quill" { insertHeightOk, removeHeightOk }
+import "./ordered_map_avl_insert.quill" { insertAvl }
+import "./ordered_map_avl_remove.quill" { removeAvl }

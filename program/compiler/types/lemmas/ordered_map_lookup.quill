@@ -1,0 +1,94 @@
+-- Lookup facts that follow from the ordering: a tree whose keys all lie on one side of
+-- a query has no such key, and takeMinimum keeps every key except the one it takes.
+import "../../../../stdlib/ordered_map.quill" {
+  OrderedMap, MapEmpty, MapNode, MapLookup, Missing, Found, lookup, height, node, maximum,
+  rebalance, takeMinimum, MapMinimum, Minimum
+}
+import "./ordered_map_minimum.quill" { minimumKey, minimumValue, takeMinimumLess, takeMinimumGreater, takeMinimumBst }
+import "./ordered_map_order.quill" { bstIntro }
+import "./ordered_map_height.quill" { minimumRest, heightParts, takeMinimumHeightOk }
+import "./ordered_map.quill" {
+  allLess, allGreater, isBst, heightOk, bstNode, lessNode, greaterNode,
+  lookupRoot, lookupLeft, lookupRight, rebalanceKeepsLookup
+}
+
+pub absentAbove : (map: OrderedMap<v>, bound: int, query: int) -> Proof<lookup(map, query) == Missing>
+  requires allLess(map, bound) and bound <= query
+pub let rec absentAbove = (map, bound, query) ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: left, key: key, value: value, right: right } ->
+      let below = absentAbove(right, bound, query) in
+      proof
+  }
+
+pub absentBelow : (map: OrderedMap<v>, bound: int, query: int) -> Proof<lookup(map, query) == Missing>
+  requires allGreater(map, bound) and query <= bound
+pub let rec absentBelow = (map, bound, query) ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: left, key: key, value: value, right: right } ->
+      let above = absentBelow(left, bound, query) in
+      proof
+  }
+
+-- The smallest key is found, with the value takeMinimum returns.
+pub takeMinimumFound : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<lookup(node(left, key, value, right), minimumKey(takeMinimum(left, key, value, right))) == minimumValue(takeMinimum(left, key, value, right))>
+  requires isBst(node(left, key, value, right)) and heightOk(left) and heightOk(right)
+pub let rec takeMinimumFound = (left, key, value, right) ->
+  match left {
+    MapEmpty ->
+      let root = lookupRoot(left, key, value, right) in
+      proof,
+    MapNode { left: a, key: childKey, value: childValue, right: b } ->
+      let whole = bstNode(left, key, value, right) in
+      let child = bstNode(a, childKey, childValue, b) in
+      let parts = heightParts(a, childKey, childValue, b) in
+      let below = takeMinimumLess(a, childKey, childValue, b, key) in
+      let inner = takeMinimumFound(a, childKey, childValue, b) in
+      let step = lookupLeft(left, key, value, right, minimumKey(takeMinimum(a, childKey, childValue, b))) in
+      match takeMinimum(a, childKey, childValue, b) {
+        Minimum { key: firstKey, value: firstValue, rest: rest } -> proof
+      }
+  }
+
+-- Every other key is found as before, in what is left.
+pub takeMinimumOther : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, query: int) -> Proof<lookup(node(left, key, value, right), query) == lookup(minimumRest(takeMinimum(left, key, value, right)), query)>
+  requires isBst(node(left, key, value, right)) and heightOk(left) and heightOk(right) and query != minimumKey(takeMinimum(left, key, value, right))
+pub let rec takeMinimumOther = (left, key, value, right, query) ->
+  match left {
+    MapEmpty ->
+      let whole = bstNode(left, key, value, right) in
+      if query < key then
+        let missing = absentBelow(right, key, query) in
+        let step = lookupLeft(left, key, value, right, query) in
+        proof
+      else
+        let step = lookupRight(left, key, value, right, query) in
+        proof,
+    MapNode { left: a, key: childKey, value: childValue, right: b } ->
+      let whole = bstNode(left, key, value, right) in
+      let child = bstNode(a, childKey, childValue, b) in
+      let parts = heightParts(a, childKey, childValue, b) in
+      let below = takeMinimumLess(a, childKey, childValue, b, key) in
+      let ordered = takeMinimumBst(a, childKey, childValue, b) in
+      let stored = takeMinimumHeightOk(a, childKey, childValue, b) in
+      match takeMinimum(a, childKey, childValue, b) {
+        Minimum { key: firstKey, value: firstValue, rest: rest } ->
+          let ordering = bstIntro(rest, key, value, right) in
+          let kept = rebalanceKeepsLookup(rest, key, value, right, query) in
+          if query == key then
+            let original = lookupRoot(left, key, value, right) in
+            let rebuilt = lookupRoot(rest, key, value, right) in
+            proof
+          else if query < key then
+            let inner = takeMinimumOther(a, childKey, childValue, b, query) in
+            let original = lookupLeft(left, key, value, right, query) in
+            let rebuilt = lookupLeft(rest, key, value, right, query) in
+            proof
+          else
+            let original = lookupRight(left, key, value, right, query) in
+            let rebuilt = lookupRight(rest, key, value, right, query) in
+            proof
+      }
+  }

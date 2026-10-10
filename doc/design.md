@@ -850,13 +850,18 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    function entry, over the clause's own parameter names. A tail-recursive body tests it
    again at the top of each loop iteration, so a self tail call is tested too. Each
    parameter of a nominal [refined type](#refined-types-are-nominal) is tested with that
-   type's `check` at function entry. The effect of a function is built when the function
+   type's `check` at function entry. A refined type declared in another module is
+   tested with the `check` of its declaring module: the declaring module exports the
+   type when it is `pub`, and the checked module imports it. The predicate is emitted
+   once, in the declaring module, and no other module copies it. The effect of a function is built when the function
    is called, so an effectful function tests its demands at that call, which is the call
    the checker proved.
 2. **How a failure shows.** The assertion throws an `Error` named `RefinementViolation`.
    Its message names the function, the clause or the refined type, and the arguments:
    `RefinementViolation: <function> requires <clause>; arguments {…}`, or
-   `RefinementViolation: <function> expects <type>; arguments {…}`. Inside a runtime step
+   `RefinementViolation: <function> expects <type> (<predicate>); arguments {…}`. The
+   predicate is the text as written where the type is declared, so an imported type shows
+   the declaring module's clause. Inside a runtime step
    the runtime takes the throw as a defect, as it takes any throw: `run()` returns an Exit
    whose cause is a `Die` holding a [JsError](#js-error) with that `name`. The build adds no
    exit code. A program's `main` does not call `process.exit`, so node's status for a
@@ -874,8 +879,8 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    same order, so the emitted read never sees an index out of range. A clause
    with a user predicate that is not an alias, a fact atom or an
    implication stops the build. The stop names the clause. It is never skipped.
-5. **Not covered yet.** Lambdas and local functions. A refined type declared in another
-   module. A refined field inside a record or a union.
+5. **Not covered yet.** Lambdas and local functions. A refined field inside a record or
+   a union.
 6. **What the test asserts.** `TestCheckedRun` (in `cmd/quill`) builds each ACCEPTED
    regress file with a `main`, and each program entry with a `main`, in checked mode. It
    runs the build under node and calls each exported function with boundary inputs for
@@ -906,15 +911,55 @@ also erase types.
 
 ### The compiler checks every match for exhaustiveness
 
-One algorithm decides every match that is not over an Effect (ADTs, bool and arrays):
-Maranget's usefulness algorithm ("Warnings for pattern matching", JFP 2007). It splits
-array lengths as Rust's `rustc_pattern_analysis` splits slice patterns. An arm that is
-not useful is unreachable. A match on an effect's failures removes the cases it handles
-and leaves the rest of E.
+Maranget's usefulness algorithm decides value matches over constructors, booleans,
+arrays, and literal values (["Warnings for pattern matching", JFP 2007](https://www.cambridge.org/core/journals/journal-of-functional-programming/article/warnings-for-pattern-matching/3165B75113781E2431E3856972940347)). It handles nested constructor and array patterns, integer, float, and string literals, `_`, guards, and `|` patterns. An arm is unreachable when earlier unguarded arms cover its pattern. A guard never adds coverage because it may fail for any value that reaches it. The same rule applies to each alternative of an or-pattern.
 
-A wildcard `_` is allowed and free, as in Rust, Elm, Gleam and Haskell.
-Tooling reports a wildcard that absorbs a newly added constructor, as OCaml's warning 4
-and clippy's `wildcard_enum_match_arm` do.
+Float literal patterns use numeric equality. `0.0` matches both positive and negative zero. No float literal matches NaN. A float match needs `_` or a binding arm to cover NaN. Integer and string literal patterns also need a catch-all because their domains are open. A nullary ADT such as `Stage` keeps constructor patterns such as `Load`. A quoted string pattern matches a plain `string`. `_` is allowed and free. Tooling that reports when `_` absorbs a new constructor remains the separate work in ts-a9d4a2.
+
+An arm adds its pattern facts while checking its body. A literal arm adds `x == lit`. A nested pattern adds the constructor equation for the whole nested shape, such as `x == Some { value: Point { x: px } }`. An array pattern adds its length constraint and an index equation for each fixed element; `[a, b]` gives `length(xs) == 2`, `xs[0] == a`, and `xs[1] == b`, while `[a, ...rest]` gives `length(xs) >= 1` and `xs[0] == a`. An or-pattern adds the disjunction of its alternatives' facts. A guard adds its boolean condition after the pattern facts hold. These facts must keep their binding identities, so the decider can use them in ordered-map and unifier lemmas.
+
+Effect matches keep their row-based meaning. An unguarded constructor arm handles
+a whole error tag. A binding name or `_` handles all remaining tags, and an
+or-pattern may combine whole tags. A nested field test, a literal test, or a
+guard cannot remove only some values of an error type from E. Those patterns are
+invalid on an Effect. This preserves S2's result-row rule.
+
+The emitter compiles value patterns to a decision tree in which a constructor tag is tested at most once on any path (["Compiling Pattern Matching to Good Decision Trees", 2008](https://cambium.inria.fr/~maranget/papers/ml05e-maranget.pdf)). It groups tests so a later test does not repeat a tag test already established by an earlier branch. The tree costs both runtime tests and emitted bytes, so its split order follows [speed and size first](#speed-and-size-first), with generated size and execution time measured before a heuristic is preferred. Maranget's paper describes the same trade-off: decision trees can avoid repeated tests, while poor sharing can grow code size.
+
+The F6 WebGL path performs each effect only after the earlier resource succeeds.
+A new pattern can destructure the `Shader` inside `Option` when it is available:
+
+```quill
+match shaderOption {
+  None -> ok(None),
+  Some { value: Shader { program: program, angle: angle } } -> do {
+    meshOption <- createMesh(gl),
+    match meshOption {
+      None -> ok(None),
+      Some { value: mesh } -> renderFrame(gl, Shader { program: program, angle: angle }, mesh)
+    }
+  }
+}
+```
+
+This syntax does not remove the matches that guard later resource-creating
+effects. The caller also needs a `Shader` value, so it would rebuild that record
+before calling `renderFrame`. The branch ladder follows the current effect order.
+Nested patterns reduce field matching when code can use the extracted fields
+directly. They do not solve F6's main cost. In the geometry port, the numeric
+branch in `landmarkKinds` becomes:
+
+```quill
+landmarkKinds = (address, centerDistanceR) -> match centerDistanceR {
+  distance if distance <= landmarkMaxCenterDistanceR -> [ArmillaryKind],
+  _ if worldwideLandmark(address) -> [ArmillaryKind],
+  _ -> []
+}
+```
+
+The second guard runs only when the first comparison fails, as in the current
+nested boolean matches. These examples are design evidence and are not compiled
+in this round.
 
 <a id="checked-error-boundary"></a>
 

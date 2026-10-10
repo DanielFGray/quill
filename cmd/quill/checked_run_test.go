@@ -236,7 +236,7 @@ console.log(JSON.stringify([
 	want := []string{
 		"ok",
 		"RefinementViolation: at2 requires 0 <= i and i < Array.length(xs); arguments {\"xs\":[1],\"i\":1}",
-		"RefinementViolation: accept expects Port; arguments {\"p\":70000}",
+		"RefinementViolation: accept expects Port (p >= 0 and p < 65536); arguments {\"p\":70000}",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("assertions:\ngot  %q\nwant %q", got, want)

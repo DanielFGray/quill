@@ -518,7 +518,7 @@ func and(a, b Decision) Decision {
 // folded into the facts before this runs, after the checker has first compared
 // the demand by name.
 func Entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
-	return entails(demand, closeFacts(facts, typing), bindings, typing)
+	return entails(demand, facts, bindings, typing)
 }
 
 // Typing is what the decider cannot read from syntax, supplied by the checker.
@@ -671,69 +671,9 @@ func complement(x syntax.Expr, isInt func(syntax.Expr) bool) (syntax.Expr, bool)
 // The demand's subterms join the closure before it closes, so a term the demand
 // introduces still takes part in congruence.
 func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
-	cc := newCongruence(bindings, typing)
-	var comparisons []*syntax.Binary
-	for _, fact := range facts {
-		if binary, ok := fact.(*syntax.Binary); ok {
-			switch binary.Operator {
-			case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-				comparisons = append(comparisons, binary)
-			}
-		}
-	}
-	for _, fact := range facts {
-		binary, ok := fact.(*syntax.Binary)
-		if !ok {
-			continue
-		}
-		switch binary.Operator {
-		case syntax.Equal:
-			cc.unionExpr(binary.Left, binary.Right)
-		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-			cc.index(binary.Left)
-			cc.index(binary.Right)
-		}
-	}
-	// A known pure call atom is the equation `call == true`, and a known
-	// `not call` is `call == false`. The closure then matches the atom under
-	// equal arguments, not only under identical spelling. An impure call is an
-	// opaque term, so no other expression can merge with it.
-	for _, fact := range facts {
-		switch n := fact.(type) {
-		case *syntax.Binary:
-			// The comparison `p == q` is itself a bool term, so a branch
-			// condition that tests it meets the fact through congruence.
-			switch n.Operator {
-			case syntax.Equal:
-				cc.unionExpr(n, trueName)
-			case syntax.NotEqual:
-				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Left, Right: n.Right}, falseName)
-				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Right, Right: n.Left}, falseName)
-			}
-		case *syntax.Call:
-			cc.unionExpr(n, trueName)
-		case *syntax.Unary:
-			if call, ok := n.Operand.(*syntax.Call); ok && n.Operator == syntax.Not {
-				cc.unionExpr(call, falseName)
-			}
-		}
-	}
-	for i, left := range comparisons {
-		if left.Operator != syntax.LessEqual {
-			continue
-		}
-		for _, right := range comparisons[i+1:] {
-			if right.Operator == syntax.LessEqual && cc.equal(left.Left, right.Right) && cc.equal(left.Right, right.Left) {
-				cc.unionExpr(left.Left, left.Right)
-			}
-		}
-	}
-	cc.index(demand)
-	cc.close()
-	if contradictoryBounds(comparisons, cc, bindings) || cc.equal(trueName, falseName) {
-		return true
-	}
-	return entailsClosed(demand, facts, comparisons, cc, bindings)
+	context := NewContext(bindings, typing)
+	context.Assume(facts...)
+	return context.Entails(demand)
 }
 
 // contradictoryBounds reports whether the numeric facts leave some name no
@@ -1062,9 +1002,16 @@ type congruence struct {
 	differences *differenceGraph
 	byKey       map[string]int
 	opaque      map[syntax.Expr]int
+	nodes       map[syntax.Expr]int
 	terms       []cterm
 	parent      []int
-	rank        []uint8
+	// merges counts the unions that joined two classes.
+	merges int
+	// closedTerms and closedMerges are the term and merge counts when close last
+	// reached its fixed point.
+	closedTerms, closedMerges int
+	closedOnce                bool
+	rank                      []uint8
 }
 
 // cterm is one term in the closure. The kind names which fields hold; args holds
@@ -1098,12 +1045,24 @@ const (
 )
 
 func newCongruence(bindings Bindings, typing Typing) *congruence {
-	return &congruence{bindings: bindings, typing: typing, byKey: map[string]int{}, opaque: map[syntax.Expr]int{}}
+	return &congruence{bindings: bindings, typing: typing, byKey: map[string]int{}, opaque: map[syntax.Expr]int{}, nodes: map[syntax.Expr]int{}}
 }
 
 // index returns the term index for x, creating it and its subterms, deduplicated
 // by structure so that two structurally equal expressions are one term.
 func (c *congruence) index(x syntax.Expr) int {
+	// A node's term never changes once made, so one node is walked once: a fact
+	// that a context assumes is indexed again by every question that names its
+	// subterms.
+	if i, ok := c.nodes[x]; ok {
+		return i
+	}
+	i := c.indexNode(x)
+	c.nodes[x] = i
+	return i
+}
+
+func (c *congruence) indexNode(x syntax.Expr) int {
 	switch n := x.(type) {
 	case *syntax.Name:
 		return c.atom(ctName, nameKey(n.Text, c.bindings[n]), n.Text, c.bindings[n], 0, "", x)
@@ -1350,6 +1309,7 @@ func (c *congruence) union(a, b int) bool {
 		ra, rb = rb, ra
 	}
 	c.parent[rb] = ra
+	c.merges++
 	if c.rank[ra] == c.rank[rb] {
 		c.rank[ra]++
 	}
@@ -1364,51 +1324,57 @@ func (c *congruence) unionExpr(a, b syntax.Expr) bool {
 // close runs the congruence step to a fixed point: any two compound terms whose
 // operator matches and whose children are pairwise merged become one class.
 func (c *congruence) close() {
+	// Nothing to merge until a term or a merge arrives.
+	if c.closedTerms == len(c.terms) && c.closedMerges == c.merges && c.closedOnce {
+		return
+	}
+	var buffer []byte
 	for changed := true; changed; {
 		changed = false
-		sig := make(map[string]int, len(c.terms))
+		signatures := make(map[string]int, len(c.terms))
 		for i := range c.terms {
 			if !compound(c.terms[i].kind) {
 				continue
 			}
-			s := c.signature(i)
-			if j, ok := sig[s]; ok {
+			buffer = c.appendSignature(buffer[:0], i)
+			if j, ok := signatures[string(buffer)]; ok {
 				if c.union(i, j) {
 					changed = true
 				}
 			} else {
-				sig[s] = i
+				signatures[string(buffer)] = i
 			}
 		}
 	}
+	c.closedTerms, c.closedMerges, c.closedOnce = len(c.terms), c.merges, true
 }
 
 func compound(kind ctermKind) bool {
 	return kind == ctSelect || kind == ctCall || kind == ctConstruct || kind == ctUnary || kind == ctBinary
 }
 
-// signature names a compound term by its operator and the class of each child.
-func (c *congruence) signature(i int) string {
+// appendSignature appends a compound term's name: its operator and the class of
+// each child.
+func (c *congruence) appendSignature(buffer []byte, i int) []byte {
 	t := c.terms[i]
-	var sb strings.Builder
 	switch t.kind {
 	case ctSelect:
-		sb.WriteString("S")
-		sb.WriteString(t.field)
+		buffer = append(buffer, 'S')
+		buffer = append(buffer, t.field...)
 	case ctCall:
-		sb.WriteString("C")
+		buffer = append(buffer, 'C')
 	case ctConstruct:
-		sb.WriteString("K")
-		sb.WriteString(strconv.Quote(t.text))
-		sb.WriteString(t.field)
+		buffer = append(buffer, 'K')
+		buffer = strconv.AppendQuote(buffer, t.text)
+		buffer = append(buffer, t.field...)
 	default:
-		sb.WriteString(strconv.Itoa(int(t.op)))
+		buffer = strconv.AppendInt(buffer, int64(t.op), 10)
 	}
 	for _, a := range t.args {
-		sb.WriteByte('#')
-		sb.WriteString(strconv.Itoa(c.find(a)))
+		buffer = append(buffer, '#')
+		buffer = strconv.AppendInt(buffer, int64(c.find(a)), 10)
 	}
-	return sb.String()
+	return buffer
 }
 
 // classConstant gives the int literal that x's class contains, when it has one.

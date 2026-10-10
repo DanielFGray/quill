@@ -79,40 +79,29 @@ func TestCleanCorpusHasCompleteDictionaryElaboration(t *testing.T) {
 
 func checkDictionaryRoot(t *testing.T, path string) (map[string]*Program, []Diagnostic, []syntax.Diagnostic) {
 	t.Helper()
-	files := map[string]*syntax.File{}
-	var parseErrors []syntax.Diagnostic
-	var load func(string)
-	load = func(path string) {
-		path = normalizePath(path)
-		if _, loaded := files[path]; loaded {
-			return
-		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		file, diagnostics := syntax.Parse(path, string(source))
-		files[path] = file
-		parseErrors = append(parseErrors, diagnostics...)
-		if len(diagnostics) != 0 {
-			return
-		}
-		for _, declaration := range file.Declarations {
-			if imported, ok := declaration.(*syntax.ImportDecl); ok {
-				load(modulepath.Resolve(path, imported.Path))
-			}
-		}
+	files, err := modulepath.Load(path)
+	if err != nil {
+		t.Fatalf("load %s: %v", path, err)
 	}
-	load(path)
+	var parseErrors []syntax.Diagnostic
+	for _, file := range files {
+		_, diagnostics := syntax.Parse(file.Name, file.Source)
+		parseErrors = append(parseErrors, diagnostics...)
+	}
 	if len(parseErrors) != 0 {
 		return nil, nil, parseErrors
 	}
-	var parsed []*syntax.File
-	for _, file := range files {
-		parsed = append(parsed, file)
-	}
-	programs, diagnostics := CheckAll(parsed)
+	programs, diagnostics := CheckAll(files)
 	return programs, diagnostics, nil
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(source)
 }
 
 func assertProgramDictionaries(t *testing.T, program *Program) {
@@ -227,18 +216,12 @@ func importedPaths(t *testing.T, paths []string) map[string]bool {
 	t.Helper()
 	imported := map[string]bool{}
 	for _, path := range paths {
-		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		file, _ := syntax.Parse(normalizePath(path), string(source))
+		file, _ := syntax.Parse(path, mustRead(t, path))
 		if file == nil {
 			continue
 		}
-		for _, declaration := range file.Declarations {
-			if declared, ok := declaration.(*syntax.ImportDecl); ok {
-				imported[normalizePath(modulepath.Resolve(normalizePath(path), declared.Path))] = true
-			}
+		for _, name := range modulepath.Imports(file) {
+			imported[normalizePath(name)] = true
 		}
 	}
 	return imported

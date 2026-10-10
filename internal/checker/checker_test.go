@@ -743,3 +743,46 @@ func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
 		})
 	}
 }
+
+func TestUnionVariableCasesUseDistinctBindingLabels(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+unionCases : (check: Effect<r, e, bool>, first: f, second: g) -> Effect<r, (e | f | g), unit>
+unionCases = (check, first, second) -> ok(())
+main = ok(())
+`)
+	if len(diagnostics) > 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	var binding *Binding
+	for i := range program.Bindings {
+		if program.Bindings[i].Name == "unionCases" {
+			binding = &program.Bindings[i]
+			break
+		}
+	}
+	if binding == nil {
+		t.Fatal("missing unionCases binding")
+	}
+	function, ok := binding.Type.(types.Func)
+	if !ok {
+		t.Fatalf("unionCases type = %T, want function", binding.Type)
+	}
+	_, errorRow, _, ok := types.EffectParts(function.Result())
+	if !ok {
+		t.Fatalf("unionCases result = %s, want Effect", types.Print(function.Result()))
+	}
+	firstCase, ok := errorRow.(types.RowCase)
+	if !ok {
+		t.Fatalf("error row = %s, want first case", types.Print(errorRow))
+	}
+	secondCase, ok := firstCase.Tail().(types.RowCase)
+	if !ok {
+		t.Fatalf("error row tail = %s, want second case", types.Print(firstCase.Tail()))
+	}
+	if firstCase.Label == secondCase.Label {
+		t.Fatalf("distinct variable cases share stored label %q", firstCase.Label)
+	}
+	if firstCase.Label != "f" || secondCase.Label != "g" {
+		t.Fatalf("stored labels = %q and %q, want binding names f and g", firstCase.Label, secondCase.Label)
+	}
+}

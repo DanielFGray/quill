@@ -1,7 +1,10 @@
 package checker
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"quill/internal/modulepath"
 	"quill/internal/syntax"
@@ -12,17 +15,49 @@ import (
 // cycles (S14), requiring pub targets (S15), and composing each importer's
 // Requirements from imported PublicRows.
 func CheckAll(files []*syntax.File) (map[string]*Program, []Diagnostic) {
+	return CheckAllCached(nil, files)
+}
+
+// CheckAllCached is CheckAll for a caller that checks many file sets which share
+// modules, such as one file's variants over its unchanged imports. A module found
+// in the cache with the same source, and with every import also reused, is not
+// checked again: a module's result depends on its source, on what it imports and
+// on the protocol implementations declared anywhere in the set, and the cache
+// holds only results made under the same implementations. A nil cache checks
+// everything.
+func CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
 	// Imported proofs can unfold definitions from modules with no local lemmas.
 	// Collect certified bodies first, then check every module with that set.
-	programs, diagnostics, verified, unfoldTypes, needed := checkAll(files, nil, nil)
+	programs, diagnostics, verified, unfoldTypes, needed := checkAll(cache, 0, files, nil, nil)
 	if !needed {
 		return programs, diagnostics
 	}
-	programs, diagnostics, _, _, _ = checkAll(files, verified, unfoldTypes)
+	programs, diagnostics, _, _, _ = checkAll(cache, 1, files, verified, unfoldTypes)
 	return programs, diagnostics
 }
 
-func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFunction, unfoldTypes map[DeclarationID]types.Type) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
+// ModuleCache holds the checked state of modules for CheckAllCached. The first
+// pass of a check finds the lemma bodies and the second proves with them, so each
+// pass has its own entries.
+type ModuleCache struct {
+	passes          [2]map[string]*moduleState
+	implementations string
+}
+
+// moduleState is one checked module and what a later check needs to reuse it.
+type moduleState struct {
+	source      string
+	program     *Program
+	exports     map[string]export
+	publicRow   types.Type
+	checker     *Checker // retained only for constructor/type metadata at export time
+	diagnostics []Diagnostic
+	verified    map[DeclarationID]unfoldFunction
+	unfoldTypes map[DeclarationID]types.Type
+	needed      bool
+}
+
+func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFunction, unfoldTypes map[DeclarationID]types.Type) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -45,6 +80,15 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 				continue
 			}
 			globalImplementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: path, context: syntaxPredicates(implementation.Context)}
+		}
+	}
+	if cache != nil {
+		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature {
+			cache.implementations = signature
+			cache.passes = [2]map[string]*moduleState{}
+		}
+		if cache.passes[pass] == nil {
+			cache.passes[pass] = map[string]*moduleState{}
 		}
 	}
 	color := map[string]int{} // 0 white, 1 gray, 2 black
@@ -87,13 +131,8 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 		}
 	}
 
-	type mod struct {
-		program   *Program
-		exports   map[string]export
-		publicRow types.Type
-		checker   *Checker // retained only for constructor/type metadata at export time
-	}
-	states := map[string]*mod{}
+	states := map[string]*moduleState{}
+	reused := map[string]bool{}
 	programs := map[string]*Program{}
 	verified := map[DeclarationID]unfoldFunction{}
 	verifiedTypes := map[DeclarationID]types.Type{}
@@ -103,6 +142,21 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 		file := byPath[path]
 		if file == nil {
 			continue
+		}
+		if cache != nil {
+			if state := cache.passes[pass][path]; state != nil && state.source == file.Source && importsReused(file, path, reused) {
+				states[path], reused[path] = state, true
+				diagnostics = append(diagnostics, state.diagnostics...)
+				neededUnfolding = neededUnfolding || state.needed
+				for id, definition := range state.verified {
+					verified[id] = definition
+				}
+				for id, typ := range state.unfoldTypes {
+					verifiedTypes[id] = typ
+				}
+				programs[path] = state.programCopy()
+				continue
+			}
 		}
 		c := newChecker(path)
 		c.externalImplementations = globalImplementations
@@ -114,6 +168,7 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 		var importedRows []types.Type
 		var importRefs []ImportRef
 		var importedBindings []Binding
+		refinedImports := map[string]Refinement{}
 		for _, d := range file.Declarations {
 			imp, ok := d.(*syntax.ImportDecl)
 			if !ok {
@@ -150,6 +205,15 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 					})
 					continue
 				}
+				if ex.refinement != nil {
+					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
+					c.refinements[n.Text] = *ex.refinement
+					c.typeParams[n.Text] = ex.typeParams
+					c.env[n.Text] = ex.typ
+					names = append(names, n.Text)
+					refinedImports[n.Text] = Refinement{Module: target, Text: ex.refinement.text}
+					continue
+				}
 				if ex.alias != nil {
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					c.typeParams[n.Text] = ex.alias.params
@@ -184,6 +248,7 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
 		}
 		program, _ := c.check(file)
+		maps.Copy(program.Refinements, refinedImports)
 		neededUnfolding = neededUnfolding || c.unfoldNeeded
 		for id, definition := range c.verifiedUnfolding {
 			verified[id] = definition
@@ -204,6 +269,7 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 		c.closeEffects(syntax.Span{}, "module requirements", types.EffectOf(types.Record(program.Requirements), types.RowEmpty{}, types.Unit))
 		program.Requirements = c.u.Resolve(program.Requirements)
 		diagnostics = append(diagnostics, c.diagnostics...)
+		moduleDiagnostics := c.diagnostics
 		program.Imports = importRefs
 		// Mark imported bindings so the emitter does not redefine them.
 		imported := map[string]bool{}
@@ -221,13 +287,22 @@ func checkAll(files []*syntax.File, unfoldDefinitions map[DeclarationID]unfoldFu
 		// drop a lemma import from the import clause by type (design.md#lemmas):
 		// the exporting module erased the lemma's definition and export.
 		program.Bindings = append(program.Bindings, importedBindings...)
-		states[path] = &mod{
-			program:   program,
-			exports:   collectExports(file, program, c),
-			publicRow: publicRow,
-			checker:   c,
+		states[path] = &moduleState{
+			source:      file.Source,
+			program:     program,
+			exports:     collectExports(file, program, c),
+			publicRow:   publicRow,
+			checker:     c,
+			diagnostics: moduleDiagnostics,
+			verified:    c.verifiedUnfolding,
+			unfoldTypes: c.unfoldTypes,
+			needed:      c.unfoldNeeded,
 		}
 		programs[path] = program
+		if cache != nil {
+			cache.passes[pass][path] = states[path]
+			programs[path] = states[path].programCopy()
+		}
 	}
 	// A rejects form is decided after every module is checked, because each
 	// verdict is a check of the whole file set on a probe copy. Every module in
@@ -259,7 +334,10 @@ type export struct {
 	protocol     *protocolInfo
 	alias        *aliasInfo
 	shape        *namedTypeShape
-	owner        string
+	// refinement is set on a public refined type: the importer rebuilds the type's
+	// refinement from it, and reads the predicate from it (design.md#checked-run).
+	refinement *refinementInfo
+	owner      string
 	// typeHead says the export names a nominal type itself, as opposed to only a
 	// constructor, a value, or an alias. `pub type Color = | Red | Green` exports
 	// `Color` as a type head with constructors Red and Green; `pub type V4 = { x:
@@ -312,6 +390,10 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			if d.Public {
 				public[d.Name] = true
 			}
+		case *syntax.RefinedDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
 		case *syntax.ErrorDecl:
 			if d.Public {
 				public[d.Name] = true
@@ -351,6 +433,16 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		}
 		out[name] = ex
 	}
+	// Before the type-head loop below, which would export the name as a bare
+	// type application and lose its refinement.
+	for _, d := range file.Declarations {
+		refined, ok := d.(*syntax.RefinedDecl)
+		if !ok || !refined.Public {
+			continue
+		}
+		info := c.refinements[refined.Name]
+		out[refined.Name] = export{typ: refinedNamespace(refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
+	}
 	for name, params := range c.typeParams {
 		if !public[name] {
 			continue
@@ -372,6 +464,16 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		out[name] = declaration
 	}
 	return out
+}
+
+// refinedNamespace is the type of a refined type's name used as a value: a record
+// whose `check` maps the base to Option of the refined type. The declaring module
+// and each module that imports the type build it here, so both read the type alike.
+func refinedNamespace(name string, base types.Type) types.Type {
+	refined := types.Refined{Name: name, Base: base}
+	return types.Record(types.Row(
+		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{refined}})},
+	))
 }
 
 func (c *Checker) importDeclaration(name string, id DeclarationID) {
@@ -450,4 +552,48 @@ func RowHasLabel(row types.Type, label string) bool {
 			return false
 		}
 	}
+}
+
+// programCopy is the module's program for a caller to change: the cache keeps the
+// original, and a rejects form appends to Tests.
+func (m *moduleState) programCopy() *Program {
+	program := *m.program
+	program.Tests = slices.Clip(program.Tests)
+	return &program
+}
+
+// importsReused reports whether every module the file imports was reused in this
+// check, so none of its inputs changed.
+func importsReused(file *syntax.File, path string, reused map[string]bool) bool {
+	for _, declaration := range file.Declarations {
+		if imported, ok := declaration.(*syntax.ImportDecl); ok && !reused[modulepath.Resolve(path, imported.Path)] {
+			return false
+		}
+	}
+	return true
+}
+
+// implementationSignature names the protocol implementations of a file set by key,
+// owner and source text, because every module sees every implementation.
+func implementationSignature(implementations map[string]implementationInfo, files []*syntax.File) string {
+	sources := map[string]string{}
+	for _, file := range files {
+		sources[normalizePath(file.Name)] = file.Source
+	}
+	keys := make([]string, 0, len(implementations))
+	for key := range implementations {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	var signature strings.Builder
+	for _, key := range keys {
+		info := implementations[key]
+		span := info.declaration.Span
+		signature.WriteString(key + "\x00" + info.owner + "\x00")
+		if source := sources[info.owner]; span.End.Offset <= len(source) {
+			signature.WriteString(source[span.Start.Offset:span.End.Offset])
+		}
+		signature.WriteByte(0)
+	}
+	return signature.String()
 }

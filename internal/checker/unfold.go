@@ -50,6 +50,8 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	}
 	facts = canonicalFacts
 	known := append([]syntax.Expr(nil), facts...)
+	base := c.newFactBase()
+	base.sync(known)
 	var exposed []syntax.Expr
 	unfolded := map[string]struct{}{}
 	bodies := map[string]syntax.Expr{}
@@ -63,6 +65,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 			if _, present := lengthFacts[key]; !present {
 				lengthFacts[key] = struct{}{}
 				known = append(known, fact)
+				base.sync(known)
 				roots = append(roots, fact)
 			}
 		}
@@ -93,7 +96,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 					c.recordUnfoldHint(call)
 					return false
 				}
-				right, expanded, discovered := c.unfoldCall(definition, call, known, work)
+				right, expanded, discovered := c.unfoldCall(definition, call, base, work)
 				exposed = append(exposed, discovered...)
 				if work.exhausted {
 					return true
@@ -105,7 +108,9 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 				unfolded[key] = struct{}{}
 				bodies[key] = right
 				known = append(known, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: right})
-				known = append(known, c.unfoldedTruth(call, right, known)...)
+				base.sync(known)
+				known = append(known, c.unfoldedTruth(call, right, base)...)
+				base.sync(known)
 				added = true
 				return false
 			})
@@ -132,11 +137,12 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 			known = append(known, fact)
 		}
 	}
-	if decider.Entails(demand, known, c.bindings, c.typing()) {
+	base.sync(known)
+	if base.plain.Entails(demand) {
 		return true
 	}
 	expanded, changed := c.expandBooleanCalls(demand, bodies, maxUnfoldRounds)
-	return changed && decider.Entails(expanded, known, c.bindings, c.typing())
+	return changed && base.plain.Entails(expanded)
 }
 
 // expandBooleanCalls replaces a call by its unfolded body where the call is a
@@ -181,11 +187,11 @@ func (c *Checker) expandBooleanCalls(demand syntax.Expr, bodies map[string]synta
 // conjuncts as facts. When the call is known false, the body is false. The
 // equation `call == body` alone does not give this: the decider reads an
 // equality as congruence, not as a statement about each conjunct.
-func (c *Checker) unfoldedTruth(call *syntax.Call, body syntax.Expr, facts []syntax.Expr) []syntax.Expr {
-	if c.entailsWithoutUnfolding(call, facts) {
+func (c *Checker) unfoldedTruth(call *syntax.Call, body syntax.Expr, base *factBase) []syntax.Expr {
+	if base.entails(call) {
 		return []syntax.Expr{body}
 	}
-	if c.entailsWithoutUnfolding(&syntax.Unary{Operator: syntax.Not, Operand: call}, facts) {
+	if base.entails(&syntax.Unary{Operator: syntax.Not, Operand: call}) {
 		return []syntax.Expr{&syntax.Unary{Operator: syntax.Not, Operand: body}}
 	}
 	return nil
@@ -342,14 +348,14 @@ func (c *Checker) isCurrentParameter(name string) bool {
 	return false
 }
 
-func (c *Checker) unfoldCall(definition unfoldFunction, call *syntax.Call, facts []syntax.Expr, work *unfoldBudget) (syntax.Expr, bool, []syntax.Expr) {
+func (c *Checker) unfoldCall(definition unfoldFunction, call *syntax.Call, facts *factBase, work *unfoldBudget) (syntax.Expr, bool, []syntax.Expr) {
 	parameters, body := functionBody(definition.body)
 	if len(parameters) != len(call.Arguments) {
 		return nil, false, nil
 	}
 	substitutions := map[int]syntax.Expr{}
 	for i, parameter := range parameters {
-		id, found := bindingInBody(definition.bindings, body, parameter.Name)
+		id, found := c.bindingInBody(definition.bindings, body, parameter.Name)
 		if !found {
 			continue
 		}
@@ -361,19 +367,19 @@ func (c *Checker) unfoldCall(definition unfoldFunction, call *syntax.Call, facts
 	return right, ok, discovered
 }
 
-func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, substitutions map[int]syntax.Expr, freshIDs map[int]int, facts []syntax.Expr, discovered *[]syntax.Expr, work *unfoldBudget) (syntax.Expr, bool) {
+func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, substitutions map[int]syntax.Expr, freshIDs map[int]int, facts *factBase, discovered *[]syntax.Expr, work *unfoldBudget) (syntax.Expr, bool) {
 	switch n := expression.(type) {
 	case *syntax.IfExpr:
 		if !work.spend() {
 			return nil, false
 		}
 		condition := c.cloneForUnfold(definition, n.Condition, substitutions, freshIDs)
-		known := c.entailsWithoutUnfolding(condition, facts)
+		known := facts.entails(condition)
 		if known {
 			return c.unfoldBody(definition, n.Then, substitutions, freshIDs, facts, discovered, work)
 		}
 		negated := &syntax.Unary{ExprInfo: n.ExprInfo, Operator: syntax.Not, Operand: condition}
-		if c.entailsWithoutUnfolding(negated, facts) {
+		if facts.entails(negated) {
 			return c.unfoldBody(definition, n.Else, substitutions, freshIDs, facts, discovered, work)
 		}
 		*discovered = append(*discovered, condition)
@@ -405,7 +411,7 @@ func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, 
 				if !present {
 					continue
 				}
-				if id, ok := bindingInBody(definition.bindings, arm.Body, field.Binding.Name); ok {
+				if id, ok := c.bindingInBody(definition.bindings, arm.Body, field.Binding.Name); ok {
 					branch[id] = value
 				}
 			}
@@ -419,7 +425,7 @@ func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, 
 			if !ok {
 				value = c.cloneForUnfold(definition, binding.Value, branch, freshIDs)
 			}
-			if id, found := bindingInBody(definition.bindings, n.Body, binding.Name); found {
+			if id, found := c.bindingInBody(definition.bindings, n.Body, binding.Name); found {
 				branch[id] = value
 			}
 		}
@@ -431,41 +437,21 @@ func (c *Checker) unfoldBody(definition unfoldFunction, expression syntax.Expr, 
 	}
 }
 
-func (c *Checker) entailsWithoutUnfolding(demand syntax.Expr, facts []syntax.Expr) bool {
-	demand = c.constructorTerms(demand)
-	converted := make([]syntax.Expr, len(facts))
-	for i, fact := range facts {
-		converted[i] = c.constructorTerms(fact)
-	}
-	if decider.Entails(demand, converted, c.bindings, c.typing()) {
-		return true
-	}
-	return decider.Entails(c.expandPredicateAlias(demand), expandFacts(c, converted), c.bindings, c.typing())
-}
-
-func (c *Checker) knownConstructor(scrutinee syntax.Expr, facts []syntax.Expr) (*syntax.Construct, bool) {
+func (c *Checker) knownConstructor(scrutinee syntax.Expr, base *factBase) (*syntax.Construct, bool) {
 	// A scrutinee written as a constructor needs no fact to name its shape.
 	if construct, ok := scrutinee.(*syntax.Construct); ok {
 		return construct, true
 	}
-	converted := make([]syntax.Expr, len(facts))
-	for i, fact := range facts {
-		converted[i] = c.constructorTerms(fact)
+	candidates := base.constructs
+	if len(candidates) == 0 {
+		return nil, false
 	}
-	var matched *syntax.Construct
-	for _, fact := range converted {
-		if walkSyntaxUntil(fact, func(node syntax.Expr) bool {
-			candidate, ok := node.(*syntax.Construct)
-			if !ok {
-				return false
-			}
-			if c.entailsWithoutUnfolding(&syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: candidate}, converted) {
-				matched = candidate
-				return true
-			}
-			return false
-		}) {
-			return matched, matched != nil
+	// One closure answers every candidate; a candidate is the constructor when
+	// the facts entail it equal to the scrutinee, as base.entails reads a demand.
+	answers := base.equalities(scrutinee, base.constructTerms)
+	for i, answered := range answers {
+		if answered {
+			return candidates[i], true
 		}
 	}
 	return nil, false
@@ -489,6 +475,30 @@ func functionBody(expression syntax.Expr) ([]syntax.Binding, syntax.Expr) {
 		parameters = append(parameters, lambda.Parameters...)
 		expression = lambda.Body
 	}
+}
+
+// bindingInBody finds the binding id that name has inside body: the least id of
+// an occurrence of name within the body's span. A body's bindings are fixed once
+// its module is checked, and a clone takes a fresh, larger id, so a found id is
+// kept for the next unfolding of the same body.
+func (c *Checker) bindingInBody(bindings decider.Bindings, body syntax.Expr, name string) (int, bool) {
+	key := bodyName{body, name}
+	if id, cached := c.bodyBindings[key]; cached {
+		return id, true
+	}
+	id, found := bindingInBody(bindings, body, name)
+	if found {
+		if c.bodyBindings == nil {
+			c.bodyBindings = map[bodyName]int{}
+		}
+		c.bodyBindings[key] = id
+	}
+	return id, found
+}
+
+type bodyName struct {
+	body syntax.Expr
+	name string
 }
 
 func bindingInBody(bindings decider.Bindings, body syntax.Expr, name string) (int, bool) {
@@ -994,7 +1004,7 @@ func (c *Checker) literalLengthEquation(length *syntax.Call) (syntax.Expr, bool)
 // states, as `xs == [a, ...rest]`. An arm is skipped only when the literal's
 // length rules it out and taken only when the literal's length guarantees it, so
 // an undecided shape adds no equation.
-func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.MatchExpr, scrutinee syntax.Expr, substitutions map[int]syntax.Expr, freshIDs map[int]int, facts []syntax.Expr, discovered *[]syntax.Expr, work *unfoldBudget) (syntax.Expr, bool) {
+func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.MatchExpr, scrutinee syntax.Expr, substitutions map[int]syntax.Expr, freshIDs map[int]int, facts *factBase, discovered *[]syntax.Expr, work *unfoldBudget) (syntax.Expr, bool) {
 	literal := c.knownArray(scrutinee, facts)
 	if literal == nil {
 		*discovered = append(*discovered, scrutinee)
@@ -1024,7 +1034,7 @@ func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.Matc
 		for _, element := range arm.Pattern.Elements {
 			switch element.Kind {
 			case syntax.VariablePattern:
-				if id, ok := bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
+				if id, ok := c.bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
 					branch[id] = literal.Elements[position].Value
 				}
 				position++
@@ -1037,7 +1047,7 @@ func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.Matc
 				if len(remaining) == 1 && remaining[0].Spread {
 					value = remaining[0].Value
 				}
-				if id, ok := bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
+				if id, ok := c.bindingInBody(definition.bindings, arm.Body, element.Binding.Name); ok {
 					branch[id] = value
 				}
 			default:
@@ -1050,25 +1060,10 @@ func (c *Checker) unfoldArrayMatch(definition unfoldFunction, match *syntax.Matc
 }
 
 // knownArray finds an array literal the facts equal to the scrutinee.
-func (c *Checker) knownArray(scrutinee syntax.Expr, facts []syntax.Expr) *syntax.Array {
-	converted := make([]syntax.Expr, len(facts))
-	for i, fact := range facts {
-		converted[i] = c.constructorTerms(fact)
-	}
-	var matched *syntax.Array
-	for _, fact := range converted {
-		if walkSyntaxUntil(fact, func(node syntax.Expr) bool {
-			candidate, ok := node.(*syntax.Array)
-			if !ok {
-				return false
-			}
-			if c.entailsWithoutUnfolding(&syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: candidate}, converted) {
-				matched = candidate
-				return true
-			}
-			return false
-		}) {
-			return matched
+func (c *Checker) knownArray(scrutinee syntax.Expr, base *factBase) *syntax.Array {
+	for _, candidate := range base.arrays {
+		if base.entails(&syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: candidate}) {
+			return candidate
 		}
 	}
 	return nil

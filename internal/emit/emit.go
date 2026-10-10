@@ -61,10 +61,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		w:                 newWriter(origin),
 		checked:           options.Checked,
 		checkInt:          options.CheckInt,
-		refined:           map[string]checker.RefinedType{},
-	}
-	for _, refined := range program.RefinedTypes {
-		e.refined[refined.Name] = refined
+		refinements:       program.Refinements,
 	}
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
@@ -82,7 +79,9 @@ type emitter struct {
 	intChecksUsed bool
 	// refined maps each refined type this module declares by name, so a checked
 	// build finds the predicate a refined parameter names.
-	refined map[string]checker.RefinedType
+	// refinements maps each refined type this module can name to its declaring
+	// module and predicate text (checker.Program.Refinements).
+	refinements map[string]checker.Refinement
 	// entryChecks holds the assertions the next blockBody writes before the body.
 	// blockBody takes them when it starts, so a nested body never sees them.
 	entryChecks []string

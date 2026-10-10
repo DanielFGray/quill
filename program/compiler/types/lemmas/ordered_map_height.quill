@@ -1,0 +1,172 @@
+-- Stored heights. heightOk (ordered_map.quill lemmas) says every node's stored height is
+-- one more than the larger child height. node computes the height, so every function
+-- that builds a tree through node keeps heightOk when the subtrees it joins have it.
+import "../../../../stdlib/ordered_map.quill" {
+  OrderedMap, MapEmpty, MapNode, height, node, maximum, rotateLeft, rotateRight,
+  rebalance, balanceLeft, balanceRight, insert, remove, removeRoot, takeMinimum, MapMinimum, Minimum
+}
+import "./ordered_map.quill" { heightOk }
+
+pub heightIntro : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<heightOk(node(left, key, value, right))>
+  requires heightOk(left) and heightOk(right)
+pub heightIntro = (left, key, value, right) -> proof
+
+pub heightParts : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<heightOk(left) and heightOk(right)>
+  requires heightOk(node(left, key, value, right))
+pub heightParts = (left, key, value, right) -> proof
+
+pub rotateLeftHeightOk : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<heightOk(rotateLeft(a, key, value, b, pivotKey, pivotValue, c))>
+  requires heightOk(a) and heightOk(b) and heightOk(c)
+pub rotateLeftHeightOk = (a, key, value, b, pivotKey, pivotValue, c) ->
+  let inner = heightIntro(a, key, value, b) in
+  let outer = heightIntro(node(a, key, value, b), pivotKey, pivotValue, c) in
+  proof
+
+pub rotateRightHeightOk : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<heightOk(rotateRight(a, pivotKey, pivotValue, b, key, value, c))>
+  requires heightOk(a) and heightOk(b) and heightOk(c)
+pub rotateRightHeightOk = (a, pivotKey, pivotValue, b, key, value, c) ->
+  let inner = heightIntro(b, key, value, c) in
+  let outer = heightIntro(a, pivotKey, pivotValue, node(b, key, value, c)) in
+  proof
+
+pub balanceRightHeightOk : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<heightOk(balanceRight(a, key, value, b, pivotKey, pivotValue, c))>
+  requires heightOk(a) and heightOk(b) and heightOk(c)
+pub balanceRightHeightOk = (a, key, value, b, pivotKey, pivotValue, c) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateLeftHeightOk(a, key, value, b, pivotKey, pivotValue, c) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb } ->
+      if height(c) >= height(b) then
+        let rotated = rotateLeftHeightOk(a, key, value, b, pivotKey, pivotValue, c) in
+        proof
+      else
+        let parts = heightParts(ba, middleKey, middleValue, bb) in
+        let left = heightIntro(a, key, value, ba) in
+        let right = heightIntro(bb, pivotKey, pivotValue, c) in
+        let whole = heightIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+        proof
+  }
+
+pub balanceLeftHeightOk : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<heightOk(balanceLeft(a, pivotKey, pivotValue, b, key, value, c))>
+  requires heightOk(a) and heightOk(b) and heightOk(c)
+pub balanceLeftHeightOk = (a, pivotKey, pivotValue, b, key, value, c) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateRightHeightOk(a, pivotKey, pivotValue, b, key, value, c) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb } ->
+      if height(a) >= height(b) then
+        let rotated = rotateRightHeightOk(a, pivotKey, pivotValue, b, key, value, c) in
+        proof
+      else
+        let parts = heightParts(ba, middleKey, middleValue, bb) in
+        let left = heightIntro(a, pivotKey, pivotValue, ba) in
+        let right = heightIntro(bb, key, value, c) in
+        let whole = heightIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+        proof
+  }
+
+pub rebalanceHeightOk : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<heightOk(rebalance(left, key, value, right))>
+  requires heightOk(left) and heightOk(right)
+pub rebalanceHeightOk = (left, key, value, right) ->
+  match left {
+    MapEmpty -> match right {
+      MapEmpty -> let whole = heightIntro(left, key, value, right) in proof,
+      MapNode { left: b, key: pivotKey, value: pivotValue, right: c } ->
+        if height(right) > 1 then
+          let parts = heightParts(b, pivotKey, pivotValue, c) in
+          let rotated = balanceRightHeightOk(MapEmpty, key, value, b, pivotKey, pivotValue, c) in
+          proof
+        else let whole = heightIntro(left, key, value, right) in proof
+    },
+    MapNode { left: a, key: pivotKey, value: pivotValue, right: b } ->
+      if height(left) > height(right) + 1 then
+        let parts = heightParts(a, pivotKey, pivotValue, b) in
+        let rotated = balanceLeftHeightOk(a, pivotKey, pivotValue, b, key, value, right) in
+        proof
+      else match right {
+        MapEmpty -> let whole = heightIntro(left, key, value, right) in proof,
+        MapNode { left: rb, key: rightKey, value: rightValue, right: rc } ->
+          if height(right) > height(left) + 1 then
+            let parts = heightParts(rb, rightKey, rightValue, rc) in
+            let rotated = balanceRightHeightOk(left, key, value, rb, rightKey, rightValue, rc) in
+            proof
+          else let whole = heightIntro(left, key, value, right) in proof
+      }
+  }
+
+pub insertHeightOk : (map: OrderedMap<v>, key: int, value: v) -> Proof<heightOk(insert(map, key, value))>
+  requires heightOk(map)
+pub let rec insertHeightOk = (map, key, value) ->
+  match map {
+    MapEmpty -> let whole = heightIntro(MapEmpty, key, value, MapEmpty) in proof,
+    MapNode { left: left, key: rootKey, value: rootValue, right: right } ->
+      let parts = heightParts(left, rootKey, rootValue, right) in
+      if key == rootKey then
+        let whole = heightIntro(left, key, value, right) in
+        proof
+      else if key < rootKey then
+        let inserted = insertHeightOk(left, key, value) in
+        let balanced = rebalanceHeightOk(insert(left, key, value), rootKey, rootValue, right) in
+        proof
+      else
+        let inserted = insertHeightOk(right, key, value) in
+        let balanced = rebalanceHeightOk(left, rootKey, rootValue, insert(right, key, value)) in
+        proof
+  }
+
+-- The tree left after the minimum is taken out.
+pub minimumRest = taken -> match taken {
+  Minimum { rest: rest } -> rest
+}
+
+pub takeMinimumHeightOk : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<heightOk(minimumRest(takeMinimum(left, key, value, right)))>
+  requires heightOk(left) and heightOk(right)
+pub let rec takeMinimumHeightOk = (left, key, value, right) ->
+  match left {
+    MapEmpty -> proof,
+    MapNode { left: a, key: childKey, value: childValue, right: b } ->
+      let parts = heightParts(a, childKey, childValue, b) in
+      let inner = takeMinimumHeightOk(a, childKey, childValue, b) in
+      match takeMinimum(a, childKey, childValue, b) {
+        Minimum { key: firstKey, value: firstValue, rest: rest } ->
+          let balanced = rebalanceHeightOk(rest, key, value, right) in
+          proof
+      }
+  }
+
+pub removeRootHeightOk : (left: OrderedMap<v>, right: OrderedMap<v>) -> Proof<heightOk(removeRoot(left, right))>
+  requires heightOk(left) and heightOk(right)
+pub removeRootHeightOk = (left, right) ->
+  match right {
+    MapEmpty -> proof,
+    MapNode { left: a, key: key, value: value, right: b } ->
+      let parts = heightParts(a, key, value, b) in
+      let inner = takeMinimumHeightOk(a, key, value, b) in
+      match takeMinimum(a, key, value, b) {
+        Minimum { key: nextKey, value: nextValue, rest: rest } ->
+          let balanced = rebalanceHeightOk(left, nextKey, nextValue, rest) in
+          proof
+      }
+  }
+
+pub removeHeightOk : (map: OrderedMap<v>, key: int) -> Proof<heightOk(remove(map, key))>
+  requires heightOk(map)
+pub let rec removeHeightOk = (map, key) ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: left, key: rootKey, value: rootValue, right: right } ->
+      let parts = heightParts(left, rootKey, rootValue, right) in
+      if key == rootKey then
+        let rooted = removeRootHeightOk(left, right) in
+        proof
+      else if key < rootKey then
+        let removed = removeHeightOk(left, key) in
+        let balanced = rebalanceHeightOk(remove(left, key), rootKey, rootValue, right) in
+        proof
+      else
+        let removed = removeHeightOk(right, key) in
+        let balanced = rebalanceHeightOk(left, rootKey, rootValue, remove(right, key)) in
+        proof
+  }

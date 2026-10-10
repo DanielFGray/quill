@@ -16,6 +16,8 @@
 # The keys are per-file stable: the test seeds each corpus file's edits from its
 # cleaned path (fileSeed in fuzz_parse_test.go). Re-pin this list only when the
 # sampling itself changes, and review each new key.
+../../program/compiler/types/lemmas/ordered_map_lookup.quill:74 insert -> line 93 (P45 Paren)
+../../program/compiler/types/lemmas/ordered_map_order.quill:15 insert -> line 21 (P52 Array)
 ../../program/compiler/types/recursion_probes.quill:51 insert -> line 54 (P45 Paren)
 ../../program/geometry/seed.quill:76 insert -> line 90 (P52 Array)
 ../../program/geometry/tiling.quill:133 insert -> line 139 (P45 Paren)

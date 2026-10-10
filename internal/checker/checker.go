@@ -278,18 +278,30 @@ type Program struct {
 	Foreign       []ForeignBinding // every `import foreign` member, in source order
 	DefaultLayers []Layer
 	HostServices  []HostService
-	// RefinedTypes are the named refined types the emitter writes a `check`
-	// function for, in declaration order.
+	// RefinedTypes are the named refined types this module declares. The emitter
+	// writes a `check` function for each, in declaration order.
 	RefinedTypes []RefinedType
+	// Refinements maps every refined type this module can name, declared here or
+	// imported, to its declaring module and predicate. A check that a module calls
+	// for a type it imports goes through an import of the declaring module, so the
+	// predicate is emitted once, where it is declared.
+	Refinements map[string]Refinement
 }
 
-// RefinedType is one named refined type handed to the emitter: its name, its
+// RefinedType is one named refined type this module declares: its name, its
 // base, and the predicate already checked with the binder bound to the base.
 type RefinedType struct {
 	Name      string
 	Base      types.Type
 	Binder    string
 	Predicate Expr // checked predicate, binder as a free name
+}
+
+// Refinement is one refined type a module can name: the module that declares it,
+// and its predicate as written there.
+type Refinement struct {
+	Module string
+	Text   string
 }
 
 // CheckedImplementation contains method bodies after type checking and
@@ -475,6 +487,7 @@ type Checker struct {
 	verifiedUnfolding   map[DeclarationID]unfoldFunction
 	unfoldTypes         map[DeclarationID]types.Type
 	unfoldNameIDs       map[string]DeclarationID
+	bodyBindings        map[bodyName]int
 	unfoldingEnabled    bool
 	checkingTermination bool
 	// readingPredicate is set while a signature predicate is checked as an
@@ -510,7 +523,10 @@ type refinementInfo struct {
 	binder    string
 	predicate syntax.Expr
 	checked   Expr // predicate checked with the binder bound to the base
-	span      syntax.Span
+	// text is the predicate as written. An importing module reads it here, since
+	// the predicate's span is offsets into the declaring module's source.
+	text string
+	span syntax.Span
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
@@ -912,11 +928,7 @@ func (c *Checker) sourceSlice(span syntax.Span) string {
 // predicateText prints one named refined type's predicate from its source
 // span, which the refinement table holds keyed by the type's name.
 func (c *Checker) predicateText(name string) string {
-	info, ok := c.refinements[name]
-	if !ok || info.predicate == nil {
-		return ""
-	}
-	return c.sourceSlice(info.predicate.Info().Span)
+	return c.refinements[name].text
 }
 
 // refinementMessage names the refined type, its predicate and the check escape:
@@ -2155,11 +2167,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 			base := c.expandAliases(d.Base)
-			refined := types.Refined{Name: d.Name, Base: base}
-			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, span: d.Span}
-			c.env[d.Name] = types.Record(types.Row(
-				types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{refined}})},
-			))
+			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span}
+			c.env[d.Name] = refinedNamespace(d.Name, base)
 		case *syntax.ValueDecl:
 			c.declare(d.Name, d.Span, origin)
 			if d.Type != nil {
@@ -2405,7 +2414,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, makeUnion(names, cases, tail))
 	}
-	program := &Program{ModulePath: c.file, Implementations: implementations, Foreign: c.resolvedForeign()}
+	program := &Program{ModulePath: c.file, Implementations: implementations, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}}
 	for _, d := range file.Declarations {
 		refined, ok := d.(*syntax.RefinedDecl)
 		if !ok {
@@ -2416,6 +2425,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.resolveTypes(info.checked)
 		}
 		program.RefinedTypes = append(program.RefinedTypes, RefinedType{Name: refined.Name, Base: info.base, Binder: info.binder, Predicate: info.checked})
+		program.Refinements[refined.Name] = Refinement{Module: c.file, Text: info.text}
 	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
@@ -3701,27 +3711,29 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 }
 
 // headName is the label an err's error row takes for its argument's resolved
-// type: the type's own name when it has one, and "unknown" when it does not
-// (a primitive, a bare variable, a record). "unknown" is what a syntax match
-// produced before the type-driven rule, so it keeps `err("x")` and `err(1)`.
+// type: the type's own name, or a bare variable's binding name. Types without a
+// name (a primitive or record) keep "unknown", as syntax matching did before the
+// type-driven rule.
 func headName(t types.Type) string {
 	switch t := t.(type) {
 	case types.Apply:
 		return t.Con.Name
 	case types.Refined:
 		return t.Name
+	case types.Var:
+		if separator := strings.LastIndexByte(t.Name, '/'); separator >= 0 {
+			return t.Name[separator+1:]
+		}
+		return t.Name
 	}
 	return "unknown"
 }
 
-// caseLabel names a row case for matching: the stored label, or the name of the
-// value when the label was deferred because the value is a type variable
-// (design.md#proof-values).
+// caseLabel names a row case for matching from its current value type. A variable
+// case keeps its binding name while unresolved, then takes the type's name if
+// unification resolves it to a constructor (design.md#one-row-variable-per-union).
 func caseLabel(row types.RowCase) string {
-	if row.Label == "unknown" {
-		return headName(row.Value())
-	}
-	return row.Label
+	return headName(row.Value())
 }
 
 func findCase(row types.Type, label string) (types.Type, bool) {

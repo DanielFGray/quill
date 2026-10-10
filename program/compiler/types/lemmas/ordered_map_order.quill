@@ -1,0 +1,195 @@
+-- Ordering laws for the ordered map's running functions (stdlib/ordered_map.quill).
+-- The invariant is isBst (ordered_map.quill lemmas): every key in a left subtree is
+-- below its node's key, every key in a right subtree is above it, recursively.
+-- Rotation and rebalance keep it when the input is ordered and the child heights
+-- are stored correctly (heightOk), which the match arms need to name a child's shape.
+import "../../../../stdlib/ordered_map.quill" {
+  OrderedMap, MapEmpty, MapNode, height, node, maximum, rotateLeft, rotateRight,
+  rebalance, balanceLeft, balanceRight
+}
+import "./ordered_map.quill" { allLess, allGreater, isBst, heightOk, bstNode, lessNode, greaterNode }
+
+pub let rec lessWeaken : (map: OrderedMap<v>, bound: int, wider: int) -> Proof<allLess(map, wider)>
+  requires allLess(map, bound) and bound <= wider
+  = (map, bound, wider) ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: l, right: r } ->
+      let left = lessWeaken(l, bound, wider) in
+      let right = lessWeaken(r, bound, wider) in
+      proof
+  }
+
+pub let rec greaterWeaken : (map: OrderedMap<v>, bound: int, wider: int) -> Proof<allGreater(map, wider)>
+  requires allGreater(map, bound) and wider <= bound
+  = (map, bound, wider) ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: l, right: r } ->
+      let left = greaterWeaken(l, bound, wider) in
+      let right = greaterWeaken(r, bound, wider) in
+      proof
+  }
+
+-- The converse of lessNode, greaterNode and bstNode: a node is ordered when its parts are.
+pub lessIntro : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, bound: int) -> Proof<allLess(node(left, key, value, right), bound)>
+  requires key < bound and allLess(left, bound) and allLess(right, bound)
+pub lessIntro = (left, key, value, right, bound) -> proof
+
+pub greaterIntro : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, bound: int) -> Proof<allGreater(node(left, key, value, right), bound)>
+  requires bound < key and allGreater(left, bound) and allGreater(right, bound)
+pub greaterIntro = (left, key, value, right, bound) -> proof
+
+pub bstIntro : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<isBst(node(left, key, value, right))>
+  requires allLess(left, key) and allGreater(right, key) and isBst(left) and isBst(right)
+pub bstIntro = (left, key, value, right) -> proof
+
+pub rotateLeftBst : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isBst(rotateLeft(a, key, value, b, pivotKey, pivotValue, c))>
+  requires isBst(node(a, key, value, node(b, pivotKey, pivotValue, c)))
+pub rotateLeftBst = (a, key, value, b, pivotKey, pivotValue, c) ->
+  let whole = bstNode(a, key, value, node(b, pivotKey, pivotValue, c)) in
+  let inner = bstNode(b, pivotKey, pivotValue, c) in
+  let upper = greaterNode(b, pivotKey, pivotValue, c, key) in
+  let wide = lessWeaken(a, key, pivotKey) in
+  let lower = lessIntro(a, key, value, b, pivotKey) in
+  let left = bstIntro(a, key, value, b) in
+  let result = bstIntro(node(a, key, value, b), pivotKey, pivotValue, c) in
+  proof
+
+pub rotateRightBst : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isBst(rotateRight(a, pivotKey, pivotValue, b, key, value, c))>
+  requires isBst(node(node(a, pivotKey, pivotValue, b), key, value, c))
+pub rotateRightBst = (a, pivotKey, pivotValue, b, key, value, c) ->
+  let whole = bstNode(node(a, pivotKey, pivotValue, b), key, value, c) in
+  let inner = bstNode(a, pivotKey, pivotValue, b) in
+  let lower = lessNode(a, pivotKey, pivotValue, b, key) in
+  let wide = greaterWeaken(c, key, pivotKey) in
+  let upper = greaterIntro(b, key, value, c, pivotKey) in
+  let right = bstIntro(b, key, value, c) in
+  let result = bstIntro(a, pivotKey, pivotValue, node(b, key, value, c)) in
+  proof
+
+-- The double rotation's two halves are proved apart so each entailment stays small.
+pub doubleLeftLeft : (a: OrderedMap<v>, key: int, value: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isBst(node(a, key, value, ba)) and allLess(node(a, key, value, ba), middleKey)>
+  requires isBst(node(a, key, value, node(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c)))
+pub doubleLeftLeft = (a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) ->
+  let whole = bstNode(a, key, value, node(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c)) in
+  let inner = bstNode(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c) in
+  let upper = greaterNode(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c, key) in
+  let mid = bstNode(ba, middleKey, middleValue, bb) in
+  let above = greaterNode(ba, middleKey, middleValue, bb, key) in
+  let leftBelow = lessWeaken(a, key, middleKey) in
+  let left = bstIntro(a, key, value, ba) in
+  let lessRoot = lessIntro(a, key, value, ba, middleKey) in
+  proof
+
+pub doubleLeftRight : (a: OrderedMap<v>, key: int, value: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isBst(node(bb, pivotKey, pivotValue, c)) and allGreater(node(bb, pivotKey, pivotValue, c), middleKey)>
+  requires isBst(node(a, key, value, node(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c)))
+pub doubleLeftRight = (a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) ->
+  let whole = bstNode(a, key, value, node(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c)) in
+  let inner = bstNode(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c) in
+  let mid = bstNode(ba, middleKey, middleValue, bb) in
+  let below = lessNode(ba, middleKey, middleValue, bb, pivotKey) in
+  let rightAbove = greaterWeaken(c, pivotKey, middleKey) in
+  let right = bstIntro(bb, pivotKey, pivotValue, c) in
+  let greaterRoot = greaterIntro(bb, pivotKey, pivotValue, c, middleKey) in
+  proof
+
+pub doubleLeftBst : (a: OrderedMap<v>, key: int, value: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isBst(node(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)))>
+  requires isBst(node(a, key, value, node(node(ba, middleKey, middleValue, bb), pivotKey, pivotValue, c)))
+pub doubleLeftBst = (a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) ->
+  let leftPart = doubleLeftLeft(a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) in
+  let rightPart = doubleLeftRight(a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) in
+  let result = bstIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+  proof
+
+pub doubleRightLeft : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isBst(node(a, pivotKey, pivotValue, ba)) and allLess(node(a, pivotKey, pivotValue, ba), middleKey)>
+  requires isBst(node(node(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)), key, value, c))
+pub doubleRightLeft = (a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) ->
+  let whole = bstNode(node(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)), key, value, c) in
+  let inner = bstNode(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)) in
+  let mid = bstNode(ba, middleKey, middleValue, bb) in
+  let above = greaterNode(ba, middleKey, middleValue, bb, pivotKey) in
+  let leftBelow = lessWeaken(a, pivotKey, middleKey) in
+  let left = bstIntro(a, pivotKey, pivotValue, ba) in
+  let lessRoot = lessIntro(a, pivotKey, pivotValue, ba, middleKey) in
+  proof
+
+pub doubleRightRight : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isBst(node(bb, key, value, c)) and allGreater(node(bb, key, value, c), middleKey)>
+  requires isBst(node(node(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)), key, value, c))
+pub doubleRightRight = (a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) ->
+  let whole = bstNode(node(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)), key, value, c) in
+  let inner = bstNode(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)) in
+  let mid = bstNode(ba, middleKey, middleValue, bb) in
+  let lower = lessNode(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb), key) in
+  let middleBelow = lessNode(ba, middleKey, middleValue, bb, key) in
+  let rightAbove = greaterWeaken(c, key, middleKey) in
+  let right = bstIntro(bb, key, value, c) in
+  let greaterRoot = greaterIntro(bb, key, value, c, middleKey) in
+  proof
+
+pub doubleRightBst : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, ba: OrderedMap<v>, middleKey: int, middleValue: v, bb: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isBst(node(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)))>
+  requires isBst(node(node(a, pivotKey, pivotValue, node(ba, middleKey, middleValue, bb)), key, value, c))
+pub doubleRightBst = (a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) ->
+  let leftPart = doubleRightLeft(a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) in
+  let rightPart = doubleRightRight(a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) in
+  let result = bstIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+  proof
+
+pub balanceRightBst : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isBst(balanceRight(a, key, value, b, pivotKey, pivotValue, c))>
+  requires isBst(node(a, key, value, node(b, pivotKey, pivotValue, c))) and heightOk(b)
+pub balanceRightBst = (a, key, value, b, pivotKey, pivotValue, c) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateLeftBst(a, key, value, b, pivotKey, pivotValue, c) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(c) >= height(b) then
+        let rotated = rotateLeftBst(a, key, value, b, pivotKey, pivotValue, c) in
+        proof
+      else
+        let rotated = doubleLeftBst(a, key, value, ba, middleKey, middleValue, bb, pivotKey, pivotValue, c) in
+        proof
+  }
+
+pub balanceLeftBst : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isBst(balanceLeft(a, pivotKey, pivotValue, b, key, value, c))>
+  requires isBst(node(node(a, pivotKey, pivotValue, b), key, value, c)) and heightOk(b)
+pub balanceLeftBst = (a, pivotKey, pivotValue, b, key, value, c) ->
+  match b {
+    MapEmpty ->
+      let rotated = rotateRightBst(a, pivotKey, pivotValue, b, key, value, c) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(a) >= height(b) then
+        let rotated = rotateRightBst(a, pivotKey, pivotValue, b, key, value, c) in
+        proof
+      else
+        let rotated = doubleRightBst(a, pivotKey, pivotValue, ba, middleKey, middleValue, bb, key, value, c) in
+        proof
+  }
+
+-- Rebalancing keeps the ordering. The inputs are ordered and carry correct heights.
+pub rebalanceBst : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<isBst(rebalance(left, key, value, right))>
+  requires isBst(node(left, key, value, right)) and heightOk(left) and heightOk(right)
+pub rebalanceBst = (left, key, value, right) ->
+  match left {
+    MapEmpty -> match right {
+      MapEmpty -> proof,
+      MapNode { left: b, key: pivotKey, value: pivotValue, right: c, height: pivotHeight } ->
+        if height(right) > 1 then
+          let rotated = balanceRightBst(MapEmpty, key, value, b, pivotKey, pivotValue, c) in
+          proof
+        else proof
+    },
+    MapNode { left: a, key: pivotKey, value: pivotValue, right: b, height: leftHeight } ->
+      if height(left) > height(right) + 1 then
+        let rotated = balanceLeftBst(a, pivotKey, pivotValue, b, key, value, right) in
+        proof
+      else match right {
+        MapEmpty -> proof,
+        MapNode { left: rb, key: rightKey, value: rightValue, right: rc, height: rightHeight } ->
+          if height(right) > height(left) + 1 then
+            let rotated = balanceRightBst(left, key, value, rb, rightKey, rightValue, rc) in
+            proof
+          else proof
+      }
+  }

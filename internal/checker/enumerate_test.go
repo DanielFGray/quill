@@ -80,6 +80,8 @@ func TestEnumerateIllTypedDeclaredSites(t *testing.T) {
 			choices = choices[:40]
 		}
 		moduleSet := enumerateDependencies(file, accepted)
+		// A variant changes one file; its imports check once for all its variants.
+		cache := &ModuleCache{}
 		for _, attempt := range choices {
 			variants++
 			span := attempt.site.span
@@ -97,7 +99,7 @@ func TestEnumerateIllTypedDeclaredSites(t *testing.T) {
 					break
 				}
 			}
-			_, checkErrors := CheckAll(variantFiles)
+			_, checkErrors := CheckAllCached(cache, variantFiles)
 			if len(checkErrors) != 0 {
 				rejected++
 				local := false
@@ -571,6 +573,13 @@ func enumerateCorpus(t *testing.T) ([]*syntax.File, []*syntax.File, error) {
 			files = append(files, file)
 		}
 	}
+	// A file imports modules outside the walked directories, such as the standard
+	// library; the loader finds them as `quill check` does.
+	imported, err := modulepath.LoadMissing(files)
+	if err != nil {
+		return nil, nil, err
+	}
+	files = append(files, imported...)
 	_, diagnostics := CheckAll(files)
 	bad := map[string]bool{}
 	for _, diagnostic := range diagnostics {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 )
 
@@ -69,7 +70,13 @@ func TestEmitCorpusMetrics(t *testing.T) {
 			}
 			continue
 		}
-		program, diagnostics := checker.Check(file)
+		// The module checks with the modules it imports, as `quill check` checks it.
+		files, err := modulepath.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		programs, diagnostics := checker.CheckAll(files)
+		program := programs[filepath.Clean(file.Name)]
 		if len(diagnostics) != 0 {
 			skipped++
 			if strings.HasPrefix(filepath.Base(path), "emit-") {

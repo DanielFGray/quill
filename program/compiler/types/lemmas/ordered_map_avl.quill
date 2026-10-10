@@ -1,0 +1,176 @@
+-- The AVL bound: the stored heights of a node's two children differ by at most one.
+-- Rebalancing receives children that differ by at most two, as an insert or a remove
+-- leaves them, and restores the bound. Heights are stored fields, so a lemma that needs
+-- a computed height requires heightOk (ordered_map.quill lemmas).
+import "../../../../stdlib/ordered_map.quill" {
+  OrderedMap, MapEmpty, MapNode, height, node, maximum, rotateLeft, rotateRight,
+  rebalance, balanceLeft, balanceRight
+}
+import "./ordered_map.quill" { heightOk }
+import "./ordered_map_height.quill" { heightParts }
+
+pub let rec isAvl = map -> match map {
+  MapEmpty -> true,
+  MapNode { left: left, right: right } -> height(left) <= height(right) + 1 and height(right) <= height(left) + 1 and isAvl(left) and isAvl(right)
+}
+
+pub avlIntro : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<isAvl(node(left, key, value, right))>
+  requires height(left) <= height(right) + 1 and height(right) <= height(left) + 1 and isAvl(left) and isAvl(right)
+pub avlIntro = (left, key, value, right) -> proof
+
+pub avlParts : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<height(left) <= height(right) + 1 and height(right) <= height(left) + 1 and isAvl(left) and isAvl(right)>
+  requires isAvl(node(left, key, value, right))
+pub avlParts = (left, key, value, right) -> proof
+
+-- A stored height is never negative.
+pub heightNonNegative : (map: OrderedMap<v>) -> Proof<0 <= height(map)>
+  requires heightOk(map)
+pub let rec heightNonNegative = map ->
+  match map {
+    MapEmpty -> proof,
+    MapNode { left: left, right: right } ->
+      let l = heightNonNegative(left) in
+      let r = heightNonNegative(right) in
+      if height(left) < height(right) then proof else proof
+  }
+
+-- A node is one taller than its taller child. The first two lemmas say which child it is,
+-- the others bound it from below and above without choosing.
+pub nodeHeightRight : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<height(node(left, key, value, right)) == height(right) + 1>
+  requires height(left) <= height(right)
+pub nodeHeightRight = (left, key, value, right) -> if height(left) < height(right) then proof else proof
+
+pub nodeHeightLeft : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<height(node(left, key, value, right)) == height(left) + 1>
+  requires height(right) <= height(left)
+pub nodeHeightLeft = (left, key, value, right) -> if height(left) < height(right) then proof else proof
+
+pub nodeHeightLower : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>) -> Proof<height(left) + 1 <= height(node(left, key, value, right)) and height(right) + 1 <= height(node(left, key, value, right))>
+pub nodeHeightLower = (left, key, value, right) -> if height(left) < height(right) then proof else proof
+
+pub nodeHeightUpper : (left: OrderedMap<v>, key: int, value: v, right: OrderedMap<v>, limit: int) -> Proof<height(node(left, key, value, right)) <= limit>
+  requires height(left) + 1 <= limit and height(right) + 1 <= limit
+pub nodeHeightUpper = (left, key, value, right, limit) -> if height(left) < height(right) then proof else proof
+
+-- The right subtree is two taller than the left. One rotation, or two when the
+-- right child's inner subtree is the taller one, restores the bound, and the result
+-- is as tall as the right subtree or one taller.
+pub balanceRightAvl : (a: OrderedMap<v>, key: int, value: v, b: OrderedMap<v>, pivotKey: int, pivotValue: v, c: OrderedMap<v>) -> Proof<isAvl(balanceRight(a, key, value, b, pivotKey, pivotValue, c)) and height(a) + 2 <= height(balanceRight(a, key, value, b, pivotKey, pivotValue, c)) and height(balanceRight(a, key, value, b, pivotKey, pivotValue, c)) <= height(a) + 3>
+  requires isAvl(a) and isAvl(node(b, pivotKey, pivotValue, c)) and heightOk(a) and heightOk(b) and heightOk(c) and height(node(b, pivotKey, pivotValue, c)) == height(a) + 2
+pub balanceRightAvl = (a, key, value, b, pivotKey, pivotValue, c) ->
+  let outer = avlParts(b, pivotKey, pivotValue, c) in
+  let ha = heightNonNegative(a) in
+  let hb = heightNonNegative(b) in
+  let hc = heightNonNegative(c) in
+  match b {
+    MapEmpty ->
+      let rightHeight = nodeHeightRight(b, pivotKey, pivotValue, c) in
+      let inner = avlIntro(a, key, value, b) in
+      let innerHeight = nodeHeightRight(a, key, value, b) in
+      let whole = avlIntro(node(a, key, value, b), pivotKey, pivotValue, c) in
+      let top = nodeHeightRight(node(a, key, value, b), pivotKey, pivotValue, c) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(c) >= height(b) then
+        let rightHeight = nodeHeightRight(b, pivotKey, pivotValue, c) in
+        let inner = avlIntro(a, key, value, b) in
+        let innerHeight = nodeHeightRight(a, key, value, b) in
+        let whole = avlIntro(node(a, key, value, b), pivotKey, pivotValue, c) in
+        if height(node(a, key, value, b)) <= height(c) then
+          let top = nodeHeightRight(node(a, key, value, b), pivotKey, pivotValue, c) in
+          proof
+        else
+          let top = nodeHeightLeft(node(a, key, value, b), pivotKey, pivotValue, c) in
+          proof
+      else
+        let rightHeight = nodeHeightLeft(b, pivotKey, pivotValue, c) in
+        let middle = avlParts(ba, middleKey, middleValue, bb) in
+        let kids = nodeHeightLower(ba, middleKey, middleValue, bb) in
+        let ordered = heightParts(ba, middleKey, middleValue, bb) in
+        let hba = heightNonNegative(ba) in
+        let hbb = heightNonNegative(bb) in
+        if height(bb) < height(ba) then
+          let middleHeightIs = nodeHeightLeft(ba, middleKey, middleValue, bb) in
+          let left = avlIntro(a, key, value, ba) in
+          let right = avlIntro(bb, pivotKey, pivotValue, c) in
+          let leftLower = nodeHeightLower(a, key, value, ba) in
+          let leftUpper = nodeHeightUpper(a, key, value, ba, height(a) + 1) in
+          let rightLower = nodeHeightLower(bb, pivotKey, pivotValue, c) in
+          let rightUpper = nodeHeightUpper(bb, pivotKey, pivotValue, c, height(a) + 1) in
+          let whole = avlIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+          let topLower = nodeHeightLower(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+          let topUpper = nodeHeightUpper(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c), height(a) + 2) in
+          proof
+        else
+          let middleHeightIs = nodeHeightRight(ba, middleKey, middleValue, bb) in
+          let left = avlIntro(a, key, value, ba) in
+          let right = avlIntro(bb, pivotKey, pivotValue, c) in
+          let leftLower = nodeHeightLower(a, key, value, ba) in
+          let leftUpper = nodeHeightUpper(a, key, value, ba, height(a) + 1) in
+          let rightLower = nodeHeightLower(bb, pivotKey, pivotValue, c) in
+          let rightUpper = nodeHeightUpper(bb, pivotKey, pivotValue, c, height(a) + 1) in
+          let whole = avlIntro(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+          let topLower = nodeHeightLower(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c)) in
+          let topUpper = nodeHeightUpper(node(a, key, value, ba), middleKey, middleValue, node(bb, pivotKey, pivotValue, c), height(a) + 2) in
+          proof
+  }
+
+-- The mirror of balanceRightAvl: the left subtree is two taller than the right.
+pub balanceLeftAvl : (a: OrderedMap<v>, pivotKey: int, pivotValue: v, b: OrderedMap<v>, key: int, value: v, c: OrderedMap<v>) -> Proof<isAvl(balanceLeft(a, pivotKey, pivotValue, b, key, value, c)) and height(c) + 2 <= height(balanceLeft(a, pivotKey, pivotValue, b, key, value, c)) and height(balanceLeft(a, pivotKey, pivotValue, b, key, value, c)) <= height(c) + 3>
+  requires isAvl(node(a, pivotKey, pivotValue, b)) and isAvl(c) and heightOk(a) and heightOk(b) and heightOk(c) and height(node(a, pivotKey, pivotValue, b)) == height(c) + 2
+pub balanceLeftAvl = (a, pivotKey, pivotValue, b, key, value, c) ->
+  let outer = avlParts(a, pivotKey, pivotValue, b) in
+  let ha = heightNonNegative(a) in
+  let hb = heightNonNegative(b) in
+  let hc = heightNonNegative(c) in
+  match b {
+    MapEmpty ->
+      let leftHeight = nodeHeightLeft(a, pivotKey, pivotValue, b) in
+      let inner = avlIntro(b, key, value, c) in
+      let innerHeight = nodeHeightRight(b, key, value, c) in
+      let whole = avlIntro(a, pivotKey, pivotValue, node(b, key, value, c)) in
+      let top = nodeHeightRight(a, pivotKey, pivotValue, node(b, key, value, c)) in
+      proof,
+    MapNode { left: ba, key: middleKey, value: middleValue, right: bb, height: middleHeight } ->
+      if height(a) >= height(b) then
+        let leftHeight = nodeHeightLeft(a, pivotKey, pivotValue, b) in
+        let inner = avlIntro(b, key, value, c) in
+        let innerHeight = nodeHeightLeft(b, key, value, c) in
+        let whole = avlIntro(a, pivotKey, pivotValue, node(b, key, value, c)) in
+        if height(a) <= height(node(b, key, value, c)) then
+          let top = nodeHeightRight(a, pivotKey, pivotValue, node(b, key, value, c)) in
+          proof
+        else
+          let top = nodeHeightLeft(a, pivotKey, pivotValue, node(b, key, value, c)) in
+          proof
+      else
+        let leftHeight = nodeHeightRight(a, pivotKey, pivotValue, b) in
+        let middle = avlParts(ba, middleKey, middleValue, bb) in
+        let kids = nodeHeightLower(ba, middleKey, middleValue, bb) in
+        let ordered = heightParts(ba, middleKey, middleValue, bb) in
+        let hba = heightNonNegative(ba) in
+        let hbb = heightNonNegative(bb) in
+        if height(bb) < height(ba) then
+          let middleHeightIs = nodeHeightLeft(ba, middleKey, middleValue, bb) in
+          let left = avlIntro(a, pivotKey, pivotValue, ba) in
+          let right = avlIntro(bb, key, value, c) in
+          let leftLower = nodeHeightLower(a, pivotKey, pivotValue, ba) in
+          let leftUpper = nodeHeightUpper(a, pivotKey, pivotValue, ba, height(c) + 1) in
+          let rightLower = nodeHeightLower(bb, key, value, c) in
+          let rightUpper = nodeHeightUpper(bb, key, value, c, height(c) + 1) in
+          let whole = avlIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+          let topLower = nodeHeightLower(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+          let topUpper = nodeHeightUpper(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c), height(c) + 2) in
+          proof
+        else
+          let middleHeightIs = nodeHeightRight(ba, middleKey, middleValue, bb) in
+          let left = avlIntro(a, pivotKey, pivotValue, ba) in
+          let right = avlIntro(bb, key, value, c) in
+          let leftLower = nodeHeightLower(a, pivotKey, pivotValue, ba) in
+          let leftUpper = nodeHeightUpper(a, pivotKey, pivotValue, ba, height(c) + 1) in
+          let rightLower = nodeHeightLower(bb, key, value, c) in
+          let rightUpper = nodeHeightUpper(bb, key, value, c, height(c) + 1) in
+          let whole = avlIntro(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+          let topLower = nodeHeightLower(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c)) in
+          let topUpper = nodeHeightUpper(node(a, pivotKey, pivotValue, ba), middleKey, middleValue, node(bb, key, value, c), height(c) + 2) in
+          proof
+  }
