@@ -2213,20 +2213,43 @@ func (p *parser) checkAnnotations() {
 	}
 }
 
-// Recovery uses a later declaration head at the original indentation to avoid
-// treating fields and inner bindings as independent top-level declarations.
+// recover resumes at a later declaration head that starts a line at or left of the
+// failed declaration's column. A head inside a bracket the failed declaration left
+// open is not a declaration: the bracket's contents are fields, arms or inner
+// bindings. So the depth is counted from the declaration's first token, and a head
+// counts only at depth zero, like rustc's parser skips a balanced block when it
+// recovers (https://rustc-dev-guide.rust-lang.org/the-parser.html).
 func (p *parser) recover(start int) {
 	anchor := p.tokens[start].Span.Start
 	if p.pos <= start {
 		p.pos = start + 1
 	}
+	depth := 0
+	for i := start; i < p.pos; i++ {
+		depth = bracketDepth(depth, p.tokens[i].Kind)
+	}
 	for p.token().Kind != EOF {
-		start := p.token().Span.Start
-		if start.Line > anchor.Line && start.Column <= anchor.Column && p.declarationHead() {
+		tok := p.token()
+		if depth == 0 && tok.Span.Start.Line > anchor.Line && tok.Span.Start.Column <= anchor.Column && p.declarationHead() {
 			return
 		}
+		depth = bracketDepth(depth, tok.Kind)
 		p.pos++
 	}
+}
+
+// bracketDepth is the open-bracket depth after a token of kind. An unmatched
+// closer leaves the depth at zero, so a stray closer cannot hide later heads.
+func bracketDepth(depth int, kind Kind) int {
+	switch kind {
+	case LParen, LBrace, LBracket:
+		return depth + 1
+	case RParen, RBrace, RBracket:
+		if depth > 0 {
+			return depth - 1
+		}
+	}
+	return depth
 }
 
 func (p *parser) declarationHead() bool {

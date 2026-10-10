@@ -12,20 +12,9 @@
 # Only a recovery that guesses where the construct should have ended would move
 # these, and that guess belongs in the parser.
 #
-# A second class: the first diagnostic is at the edit, and recovery then resumes at a
-# line-start token inside a block the declaration left open, so a later diagnostic
-# reports that block's closing delimiter as a stray declaration. That is a parser
-# recovery defect, filed as ts-6f472b; its keys go when recovery skips balanced blocks.
-#
 # The keys are per-file stable: the test seeds each corpus file's edits from its
 # cleaned path (fileSeed in fuzz_parse_test.go). Re-pin this list only when the
 # sampling itself changes, and review each new key.
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 341 (P12 Decl)
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 341 (P17/P17a annotation check)
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 342 (P12 Decl)
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 343 (P12 Decl)
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 343 (P17/P17a annotation check)
-../../program/compiler/types/pure_unifier.quill:337 delete -> line 346 (P12 Decl)
 ../../program/compiler/types/recursion_probes.quill:51 insert -> line 54 (P45 Paren)
 ../../program/geometry/seed.quill:76 insert -> line 90 (P52 Array)
 ../../program/geometry/tiling.quill:133 insert -> line 139 (P45 Paren)
@@ -38,7 +27,6 @@
 ../../regress/fact-compose-chain.quill:21 insert -> line 24 (P45 Paren)
 ../../regress/lemma-effect-param-proof-accepted.quill:9 insert -> line 12 (P52 Array)
 ../../regress/lemma-match-arm.quill:14 insert -> line 17 (P45 Paren)
-../../regress/lemma-partial-pattern-arm-fact-wrong-body-rejected.quill:23 swap -> line 26 (P12 Decl)
 ../../regress/lemma-termination-rising-bounce.quill:10 delete -> line 13 (P45 Paren)
 ../../regress/linear-array-workers.quill:68 insert -> line 71 (P52 Array)
 ../../regress/service-default-build-root-context.quill:21 insert -> line 24 (P45 Paren)
