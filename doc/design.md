@@ -489,7 +489,10 @@ that the checker knows to hold at a point in the program.
    the browser compiler. A comparison between two terms that differ by a closed int
    offset is a difference constraint; the decider solves the set by
    [Bellman-Ford](https://doi.org/10.1090/qam/102435) and
-   tightens a strict int bound by one. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
+   tightens a strict int bound by one. Over ints, a bound on a difference of two
+   terms, `a - b <= k`, is the edge `a <= b + k`; `a - (b + k)` is read as
+   `(a - b) - k`; a class that holds an int literal supplies `k`; and `a <= b` with
+   `b <= a` proves `a == b`. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
    is exact and never NaN, whatever its form (name, literal, arithmetic or call result).
    The checker's types decide whether a term is an int, never the shape of a literal:
    `x < 1` makes x no int. Four rules need an int and stay off for a float or a term of
@@ -591,7 +594,9 @@ that the checker knows to hold at a point in the program.
 11. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
     only from running a check ([narrowing](#narrowing)). A pure fact comes from
     narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
-    [lemma](#lemmas), whose body the checker proves. A [Proof](#proof-values), a
+    [lemma](#lemmas), whose body the checker proves. A pure `let` also gives a fact: the
+    definition of its own name, `name == value` ([lemmas](#lemmas)). That equation
+    restates the binding, so it is a decider fact and not a forged one. A [Proof](#proof-values), a
     [result fact](#result-facts) and a `requires` carry a fact from one of these
     sources and introduce none of their own. A foreign declaration cannot return a
     `Proof` or a type that contains one. The checker follows named type fields,
@@ -614,7 +619,16 @@ that the checker knows to hold at a point in the program.
     `if` branch only when the decider proves its condition or its negation from the
     known facts and earlier equations. It selects a `match` arm only when the scrutinee
     is known to equal a constructor, or, for an array pattern, to equal an array
-    literal whose length fixes the arm. A match arm states the length and the
+    literal whose length fixes the arm. A `let` whose value is pure (its type is not an
+    Effect, its type holds no float, and every call in it is pure) makes `name == value` known in its body, with
+    the name's binding identity; a `let` of an effectful value adds nothing. A `let` of a
+    value whose type may hold a float adds nothing either, because the decider's `==` is
+    the emitted `===` and a NaN does not equal itself. This is
+    the singleton-type rule of Liquid Haskell (Rondon, Kawaguchi and Jhala, PLDI 2008,
+    [doi.org/10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602)). When a
+    known equation `t == L` has an array literal L on either side, and
+    `Array.length(t)` occurs in the demand or the facts, `Array.length(t)` equals
+    `Array.length(L)`, and the literal's own length equation follows. A match arm states the length and the
     elements its array pattern matches, and every `Array.length` is at least 0. A
     call known to hold also makes its unfolded body known. The checker unfolds the
     innermost calls first, and a call with no definition, such as `Array.length`,
@@ -1978,6 +1992,144 @@ the playground runs it as WebAssembly, and its size and start time there would s
 it. The Go compiler is also the first stage of the bootstrap: it compiles the
 self-hosted port in `program/compiler/` ([target program 4](#target-programs)), so a
 feature that the port or its standard library uses lands in the Go compiler first.
+
+<a id="pure-unifier"></a>
+
+### The unifier proofs must use the running forest
+
+The user chose a pure unifier. Each operation returns a new forest value, and the
+lemmas use that representation and its running functions. The representation
+choice remains open. `program/compiler/types/types.quill` is still the shipped Ref
+version; `pure_unifier.quill` is the experimental persistent version beside it.
+
+**The list experiment.** `PUnifier` contains an immutable parent list, an immutable
+list of variable entries, the node count, and the fresh-name supply. New entries
+retain the preceding version. `pParent`, `pRoot`, and `pJoin` implement the running
+parent forest. `pure_forest.quill` states eight lemmas over those exact functions;
+it contains no second parent implementation. The root lemmas require that a walk
+reaches a root within its supplied bound.
+
+`pUnifyAll` registers inputs, checks constructor and row kinds, unifies type and
+row variables, checks occurrence and levels, propagates lacks constraints, and
+returns the result with its new state. Registration detects structural cycles
+and preserves shared work. Completed, active, pair, and resolution indexes are
+also persistent lists. There are no Ref or Map writes to variable state.
+
+Both versions receive the existing `Type` graph inputs, including their Ref-based
+structural nodes. The prototype reads those nodes and builds resolved outputs
+through the existing constructors; it does not modify input graph cells. This
+experiment measures forest persistence with the same type representation. A new
+immutable type-graph representation has not been measured here. The implementation
+slice must address that representation before claiming complete graph purity.
+
+Parent lookup reads at most n assignments; a new parent link takes constant time
+and space. A walk of h parents costs O(n h). Variable-entry lookup is also linear,
+so a sequence of new bindings can cost quadratically. Repeated updates increase
+list length. These are reasons to measure the full unifier, rather than infer its
+speed from eight accepted proofs or a parent-only test.
+
+**Rollback.** A saved immutable state is the rollback value. `pFinish` returns that
+complete state after a failed attempt, including bindings, levels, lacks
+constraints, and fresh-name supply. No undo trail or history array is needed.
+History lemmas become unnecessary; equality with the saved value includes every
+field and removes the old history gap. The prototype restores supply after
+failure, while the shipped code retains it. This difference remains explicit in
+the immutable-state slice. The oracle verifies rollback of bindings, levels,
+constraints, and invented names; parent proofs alone do not prove all metadata.
+
+**Measurements.** `TestPureUnifierOracle` runs the 29 oracle cases that execute
+today against both versions. It shares the original case table, type-building
+expressions, expected assertions, and diagnostic checks. The pure fixture calls
+name each returned state explicitly. No mutable holder gives the prototype the
+Ref version's calling convention. All 29 cases pass for both versions. One sample
+per case sums to 591.296 ms for Ref and 486.839 ms for the persistent version, a
+ratio of **0.823**. The short cases include module-evaluation cost, so the family
+below provides the growth measurement.
+
+`TestPureUnifierPathologicalFamily` uses the original pathological fixture shape.
+It varies deep-type depth and binding count together; the shared-branch depth
+remains 60. Both versions receive the same graphs and perform the same bindings
+and final assertions. Times include module evaluation and execution after Node
+starts. They exclude Go compilation and Node process startup. Family times are
+medians of three separate Node processes, with alternating version order.
+
+| Depth and binding count | Ref, ms | Persistent list, ms | List / Ref |
+| ---: | ---: | ---: | ---: |
+| 64 | 55.599 | 33.321 | 0.599 |
+| 128 | 73.300 | 38.113 | 0.520 |
+| 256 | 93.925 | 66.978 | 0.713 |
+| 512 | 153.211 | 139.380 | 0.910 |
+| 1024 | 287.572 | 406.441 | 1.413 |
+| 1216 | 330.162 | 550.050 | 1.666 |
+
+At 512 to 1024, Ref grows 1.88 times and the list grows 2.92 times. The relative
+cost rises, consistent with the list's repeated linear scans. These finite
+measurements do not prove an asymptotic order. In particular, the fixture builds
+unary variable names with `stones`, which also adds growth to Ref's time.
+
+The Ref version passes at 1216 and fails with `RangeError` at 1280 on the measured
+64-step grid. The initial power-of-two probe fails at 2048. This is the largest
+passing size found on that grid, not a portable host-stack limit. Depth 20000 and
+the skipped deep-chain case remain independent full-depth correctness work.
+Their restoration does not block comparisons on common passing inputs.
+
+Reproduce the table with output outside the checkout:
+
+```sh
+GOCACHE=/tmp/quill-gocache script/safe-go-test.sh ./program/ -run '^TestPureUnifier' -v 2>&1 | tee /tmp/quill-pure-unifier-measure.log
+```
+
+Measure a particular size through the same Go runner:
+
+```sh
+GOCACHE=/tmp/quill-gocache script/safe-go-test.sh ./program/ -run '^TestPureUnifierPathologicalFamily$' -v -args -unifier-depth=1024 -unifier-samples=3 2>&1 | tee /tmp/quill-pure-unifier-1024.log
+```
+
+The separate `measure_ref_pathological.mjs` runner has been removed.
+
+**Alternatives and proof cost.** Conchon and Filliâtre's
+[persistent union-find paper](https://doi.org/10.1145/1292535.1292541), also available
+as the [authors' PDF](https://usr.lmf.cnrs.fr/~jcf/publis/puf-wml07.pdf), uses mutable
+references and rerooting behind a persistent interface. That would retain the
+gap between a pure model and mutable code which this change must remove.
+
+A pure balanced map gives O(log n) lookup and update per parent step. An opaque
+map needs read-after-write facts, often called select/store facts: reading an
+updated key gives its new value; reading a different key gives the old value.
+The decider has no map rules of that kind. Current `Map.set` mutates its argument,
+so adding facts to that operation alone does not supply persistence.
+
+A balanced tree written as Quill data can instead prove its running lookup,
+update, and rotations by induction. Estimated scope is **L** for the tree and its
+proofs, then **M** for integration and measurement. Approximately 12 to 18
+pointwise lemmas cover integer ordering, subtree ordering, same-key and other-key
+lookup, rotations, stored heights, and balance after insertion. These counts are
+planning estimates, not measured proof effort. Existing constructor unfolding,
+induction, congruence, and integer bounds supply the expected mechanisms; any
+remaining obligation needs explicit work by the proof-engine owner. A concrete
+implementation to inspect is [OCaml 5.4's persistent Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml).
+
+A parent tree alone leaves the variable and visited lists' costs. Parent and cell
+indexes can use integer identities. Name indexing needs a proved string order or
+a pure string-key representation; Quill currently has no string ordering.
+Structural visited indexes also need stable numeric node identities or a scoped
+input-graph design. The draft tree alternative includes these integration costs.
+Neither a list nor a tree is approved for shipment by this measurement. The
+coordinator presents the numbers and proof cost to the user for that choice.
+
+**Existing text and precedence.** Correction Round 1 permits common passing inputs
+for the speed comparison; it replaces this entry's earlier claim that depth 20000
+must pass before any ratio can exist. The original task's full-depth Definition
+of Done and its first report still contain that older requirement. Full-depth
+restoration remains separate work, with its dependency on this comparison removed.
+
+The old model/history-gap prose in `lemmas/unifier.quill.md` still describes the
+shipped implementation. The user's pure decision governs its later replacement.
+The supply-retention comment in `types.quill` remains accurate for shipped code;
+the prototype's whole-state rollback restores supply. `DEFECTS.md` still claims
+all 31 oracle cases pass at full depth; the measured 29-pass/two-skip result takes
+precedence. The general-library requirement for union-find with undo still holds;
+a persistent forest implements undo by retaining an old value.
 
 <a id="stdlib-supplies-compiler-algorithms"></a>
 

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-int-bounds-equality-off-by-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish a == b
+-- note: design.md#refinement-decider. Bounds one apart are not an equality.
+
+meet : (a: int, b: int) -> Proof<a == b> requires a <= b and b <= a + 1
+meet = (a, b) -> proof

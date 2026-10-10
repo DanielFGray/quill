@@ -30,7 +30,7 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 	}
 	// The unifier proof is a separate, self-contained model. Include it in the
 	// same check gate so changes to the proof engine cannot silently break it.
-	paths = append(paths, "compiler/types/lemmas/unifier.quill.md")
+	paths = append(paths, "compiler/types/lemmas/unifier.quill.md", "compiler/types/lemmas/closure.quill")
 	for _, path := range paths {
 		source := compilerTypesSource(t, path)
 		name := filepath.Base(path)
@@ -336,13 +336,14 @@ process.stdout.write('true');
 
 // Each entry ports one Go Test function. Subcases retain its concrete inputs,
 // substitutions, and diagnostics; all assertions execute the Quill library.
-func TestCompilerTypesUnifierOracle(t *testing.T) {
-	library := string(compilerTypesSource(t, "compiler/types/types.quill"))
-	cases := []struct {
-		name     string
-		body     string
-		messages []string
-	}{
+type compilerTypesOracleCase struct {
+	name     string
+	body     string
+	messages []string
+}
+
+func compilerTypesOracleCases() []compilerTypesOracleCase {
+	return []compilerTypesOracleCase{
 		{"TestUnifyEffectMismatchRollsBackEveryBinding", `
 u = makeUnifier(0)
 left = effect(row("io"), union(one("ParseError")), v("a"))
@@ -504,6 +505,11 @@ main = ok(TestResult { pass: unified(unifyAll(makeUnifier(0), member("io", named
 		{"TestRowStatesAreRefused", `
 main = ok(TestResult { pass: invalidRows([member("io", named("Io"), member("io", named("Other"), TyRowEmpty)), ...[member("io", named("Io"), caseOf("ParseError", named("ParseError"), TyRowEmpty)), ...[member("io", named("Io"), tyInt)]]]), message: "" })`, nil},
 	}
+}
+
+func TestCompilerTypesUnifierOracle(t *testing.T) {
+	library := string(compilerTypesSource(t, "compiler/types/types.quill"))
+	cases := compilerTypesOracleCases()
 	executed, passed := 0, 0
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -733,6 +739,13 @@ func compilerTypesSource(t *testing.T, rel string) []byte {
 	library, err := os.ReadFile("compiler/types/types.quill")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if filepath.Base(rel) == "pure_forest.quill" {
+		prototype, err := os.ReadFile("compiler/types/pure_unifier.quill")
+		if err != nil {
+			t.Fatal(err)
+		}
+		library = append(append(library, '\n'), prototype...)
 	}
 	return append(append(library, '\n'), source...)
 }

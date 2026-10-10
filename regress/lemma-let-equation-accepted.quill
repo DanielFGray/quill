@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-let-equation-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas. A pure let gives `name == value` in its body, so each branch on the name is a branch on the value.
+
+size : (x: int) -> int
+size = x -> let y = x + 1 in y
+
+viaLet : (x: int) -> Proof<size(x) <= 5 or size(x) >= 6>
+viaLet = x -> let t = size(x) in if t <= 5 then proof else proof

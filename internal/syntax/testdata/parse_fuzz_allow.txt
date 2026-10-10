@@ -15,7 +15,12 @@
 # The keys are per-file stable: the test seeds each corpus file's edits from its
 # cleaned path (fileSeed in fuzz_parse_test.go). Re-pin this list only when the
 # sampling itself changes, and review each new key.
-../../program/compiler/types/lemmas/unifier.quill:138 insert -> line 142 (P52 Array)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 341 (P12 Decl)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 341 (P17/P17a annotation check)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 342 (P12 Decl)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 343 (P12 Decl)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 343 (P17/P17a annotation check)
+../../program/compiler/types/pure_unifier.quill:337 delete -> line 346 (P12 Decl)
 ../../program/compiler/types/recursion_probes.quill:51 insert -> line 54 (P45 Paren)
 ../../program/geometry/seed.quill:76 insert -> line 90 (P52 Array)
 ../../program/geometry/tiling.quill:133 insert -> line 139 (P45 Paren)

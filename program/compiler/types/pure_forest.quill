@@ -1,0 +1,65 @@
+-- These lemmas use the parent functions called by pure_unifier.quill.
+pIsRoot = (links, x) -> pParent(links, x) == x
+let rec pRootWithin = (links, x, fuel) ->
+ if pIsRoot(links, x) then true else 0 < fuel and pRootWithin(links, pParent(links, x), fuel - 1)
+pRootIfMerged = (root, a, b) -> if root == a then b else root
+
+keepsOldLink : (links: PLinks, a: int, b: int, x: int) -> Proof<pParent(pJoin(links, a, b), x) == pParent(links, x)>
+  requires x != a
+keepsOldLink = (links, a, b, x) -> proof
+
+let rec findRootIsRoot : (links: PLinks, x: int, fuel: int) -> Proof<pIsRoot(links, pRoot(links, x, fuel))>
+  requires pRootWithin(links, x, fuel)
+  = (links, x, fuel) ->
+  if pIsRoot(links, x) then proof
+  else if fuel <= 0 then proof
+  else
+    let rest = findRootIsRoot(links, pParent(links, x), fuel - 1) in
+    proof
+
+mergedParent : (links: PLinks, a: int, b: int) -> Proof<pParent(pJoin(links, a, b), a) == b>
+mergedParent = (links, a, b) -> proof
+
+mergedNotRoot : (links: PLinks, a: int, b: int) -> Proof<not pIsRoot(pJoin(links, a, b), a)>
+  requires a != b
+mergedNotRoot = (links, a, b) ->
+  let step = mergedParent(links, a, b) in
+  proof
+
+mergedTargetRoot : (links: PLinks, a: int, b: int) -> Proof<pIsRoot(pJoin(links, a, b), b)>
+  requires pIsRoot(links, b) and a != b
+mergedTargetRoot = (links, a, b) ->
+  let rest = keepsOldLink(links, a, b, b) in
+  proof
+
+findRootAtMerged : (links: PLinks, a: int, b: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), a, fuel + 1) == b>
+  requires pIsRoot(links, a) and pIsRoot(links, b) and a != b and 0 <= fuel
+findRootAtMerged = (links, a, b, fuel) ->
+  let step = mergedParent(links, a, b) in
+  let moved = mergedNotRoot(links, a, b) in
+  let target = mergedTargetRoot(links, a, b) in
+  proof
+
+let rec rootAfterUnion : (links: PLinks, a: int, b: int, x: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), x, fuel + 1) == pRootIfMerged(pRoot(links, x, fuel), a, b)>
+  requires pRootWithin(links, x, fuel) and pIsRoot(links, a) and pIsRoot(links, b) and 0 <= fuel
+  = (links, a, b, x, fuel) ->
+  if pIsRoot(links, x) then
+    if x == a then
+      if a == b then proof
+      else
+        let merged = findRootAtMerged(links, a, b, fuel) in
+        proof
+    else proof
+  else if fuel <= 0 then proof
+  else if x == a then proof
+  else
+    let keep = keepsOldLink(links, a, b, x) in
+    let rest = rootAfterUnion(links, a, b, pParent(links, x), fuel - 1) in
+    proof
+
+unionKeepsEquiv : (links: PLinks, a: int, b: int, x: int, y: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), x, fuel + 1) == pRoot(pJoin(links, a, b), y, fuel + 1)>
+  requires pRootWithin(links, x, fuel) and pRootWithin(links, y, fuel) and pRoot(links, x, fuel) == pRoot(links, y, fuel) and pIsRoot(links, a) and pIsRoot(links, b) and 0 <= fuel
+unionKeepsEquiv = (links, a, b, x, y, fuel) ->
+  let px = rootAfterUnion(links, a, b, x, fuel) in
+  let py = rootAfterUnion(links, a, b, y, fuel) in
+  proof

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-let-equation-wrong-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish size(y) <= 5 or size(y) >= 6
+-- note: design.md#lemmas. The let equation names the bound value only: t == size(x) says nothing about size(y).
+
+size : (x: int) -> int
+size = x -> let y = x + 1 in y
+
+viaLet : (x: int, y: int) -> Proof<size(y) <= 5 or size(y) >= 6>
+viaLet = (x, y) -> let t = size(x) in if t <= 5 then proof else proof

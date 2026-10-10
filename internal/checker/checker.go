@@ -2095,6 +2095,62 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.validateProtocols(file.Declarations)
+	for _, d := range file.Declarations {
+		switch d := d.(type) {
+		case *syntax.TypeDecl:
+			// The inferred params, not the parser's, state the kind of each
+			// parameter: a row parameter is rigid as a RowVar so its kind and
+			// lacks-set survive quantification (design.md#protocols).
+			params := c.typeParams[d.Name]
+			con := types.NewCon(d.Name, params...)
+			app := types.Apply{Con: con}
+			if len(params) > 0 {
+				app.Args = make([]types.Type, len(params))
+				for i, p := range params {
+					if p.Row {
+						app.Args[i] = types.RowVar{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
+						continue
+					}
+					app.Args[i] = types.Var{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
+				}
+			}
+			members := make([]string, 0, len(d.Constructors))
+			for _, ctor := range d.Constructors {
+				fields := map[string]types.Type{}
+				for _, f := range ctor.Fields {
+					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, params)
+				}
+				ct := types.Type(app)
+				if len(ctor.Fields) > 0 {
+					entries := make([]types.Entry, 0, len(ctor.Fields))
+					for _, f := range ctor.Fields {
+						entries = append(entries, types.Entry{Label: f.Name, Type: fields[f.Name]})
+					}
+					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
+				}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: d.Name, repr: typeRepresentation(d)}
+				c.env[ctor.Name] = ct
+				members = append(members, ctor.Name)
+			}
+			c.unionMembers[types.Print(app)] = members
+		case *syntax.ErrorDecl:
+			fields := map[string]types.Type{}
+			for _, f := range d.Fields {
+				fields[f.Name] = f.Type
+			}
+			errType := types.Type(types.Apply{Con: types.NewCon(d.Name)})
+			if len(d.Fields) > 0 {
+				entries := []types.Entry{}
+				for _, f := range d.Fields {
+					entries = append(entries, types.Entry{Label: f.Name, Type: f.Type})
+				}
+				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
+			}
+			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: d.Name, repr: TaggedObject}
+			c.env[d.Name] = errType
+			c.unionMembers[types.Print(types.Apply{Con: types.NewCon(d.Name)})] = []string{d.Name}
+		}
+	}
 	// S11 and the row portion of S12 are checked while their source declaration
 	// still identifies the scope in which type parameters are bound.
 	for _, d := range file.Declarations {
@@ -2180,66 +2236,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.localFunctions = c.localUnfoldFunctions(file.Declarations)
-	for _, d := range file.Declarations {
-		switch d := d.(type) {
-		case *syntax.TypeDecl:
-			// The inferred params, not the parser's, state the kind of each
-			// parameter: a row parameter is rigid as a RowVar so its kind and
-			// lacks-set survive quantification (design.md#protocols).
-			params := c.typeParams[d.Name]
-			con := types.NewCon(d.Name, params...)
-			app := types.Apply{Con: con}
-			if len(params) > 0 {
-				app.Args = make([]types.Type, len(params))
-				for i, p := range params {
-					if p.Row {
-						app.Args[i] = types.RowVar{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
-						continue
-					}
-					app.Args[i] = types.Var{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
-				}
-			}
-			members := make([]string, 0, len(d.Constructors))
-			for _, ctor := range d.Constructors {
-				fields := map[string]types.Type{}
-				for _, f := range ctor.Fields {
-					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, params)
-				}
-				ct := types.Type(app)
-				if len(ctor.Fields) > 0 {
-					entries := make([]types.Entry, 0, len(ctor.Fields))
-					for _, f := range ctor.Fields {
-						entries = append(entries, types.Entry{Label: f.Name, Type: fields[f.Name]})
-					}
-					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
-				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: d.Name, repr: typeRepresentation(d)}
-				c.env[ctor.Name] = ct
-				members = append(members, ctor.Name)
-			}
-			c.unionMembers[types.Print(app)] = members
-		case *syntax.ErrorDecl:
-			fields := map[string]types.Type{}
-			row := types.Type(types.RowEmpty{})
-			for i := len(d.Fields) - 1; i >= 0; i-- {
-				f := d.Fields[i]
-				fields[f.Name] = f.Type
-				row = types.Member(f.Name, f.Type, row)
-			}
-			errType := types.Type(types.Apply{Con: types.NewCon(d.Name)})
-			if len(d.Fields) > 0 {
-				entries := []types.Entry{}
-				for _, f := range d.Fields {
-					entries = append(entries, types.Entry{Label: f.Name, Type: f.Type})
-				}
-				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
-			}
-			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: d.Name, repr: TaggedObject}
-			c.env[d.Name] = errType
-			c.unionMembers[types.Print(types.Apply{Con: types.NewCon(d.Name)})] = []string{d.Name}
-			_ = row
-		}
-	}
 	implementations := c.checkImplementationMethods(file.Declarations)
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
@@ -3822,6 +3818,7 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 		bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
 		c.bindLocal(child, binding.Name, value.Info().Type)
 		c.addProofResultFact(value.Info().Type, binding.Value, value)
+		c.addLetEquation(binding, child[binding.Name], value.Info().Type)
 	}
 	body := c.infer(expression.Body, child, expected)
 	if c.resultFact != nil && c.resultFactTail {
@@ -3829,6 +3826,32 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 	}
 	c.knownFacts = savedKnown
 	return &Let{ExprInfo: ExprInfo{Span: expression.Info().Span, Type: body.Info().Type}, Bindings: bindings, Body: body}
+}
+
+// addLetEquation makes `name == value` known in the let body when the value is
+// pure: its type is not an Effect, holds no float, and every call in it is pure. The name keeps
+// its binding identity, so the decider reads the equation as a definition of
+// that binding (design.md#lemmas). An effectful value adds nothing.
+func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, valueType types.Type) {
+	// The decider's `==` is the emitted `===`, which is false for NaN, so the name
+	// equals its value only where the type holds no float.
+	if !c.pureType(valueType) || isProofResult(valueType) || !c.floatFree(valueType, map[string]bool{}) {
+		return
+	}
+	pure := true
+	walkSyntaxUntil(binding.Value, func(node syntax.Expr) bool {
+		if call, ok := node.(*syntax.Call); ok && !c.pureCall(call) {
+			pure = false
+		}
+		return !pure
+	})
+	if !pure {
+		return
+	}
+	name := &syntax.Name{Text: binding.Name, Kind: syntax.LowerName}
+	c.bindings[name] = local.id
+	equation := &syntax.Binary{Operator: syntax.Equal, Left: name, Right: binding.Value}
+	c.knownFacts = append(append([]fact(nil), c.knownFacts...), fact{atom: equation})
 }
 
 func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBinding, expected types.Type) Expr {

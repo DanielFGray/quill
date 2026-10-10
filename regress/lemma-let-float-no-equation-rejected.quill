@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-let-float-no-equation-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: same requires n == a / zero(a)
+-- note: design.md#lemmas. A let of a float value adds no equation: n is NaN when a / zero(a) is 0/0, and the emitted `===` is false for NaN.
+
+same : (x: float, y: float) -> int
+  requires x == y
+same = (x, y) -> 0
+
+zero : float -> float
+zero = z -> z - z
+
+use : (a: float) -> int
+use = a -> let n = a / zero(a) in same(n, a / zero(a))
+
+main = ok(use(0.0))

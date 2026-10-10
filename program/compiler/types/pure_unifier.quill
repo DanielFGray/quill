@@ -1,0 +1,505 @@
+-- Experimental unifier. All variable state is a returned immutable value.
+-- Type inputs retain the shipped graph representation for identical fixtures.
+-- No input graph cell is changed by this module.
+type PLinks = | PNoLinks | PLink { node: int, parent: int, rest: PLinks }
+type PCell = | PCellValue {
+  id: int, name: string, row: bool, level: int, lacks: Array<string>, bound: OptionType
+}
+type PCells = | PNoCells | PCellEntry { cell: PCell, rest: PCells }
+type PUnifier = | PState { cells: PCells, links: PLinks, count: int, supply: int }
+type PResult = | PDone { state: PUnifier, failure: UnifyErr }
+type PTransaction = | PTransactionValue { state: PUnifier, failure: UnifyErr, left: Type, right: Type }
+type PFound = | PMissing | PPresent { cell: PCell }
+type PKeys = | PNoKeys | PKey { key: NodeKey, rest: PKeys }
+type PPairs = | PNoPairs | PPair { left: NodeKey, right: NodeKey, rest: PPairs }
+type PWalk = | PWalkDone { state: PUnifier, failure: UnifyErr, keys: PKeys }
+type PUnifyStep = | PUnified { state: PUnifier, failure: UnifyErr, pairs: PPairs }
+type PResolved = | PResolvedValue { typ: Type, memo: PMemo }
+type PMemo = | PNoMemo | PMemoEntry { key: NodeKey, typ: Type, rest: PMemo }
+type PResolvedArgs = | PArgsValue { args: Array<Type>, memo: PMemo }
+type PFresh = | PFreshValue { state: PUnifier, typ: Type }
+type PRowMerge = | PRowMerged { state: PUnifier, failure: UnifyErr, left: Array<Entry>, right: Array<Entry>, pairs: PPairs }
+
+pMake = ignored -> PState { cells: PNoCells, links: PNoLinks, count: 0, supply: 0 }
+pError = (state, reason) -> PDone { state: state, failure: mismatch(reason) }
+pStateOf = result -> match result { PTransactionValue { state: state } -> state }
+pErrOf = result -> match result { PTransactionValue { failure: failure } -> failure }
+pFinish = (saved, attempted) -> match attempted {
+ PDone { state: state, failure: failure } -> match failure {
+  Ok -> attempted,
+  Mismatch { reason: reason, path: path } -> PDone { state: saved, failure: failure }
+ }
+}
+pUnifyAll = (state, left, right) ->
+ match pAttempt(state, left, right) {
+  PDone { state: next, failure: failure } -> PTransactionValue { state: next, failure: failure, left: left, right: right }
+ }
+pAttempt = (state, left, right) ->
+ match pRegister(state, [left, right], PNoKeys) {
+  PWalkDone { state: registered, failure: failure } -> match failure {
+   Mismatch { reason: reason, path: path } -> PDone { state: state, failure: failure },
+   Ok -> match pUnify(registered, left, right, PNoPairs) {
+    PUnified { state: next, failure: failure } -> pFinish(state, PDone { state: next, failure: failure })
+   }
+  }
+ }
+
+let rec pParent = (links, node) -> match links {
+ PNoLinks -> node,
+ PLink { node: n, parent: parent, rest: rest } -> if n == node then parent else pParent(rest, node)
+}
+let rec pRoot = (links, node, fuel) ->
+ let parent = pParent(links, node) in
+ if parent == node or fuel <= 0 then node else pRoot(links, parent, fuel - 1)
+pJoin = (links, node, parent) -> PLink { node: node, parent: parent, rest: links }
+let rec pByName = (cells, name) -> match cells {
+ PNoCells -> PMissing,
+ PCellEntry { cell: cell, rest: rest } -> match cell {
+  PCellValue { name: n } -> if n == name then PPresent { cell: cell } else pByName(rest, name)
+ }
+}
+let rec pById = (cells, id) -> match cells {
+ PNoCells -> PMissing,
+ PCellEntry { cell: cell, rest: rest } -> match cell {
+  PCellValue { id: n } -> if n == id then PPresent { cell: cell } else pById(rest, id)
+ }
+}
+pLookup = (state, name) -> match state {
+ PState { cells: cells, links: links, count: count } -> match pByName(cells, name) {
+  PMissing -> PMissing,
+  PPresent { cell: cell } -> match cell {
+   PCellValue { id: id } -> pById(cells, pRoot(links, id, count))
+  }
+ }
+}
+pWrite = (state, cell) -> match state {
+ PState { cells: cells, links: links, count: count, supply: supply } ->
+  PState { cells: PCellEntry { cell: cell, rest: cells }, links: links, count: count, supply: supply }
+}
+pCellType = cell -> match cell {
+ PCellValue { name: n, row: row, level: lv, lacks: lacks } ->
+  if row then TyRowVar { name: n, level: lv, lacks: lacks } else TyVar { name: n, level: lv }
+}
+pDeclare = (state, name, row, level, lacks) -> match pLookup(state, name) {
+ PPresent { cell: cell } -> match cell {
+  PCellValue { id: id, name: n, row: kind, level: lv, lacks: old, bound: bound } ->
+   if kind != row then pError(state, "variable " ++ name ++ " is used as both a type and a row")
+   else if arrayLen(unionLabels(old, lacks)) == arrayLen(old) then PDone { state: state, failure: Ok }
+   else pConstrain(pWrite(state, PCellValue { id: id, name: n, row: kind, level: lv, lacks: unionLabels(old, lacks), bound: bound }), pDeref(state, pCellType(cell)), lacks)
+ },
+ PMissing -> match state {
+  PState { cells: cells, links: links, count: count, supply: supply } -> PDone {
+   state: PState { cells: PCellEntry { cell: PCellValue { id: count, name: name, row: row, level: level, lacks: lacks, bound: NoType }, rest: cells }, links: links, count: count + 1, supply: supply }, failure: Ok
+  }
+ }
+}
+let rec pDeref = (state, typ) -> match typ {
+ TyVar { name: n } -> pDerefName(state, n, typ),
+ TyRowVar { name: n } -> pDerefName(state, n, typ),
+ TyPrim { name: n } -> typ, TyRowEmpty -> typ,
+ TyFunc { parts: parts } -> typ, TyApply { con: con, args: args } -> typ,
+ TyRowExtend { label: label, variance: variance, parts: parts } -> typ,
+ TyRowCase { label: label, variance: variance, parts: parts } -> typ
+}
+pDerefName = (state, name, original) -> match pLookup(state, name) {
+ PMissing -> original,
+ PPresent { cell: cell } -> match cell {
+  PCellValue { bound: bound } -> match bound {
+   NoType -> pCellType(cell), SomeType { typ: typ } -> pDeref(state, typ)
+  }
+ }
+}
+let rec pHasKey = (keys, key) -> match key {
+ NoKey -> no,
+ KeyPair { parts: parts } -> pKeyIn(keys, key),
+ KeyApply { args: args } -> pKeyIn(keys, key)
+}
+let rec pKeyIn = (keys, key) -> match keys {
+ PNoKeys -> no, PKey { key: head, rest: rest } -> if keyEq(head, key) then yes else pKeyIn(rest, key)
+}
+pChildren = typ -> match typ {
+ TyPrim { name: n } -> [], TyVar { name: n } -> [], TyRowVar { name: n } -> [], TyRowEmpty -> [],
+ TyFunc { parts: parts } -> [rowValue(parts), rowTail(parts)],
+ TyRowExtend { parts: parts } -> [rowValue(parts), rowTail(parts)],
+ TyRowCase { parts: parts } -> [rowValue(parts), rowTail(parts)],
+ TyApply { args: args } -> Ref.get(args)
+}
+type PTasks =
+ | PNoTasks
+ | PEnter { typ: Type, rest: PTasks }
+ | PLeave { key: NodeKey, active: PKeys, rest: PTasks }
+pRegister = (state, work, keys) -> pRegisterTasks(state, pPushTypes(work, PNoTasks), PNoKeys, keys)
+let rec pPushTypes = (types, rest) -> match types {
+ [] -> rest, [typ, ...tail] -> PEnter { typ: typ, rest: pPushTypes(tail, rest) }
+}
+pAddKey = (keys, key) -> match key {
+ NoKey -> keys,
+ KeyPair { parts: parts } -> PKey { key: key, rest: keys },
+ KeyApply { args: args } -> PKey { key: key, rest: keys }
+}
+-- Active nodes detect a structural cycle; completed nodes retain shared work.
+let rec pRegisterTasks = (state, tasks, active, completed) -> match tasks {
+ PNoTasks -> PWalkDone { state: state, failure: Ok, keys: completed },
+ PLeave { key: key, active: previous, rest: rest } -> pRegisterTasks(state, rest, previous, pAddKey(completed, key)),
+ PEnter { typ: typ, rest: rest } ->
+  if pHasKey(completed, nodeKey(typ)) then pRegisterTasks(state, rest, active, completed)
+  else if pHasKey(active, nodeKey(typ)) then PWalkDone { state: state, failure: mismatch("type contains a structural cycle"), keys: completed }
+  else match pRegisterOne(state, typ) {
+   PDone { state: next, failure: failure } -> match failure {
+    Mismatch { reason: reason, path: path } -> PWalkDone { state: next, failure: failure, keys: completed },
+    Ok -> pRegisterTasks(next, pPushTypes(pChildren(typ), PLeave { key: nodeKey(typ), active: active, rest: rest }), pAddKey(active, nodeKey(typ)), completed)
+   }
+  }
+}
+
+pRegisterOne = (state, typ) -> match typ {
+ TyVar { name: n, level: lv } -> pDeclare(state, n, no, lv, []),
+ TyRowVar { name: n, level: lv, lacks: lacks } -> pDeclare(state, n, yes, lv, lacks),
+ TyPrim { name: n } -> PDone { state: state, failure: Ok }, TyRowEmpty -> PDone { state: state, failure: Ok },
+ TyFunc { parts: parts } -> PDone { state: state, failure: checkPairContract(parts) },
+ TyRowExtend { parts: parts } -> PDone { state: state, failure: checkPairContract(parts) },
+ TyRowCase { parts: parts } -> PDone { state: state, failure: checkPairContract(parts) },
+ TyApply { con: con, args: args } -> match con {
+  MkCon { name: n, params: params } -> if arrayLen(params) == arrayLen(Ref.get(args)) then PDone { state: state, failure: Ok } else pError(state, n ++ " has invalid arity")
+ }
+}
+let rec pConstrain = (state, typ, labels) -> match pDeref(state, typ) {
+ TyRowEmpty -> PDone { state: state, failure: Ok },
+ TyRowVar { name: n, level: lv, lacks: lacks } -> pDeclare(state, n, yes, lv, unionLabels(lacks, labels)),
+ TyRowExtend { label: label, parts: parts } -> pConstrainMember(state, label, rowTail(parts), labels),
+ TyRowCase { label: label, parts: parts } -> pConstrainMember(state, label, rowTail(parts), labels),
+ TyPrim { name: n } -> pError(state, "not a row"), TyVar { name: n } -> pError(state, "not a row"),
+ TyFunc { parts: parts } -> pError(state, "not a row"), TyApply { args: args } -> pError(state, "not a row")
+}
+pConstrainMember = (state, label, tail, labels) -> if arrayContainsString(labels, label) then pError(state, "row label " ++ label ++ " is forbidden in this tail") else pConstrain(state, tail, unionLabels(labels, [label]))
+
+-- The level test prunes an already older variable's complete bound graph.
+let rec pOccurs = (state, target, level, work, keys) -> match work {
+ [] -> PDone { state: state, failure: Ok },
+ [typ, ...rest] -> if pHasKey(keys, nodeKey(typ)) then pOccurs(state, target, level, rest, keys)
+ else match typ {
+  TyVar { name: n } -> pOccursVar(state, target, level, n, rest, keys),
+  TyRowVar { name: n } -> pOccursVar(state, target, level, n, rest, keys),
+  TyPrim { name: n } -> pOccurs(state, target, level, rest, keys),
+  TyRowEmpty -> pOccurs(state, target, level, rest, keys),
+  TyFunc { parts: parts } -> pOccurs(state, target, level, arrayAppend(pChildren(typ), rest), PKey { key: nodeKey(typ), rest: keys }),
+  TyApply { con: con, args: args } -> pOccurs(state, target, level, arrayAppend(pChildren(typ), rest), PKey { key: nodeKey(typ), rest: keys }),
+  TyRowExtend { parts: parts } -> pOccursRow(state, target, level, typ, rest, keys),
+  TyRowCase { parts: parts } -> pOccursRow(state, target, level, typ, rest, keys)
+ }
+}
+pOccursVar = (state, target, level, name, rest, keys) -> match pLookup(state, name) {
+ PMissing -> pOccurs(state, target, level, rest, keys),
+ PPresent { cell: cell } -> match cell {
+  PCellValue { id: id, name: n, row: row, level: lv, lacks: lacks, bound: bound } ->
+   if id == target then pError(state, n ++ " occurs in its binding")
+   else if lv < level then pOccurs(state, target, level, rest, keys)
+   else let next = if lv == level then state else pWrite(state, PCellValue { id: id, name: n, row: row, level: level, lacks: lacks, bound: bound }) in
+    match bound {
+     NoType -> pOccurs(next, target, level, rest, keys),
+     SomeType { typ: typ } -> pOccurs(next, target, level, [typ, ...rest], keys)
+    }
+ }
+}
+pOccursRow = (state, target, level, typ, rest, keys) -> match splitRow(typ) {
+ RowBad { reason: reason } -> pError(state, reason),
+ RowOk { entries: entries, rest: tail } -> match pConstrain(state, tail, labelsOf(entries)) {
+  PDone { state: next, failure: failure } -> match failure {
+   Ok -> pOccurs(next, target, level, arrayAppend(pChildren(typ), rest), PKey { key: nodeKey(typ), rest: keys }),
+   Mismatch { reason: reason, path: path } -> PDone { state: next, failure: failure }
+  }
+ }
+}
+pBind = (state, variable, typ, pairs) -> match variable {
+ TyVar { name: n } -> pBindName(state, n, typ, pairs),
+ TyRowVar { name: n } -> pBindName(state, n, typ, pairs),
+ TyPrim { name: n } -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs },
+ TyRowEmpty -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs },
+ TyFunc { parts: parts } -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs },
+ TyApply { args: args } -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs },
+ TyRowExtend { parts: parts } -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs },
+ TyRowCase { parts: parts } -> PUnified { state: state, failure: mismatch("not a variable"), pairs: pairs }
+}
+pBindName = (state, name, typ, pairs) -> match pLookup(state, name) {
+ PMissing -> PUnified { state: state, failure: mismatch("unregistered variable"), pairs: pairs },
+ PPresent { cell: cell } -> match cell {
+  PCellValue { id: id, level: level } -> match pOccurs(state, id, level, [typ], PNoKeys) {
+   PDone { state: next, failure: failure } -> match failure {
+    Mismatch { reason: reason, path: path } -> PUnified { state: next, failure: failure, pairs: pairs },
+    Ok -> pBindChecked(next, cell, typ, pairs)
+   }
+  }
+ }
+}
+pBindChecked = (state, cell, typ, pairs) -> match cell {
+ PCellValue { id: id, name: n, row: row, level: lv, lacks: lacks } ->
+  if row != isRow(pDeref(state, typ)) then PUnified { state: state, failure: mismatch("a row cannot stand for a type"), pairs: pairs }
+  else if row then match splitRow(pResolve(state, typ)) {
+   RowBad { reason: reason } -> PUnified { state: state, failure: mismatch(reason), pairs: pairs },
+   RowOk { entries: entries, rest: tail } -> match forbiddenEntry(entries, lacks) {
+    SomeType { typ: forbidden } -> PUnified { state: state, failure: mismatch("row cannot hold " ++ printType(forbidden)), pairs: pairs },
+    NoType -> match pConstrain(state, tail, unionLabels(lacks, labelsOf(entries))) {
+     PDone { state: next, failure: failure } -> match failure {
+      Ok -> pStoreBound(next, cell, typ, pairs),
+      Mismatch { reason: reason, path: path } -> PUnified { state: next, failure: failure, pairs: pairs }
+     }
+    }
+   }
+  } else pStoreBound(state, cell, typ, pairs)
+}
+pStoreBound = (state, cell, typ, pairs) -> match cell {
+ PCellValue { id: id, name: n, row: row, level: lv, lacks: lacks } -> PUnified {
+  state: pWrite(state, PCellValue { id: id, name: n, row: row, level: lv, lacks: lacks, bound: SomeType { typ: typ } }), failure: Ok, pairs: pairs
+ }
+}
+let rec pSeenPair = (pairs, left, right) -> match pairs {
+ PNoPairs -> no,
+ PPair { left: a, right: b, rest: rest } -> if keyEq(a, left) and keyEq(b, right) then yes else pSeenPair(rest, left, right)
+}
+pUnify = (state, originalLeft, originalRight, pairs) ->
+ let left = pDeref(state, originalLeft) in let right = pDeref(state, originalRight) in
+ match pCheck(state, left) {
+  Mismatch { reason: reason, path: path } -> PUnified { state: state, failure: Mismatch { reason: reason, path: path }, pairs: pairs },
+  Ok -> match pCheck(state, right) {
+   Mismatch { reason: reason, path: path } -> PUnified { state: state, failure: Mismatch { reason: reason, path: path }, pairs: pairs },
+   Ok -> if pSeenPair(pairs, nodeKey(left), nodeKey(right)) then PUnified { state: state, failure: Ok, pairs: pairs }
+    else pUnifyNodes(state, left, right, originalLeft, originalRight, PPair { left: nodeKey(left), right: nodeKey(right), rest: pairs })
+  }
+ }
+pUnifyNodes = (state, left, right, originalLeft, originalRight, pairs) -> match left {
+ TyVar { name: n, level: lv } -> match right {
+  TyVar { name: rn, level: rlv } -> if n == rn then PUnified { state: state, failure: Ok, pairs: pairs }
+    else if lv < rlv then pUnionVars(state, right, left, pairs) else pUnionVars(state, left, right, pairs),
+  TyPrim { name: rn } -> pBind(state, left, originalRight, pairs),
+  TyFunc { parts: parts } -> pBind(state, left, originalRight, pairs),
+  TyApply { con: con, args: args } -> pBind(state, left, originalRight, pairs),
+  TyRowEmpty -> pBad(state, "a row cannot stand for a type", pairs),
+  TyRowVar { name: rn } -> pBad(state, "a row cannot stand for a type", pairs),
+  TyRowExtend { parts: parts } -> pBad(state, "a row cannot stand for a type", pairs),
+  TyRowCase { parts: parts } -> pBad(state, "a row cannot stand for a type", pairs)
+ },
+ TyRowVar { name: n, level: lv } -> match right {
+  TyRowVar { name: rn, level: rlv } -> if n == rn then PUnified { state: state, failure: Ok, pairs: pairs }
+   else if lv < rlv then pUnionVars(state, right, left, pairs) else pUnionVars(state, left, right, pairs),
+  TyRowEmpty -> pBind(state, left, originalRight, pairs),
+  TyRowExtend { parts: parts } -> pBind(state, left, originalRight, pairs),
+  TyRowCase { parts: parts } -> pBind(state, left, originalRight, pairs),
+  TyPrim { name: rn } -> pBad(state, "a type cannot stand for a row", pairs),
+  TyVar { name: rn } -> pBad(state, "a type cannot stand for a row", pairs),
+  TyFunc { parts: parts } -> pBad(state, "a type cannot stand for a row", pairs),
+  TyApply { con: con, args: args } -> pBad(state, "a type cannot stand for a row", pairs)
+ },
+ TyPrim { name: n } -> match right {
+  TyVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyRowVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyPrim { name: rn } -> if n == rn then PUnified { state: state, failure: Ok, pairs: pairs } else pBad(state, "different built-in types", pairs),
+  TyRowEmpty -> pBad(state, "one is a built-in type and the other is not", pairs),
+  TyFunc { parts: parts } -> pBad(state, "one is a built-in type and the other is not", pairs),
+  TyApply { args: args } -> pBad(state, "one is a built-in type and the other is not", pairs),
+  TyRowExtend { parts: parts } -> pBad(state, "one is a built-in type and the other is not", pairs),
+  TyRowCase { parts: parts } -> pBad(state, "one is a built-in type and the other is not", pairs)
+ },
+ TyFunc { parts: parts } -> match right {
+  TyVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyRowVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyFunc { parts: other } -> match pUnify(state, rowValue(parts), rowValue(other), pairs) {
+   PUnified { state: next, failure: failure, pairs: seen } -> match failure {
+    Ok -> pUnify(next, rowTail(parts), rowTail(other), seen),
+    Mismatch { reason: reason, path: path } -> PUnified { state: next, failure: failure, pairs: seen }
+   }
+  },
+  TyPrim { name: rn } -> pBad(state, "one is a function type and the other is not", pairs),
+  TyRowEmpty -> pBad(state, "one is a function type and the other is not", pairs),
+  TyApply { args: args } -> pBad(state, "one is a function type and the other is not", pairs),
+  TyRowExtend { parts: parts } -> pBad(state, "one is a function type and the other is not", pairs),
+  TyRowCase { parts: parts } -> pBad(state, "one is a function type and the other is not", pairs)
+ },
+ TyApply { con: con, args: args } -> match right {
+  TyVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyRowVar { name: rn } -> pBind(state, right, originalLeft, pairs),
+  TyApply { con: rc, args: ra } -> if sameCon(con, rc) then match con { MkCon { params: params } -> pUnifyArgs(state, params, Ref.get(args), Ref.get(ra), pairs) } else pBad(state, "different constructors", pairs),
+  TyPrim { name: rn } -> pBad(state, "different types", pairs), TyRowEmpty -> pBad(state, "different types", pairs),
+  TyFunc { parts: parts } -> pBad(state, "different types", pairs), TyRowExtend { parts: parts } -> pBad(state, "different types", pairs), TyRowCase { parts: parts } -> pBad(state, "different types", pairs)
+ },
+ TyRowEmpty -> pUnifyRowRight(state, left, right, originalLeft, pairs),
+ TyRowExtend { parts: parts } -> pUnifyRowRight(state, left, right, originalLeft, pairs),
+ TyRowCase { parts: parts } -> pUnifyRowRight(state, left, right, originalLeft, pairs)
+}
+pBad = (state, reason, pairs) -> PUnified { state: state, failure: mismatch(reason), pairs: pairs }
+pUnifyRowRight = (state, left, right, originalLeft, pairs) -> match right {
+ TyVar { name: n } -> pBind(state, right, originalLeft, pairs),
+ TyRowVar { name: n } -> pBind(state, right, originalLeft, pairs),
+ TyRowEmpty -> if restBothEmpty(left, right) then PUnified { state: state, failure: Ok, pairs: pairs } else pUnifyRows(state, left, right, pairs),
+ TyRowExtend { parts: parts } -> pUnifyRows(state, left, right, pairs),
+ TyRowCase { parts: parts } -> pUnifyRows(state, left, right, pairs),
+ TyPrim { name: n } -> pBad(state, "not a row", pairs), TyFunc { parts: parts } -> pBad(state, "not a row", pairs), TyApply { args: args } -> pBad(state, "not a row", pairs)
+}
+pUnionVars = (state, young, old, pairs) -> match pLookup(state, pVarName(young)) {
+ PMissing -> pBad(state, "unregistered variable", pairs),
+ PPresent { cell: yc } -> match pLookup(state, pVarName(old)) {
+  PMissing -> pBad(state, "unregistered variable", pairs),
+  PPresent { cell: oc } -> match yc {
+   PCellValue { id: yi, row: yr, lacks: yl } -> match oc {
+    PCellValue { id: oi, name: on, row: row, level: lv, lacks: lacks, bound: bound } ->
+     if yr != row then pBad(state, "a row cannot stand for a type", pairs)
+     else match pWrite(state, PCellValue { id: oi, name: on, row: row, level: lv, lacks: unionLabels(lacks, yl), bound: bound }) {
+      PState { cells: cells, links: links, count: count, supply: supply } -> PUnified { state: PState { cells: cells, links: pJoin(links, yi, oi), count: count, supply: supply }, failure: Ok, pairs: pairs }
+     }
+   }
+  }
+ }
+}
+pVarName = typ -> match typ {
+ TyVar { name: n } -> n, TyRowVar { name: n } -> n,
+ TyPrim { name: n } -> "", TyRowEmpty -> "", TyFunc { parts: parts } -> "", TyApply { args: args } -> "", TyRowExtend { parts: parts } -> "", TyRowCase { parts: parts } -> ""
+}
+pCheck = (state, typ) -> match typ {
+ TyApply { con: con, args: args } -> match con {
+  MkCon { name: n, params: params } -> if arrayLen(params) != arrayLen(Ref.get(args)) then mismatch(n ++ " has invalid arity") else pKinds(state, params, Ref.get(args))
+ },
+ TyPrim { name: n } -> Ok, TyVar { name: n } -> Ok, TyRowVar { name: n } -> Ok, TyRowEmpty -> Ok,
+ TyFunc { parts: parts } -> checkPairContract(parts), TyRowExtend { parts: parts } -> checkPairContract(parts), TyRowCase { parts: parts } -> checkPairContract(parts)
+}
+let rec pKinds = (state, params, args) -> match params {
+ [] -> Ok,
+ [p, ...rest] -> match args {
+  [] -> mismatch("invalid arity"),
+  [typ, ...tail] -> match p {
+   MkParam { name: n, row: row } -> if isRow(pDeref(state, typ)) == row then pKinds(state, rest, tail) else Mismatch { reason: "argument kind does not match constructor", path: [n] }
+  }
+ }
+}
+let rec pUnifyArgs = (state, params, left, right, pairs) -> match params {
+ [] -> PUnified { state: state, failure: Ok, pairs: pairs },
+ [param, ...rest] -> match left {
+  [] -> pBad(state, "invalid arity", pairs),
+  [a, ...at] -> match right {
+   [] -> pBad(state, "invalid arity", pairs),
+   [b, ...bt] -> match pUnify(state, a, b, pairs) {
+    PUnified { state: next, failure: failure, pairs: seen } -> match failure {
+     Ok -> pUnifyArgs(next, rest, at, bt, seen),
+     Mismatch { reason: reason, path: path } -> match param { MkParam { name: name } -> PUnified { state: next, failure: Mismatch { reason: reason, path: [name, ...path] }, pairs: seen } }
+    }
+   }
+  }
+ }
+}
+
+pUnifyRows = (state, left, right, pairs) -> match splitRow(pResolve(state, left)) {
+ RowBad { reason: reason } -> pBad(state, reason, pairs),
+ RowOk { entries: a, rest: ar, notation: an } -> match splitRow(pResolve(state, right)) {
+  RowBad { reason: reason } -> pBad(state, reason, pairs),
+  RowOk { entries: b, rest: br, notation: bn } ->
+   if not notationEq(an, bn) and arrayLen(a) != 0 and arrayLen(b) != 0 then pBad(state, "one row is a record and the other is a union", pairs)
+   else match pConstrain(state, ar, labelsOf(a)) {
+    PDone { state: s1, failure: e1 } -> match e1 {
+     Mismatch { reason: reason, path: path } -> PUnified { state: s1, failure: e1, pairs: pairs },
+     Ok -> match pConstrain(s1, br, labelsOf(b)) {
+      PDone { state: s2, failure: e2 } -> match e2 {
+       Mismatch { reason: reason, path: path } -> PUnified { state: s2, failure: e2, pairs: pairs },
+       Ok -> match pMerge(s2, a, b, [], pairs) {
+        PRowMerged { state: s3, failure: e3, left: al, right: bl, pairs: seen } -> match e3 {
+         Mismatch { reason: reason, path: path } -> PUnified { state: s3, failure: e3, pairs: seen },
+         Ok -> pGrowRows(s3, pDeref(s3, ar), pDeref(s3, br), an, bn, al, bl, seen)
+        }
+       }
+      }
+     }
+    }
+   }
+ }
+}
+let rec pMerge = (state, a, b, onlyLeft, pairs) -> match a {
+ [] -> PRowMerged { state: state, failure: Ok, left: onlyLeft, right: b, pairs: pairs },
+ [entry, ...rest] -> match entry {
+  MkEntry { label: label, valueType: vt, variance: variance } -> match findEntry(b, label) {
+   [] -> pMerge(state, rest, b, [entry, ...onlyLeft], pairs),
+   [other, ...unused] -> match other { MkEntry { valueType: otherType } -> match pUnify(state, vt, otherType, pairs) {
+    PUnified { state: next, failure: failure, pairs: seen } -> match failure {
+     Ok -> pMerge(next, rest, removeEntry(b, label), onlyLeft, seen),
+     Mismatch { reason: reason, path: path } -> PRowMerged { state: next, failure: Mismatch { reason: reason, path: [label, ...path] }, left: [], right: [], pairs: seen }
+    }
+   } }
+  }
+ }
+}
+pGrowRows = (state, ar, br, an, bn, al, bl, pairs) ->
+ if not growthAllowed(ar, bl) or not growthAllowed(br, al) then pBad(state, "row labels differ: " ++ joinSep(labelsOf(al), ", ") ++ " / " ++ joinSep(labelsOf(bl), ", "), pairs)
+ else if sameTailVariable(ar, br) then
+  if arrayLen(al) + arrayLen(bl) == 0 then PUnified { state: state, failure: Ok, pairs: pairs }
+  else pBad(state, "shared tail would repeat " ++ joinSep(labelsOf(al), ", ") ++ " / " ++ joinSep(labelsOf(bl), ", "), pairs)
+ else match pGrow(state, ar, bl, bn, pairs) {
+  PGrowth { state: next, tail: at, failure: failure, pairs: seen } -> match failure {
+   Mismatch { reason: reason, path: path } -> PUnified { state: next, failure: failure, pairs: seen },
+   Ok -> pGrowSecond(next, at, br, al, an, seen)
+  }
+ }
+pGrowSecond = (state, leftTail, rightTail, entries, notation, pairs) -> match pGrow(state, rightTail, entries, notation, pairs) {
+ PGrowth { state: next, tail: tail, failure: failure, pairs: completed } -> match failure {
+  Ok -> pUnify(next, leftTail, tail, completed),
+  Mismatch { reason: reason, path: path } -> PUnified { state: next, failure: failure, pairs: completed }
+ }
+}
+type PGrowResult = | PGrowth { state: PUnifier, tail: Type, failure: UnifyErr, pairs: PPairs }
+pGrow = (state, tail, entries, notation, pairs) -> if arrayLen(entries) == 0 then PGrowth { state: state, tail: tail, failure: Ok, pairs: pairs }
+ else match pFreshRow(state, unionLabels(tailLacks(tail), labelsOf(entries))) {
+  PFreshValue { state: next, typ: fresh } -> match pUnify(next, tail, joinRow(notation, entries, fresh), pairs) {
+   PUnified { state: last, failure: failure, pairs: seen } -> PGrowth { state: last, tail: fresh, failure: failure, pairs: seen }
+  }
+ }
+let rec pFreshRow = (state, lacks) -> match state {
+ PState { cells: cells, links: links, count: count, supply: supply } ->
+  let next = PState { cells: cells, links: links, count: count, supply: supply + 1 } in
+  let name = "r" ++ stones(supply + 1) in
+  match pByName(cells, name) {
+   PPresent { cell: cell } -> pFreshRow(next, lacks),
+   PMissing -> match pDeclare(next, name, yes, 0, lacks) {
+    PDone { state: last } -> PFreshValue { state: last, typ: TyRowVar { name: name, level: 0, lacks: lacks } }
+   }
+  }
+}
+
+pResolve = (state, typ) -> match pResolveMemo(state, typ, PNoMemo) { PResolvedValue { typ: result } -> result }
+let rec pMemoGet = (memo, key) -> match key {
+ NoKey -> NoType, KeyPair { parts: parts } -> pMemoFind(memo, key), KeyApply { args: args } -> pMemoFind(memo, key)
+}
+let rec pMemoFind = (memo, key) -> match memo {
+ PNoMemo -> NoType,
+ PMemoEntry { key: k, typ: typ, rest: rest } -> if keyEq(k, key) then SomeType { typ: typ } else pMemoFind(rest, key)
+}
+let rec pResolveMemo = (state, typ, memo) -> match pMemoGet(memo, nodeKey(typ)) {
+ SomeType { typ: result } -> PResolvedValue { typ: result, memo: memo },
+ NoType -> pResolveNode(state, pDeref(state, typ), memo)
+}
+pResolveNode = (state, typ, memo) -> match typ {
+ TyPrim { name: n } -> PResolvedValue { typ: typ, memo: memo },
+ TyVar { name: n } -> PResolvedValue { typ: typ, memo: memo },
+ TyRowVar { name: n } -> PResolvedValue { typ: typ, memo: memo },
+ TyRowEmpty -> PResolvedValue { typ: typ, memo: memo },
+ TyFunc { parts: parts } -> pResolvePair(state, typ, parts, memo),
+ TyRowExtend { parts: parts } -> pResolvePair(state, typ, parts, memo),
+ TyRowCase { parts: parts } -> pResolvePair(state, typ, parts, memo),
+ TyApply { con: con, args: args } -> match pResolveArgs(state, Ref.get(args), memo) {
+  PArgsValue { args: result, memo: next } -> let resolved = applyOf(con, result) in PResolvedValue { typ: resolved, memo: PMemoEntry { key: nodeKey(typ), typ: resolved, rest: next } }
+ }
+}
+pResolvePair = (state, typ, parts, memo) -> match pResolveMemo(state, rowValue(parts), memo) {
+ PResolvedValue { typ: left, memo: first } -> match pResolveMemo(state, rowTail(parts), first) {
+  PResolvedValue { typ: right, memo: next } -> let result = copyPairNode(typ, Ref.new(mkPair(left, right))) in
+   PResolvedValue { typ: result, memo: PMemoEntry { key: nodeKey(typ), typ: result, rest: next } }
+ }
+}
+let rec pResolveArgs = (state, args, memo) -> match args {
+ [] -> PArgsValue { args: [], memo: memo },
+ [typ, ...rest] -> match pResolveMemo(state, typ, memo) {
+  PResolvedValue { typ: head, memo: first } -> match pResolveArgs(state, rest, first) {
+   PArgsValue { args: tail, memo: next } -> PArgsValue { args: [head, ...tail], memo: next }
+  }
+ }
+}
+pErrorText = result -> match result {
+ PTransactionValue { failure: failure, left: left, right: right } -> match failure {
+  Ok -> "",
+  Mismatch { reason: reason, path: path } -> printType(left) ++ " and " ++ printType(right) ++ " do not unify" ++ pathText(path) ++ ": " ++ reason
+ }
+}

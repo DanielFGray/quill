@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-literal-length-off-by-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish Array.length(plainUp(n, j)) == 1
+-- note: design.md#lemmas. The literal's length is exact: the empty branch has length 0, not 1.
+
+plainUp : (n: int, j: int) -> Array<int>
+plainUp = (n, j) -> if j >= n then [] else [j]
+
+plainBase : (n: int, j: int) -> Proof<Array.length(plainUp(n, j)) == 1> requires 0 <= j and j >= n
+plainBase = (n, j) -> proof

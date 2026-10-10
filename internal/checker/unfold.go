@@ -53,7 +53,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	for round := 0; round < maxUnfoldRounds; round++ {
 		roots := append([]syntax.Expr{demand}, known...)
 		roots = append(roots, exposed...)
-		for _, fact := range c.arrayLengthFacts(roots) {
+		for _, fact := range c.arrayLengthFacts(roots, append(append([]syntax.Expr(nil), known...), exposed...)) {
 			key := structuralExprKey(fact, c.bindings)
 			if _, present := lengthFacts[key]; !present {
 				lengthFacts[key] = struct{}{}
@@ -121,7 +121,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	if work.capped {
 		c.unfoldCapHits++
 	}
-	for _, fact := range c.arrayLengthFacts(append([]syntax.Expr{demand}, known...)) {
+	for _, fact := range c.arrayLengthFacts(append([]syntax.Expr{demand}, known...), known) {
 		if _, present := lengthFacts[structuralExprKey(fact, c.bindings)]; !present {
 			known = append(known, fact)
 		}
@@ -841,10 +841,13 @@ func (c *Checker) pureType(t types.Type) bool {
 
 // arrayLengthFacts states what the language fixes about array lengths. Every length
 // the demand or the facts mention is at least 0, and the length of an array literal
-// is its element count plus the lengths of its spreads.
-func (c *Checker) arrayLengthFacts(roots []syntax.Expr) []syntax.Expr {
+// is its element count plus the lengths of its spreads. A term that an established
+// fact equates with an array literal has the literal's length; roots only say which
+// lengths occur.
+func (c *Checker) arrayLengthFacts(roots, established []syntax.Expr) []syntax.Expr {
 	var bounds []syntax.Expr
 	seen := map[string]struct{}{}
+	literals := c.equatedLiterals(established)
 	for _, root := range roots {
 		walkSyntaxUntil(root, func(node syntax.Expr) bool {
 			call, ok := node.(*syntax.Call)
@@ -858,11 +861,52 @@ func (c *Checker) arrayLengthFacts(roots []syntax.Expr) []syntax.Expr {
 				if equation, ok := c.literalLengthEquation(call); ok {
 					bounds = append(bounds, equation)
 				}
+				// A term known equal to a literal has the literal's length.
+				for _, literal := range literals[structuralExprKey(call.Arguments[0], c.bindings)] {
+					literalLength := &syntax.Call{Function: call.Function, Arguments: []syntax.Expr{literal}}
+					bounds = append(bounds, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: literalLength})
+					if equation, ok := c.literalLengthEquation(literalLength); ok {
+						bounds = append(bounds, equation)
+					}
+				}
 			}
 			return false
 		})
 	}
 	return bounds
+}
+
+// equatedLiterals maps the key of each term that an established fact equates
+// with an array literal, on either side, to those literals. A fact is read
+// through `and` only: an equation under `not`, `or`, `if`, `match` or a lambda
+// is not established, and the demand is not a fact.
+func (c *Checker) equatedLiterals(established []syntax.Expr) map[string][]*syntax.Array {
+	literals := map[string][]*syntax.Array{}
+	var read func(syntax.Expr)
+	read = func(fact syntax.Expr) {
+		binary, ok := fact.(*syntax.Binary)
+		if !ok {
+			return
+		}
+		switch binary.Operator {
+		case syntax.And:
+			read(binary.Left)
+			read(binary.Right)
+		case syntax.Equal:
+			for _, sides := range [][2]syntax.Expr{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
+				if literal, ok := sides[1].(*syntax.Array); ok {
+					if _, isLiteral := sides[0].(*syntax.Array); !isLiteral {
+						key := structuralExprKey(sides[0], c.bindings)
+						literals[key] = append(literals[key], literal)
+					}
+				}
+			}
+		}
+	}
+	for _, fact := range established {
+		read(fact)
+	}
+	return literals
 }
 
 func (c *Checker) isArrayLength(call *syntax.Call) bool {

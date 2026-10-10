@@ -772,7 +772,10 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 				entailsClosed(binary.Right, facts, comparisons, cc, bindings)
 		case syntax.Equal:
 			if !cc.equal(binary.Left, binary.Right) {
-				return false
+				// Ints are totally ordered, so two bounds that meet are an equality.
+				return cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right) &&
+					entailsClosed(&syntax.Binary{Operator: syntax.LessEqual, Left: binary.Left, Right: binary.Right}, facts, comparisons, cc, bindings) &&
+					entailsClosed(&syntax.Binary{Operator: syntax.GreaterEqual, Left: binary.Left, Right: binary.Right}, facts, comparisons, cc, bindings)
 			}
 			// Emitted `===` is false for NaN, so a term equals itself only when
 			// its type holds no float. A float equality needs the fact itself.
@@ -1119,6 +1122,9 @@ func (c *congruence) index(x syntax.Expr) int {
 		if folded, ok := c.foldOffsets(n); ok {
 			return c.index(folded)
 		}
+		if moved, ok := c.moveOffsetOutOfSubtrahend(n); ok {
+			return c.index(moved)
+		}
 		l := c.index(n.Left)
 		r := c.index(n.Right)
 		key := "B" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(l) + "#" + strconv.Itoa(r)
@@ -1156,6 +1162,23 @@ func (c *congruence) foldOffsets(n *syntax.Binary) (syntax.Expr, bool) {
 		operator, amount = syntax.Minus, -total
 	}
 	return &syntax.Binary{Operator: operator, Left: base, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatFloat(amount, 'f', -1, 64)}}, true
+}
+
+// moveOffsetOutOfSubtrahend rewrites `a - (b + k)` to `(a - b) - k` and
+// `a - (b - k)` to `(a - b) + k` over ints, so a difference with an offset on
+// its right shares a class with the same difference written with the offset
+// outside. The result's right side is shorter, so the rewrite terminates.
+func (c *congruence) moveOffsetOutOfSubtrahend(x syntax.Expr) (syntax.Expr, bool) {
+	n, ok := x.(*syntax.Binary)
+	if !ok || n.Operator != syntax.Minus {
+		return nil, false
+	}
+	step, ok := offsetStep(n.Right)
+	if !ok || step.amount == 0 || !c.typing.isInt(n.Left) || !c.typing.isInt(step.base) {
+		return nil, false
+	}
+	difference := &syntax.Binary{Operator: syntax.Minus, Left: n.Left, Right: step.base}
+	return shiftedBy(difference, -step.amount), true
 }
 
 // offsetStep reads `e + k` or `e - k` with a closed int k as (e, signed k).
@@ -1322,6 +1345,20 @@ func (c *congruence) signature(i int) string {
 	return sb.String()
 }
 
+// classConstant gives the int literal that x's class contains, when it has one.
+func (c *congruence) classConstant(x syntax.Expr) (float64, bool) {
+	class := c.find(c.index(x))
+	for i, term := range c.terms {
+		if term.kind != ctLiteral || c.find(i) != class {
+			continue
+		}
+		if literal, ok := term.expr.(*syntax.Literal); ok && literal.Kind == syntax.IntLit {
+			return ClosedValue(literal)
+		}
+	}
+	return 0, false
+}
+
 // equal reports whether two expressions are in one class after closure.
 func (c *congruence) equal(a, b syntax.Expr) bool {
 	return c.find(c.index(a)) == c.find(c.index(b))
@@ -1451,6 +1488,9 @@ func (g *differenceGraph) node(x syntax.Expr) int {
 
 // operand splits one side into a vertex and a closed offset.
 func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok bool) {
+	if moved, shifted := g.cc.moveOffsetOutOfSubtrahend(x); shifted {
+		x = moved
+	}
 	if value, closed := ClosedValue(x); closed {
 		if value != math.Trunc(value) || math.Abs(value) > maxSafeInt {
 			return 0, 0, false
@@ -1472,6 +1512,7 @@ func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset float64, ok
 // add records `left op right`; an operator other than an ordering or an equality
 // adds nothing.
 func (g *differenceGraph) add(left, right syntax.Expr, operator syntax.Kind) {
+	left, right = g.moveDifference(left, right)
 	x, kx, okx := g.operand(left)
 	y, ky, oky := g.operand(right)
 	if !okx || !oky {
@@ -1495,6 +1536,48 @@ func (g *differenceGraph) add(left, right syntax.Expr, operator syntax.Kind) {
 			differenceEdge{from: y, to: x, bound: bound},
 			differenceEdge{from: x, to: y, bound: -bound})
 	}
+}
+
+// moveDifference rewrites `a - b op k` to `a op b + k`, and `k op a - b` to
+// `b + k op a`, for a closed int k and int a and b, so a bound on a difference
+// of two terms is an edge between them. Over floats the rewrite is unsound
+// (inf - inf is NaN), so a float side is left as it is.
+func (g *differenceGraph) moveDifference(left, right syntax.Expr) (syntax.Expr, syntax.Expr) {
+	if difference, k, ok := g.differenceOfInts(left, right); ok {
+		return difference.Left, shiftedBy(difference.Right, k)
+	}
+	if difference, k, ok := g.differenceOfInts(right, left); ok {
+		return shiftedBy(difference.Right, k), difference.Left
+	}
+	return left, right
+}
+
+// differenceOfInts reads side as `a - b` over ints with other a closed int k.
+func (g *differenceGraph) differenceOfInts(side, other syntax.Expr) (*syntax.Binary, float64, bool) {
+	difference, ok := side.(*syntax.Binary)
+	if !ok || difference.Operator != syntax.Minus || !g.cc.typing.isInt(difference.Left) || !g.cc.typing.isInt(difference.Right) {
+		return nil, 0, false
+	}
+	k, closed := ClosedValue(other)
+	if !closed {
+		k, closed = g.cc.classConstant(other)
+	}
+	if !closed || k != math.Trunc(k) || math.Abs(k) > maxSafeInt {
+		return nil, 0, false
+	}
+	return difference, k, true
+}
+
+// shiftedBy builds `term + k`, or `term - |k|` for a negative k.
+func shiftedBy(term syntax.Expr, k float64) syntax.Expr {
+	if k == 0 {
+		return term
+	}
+	operator := syntax.Plus
+	if k < 0 {
+		operator, k = syntax.Minus, -k
+	}
+	return &syntax.Binary{Operator: operator, Left: term, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatFloat(k, 'f', -1, 64)}}
 }
 
 // infeasible reports whether the constraints close a negative cycle. The

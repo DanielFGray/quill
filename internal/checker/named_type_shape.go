@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"quill/internal/syntax"
 	"quill/internal/types"
 )
 
@@ -38,26 +37,12 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, name string, shape
 		dependencies: map[DeclarationID]*namedTypeShape{},
 	}
 	shapes[identity] = shape
-	for _, declaration := range c.currentDeclarations {
-		typeDecl, ok := declaration.(*syntax.TypeDecl)
-		if !ok || typeDecl.Name != name || c.identities[name] != identity {
+	for _, constructor := range c.constructors {
+		if constructor.parent != name || c.identities[constructor.parent] != identity {
 			continue
 		}
-		for _, constructor := range typeDecl.Constructors {
-			for _, field := range constructor.Fields {
-				shape.fields = append(shape.fields, c.rigid(c.expandAliases(field.Type), name, typeDecl.Params))
-			}
-		}
-		break
-	}
-	if len(shape.fields) == 0 {
-		for _, constructor := range c.constructors {
-			if constructor.parent != name || c.identities[constructor.parent] != identity {
-				continue
-			}
-			for _, fieldName := range constructor.order {
-				shape.fields = append(shape.fields, constructor.fields[fieldName])
-			}
+		for _, fieldName := range constructor.order {
+			shape.fields = append(shape.fields, constructor.fields[fieldName])
 		}
 	}
 	for _, field := range shape.fields {

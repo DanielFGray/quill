@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-int-bounds-equality-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. Two int bounds that meet are an equality, a bound on a difference is a bound between its terms, and a subtrahend's offset moves out of the difference.
+
+meet : (a: int, b: int) -> Proof<a == b> requires a <= b and b <= a
+meet = (a, b) -> proof
+
+zeroDifference : (n: int, j: int) -> Proof<n - j == 0> requires j >= n and j <= n
+zeroDifference = (n, j) -> proof
+
+shiftedSubtrahend : (a: int, n: int, j: int) -> Proof<a + 1 == n - j> requires a == n - (j + 1)
+shiftedSubtrahend = (a, n, j) -> proof
