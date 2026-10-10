@@ -572,31 +572,16 @@ func risingBounds(facts []syntax.Expr, parameter *syntax.Name, bindings decider.
 	var bounds []syntax.Expr
 	var visit func(syntax.Expr)
 	visit = func(fact syntax.Expr) {
-		switch n := fact.(type) {
-		case *syntax.Unary:
-			if comparison, ok := n.Operand.(*syntax.Binary); ok && n.Operator == syntax.Not {
-				visit(&syntax.Binary{Operator: negateComparison(comparison.Operator), Left: comparison.Left, Right: comparison.Right})
-			}
-		case *syntax.Binary:
-			lesser, greater := n.Left, n.Right
-			switch n.Operator {
-			case syntax.And:
-				visit(n.Left)
-				visit(n.Right)
-				return
-			case syntax.Less, syntax.LessEqual:
-			case syntax.Greater, syntax.GreaterEqual:
-				lesser, greater = greater, lesser
-			default:
-				return
-			}
-			if sum, ok := lesser.(*syntax.Binary); ok && sum.Operator == syntax.Plus {
-				if _, closed := decider.ClosedValue(sum.Right); closed {
-					lesser = sum.Left
+		for _, conjunct := range syntaxConjuncts(fact) {
+			switch n := conjunct.(type) {
+			case *syntax.Unary:
+				if comparison, ok := n.Operand.(*syntax.Binary); ok && n.Operator == syntax.Not {
+					visit(&syntax.Binary{Operator: negateComparison(comparison.Operator), Left: comparison.Left, Right: comparison.Right})
 				}
-			}
-			if decider.SameExpr(lesser, parameter, bindings) {
-				bounds = append(bounds, greater)
+			case *syntax.Binary:
+				if bound, ok := risingBound(n, parameter, bindings); ok {
+					bounds = append(bounds, bound)
+				}
 			}
 		}
 	}
@@ -604,6 +589,25 @@ func risingBounds(facts []syntax.Expr, parameter *syntax.Name, bindings decider.
 		visit(fact)
 	}
 	return bounds
+}
+
+// risingBound is the greater side of a comparison whose lesser side is the
+// parameter, or the parameter plus a literal.
+func risingBound(n *syntax.Binary, parameter *syntax.Name, bindings decider.Bindings) (syntax.Expr, bool) {
+	lesser, greater := n.Left, n.Right
+	switch n.Operator {
+	case syntax.Less, syntax.LessEqual:
+	case syntax.Greater, syntax.GreaterEqual:
+		lesser, greater = greater, lesser
+	default:
+		return nil, false
+	}
+	if sum, ok := lesser.(*syntax.Binary); ok && sum.Operator == syntax.Plus {
+		if _, closed := decider.ClosedValue(sum.Right); closed {
+			lesser = sum.Left
+		}
+	}
+	return greater, decider.SameExpr(lesser, parameter, bindings)
 }
 
 // boundIsShared reports whether bound names only parameters of function that

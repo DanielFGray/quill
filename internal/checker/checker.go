@@ -941,6 +941,15 @@ func predicateConjuncts(pred types.PredicateExpr) []types.PredicateExpr {
 	return []types.PredicateExpr{pred}
 }
 
+// syntaxConjuncts splits a fact at its top-level `and`s, left to right. A fact
+// with no `and` is its own only conjunct; each caller handles `not` and `or` itself.
+func syntaxConjuncts(fact syntax.Expr) []syntax.Expr {
+	if conjunction, ok := fact.(*syntax.Binary); ok && conjunction.Operator == syntax.And {
+		return append(syntaxConjuncts(conjunction.Left), syntaxConjuncts(conjunction.Right)...)
+	}
+	return []syntax.Expr{fact}
+}
+
 // conjoinPredicates joins conjuncts back into one `and` demand, left to right.
 // A single conjunct is returned as it is, so a one-atom demand keeps its text.
 func conjoinPredicates(parts []types.PredicateExpr) types.PredicateExpr {
@@ -1069,6 +1078,13 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 		return c.copyCallType(n, &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args})
 	case *syntax.Select:
 		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field}
+	case *syntax.Name:
+		// A constructor with no fields is the same value whether written bare or
+		// applied, so both reach the decider as one Construct term.
+		if con, nullary := c.constructors[n.Text]; nullary && c.bindings[n] == 0 && len(con.order) == 0 {
+			return &syntax.Construct{ExprInfo: n.ExprInfo, Constructor: n}
+		}
+		return expression
 	default:
 		return expression
 	}
@@ -1791,11 +1807,7 @@ func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
 func predicateInterval(binder string, predicate syntax.Expr) (decider.Interval, bool) {
 	interval := decider.Interval{Lo: math.Inf(-1), Hi: math.Inf(1)}
 	lower, upper := false, false
-	var read func(syntax.Expr) bool
-	read = func(expr syntax.Expr) bool {
-		if conjunction, ok := expr.(*syntax.Binary); ok && conjunction.Operator == syntax.And {
-			return read(conjunction.Left) && read(conjunction.Right)
-		}
+	read := func(expr syntax.Expr) bool {
 		comparison, ok := expr.(*syntax.Binary)
 		if !ok {
 			return false
@@ -1849,7 +1861,12 @@ func predicateInterval(binder string, predicate syntax.Expr) (decider.Interval, 
 		}
 		return true
 	}
-	if !read(predicate) || !lower || !upper || interval.Lo > interval.Hi || (interval.Lo == interval.Hi && (interval.LoOpen || interval.HiOpen)) {
+	for _, conjunct := range syntaxConjuncts(predicate) {
+		if !read(conjunct) {
+			return decider.Interval{}, false
+		}
+	}
+	if !lower || !upper || interval.Lo > interval.Hi || (interval.Lo == interval.Hi && (interval.LoOpen || interval.HiOpen)) {
 		return decider.Interval{}, false
 	}
 	return interval, true

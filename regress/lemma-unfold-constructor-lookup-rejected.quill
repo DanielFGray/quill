@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: lemma-unfold-constructor-lookup-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#lemmas. A false lookup law stays rejected: a wrong value at the root key.
+
+type IntTree = | TreeEmpty | TreeNode { left: IntTree, key: int, value: int, right: IntTree, height: int }
+
+let rec treeLookup = (tree, query) -> match tree {
+  TreeEmpty -> 0,
+  TreeNode { left: left, key: key, value: value, right: right, height: height } ->
+    if query == key then value
+    else if query < key then treeLookup(left, query)
+    else treeLookup(right, query)
+}
+
+wrongValue : (l: IntTree, k: int, v: int, r: IntTree, h: int) -> Proof<treeLookup(TreeNode(l, k, v, r, h), k) == v + 1>
+wrongValue = (l, k, v, r, h) -> proof

@@ -398,6 +398,10 @@ func (c *Checker) entailsWithoutUnfolding(demand syntax.Expr, facts []syntax.Exp
 }
 
 func (c *Checker) knownConstructor(scrutinee syntax.Expr, facts []syntax.Expr) (*syntax.Construct, bool) {
+	// A scrutinee written as a constructor needs no fact to name its shape.
+	if construct, ok := scrutinee.(*syntax.Construct); ok {
+		return construct, true
+	}
 	converted := make([]syntax.Expr, len(facts))
 	for i, fact := range facts {
 		converted[i] = c.constructorTerms(fact)
@@ -876,17 +880,12 @@ func (c *Checker) arrayLengthFacts(roots, established []syntax.Expr) []syntax.Ex
 // is not established, and the demand is not a fact.
 func (c *Checker) equatedLiterals(established []syntax.Expr) map[string][]*syntax.Array {
 	literals := map[string][]*syntax.Array{}
-	var read func(syntax.Expr)
-	read = func(fact syntax.Expr) {
-		binary, ok := fact.(*syntax.Binary)
-		if !ok {
-			return
-		}
-		switch binary.Operator {
-		case syntax.And:
-			read(binary.Left)
-			read(binary.Right)
-		case syntax.Equal:
+	for _, fact := range established {
+		for _, conjunct := range syntaxConjuncts(fact) {
+			binary, ok := conjunct.(*syntax.Binary)
+			if !ok || binary.Operator != syntax.Equal {
+				continue
+			}
 			for _, sides := range [][2]syntax.Expr{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
 				if literal, ok := sides[1].(*syntax.Array); ok {
 					if _, isLiteral := sides[0].(*syntax.Array); !isLiteral {
@@ -896,9 +895,6 @@ func (c *Checker) equatedLiterals(established []syntax.Expr) map[string][]*synta
 				}
 			}
 		}
-	}
-	for _, fact := range established {
-		read(fact)
 	}
 	return literals
 }

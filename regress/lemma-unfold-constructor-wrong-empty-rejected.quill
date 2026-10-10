@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: lemma-unfold-constructor-wrong-empty-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#lemmas. A false lookup law stays rejected: the empty tree answers 0, not 1.
+
+type IntTree = | TreeEmpty | TreeNode { left: IntTree, key: int, value: int, right: IntTree, height: int }
+
+let rec treeLookup = (tree, query) -> match tree {
+  TreeEmpty -> 0,
+  TreeNode { left: left, key: key, value: value, right: right, height: height } ->
+    if query == key then value
+    else if query < key then treeLookup(left, query)
+    else treeLookup(right, query)
+}
+
+wrongEmpty : (query: int) -> Proof<treeLookup(TreeEmpty, query) == 1>
+wrongEmpty = query -> proof
