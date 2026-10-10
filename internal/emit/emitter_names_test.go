@@ -61,6 +61,27 @@ main = match work {
 	})
 }
 
+// A nested match evaluates its scrutinee before it introduces its pattern
+// bindings. The emitted names must preserve the outer binding when both arms
+// use the same source name.
+func TestNestedMatchScrutineeKeepsOuterPatternBinding(t *testing.T) {
+	program := checkSource(t, "nested-match-shadow.quill", `
+type Probe = | ProbeValue { value: int }
+type Result = | ResultValue { got: int }
+first = ProbeValue { value: 7 }
+same = value -> ProbeValue { value: value }
+main = ok(ResultValue { got: match first {
+  ProbeValue { value: seen } -> match same(seen) {
+    ProbeValue { value: seen } -> seen
+  }
+} })
+`)
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(7) {
+		t.Fatalf("nested match returned %v, want outer scrutinee value 7", got["got"])
+	}
+}
+
 // A let in argument position lifts its bindings to the enclosing scope, and the
 // lifted const keeps the SOURCE name. A later top-level binding of that name is
 // then a second declaration of the same module-scope identifier, and node rejects

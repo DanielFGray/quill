@@ -52,6 +52,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	e := &emitter{
 		runtime:           runtimeSpecifier,
 		locals:            map[string]bool{},
+		localNames:        map[string]string{},
 		topLevel:          map[string]bool{},
 		linear:            map[string]linearPlan{},
 		dictionaryNames:   map[string]string{},
@@ -85,6 +86,8 @@ type emitter struct {
 	// locals holds every name the current scope binds: parameters, match
 	// bindings, lifted let bindings, imports.
 	locals map[string]bool
+	// localNames maps shadowed source bindings to distinct JavaScript names.
+	localNames map[string]string
 	// topLevel reserves module names while foreign members are bound.
 	topLevel map[string]bool
 	linear   map[string]linearPlan
@@ -181,12 +184,15 @@ func (e *emitter) f(format string, args ...any) { e.write(fmt.Sprintf(format, ar
 
 func (e *emitter) withLocals(names []string, action func()) {
 	saved := make(map[string]bool, len(names))
+	savedNames := make(map[string]string, len(names))
 	for _, name := range names {
 		if _, exists := saved[name]; exists {
 			continue
 		}
 		saved[name] = e.locals[name]
+		savedNames[name] = e.localNames[name]
 		e.locals[name] = true
+		e.localNames[name] = name
 	}
 	defer func() {
 		for name, wasLocal := range saved {
@@ -195,9 +201,59 @@ func (e *emitter) withLocals(names []string, action func()) {
 			} else {
 				delete(e.locals, name)
 			}
+			if savedNames[name] == "" {
+				delete(e.localNames, name)
+			} else {
+				e.localNames[name] = savedNames[name]
+			}
 		}
 	}()
 	action()
+}
+
+// withPatternLocals gives a shadowing pattern binding a distinct JavaScript
+// name. This preserves the outer binding while a match evaluates its scrutinee.
+func (e *emitter) withPatternLocals(names []string, action func()) {
+	type prior struct {
+		local bool
+		name  string
+	}
+	saved := make(map[string]prior, len(names))
+	for _, name := range names {
+		if _, exists := saved[name]; exists {
+			continue
+		}
+		previous := prior{local: e.locals[name], name: e.localNames[name]}
+		saved[name] = previous
+		emitted := name
+		if previous.local {
+			emitted = e.fresh(name)
+		}
+		e.locals[name] = true
+		e.localNames[name] = emitted
+	}
+	defer func() {
+		for name, previous := range saved {
+			if previous.local {
+				e.locals[name] = true
+			} else {
+				delete(e.locals, name)
+			}
+			if previous.name == "" {
+				delete(e.localNames, name)
+			} else {
+				e.localNames[name] = previous.name
+			}
+		}
+	}()
+	action()
+}
+
+func (e *emitter) localName(name string) string {
+	if emitted := e.localNames[name]; emitted != "" {
+		return emitted
+	}
+	return name
 }
 
 // emitterAlias maps an emitted local name to the emitter.js export it comes
@@ -1014,13 +1070,13 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 		arm := n.Arms[0]
 		var body []string
 		var converted bool
-		e.withLocals(arm.Pattern.BoundNames(), func() {
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
 			if loop == nil && readsFieldsDirectly(arm.Body, arm, scrutineeIsName) {
 				body, converted = e.stmts(armBodyThrough(arm, target), loop)
 				return
 			}
 			if len(arm.Pattern.Fields) > 0 {
-				body = append(body, armBindings(arm, target))
+				body = append(body, e.armBindings(arm, target))
 			}
 			var inner []string
 			inner, converted = e.stmts(arm.Body, loop)
@@ -1033,7 +1089,7 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 	for _, arm := range n.Arms {
 		var body []string
 		var armConverted bool
-		e.withLocals(arm.Pattern.BoundNames(), func() {
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
 			// Inside a tail loop the arm binds its fields as consts. Reading them
 			// through the scrutinee would hide which parameter a converted call's
 			// argument depends on: the arguments are evaluated in the caller's
@@ -1043,7 +1099,7 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 				return
 			}
 			if len(arm.Pattern.Fields) > 0 {
-				body = append(body, armBindings(arm, target))
+				body = append(body, e.armBindings(arm, target))
 			}
 			var inner []string
 			inner, armConverted = e.stmts(arm.Body, loop)
@@ -1096,7 +1152,7 @@ func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string
 	}
 	chain := e.arrayMatch(n, target, loop, func(arm checker.Arm) []string {
 		var body []string
-		e.withLocals(arm.Pattern.BoundNames(), func() {
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
 			armBody := arm.Body
 			if linear {
 				if rest := restPattern(arm.Pattern); rest != nil && rest.Binding != nil {
@@ -1110,7 +1166,7 @@ func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string
 				}
 				body = append(body, e.linearPatternBindings(matchOffset, arm.Pattern, target, arm.Body, loop)...)
 			} else {
-				body = append(body, patternBindings(arm.Pattern, target, arm.Body)...)
+				body = append(body, e.patternBindings(arm.Pattern, target, arm.Body)...)
 			}
 			var inner []string
 			var armConverted bool
@@ -1162,14 +1218,14 @@ func (e *emitter) arrayMatch(n *checker.Match, target string, loop *tailContext,
 // JavaScript expression for the value it matches. body is the arm's body, because
 // a rest binding nobody reads is not worth the copy it names: the pattern still
 // states the shape, and the copy is elided.
-func patternBindings(pattern syntax.Pattern, target string, body checker.Expr) []string {
+func (e *emitter) patternBindings(pattern syntax.Pattern, target string, body checker.Expr) []string {
 	switch pattern.Kind {
 	case syntax.VariablePattern:
-		return []string{"const " + pattern.Binding.Name + " = " + target + ";"}
+		return []string{"const " + e.localName(pattern.Binding.Name) + " = " + target + ";"}
 	case syntax.ConstructorPattern:
 		out := make([]string, 0, len(pattern.Fields))
 		for _, field := range pattern.Fields {
-			out = append(out, "const "+field.Binding.Name+" = "+target+"."+field.Name+";")
+			out = append(out, "const "+e.localName(field.Binding.Name)+" = "+target+"."+field.Name+";")
 		}
 		return out
 	case syntax.ArrayPattern:
@@ -1177,11 +1233,11 @@ func patternBindings(pattern syntax.Pattern, target string, body checker.Expr) [
 		for i, element := range pattern.Elements {
 			if element.Kind == syntax.RestPattern {
 				if element.Binding != nil && exprReads(body, element.Binding.Name) {
-					out = append(out, "const "+element.Binding.Name+" = "+target+".slice("+strconv.Itoa(i)+");")
+					out = append(out, "const "+e.localName(element.Binding.Name)+" = "+target+".slice("+strconv.Itoa(i)+");")
 				}
 				continue
 			}
-			out = append(out, patternBindings(element, target+"["+strconv.Itoa(i)+"]", body)...)
+			out = append(out, e.patternBindings(element, target+"["+strconv.Itoa(i)+"]", body)...)
 		}
 		return out
 	}
@@ -1221,7 +1277,7 @@ func (e *emitter) linearPatternTest(offset arrayOffset, pattern syntax.Pattern, 
 // whole tail each time, which is the quadratic cost the worker exists to remove.
 func (e *emitter) linearPatternBindings(offset arrayOffset, pattern syntax.Pattern, target string, body checker.Expr, loop *tailContext) []string {
 	if pattern.Kind != syntax.ArrayPattern {
-		return patternBindings(pattern, target, body)
+		return e.patternBindings(pattern, target, body)
 	}
 	var out []string
 	for i, element := range pattern.Elements {
@@ -1229,7 +1285,7 @@ func (e *emitter) linearPatternBindings(offset arrayOffset, pattern syntax.Patte
 			continue
 		}
 		index := target + "[" + offset.advance(i).value() + "]"
-		out = append(out, patternBindings(element, index, body)...)
+		out = append(out, e.patternBindings(element, index, body)...)
 	}
 	return out
 }
@@ -1380,13 +1436,13 @@ func lengthTest(pattern syntax.Pattern, target string) string {
 }
 
 // armBindings writes the const declarations that bind an arm's pattern fields.
-func armBindings(arm checker.Arm, target string) string {
+func (e *emitter) armBindings(arm checker.Arm, target string) string {
 	var b strings.Builder
 	for i, f := range arm.Pattern.Fields {
 		if i > 0 {
 			b.WriteString(" ")
 		}
-		b.WriteString("const " + f.Binding.Name + " = " + target + "." + f.Name + ";")
+		b.WriteString("const " + e.localName(f.Binding.Name) + " = " + target + "." + f.Name + ";")
 	}
 	return b.String()
 }
@@ -2643,8 +2699,12 @@ func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
 	var b strings.Builder
 	b.WriteString(before)
 	for _, line := range e.arrayMatch(n, target, nil, func(arm checker.Arm) []string {
-		value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
-		return append(patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
+		var lines []string
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
+			value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
+			lines = append(e.patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
+		})
+		return lines
 	}) {
 		b.WriteString(indent(line, "  "))
 	}
@@ -2674,10 +2734,10 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 			b.WriteString("const " + target + " = " + scrutinee + ";\n")
 		}
 		arm := n.Arms[0]
-		if len(arm.Pattern.Fields) > 0 {
-			b.WriteString(armBindings(arm, target) + "\n")
-		}
-		e.withLocals(arm.Pattern.BoundNames(), func() {
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
+			if len(arm.Pattern.Fields) > 0 {
+				b.WriteString(e.armBindings(arm, target) + "\n")
+			}
 			b.WriteString(resultPrefix + e.armValue(arm.Body, isEffectType(arm.Body.Info().Type)) + ";")
 		})
 		return b.String()
@@ -2689,10 +2749,10 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 	b.WriteString(switchHead(n, target) + "\n")
 	for _, arm := range n.Arms {
 		b.WriteString("  " + caseHead(arm) + " {\n")
-		if len(arm.Pattern.Fields) > 0 {
-			b.WriteString("    " + armBindings(arm, target) + "\n")
-		}
-		e.withLocals(arm.Pattern.BoundNames(), func() {
+		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
+			if len(arm.Pattern.Fields) > 0 {
+				b.WriteString("    " + e.armBindings(arm, target) + "\n")
+			}
 			b.WriteString(indent(resultPrefix+e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))+";", "    "))
 		})
 		b.WriteString("  }\n")
@@ -2875,7 +2935,7 @@ func (e *emitter) name(n *checker.Name) string {
 		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)"
 	}
 	if e.locals[n.Text] {
-		return e.applyNameDictionaries(n.Text, n.Info().Dictionaries, n.Info().Type)
+		return e.applyNameDictionaries(e.localName(n.Text), n.Info().Dictionaries, n.Info().Type)
 	}
 	if n.Representation != checker.NotData && !isFunc(n.Info().Type) {
 		return constructorValue(n.Text, n.Representation)
