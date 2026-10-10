@@ -507,7 +507,10 @@ that the checker knows to hold at a point in the program.
    fails each), and the folding of `(t + 1) - 1` to `t`. A difference edge that carries
    an offset also needs an int base. Facts such as `n + 1 <= n` are contradictory for an int
    and prove any goal. An equality `a == a` holds only where the types leave out
-   floats, because `===` is false for NaN. It covers literals, ranges and array indexes, as the Checker
+   floats, because `===` is false for NaN. An entailed strict order, `a < b` or `a > b`,
+   proves `a != b` for floats as well as ints: a true order has two non-NaN operands that
+   differ. A weak order does not, since `a <= b` allows `a == b`.
+   It covers literals, ranges and array indexes, as the Checker
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
    Refinement Types with Inference" (arXiv 2607.00824). It also decides equality with
@@ -775,7 +778,13 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    byte for byte. A test builds a program both ways and compares the two.
 4. **A clause the emitter cannot render stops the build.** The emitter renders
    comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
-   names, and `Array.length(xs)`. A clause with a user predicate, a fact atom or an
+   names, `Array.length(xs)` and `Array.at(xs, i)`. The emitter receives the clause with
+   predicate aliases already expanded by the checker (`Binding.Requires`), so an alias
+   call is rendered as its body. `Array.at(xs, i)` is an index read, `(xs)[i]`. It is
+   safe only by the clause's conjunct order: the bounds `0 <= i` and `i < Array.length(xs)`
+   come before the read, and JavaScript `&&` skips the read when a bound fails. A read
+   no earlier conjunct guards can throw a `TypeError` instead of a violation. A clause
+   with a user predicate that is not an alias, a fact atom or an
    implication stops the build. The stop names the clause. It is never skipped.
 5. **Not covered yet.** Lambdas and local functions. A refined type declared in another
    module. A refined field inside a record or a union.
@@ -1415,7 +1424,11 @@ rec`](#let-rec).
    ±(2^53 - 1) that it computes by adding, subtracting or multiplying a non-constant.
    An int never needs this under the contract; the drop stays because it is
    conservative and protects a float bound, which has no contract. A closed expression folds
-   in binary64, as the emitted code runs it, so its value is exact.
+   in binary64, as the emitted code runs it. The folded value is the runtime's
+   binary64 value. It is an int only when every intermediate result is within
+   ±(2^53 - 1): `(2^53 - 1 + 2) - (2^53 - 1)` folds to 1, not 2, and the proof holds of
+   the 1 the program computes. An offset over an int is exact only inside that range,
+   as the [exact-offset rule](#refinement-decider) states.
 2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
    (truncating) work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
