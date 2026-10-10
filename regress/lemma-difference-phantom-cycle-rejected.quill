@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-difference-phantom-cycle-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#refinement-decider. The six bounds sum to 0 around the cycle, so they hold with every bound tight, and then x0 - x1 is 2^53 - 1. The goal x0 <= x1 + 2^53 - 2 is false there. Float64 partial sums round the cycle to -2 on HEAD, so the decider proved it.
+
+phantomCycle : (x0: int, x1: int, x2: int, x3: int, x4: int, x5: int) -> Proof<x0 <= x1 + 9007199254740990>
+  requires x0 <= x1 + 9007199254740991 and x1 <= x2 + 4 and x2 <= x3 - 9007199254740990 and x3 <= x4 - 1 and x4 <= x5 + 9007199254740986 and x5 <= x0 - 9007199254740990
+phantomCycle = (x0, x1, x2, x3, x4, x5) -> proof

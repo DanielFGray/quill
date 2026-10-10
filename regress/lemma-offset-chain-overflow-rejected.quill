@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-offset-chain-overflow-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#refinement-decider. The inner sum y + (2^53 - 1) + 2 is 2^53 + 1, outside the int range, so the chain is not an offset of y. Float64 rounds that sum to 2^53 and reads the chain as y + 1, which would prove x <= y + 1 from x <= y + 2.
+
+offsetChainOverflow : (x: int, y: int) -> Proof<x <= y + 1>
+  requires x <= ((y + 9007199254740991) + 2) - 9007199254740991
+offsetChainOverflow = (x, y) -> proof

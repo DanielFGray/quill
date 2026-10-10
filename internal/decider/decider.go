@@ -1162,7 +1162,7 @@ func (c *congruence) foldOffsets(n *syntax.Binary) (syntax.Expr, bool) {
 	if total < 0 {
 		operator, amount = syntax.Minus, -total
 	}
-	return &syntax.Binary{Operator: operator, Left: base, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatFloat(amount, 'f', -1, 64)}}, true
+	return &syntax.Binary{Operator: operator, Left: base, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatInt(amount, 10)}}, true
 }
 
 // moveOffsetOutOfSubtrahend rewrites `a - (b + k)` to `(a - b) - k` and
@@ -1193,30 +1193,47 @@ func offsetStep(x syntax.Expr) (offsetTerm, bool) {
 		if binary.Operator == syntax.Minus {
 			amount = -amount
 		}
-		return offsetTerm{base: binary.Left, amount: amount}, true
+		return offsetTerm{base: binary.Left, amount: int64(amount)}, true
 	}
 	// Addition commutes: `1 + n` is `n` offset by 1.
 	amount, closed = ClosedValue(binary.Left)
 	if binary.Operator == syntax.Plus && closed && amount == math.Trunc(amount) && math.Abs(amount) <= maxSafeInt {
-		return offsetTerm{base: binary.Right, amount: amount}, true
+		return offsetTerm{base: binary.Right, amount: int64(amount)}, true
 	}
 	return offsetTerm{}, false
 }
 
 type offsetTerm struct {
 	base   syntax.Expr
-	amount float64
+	amount int64
 }
 
-// splitOffset peels every closed-int step off x and sums them.
-func splitOffset(x syntax.Expr) (syntax.Expr, float64, bool) {
-	step, ok := offsetStep(x)
-	if !ok {
+// splitOffset peels every closed-int step off x and sums them, innermost step
+// first, which is the order the expression computes them in. It fails when a
+// partial sum leaves ±(2^53 - 1): such a value is not an int under the contract,
+// so the chain is not rewritten and x stays whole.
+func splitOffset(x syntax.Expr) (syntax.Expr, int64, bool) {
+	var steps []offsetTerm
+	base := x
+	for {
+		step, ok := offsetStep(base)
+		if !ok {
+			break
+		}
+		steps = append(steps, step)
+		base = step.base
+	}
+	if len(steps) == 0 {
 		return x, 0, false
 	}
-	base, total, _ := splitOffset(step.base)
-	total += step.amount
-	return base, total, math.Abs(total) <= maxSafeInt
+	var total int64
+	for i := len(steps) - 1; i >= 0; i-- {
+		total += steps[i].amount
+		if total > maxSafeInt || total < -maxSafeInt {
+			return x, 0, false
+		}
+	}
+	return base, total, true
 }
 
 func (c *congruence) opaqueTerm(x syntax.Expr) int {
@@ -1507,7 +1524,7 @@ func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset int64, ok b
 		if !g.cc.typing.isInt(base) {
 			return 0, 0, false
 		}
-		return g.node(base), int64(total), true
+		return g.node(base), total, true
 	}
 	return g.node(x), 0, true
 }
@@ -1556,7 +1573,7 @@ func (g *differenceGraph) moveDifference(left, right syntax.Expr) (syntax.Expr, 
 }
 
 // differenceOfInts reads side as `a - b` over ints with other a closed int k.
-func (g *differenceGraph) differenceOfInts(side, other syntax.Expr) (*syntax.Binary, float64, bool) {
+func (g *differenceGraph) differenceOfInts(side, other syntax.Expr) (*syntax.Binary, int64, bool) {
 	difference, ok := side.(*syntax.Binary)
 	if !ok || difference.Operator != syntax.Minus || !g.cc.typing.isInt(difference.Left) || !g.cc.typing.isInt(difference.Right) {
 		return nil, 0, false
@@ -1568,11 +1585,11 @@ func (g *differenceGraph) differenceOfInts(side, other syntax.Expr) (*syntax.Bin
 	if !closed || k != math.Trunc(k) || math.Abs(k) > maxSafeInt {
 		return nil, 0, false
 	}
-	return difference, k, true
+	return difference, int64(k), true
 }
 
 // shiftedBy builds `term + k`, or `term - |k|` for a negative k.
-func shiftedBy(term syntax.Expr, k float64) syntax.Expr {
+func shiftedBy(term syntax.Expr, k int64) syntax.Expr {
 	if k == 0 {
 		return term
 	}
@@ -1580,7 +1597,7 @@ func shiftedBy(term syntax.Expr, k float64) syntax.Expr {
 	if k < 0 {
 		operator, k = syntax.Minus, -k
 	}
-	return &syntax.Binary{Operator: operator, Left: term, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatFloat(k, 'f', -1, 64)}}
+	return &syntax.Binary{Operator: operator, Left: term, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatInt(k, 10)}}
 }
 
 // infeasible reports whether the constraints close a negative cycle. The

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-offset-chain-in-range-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. Each partial sum of the chain stays within ±(2^53 - 1), so the chain is an offset of y and the decider reads it exactly: y + (2^53 - 1) - (2^53 - 1) is y, and + 1 gives x <= y + 1.
+
+offsetChainInRange : (x: int, y: int) -> Proof<x <= y + 1>
+  requires x <= ((y + 9007199254740991) - 9007199254740991) + 1
+offsetChainInRange = (x, y) -> proof

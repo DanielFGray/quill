@@ -138,6 +138,20 @@ func TestDifferenceSumsAreExactNearSafeInt(t *testing.T) {
 	}
 }
 
+// An offset chain sums inner step first, and each partial sum must be an int.
+// `(y + M) + 2` is 2^53 + 1 on its own, outside the exact range, so the chain
+// `((y + M) + 2) - M` is not rewritten to `y + 2`; a float sum that rounds it to
+// `y + 1` would prove `x <= y + 1` from `x <= y + 2`, which is false. The chain
+// `((y + M) - M) + 1` stays in range at every step and does prove `x <= y + 1`.
+func TestOffsetSumsAreExactNearSafeInt(t *testing.T) {
+	if entailsFrom(t, intTyping, "x <= y + 1", "x <= ((y + 9007199254740991) + 2) - 9007199254740991") {
+		t.Error("a chain whose partial sum leaves 2^53 - 1 must not be read as a smaller offset")
+	}
+	if !entailsFrom(t, intTyping, "x <= y + 1", "x <= ((y + 9007199254740991) - 9007199254740991) + 1") {
+		t.Error("a chain whose partial sums stay in range must entail its exact bound")
+	}
+}
+
 // The moved constant must be an exact int: a bound beyond ±(2^53 - 1) does not
 // move, and a bound at ±(2^53 - 1) never proves a tighter one.
 func TestMovedDifferenceConstantIsBoundedBySafeInt(t *testing.T) {
