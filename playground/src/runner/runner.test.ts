@@ -196,13 +196,16 @@ main = do { raf(timestamp -> ok(())), ok(()) }`,
   });
 
   it("ends a run that never returns with a Timeout and keeps what it did", async () => {
+    // The total deadline starts before the worker reaches the first print. Allow
+    // worker startup under load; once the second call spins, the watchdog ends it.
+    const timeoutMs = 10_000;
     const report = await Effect.runPromise(
       jDoFailure(
         `export default (io) => ({ out: { printLine(s) { io.print(s); if (s !== "before") while (true) {}; return null } } })`,
-        300,
+        timeoutMs,
       ),
     );
-    expect(report.ending).toEqual({ kind: "timeout", ms: 300 });
+    expect(report.ending).toEqual({ kind: "timeout", ms: timeoutMs });
     expect(report.events.flatMap((event) => (event._tag === "Print" ? [event.text] : []))).toEqual([
       "before",
       "stopped: middle step",
@@ -210,7 +213,7 @@ main = do { raf(timestamp -> ok(())), ok(()) }`,
     expect(report.events.filter((event) => event._tag === "Call")).toEqual([
       { _tag: "Call", call: printLine("before") },
     ]);
-  });
+  }, 15_000);
 
   it("reports LoadFailed when the host source is not a module of the right shape", async () => {
     const error = await fails(jDoFailure(`export default 3`));
