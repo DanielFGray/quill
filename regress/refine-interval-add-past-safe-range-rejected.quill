@@ -4,8 +4,8 @@
 -- phase: check
 -- feature: refinement-types
 -- role: must-reject
--- diagnostic: requires
--- note: design.md#numbers-and-conditions. Interval addition cannot prove a refinement from an edge outside JavaScript's exact integer range.
+-- diagnostic: int literal out of safe range
+-- note: design.md#numbers-and-conditions. The checker rejects an int literal outside JavaScript's exact integer range, so the bound written here never reaches the decider; the decider's interval drop applies to floats only.
 
 h : (j: int) -> int requires 9007199254740992 < j
 h = j -> j

@@ -2531,8 +2531,15 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
 	// Every body is inferred and every type is solved, so a call's purity is final.
-	c.dischargeDemands()
-	c.checkLemmaTermination(file.Declarations)
+	// A proof demand built over an ill-typed expression says nothing the type error
+	// has not said. Pass 0 (no imported unfolding) reports proof failures that pass
+	// 1 settles, so its diagnostics do not mark a module as ill-typed.
+	if len(c.diagnostics) == 0 || !c.unfoldingEnabled {
+		c.dischargeDemands()
+		c.checkLemmaTermination(file.Declarations)
+	} else {
+		c.demands = nil
+	}
 	if len(c.demands) != 0 {
 		panic("checker: a requires demand was queued after the module's demands were discharged")
 	}
