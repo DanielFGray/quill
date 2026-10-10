@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: lemma-float-equality-signed-zero-demand-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: needsSame requires positive(a) == positive(b), which is not known here
+-- note: design.md#numbers-and-conditions. A narrowed float a == b does not prove positive(a) == positive(b): main(-0.0, 0.0) calls needsSame(false, true).
+
+positive : (x: float) -> bool
+positive = x -> 1.0 / x > 0.0
+
+needsSame : (x: bool, y: bool) -> bool
+  requires x == y
+needsSame = (x, y) -> x == y
+
+same : (a: float, b: float) -> bool
+same = (a, b) -> if a == b then needsSame(positive(a), positive(b)) else true
+
+main = ok(same(-0.0, 0.0))

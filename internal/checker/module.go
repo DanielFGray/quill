@@ -287,6 +287,7 @@ func checkAll(cache *ModuleCache, pass int, files []*syntax.File, unfoldDefiniti
 		// drop a lemma import from the import clause by type (design.md#lemmas):
 		// the exporting module erased the lemma's definition and export.
 		program.Bindings = append(program.Bindings, importedBindings...)
+		program.Verified = verifiedSignatures(verified)
 		states[path] = &moduleState{
 			source:      file.Source,
 			program:     program,
@@ -556,6 +557,16 @@ func RowHasLabel(row types.Type, label string) bool {
 
 // programCopy is the module's program for a caller to change: the cache keeps the
 // original, and a rejects form appends to Tests.
+// verifiedSignatures keeps the type of each verified function. The decider's
+// unfolding table holds whole definitions, which the emitter does not need.
+func verifiedSignatures(verified map[DeclarationID]unfoldFunction) map[DeclarationID]types.Type {
+	signatures := make(map[DeclarationID]types.Type, len(verified))
+	for id, definition := range verified {
+		signatures[id] = definition.typ
+	}
+	return signatures
+}
+
 func (m *moduleState) programCopy() *Program {
 	program := *m.program
 	program.Tests = slices.Clip(program.Tests)

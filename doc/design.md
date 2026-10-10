@@ -523,7 +523,7 @@ that the checker knows to hold at a point in the program.
    an offset also needs an int base. Facts such as `n + 1 <= n` are contradictory for an int
    and prove any goal. An equality `a == a` fails for a float scalar, because the emitted `===` is false for
    NaN. It holds for a record, a union value or an array, whatever its contents, because
-   the emitted `==` on those is `DataEqual`, which holds a NaN equal to itself; so
+   the emitted `==` on those is `DataEqual`, which holds a NaN equal to itself and tells `-0.0` from `0.0` ([identity rule](#equality-and-identity)); so
    `lookup(t, q) == lookup(t, q)` over `Res<v>` is provable. It does not hold for a bare
    type variable: a fact over `x: a` is read at every instantiation, and `a` may be a
    float scalar. The `let` rule below uses this same test. An entailed strict order, `a < b` or `a > b`,
@@ -602,8 +602,14 @@ that the checker knows to hold at a point in the program.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.
-   A count of them in `examples/services/main.quill` and in the geometry port settles
-   it.
+   Measured 2026-10-10 and not settled. `program/geometry/*.quill`,
+   `program/compiler/types/**/*.quill` and `examples/services/main.quill` declare no
+   nominal refined type, so they hold zero `R.check` calls, zero widening sites and zero
+   base-into-refined sites. `program/facts/services.quill` does not exist. The programs
+   that declare one, `program/showcase/shipper.quill` and `program/showcase/types.quill`,
+   hold three `R.check` calls and one widening (`types.quill:22`). A sample that small
+   cannot price the cost, so the marker stays. Command: `quill check` cannot count these
+   sites, so the count came from a checked-tree probe kept outside the repository.
 4. <a id="fact-atoms"></a>**Atoms.** A predicate is `and`, `or` and `not` over atoms. An
    atom is an expression of type `bool`, or of type `Effect<r, e, bool>`. An atom of the
    second kind, a _check_, holds when that effect ran and returned true:
@@ -732,7 +738,7 @@ that the checker knows to hold at a point in the program.
     costs no step. For example, where `xs == Cons(h, t)` is known,
     `length(xs)` becomes `1 + length(t)`. The checker unfolds for at most four rounds.
     It spends at most 128 steps on attempted unfoldings and branch decisions per
-    entailment. A cap leaves the remaining calls opaque. A lemma and a function it
+    entailment. A cap leaves the remaining calls opaque. `quill check -explain-unfold <file>` prints, for each demand that failed or hit a cap, the demand and where it was made, each unfolded call with its step and round, whether a cap was hit, and the facts at the final entailment. It is the same unfolder, with no trace computed when the flag is off. A lemma and a function it
     unfolds are
     total: pure, with exhaustive matches, and terminating. The checker applies this
     rule to each lemma and each pure function that its proof unfolds. Each recursive
@@ -871,14 +877,26 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    byte for byte. A test builds a program both ways and compares the two.
 4. **A clause the emitter cannot render stops the build.** The emitter renders
    comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
-   names, `Array.length(xs)` and `Array.at(xs, i)`. The emitter receives the clause with
-   predicate aliases already expanded by the checker (`Binding.Requires`), so an alias
-   call is rendered as its body. `Array.at(xs, i)` is an index read, `(xs)[i]`. The
-   checker accepts a read only when the conjuncts before it entail its bounds
-   ([index reads](#predicate-demands)), and JavaScript `&&` and `||` skip the right side in the
-   same order, so the emitted read never sees an index out of range. A clause
-   with a user predicate that is not an alias, a fact atom or an
-   implication stops the build. The stop names the clause. It is never skipped.
+   names, `Array.length(xs)`, `Array.at(xs, i)`, and a call to a function the checker
+   verifies as pure and total, the set the decider unfolds. Such a call is the function's
+   own JavaScript, named as the module body names it (a reserved-word name is renamed
+   there, and the clause uses the new name), and imported when another module declares
+   it. `==` and `!=` follow the expression rule: `===` when both operands are scalars,
+   and `DataEqual` otherwise, since `===` on two data values compares identity. The
+   checker records each comparison's operand type on the clause (`types.PredBinary.Operand`),
+   and the emitter chooses the operator from that type, as it does for an expression. A
+   comparison with no recorded type, such as one inside a call argument, stops the build. The
+   emitter receives the clause with predicate aliases already expanded by the checker
+   (`Binding.Requires`), so an alias call is rendered as its body. `Array.at(xs, i)` is an
+   index read, `(xs)[i]`. The checker accepts a read only when the conjuncts before it
+   entail its bounds ([index reads](#predicate-demands)), and JavaScript `&&` and `||` skip
+   the right side in the same order, so the emitted read never sees an index out of range.
+   A clause with a constructor call, a call to a function the checker does not verify as
+   pure and total, a polymorphic callee (its JavaScript takes dictionary arguments the
+   clause does not pass), a fact atom or an implication stops the build. A constructor
+   stops it because its value needs the declared field order and representation, which
+   the checked program does not carry. The stop names the clause and, for a call, the
+   callee and the reason. It is never skipped.
 5. **Not covered yet.** Lambdas and local functions. A refined field inside a record or
    a union.
 6. **What the test asserts.** `TestCheckedRun` (in `cmd/quill`) builds each ACCEPTED
@@ -1568,6 +1586,25 @@ rec`](#let-rec).
 3. `BigInt` is proposed as a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
    explicit conversion from int.
 4. `if c then a else b` is sugar for a match on a bool, and `else` is mandatory.
+5. <a id="equality-and-identity"></a>`==` on a float scalar is IEEE equality, emitted as `===`:
+   `-0.0 == 0.0` is true, `NaN == NaN` is false, and `1.0 / -0.0` differs from
+   `1.0 / 0.0`. So a float `==` is not substitutive. `==` on data (a record, a union
+   value or an array) is identity: `DataEqual` holds a NaN equal to itself and tells
+   `-0.0` from `0.0`, so equal data can replace each other. (Map keys and Cause
+   deduplication still keep `-0` and `0` as one key.) The decider's congruence closure
+   needs identity, so it merges two sides of a fact only when it is identity:
+   a compiler-made equation (a `let`, an unfolding, a match arm without a float literal), an
+   equation whose sides have an int, bool, string, data or refined type, or an equation with a nonzero
+   float literal or int on one side. A stated or narrowed `==` between floats, or
+   between values of a bare type variable, gives the difference graph the facts
+   `a <= b` and `b <= a` and merges nothing; `a <= b` and `b <= a` merge a pair only
+   when the pair is identity. No Quill operation observes the sign of an int zero: there is no
+   int-to-float conversion, no int division or `%`, and `String`, `JSON` and array indexing treat `-0` as `0`; a pure foreign
+   function is trusted as a function of the int's value. So an int `==` is identity and needs no normalisation.
+   Source: SMT-LIB keeps `fp.eq` (IEEE equality) apart from `=` (identity); Brain, Tinelli,
+   Ruemmer and Wahl, [An Automatable Formal Semantics for IEEE-754 Floating-Point
+   Arithmetic (ARITH 2015)](https://doi.org/10.1109/ARITH.2015.26) and the
+   [FloatingPoint theory](https://smt-lib.org/theories-FloatingPoint.shtml).
 
 <a id="boolean-words"></a>
 
@@ -1599,8 +1636,12 @@ Jones, ["Wearing the hair shirt" (POPL 2003)](https://simon.peytonjones.org/wear
 Use `Array.get(xs, i) : Option<a>`, plus [array patterns](#arrays).
 `match Array.get(xs, i)` compiles to a bounds check and allocates no Some. Kernels read
 and write with the forms of [local do blocks](#kernels). A [proved
-index](#refinement-types) needs no Option. **Unsourced.** The geometry port's count of
-`Array.get` calls, and of the ones the decider proves, settles whether syntax pays.
+index](#refinement-types) needs no Option. **Unsourced.** Measured 2026-10-10 and not
+settled. `program/geometry/*.quill` holds one index call, `Array.at` at `index.quill:4`,
+and no `Array.get`. `quill check program/geometry/index.quill` accepts it. A copy with
+its range bound loosened by one is rejected with "Array.at requires ... i <
+Array.length(xs) ... not known here", so the decider proves that index. One site
+supports the claim and does not settle whether syntax pays.
 
 <a id="range-folds"></a>
 

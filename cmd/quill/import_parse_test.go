@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,13 +17,14 @@ func TestImportedFileParseErrorIsReportedByCheckAndBuild(t *testing.T) {
 	writeFixture(t, entry, "import \"lib.quill\" { value }\n\nmain = ok(value)\n")
 	wantAt := filepath.Join(src, "lib.quill") + ":2:1"
 
-	checkErr := check([]string{entry}, false)
-	if checkErr == nil {
+	results, checkErr := check([]string{entry})
+	if checkErr != nil {
+		t.Fatal(checkErr)
+	}
+	if len(allDiagnostics(results)) == 0 {
 		t.Fatal("check accepted a program whose import does not parse")
 	}
-	if !strings.Contains(checkErr.Error(), wantAt) {
-		t.Fatalf("check did not report the parse error at %s:\n%v", wantAt, checkErr)
-	}
+	requireDiagnostic(t, results, "lib.quill", 2, 1, "")
 
 	buildErr := build(entry, "./runtime.js", t.TempDir(), false, false)
 	if buildErr == nil {
@@ -45,20 +47,15 @@ func TestCheckReportsBrokenImportsDepthFirst(t *testing.T) {
 	entry := filepath.Join(src, "main.quill")
 	writeFixture(t, entry, "import \"a.quill\" { x }\nimport \"b.quill\" { y }\n\nmain = ok(x)\n")
 
-	err := check([]string{entry}, false)
-	if err == nil {
-		t.Fatal("check accepted a program with three broken imports")
+	results, err := check([]string{entry})
+	if err != nil {
+		t.Fatal(err)
 	}
-	text := err.Error()
-	at := map[string]int{}
-	for _, name := range []string{"a.quill", "b.quill", "c.quill"} {
-		i := strings.Index(text, filepath.Join(src, name)+":")
-		if i < 0 {
-			t.Fatalf("check did not report %s:\n%s", name, text)
-		}
-		at[name] = i
+	var order []string
+	for _, d := range allDiagnostics(results) {
+		order = append(order, filepath.Base(d.File))
 	}
-	if !(at["a.quill"] < at["c.quill"] && at["c.quill"] < at["b.quill"]) {
-		t.Fatalf("diagnostics out of depth-first order (want a, c, b):\n%s", text)
+	if want := []string{"a.quill", "c.quill", "b.quill"}; !slices.Equal(order, want) {
+		t.Fatalf("diagnostics in files %v, want depth-first order %v", order, want)
 	}
 }

@@ -355,6 +355,7 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, protected, fresh)
 			arms[i] = Arm{Pattern: pattern,
+				Guarded:               arm.Guarded,
 				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
 				Body:                  uniquify(arm.Body, inner, protected, fresh)}
 		}
@@ -423,6 +424,11 @@ func renamePattern(env *renamer, pattern syntax.Pattern, protected map[string]bo
 	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
 	bindings := make(map[string]string, len(pattern.Fields))
 	for i, field := range pattern.Fields {
+		if field.Pattern != nil {
+			nested := *field.Pattern
+			out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Pattern: &nested}
+			continue
+		}
 		emitted := field.Binding.Name
 		if protected[emitted] {
 			emitted = fresh("loc")
@@ -453,6 +459,11 @@ func renameElementPattern(env *renamer, pattern syntax.Pattern, protected map[st
 	out := pattern
 	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
 	for i, field := range pattern.Fields {
+		if field.Pattern != nil {
+			nested := *field.Pattern
+			out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Pattern: &nested}
+			continue
+		}
 		emitted := field.Binding.Name
 		if protected[emitted] {
 			emitted = fresh("loc")
@@ -551,7 +562,7 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 	case *Match:
 		arms := make([]Arm, len(n.Arms))
 		for i, arm := range n.Arms {
-			arms[i] = Arm{Pattern: arm.Pattern, ElementRepresentation: arm.ElementRepresentation,
+			arms[i] = Arm{Pattern: arm.Pattern, Guarded: arm.Guarded, ElementRepresentation: arm.ElementRepresentation,
 				Body: resolveAliases(arm.Body, scope.Extend(arm.Pattern.BoundNames()), members)}
 		}
 		return &Match{ExprInfo: n.ExprInfo, Value: resolveAliases(n.Value, scope, members), Arms: arms, Representation: n.Representation}

@@ -3,6 +3,7 @@ package emit
 import (
 	"strconv"
 	"strings"
+	"unicode"
 
 	"quill/internal/checker"
 	"quill/internal/types"
@@ -45,7 +46,8 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	if precondition == nil {
 		return checks
 	}
-	if len(precondition.Params) != len(params) {
+	parameterTypes := function.Parameters()
+	if len(precondition.Params) != len(params) || len(parameterTypes) != len(params) {
 		refuse("checked build: %s has %d parameters but its requires names %d; the clause cannot be checked", bind.Name, len(params), len(precondition.Params))
 	}
 	names := make(map[string]string, len(params))
@@ -53,23 +55,22 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 		names[name] = params[i]
 	}
 	clause := types.PredicateString(precondition.Predicate, nil)
-	condition := "!(" + predicateJS(bind.Requires, names, bind.Name) + ")"
+	condition := "!(" + e.predicateJS(bind.Requires, names, bind.Name) + ")"
 	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
 }
 
 // predicateJS renders a `requires` predicate as a JavaScript expression over the
-// function's own parameters. names maps each predicate parameter name to the
-// JavaScript name that holds its value. The predicate is the checker's form, so
-// the emitter sees no source text; every form it cannot render is a refusal that
-// names the function.
-func predicateJS(pred types.PredicateExpr, names map[string]string, function string) string {
+// function's own parameters. names maps each predicate parameter name to its
+// JavaScript name. The predicate is the checker's form, so the emitter sees no
+// source text; every form it cannot render is a refusal that names the function.
+func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string, function string) string {
 	switch p := pred.(type) {
 	case types.PredName:
-		text, ok := names[p.Name]
+		javascript, ok := names[p.Name]
 		if !ok {
 			refuse("checked build: %s requires names %s, which is not a parameter", function, p.Name)
 		}
-		return text
+		return javascript
 	case types.PredInt:
 		return p.Text
 	case types.PredString:
@@ -77,21 +78,24 @@ func predicateJS(pred types.PredicateExpr, names map[string]string, function str
 	case types.PredUnary:
 		switch p.Op {
 		case "not":
-			return "!(" + predicateJS(p.Operand, names, function) + ")"
+			return "!(" + e.predicateJS(p.Operand, names, function) + ")"
 		case "-":
-			return "-(" + predicateJS(p.Operand, names, function) + ")"
+			return "-(" + e.predicateJS(p.Operand, names, function) + ")"
 		}
 		refuse("checked build: %s requires uses the unary operator %q, which is not emitted", function, p.Op)
 	case types.PredBinary:
+		if p.Op == "==" || p.Op == "!=" {
+			return e.equalityJS(p, names, function)
+		}
 		operator, ok := checkedOperators[p.Op]
 		if !ok {
 			refuse("checked build: %s requires uses the operator %q, which is not emitted", function, p.Op)
 		}
-		return "(" + predicateJS(p.Left, names, function) + " " + operator + " " + predicateJS(p.Right, names, function) + ")"
+		return "(" + e.predicateJS(p.Left, names, function) + " " + operator + " " + e.predicateJS(p.Right, names, function) + ")"
 	case types.PredCall:
 		if length, isLength := p.Function.(types.PredSelect); isLength && length.Field == "length" && len(p.Arguments) == 1 {
 			if module, isName := length.Value.(types.PredName); isName && module.Name == "Array" {
-				return "(" + predicateJS(p.Arguments[0], names, function) + ").length"
+				return "(" + e.predicateJS(p.Arguments[0], names, function) + ").length"
 			}
 		}
 		if at, isAt := p.Function.(types.PredSelect); isAt && at.Field == "at" && len(p.Arguments) == 2 {
@@ -100,13 +104,103 @@ func predicateJS(pred types.PredicateExpr, names map[string]string, function str
 				// its bounds (design.md#predicate-demands). JavaScript `&&` and `||` skip
 				// their right side in that same left-to-right order, so this read
 				// never sees an index out of range.
-				return "(" + predicateJS(p.Arguments[0], names, function) + ")[" + predicateJS(p.Arguments[1], names, function) + "]"
+				return "(" + e.predicateJS(p.Arguments[0], names, function) + ")[" + e.predicateJS(p.Arguments[1], names, function) + "]"
 			}
 		}
-		refuse("checked build: %s requires calls %s, which is not a pure form the emitter renders", function, types.PredicateString(p, nil))
+		return e.callJS(p, names, function)
 	}
 	refuse("checked build: %s requires has a form the emitter does not render: %s", function, types.PredicateString(pred, nil))
 	return ""
+}
+
+// equalityJS renders == and != the way the expression emitter does, from the operand
+// type the checker recorded (equality in emit.go). A comparison whose operand type
+// is missing or still open refuses the build, since the emitter cannot pick the
+// operator.
+func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, function string) string {
+	if p.Operand == nil || types.HasFreeVariable(p.Operand) {
+		refuse("checked build: %s requires compares %s and %s, whose operand type the checker did not record, so the emitter cannot choose the equality", function, types.PredicateString(p.Left, nil), types.PredicateString(p.Right, nil))
+	}
+	left := e.predicateJS(p.Left, names, function)
+	right := e.predicateJS(p.Right, names, function)
+	return "(" + e.equality(p.Operand, left, right, p.Op == "!=") + ")"
+}
+
+// callJS renders a call in a `requires` clause to a function the checker verified
+// as pure and total (checker.Program.Verified). The call names the function the way
+// the module body does: its own JavaScript, renamed when renameReserved renamed it,
+// and imported when another module declares it. Every other callee refuses the
+// build, and the refusal names it.
+func (e *emitter) callJS(call types.PredCall, names map[string]string, function string) string {
+	callee, isName := call.Function.(types.PredName)
+	if !isName {
+		refuse("checked build: %s requires calls %s, which is not a named function the emitter renders", function, types.PredicateString(call, nil))
+	}
+	if _, isParam := names[callee.Name]; isParam {
+		refuse("checked build: %s requires calls %s, a parameter, which is not a function", function, callee.Name)
+	}
+	// The lexer reads a constructor as UpperName and a function as LowerName. A
+	// constructor value needs its declared field order and representation, which
+	// the checked program does not carry, so the clause cannot render it.
+	if unicode.IsUpper(rune(callee.Name[0])) {
+		refuse("checked build: %s requires calls %s, a constructor; the emitter does not render a constructor in a clause, because the checked program does not carry its field order or representation", function, callee.Name)
+	}
+	signature, verified := e.verifiedSignature(callee.Name, names)
+	if !verified {
+		refuse("checked build: %s requires calls %s, which the checker does not verify as pure and total, so the clause cannot be checked at run time", function, callee.Name)
+	}
+	// A polymorphic callee takes dictionary arguments that the clause does not pass.
+	fn, isFunc := signature.(types.Func)
+	if !isFunc || types.HasFreeVariable(signature) {
+		refuse("checked build: %s requires calls %s, which is polymorphic, so its JavaScript takes dictionary arguments the clause does not pass", function, callee.Name)
+	}
+	if len(fn.Parameters()) != len(call.Arguments) {
+		refuse("checked build: %s requires calls %s with %d arguments, but it takes %d", function, callee.Name, len(call.Arguments), len(fn.Parameters()))
+	}
+	id, imported := e.calleeIdentity(callee.Name)
+	emitted := callee.Name
+	if renamed, isRenamed := e.renamedTop[callee.Name]; isRenamed && !imported {
+		emitted = renamed
+	}
+	if imported {
+		e.valueReferences[id] = true
+	}
+	arguments := make([]string, len(call.Arguments))
+	for i, argument := range call.Arguments {
+		arguments[i] = e.predicateJS(argument, names, function)
+	}
+	return emitted + "(" + strings.Join(arguments, ", ") + ")"
+}
+
+// verifiedSignature returns the type of a clause's callee when the checker verified
+// it. A name that is a parameter is never a callee.
+func (e *emitter) verifiedSignature(name string, names map[string]string) (types.Type, bool) {
+	if _, isParam := names[name]; isParam {
+		return nil, false
+	}
+	id, _ := e.calleeIdentity(name)
+	signature, verified := e.verified[id]
+	return signature, verified
+}
+
+// calleeIdentity is the declaration a clause name refers to: an import's declaring
+// module, or this module. It reports whether the name is imported.
+func (e *emitter) calleeIdentity(name string) (checker.DeclarationID, bool) {
+	if from, imported := e.importedFrom[name]; imported {
+		return checker.DeclarationID{Module: from, Name: name}, true
+	}
+	return checker.DeclarationID{Module: e.modulePath, Name: name}, false
+}
+
+// importedFrom maps each name a module imports to the module it comes from.
+func importedFrom(program *checker.Program) map[string]string {
+	from := map[string]string{}
+	for _, imp := range program.Imports {
+		for _, name := range imp.Names {
+			from[name] = imp.Path
+		}
+	}
+	return from
 }
 
 // checkedOperators maps the operators a predicate may use to the JavaScript

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: match-pattern-nested-constructor-unreachable
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: unreachable arm
+
+type MatchToken = | TokenValue {value: bool}
+type MatchWrapper = | WrapItem {item: MatchToken}
+value = match WrapItem {item: TokenValue {value: true}} { WrapItem {item: TokenValue {value: _}} -> 1, WrapItem {item: TokenValue {value: true}} -> 2 }

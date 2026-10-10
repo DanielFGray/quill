@@ -235,9 +235,15 @@ type PredUnary struct {
 // PredBinary is a comparison, `and`/`or`, or an arithmetic operation. Op is the
 // operator as Quill source spells it: "and", "or", "==", "!=", "<", "<=", ">",
 // ">=", "+", "-", "*".
+//
+// Operand is the type the checker inferred for Left and Right. The parser leaves
+// it nil; the checker sets it on a `requires` clause, because an equality
+// renders differently for scalars and data (design.md#checked-run). Equality of
+// predicates ignores it: it is derived from the same syntax.
 type PredBinary struct {
 	Op          string
 	Left, Right PredicateExpr
+	Operand     Type
 	At          Span
 }
 

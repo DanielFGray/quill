@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: match-pattern-nested-array-unreachable
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: unreachable arm
+
+value = match [[true]] { [[true]] -> 1, [[true]] -> 2 }

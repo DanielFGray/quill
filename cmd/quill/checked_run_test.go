@@ -28,7 +28,7 @@ import (
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
 	"../../regress/emit-foreign-members.quill": "host-kit",
-	"../../regress/lemma-match-arm.quill":      "not a pure form the emitter renders",
+	"../../regress/lemma-match-arm.quill":      "a constructor; the emitter does not render a constructor in a clause",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the

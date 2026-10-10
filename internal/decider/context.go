@@ -1,6 +1,11 @@
 package decider
 
-import "quill/internal/syntax"
+import (
+	"math"
+	"strconv"
+
+	"quill/internal/syntax"
+)
 
 // Context is a congruence closure over a growing set of facts, for a caller that
 // asks many questions of facts that mostly stay put. Assume adds facts; Entails
@@ -40,6 +45,13 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 			switch binary.Operator {
 			case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
 				x.comparisons = append(x.comparisons, binary)
+			case syntax.Equal:
+				// An equation that cannot merge still orders its sides.
+				if !x.identical(binary) {
+					x.comparisons = append(x.comparisons,
+						&syntax.Binary{Operator: syntax.LessEqual, Left: binary.Left, Right: binary.Right},
+						&syntax.Binary{Operator: syntax.LessEqual, Left: binary.Right, Right: binary.Left})
+				}
 			}
 		}
 	}
@@ -50,7 +62,9 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 		}
 		switch binary.Operator {
 		case syntax.Equal:
-			cc.unionExpr(binary.Left, binary.Right)
+			if x.identical(binary) {
+				cc.unionExpr(binary.Left, binary.Right)
+			}
 		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
 			cc.index(binary.Left)
 			cc.index(binary.Right)
@@ -93,7 +107,7 @@ func (x *Context) antisymmetry() {
 			continue
 		}
 		for _, right := range x.comparisons[i+1:] {
-			if right.Operator == syntax.LessEqual && x.cc.equal(left.Left, right.Right) && x.cc.equal(left.Right, right.Left) {
+			if right.Operator == syntax.LessEqual && x.cc.equal(left.Left, right.Right) && x.cc.equal(left.Right, right.Left) && x.floatFree(left.Left) && x.floatFree(left.Right) {
 				x.cc.unionExpr(left.Left, left.Right)
 			}
 		}
@@ -137,4 +151,57 @@ func (x *Context) settle(terms ...syntax.Expr) bool {
 		x.cc.differences = nil
 	}
 	return contradictoryBounds(x.comparisons, x.cc, x.bindings) || x.cc.equal(trueName, falseName)
+}
+
+// identical reports whether an equation may merge its two sides into one class.
+// The closure treats equal terms as one value, so it needs identity. An equation
+// the compiler made is one. A written `==` is IEEE equality for a float, which
+// -0.0 and 0.0 satisfy while 1.0 / -0.0 and 1.0 / 0.0 differ, so it merges only
+// when each side holds no float or one side is a nonzero number: IEEE equality
+// with a nonzero number is identity. Without a merge it still gives the order
+// facts, `a <= b` and `b <= a`, to the bounds (design.md#numbers-and-conditions;
+// SMT-LIB keeps fp.eq apart from =, Brain, Tinelli, Ruemmer and Wahl, ARITH 2015).
+func (x *Context) identical(equation *syntax.Binary) bool {
+	if equation.Identity {
+		return true
+	}
+	if x.floatFree(equation.Left) && x.floatFree(equation.Right) {
+		return true
+	}
+	return x.nonzero(equation.Left) || x.nonzero(equation.Right)
+}
+
+// nonzero reports whether a closed expression is a finite number other than zero.
+func (x *Context) nonzero(e syntax.Expr) bool {
+	value, closed := ClosedValue(e)
+	if !closed {
+		value, closed = floatLiteralValue(e)
+	}
+	return closed && value != 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+// floatLiteralValue reads a float literal, or its negation.
+func floatLiteralValue(e syntax.Expr) (float64, bool) {
+	switch n := e.(type) {
+	case *syntax.Literal:
+		if n.Kind != syntax.FloatLit {
+			return 0, false
+		}
+		value, err := strconv.ParseFloat(n.Value, 64)
+		return value, err == nil
+	case *syntax.Unary:
+		if n.Operator == syntax.Minus {
+			value, ok := floatLiteralValue(n.Operand)
+			return -value, ok
+		}
+	}
+	return 0, false
+}
+
+// floatFree reports whether the emitted == is identity on a term: its type is
+// neither a float scalar nor a bare type variable. A record, a union value or an
+// array compares with DataEqual, which tells -0.0 from 0.0 and holds a NaN equal to
+// itself, whatever its fields hold.
+func (x *Context) floatFree(e syntax.Expr) bool {
+	return x.cc.noFloat(e)
 }

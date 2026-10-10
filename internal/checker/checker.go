@@ -111,6 +111,10 @@ type Lambda struct {
 	ExprInfo
 	Parameters []string
 	Body       Expr
+	// Requires is the `requires` clause the checker inferred against the lambda's
+	// expected type, with each comparison's operand type set. Nil when the lambda
+	// has no precondition.
+	Requires types.PredicateExpr
 }
 type Call struct {
 	ExprInfo
@@ -162,6 +166,7 @@ type Match struct {
 }
 type Arm struct {
 	Pattern syntax.Pattern
+	Guarded bool
 	// ElementRepresentation says how each constructor element of an array pattern is
 	// represented in the target, keyed by that element's own pattern: a tagged
 	// object, or the tag itself for a type whose constructors are all nullary
@@ -286,6 +291,11 @@ type Program struct {
 	// for a type it imports goes through an import of the declaring module, so the
 	// predicate is emitted once, where it is declared.
 	Refinements map[string]Refinement
+	// Verified maps each function the checker verified as pure and total to its
+	// type: the functions this module declares and those of the modules it imports.
+	// It is the set the decider unfolds (design.md#lemmas). A checked build emits a
+	// call from a requires clause only to one of these.
+	Verified map[DeclarationID]types.Type
 }
 
 // RefinedType is one named refined type this module declares: its name, its
@@ -496,6 +506,7 @@ type Checker struct {
 	readingPredicate bool
 	unfoldNeeded     bool
 	unfoldCapHits    int
+	unfoldTraces     []*unfoldTrace
 	// unfoldHints holds why calls could not be unfolded during the latest entails
 	// query. A call that cannot unfold stays an atom, so the hints matter only when
 	// the goal then fails.
@@ -1130,7 +1141,9 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	}
 	facts = convertedFacts
 	c.unfoldHints = nil
-	if c.unfoldEntailment(demand, facts) {
+	c.unfoldTraces = nil
+	if c.unfoldEntailment(demand, facts, "pass 1: demand as written") {
+		c.flushTraces(demand, true)
 		return true
 	}
 	expandedDemand := c.expandPredicateAlias(demand)
@@ -1138,13 +1151,15 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	for i, f := range facts {
 		expandedFacts[i] = c.expandPredicateAlias(f)
 	}
-	return c.unfoldEntailment(expandedDemand, expandedFacts)
+	proved := c.unfoldEntailment(expandedDemand, expandedFacts, "pass 2: predicate aliases expanded")
+	c.flushTraces(demand, proved)
+	return proved
 }
 
 func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	switch n := expression.(type) {
 	case *syntax.Binary:
-		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.constructorTerms(n.Left), Right: c.constructorTerms(n.Right)}
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.constructorTerms(n.Left), Right: c.constructorTerms(n.Right), Identity: n.Identity}
 	case *syntax.Unary:
 		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: c.constructorTerms(n.Operand)}
 	case *syntax.Construct:
@@ -1224,9 +1239,9 @@ func (c *Checker) typing() decider.Typing {
 	}
 }
 
-// bindingKind says what the types show of a term: it is an int, or it holds no
-// float at any depth. A term of unknown type has neither, so rules that need
-// either stay off for it.
+// bindingKind says what the types show of a term: it is an int, or its type is
+// neither a float scalar nor a bare type variable, so the emitted == is identity on
+// it. A term of unknown type has neither, so rules that need either stay off for it.
 type bindingKind uint8
 
 const (
@@ -2685,15 +2700,22 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.env[name] = t
 	c.monomorphic[name] = types.ContainsConstructor(t, "Ref", "Map")
 	c.schemes[name] = types.Qualified{Type: t, Predicates: constraints}
-	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t)}
+	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
 }
 
 // expandedRequires is the `requires` predicate of a function type with its
 // predicate aliases expanded, or nil for a type with no demand.
-func (c *Checker) expandedRequires(t types.Type) types.PredicateExpr {
+// expandedRequires is the binding's requires clause after alias expansion. A
+// lambda body checked against the signature supplies the clause the checker
+// inferred, whose comparisons carry their operand types; any other body keeps the
+// parsed clause, whose comparisons carry none.
+func (c *Checker) expandedRequires(t types.Type, e Expr) types.PredicateExpr {
 	function, ok := c.u.Resolve(t).(types.Func)
 	if !ok || function.Precondition() == nil {
 		return nil
+	}
+	if lambda, isLambda := e.(*Lambda); isLambda && lambda.Requires != nil {
+		return lambda.Requires
 	}
 	return c.expandPredicateAliasExpr(function.Precondition().Predicate)
 }
@@ -3753,7 +3775,7 @@ func findCase(row types.Type, label string) (types.Type, bool) {
 }
 
 func (c *Checker) validMatchScrutinee(t types.Type) bool {
-	if types.Equal(t, types.Bool) {
+	if types.Equal(t, types.Bool) || primitiveMatchType(t) {
 		return true
 	}
 	app, ok := t.(types.Apply)
@@ -3832,9 +3854,10 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	// A function's own `requires` is a fact inside its body: the caller
 	// guaranteed it, so the body may rely on it (design.md#preconditions).
 	savedKnown := c.knownFacts
+	var requires types.PredicateExpr
 	if function, ok := c.u.Resolve(expected).(types.Func); ok {
 		if precondition := function.Precondition(); precondition != nil {
-			c.checkPredicateDemands(precondition.Predicate, precondition.Params, child, lambda.Info().Span)
+			requires = c.checkPredicateDemands(precondition.Predicate, precondition.Params, child, lambda.Info().Span)
 			assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
 			c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
 		}
@@ -3889,7 +3912,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			result = result.WithPrecondition(demand.Params, demand.Predicate)
 		}
 	}
-	return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: result}, Parameters: names, Body: body}
+	return &Lambda{ExprInfo: ExprInfo{Span: lambda.Info().Span, Type: result}, Parameters: names, Body: body, Requires: requires}
 }
 
 func (c *Checker) isCoreProofName(name *syntax.Name, local map[string]localBinding) bool {
@@ -4002,7 +4025,7 @@ func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, 
 	}
 	name := &syntax.Name{Text: binding.Name, Kind: syntax.LowerName}
 	c.bindings[name] = local.id
-	equation := &syntax.Binary{Operator: syntax.Equal, Left: name, Right: binding.Value}
+	equation := &syntax.Binary{Operator: syntax.Equal, Left: name, Right: binding.Value, Identity: true}
 	c.knownFacts = append(append([]fact(nil), c.knownFacts...), fact{atom: equation})
 }
 
@@ -5190,19 +5213,6 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	var errRows, reqRows []types.Type
 	seen := map[string]bool{}
 	arms := make([]Arm, 0, len(n.Arms))
-	// An Array is matched on its length rather than on a tag, so its arms are
-	// array patterns. A scrutinee whose type is not known yet takes the shape its
-	// arms state, the same way a constructor pattern makes one the type of its
-	// constructor.
-	onArray := false
-	if !isEffect {
-		resolved := c.u.Resolve(a)
-		if _, isArray := types.ArrayElement(resolved); isArray {
-			onArray = true
-		} else if _, unknown := resolved.(types.Var); unknown {
-			onArray = anyArrayPattern(n.Arms)
-		}
-	}
 	// addBody finishes one arm: it unifies the arm's body with the bodies before
 	// it and grows the match's result type. Every kind of match finishes an arm
 	// here, so the rule for combining two bodies is written once.
@@ -5235,78 +5245,43 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 		result = c.join(arm.Span, "match result", result, body.Info().Type)
 	}
-	// Coverage is decided once every arm's pattern is a case of the scrutinee's
-	// type. A pattern the checker has already refused is not a case of anything, so
-	// asking what the arms cover then would answer about a match nobody can write.
 	patternsValid := true
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
-		checked := Arm{Pattern: arm.Pattern}
+		checked := Arm{Pattern: arm.Pattern, Guarded: arm.Guard != nil}
 		priorKnown := c.knownFacts
-		if onArray {
-			patternsValid = c.checkArrayArm(arm, a, child, &checked) && patternsValid
+		if isEffect {
+			handled, catchesAll, valid := c.bindEffectMatchPattern(arm, e, seen, child)
+			patternsValid = valid && patternsValid
+			for _, name := range handled {
+				if seen[name] {
+					c.report(arm.Pattern.Span, name, "duplicate match case", nil, nil)
+				}
+				seen[name] = true
+			}
+			if catchesAll {
+				seen["*"] = true
+			}
 		} else {
-			patternType := types.Type(types.Apply{Con: types.NewCon(arm.Pattern.Name)})
-			con, knownConstructor := c.constructors[arm.Pattern.Name]
-			var patternFields map[string]types.Type
-			if knownConstructor {
-				patternType, patternFields = c.instantiateConstructor(con)
-				if f, ok := patternType.(types.Func); ok {
-					patternType = f.Result()
-				}
-				c.bindFields(arm.Pattern, patternFields, child, map[string]bool{})
-			} else if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
-				patternType = types.Bool
-			}
-			if isEffect {
-				if arm.Pattern.Kind == syntax.ArrayPattern {
-					c.report(arm.Span, types.Array.Name, "S5: a match on an Effect takes failure tags, not array patterns", nil, e)
-				} else {
-					caseType, found := findCase(e, arm.Pattern.Name)
-					if !found || !knownConstructor {
-						c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, e)
-					} else {
-						c.unifyRule(arm.Span, arm.Pattern.Name, "S5", caseType, patternType)
-					}
-				}
-				// An Effect match is decided by its error row, so its arms keep the
-				// row rule and the duplicate-case report that goes with it.
-				if seen[arm.Pattern.Name] {
-					c.report(arm.Span, arm.Pattern.Name, "duplicate match case", nil, nil)
-				}
-				seen[arm.Pattern.Name] = true
-			} else if arm.Pattern.Kind == syntax.ArrayPattern {
-				// The scrutinee is a value of some other type, so the array pattern
-				// states a shape no value of it has.
-				c.report(arm.Span, types.Array.Name, "S5: an array pattern needs an Array", nil, c.u.Resolve(a))
-				patternsValid = false
-			} else {
-				validPattern := false
-				current := c.u.Resolve(a)
-				if _, unknown := current.(types.Var); unknown {
-					validPattern = knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
-				} else if types.Equal(current, types.Bool) {
-					validPattern = arm.Pattern.Name == "true" || arm.Pattern.Name == "false"
-				} else if app, ok := current.(types.Apply); ok {
-					validPattern = knownConstructor && con.parent == app.Con.Name
-				}
-				if !validPattern {
-					c.report(arm.Span, arm.Pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, a)
-					patternsValid = false
-				} else if knownConstructor || arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
-					c.unifyRule(arm.Span, arm.Pattern.Name, "S5", a, patternType)
-				}
-			}
+			valid := c.bindMatchPattern(arm.Pattern, a, child, map[string]bool{})
+			patternsValid = valid && patternsValid
 		}
-		if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
-			if equation, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
-				c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: equation})
+		checked.ElementRepresentation = c.elementRepresentations(arm.Pattern)
+		if arm.Guard == nil && patternFactsSupported(arm.Pattern) {
+			if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
+				if equation, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
+					c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: equation})
+				}
 			}
 		}
 		var body Expr
 		priorBranches := c.branchFacts
-		if (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.u.Resolve(a), types.Bool) {
+		if arm.Guard == nil && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.u.Resolve(a), types.Bool) {
 			c.branchFacts = append(append([]branchFact(nil), priorBranches...), branchFact{expression: n.Value, value: arm.Pattern.Name == "true"})
+		}
+		if arm.Guard != nil {
+			guard := c.infer(arm.Guard, child, types.Bool)
+			c.unifyRule(arm.GuardSpan, "match guard", "S5", types.Bool, guard.Info().Type)
 		}
 		body = c.infer(arm.Body, child, expected)
 		c.branchFacts = priorBranches
@@ -5321,7 +5296,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	if !isEffect {
 		resolvedScrutinee := c.u.Resolve(a)
 		if !c.validMatchScrutinee(resolvedScrutinee) {
-			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, an Array, or an Effect", nil, resolvedScrutinee)
+			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, or Array", nil, resolvedScrutinee)
 		}
 		if patternsValid {
 			c.checkMatchCoverage(n.Span, resolvedScrutinee, n.Arms)
@@ -5329,6 +5304,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	}
 	if isEffect {
 		residual := filterRow(e, seen)
+		if seen["*"] {
+			residual = types.RowEmpty{}
+		}
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
 		result = types.EffectOf(types.Record(c.composeRows(n.Span, append(reqRows, r))), c.composeRows(n.Span, append(errRows, residual)), result)
 	}
@@ -5340,6 +5318,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 				break
 			}
 		}
+	}
+	if result == nil {
+		result = c.freshType()
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
 }
@@ -5451,7 +5432,9 @@ func (c *Checker) matchPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 		if !ok {
 			return nil, false
 		}
-		return &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: term}, true
+		// A float literal in the pattern matches by IEEE equality, so the arm names
+		// the scrutinee's shape up to the sign of a zero.
+		return &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: term, Identity: !containsFloatLiteral(term)}, true
 	}
 	return c.arrayPatternFact(scrutinee, pattern, child)
 }
@@ -5470,7 +5453,7 @@ func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 	complete := true
 	var lengthFact syntax.Expr
 	if !hasRest {
-		lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: count}
+		lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: count, Identity: true}
 	}
 	for _, element := range pattern.Elements {
 		switch element.Kind {
@@ -5485,7 +5468,7 @@ func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 				complete = false
 				continue
 			}
-			lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: &syntax.Binary{Operator: syntax.Plus, Left: count, Right: length(rest)}}
+			lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: &syntax.Binary{Operator: syntax.Plus, Left: count, Right: length(rest)}, Identity: true}
 			elements = append(elements, syntax.ArrayElement{Value: rest, Spread: true})
 		case syntax.VariablePattern:
 			term, bound := c.patternBindingTerm(*element.Binding, child)
@@ -5509,7 +5492,7 @@ func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 	if !complete {
 		return lengthFact, true
 	}
-	elementFact := &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: &syntax.Array{Elements: elements}}
+	elementFact := &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: &syntax.Array{Elements: elements}, Identity: true}
 	return &syntax.Binary{Operator: syntax.And, Left: lengthFact, Right: elementFact}, true
 }
 
@@ -5744,4 +5727,12 @@ func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 		}
 		row = extend.Tail()
 	}
+}
+
+// containsFloatLiteral reports whether a float literal occurs in the term.
+func containsFloatLiteral(term syntax.Expr) bool {
+	return walkSyntaxUntil(term, func(node syntax.Expr) bool {
+		literal, ok := node.(*syntax.Literal)
+		return ok && literal.Kind == syntax.FloatLit
+	})
 }

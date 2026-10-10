@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-float-literal-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: A float literal covers one IEEE value and does not cover NaN or other values.
+
+value = match 0.0 { -0.0 -> 1 }

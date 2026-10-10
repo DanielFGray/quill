@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: match-pattern-or-nonexhaustive
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+
+value = match true { true | true -> 1 }

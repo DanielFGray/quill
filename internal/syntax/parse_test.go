@@ -207,6 +207,7 @@ var productionCases = []productionCase{
 	{"P31", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P33", "x=match a{}", "value x=match(name(a),)"},
 	{"P34", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
+	{"P34", "x=match a{Circle if ready->b}", "value x=match(name(a),Circle{} if name(ready):name(b))"},
 	{"P35", "x=do{}", "value x=do[]"},
 	{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
 	{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
@@ -236,10 +237,10 @@ var productionCases = []productionCase{
 	{"P44b", "x={a}", "value x=record(a:name(a))"},
 	{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
 	{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
-	{"P47", "x=match a{Circle{radius:r}->r}", "value x=match(name(a),Circle{radius:r}:name(r))"},
-	{"P48", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
-	{"P49", "x=match a{ParseError{message:m}->m}", "value x=match(name(a),ParseError{message:m}:name(m))"},
-	{"P50", "x=match a{Rect{width:w,height:h}->w}", "value x=match(name(a),Rect{width:w,height:h}:name(w))"},
+	{"P47", "x=match a{1|2->b}", "value x=match(name(a),int(1)|int(2):name(b))"},
+	{"P48", "x=match a{_->b}", "value x=match(name(a),_:name(b))"},
+	{"P49", "x=match a{Circle{point:Point{x:x}}->x}", "value x=match(name(a),Circle{point:Point{x:x}}:name(x))"},
+	{"P50", "x=match a{true->b,false->c}", "value x=match(name(a),true{}:name(b),false{}:name(c))"},
 	{"P51", "x=ok(1)", "value x=call(name(ok),int(1))"},
 	{"P52", "x=[1,2]", "value x=array(int(1),int(2))"},
 	{"P52", "x=[]", "value x=array()"},
@@ -252,11 +253,14 @@ var productionCases = []productionCase{
 	{"P53", "x=match a{[]->b}", "value x=match(name(a),[]:name(b))"},
 	{"P54", "x=match a{[b]->b}", "value x=match(name(a),[b]:name(b))"},
 	{"P55", "x=match a{[b,...rest]->rest}", "value x=match(name(a),[b,...rest]:name(rest))"},
+	{"P56", "x=match a{Circle{}->b}", "value x=match(name(a),Circle{}:name(b))"},
+	{"P57", "x=match a{Circle{x:1}->b}", "value x=match(name(a),Circle{x:int(1)}:name(b))"},
+	{"P58", "x=match a{-1|-2.0|\"s\"->b}", "value x=match(name(a),int(-1)|float(-2.0)|string(\"s\"):name(b))"},
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 110 {
-		t.Fatalf("have %d cases, want 110", len(productionCases))
+	if len(productionCases) != 114 {
+		t.Fatalf("have %d cases, want 114", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -903,19 +907,18 @@ func TestDelimitedLists(t *testing.T) {
 	}
 }
 
-// The forms an array pattern does not have: a literal element, a rest element
-// that is not last, and two rest elements. Each is refused at the point it is
-// written, and P54 is the production that says which element forms exist.
+// Malformed patterns fail at the production that owns the broken token.
 func TestArrayPatternFormsThatAreRefused(t *testing.T) {
 	for _, source := range []string{
-		"x=match a{[1]->b}",
-		"x=match a{[\"s\"]->b}",
 		"x=match a{[...rest,x]->rest}",
 		"x=match a{[...one,...two]->one}",
 		"x=match a{[...]->b}",
-		"x=match a{[b|]->b}",
 		"x=match a{[b,]x->b}",
 		"x=match a{[,]->b}",
+		"x=match a{Circle{x}->b}",
+		"x=match a{Circle{x:}->b}",
+		"x=match a{1|->b}",
+		"x=match a{-\"s\"->b}",
 		"x=a[1]",
 	} {
 		if _, diagnostics := syntax.Parse("array-pattern.quill", source); len(diagnostics) == 0 {
@@ -923,11 +926,89 @@ func TestArrayPatternFormsThatAreRefused(t *testing.T) {
 		}
 	}
 	for _, source := range []string{
-		"x=match a{[b,..._]->b,[]->c}",
+		"x=match a{[1,\"s\",-2.0]->b}",
 		"x=match a{[...rest]->rest}",
+		"x=match a{[b,..._]->b,[]->c}",
 	} {
 		if _, diagnostics := syntax.Parse("array-pattern.quill", source); len(diagnostics) != 0 {
 			t.Errorf("refused a form the grammar has: %s: %v", source, diagnostics)
+		}
+	}
+}
+
+func TestNestedLiteralPatternsGuardsAndAlternatives(t *testing.T) {
+	source := `value = match input { Some { point: Point { x: x, y: -0.0 } } if ready -> x -> x, None | Nothing -> 0, _ -> 1 }`
+	file, diagnostics := syntax.Parse("patterns.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse failed: %v", diagnostics)
+	}
+	match := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.MatchExpr)
+	first := match.Arms[0]
+	if first.Guard == nil || first.Guard.(*syntax.Name).Text != "ready" {
+		t.Fatalf("guard = %#v, want name ready", first.Guard)
+	}
+	if _, ok := first.Body.(*syntax.Lambda); !ok {
+		t.Fatalf("arm body = %T, want lambda after the arm arrow", first.Body)
+	}
+	point := first.Pattern.Fields[0].Pattern
+	if point == nil || point.Kind != syntax.ConstructorPattern {
+		t.Fatalf("nested field pattern = %#v, want constructor", point)
+	}
+	negativeZero := point.Fields[1].Pattern
+	if negativeZero == nil || negativeZero.Kind != syntax.LiteralPattern || negativeZero.Value.Value != "-0.0" {
+		t.Fatalf("negative float pattern = %#v, want literal -0.0", negativeZero)
+	}
+	second := match.Arms[1].Pattern
+	if second.Kind != syntax.OrPattern || len(second.Alternatives) != 2 {
+		t.Fatalf("alternative pattern = %#v, want two alternatives", second)
+	}
+	if got := second.BoundNames(); len(got) != 0 {
+		t.Fatalf("nullary alternatives bind %v, want no names", got)
+	}
+	bound := first.Pattern.BoundNames()
+	if len(bound) != 1 || bound[0] != "x" {
+		t.Fatalf("nested pattern binds %v, want [x]", bound)
+	}
+}
+
+func TestOrPatternBoundNamesComeFromEachAlternative(t *testing.T) {
+	file, diagnostics := syntax.Parse("patterns.quill", `value=match input{Some{x:x}|Other{x:x}->x}`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse failed: %v", diagnostics)
+	}
+	pattern := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.MatchExpr).Arms[0].Pattern
+	if pattern.Kind != syntax.OrPattern || len(pattern.Alternatives) != 2 {
+		t.Fatalf("pattern = %#v, want two alternatives", pattern)
+	}
+	for i, alternative := range pattern.Alternatives {
+		if got := alternative.BoundNames(); len(got) != 1 || got[0] != "x" {
+			t.Errorf("alternative %d binds %v, want [x]", i, got)
+		}
+	}
+}
+
+func TestMalformedPatternDiagnosticsPointAtTheBrokenForm(t *testing.T) {
+	for _, test := range []struct {
+		source, production, token string
+	}{
+		{`x=match a{Circle{x}->b}`, "P57 FieldPattern", "}"},
+		{`x=match a{Circle{x:}->b}`, "P48 PatternAtom", "}"},
+		{`x=match a{1|->b}`, "P48 PatternAtom", "->"},
+		{`x=match a{-"s"->b}`, "P58 LiteralPattern", `"s"`},
+		{`x=match a{[...rest,x]->rest}`, "P53 ArrayPattern", ","},
+		{`x=match a{[...]->b}`, "P55 RestPattern", "]"},
+	} {
+		_, diagnostics := syntax.Parse("bad-pattern.quill", test.source)
+		if len(diagnostics) == 0 {
+			t.Errorf("accepted malformed pattern %s", test.source)
+			continue
+		}
+		diagnostic := diagnostics[0]
+		if diagnostic.Production != test.production {
+			t.Errorf("%s diagnostic production = %s, want %s", test.source, diagnostic.Production, test.production)
+		}
+		if diagnostic.Token.Text != test.token || diagnostic.Token.Span.Start.Offset != strings.Index(test.source, test.token) {
+			t.Errorf("%s diagnostic token = %q at %d, want %q at edit %d", test.source, diagnostic.Token.Text, diagnostic.Token.Span.Start.Offset, test.token, strings.Index(test.source, test.token))
 		}
 	}
 }
@@ -1404,7 +1485,11 @@ func describeExpr(expr syntax.Expr) string {
 	case *syntax.MatchExpr:
 		var parts []string
 		for _, arm := range e.Arms {
-			parts = append(parts, describePattern(arm.Pattern)+":"+describeExpr(arm.Body))
+			guard := ""
+			if arm.Guard != nil {
+				guard = " if " + describeExpr(arm.Guard)
+			}
+			parts = append(parts, describePattern(arm.Pattern)+guard+":"+describeExpr(arm.Body))
 		}
 		return "match(" + describeExpr(e.Value) + "," + strings.Join(parts, ",") + ")"
 	}
@@ -1415,6 +1500,16 @@ func describeExpr(expr syntax.Expr) string {
 // pattern production can be read without knowing which fields its kind sets.
 func describePattern(p syntax.Pattern) string {
 	switch p.Kind {
+	case syntax.LiteralPattern:
+		return describeExpr(p.Value)
+	case syntax.WildcardPattern:
+		return "_"
+	case syntax.OrPattern:
+		parts := make([]string, len(p.Alternatives))
+		for i, alternative := range p.Alternatives {
+			parts[i] = describePattern(alternative)
+		}
+		return strings.Join(parts, "|")
 	case syntax.VariablePattern:
 		return p.Binding.Name
 	case syntax.RestPattern:
@@ -1431,7 +1526,11 @@ func describePattern(p syntax.Pattern) string {
 	}
 	var fields []string
 	for _, field := range p.Fields {
-		fields = append(fields, field.Name+":"+field.Binding.Name)
+		value := field.Binding.Name
+		if field.Pattern != nil {
+			value = describePattern(*field.Pattern)
+		}
+		fields = append(fields, field.Name+":"+value)
 	}
 	return p.Name + "{" + strings.Join(fields, ",") + "}"
 }

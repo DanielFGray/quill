@@ -3,16 +3,18 @@ import { refIdentity } from './ref.js';
 // DataEqual compares immutable records structurally, retaining reference leaves (Ref
 // cells and opaque host objects). A tagged constructor value is a flat object whose
 // `_tag` is an ordinary field, so it needs no special case. It never calls methods or
-// getters; Map keys and Cause deduplication share this equality.
+// getters. It is exact: a NaN equals itself and -0 differs from 0, so == on data is
+// identity and a checker may substitute equals for equals. Map keys and Cause
+// deduplication use equalTokens without `exact`, which keeps -0 and 0 one key.
 function DataEqual(left, right) {
   const kind = typeof left;
   if (left === null || kind === 'boolean' || kind === 'number' || kind === 'string') {
-    return left === right || (typeof left === 'number' && Number.isNaN(left) && Number.isNaN(right));
+    return Object.is(left, right);
   }
-  return equalTokens(dataTokens(left), dataTokens(right));
+  return equalTokens(dataTokens(left, true), dataTokens(right, true), true);
 }
 
-function dataTokens(value) {
+function dataTokens(value, exact = false) {
   const tokens = [];
   const work = [{ value }];
   const active = new Set();
@@ -21,7 +23,7 @@ function dataTokens(value) {
     if (item.leave) { active.delete(item.leave); continue; }
     if (item.token) { tokens.push(item.token); continue; }
     const current = item.value;
-    const token = scalarData(current);
+    const token = scalarData(current, exact);
     if (token !== null) tokens.push(token);
     else compositeData(current, { work, tokens, active });
   }
@@ -35,14 +37,14 @@ function opaqueIdentity(value) {
   return opaqueIDs.get(value);
 }
 
-function scalarData(value) {
+function scalarData(value, exact) {
   if (value === undefined || value === null) return ['u', null];
   const identity = refIdentity(value);
   if (identity !== undefined) return ['r', value, identity];
   switch (typeof value) {
     case 'boolean': return ['b', value];
     case 'string': return ['s', value];
-    case 'number': return ['n', value === 0 ? 0 : value];
+    case 'number': return ['n', value === 0 && !exact ? 0 : value];
     case 'object': {
       const prototype = Object.getPrototypeOf(value);
       const sequence = Array.isArray(value) || (ArrayBuffer.isView(value) && value.BYTES_PER_ELEMENT === 1);
@@ -83,12 +85,12 @@ function dataField(descriptor) {
   return true;
 }
 
-function equalTokens(left, right) {
+function equalTokens(left, right, exact = false) {
   if (left.length !== right.length) return false;
   for (let i = 0; i < left.length; i++) {
     if (left[i][0] !== right[i][0]) return false;
     const a = left[i][1], b = right[i][1];
-    if (a !== b && !(typeof a === 'number' && Number.isNaN(a) && Number.isNaN(b))) return false;
+    if (exact && left[i][0] === 'n' ? !Object.is(a, b) : a !== b && !(typeof a === 'number' && Number.isNaN(a) && Number.isNaN(b))) return false;
   }
   return true;
 }

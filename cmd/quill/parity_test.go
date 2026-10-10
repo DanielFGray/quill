@@ -38,18 +38,24 @@ func TestCheckJSONDiagnosticsMatchInspectCompile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			cliErr := check([]string{entry}, true)
+			results, err := check([]string{entry})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cliDiagnostics := allDiagnostics(results)
 			if string(compiled.Diagnostics) == "[]" {
-				if cliErr != nil {
-					t.Fatalf("CLI reported diagnostics for a clean compile: %v", cliErr)
+				if len(cliDiagnostics) != 0 {
+					t.Fatalf("CLI reported diagnostics for a clean compile: %+v", cliDiagnostics)
 				}
 				return
 			}
-			if cliErr == nil {
+			if len(cliDiagnostics) == 0 {
 				t.Fatal("CLI reported no diagnostics for a failing compile")
 			}
-			var cliJSON []byte
-			cliJSON = []byte(cliErr.Error())
+			cliJSON, err := json.Marshal(cliDiagnostics)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if string(cliJSON) != string(compiled.Diagnostics) {
 				t.Fatalf("CLI diagnostics differ from inspect.Compile diagnostics:\nCLI:     %s\nCompile: %s", cliJSON, compiled.Diagnostics)
 			}

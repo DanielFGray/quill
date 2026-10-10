@@ -1459,7 +1459,7 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 			return &Lambda{ExprInfo: ExprInfo{Span: p.info(parameters[0].Span.Start, body.Info().Span.End).Span, Type: types.Function(parameterTypes, body.Info().Type)}, Parameters: parameters, Body: body}, nil
 		}
 	}
-	if p.token().Kind == LowerName && p.peek(1).Kind == Arrow {
+	if p.token().Kind == LowerName && p.peek(1).Kind == Arrow && !p.stops[p.pos+1] {
 		name := p.take()
 		p.pos++
 		parameter := p.binding(name)
@@ -1499,7 +1499,7 @@ func (p *parser) readLambdaParams() ([]Binding, bool) {
 		if p.match(Comma) {
 			continue
 		}
-		if _, err = p.expect(RParen, "P31 Lambda"); err != nil || !p.match(Arrow) {
+		if _, err = p.expect(RParen, "P31 Lambda"); err != nil || p.stops[p.pos] || !p.match(Arrow) {
 			p.pos = mark
 			return nil, false
 		}
@@ -2067,6 +2067,22 @@ func (p *parser) readArm() (Arm, *Diagnostic) {
 	if err != nil {
 		return Arm{}, err
 	}
+	var guard Expr
+	var guardSpan Span
+	if p.match(If) {
+		ifToken := p.previous()
+		arrow := p.armArrow()
+		if arrow < 0 {
+			return Arm{}, p.fail("P34 Arm", "a guard must end with -> before the arm body")
+		}
+		p.stops[arrow] = true
+		guard, err = p.readExpr()
+		delete(p.stops, arrow)
+		if err != nil {
+			return Arm{}, err
+		}
+		guardSpan = Span{ifToken.Span.Start, guard.Info().Span.End}
+	}
 	if _, err = p.expect(Arrow, "P34 Arm"); err != nil {
 		return Arm{}, err
 	}
@@ -2074,39 +2090,125 @@ func (p *parser) readArm() (Arm, *Diagnostic) {
 	if err != nil {
 		return Arm{}, err
 	}
-	return Arm{Span: Span{pattern.Span.Start, body.Info().Span.End}, Pattern: pattern, Body: body}, nil
+	return Arm{Span: Span{pattern.Span.Start, body.Info().Span.End}, Pattern: pattern, Guard: guard, GuardSpan: guardSpan, Body: body}, nil
 }
 
-// P46. An arm's pattern is a constructor pattern or an array pattern, and
-// nothing else: P46 has no wildcard and P48 no default name, so no arm can
-// match every value of a type and defeat the exhaustiveness rule.
-//
-// Element patterns nest, so this function recurses through P53, and the depth
-// guard applies here for the same reason it applies to an expression: a bracket
-// is one a program can nest without limit.
+// armArrow finds the arm's unparenthesised arrow. Nested matches, lambdas, and
+// blocks keep their arrows inside delimiters; the outer arrow ends the guard.
+func (p *parser) armArrow() int {
+	parens, brackets, braces := 0, 0, 0
+	for i := p.pos; i < len(p.tokens); i++ {
+		switch p.tokens[i].Kind {
+		case LParen:
+			parens++
+		case RParen:
+			parens--
+		case LBracket:
+			brackets++
+		case RBracket:
+			brackets--
+		case LBrace:
+			braces++
+		case RBrace:
+			if braces == 0 && parens == 0 && brackets == 0 {
+				return -1
+			}
+			braces--
+		case Arrow:
+			if parens == 0 && brackets == 0 && braces == 0 {
+				return i
+			}
+		case Comma:
+			if parens == 0 && brackets == 0 && braces == 0 {
+				return -1
+			}
+		}
+	}
+	return -1
+}
+
+// P46-P58. Pattern recurses through constructor fields and array elements.
 func (p *parser) readPattern() (Pattern, *Diagnostic) {
 	if err := p.enter("P46 Pattern"); err != nil {
 		return Pattern{}, err
 	}
 	defer p.leave()
-	if p.token().Kind == LBracket {
-		return p.readArrayPattern()
+	first, err := p.readPatternAtom()
+	if err != nil {
+		return Pattern{}, err
 	}
-	name := p.token()
-	if name.Kind != UpperName && name.Kind != True && name.Kind != False {
-		return Pattern{}, p.fail("P48 PatternName", "use a constructor, boolean or array pattern name")
+	if p.token().Kind != Pipe {
+		return first, nil
 	}
-	p.pos++
-	pattern := Pattern{Kind: ConstructorPattern, Name: name.Text}
-	if p.match(LBrace) {
-		fields, err := readItems(p, RBrace, "P49 BracedPattern", p.readPatternField)
+	pattern := Pattern{Kind: OrPattern, Alternatives: []Pattern{first}}
+	for p.match(Pipe) {
+		alternative, err := p.readPatternAtom()
 		if err != nil {
 			return Pattern{}, err
 		}
-		pattern.Fields = fields
+		pattern.Alternatives = append(pattern.Alternatives, alternative)
 	}
-	pattern.Span = p.span(name)
+	pattern.Span = Span{first.Span.Start, pattern.Alternatives[len(pattern.Alternatives)-1].Span.End}
 	return pattern, nil
+}
+
+func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
+	token := p.token()
+	switch token.Kind {
+	case LBracket:
+		return p.readArrayPattern()
+	case LowerName:
+		p.pos++
+		binding := p.binding(token)
+		return Pattern{Span: p.span(token), Kind: VariablePattern, Name: token.Text, Binding: &binding}, nil
+	case Discard:
+		p.pos++
+		return Pattern{Span: p.span(token), Kind: WildcardPattern}, nil
+	case IntLit, FloatLit, StringLit, Minus:
+		return p.readLiteralPattern()
+	case UpperName, True, False:
+		p.pos++
+		pattern := Pattern{Kind: ConstructorPattern, Name: token.Text}
+		if p.match(LBrace) {
+			fields, err := readItems(p, RBrace, "P56 BracedPattern", p.readPatternField)
+			if err != nil {
+				return Pattern{}, err
+			}
+			pattern.Fields = fields
+		}
+		pattern.Span = p.span(token)
+		return pattern, nil
+	default:
+		return Pattern{}, p.fail("P48 PatternAtom", "expected a constructor, literal, wildcard, binding name, or array pattern")
+	}
+}
+
+func (p *parser) readLiteralPattern() (Pattern, *Diagnostic) {
+	start := p.token()
+	negative := p.match(Minus)
+	token := p.token()
+	if token.Kind != IntLit && token.Kind != FloatLit && token.Kind != StringLit {
+		return Pattern{}, p.fail("P58 LiteralPattern", "a minus in a pattern must precede an integer or float literal")
+	}
+	if negative && token.Kind == StringLit {
+		return Pattern{}, p.fail("P58 LiteralPattern", "a string literal pattern cannot have a minus sign")
+	}
+	p.pos++
+	typ := types.Int
+	value := token.Text
+	switch token.Kind {
+	case FloatLit:
+		typ = types.Float
+	case StringLit:
+		typ = types.String
+		value = escapes.Replace(token.Text[1 : len(token.Text)-1])
+	}
+	if negative {
+		value = "-" + value
+	}
+	span := Span{start.Span.Start, token.Span.End}
+	literal := &Literal{ExprInfo: ExprInfo{Span: span, Type: typ}, Kind: token.Kind, Value: value}
+	return Pattern{Span: span, Kind: LiteralPattern, Value: literal}, nil
 }
 
 // P53. A fixed shape states one length; a rest element states that length and
@@ -2143,16 +2245,9 @@ func (p *parser) readArrayPattern() (Pattern, *Diagnostic) {
 	return pattern, nil
 }
 
-// P54. A name binds the element; anything else is a pattern of its own, so a
-// nested array or a constructor is matched by the pattern that states it.
+// P54. Every array element is a pattern. P55 adds the rest form and keeps it last.
 func (p *parser) readPatternElement() (Pattern, *Diagnostic) {
-	token := p.token()
-	switch token.Kind {
-	case LowerName:
-		p.pos++
-		binding := p.binding(token)
-		return Pattern{Kind: VariablePattern, Span: p.span(token), Binding: &binding}, nil
-	case Ellipsis:
+	if p.token().Kind == Ellipsis {
 		return p.readRestPattern()
 	}
 	return p.readPattern()
@@ -2176,18 +2271,24 @@ func (p *parser) readRestPattern() (Pattern, *Diagnostic) {
 }
 
 func (p *parser) readPatternField() (PatternField, *Diagnostic) {
-	field, err := p.expect(LowerName, "P50 FieldPattern")
+	field, err := p.expect(LowerName, "P57 FieldPattern")
 	if err != nil {
 		return PatternField{}, err
 	}
-	if _, err = p.expect(Colon, "P50 FieldPattern"); err != nil {
+	if _, err = p.expect(Colon, "P57 FieldPattern"); err != nil {
 		return PatternField{}, err
 	}
-	bound, err := p.expect(LowerName, "P50 FieldPattern")
+	value, err := p.readPattern()
 	if err != nil {
 		return PatternField{}, err
 	}
-	return PatternField{Span: p.span(field), Name: field.Text, Binding: p.binding(bound)}, nil
+	result := PatternField{Span: Span{field.Span.Start, value.Span.End}, Name: field.Text}
+	if value.Kind == VariablePattern {
+		result.Binding = *value.Binding
+	} else {
+		result.Pattern = &value
+	}
+	return result, nil
 }
 
 // All comma-delimited productions permit an empty list and one trailing comma.

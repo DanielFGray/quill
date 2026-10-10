@@ -88,7 +88,7 @@ func TestStaticRules(t *testing.T) {
 		wantError          bool
 	}{
 		{"S3 accepts ADT match", "type T = | A\nx = match A { A -> 1 }", "S3", false},
-		{"S3 rejects primitive match", "x : int = 1\ny = match x { A -> 1 }", "S3", true},
+		{"S5 rejects a constructor pattern on int", "x : int = 1\ny = match x { A -> 1 }", "S5", true},
 		{"S5 accepts matching constructor", "type T = | A | B\nx : T = A\ny = match x { A -> 1, B -> 2 }", "S5", false},
 		{"S5 rejects unrelated constructor", "type T = | A\ntype U = | B\nx : T = A\ny = match x { B -> 1 }", "S5", true},
 		{"S7 accepts distinct declarations", "type T = | A\nx = A", "S7", false},

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-nested-array-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: The nested boolean array shape leaves other lengths and values uncovered.
+
+value = match [[true]] { [[true]] -> 1 }

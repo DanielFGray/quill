@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as rt from './index.js';
-import { dataTokens, hashTokens } from './data.js';
+import { dataTokens, equalTokens, hashTokens } from './data.js';
 
 test('structural keys, absent lookup, overwrite, and stored zero', () => {
   const table = rt.MapNew();
@@ -50,14 +50,19 @@ test('the printer is never used as a key', () => {
   assert.equal(rt.MapHas(table, key(2)), false);
 });
 
-test('hash and equality agree, including zero, NaN and Ref leaves', () => {
+test('hash and equality agree, including NaN and Ref leaves', () => {
   const cell = rt.RefNew(7);
-  for (const [left, right] of [[null, null], [0, -0], [NaN, NaN], [[1, 'x', cell], [1, 'x', cell]], [{ a: 1, b: cell }, { b: cell, a: 1 }]]) {
+  for (const [left, right] of [[null, null], [NaN, NaN], [[1, 'x', cell], [1, 'x', cell]], [{ a: 1, b: cell }, { b: cell, a: 1 }]]) {
     assert.equal(rt.DataEqual(left, right), true);
     assert.equal(hashTokens(dataTokens(left)), hashTokens(dataTokens(right)));
   }
   assert.equal(rt.DataEqual([1, 2], [2, 1]), false);
   assert.equal(rt.DataEqual(1, '1'), false);
+  // == on data is identity: -0 differs from 0, though they hash alike and are one map key.
+  assert.equal(rt.DataEqual(-0, 0), false);
+  assert.equal(rt.DataEqual({ a: -0 }, { a: 0 }), false);
+  assert.equal(hashTokens(dataTokens([-0])), hashTokens(dataTokens([0])));
+  assert.equal(equalTokens(dataTokens([-0]), dataTokens([0])), true);
   assert.equal(rt.DataEqual(cell, rt.RefNew(7)), false);
 });
 

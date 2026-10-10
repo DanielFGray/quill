@@ -20,8 +20,8 @@ allowed. `"test"~` and `"rejects"~` are the only ones. The mark is for the test
 harness, which must not treat a valid name as an invalid input.
 
 Production numbers are stable labels, not reading order. The lexical block is
-P1-P10, declarations P11-P19, types P20-P29, expressions P30-P50. P51 names the
-fixed core module. Types are
+P1-P10, declarations P11-P19, types P20-P29, expressions P30-P45, and match
+patterns P46-P58. P51 names the fixed core module. Types are
 explained before the declarations that mention them, and expressions last.
 
 ---
@@ -673,7 +673,7 @@ P30c If            ::= "if" Expr "then" Expr "else" Expr
 P30d Provide       ::= "provide" Expr "in" Expr
 P31  Lambda        ::= ( "(" LowerName { "," LowerName } [ "," ] ")" | LowerName ) "->" Expr
 P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
-P34  Arm           ::= Pattern "->" Expr
+P34  Arm           ::= Pattern [ "if" Expr ] "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
 P37  OpExpr        ::= PipeExpr
@@ -703,14 +703,17 @@ P44b RecordField   ::= LowerName ":" Expr | LowerName
 P44c BoolLit       ::= "true" | "false"
 P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
 P52a Element       ::= Expr | "..." Expr
-P46  Pattern       ::= CtorPattern | ArrayPattern
-P47  CtorPattern   ::= PatternName [ BracedPattern ]
-P48  PatternName   ::= UpperName | "true" | "false"
-P49  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
-P50  FieldPattern  ::= LowerName ":" LowerName
+P46  Pattern       ::= OrPattern
+P47  OrPattern     ::= PatternAtom { "|" PatternAtom }
+P48  PatternAtom   ::= CtorPattern | LiteralPattern | "_" | LowerName | ArrayPattern
+P49  CtorPattern   ::= PatternName [ BracedPattern ]
+P50  PatternName   ::= UpperName | "true" | "false"
 P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
-P54  ElementPattern ::= LowerName | Pattern | RestPattern
+P54  ElementPattern ::= Pattern | RestPattern
 P55  RestPattern   ::= "..." ( LowerName | "_" )
+P56  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
+P57  FieldPattern  ::= LowerName ":" Pattern
+P58  LiteralPattern ::= IntLit | FloatLit | StringLit | "-" IntLit | "-" FloatLit
 ```
 
 Expression precedence, tightest first:
@@ -869,16 +872,41 @@ area = shape ->
 
 A match has two rules, and they differ because its scrutinee differs.
 
-**On a value.** The scrutinee must have a closed ADT type or be an Array, and the arms must cover every value of it (S1). This is exhaustive by construction, not by a
-convention: P46 has no wildcard and P48 has no default, so there is no arm a
-programmer can write that defeats the check. Omit the `Rect` arm and the file
-does not compile. Effect v4 needs a 2682-line module to fake this in userland,
-because a `switch` on a TypeScript union is not exhaustive: its exhaustive
-matcher reconstructs coverage from union narrowing with a `never` sentinel, and
-the tag-keyed form does the same with a mapped type asserting the missing keys
-are `never` (Match.ts, and the same trick in `catchTags` at Effect.ts:2843).
-Here it is one production and one rule, and S1 names the algorithm that decides
-it.
+**On a value.** The scrutinee may have a closed ADT type, a boolean, an integer,
+a float, a string, or an Array (S3). Its arms must cover every value of the
+scrutinee (S1). A constructor pattern covers its constructor, and nested field
+patterns constrain that constructor's fields. An array pattern covers the
+lengths and element patterns it states. A literal pattern uses equality with
+that literal. A binding name and `_` match any value. Integer and string domains
+are open, as is the float domain; these matches need a binding or wildcard arm
+unless their type is a closed ADT or boolean.
+
+```quill
+area = shape -> match shape {
+  Circle { radius: r } -> 3.14159 * r * r,
+  Square { side: s } -> s * s,
+  Rect { bounds: Box { width: w, height: h } } -> w * h,
+  _ -> 0.0
+}
+
+classify = value -> match value {
+  0 -> "zero",
+  1 | 2 if value > 0 -> "small positive",
+  _ -> "other"
+}
+```
+
+An or-pattern binds the same names, with the same types, in every alternative.
+A guard must have type `bool` and must be pure. The compiler checks a guard
+after its pattern matches. If the guard is false, the next arm runs. Guards do
+not contribute to exhaustiveness, because a guard can fail for any value that
+reaches it. A float literal uses IEEE equality, the same rule as float `==`:
+positive and negative zero match the same literal, and no literal matches NaN.
+A float match therefore needs a binding or wildcard arm to cover NaN.
+
+A nullary ADT such as `Stage` uses constructor patterns such as `Load`. A quoted
+string pattern matches a `string` scrutinee. It does not replace the constructor
+pattern for a nullary ADT.
 
 **On an Effect.** The scrutinee is an Effect, the arm bodies must be Effects, and
 the result's error row is the union of the arms' error rows (S2). Handling one
@@ -892,19 +920,18 @@ partial = match load("in.txt") {
 
 `partial : Effect<..., NoSuchFile, string>`. The handled tag is gone from the row
 and the other is still there, visible in the type, waiting to be handled further
-up. This is the per-tag handler that Effect v4 calls `catchTag`, written as a
-`match` instead of a call with a mapped-type argument list.
+up. An Effect match handles whole error tags. A guard, literal test, or nested
+field test cannot remove only some values of an error type from its row, so those
+patterns are invalid on an Effect. A binding name or `_` handles every remaining
+error tag. An or-pattern may combine whole error tags.
 
-Both rules are one sentence: **the arms must cover every value of the scrutinee,
-and a case is a constructor, a length, or a failure tag.** A record and a
-primitive have no cases, so neither is matchable (S3); field access is the tool
-there.
+An Effect match may handle only complete error tags. A value match may also
+handle primitive literal values and array shapes. A record remains unmatchable;
+use field access for it (S3).
 
-A field pattern binds a name (P50) and may bind any subset of a constructor's
-fields; the rest are ignored (S6). Exhaustiveness is per constructor, so leaving
-a field unbound cannot hide a case. A constructor pattern does not destructure a
-nested constructor; a nested shape wants its own `match`, or an element pattern
-where an array holds it.
+A field pattern (P57) may bind a name or contain another pattern, and may name
+any subset of a constructor's fields; the rest are ignored (S6). Exhaustiveness
+is per constructor, so leaving a field unbound cannot hide a case.
 
 ### Array patterns
 
@@ -925,11 +952,10 @@ label = xs -> match xs {
 }
 ```
 
-An element pattern (P54) is a name, or any pattern. So a constructor element
-matches and binds its fields where it stands, and a nested array pattern matches
-an array element: `[[a, b], ...rest]` reads the first pair and leaves the rest.
-There is no literal element pattern: one way to write each thing, and a
-constructor pattern or a name is what an element can be.
+An element pattern (P54) is any pattern or a rest pattern. A nested array
+pattern matches an array element: `[[a, b], ...rest]` reads the first pair and
+leaves the rest. Literal and constructor patterns also match at any element
+position.
 
 An element pattern that is a constructor does not cover its whole length, so S1
 decides length and element together. A name element covers its own element and
@@ -949,11 +975,10 @@ pick = xs -> match xs {
 Every array is one of these four: empty, one holding a None, one holding a Some,
 or two or more. Drop the `[None]` arm and the match is refused, and the witness
 names the value that is left over: `non-exhaustive match: missing [None]`. A rest
-pattern covers every length above its own count, so an arm after one is
-unreachable however its shape reads, and a nested array pattern constrains the
-element's own length: to cover an array of arrays, the inner array needs its own
-rest, or a one-element outer array holding an inner array of three matches
-nothing.
+pattern covers every length above its own count. A later arm that adds no value
+is unreachable. A nested array pattern constrains the element's own length: to
+cover an array of arrays, the inner array needs its own rest, or a one-element
+outer array holding an inner array of three matches nothing.
 
 A match with more than one gap names one of them, and it names a gap in a case an
 arm already states before a gap in a case no arm states. So `[]`, `[a]`,
@@ -961,16 +986,12 @@ arm already states before a gap in a case no arm states. So `[]`, `[a]`,
 false]`: the pair is the nearest miss in a column the match already talks about,
 where a length nothing states would send the reader further afield.
 
-Prior art: the rule is Maranget's usefulness algorithm, "Warnings for pattern
-matching", Journal of Functional Programming 17(5) 2007, section 3, which is what
-OCaml, Rust and Scala compile a match with. Elm and Gleam use cons-list patterns,
-so their exhaustiveness is the constructor rule
-unchanged; rustc's pattern analysis treats a slice the way this grammar does, a
-fixed shape as the case "length n" and a rest as "length >= k", splitting the
-lengths at the longest fixed count in the column and in the arm being reached
-(rustc_pattern_analysis, pattern.rs, Slice and SliceKind::VarLen). Quill's array
-has no constructor, so a column of cases is a column of lengths, and the algorithm
-is unchanged by that.
+S1 applies Maranget's usefulness algorithm to nested patterns, literals, arrays,
+guards, and or-patterns. It reports one missing witness for a non-exhaustive
+match. It ignores guarded arms when it decides coverage, and it rejects an arm
+when every alternative is covered by earlier unguarded arms. See
+[the exhaustiveness decision](design.md#exhaustiveness) for the float and
+Effect-match rules.
 
 ## 8. Finalizing a program
 
@@ -1183,25 +1204,23 @@ S1   A match whose scrutinee is a value covers every value of its type, or the
      is refused as unreachable, because it cannot change what the match computes.
      Both are one question - is there a value of the scrutinee's type that the
      arms above do not match? - asked once per arm and once with no arm in hand.
-     The rule is decided by the usefulness algorithm of Maranget, "Warnings for
-     pattern matching", Journal of Functional Programming 17(5) 2007, section 3,
-     over the pattern forms P46 has: a constructor pattern, `true` and `false`, a
-     name, and an array pattern. A name matches any value, a constructor pattern
-     matches its constructor whatever its fields hold because P50 binds them as
-     names, and an array pattern matches the lengths it states. A non-exhaustive
-     match is reported with one witness, written as a pattern, with `_` for a
-     value the witness does not pin down; `_` is printed and never written, since
-     P46 has no wildcard.
+     Maranget's usefulness algorithm decides the value patterns. Guarded arms
+     do not add coverage. Float literals use numeric equality, so no literal
+     covers NaN. A non-exhaustive match reports one witness as a pattern.
 S2   A match whose scrutinee is an Effect produces the union of its arms' error
      rows. Unhandled tags remain in the result. Partial handling is not an error.
-S3   The scrutinee of a match is a value of a closed ADT, an Array, or an Effect.
+S3   A value match scrutinee has a closed ADT type, bool, int, float, string, or
+     Array type. An Effect match scrutinee has an Effect type. A record is not
+     matchable.
 S4   If a file declares main, its type is an Effect whose error row is empty. Each
      requirement is supplied by a surrounding provide, by the service's own
      default, or by the host contract.
-S5   Every arm's pattern is an inhabitant of the scrutinee's type. An arm that
-     can never match is an error.
-S6   A field pattern may bind any subset of a constructor's fields. The rest are
-     ignored.
+S5   Every pattern is an inhabitant of the scrutinee's type. An Effect arm must
+     handle whole error tags. A binding name or `_` handles every remaining tag;
+     nested field tests, literals, and guards are invalid.
+S6   A field pattern may contain another pattern and may match any subset of a
+     constructor's fields. The rest are ignored. Every or-pattern alternative
+     binds the same names at the same types.
 S7   Types, constructors, values, and service names share one flat namespace per
      file. A record type and its own constructor may share a name; no other pair
      may. A duplicate name is an error; local values shadow top-level names.
@@ -1312,6 +1331,10 @@ S26  A `rejects "diagnostic" { e }` declaration passes when the checker reports 
      nothing for the braces, or "got" followed by the messages it did report. The
      braced Expr is checked alone, as a value of the module's scope, and is never
      emitted.
+S27  A value-match arm is unreachable when all its alternatives are covered by
+     earlier unguarded arms. An alternative already covered by an earlier
+     alternative in the same or-pattern is unreachable. Guards do not establish
+     coverage for later arms.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the
@@ -1321,13 +1344,13 @@ language can satisfy it by erasing `E`.
 
 | token | uses | how they are kept apart |
 |---|---|---|
-| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P49, P19b | one separator everywhere, trailing comma allowed everywhere |
+| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P56, P19b | one separator everywhere, trailing comma allowed everywhere |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26) | the three never nest. P14 sits at declaration level, P25 inside braces, P26 inside parens |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
-| `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P50) | P21 is the only one inside a type, and a record entry *is* a P21 |
+| `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
-| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
+| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), BracedPattern (P56), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
 | `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (design.md#grammar-rules-found-by-derivation/design.md#grammar-rules-found-by-derivation). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 | `>` | comparison (P37c), type-argument closer (P24) | a comparison is followed by an operand; a closer is followed by a token that continues or ends the type, or by the next declaration's head. Section 2 states the rule for an inline refinement in a type argument. |
 
@@ -1349,8 +1372,6 @@ one; a parser must not expect one.
 - **No positional payloads.** A constructor has named fields (P18, P19). One
   payload syntax serves ADTs, errors, records, and construction.
 - **No tuple types.** Two values travel as a record.
-- **No pattern that destructures a nested constructor.** A pattern binds names.
-  A nested shape gets its own `match`.
 - **No type constructors beyond a plain parameterised one.** A `type` declaration
   takes a list of type parameters and its constructors take named fields, and that
   is the whole of what a user can declare about a type. There is no user

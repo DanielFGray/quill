@@ -16,10 +16,13 @@ import (
 // alone, as the assumed-fact code leaves it. span is where a diagnostic points
 // for a node with no source range of its own. The nodes the parser read keep
 // theirs (design.md#predicate-demands), so a failing read points at itself.
-func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) {
+// It returns the alias-expanded predicate with each comparison's operand type
+// set (typedRequires), or nil when a parameter is not bound and nothing was
+// checked.
+func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) types.PredicateExpr {
 	for _, name := range params {
 		if _, bound := local[name]; !bound {
-			return
+			return nil
 		}
 	}
 	pred = c.expandPredicateAliasExpr(pred)
@@ -29,10 +32,39 @@ func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []strin
 	queued := c.demands
 	c.demands = nil
 	c.readingPredicate = true
-	c.infer(expression, local, nil)
+	checked := c.infer(expression, local, nil)
 	c.readingPredicate = false
 	c.dischargeDemands()
 	c.demands = queued
+	return c.typedRequires(pred, checked)
+}
+
+// typedRequires copies pred with the operand type of each comparison, read from
+// the checked tree that pred was inferred as. The two trees have the same shape
+// for the forms a `requires` clause uses, so a node that does not match keeps a
+// nil operand type, and the emitter refuses that comparison rather than guess
+// its equality. Calls keep nil types below them: a comparison inside a call
+// argument is not typed.
+func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.PredicateExpr {
+	switch p := pred.(type) {
+	case types.PredBinary:
+		binary, ok := tree.(*Binary)
+		if !ok {
+			return p
+		}
+		p.Operand = c.u.Resolve(binary.Left.Info().Type)
+		p.Left = c.typedRequires(p.Left, binary.Left)
+		p.Right = c.typedRequires(p.Right, binary.Right)
+		return p
+	case types.PredUnary:
+		unary, ok := tree.(*Unary)
+		if !ok {
+			return p
+		}
+		p.Operand = c.typedRequires(p.Operand, unary.Operand)
+		return p
+	}
+	return pred
 }
 
 // predicateSyntaxAt is predicateSyntax with every node placed at span.

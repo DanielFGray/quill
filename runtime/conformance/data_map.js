@@ -29,6 +29,20 @@ function dataMapResult(operation, depth = 0) {
       rt.MapSet(table, left, 7);
       return rt.MapGet(table, right, -1) === 7 && !rt.MapHas(table, -1);
     }
+    case 'zero-in-data': {
+      // == on data is exact: -0 differs from 0, wherever it sits. A map key keeps them one.
+      const negative = { tag: 'Key', x: -0, rest: [1, -0] }, positive = { tag: 'Key', x: 0, rest: [1, 0] };
+      rt.MapSet(table, negative, 7);
+      return !rt.DataEqual(negative, positive) && !rt.DataEqual({ x: -0 }, { x: 0 }) && !rt.DataEqual([-0], [0]) &&
+        rt.DataEqual(negative, { tag: 'Key', x: -0, rest: [1, -0] }) && rt.DataEqual(positive, { tag: 'Key', x: 0, rest: [1, 0] }) &&
+        rt.MapGet(table, positive, -1) === 7 && rt.MapHas(table, { tag: 'Key', x: 0, rest: [1, 0] }) && !rt.MapHas(table, { tag: 'Key', x: 1, rest: [1, 0] });
+    }
+    case 'nan-in-data': {
+      const key = { tag: 'Key', x: NaN, rest: [NaN] };
+      rt.MapSet(table, key, 7);
+      return rt.DataEqual(key, { tag: 'Key', x: NaN, rest: [NaN] }) && !rt.DataEqual(key, { tag: 'Key', x: 0, rest: [NaN] }) &&
+        rt.MapGet(table, { tag: 'Key', x: NaN, rest: [NaN] }, -1) === 7;
+    }
     default: throw new Error(`unknown dataMap operation ${operation}`);
   }
 }

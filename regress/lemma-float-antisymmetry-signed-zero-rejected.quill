@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-float-antisymmetry-signed-zero-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish positive(a) == positive(b)
+-- note: design.md#numbers-and-conditions. a <= b and b <= a hold for -0.0 and 0.0, so for floats they do not make a and b one value.
+
+positive : (x: float) -> bool
+positive = x -> 1.0 / x > 0.0
+
+bad : (a: float, b: float) -> Proof<positive(a) == positive(b)>
+  requires a <= b and b <= a
+bad = (a, b) -> proof

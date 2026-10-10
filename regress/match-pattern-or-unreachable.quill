@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: match-pattern-or-unreachable
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: unreachable arm
+
+value = match true { true | false -> 1, true -> 2 }

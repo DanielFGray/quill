@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-string-literal-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: A string literal does not cover the open string domain.
+
+value = match "match" { "match" -> 1 }

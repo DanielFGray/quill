@@ -141,13 +141,12 @@ func crashResult(in Input, value any) Result {
 	for i, f := range in.Files {
 		files[i] = FileResult{Name: f.Name, Bindings: []Binding{}}
 	}
-	return Result{
-		Files: files,
-		Diagnostics: []Diagnostic{{
-			Phase:   PhaseInternal,
-			Message: panicMessage(value),
-		}},
+	diagnostic := Diagnostic{Phase: PhaseInternal, Message: panicMessage(value)}
+	if refusal, ok := value.(emit.Unlowerable); ok {
+		diagnostic.File = refusal.File
+		diagnostic.Span = spanOf(refusal.Span)
 	}
+	return Result{Files: files, Diagnostics: []Diagnostic{diagnostic}}
 }
 
 // panicMessage is the diagnostic text for a panic. A refusal is named work the
@@ -155,7 +154,7 @@ func crashResult(in Input, value any) Result {
 // a defect, and it keeps the Go stack.
 func panicMessage(value any) string {
 	if refusal, ok := value.(emit.Unlowerable); ok {
-		return string(refusal)
+		return refusal.Reason
 	}
 	return fmt.Sprintf("the compiler crashed: %v\n\n%s", value, debug.Stack())
 }

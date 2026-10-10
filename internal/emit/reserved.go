@@ -22,7 +22,11 @@ import (
 // names never use a reserved word as their base, so a fresh name cannot collide
 // with one of those either. Property names (record fields), constructor names
 // and export names are left as the author wrote them.
-func renameReserved(program *checker.Program) *checker.Program {
+//
+// The map it also returns gives the new name of each renamed top-level binding,
+// keyed by its source name. A requires clause is not renamed, so the emitter reads
+// the map to name a function the clause calls.
+func renameReserved(program *checker.Program) (*checker.Program, map[string]string) {
 	reserved := jsReservedWords()
 	counter := 0
 	fresh := func(base string) string {
@@ -85,7 +89,7 @@ func renameReserved(program *checker.Program) *checker.Program {
 		}
 		out.RefinedTypes[i].Predicate = renameExpr(refined.Predicate, inner, reserved, fresh)
 	}
-	return &out
+	return &out, top
 }
 
 // renameGroups renames the binding names in the hazard order, which names the
@@ -230,7 +234,7 @@ func renameExpr(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh 
 		for i := range n.Arms {
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, reserved, fresh)
-			arms[i] = checker.Arm{Pattern: pattern,
+			arms[i] = checker.Arm{Pattern: pattern, Guarded: arm.Guarded,
 				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
 				Body:                  renameExpr(arm.Body, inner, reserved, fresh)}
 		}
@@ -308,6 +312,11 @@ func renamePattern(env *renameEnv, pattern syntax.Pattern, reserved map[string]b
 	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
 	bindings := make(map[string]string, len(pattern.Fields))
 	for i, field := range pattern.Fields {
+		if field.Pattern != nil {
+			nested := *field.Pattern
+			out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Pattern: &nested}
+			continue
+		}
 		emitted := field.Binding.Name
 		if reserved[emitted] {
 			emitted = fresh(emitted)
@@ -338,6 +347,11 @@ func renameElementPattern(env *renameEnv, pattern syntax.Pattern, reserved map[s
 	out := pattern
 	out.Fields = make([]syntax.PatternField, len(pattern.Fields))
 	for i, field := range pattern.Fields {
+		if field.Pattern != nil {
+			nested := *field.Pattern
+			out.Fields[i] = syntax.PatternField{Span: field.Span, Name: field.Name, Pattern: &nested}
+			continue
+		}
 		emitted := field.Binding.Name
 		if reserved[emitted] {
 			emitted = fresh(emitted)

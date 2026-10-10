@@ -2,6 +2,7 @@ package checker
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"quill/internal/syntax"
@@ -59,9 +60,14 @@ type matchColumn struct {
 // own, which is the case a rest pattern takes, and the only case that does not
 // state one position per element it stands for.
 type matchCase struct {
-	name   string
-	length int
-	longer bool
+	name         string
+	length       int
+	longer       bool
+	literal      string
+	literalValue *syntax.Literal
+	fields       []matchColumn
+	names        []string
+	other        bool
 }
 
 // useful reports whether q matches a value that no row matches, and returns that
@@ -117,7 +123,7 @@ func refuted(head matchColumn, rows []matchRow, cases []matchCase) bool {
 		if head.slice && pattern.Kind == syntax.ArrayPattern {
 			return true
 		}
-		if !head.slice && pattern.Kind == syntax.ConstructorPattern {
+		if !head.slice && (pattern.Kind == syntax.ConstructorPattern || pattern.Kind == syntax.LiteralPattern) {
 			return true
 		}
 	}
@@ -163,6 +169,10 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 	// A position of a length case holds an element of the column's own type, so an
 	// array of arrays puts a sequence column below and an array of ints a column with
 	// no cases.
+	if k.name != "" {
+		columns := append(append([]matchColumn(nil), k.fields...), cols[1:]...)
+		return matched, append(k.positions(q[0], len(k.fields)), q[1:]...), columns
+	}
 	element, _ := types.ArrayElement(cols[0].typ)
 	_, elementIsArray := types.ArrayElement(element)
 	position := matchColumn{typ: element, slice: elementIsArray}
@@ -184,6 +194,9 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 	if pattern.Kind == syntax.ConstructorPattern {
 		return k.name != "" && pattern.Name == k.name
 	}
+	if pattern.Kind == syntax.LiteralPattern {
+		return (!k.other && k.literal != "" && literalPatternKey(pattern) == k.literal) || (k.other && literalPatternKey(pattern) == "")
+	}
 	fixed, rest := pattern.Shape()
 	if rest {
 		return fixed <= k.length
@@ -197,7 +210,20 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 // caller has established that the pattern matches the case.
 func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Pattern {
 	out := make([]*syntax.Pattern, width)
-	if pattern == nil || pattern.Kind != syntax.ArrayPattern {
+	if pattern == nil {
+		return out
+	}
+	if k.name != "" && pattern.Kind == syntax.ConstructorPattern {
+		for _, field := range pattern.Fields {
+			for j, name := range k.fieldNames() {
+				if field.Name == name && j < width && field.Pattern != nil {
+					out[j] = field.Pattern
+				}
+			}
+		}
+		return out
+	}
+	if pattern.Kind != syntax.ArrayPattern {
 		return out
 	}
 	for i := range out {
@@ -216,6 +242,9 @@ func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Patte
 // column of constructors states none, because a constructor's fields bind names.
 func (k matchCase) width() int {
 	if k.name != "" {
+		return len(k.fields)
+	}
+	if k.literal != "" || k.other {
 		return 0
 	}
 	return k.length
@@ -224,10 +253,24 @@ func (k matchCase) width() int {
 // pattern is the case as a pattern, with the elements the columns below it found.
 func (k matchCase) pattern(elements []syntax.Pattern) syntax.Pattern {
 	if k.name != "" {
-		return syntax.Pattern{Kind: syntax.ConstructorPattern, Name: k.name}
+		pattern := syntax.Pattern{Kind: syntax.ConstructorPattern, Name: k.name}
+		for i, name := range k.fieldNames() {
+			if i < len(elements) && elements[i].Kind != syntax.VariablePattern {
+				pattern.Fields = append(pattern.Fields, syntax.PatternField{Name: name, Pattern: &elements[i]})
+			}
+		}
+		return pattern
+	}
+	if k.literalValue != nil {
+		return syntax.Pattern{Kind: syntax.LiteralPattern, Value: k.literalValue}
+	}
+	if k.other {
+		return anyValue()
 	}
 	return arrayShape(k.width(), elements)
 }
+
+func (k matchCase) fieldNames() []string { return k.names }
 
 // columnCases are the cases a column is split into. The order matters only for the
 // witness: the algorithm finds a missing value whatever order it explores, and
@@ -237,7 +280,26 @@ func (c *Checker) columnCases(head matchColumn, rows []matchRow, query *syntax.P
 	if head.slice {
 		return sliceCases(rows, query)
 	}
+	if primitiveMatchType(head.typ) {
+		seen := map[string]bool{}
+		var cases []matchCase
+		for _, row := range rows {
+			pattern := patternAt(row, 0)
+			if key := literalPatternKey(pattern); key != "" && !seen[key] {
+				seen[key] = true
+				cases = append(cases, matchCase{literal: key, literalValue: pattern.Value})
+			}
+		}
+		if key := literalPatternKey(query); key != "" && !seen[key] {
+			cases = append(cases, matchCase{literal: key, literalValue: query.Value})
+		}
+		return append(cases, matchCase{other: true})
+	}
 	return c.constructorCases(head.typ, rows)
+}
+
+func primitiveMatchType(t types.Type) bool {
+	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
 }
 
 // sliceCases splits a sequence column the way rustc's pattern analysis splits a
@@ -287,15 +349,44 @@ func (c *Checker) constructorCases(typ types.Type, rows []matchRow) []matchCase 
 		}
 		if slices.Contains(names, pattern.Name) {
 			stated[pattern.Name] = true
-			cases = append(cases, matchCase{name: pattern.Name})
+			cases = append(cases, c.constructorCase(typ, pattern.Name))
 		}
 	}
 	for _, name := range names {
 		if !stated[name] {
-			cases = append(cases, matchCase{name: name})
+			cases = append(cases, c.constructorCase(typ, name))
 		}
 	}
 	return cases
+}
+
+func (c *Checker) constructorCase(typ types.Type, name string) matchCase {
+	k := matchCase{name: name}
+	con, ok := c.constructors[name]
+	if !ok {
+		return k
+	}
+	constructorType, fields := c.instantiateConstructor(con)
+	if function, ok := constructorType.(types.Func); ok {
+		constructorType = function.Result()
+	}
+	_ = c.u.Unify(typ, constructorType)
+	for _, fieldName := range sortedFieldNames(fields) {
+		fieldType := c.u.Resolve(fields[fieldName])
+		_, array := types.ArrayElement(fieldType)
+		k.names = append(k.names, fieldName)
+		k.fields = append(k.fields, matchColumn{typ: fieldType, slice: array})
+	}
+	return k
+}
+
+func sortedFieldNames(fields map[string]types.Type) []string {
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // constructorNames are the cases a column of a closed type has, and an empty list
@@ -340,7 +431,7 @@ func irrefutable(pattern *syntax.Pattern) bool {
 	if pattern == nil {
 		return true
 	}
-	return pattern.Kind == syntax.VariablePattern || pattern.Kind == syntax.RestPattern
+	return pattern.Kind == syntax.VariablePattern || pattern.Kind == syntax.RestPattern || pattern.Kind == syntax.WildcardPattern
 }
 
 // queryWitness is the value the query's own patterns describe, which is what the
@@ -393,6 +484,21 @@ func witnessText(witness []syntax.Pattern) string {
 
 func patternText(pattern syntax.Pattern) string {
 	switch pattern.Kind {
+	case syntax.ConstructorPattern:
+		if len(pattern.Fields) == 0 {
+			return pattern.Name
+		}
+		fields := make([]string, 0, len(pattern.Fields))
+		for _, field := range pattern.Fields {
+			value := "_"
+			if field.Pattern != nil {
+				value = patternText(*field.Pattern)
+			} else if field.Binding.Name != "" {
+				value = field.Binding.Name
+			}
+			fields = append(fields, field.Name+": "+value)
+		}
+		return pattern.Name + " {" + strings.Join(fields, ", ") + "}"
 	case syntax.VariablePattern:
 		return "_"
 	case syntax.RestPattern:
@@ -403,6 +509,14 @@ func patternText(pattern syntax.Pattern) string {
 			elements[i] = patternText(element)
 		}
 		return "[" + strings.Join(elements, ", ") + "]"
+	case syntax.LiteralPattern:
+		if pattern.Value == nil {
+			return "<literal>"
+		}
+		if pattern.Value.Kind == syntax.StringLit {
+			return strconv.Quote(pattern.Value.Value)
+		}
+		return pattern.Value.Value
 	}
 	return pattern.Name
 }
@@ -418,17 +532,89 @@ func (c *Checker) checkMatchCoverage(span syntax.Span, scrutinee types.Type, arm
 	}
 	_, isArray := types.ArrayElement(scrutinee)
 	cols := []matchColumn{{typ: scrutinee, slice: isArray}}
-	rows := make([]matchRow, len(arms))
+	var rows []matchRow
+	armRows := make([][]matchRow, len(arms))
 	for i := range arms {
-		rows[i] = matchRow{&arms[i].Pattern}
+		armRows[i] = expandPatternRows(arms[i].Pattern)
+		if arms[i].Guard == nil {
+			rows = append(rows, armRows[i]...)
+		}
 	}
 	if witness, missing := c.useful(rows, make([]*syntax.Pattern, len(cols)), cols); missing {
 		text := witnessText(witness)
 		c.report(span, text, "non-exhaustive match: missing "+text, nil, nil)
 	}
 	for i := range arms {
-		if _, useful := c.useful(rows[:i], []*syntax.Pattern{&arms[i].Pattern}, cols); !useful {
+		var prior []matchRow
+		for j := 0; j < i; j++ {
+			if arms[j].Guard == nil {
+				prior = append(prior, armRows[j]...)
+			}
+		}
+		allUseless := true
+		for _, row := range armRows[i] {
+			if _, useful := c.useful(prior, row, cols); useful {
+				allUseless = false
+				break
+			}
+			prior = append(prior, row)
+		}
+		if allUseless {
 			c.report(arms[i].Span, "match", "unreachable arm: an earlier arm matches every value this one matches", nil, nil)
 		}
 	}
+}
+
+// expandPatternRows turns nested alternatives into the rows the matrix algorithm reads.
+func expandPatternRows(pattern syntax.Pattern) []matchRow {
+	if pattern.Kind == syntax.OrPattern {
+		var rows []matchRow
+		for _, alternative := range pattern.Alternatives {
+			rows = append(rows, expandPatternRows(alternative)...)
+		}
+		return rows
+	}
+	partials := []syntax.Pattern{pattern}
+	if pattern.Kind == syntax.ArrayPattern {
+		for i, element := range pattern.Elements {
+			if element.Kind == syntax.RestPattern {
+				continue
+			}
+			choices := expandPatternRows(element)
+			var next []syntax.Pattern
+			for _, base := range partials {
+				for _, choice := range choices {
+					copy := base
+					copy.Elements = append([]syntax.Pattern(nil), base.Elements...)
+					copy.Elements[i] = *choice[0]
+					next = append(next, copy)
+				}
+			}
+			partials = next
+		}
+	} else if pattern.Kind == syntax.ConstructorPattern {
+		for i, field := range pattern.Fields {
+			if field.Pattern == nil {
+				continue
+			}
+			choices := expandPatternRows(*field.Pattern)
+			var next []syntax.Pattern
+			for _, base := range partials {
+				for _, choice := range choices {
+					copy := base
+					copy.Fields = append([]syntax.PatternField(nil), base.Fields...)
+					nested := *choice[0]
+					copy.Fields[i].Pattern = &nested
+					next = append(next, copy)
+				}
+			}
+			partials = next
+		}
+	}
+	rows := make([]matchRow, len(partials))
+	for i := range partials {
+		p := partials[i]
+		rows[i] = matchRow{&p}
+	}
+	return rows
 }

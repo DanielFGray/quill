@@ -22,7 +22,7 @@ inferred locals and the compiler-generated types are not counted.
 
 | Side | Non-comment lines | Tokens | Written type annotations |
 |---|---:|---:|---:|
-| Quill | 229 | 2,045 | 60 |
+| Quill | 230 | 2,089 | 60 |
 | TypeScript | 112 | 775 | 28 |
 
 The TS slice includes its scoped `start` and `frame` functions. The Quill program draws

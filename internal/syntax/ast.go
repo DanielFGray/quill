@@ -362,6 +362,11 @@ type Binary struct {
 	ExprInfo
 	Operator    Kind
 	Left, Right Expr
+	// Identity marks an equation the compiler made, which says its two sides are
+	// one value. An `==` written in a program, or read from a type, is not marked:
+	// for floats it is IEEE equality, which -0.0 == 0.0 satisfies although the
+	// two differ (design.md#numbers-and-conditions).
+	Identity bool
 }
 
 // RangeExpr is a half-open range: `lo..hi` reads a lazy sequence of ints lo to
@@ -424,9 +429,11 @@ type PayloadField struct {
 	Value Expr
 }
 type Arm struct {
-	Span    Span
-	Pattern Pattern
-	Body    Expr
+	Span      Span
+	Pattern   Pattern
+	Guard     Expr
+	GuardSpan Span
+	Body      Expr
 }
 
 // PatternKind says which form a pattern has. Every field of Pattern belongs to
@@ -435,29 +442,36 @@ type Arm struct {
 type PatternKind uint8
 
 const (
-	// ConstructorPattern is a constructor name, `true` or `false`, with the
-	// fields of P49 bound by name. It is the only form an arm's own pattern may
-	// take besides an array pattern.
+	// ConstructorPattern is a constructor name, `true`, or `false`, with optional
+	// named field patterns.
 	ConstructorPattern PatternKind = iota
 	// ArrayPattern is a bracketed shape: fixed element patterns, and a rest
 	// pattern as its last element when it has one.
 	ArrayPattern
-	// VariablePattern binds the value it matches to a name. It is written only in
-	// element position: an arm's pattern is a constructor or an array, so no arm
-	// can be made total by naming its scrutinee.
+	// VariablePattern binds the value it matches to a name.
 	VariablePattern
 	// RestPattern is the `...name` element of an array pattern. It matches every
 	// length from its own index on and binds a copy of the elements from there.
 	RestPattern
+	// LiteralPattern matches one integer, float, or string literal.
+	LiteralPattern
+	// WildcardPattern matches any value and binds no name.
+	WildcardPattern
+	// OrPattern matches any one of its alternatives.
+	OrPattern
 )
 
-// Pattern is one arm's shape. An element pattern nests like any pattern, so an
-// array pattern's Elements hold patterns of every kind.
+// Pattern is one match pattern. Array elements and constructor fields can hold
+// nested patterns of every kind.
 type Pattern struct {
 	Span Span
 	Kind PatternKind
-	// Name is the constructor a ConstructorPattern matches.
+	// Name is a constructor name, or the bound name of a VariablePattern.
 	Name string
+	// Value is the literal a LiteralPattern matches.
+	Value *Literal
+	// Alternatives are an OrPattern's branches in source order.
+	Alternatives []Pattern
 	// Binding is the name this pattern binds: a variable pattern's name, or an
 	// array pattern's rest. It is nil when the pattern binds none, which is what
 	// `..._` writes.
@@ -470,9 +484,12 @@ type Pattern struct {
 }
 
 type PatternField struct {
-	Span    Span
-	Name    string
+	Span Span
+	Name string
+	// Binding holds a simple lower-name pattern. Pattern holds every other
+	// recursive field pattern. Exactly one form is present.
 	Binding Binding
+	Pattern *Pattern
 }
 
 // Shape is what an array pattern matches: exactly Fixed lengths, or every length
@@ -498,7 +515,11 @@ func (p Pattern) BoundNames() []string {
 	switch p.Kind {
 	case ConstructorPattern:
 		for _, field := range p.Fields {
-			names = append(names, field.Binding.Name)
+			if field.Pattern != nil {
+				names = append(names, field.Pattern.BoundNames()...)
+			} else {
+				names = append(names, field.Binding.Name)
+			}
 		}
 	case VariablePattern:
 		if p.Binding != nil {
@@ -511,6 +532,10 @@ func (p Pattern) BoundNames() []string {
 	case ArrayPattern:
 		for _, element := range p.Elements {
 			names = append(names, element.BoundNames()...)
+		}
+	case OrPattern:
+		if len(p.Alternatives) != 0 {
+			names = append(names, p.Alternatives[0].BoundNames()...)
 		}
 	}
 	return names

@@ -50,7 +50,7 @@ func TestUnfoldWorkCapStopsAtTheStepLimit(t *testing.T) {
 			demand = &syntax.Binary{Operator: syntax.And, Left: demand, Right: fact}
 		}
 	}
-	checker.unfoldEntailment(demand, nil)
+	checker.unfoldEntailment(demand, nil, "test")
 	if checker.unfoldCapHits != 1 {
 		t.Fatalf("work cap hits = %d, want 1", checker.unfoldCapHits)
 	}

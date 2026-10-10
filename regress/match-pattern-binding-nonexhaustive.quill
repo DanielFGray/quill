@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-binding-nonexhaustive
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+
+type MatchChoice = | WrapItem {value: bool} | EmptyChoice
+value = match WrapItem {value: true} { WrapItem {value: item} -> 1 }

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-pattern-nested-constructor-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: Nested constructor patterns leave the other token and wrapper cases uncovered.
+
+type MatchToken = | TokenValue {value: bool} | OtherToken
+type MatchWrapper = | WrapItem {item: MatchToken} | EmptyWrapper
+value = match WrapItem {item: TokenValue {value: true}} { WrapItem {item: TokenValue {value: true}} -> 1 }

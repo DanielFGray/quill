@@ -173,3 +173,33 @@ func TestMovedDifferenceConstantIsBoundedBySafeInt(t *testing.T) {
 		t.Error("a bound of -(2^53 - 1) must not prove a tighter one")
 	}
 }
+
+// A float == is IEEE equality: -0.0 == 0.0, yet 1.0 / -0.0 differs from 1.0 / 0.0.
+// A stated float equality, or two order facts that meet, is not an identity, so
+// it must not make applications of one function equal. For an int it must.
+func TestFloatEqualityIsNotIdentity(t *testing.T) {
+	pureFloat, pureInt := floatTyping, intTyping
+	pureFloat.Pure = func(*syntax.Call) bool { return true }
+	// The calls return something that equals itself and holds no float.
+	pureFloat.NoFloat = func(e syntax.Expr) bool { _, call := e.(*syntax.Call); return call }
+	pureInt.Pure = pureFloat.Pure
+	for _, facts := range [][]string{{"a == b"}, {"a <= b", "b <= a"}} {
+		if entailsFrom(t, pureFloat, "f(a) == f(b)", facts...) {
+			t.Errorf("%v must not entail f(a) == f(b) for floats", facts)
+		}
+		if !entailsFrom(t, pureInt, "f(a) == f(b)", facts...) {
+			t.Errorf("%v must entail f(a) == f(b) for ints", facts)
+		}
+	}
+	// A float equal to a nonzero number is that number's value.
+	if !entailsFrom(t, pureFloat, "f(a) == f(b)", "a == 2.0", "b == 2.0") {
+		t.Error("a == 2.0 and b == 2.0 must entail f(a) == f(b)")
+	}
+	if entailsFrom(t, pureFloat, "f(a) == f(b)", "a == 0.0", "b == 0.0") {
+		t.Error("a == 0.0 and b == 0.0 must not entail f(a) == f(b)")
+	}
+	// The order facts survive: a == b still bounds both ways.
+	if !entailsFrom(t, pureFloat, "a <= b", "a == b") {
+		t.Error("a == b must still entail a <= b")
+	}
+}

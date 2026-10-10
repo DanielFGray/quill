@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-or-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: Repeating true in an or-pattern leaves false uncovered.
+
+value = match true { true | true -> 1 }

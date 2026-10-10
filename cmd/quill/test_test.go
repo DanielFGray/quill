@@ -149,14 +149,21 @@ func TestCheckHeaderAppearsOnlyForSeveralEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	single := check([]string{one}, false)
-	if single == nil || strings.HasPrefix(single.Error(), "== ") {
-		t.Fatalf("one entry: want diagnostics without a header, got %v", single)
+	single, err := check([]string{one})
+	if err != nil || len(allDiagnostics(single)) == 0 {
+		t.Fatalf("one entry: want diagnostics, got %v", err)
 	}
-	both := check([]string{one, two}, false)
+	if text := checkText(single); strings.HasPrefix(text, "== ") {
+		t.Fatalf("one entry: want diagnostics without a header, got:\n%s", text)
+	}
+	both, err := check([]string{one, two})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := checkText(both)
 	for _, want := range []string{"== " + one + "\n", "== " + two + "\n"} {
-		if both == nil || !strings.Contains(both.Error(), want) {
-			t.Errorf("two entries: output lacks header %q; got %v", want, both)
+		if !strings.Contains(text, want) {
+			t.Errorf("two entries: output lacks header %q; got:\n%s", want, text)
 		}
 	}
 }

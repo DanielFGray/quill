@@ -1,10 +1,11 @@
 -- quill-regress
 -- id: lemma-termination-catch-all-pattern
 -- outcome: REJECTED
--- phase: parse
+-- phase: check
 -- feature: proof-values
 -- role: must-reject
--- diagnostic: P19a PayloadField
+-- diagnostic: lemma termination: recursive call prove does not descend
+-- note: the catch-all is valid syntax. The checker refuses it until match usefulness checking lands.
 
 type Nat = | Zero | Succ { previous: Nat }
 

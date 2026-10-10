@@ -10,7 +10,8 @@ import { DiagnosticList, Emitted } from "./Panes";
 import { ReadmePane } from "./ReadmePane";
 import { RunControl } from "./RunControl";
 import { toLint } from "./diagnostics";
-import { examples, loadExample } from "./examples";
+import { examples, loadExample, type LoadedExample } from "./examples";
+import { createSelections } from "./selection";
 import { typeHover } from "./hover";
 import { quillLanguage } from "./quill-language";
 import { createRunner } from "./run";
@@ -79,14 +80,24 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
       workspace.show(trace.file, trace.span);
   };
 
+  // A load writes the workspace and the README only while its selection is the latest.
+  const select = createSelections<{ loaded: LoadedExample; draws: boolean }>(
+    ({ loaded, draws }) => {
+      workspace.load(loaded.files, loaded.host, loaded.modules, draws);
+      setReadme(loaded.readme);
+    },
+  );
   const pick = (key: string) => {
     const example = examples.find((e) => e.key === key);
     if (!example) return;
-    void runner.stop().then(() =>
-      props.runtime.runPromise(Effect.promise(() => loadExample(example))).then((loaded) => {
-        workspace.load(loaded.files, loaded.host, loaded.modules, example.draws === true);
-        setReadme(loaded.readme);
-      }),
+    select(() =>
+      runner
+        .stop()
+        .then(() =>
+          props.runtime
+            .runPromise(Effect.promise(() => loadExample(example)))
+            .then((loaded) => ({ loaded, draws: example.draws === true })),
+        ),
     );
   };
 

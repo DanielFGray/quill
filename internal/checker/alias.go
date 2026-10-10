@@ -338,7 +338,7 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[string]boo
 		}
 		return c.copyCallType(n, &syntax.Call{Function: c.expandPredicateAliasSeen(n.Function, seen), Arguments: expandExprs(n.Arguments, seen, c.expandPredicateAliasSeen)})
 	case *syntax.Binary:
-		return &syntax.Binary{Operator: n.Operator, Left: c.expandPredicateAliasSeen(n.Left, seen), Right: c.expandPredicateAliasSeen(n.Right, seen)}
+		return &syntax.Binary{Operator: n.Operator, Left: c.expandPredicateAliasSeen(n.Left, seen), Right: c.expandPredicateAliasSeen(n.Right, seen), Identity: n.Identity}
 	case *syntax.Unary:
 		return &syntax.Unary{Operator: n.Operator, Operand: c.expandPredicateAliasSeen(n.Operand, seen)}
 	case *syntax.Select:
@@ -380,7 +380,7 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 		}
 		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen), At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), At: p.At}
+		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), Operand: p.Operand, At: p.At}
 	case types.PredUnary:
 		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen), At: p.At}
 	case types.PredSelect:
@@ -412,7 +412,7 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 	case types.PredUnary:
 		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl), At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), At: p.At}
+		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), Operand: p.Operand, At: p.At}
 	case types.PredSelect:
 		return types.PredSelect{Value: substitutePredicate(p.Value, repl), Field: p.Field, At: p.At}
 	case types.PredCall:

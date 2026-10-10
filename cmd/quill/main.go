@@ -15,10 +15,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"quill/internal/checker"
 	"quill/internal/inspect"
 	"quill/internal/modulepath"
 )
@@ -46,13 +48,24 @@ func main() {
 	if os.Args[1] == "check" {
 		flags := flag.NewFlagSet("check", flag.ExitOnError)
 		jsonOutput := flags.Bool("json", false, "print diagnostics as JSON")
+		explain := flags.Bool("explain-unfold", false, "print the unfolder's steps, caps and facts for each demand that failed or hit a cap")
 		_ = flags.Parse(os.Args[2:])
 		if flags.NArg() == 0 {
-			fmt.Fprintln(os.Stderr, "usage: quill check [-json] <entry.quill>...")
+			fmt.Fprintln(os.Stderr, "usage: quill check [-json] [-explain-unfold] <entry.quill>...")
 			os.Exit(2)
 		}
-		if err := check(flags.Args(), *jsonOutput); err != nil {
+		if *explain {
+			checker.ExplainUnfold = os.Stdout
+		}
+		results, err := check(flags.Args())
+		if err == nil {
+			err = writeCheck(results, *jsonOutput, os.Stdout, os.Stderr)
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if len(allDiagnostics(results)) > 0 {
 			os.Exit(1)
 		}
 		return
@@ -114,39 +127,73 @@ func moduleOutputNames(files []inspect.SourceFile) (map[string]string, error) {
 	return modulepath.OutputNames(names)
 }
 
-// check compiles each entry as its own program and reports the diagnostics of the
-// entries that fail. With several entries, text output starts each failing entry
-// with its path. JSON output is one array of every entry's diagnostics.
-func check(entries []string, jsonOutput bool) error {
+// entryCheck is the outcome of checking one entry as its own program: the files the
+// program was built from, and the diagnostics the compiler reported over them.
+type entryCheck struct {
+	entry       string
+	files       []inspect.SourceFile
+	diagnostics []inspect.Diagnostic
+}
+
+// check compiles each unique entry as its own program and returns every entry's
+// outcome, in the order given. A program with diagnostics is a result, not an error.
+// The error is for a failure to read an entry or an import.
+func check(entries []string) ([]entryCheck, error) {
 	entries = uniqueEntries(entries)
-	var failed []inspect.Diagnostic
-	var text strings.Builder
+	results := make([]entryCheck, 0, len(entries))
 	for _, entry := range entries {
 		files, err := withImports(entry)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		result := inspect.Compile(inspect.Input{Files: files})
-		if len(result.Diagnostics) == 0 {
-			continue
-		}
-		failed = append(failed, result.Diagnostics...)
-		if len(entries) > 1 {
-			fmt.Fprintf(&text, "== %s\n", entry)
-		}
-		fmt.Fprintf(&text, "%s\n", inspect.Render(result.Diagnostics, files))
+		results = append(results, entryCheck{entry: entry, files: files, diagnostics: result.Diagnostics})
 	}
-	if len(failed) == 0 {
+	return results, nil
+}
+
+// allDiagnostics returns every entry's diagnostics, in entry order.
+func allDiagnostics(results []entryCheck) []inspect.Diagnostic {
+	var all []inspect.Diagnostic
+	for _, result := range results {
+		all = append(all, result.diagnostics...)
+	}
+	return all
+}
+
+// writeCheck prints a check's diagnostics at the edge of the command: one JSON array
+// on stdout, or the text rendering on stderr. A clean check writes nothing.
+func writeCheck(results []entryCheck, jsonOutput bool, stdout, stderr io.Writer) error {
+	diagnostics := allDiagnostics(results)
+	if len(diagnostics) == 0 {
 		return nil
 	}
 	if jsonOutput {
-		data, err := json.Marshal(failed)
+		data, err := json.Marshal(diagnostics)
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%s", data)
+		_, err = fmt.Fprintf(stdout, "%s\n", data)
+		return err
 	}
-	return fmt.Errorf("%s", strings.TrimSuffix(text.String(), "\n"))
+	_, err := fmt.Fprintln(stderr, checkText(results))
+	return err
+}
+
+// checkText renders the diagnostics as text, one block per rejected entry. With
+// several entries, each block starts with the entry's path.
+func checkText(results []entryCheck) string {
+	var text strings.Builder
+	for _, result := range results {
+		if len(result.diagnostics) == 0 {
+			continue
+		}
+		if len(results) > 1 {
+			fmt.Fprintf(&text, "== %s\n", result.entry)
+		}
+		fmt.Fprintf(&text, "%s\n", inspect.Render(result.diagnostics, result.files))
+	}
+	return strings.TrimSuffix(text.String(), "\n")
 }
 
 // uniqueEntries drops an entry given twice, by its cleaned path, so one file

@@ -48,9 +48,14 @@ type Options struct {
 }
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, options Options) Module {
-	program = renameReserved(program)
+	program, renamedTop := renameReserved(program)
+	moduleName := ""
+	if origin != nil {
+		moduleName = origin.Name
+	}
 	e := &emitter{
 		runtime:           runtimeSpecifier,
+		moduleName:        moduleName,
 		locals:            map[string]bool{},
 		localNames:        map[string]string{},
 		topLevel:          map[string]bool{},
@@ -62,6 +67,9 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		checked:           options.Checked,
 		checkInt:          options.CheckInt,
 		refinements:       program.Refinements,
+		verified:          program.Verified,
+		importedFrom:      importedFrom(program),
+		renamedTop:        renamedTop,
 	}
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
@@ -69,7 +77,8 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 }
 
 type emitter struct {
-	runtime string
+	runtime    string
+	moduleName string
 	// Only names referenced by emitted code need a JavaScript import. Types,
 	// inline constructors and erased lemma calls leave no such reference.
 	valueReferences map[checker.DeclarationID]bool
@@ -77,11 +86,16 @@ type emitter struct {
 	checked       bool
 	checkInt      bool
 	intChecksUsed bool
-	// refined maps each refined type this module declares by name, so a checked
-	// build finds the predicate a refined parameter names.
 	// refinements maps each refined type this module can name to its declaring
 	// module and predicate text (checker.Program.Refinements).
 	refinements map[string]checker.Refinement
+	// verified maps each function the checker verified as pure and total to its
+	// type (checker.Program.Verified). A requires clause calls only these.
+	verified map[checker.DeclarationID]types.Type
+	// importedFrom maps each name this module imports to the module it comes from.
+	importedFrom map[string]string
+	// renamedTop maps each top-level binding renameReserved renamed to its new name.
+	renamedTop map[string]string
 	// entryChecks holds the assertions the next blockBody writes before the body.
 	// blockBody takes them when it starts, so a nested body never sees them.
 	entryChecks []string
@@ -1055,6 +1069,7 @@ func (e *emitter) snapshotDictionaries(parameters []string) ([]string, []string,
 // no const; otherwise the arm binds consts, because a binding a nested lambda
 // captures has to be a value it can close over.
 func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
+	e.refuseUnsupportedMatch(n)
 	scrutinee := e.jsWith(n.Value, nil)
 	_, scrutineeIsName := n.Value.(*checker.Name)
 	target := scrutinee
@@ -1124,6 +1139,7 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 // because that is what the patterns mean: a fixed shape is one length and a rest
 // pattern is every length above its own fixed count.
 func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
+	e.refuseUnsupportedMatch(n)
 	scrutinee := e.jsWith(n.Value, nil)
 	target, before := scrutinee, []string(nil)
 	if loop != nil {
@@ -2633,6 +2649,7 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 // because a branch may be a ternary itself, and a missing arm is Succeed(null)
 // rather than the null a pure match produces.
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) string {
+	e.refuseUnsupportedMatch(n)
 	if isBoolMatch(n.Arms) {
 		absent := "null"
 		wrap := func(text string) string { return text }
@@ -2771,9 +2788,9 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 	right := e.jsWith(n.Right, stmts)
 	switch n.Operator {
 	case syntax.Equal:
-		return e.equality(n.Left, left, right, false)
+		return e.equality(n.Left.Info().Type, left, right, false)
 	case syntax.NotEqual:
-		return e.equality(n.Left, left, right, true)
+		return e.equality(n.Left.Info().Type, left, right, true)
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
 	text := e.parenthesizeOperand(left, n.Left, prec, false) + " " + op + " " + e.parenthesizeOperand(right, n.Right, prec, true)
@@ -2789,8 +2806,10 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 // _tag data (the golden convention). negated is JavaScript's !== or a negated
 // DataEqual: the two are not interchangeable, because `!a === b` binds as
 // `(!a) === b`.
-func (e *emitter) equality(left checker.Expr, leftText, rightText string, negated bool) string {
-	if isScalarType(left.Info().Type) {
+// equality renders == (or != when negated) over operands of type operand. === compares
+// scalars by value; data needs DataEqual, since === compares it by identity.
+func (e *emitter) equality(operand types.Type, leftText, rightText string, negated bool) string {
+	if isScalarType(operand) {
 		if negated {
 			return leftText + " !== " + rightText
 		}
@@ -3080,6 +3099,7 @@ func (e *emitter) effMatch(n *checker.Match, stmts *[]string) string {
 // effectMatch nests one CatchTag per arm, the last arm innermost, so the first
 // arm is the outermost call and the scrutinee sits at the centre.
 func (e *emitter) effectMatch(n *checker.Match) string {
+	e.refuseUnsupportedMatch(n)
 	var b strings.Builder
 	for _, arm := range n.Arms {
 		span := armSpan(arm)
@@ -3235,6 +3255,54 @@ func (e *emitter) lemmaCall(value checker.Expr) bool {
 func isEffectType(t types.Type) bool {
 	_, _, _, ok := types.EffectParts(t)
 	return ok
+}
+
+func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
+	var unsupported func(syntax.Pattern, bool) string
+	unsupported = func(pattern syntax.Pattern, root bool) string {
+		switch pattern.Kind {
+		case syntax.LiteralPattern:
+			return "literal match patterns"
+		case syntax.WildcardPattern:
+			if root {
+				return "wildcard match patterns"
+			}
+		case syntax.OrPattern:
+			return "or-patterns"
+		case syntax.VariablePattern:
+			if root {
+				return "binding match patterns"
+			}
+		case syntax.ConstructorPattern:
+			for _, field := range pattern.Fields {
+				if field.Pattern != nil {
+					return "nested constructor field patterns"
+				}
+			}
+		case syntax.ArrayPattern:
+			for _, element := range pattern.Elements {
+				if element.Kind == syntax.WildcardPattern || element.Kind == syntax.VariablePattern || element.Kind == syntax.RestPattern {
+					continue
+				}
+				if reason := unsupported(element, false); reason != "" {
+					return reason
+				}
+			}
+		}
+		return ""
+	}
+	for _, arm := range match.Arms {
+		if arm.Guarded {
+			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
+		}
+		if reason := unsupported(arm.Pattern, true); reason != "" {
+			e.refuseMatchAt(arm.Pattern.Span, "%s are not supported by the emitter", reason)
+		}
+	}
+}
+
+func (e *emitter) refuseMatchAt(span syntax.Span, format string, args ...any) {
+	panic(Unlowerable{Reason: fmt.Sprintf(format, args...), File: e.moduleName, Span: span})
 }
 
 func isBoolMatch(arms []checker.Arm) bool {

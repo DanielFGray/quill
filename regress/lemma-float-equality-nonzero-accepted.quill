@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-float-equality-nonzero-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#numbers-and-conditions. A float equal to a nonzero number is that number's value, so the equation still merges.
+
+positive : (x: float) -> bool
+positive = x -> 1.0 / x > 0.0
+
+needsSame : (x: bool, y: bool) -> bool
+  requires x == y
+needsSame = (x, y) -> x == y
+
+same : (a: float, b: float) -> bool
+same = (a, b) -> if a == 2.0 then (if b == 2.0 then needsSame(positive(a), positive(b)) else true) else true

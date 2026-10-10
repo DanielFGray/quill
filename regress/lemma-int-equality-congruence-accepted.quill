@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-int-equality-congruence-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#numbers-and-conditions. An int == is identity: no Quill operation observes the sign of an int zero, so it still drives congruence.
+
+double : (x: int) -> int
+double = x -> x + x
+
+sameDouble : (a: int, b: int) -> Proof<double(a) == double(b)>
+  requires a == b
+sameDouble = (a, b) -> proof

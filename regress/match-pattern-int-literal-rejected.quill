@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-int-literal-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: An integer literal does not cover the open integer domain.
+
+value = match 4 { 4 -> 1 }

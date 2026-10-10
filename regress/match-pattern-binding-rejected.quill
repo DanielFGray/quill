@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-pattern-binding-accepted
+-- outcome: REJECTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-reject
+-- diagnostic: unreachable arm
+-- note: A root binding covers the value, so the later boolean arm is unreachable.
+
+value = match true { item -> 1, false -> 0 }

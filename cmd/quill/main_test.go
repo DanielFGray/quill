@@ -98,10 +98,13 @@ func TestCheckMatchesRegressOutcomes(t *testing.T) {
 			continue
 		}
 		count++
-		err = check([]string{file}, false)
+		results, checkErr := check([]string{file})
+		if checkErr != nil {
+			t.Fatalf("check(%s): %v", filepath.Base(file), checkErr)
+		}
 		wantError := string(match[1]) == "REJECTED"
-		if (err != nil) != wantError {
-			t.Errorf("check(%s) error = %v, want rejected=%t", filepath.Base(file), err, wantError)
+		if rejected := len(allDiagnostics(results)) > 0; rejected != wantError {
+			t.Errorf("check(%s) rejected = %t, want %t", filepath.Base(file), rejected, wantError)
 		}
 	}
 	if count == 0 {
@@ -110,10 +113,27 @@ func TestCheckMatchesRegressOutcomes(t *testing.T) {
 }
 
 func TestCheckDiagnosticIncludesSourceLineAndCaret(t *testing.T) {
-	err := check([]string{"../../testdata/g-rejected.quill"}, false)
-	if err == nil || !strings.Contains(err.Error(), "g-rejected.quill:21:8: S4") || !strings.Contains(err.Error(), "^") {
-		t.Fatalf("want positioned diagnostic, source line and caret, got %v", err)
+	results, err := check([]string{"../../testdata/g-rejected.quill"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	requireDiagnostic(t, results, "g-rejected.quill", 21, 8, "S4")
+	if text := checkText(results); !strings.Contains(text, "^") {
+		t.Fatalf("text rendering has no caret:\n%s", text)
+	}
+}
+
+// requireDiagnostic fails unless results holds a diagnostic in the file whose base
+// name is file, starting at line and column, whose message contains message.
+func requireDiagnostic(t *testing.T, results []entryCheck, file string, line, col int, message string) {
+	t.Helper()
+	diagnostics := allDiagnostics(results)
+	for _, d := range diagnostics {
+		if filepath.Base(d.File) == file && d.Span.Start.Line == line && d.Span.Start.Col == col && strings.Contains(d.Message, message) {
+			return
+		}
+	}
+	t.Fatalf("no diagnostic at %s:%d:%d containing %q in %+v", file, line, col, message, diagnostics)
 }
 
 func TestBuildReportsDiagnosticsWithTheirPosition(t *testing.T) {
@@ -238,10 +258,11 @@ func TestLiterateTypeErrorUsesMarkdownPosition(t *testing.T) {
 	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := check([]string{entry}, false)
-	if err == nil || !strings.Contains(err.Error(), "bad.quill.md:4:1:") || !strings.Contains(err.Error(), "value: string = 1") {
-		t.Fatalf("want a type error at Markdown line 4, column 1, got %v", err)
+	results, err := check([]string{entry})
+	if err != nil {
+		t.Fatal(err)
 	}
+	requireDiagnostic(t, results, "bad.quill.md", 4, 1, "")
 }
 
 func TestBuildAndTestRejectModuleOutputCollisions(t *testing.T) {

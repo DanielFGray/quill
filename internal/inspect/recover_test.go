@@ -85,7 +85,7 @@ func jsonOf(t *testing.T, r Result) string {
 func TestARefusalBecomesItsReasonAsAnInternalDiagnostic(t *testing.T) {
 	in := twoFiles()
 
-	r := recovered(in, func(Input) Result { panic(emit.Unlowerable("checked build: f is emitted as a shared loop")) })
+	r := recovered(in, func(Input) Result { panic(emit.Unlowerable{Reason: "checked build: f is emitted as a shared loop"}) })
 
 	if len(r.Diagnostics) != 1 {
 		t.Fatalf("diagnostics = %+v", r.Diagnostics)

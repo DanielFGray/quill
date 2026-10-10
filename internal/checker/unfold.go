@@ -35,7 +35,7 @@ type unfoldFunction struct {
 
 // unfoldEntailment adds equations for certified calls before the decider runs.
 // It uses the same facts and no case split: an unknown branch adds no equation.
-func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool {
+func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass string) bool {
 	if !c.unfoldingEnabled || c.checkingTermination {
 		// Array lengths are non-negative whether or not a lemma unfolds.
 		roots := append([]syntax.Expr{demand}, facts...)
@@ -57,7 +57,10 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 	bodies := map[string]syntax.Expr{}
 	lengthFacts := map[string]struct{}{}
 	work := &unfoldBudget{remaining: maxUnfoldSteps}
+	trace := c.newUnfoldTrace(pass)
+	roundCapped := false
 	for round := 0; round < maxUnfoldRounds; round++ {
+		trace.startRound(round)
 		roots := append([]syntax.Expr{demand}, known...)
 		roots = append(roots, exposed...)
 		for _, fact := range c.arrayLengthFacts(roots, append(append([]syntax.Expr(nil), known...), exposed...)) {
@@ -97,6 +100,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 					return false
 				}
 				right, expanded, discovered := c.unfoldCall(definition, call, base, work)
+				trace.attempt(call, maxUnfoldSteps-work.remaining, expanded)
 				exposed = append(exposed, discovered...)
 				if work.exhausted {
 					return true
@@ -107,7 +111,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 				right = c.constructorTerms(right)
 				unfolded[key] = struct{}{}
 				bodies[key] = right
-				known = append(known, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: right})
+				known = append(known, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: right, Identity: true})
 				base.sync(known)
 				known = append(known, c.unfoldedTruth(call, right, base)...)
 				base.sync(known)
@@ -120,6 +124,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 		}
 		if work.exhausted || (round == maxUnfoldRounds-1 && c.hasPendingUnfold(demand, known, exposed, unfolded, seenThisRound)) {
 			work.capped = true
+			roundCapped = !work.exhausted
 			break
 		}
 		if !added {
@@ -138,11 +143,16 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr) bool
 		}
 	}
 	base.sync(known)
-	if base.plain.Entails(demand) {
-		return true
+	proved := base.plain.Entails(demand)
+	if !proved {
+		expanded, changed := c.expandBooleanCalls(demand, bodies, maxUnfoldRounds)
+		proved = changed && base.plain.Entails(expanded)
 	}
-	expanded, changed := c.expandBooleanCalls(demand, bodies, maxUnfoldRounds)
-	return changed && base.plain.Entails(expanded)
+	if !proved || work.capped {
+		trace.finish(work, roundCapped, known)
+		c.keepTrace(trace)
+	}
+	return proved
 }
 
 // expandBooleanCalls replaces a call by its unfolded body where the call is a
@@ -565,7 +575,7 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 	case *syntax.Unary:
 		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: c.cloneForUnfold(definition, n.Operand, substitutions, freshIDs)}
 	case *syntax.Binary:
-		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.cloneForUnfold(definition, n.Left, substitutions, freshIDs), Right: c.cloneForUnfold(definition, n.Right, substitutions, freshIDs)}
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.cloneForUnfold(definition, n.Left, substitutions, freshIDs), Right: c.cloneForUnfold(definition, n.Right, substitutions, freshIDs), Identity: n.Identity}
 	case *syntax.RangeExpr:
 		return &syntax.RangeExpr{ExprInfo: n.ExprInfo, Lo: c.cloneForUnfold(definition, n.Lo, substitutions, freshIDs), Hi: c.cloneForUnfold(definition, n.Hi, substitutions, freshIDs)}
 	case *syntax.Array:
@@ -925,7 +935,7 @@ func (c *Checker) arrayLengthFacts(roots, established []syntax.Expr) []syntax.Ex
 				// A term known equal to a literal has the literal's length.
 				for _, literal := range literals[structuralExprKey(call.Arguments[0], c.bindings)] {
 					literalLength := &syntax.Call{Function: call.Function, Arguments: []syntax.Expr{literal}}
-					bounds = append(bounds, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: literalLength})
+					bounds = append(bounds, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: literalLength, Identity: true})
 					if equation, ok := c.literalLengthEquation(literalLength); ok {
 						bounds = append(bounds, equation)
 					}
@@ -997,7 +1007,7 @@ func (c *Checker) literalLengthEquation(length *syntax.Call) (syntax.Expr, bool)
 	for _, spread := range spreads {
 		total = &syntax.Binary{Operator: syntax.Plus, Left: total, Right: spread}
 	}
-	return &syntax.Binary{Operator: syntax.Equal, Left: length, Right: total}, true
+	return &syntax.Binary{Operator: syntax.Equal, Left: length, Right: total, Identity: true}, true
 }
 
 // unfoldArrayMatch selects the arm of a match on an array whose shape a fact
