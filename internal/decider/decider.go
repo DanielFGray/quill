@@ -1007,11 +1007,16 @@ type congruence struct {
 	parent      []int
 	// merges counts the unions that joined two classes.
 	merges int
-	// closedTerms and closedMerges are the term and merge counts when close last
-	// reached its fixed point.
-	closedTerms, closedMerges int
-	closedOnce                bool
-	rank                      []uint8
+	rank   []uint8
+	// closedTerms is how many terms close has registered. A registered compound
+	// term is filed in the use list of each child's class, and in signatures under
+	// its operator and the classes of its children when close last examined it.
+	closedTerms int
+	uses        [][]int
+	signatures  map[string]int
+	// stale holds the compound terms whose children changed class since close last
+	// examined them.
+	stale []int
 }
 
 // cterm is one term in the closure. The kind names which fields hold; args holds
@@ -1279,6 +1284,7 @@ func (c *congruence) newTerm(t cterm) int {
 	c.terms = append(c.terms, t)
 	c.parent = append(c.parent, i)
 	c.rank = append(c.rank, 0)
+	c.uses = append(c.uses, nil)
 	return i
 }
 
@@ -1310,6 +1316,10 @@ func (c *congruence) union(a, b int) bool {
 	}
 	c.parent[rb] = ra
 	c.merges++
+	// Every term with a child in the class that lost its root has a new signature.
+	c.stale = append(c.stale, c.uses[rb]...)
+	c.uses[ra] = append(c.uses[ra], c.uses[rb]...)
+	c.uses[rb] = nil
 	if c.rank[ra] == c.rank[rb] {
 		c.rank[ra]++
 	}
@@ -1322,31 +1332,38 @@ func (c *congruence) unionExpr(a, b syntax.Expr) bool {
 }
 
 // close runs the congruence step to a fixed point: any two compound terms whose
-// operator matches and whose children are pairwise merged become one class.
+// operator matches and whose children are pairwise merged become one class. It
+// examines only the terms that are new or have a child whose class merged since
+// the last call (Downey, Sethi and Tarjan, "Variations on the Common
+// Subexpression Problem", JACM 1980, https://doi.org/10.1145/322217.322228), so
+// a question that adds a few terms to a large closure costs in proportion to
+// them, not to the closure.
 func (c *congruence) close() {
-	// Nothing to merge until a term or a merge arrives.
-	if c.closedTerms == len(c.terms) && c.closedMerges == c.merges && c.closedOnce {
-		return
+	if c.signatures == nil {
+		c.signatures = map[string]int{}
+	}
+	for ; c.closedTerms < len(c.terms); c.closedTerms++ {
+		i := c.closedTerms
+		if !compound(c.terms[i].kind) {
+			continue
+		}
+		for _, a := range c.terms[i].args {
+			root := c.find(a)
+			c.uses[root] = append(c.uses[root], i)
+		}
+		c.stale = append(c.stale, i)
 	}
 	var buffer []byte
-	for changed := true; changed; {
-		changed = false
-		signatures := make(map[string]int, len(c.terms))
-		for i := range c.terms {
-			if !compound(c.terms[i].kind) {
-				continue
-			}
-			buffer = c.appendSignature(buffer[:0], i)
-			if j, ok := signatures[string(buffer)]; ok {
-				if c.union(i, j) {
-					changed = true
-				}
-			} else {
-				signatures[string(buffer)] = i
-			}
+	for len(c.stale) > 0 {
+		i := c.stale[len(c.stale)-1]
+		c.stale = c.stale[:len(c.stale)-1]
+		buffer = c.appendSignature(buffer[:0], i)
+		if j, ok := c.signatures[string(buffer)]; ok {
+			c.union(i, j)
+		} else {
+			c.signatures[string(buffer)] = i
 		}
 	}
-	c.closedTerms, c.closedMerges, c.closedOnce = len(c.terms), c.merges, true
 }
 
 func compound(kind ctermKind) bool {
