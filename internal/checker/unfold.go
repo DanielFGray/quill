@@ -54,6 +54,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass
 	base.sync(known)
 	var exposed []syntax.Expr
 	unfolded := map[string]struct{}{}
+	undecided := map[string]undecidedWalk{}
 	bodies := map[string]syntax.Expr{}
 	lengthFacts := map[string]struct{}{}
 	work := &unfoldBudget{remaining: maxUnfoldSteps}
@@ -99,7 +100,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass
 					c.recordUnfoldHint(call)
 					return false
 				}
-				right, expanded, discovered := c.unfoldCall(definition, call, base, work)
+				right, expanded, discovered := c.undecidedOrUnfold(undecided, key, definition, call, base, work)
 				trace.attempt(call, maxUnfoldSteps-work.remaining, expanded)
 				exposed = append(exposed, discovered...)
 				if work.exhausted {
@@ -356,6 +357,35 @@ func (c *Checker) isCurrentParameter(name string) bool {
 		}
 	}
 	return false
+}
+
+// undecidedWalk is an unfolding that stopped at a branch the facts did not decide.
+type undecidedWalk struct {
+	// generation is how many facts the base held when the walk ran.
+	generation int
+	// steps is what the walk spent from the budget.
+	steps      int
+	discovered []syntax.Expr
+}
+
+// undecidedOrUnfold unfolds a call. A call whose walk stopped at an undecided
+// branch is tried again in each later round, and while the base holds the same
+// facts the walk stops at the same branch. The repeat then returns the stored
+// discoveries and charges the stored steps, so the budget, the trace and the
+// rounds are what a repeated walk would give. A budget that cannot cover the
+// stored steps runs the walk, which stops where the budget ends.
+func (c *Checker) undecidedOrUnfold(undecided map[string]undecidedWalk, key string, definition unfoldFunction, call *syntax.Call, base *factBase, work *unfoldBudget) (syntax.Expr, bool, []syntax.Expr) {
+	generation := len(base.converted)
+	if prior, ok := undecided[key]; ok && prior.generation == generation && work.remaining >= prior.steps {
+		work.remaining -= prior.steps
+		return nil, false, prior.discovered
+	}
+	before := work.remaining
+	right, expanded, discovered := c.unfoldCall(definition, call, base, work)
+	if !expanded && !work.exhausted {
+		undecided[key] = undecidedWalk{generation: generation, steps: before - work.remaining, discovered: discovered}
+	}
+	return right, expanded, discovered
 }
 
 func (c *Checker) unfoldCall(definition unfoldFunction, call *syntax.Call, facts *factBase, work *unfoldBudget) (syntax.Expr, bool, []syntax.Expr) {
