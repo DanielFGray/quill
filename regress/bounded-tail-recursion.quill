@@ -5,9 +5,10 @@
 -- feature: bounded-recursion
 -- role: must-compile
 -- note: design.md#stack-safe-recursion. A self tail call is already a loop, so `let bounded` on one member is a promise the checker keeps and the emitter costs nothing to keep. The group is mutual and every call inside it is a tail call.
+-- note: design.md#preconditions. The corpus driver calls every export with every int candidate, -1 included, and a negative n never reaches 0 by decrementing, so each member is total on every int: a negative n steps up to zero, a positive one steps down. Stating the domain as `requires n >= 0` instead is refused by a checked build, because a `let bounded` member runs inside the group's shared driver loop and the emitter will not place its entry check there (refuseUncheckedLoop, internal/emit).
 
-let bounded isEven = n -> if n == 0 then 1 else isOdd(n - 1)
-let bounded isOdd = n -> if n == 0 then 0 else isEven(n - 1)
+let bounded isEven = n -> if n == 0 then 1 else if n < 0 then isOdd(n + 1) else isOdd(n - 1)
+let bounded isOdd = n -> if n == 0 then 0 else if n < 0 then isEven(n + 1) else isEven(n - 1)
 
 service out : { printLine: string -> unit }
 main = do {
