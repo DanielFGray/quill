@@ -29,7 +29,9 @@ import (
 // fourth invariant: the parse either stays valid (no diagnostics) or yields a
 // diagnostic within two lines of the edit. A diagnostic farther away is a
 // localization finding. Known findings are pinned in
-// testdata/parse_fuzz_allow.txt; a finding not in that file fails the test.
+// testdata/parse_fuzz_allow.txt. A finding not in that file fails the test, and so
+// does a pinned key that no sampled edit produces, so a parser fix cannot leave its
+// key behind.
 //
 // Each file has its own seed, derived from its cleaned path, so one run reproduces
 // and a file's edits depend only on that file: adding, removing or editing another
@@ -359,10 +361,24 @@ func TestParserEditLocalization(t *testing.T) {
 	}
 	sort.Slice(farCases, func(a, b int) bool { return farCases[a].key() < farCases[b].key() })
 	allowed := loadAllowlist(t)
+	produced := make(map[string]bool, len(farCases))
 	for _, c := range farCases {
+		produced[c.key()] = true
 		if !allowed[c.key()] {
 			t.Errorf("new localization finding: %s", c.key())
 		}
+	}
+	// A key no sampled edit produces is stale: the fix that removed its finding
+	// must remove the key too, or the list keeps a finding that no longer exists.
+	var stale []string
+	for key := range allowed {
+		if !produced[key] {
+			stale = append(stale, key)
+		}
+	}
+	sort.Strings(stale)
+	for _, key := range stale {
+		t.Errorf("stale allowlist key, no sampled edit produces it: %s", key)
 	}
 	t.Logf("edits=%d stillValid=%d near=%d far=%d", sampled, stillValid, near, far)
 	for _, c := range farCases {

@@ -2,7 +2,8 @@
 #
 # A key is "<file>:<edit-line> <op> -> line <diag-line> (<production>)". The test
 # fails when a finding is not listed here, so a newly introduced far diagnostic is
-# a regression. When a parser change fixes a finding, remove its stale line.
+# a regression. It also fails on a listed key that no sampled edit produces, and names
+# that key, so a parser change that fixes a finding removes its line in the same commit.
 #
 # An expected-token diagnostic is reported at the end of the previous token when the
 # found token starts a later line. What remains is an edit after which the parser
