@@ -1,0 +1,46 @@
+[
+  {
+    "id": 252,
+    "created": "2026-05-01T12:00:00Z",
+    "title": "Apple",
+    "brand": "Sunny Backyard",
+    "description": "Red apple from Lake Constance",
+    "price": 90,
+    "discount": 10,
+    "quantity": 5,
+    "tags": ["fruit", "red"],
+    "images": [
+      {
+        "id": 248,
+        "created": "2026-05-02T08:30:00Z",
+        "title": "Close up of an apple on a tree",
+        "type": "jpg",
+        "size": 92357232,
+        "url": "https://www.example.com/images/248"
+      }
+    ],
+    "ratings": []
+  },
+  {
+    "id": 253,
+    "created": "2026-05-05T14:20:00Z",
+    "title": "Pear",
+    "brand": "Sunny Backyard",
+    "description": "Green pear from the same orchard",
+    "price": "eighty",
+    "discount": null,
+    "quantity": 3,
+    "tags": [],
+    "images": [
+      {
+        "id": 301,
+        "created": "2026-05-06T11:00:00Z",
+        "title": "Pears on the branch",
+        "type": "png",
+        "size": 5120400,
+        "url": "https://www.example.com/images/301"
+      }
+    ],
+    "ratings": []
+  }
+]

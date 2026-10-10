@@ -1,0 +1,101 @@
+[
+  {
+    "id": 252,
+    "created": "2026-05-01T12:00:00Z",
+    "title": "Apple",
+    "brand": "Sunny Backyard",
+    "description": "Red apple from Lake Constance",
+    "price": 90,
+    "discount": 10,
+    "quantity": 5,
+    "tags": ["fruit", "red"],
+    "images": [
+      {
+        "id": 248,
+        "created": "2026-05-02T08:30:00Z",
+        "title": "Close up of an apple on a tree",
+        "type": "jpg",
+        "size": 92357232,
+        "url": "https://www.example.com/images/248"
+      },
+      {
+        "id": 295,
+        "created": "2026-05-03T09:15:00Z",
+        "title": "Our apples in the final packaging",
+        "type": "jpg",
+        "size": 83247232,
+        "url": "https://www.example.com/images/295"
+      }
+    ],
+    "ratings": [
+      {
+        "id": 315,
+        "stars": 4.5,
+        "title": "Tastes super delicious",
+        "text": "Lorem ipsum dolor sit amet, consectetuer adipiscing elit.",
+        "images": [
+          {
+            "id": 835,
+            "created": "2026-05-04T10:00:00Z",
+            "title": "The result of our apple pie",
+            "type": "jpg",
+            "size": 8247493,
+            "url": "https://www.example.com/images/835"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 253,
+    "created": "2026-05-05T14:20:00Z",
+    "title": "Pear",
+    "brand": "Sunny Backyard",
+    "description": "Green pear from the same orchard",
+    "price": 80,
+    "discount": null,
+    "quantity": 3,
+    "tags": [],
+    "images": [
+      {
+        "id": 301,
+        "created": "2026-05-06T11:00:00Z",
+        "title": "Pears on the branch",
+        "type": "png",
+        "size": 5120400,
+        "url": "https://www.example.com/images/301"
+      }
+    ],
+    "ratings": []
+  },
+  {
+    "id": 99,
+    "created": "2026-04-20T07:45:00Z",
+    "title": "Mountain Cheese",
+    "brand": "Alpine Meadows",
+    "description": "Aged cheese from high pastures",
+    "price": 120,
+    "discount": 5,
+    "quantity": 2,
+    "tags": ["cheese"],
+    "images": [
+      {
+        "id": 410,
+        "created": "2026-04-21T16:10:00Z",
+        "title": "Cheese wheels in the cellar",
+        "type": "jpg",
+        "size": 12008300,
+        "url": "https://www.example.com/images/410"
+      }
+    ],
+    "ratings": [
+      {
+        "id": 642,
+        "stars": 5,
+        "title": "Very tasty",
+        "text": "In enim justo, rhoncus ut, imperdiet a, venenatis vitae, justo.",
+        "images": []
+      }
+    ]
+  }
+]

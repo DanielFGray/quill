@@ -1,0 +1,24 @@
+[
+  {
+    "id": 7,
+    "created": "2026-05-01T12:00:00Z",
+    "title": "Apple",
+    "brand": "Sunny Backyard",
+    "description": "Red apple from Lake Constance",
+    "price": 50,
+    "discount": 100,
+    "quantity": 5,
+    "tags": ["fruit"],
+    "images": [
+      {
+        "id": 248,
+        "created": "2026-05-02T08:30:00Z",
+        "title": "Close up of an apple on a tree",
+        "type": "jpg",
+        "size": 92357232,
+        "url": "https://www.example.com/images/248"
+      }
+    ],
+    "ratings": []
+  }
+]
