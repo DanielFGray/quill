@@ -510,6 +510,18 @@ that the checker knows to hold at a point in the program.
    floats, because `===` is false for NaN. An entailed strict order, `a < b` or `a > b`,
    proves `a != b` for floats as well as ints: a true order has two non-NaN operands that
    differ. A weak order does not, since `a <= b` allows `a == b`.
+   A weak order with a stated disequality gives the strict order: `a <= b` and `a != b`
+   entail `a < b`, and `a >= b` and `a != b` entail `a > b`. This is a tightening rule,
+   not a case split (the idea is the disequality handling of difference-logic solvers,
+   Barrett, Sebastiani, Seshia and Tinelli, ["Satisfiability Modulo Theories", Handbook
+   of Satisfiability, ch. 26](https://doi.org/10.3233/978-1-58603-929-5-825)). It holds for
+   floats too, because an entailed weak order is true in emitted code only when neither
+   operand is NaN. The weak order must be entailed and the disequality stated: a
+   disequality derived from an order would make the two rules call each other. A refuted
+   `not (a < b)` gives `b <= a` for ints only, since a NaN float makes both false.
+   Every `Array.length(x)` term in a demand or a fact gets the fact `0 <= Array.length(x)`
+   in every module, whether or not a lemma unfolds: one rule, because an array's length
+   is non-negative for every value.
    It covers literals, ranges and array indexes, as the Checker
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
@@ -522,6 +534,25 @@ that the checker knows to hold at a point in the program.
    ~0.14 s per full check, and the before and after medians overlap (see
    [bench/RESULTS.md](bench/RESULTS.md)). The corpus rarely uses equality, so this
    is not a measurement of equality-heavy programs.
+
+   <a id="predicate-demands"></a>A call in a predicate meets its own `requires`. A `requires`
+   clause and a `Proof<P>` goal are checked as a bool expression over the function's
+   parameters, by the same code that checks a refined type's predicate or any other
+   expression, so every call inside meets its demand there: `Array.at(xs, i)` needs
+   `0 <= i and i < Array.length(xs)`, and a user function needs its own `requires`. The
+   facts known at a call are the ones to its left: `and` and `or` short-circuit, so the
+   right operand is checked under the left being true (`and`) or false (`or`), as an
+   `if` branch is, in a predicate and in ordinary code alike. A `Proof` goal is checked
+   with its `requires` clause known. Predicate aliases expand first, so an alias is checked
+   at each use. The checker takes the expression from the `PredicateExpr` the parser keeps
+   (`types` cannot hold syntax), so a diagnostic points at the start of the signature, not
+   at the call. A predicate with a fact atom, an Effect-valued check call such as
+   `mayRead(user, path)`, is not yet checked: it is not a bool expression. A refined type's
+   own predicate takes the same path already. The rule is Dafny's well-formedness of
+   `requires`, which checks each clause under the clauses before it
+   ([DafnyRef, requires clause](https://dafny.org/latest/DafnyRef/DafnyRef#sec-requires-clause)),
+   and Liquid Haskell's well-formedness of refinements
+   ([Vazou et al., ICFP 2014](https://doi.org/10.1145/2628136.2628161)).
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
@@ -552,7 +583,9 @@ that the checker knows to hold at a point in the program.
    `ok : bool where b -> b => c`, joined with any result fact that the type of c
    declares. `if ok` makes the implied facts known in the then-branch. A false result
    proves nothing. `if e` on a pure predicate makes e known in the then-branch and
-   `not e` known in the else-branch. In the arm `Cons(h, t)` of `match xs`, the fact
+   `not e` known in the else-branch. The right operand of `and` is checked with the left
+   known, and the right operand of `or` with the left refuted, because both skip it
+   otherwise. In the arm `Cons(h, t)` of `match xs`, the fact
    `xs == Cons(h, t)` is known. The other sources of a fact are in
    [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A function result may state what a true
@@ -564,7 +597,23 @@ that the checker knows to hold at a point in the program.
 8. <a id="proof-values"></a>**Proof values.** `Proof<P>` is `unit where _ -> P`, a value
    that carries a fact as a result or a field. `proof` builds one where P is known, and
    P comes from the expected type. A do step or a `let` binding whose result is a
-   `Proof<P>` makes P known for the rest of the block or the `let` body. A demand is never a Proof parameter: a demand is
+   `Proof<P>` makes P known for the rest of the block or the `let` body. A do step
+   that runs an effect whose value is `Proof<P>` does the same, whether the effect is a
+   call, a name, a field or a parameter. The fact is read from the effect's type, so
+   the type has to carry P over bindings. Two rules put it there. A call's result type
+   is the callee's with each argument substituted for the parameter it binds
+   (the dependent application rule, Rondon, Kawaguchi and Jhala, "Liquid Types", PLDI 2008,
+   [doi:10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602), rule T-App).
+   A pure argument (a name, a literal, arithmetic, a select, a pure call) substitutes
+   as a predicate whose names carry their binding IDs. Any other argument, such as an
+   effect, a lambda or a call that is not pure, substitutes a fresh name that no
+   written predicate uses, so a fact about it proves no goal. A parameter's own Proof
+   names the lambda's parameter bindings, so the body reads them by binding even where a
+   `let` rebinds the spelling. A function type inside a parameter's type binds its own
+   parameter names, so a name in its Proof is that function's parameter, never an
+   enclosing binding. The one call that still reads its argument syntax is a call
+   whose Proof is one parameter's check: the check's own result fact needs the argument
+   expression to narrow. A demand is never a Proof parameter: a demand is
    [`requires`](#preconditions). Check-or-fail is a library function:
    `ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>`.
 9. <a id="implication"></a>**Implication without case splits.** A demand is met when it
@@ -780,10 +829,10 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
    names, `Array.length(xs)` and `Array.at(xs, i)`. The emitter receives the clause with
    predicate aliases already expanded by the checker (`Binding.Requires`), so an alias
-   call is rendered as its body. `Array.at(xs, i)` is an index read, `(xs)[i]`. It is
-   safe only by the clause's conjunct order: the bounds `0 <= i` and `i < Array.length(xs)`
-   come before the read, and JavaScript `&&` skips the read when a bound fails. A read
-   no earlier conjunct guards can throw a `TypeError` instead of a violation. A clause
+   call is rendered as its body. `Array.at(xs, i)` is an index read, `(xs)[i]`. The
+   checker accepts a read only when the conjuncts before it entail its bounds
+   ([index reads](#predicate-demands)), and JavaScript `&&` and `||` skip the right side in the
+   same order, so the emitted read never sees an index out of range. A clause
    with a user predicate that is not an alias, a fact atom or an
    implication stops the build. The stop names the clause. It is never skipped.
 5. **Not covered yet.** Lambdas and local functions. A refined type declared in another
@@ -2107,9 +2156,10 @@ feature that the port or its standard library uses lands in the Go compiler firs
 
 ### The unifier proofs must use the running forest
 
-The user chose a pure unifier. Each operation returns a new forest value, and the
-lemmas use that representation and its running functions. The representation
-choice remains open. `program/compiler/types/types.quill` is still the shipped Ref
+The user chose a pure unifier backed by the standard library's
+[integer ordered map](#ordered-map). Each operation returns a new forest value,
+and the lemmas use that representation and its running functions.
+`program/compiler/types/types.quill` is still the shipped Ref
 version; `pure_unifier.quill` is the experimental persistent version beside it.
 
 **The list experiment.** `PUnifier` contains an immutable parent list, an immutable
@@ -2223,9 +2273,9 @@ A parent tree alone leaves the variable and visited lists' costs. Parent and cel
 indexes can use integer identities. Name indexing needs a proved string order or
 a pure string-key representation; Quill currently has no string ordering.
 Structural visited indexes also need stable numeric node identities or a scoped
-input-graph design. The draft tree alternative includes these integration costs.
-Neither a list nor a tree is approved for shipment by this measurement. The
-coordinator presents the numbers and proof cost to the user for that choice.
+input-graph design. The ordered-map integration includes these costs. The user
+chose the balanced tree after the list measurement. The coordinator presents its
+measurements and proof cost before replacing the shipped Ref unifier.
 
 **Existing text and precedence.** Correction Round 1 permits common passing inputs
 for the speed comparison; it replaces this entry's earlier claim that depth 20000
@@ -2246,7 +2296,7 @@ a persistent forest implements undo by retaining an old value.
 ### The standard library supplies the compiler's general algorithms
 
 An algorithm that the compiler implements and that has a use outside a compiler is a
-general module in the standard library: union-find with undo, unification, interval
+general module in the standard library: [ordered maps](#ordered-map), union-find with undo, unification, interval
 propagation and difference bounds, strongly connected components and topological
 order, and a pretty printer. The standard library supplies the module whether or not
 the compiler uses it.
@@ -2266,6 +2316,44 @@ Rust's type inference uses union-find with snapshots from
 [`ena`](https://github.com/rust-lang/ena), a crate published apart from the compiler.
 **Unsourced:** what counts as negligible. The first benchmark, the ported unifier
 against a unifier over a general term type, sets the threshold.
+
+<a id="ordered-map"></a>
+
+### Integer ordered maps are persistent AVL trees
+
+General library modules live in `stdlib/`. The first is
+`stdlib/ordered_map.quill`. A program imports it by its path relative to that
+program, for example `import "../../stdlib/ordered_map.quill" { lookup, insert }`.
+This uses the existing file resolver. The embedded core and the planned
+[prelude](#prelude-module) keep their separate roles.
+
+The first ordered map has integer keys and generic values. Its operations are
+`lookup`, `insert`, `remove`, `fold`, and `size`. Lookup returns a missing or a
+found value. Insertion replaces an existing value at its key. Removal of a missing
+key preserves the map. Fold visits keys in increasing order. Size counts entries.
+Each update returns a new value and preserves every preceding map.
+
+The representation is an AVL tree. Each node stores its subtree height, and the
+two child heights differ by at most one. Insertion and removal restore this bound
+with single or double rotations. Height comparisons use integer differences;
+weight-based balance needs size ratios as well. The height invariant fits the
+current difference-bound decider more directly, so this module uses AVL balance.
+The performance comparison still measures this choice against the list prototype
+and the Ref unifier. It includes emitted size and remaining name and visited-list
+costs, as required by the [pure-unifier decision](#pure-unifier).
+
+The laws refer to this module's running functions. They prove lookup after
+insertion at the same and another key, lookup preservation under rotations,
+subtree ordering, stored height correctness, and balance after updates. Ordering
+uses the core integer comparisons. A string comparator or a generic order
+requires its own proved laws before extending the key type.
+
+Prior art: [Conchon and Filliâtre's persistent union-find paper,
+section 1](https://usr.lmf.cnrs.fr/~jcf/publis/puf-wml07.pdf) describes the pure
+integer-map alternative. [OCaml 5.4's Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml)
+stores subtree heights and permits a difference of two. This module uses the
+stricter bound of one and implements rotations from their tree equations.
+No OCaml source code is copied or translated.
 
 ---
 

@@ -173,6 +173,9 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Rust** — trait abstraction coherence.
 
 ### Other influences
+
+- **[Conchon and Filliâtre's persistent union-find paper](https://doi.org/10.1145/1292535.1292541)** and **[OCaml 5.4 Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml)** inform the [persistent ordered-map design](doc/design.md#ordered-map).
+
 - **[github.com/yallop/effects-bibliography](https://github.com/yallop/effects-bibliography)** — curated bibliography on effect systems.
 - **[Ada](https://www.adaic.org/ada-resources/standards/)** — exhaustive variant records with `when others` ([exhaustiveness](doc/design.md#exhaustiveness) ancestor); "a name means one thing" ([r-lacks-set](doc/design.md#r-lacks-set) lacks-set).
 - **[Clojure](https://archive.clojure.org/design-wiki/display/design/Error%2BHandling.html)** — error-handling culture as cautionary case ([no-catch-for-defects](doc/design.md#no-catch-for-defects)).
