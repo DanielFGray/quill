@@ -1021,9 +1021,9 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	text := e.jsWith(body, &stmts)
 	stmts = append(checks, stmts...)
 	if len(stmts) == 0 {
-		// An arrow whose body is an object literal parenthesizes it: a bare `{`
-		// would parse as the arrow's block.
-		if objectLiteralBody(body) {
+		// A leading brace is a block to JavaScript's arrow parser. Inspect the
+		// emitted expression because a name can emit an object literal too.
+		if strings.HasPrefix(strings.TrimSpace(text), "{") {
 			text = "(" + text + ")"
 		}
 		e.str(text)
@@ -2133,16 +2133,6 @@ func (e *emitter) lambdaWithPrefix(n *checker.Lambda, prefix []string) string {
 		out = "(" + strings.Join(allParams, ", ") + ") => " + text
 	})
 	return out
-}
-
-// objectLiteralBody reports whether the body emitted as a bare object literal,
-// which an arrow would misparse as a block.
-func objectLiteralBody(x checker.Expr) bool {
-	switch x.(type) {
-	case *checker.Construct, *checker.Record, *checker.Update:
-		return true
-	}
-	return false
 }
 
 // call emits one direct call with every checked argument.

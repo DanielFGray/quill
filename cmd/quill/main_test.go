@@ -495,6 +495,67 @@ func TestBuildImportsOutsideEntryDirectory(t *testing.T) {
 	}
 }
 
+func TestBuildLambdaReturnsObjectExpressions(t *testing.T) {
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, source, value string
+	}{
+		{
+			name: "tagged nullary constructor",
+			source: `type Choice = | Empty | Filled { value: int }
+empty = ignored -> Empty
+main = ok(empty(0))
+`,
+			value: `{_tag: "Empty"}`,
+		},
+		{
+			name:   "record literal",
+			source: "record = ignored -> { x: 1 }\nmain = ok(record(0))\n",
+			value:  `{x: 1}`,
+		},
+		{
+			name: "payload constructor",
+			source: `type Choice = | Empty | Filled { value: int }
+filled = ignored -> Filled { value: 7 }
+main = ok(filled(0))
+`,
+			value: `{_tag: "Filled", value: 7}`,
+		},
+		{
+			name: "record update",
+			source: `shift = base -> { ...base, y: 2 }
+main = ok(shift({ x: 1, y: 0 }))
+`,
+			value: `{x: 1, y: 2}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			entry := filepath.Join(dir, "entry.quill")
+			if err := os.WriteFile(entry, []byte(c.source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "out")
+			if err := build(entry, runtime, out, false, false); err != nil {
+				t.Fatal(err)
+			}
+			writeDriveModule(t, out)
+			runner := filepath.Join(out, "run.mjs")
+			script := "import assert from 'node:assert/strict';\nimport { run } from './entry.js';\nconst exit = await run();\nconst [value, ok] = exit.value();\nassert.equal(ok, true);\nassert.deepEqual(value, " + c.value + ");\n"
+			if err := os.WriteFile(runner, []byte(script), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput(); err != nil {
+				t.Fatalf("node: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
 func TestBuildImportedDataAndValuesExecute(t *testing.T) {
 	runtime, err := filepath.Abs("../../runtime/js/index.js")
 	if err != nil {

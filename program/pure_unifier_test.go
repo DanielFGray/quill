@@ -1,10 +1,13 @@
 package program_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,24 +25,26 @@ var unifierSamples = flag.Int("unifier-samples", 3, "independent Node processes 
 // The existing oracle owns all inputs and expected results. This runner changes
 // only the call protocol: mutable operations become explicit returned states.
 func TestPureUnifierOracle(t *testing.T) {
-	library := pureUnifierLibrary(t)
+	libraries := unifierLibraries(t)
 	count := 0
-	var refTotal, pureTotal float64
+	totals := map[string]float64{}
+	bytes := map[string]int{}
 	for _, c := range compilerTypesOracleCases() {
 		if overflowsPureStack[c.name] {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
-			ref, refTime, err := measureUnifierSource(t, library+"\n"+unifierCasePrelude+"\n"+c.body)
-			if err != nil {
-				t.Fatal(err)
-			}
 			pureBody := pureOracleBody(t, c.body)
-			pure, pureTime, err := measureUnifierSource(t, library+"\n"+pureOraclePrelude()+"\n"+pureBody)
-			if err != nil {
-				t.Fatalf("%v\n%s", err, pureBody)
-			}
-			for version, got := range map[string]map[string]any{"Ref": ref, "persistent": pure} {
+			for _, version := range []string{"Ref", "list", "tree"} {
+				body, prelude := pureBody, pureOraclePrelude()
+				if version == "Ref" {
+					body, prelude = c.body, unifierCasePrelude
+				}
+				measurement, err := measureUnifierSource(t, libraries[version]+"\n"+prelude+"\n"+body)
+				if err != nil {
+					t.Fatalf("%s: %v", version, err)
+				}
+				got := measurement.result
 				if got["pass"] != true {
 					t.Errorf("%s oracle assertion: %s", version, mustJSON(t, got))
 				}
@@ -52,23 +57,33 @@ func TestPureUnifierOracle(t *testing.T) {
 						t.Errorf("%s diagnostic %q does not contain %q", version, message, want)
 					}
 				}
+				totals[version] += measurement.milliseconds
+				bytes[version] += measurement.bytes
+				t.Logf("%s=%.3fms emitted=%d bytes", version, measurement.milliseconds, measurement.bytes)
 			}
 			count++
-			refTotal += refTime
-			pureTotal += pureTime
-			t.Logf("Ref=%.3fms persistent=%.3fms ratio=%.3f", refTime, pureTime, pureTime/refTime)
 		})
 	}
-	t.Logf("oracle: %d cases; Ref=%.3fms persistent=%.3fms ratio=%.3f; excludes Node startup and compilation", count, refTotal, pureTotal, pureTotal/refTotal)
+	t.Logf("oracle: %d cases; Ref=%.3fms list=%.3fms tree=%.3fms tree/Ref=%.3f tree/list=%.3f; summed emitted bytes Ref=%d list=%d tree=%d; excludes Node startup and compilation", count, totals["Ref"], totals["list"], totals["tree"], totals["tree"]/totals["Ref"], totals["tree"]/totals["list"], bytes["Ref"], bytes["list"], bytes["tree"])
 }
 
-func pureUnifierLibrary(t *testing.T) string {
+// The pure variants share the shipped type constructors and add their own
+// prototype. Ref measurements do not include either prototype.
+func unifierLibraries(t *testing.T) map[string]string {
 	t.Helper()
-	prototype, err := os.ReadFile("compiler/types/pure_unifier.quill")
-	if err != nil {
-		t.Fatal(err)
+	read := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
 	}
-	return string(compilerTypesSource(t, "compiler/types/types.quill")) + "\n" + string(prototype)
+	types := read("compiler/types/types.quill")
+	return map[string]string{
+		"Ref":  types,
+		"list": types + "\n" + read("compiler/types/pure_unifier.quill"),
+		"tree": read("../stdlib/ordered_map.quill") + "\n" + types + "\n" + read("compiler/types/tree_unifier.quill"),
+	}
 }
 
 // Resolve and unify have different result types in the two implementations.
@@ -207,11 +222,31 @@ func oracleExprChildren(expr syntax.Expr) []syntax.Expr {
 	return out
 }
 
+type unifierMeasurement struct {
+	result       map[string]any
+	milliseconds float64
+	bytes        int
+	gzipBytes    int
+}
+
 // Time module evaluation and execution after Node has started. Compilation and
 // process startup must not hide the cost of small unifier cases.
-func measureUnifierSource(t *testing.T, source string) (map[string]any, float64, error) {
+func measureUnifierSource(t *testing.T, source string) (unifierMeasurement, error) {
+	t.Helper()
+	return prepareUnifierSource(t, source)()
+}
+
+func prepareUnifierSource(t *testing.T, source string) func() (unifierMeasurement, error) {
 	t.Helper()
 	js := emitCompilerTypesSource(t, "oracle.quill", source)
+	var compressed bytes.Buffer
+	w := gzip.NewWriter(&compressed)
+	if _, err := w.Write([]byte(js)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0600); err != nil {
 		t.Fatal(err)
@@ -226,36 +261,38 @@ console.log(JSON.stringify({result, milliseconds: performance.now() - start}));
 `), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, "node", runner).CombinedOutput()
-	if err != nil {
-		return nil, 0, fmt.Errorf("node: %w\n%s", err, output)
+	return func() (unifierMeasurement, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		output, err := exec.CommandContext(ctx, "node", runner).CombinedOutput()
+		if err != nil {
+			return unifierMeasurement{}, fmt.Errorf("node: %w\n%s", err, output)
+		}
+		var value struct {
+			Result       map[string]any `json:"result"`
+			Milliseconds float64        `json:"milliseconds"`
+		}
+		if err := json.Unmarshal(output, &value); err != nil {
+			return unifierMeasurement{}, fmt.Errorf("json: %w\n%s", err, output)
+		}
+		return unifierMeasurement{result: value.Result, milliseconds: value.Milliseconds, bytes: len(js), gzipBytes: compressed.Len()}, nil
 	}
-	var value struct {
-		Result       map[string]any `json:"result"`
-		Milliseconds float64        `json:"milliseconds"`
-	}
-	if err := json.Unmarshal(output, &value); err != nil {
-		return nil, 0, fmt.Errorf("json: %w\n%s", err, output)
-	}
-	return value.Result, value.Milliseconds, nil
 }
 
-// Probe the original shape on the default Node stack, then measure both
+// Probe the original shape on the default Node stack, then measure all three
 // implementations at each passing size. Depth and binding count grow together;
 // the shared-branch depth remains the original 60.
 func TestPureUnifierPathologicalFamily(t *testing.T) {
-	library := pureUnifierLibrary(t)
-	sizes := []int{64, 128, 256, 512, 1024, 2048, 4096}
+	libraries := unifierLibraries(t)
+	sizes := []int{64, 128, 256, 512, 1024, 1216, 2048, 4096}
 	if *unifierDepth > 0 {
 		sizes = []int{*unifierDepth}
 	}
 	largest := 0
 	for _, size := range sizes {
 		body := pathologicalBody(t, size)
-		refSource := library + "\n" + unifierCasePrelude + "\n" + body
-		ref, _, err := measureUnifierSource(t, refSource)
+		refSource := libraries["Ref"] + "\n" + unifierCasePrelude + "\n" + body
+		ref, err := measureUnifierSource(t, refSource)
 		if err != nil {
 			if *unifierDepth > 0 || !strings.Contains(err.Error(), "Maximum call stack size exceeded") {
 				t.Fatal(err)
@@ -269,70 +306,73 @@ func TestPureUnifierPathologicalFamily(t *testing.T) {
 				if middle <= low {
 					break
 				}
-				candidate := library + "\n" + unifierCasePrelude + "\n" + pathologicalBody(t, middle)
-				result, _, probeError := measureUnifierSource(t, candidate)
+				candidate := libraries["Ref"] + "\n" + unifierCasePrelude + "\n" + pathologicalBody(t, middle)
+				result, probeError := measureUnifierSource(t, candidate)
 				if probeError != nil {
 					if !strings.Contains(probeError.Error(), "Maximum call stack size exceeded") {
 						t.Fatal(probeError)
 					}
 					high = middle
 				} else {
-					if result["pass"] != true {
-						t.Fatalf("Ref assertion at size %d: %s", middle, mustJSON(t, result))
+					if result.result["pass"] != true {
+						t.Fatalf("Ref assertion at size %d: %s", middle, mustJSON(t, result.result))
 					}
 					low = middle
 				}
 			}
 			if low > largest {
-				measurePathologicalPair(t, library, low)
+				measurePathologicalPair(t, libraries, low)
 				largest = low
 			}
 			t.Logf("Ref boundary bracket on this run: %d passes, %d fails; grid=64", low, high)
 			break
 		}
-		if ref["pass"] != true {
-			t.Fatalf("Ref assertion at size %d: %s", size, mustJSON(t, ref))
+		if ref.result["pass"] != true {
+			t.Fatalf("Ref assertion at size %d: %s", size, mustJSON(t, ref.result))
 		}
-		measurePathologicalPair(t, library, size)
+		measurePathologicalPair(t, libraries, size)
 		largest = size
 	}
 }
 
-func measurePathologicalPair(t *testing.T, library string, size int) {
+func measurePathologicalPair(t *testing.T, libraries map[string]string, size int) {
 	t.Helper()
 	if *unifierSamples < 1 {
 		t.Fatal("unifier-samples must be positive")
 	}
-	refSource := library + "\n" + unifierCasePrelude + "\n" + pathologicalBody(t, size)
-	pureSource := library + "\n" + pureOraclePrelude() + "\n" + purePathologicalBody(size)
-	refTimes, pureTimes := []float64{}, []float64{}
+	sources := map[string]string{
+		"Ref":  libraries["Ref"] + "\n" + unifierCasePrelude + "\n" + pathologicalBody(t, size),
+		"list": libraries["list"] + "\n" + pureOraclePrelude() + "\n" + purePathologicalBody(size),
+		"tree": libraries["tree"] + "\n" + pureOraclePrelude() + "\n" + purePathologicalBody(size),
+	}
+	times := map[string][]float64{}
+	measure := map[string]func() (unifierMeasurement, error){}
+	for _, version := range []string{"Ref", "list", "tree"} {
+		measure[version] = prepareUnifierSource(t, sources[version])
+	}
+	sizes := map[string]unifierMeasurement{}
 	for i := 0; i < *unifierSamples; i++ {
-		// Alternate order to reduce a systematic warm-machine advantage.
-		versions := []string{"Ref", "persistent"}
-		if i%2 != 0 {
-			versions = []string{"persistent", "Ref"}
-		}
-		for _, version := range versions {
-			source := refSource
-			if version == "persistent" {
-				source = pureSource
-			}
-			result, duration, err := measureUnifierSource(t, source)
+		// Rotate order so each implementation gets each position.
+		versions := []string{"Ref", "list", "tree"}
+		for j := range versions {
+			version := versions[(i+j)%len(versions)]
+			measurement, err := measure[version]()
 			if err != nil {
 				t.Fatalf("%s size=%d: %v", version, size, err)
 			}
-			if result["pass"] != true {
-				t.Fatalf("%s size=%d assertion: %s", version, size, mustJSON(t, result))
+			if measurement.result["pass"] != true {
+				t.Fatalf("%s size=%d assertion: %s", version, size, mustJSON(t, measurement.result))
 			}
-			if version == "Ref" {
-				refTimes = append(refTimes, duration)
-			} else {
-				pureTimes = append(pureTimes, duration)
-			}
+			times[version] = append(times[version], measurement.milliseconds)
+			sizes[version] = measurement
 		}
 	}
-	ref, pure := timingMedian(refTimes), timingMedian(pureTimes)
-	t.Logf("family depth=%d bindings=%d branch=60 samples=%d Ref=%.3fms persistent=%.3fms ratio=%.3f", size, size, *unifierSamples, ref, pure, pure/ref)
+	ref, list, tree := timingMedian(times["Ref"]), timingMedian(times["list"]), timingMedian(times["tree"])
+	t.Logf("family depth=%d bindings=%d branch=60 samples=%d Ref=%.3fms list=%.3fms tree=%.3fms tree/Ref=%.3f tree/list=%.3f emitted bytes Ref=%d list=%d tree=%d", size, size, *unifierSamples, ref, list, tree, tree/ref, tree/list, sizes["Ref"].bytes, sizes["list"].bytes, sizes["tree"].bytes)
+	for _, version := range []string{"Ref", "list", "tree"} {
+		v := times[version]
+		t.Logf("sample depth=%d version=%s median=%.3fms min=%.3fms max=%.3fms raw=%d gzip=%d times=%v", size, version, timingMedian(v), v[0], v[len(v)-1], sizes[version].bytes, sizes[version].gzipBytes, v)
+	}
 }
 
 func timingMedian(values []float64) float64 {
@@ -389,7 +429,9 @@ main = match many { FamilyValue { state: state, pass: manyPass } ->
 }
 
 func TestPureUnifierStructuralCycle(t *testing.T) {
-	source := pureUnifierLibrary(t) + "\n" + pureOraclePrelude() + `
+	for _, version := range []string{"list", "tree"} {
+		t.Run(version, func(t *testing.T) {
+			source := unifierLibraries(t)[version] + "\n" + pureOraclePrelude() + `
 args = Ref.new([])
 cyclic = TyApply { con: boxCon, args: args }
 cycleSet = Ref.set(args, one(cyclic))
@@ -397,11 +439,250 @@ cyclicResult = seq(cycleSet, pUnifyAll(pMake(0), v("cycle"), cyclic))
 validResult = pUnifyAll(pMake(0), v("acyclic"), applyOf(boxCon, one(tyInt)))
 main = ok(TestResult { pass: both(refused(cyclicResult), both(equal(pResolve(pStateOf(cyclicResult), v("cycle")), v("cycle")), unified(validResult))), message: pErrorText(cyclicResult) })
 `
-	got := runCompilerTypesSource(t, "pure-cycle.quill", source)
-	if got["pass"] != true {
-		t.Fatalf("cycle rejection or saved-state restoration: %s", mustJSON(t, got))
-	}
-	if message, _ := got["message"].(string); !strings.Contains(message, "structural cycle") {
-		t.Fatalf("diagnostic: %s", mustJSON(t, got))
+			got := runCompilerTypesSource(t, "pure-cycle.quill", source)
+			if got["pass"] != true {
+				t.Fatalf("cycle rejection or saved-state restoration: %s", mustJSON(t, got))
+			}
+			if message, _ := got["message"].(string); !strings.Contains(message, "structural cycle") {
+				t.Fatalf("diagnostic: %s", mustJSON(t, got))
+			}
+		})
 	}
 }
+
+// The host map supplies expected contents after every update. The guest also
+// checks order, cached heights, balance, and the retained previous version.
+func TestOrderedMapOperations(t *testing.T) {
+	library, err := os.ReadFile("../stdlib/ordered_map.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands strings.Builder
+	commandCount := 0
+	model := map[int]int{}
+	add := func(key, value int, drop bool) {
+		commandCount++
+		operation := fmt.Sprintf("Put { key: %d, value: %d }", key, value)
+		if drop {
+			operation = fmt.Sprintf("Drop { key: %d }", key)
+			delete(model, key)
+		} else {
+			model[key] = value
+		}
+		keys := make([]int, 0, len(model))
+		for key := range model {
+			keys = append(keys, key)
+		}
+		sort.Ints(keys)
+		entries := make([]string, 0, len(keys))
+		for _, key := range keys {
+			entries = append(entries, fmt.Sprintf("Entry { key: %d, value: %d }", key, model[key]))
+		}
+		fmt.Fprintf(&commands, "Command { operation: %s, expected: [%s] },\n", operation, strings.Join(entries, ","))
+	}
+	// Ascending and descending runs force both single rotations; this permutation
+	// and mixed updates also exercise the inner-child rotations and root removal.
+	for i := -24; i <= 24; i++ {
+		add(i, i*7, false)
+	}
+	for i := 24; i >= -24; i-- {
+		add(i, 0, true)
+	}
+	rng := rand.New(rand.NewSource(1))
+	for _, i := range rng.Perm(49) {
+		add(i-24, i, false)
+	}
+	for i := 0; i < 120; i++ {
+		add(rng.Intn(61)-30, rng.Intn(1000), rng.Intn(3) == 0)
+	}
+	for i := -30; i <= 30; i++ {
+		add(i, 0, true)
+	}
+	source := string(library) + `
+type Entry = { key: int, value: int }
+type Operation = | Put { key: int, value: int } | Drop { key: int }
+type Command = { operation: Operation, expected: Array<Entry> }
+type Bounds = | NoBound | Bound { value: int }
+type Check = { valid: bool, height: int, count: int }
+type MapTestResult = { pass: bool, commands: int }
+below = (limit, key) -> match limit { NoBound -> true, Bound { value: value } -> key < value }
+above = (limit, key) -> match limit { NoBound -> true, Bound { value: value } -> value < key }
+verify : (map: OrderedMap<int>, low: Bounds, high: Bounds) -> Check
+let rec verify = (map, low, high) -> match map {
+ MapEmpty -> Check { valid: true, height: 0, count: 0 },
+ MapNode { left: left, key: key, right: right, height: stored } ->
+  let lc = verify(left, low, Bound { value: key }) in
+  let rc = verify(right, Bound { value: key }, high) in
+  Check { valid: lc.valid and rc.valid and above(low, key) and below(high, key) and stored == maximum(lc.height, rc.height) + 1 and lc.height <= rc.height + 1 and rc.height <= lc.height + 1, height: maximum(lc.height, rc.height) + 1, count: lc.count + rc.count + 1 }
+}
+contents : OrderedMap<int> -> Array<Entry>
+contents = map -> fold(map, [], (entries, key, value) -> [...entries, Entry { key: key, value: value }])
+sameEntries : (left: Array<Entry>, right: Array<Entry>) -> bool
+let rec sameEntries = (left, right) -> match left {
+ [] -> match right { [] -> true, [h, ...t] -> false },
+ [h, ...t] -> match right { [] -> false, [rh, ...rt] -> h.key == rh.key and h.value == rh.value and sameEntries(t, rt) }
+}
+reads : (map: OrderedMap<int>, entries: Array<Entry>) -> bool
+let rec reads = (map, entries) -> match entries {
+ [] -> true,
+ [head, ...rest] -> match lookup(map, head.key) { Missing -> false, Found { value: value } -> value == head.value and reads(map, rest) }
+}
+execute : (commands: Array<Command>, map: OrderedMap<int>, previous: Array<Entry>, pass: bool, count: int) -> MapTestResult
+let rec execute = (commands, map, previous, pass, count) -> match commands {
+ [] -> MapTestResult { pass: pass and size(map) == 0, commands: count },
+ [command, ...rest] ->
+  let next = match command.operation { Put { key: key, value: value } -> insert(map, key, value), Drop { key: key } -> remove(map, key) } in
+  let check = verify(next, NoBound, NoBound) in
+  execute(rest, next, command.expected, pass and check.valid and size(next) == check.count and sameEntries(contents(next), command.expected) and reads(next, command.expected) and sameEntries(contents(map), previous), count + 1)
+}
+commands : Array<Command>
+commands = [
+` + strings.TrimSuffix(commands.String(), ",\n") + `
+]
+main = ok(execute(commands, MapEmpty, [], true, 0))
+`
+	got := runCompilerTypesSource(t, "map-operations.quill", source)
+	if got["pass"] != true || got["commands"] != float64(commandCount) {
+		t.Fatalf("ordered-map updates: %s", mustJSON(t, got))
+	}
+}
+
+// These measurements call the emitted indexes directly. Setup, module loading,
+// and name construction are outside the timer, so they separate scan cost from
+// the full fixture's graph traversal, updates, and unary name generation.
+func TestPureUnifierIndexMeasurements(t *testing.T) {
+	libraries := unifierLibraries(t)
+	dir := t.TempDir()
+	for _, version := range []string{"Ref", "list", "tree"} {
+		fixture := pureIndexFixture(version)
+		js := emitCompilerTypesSource(t, "indexes.quill", libraries[version]+"\n"+fixture)
+		if err := os.WriteFile(filepath.Join(dir, version+".mjs"), []byte(js), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := filepath.Join(dir, "indexes.mjs")
+	if err := os.WriteFile(runner, []byte(indexMeasurementRunner), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{64, 128, 256, 512, 1024, 1216} {
+		times := map[string]map[string][]float64{}
+		for sample := 0; sample < *unifierSamples; sample++ {
+			versions := []string{"Ref", "list", "tree"}
+			for offset := range versions {
+				version := versions[(sample+offset)%len(versions)]
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				output, err := exec.CommandContext(ctx, "node", runner, version, fmt.Sprint(size)).CombinedOutput()
+				cancel()
+				if err != nil {
+					t.Fatalf("%s indexes size=%d: %v\n%s", version, size, err, output)
+				}
+				var result map[string]float64
+				if err := json.Unmarshal(output, &result); err != nil {
+					t.Fatal(err)
+				}
+				if times[version] == nil {
+					times[version] = map[string][]float64{}
+				}
+				for index, duration := range result {
+					times[version][index] = append(times[version][index], duration)
+				}
+			}
+		}
+		for _, version := range []string{"Ref", "list", "tree"} {
+			for _, index := range []string{"names", "keys", "pairs", "memo", "ids"} {
+				values := times[version][index]
+				if len(values) == 0 {
+					continue
+				}
+				t.Logf("index size=%d version=%s kind=%s samples=%d queries=%d median=%.3fms min=%.3fms max=%.3fms times=%v", size, version, index, len(values), 16*(size+1), timingMedian(values), values[0], values[len(values)-1], values)
+			}
+		}
+	}
+}
+
+func pureIndexFixture(version string) string {
+	if version == "Ref" {
+		return `
+measureCellEmpty : int -> Map<string, VarSlot>
+measureCellEmpty = ignored -> Map.new(())
+measureCellAdd : (Map<string, VarSlot>, int, string) -> Map<string, VarSlot>
+measureCellAdd = (cells, id, name) -> seq(Map.set(cells, name, SomeVar { cell: mkFreshVar(name, no, 0, []) }), cells)
+measureName = (cells, name) -> match getVar(cells, name) { NoVar -> no, SomeVar { cell: cell } -> yes }
+measureKeyEmpty : int -> Map<NodeKey, int>
+measureKeyEmpty = ignored -> Map.new(())
+measureKeyAdd : (Map<NodeKey, int>, NodeKey) -> Map<NodeKey, int>
+measureKeyAdd = (keys, key) -> seq(Map.set(keys, key, 1), keys)
+measureKeyHas : (Map<NodeKey, int>, NodeKey) -> bool
+measureKeyHas = (keys, key) -> Map.has(keys, key)
+measurePairEmpty : int -> Map<SeenPair, bool>
+measurePairEmpty = ignored -> Map.new(())
+measurePairAdd = (pairs, key) -> seq(Map.set(pairs, seenPairKey(key, key), yes), pairs)
+measurePairHas = (pairs, typ) -> pairSeen(pairs, typ, typ)
+measureMemoEmpty : int -> Map<NodeKey, OptionType>
+measureMemoEmpty = ignored -> Map.new(())
+measureMemoAdd = (memo, key) -> memoRemember(memo, key, tyInt)
+measureMemoHas = (memo, key) -> match memoLookup(memo, key) { NoType -> no, SomeType { typ: typ } -> yes }
+`
+	}
+	cells := `measureCellEmpty = ignored -> PNoCells
+measureCellAdd = (cells, id, name) -> PCellEntry { cell: PCellValue { id: id, name: name, row: no, level: 0, lacks: [], bound: NoType }, rest: cells }
+`
+	if version == "tree" {
+		cells = `measureCellEmpty = ignored -> PCellIndex { entries: MapEmpty, names: PNoNames }
+measureCellAdd = (cells, id, name) -> match cells { PCellIndex { entries: entries, names: names } -> PCellIndex { entries: insert(entries, id, PCellValue { id: id, name: name, row: no, level: 0, lacks: [], bound: NoType }), names: PName { name: name, id: id, rest: names } } }
+`
+	}
+	return cells + `
+measureName = (cells, name) -> match pByName(cells, name) { PMissing -> no, PPresent { cell: cell } -> yes }
+measureId = (cells, id) -> match pById(cells, id) { PMissing -> no, PPresent { cell: cell } -> yes }
+measureKeyEmpty = ignored -> PNoKeys
+measureKeyAdd = (keys, key) -> PKey { key: key, rest: keys }
+measureKeyHas = (keys, key) -> pKeyIn(keys, key)
+measurePairEmpty = ignored -> PNoPairs
+measurePairAdd = (pairs, key) -> PPair { left: key, right: key, rest: pairs }
+measurePairHas = (pairs, typ) -> pSeenPair(pairs, nodeKey(typ), nodeKey(typ))
+measureMemoEmpty = ignored -> PNoMemo
+measureMemoAdd = (memo, key) -> PMemoEntry { key: key, typ: tyInt, rest: memo }
+measureMemoHas = (memo, key) -> match pMemoFind(memo, key) { NoType -> no, SomeType { typ: typ } -> yes }
+`
+}
+
+const indexMeasurementRunner = `
+const [version, text] = process.argv.slice(2);
+const size = Number(text);
+const q = await import('./' + version + '.mjs');
+const names = Array.from({length: size}, (_, i) => 'n' + String(i).padStart(6, '0'));
+const types = names.map(() => q.arrow(q.tyInt, q.tyBool));
+const keys = types.map(q.nodeKey);
+let cells = q.measureCellEmpty(0), visited = q.measureKeyEmpty(0);
+let pairs = q.measurePairEmpty(0), memo = q.measureMemoEmpty(0);
+for (let i = 0; i < size; i++) {
+  cells = q.measureCellAdd(cells, i, names[i]);
+  visited = q.measureKeyAdd(visited, keys[i]);
+  pairs = q.measurePairAdd(pairs, keys[i]);
+  memo = q.measureMemoAdd(memo, keys[i]);
+}
+const missing = q.arrow(q.tyInt, q.tyBool);
+names.push('absent'); types.push(missing); keys.push(q.nodeKey(missing));
+const queries = {
+  names: i => q.measureName(cells, names[i]),
+  keys: i => q.measureKeyHas(visited, keys[i]),
+  pairs: i => q.measurePairHas(pairs, types[i]),
+  memo: i => q.measureMemoHas(memo, keys[i]),
+};
+if (version !== 'Ref') queries.ids = i => q.measureId(cells, i);
+const durations = {};
+for (const [kind, query] of Object.entries(queries)) {
+  // Check every hit and the absent key, then warm the same operation.
+  for (let i = 0; i <= size; i++) {
+    if (query(i) !== (i < size)) throw new Error(kind + ' incorrect at ' + i);
+  }
+  for (let round = 0; round < 16; round++) for (let i = 0; i <= size; i++) query(i);
+  let hits = 0;
+  const start = performance.now();
+  for (let round = 0; round < 16; round++) for (let i = 0; i <= size; i++) hits += Number(query(i));
+  durations[kind] = performance.now() - start;
+  if (hits !== 16 * size) throw new Error(kind + ' timed checksum');
+}
+console.log(JSON.stringify(durations));
+`
