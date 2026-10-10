@@ -671,7 +671,10 @@ that the checker knows to hold at a point in the program.
    A foreign function is pure only under the foreign `pure` marker. The checker queues
    each call's `requires` demand with the facts in hand and discharges every demand
    once all bodies of the module are inferred, so no demand reads a type that a later
-   binding still decides. Facts that no
+   binding still decides. A module that needs imported unfolding is checked twice. In
+   the second check, a module with a type error discharges no demand and checks no
+   lemma's termination: a demand over an ill-typed expression repeats the type error,
+   so its proof errors appear once the type errors are fixed. Facts that no
    value satisfies meet every demand, because the branch cannot run. A demand that
    needs more is an error that names the facts in hand.
 10. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
