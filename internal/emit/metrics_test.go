@@ -40,6 +40,10 @@ func corpusPaths(t *testing.T) []string {
 	return paths
 }
 
+// corpusCache shares checked modules between corpus entries: many entries import the
+// same proof-heavy library modules, and the tests run one at a time.
+var corpusCache = &checker.ModuleCache{}
+
 // TestEmitCorpusMetrics prints a stable baseline for the complete source corpus.
 // It is intentionally an output-producing test so the coordinator can capture
 // numbers alongside the package gate.
@@ -75,7 +79,7 @@ func TestEmitCorpusMetrics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		programs, diagnostics := checker.CheckAll(files)
+		programs, diagnostics := checker.CheckAllCached(corpusCache, files)
 		program := programs[filepath.Clean(file.Name)]
 		if len(diagnostics) != 0 {
 			skipped++
