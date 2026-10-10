@@ -852,7 +852,8 @@ Contracts" (POPL 2024)](https://doi.org/10.1145/3632930). [Liquid Haskell](https
 
 `quill build -checked` tests the checker's proofs again at run time. Each demand the
 checker discharged becomes an assertion. An assertion that fails in an accepted program
-means a proof was wrong, in the checker or in the [decider](#refinement-decider). The
+that satisfies the proof assumptions means a proof was wrong, in the checker or in
+the [decider](#refinement-decider). An assumption failure is reported separately. The
 source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://arxiv.org/abs/1403.3336)).
 
 1. **What is asserted.** Each `requires` clause of a top-level function is tested at
@@ -1228,14 +1229,29 @@ module under test or in a sibling file. A production build emits neither
    The compiler reports "this test is deterministic" or lists the services still free.
    Deterministic simulation testing in practice relies on a convention that all input
    goes through the simulator; here the checker enforces it.
-3. <a id="property"></a>**A property is proved, or tested, or refuted.** `property
-   "name" = (x: T) -> claim` states a claim for every x. The compiler tries, in order:
-   (a) the [decider](#refinement-decider) and any [lemma](#lemmas) prove it, and the
-   property emits nothing; (b) it cannot prove it, so the property runs as a random
-   test over generated values; (c) a generated value breaks it, and the diagnostic prints
-   that value. One declaration has three results: `proved`, `tested n`, and
-   `counterexample`. This follows the gradual path from testing to verification in
-   Seidel, Vazou and Jhala, ["Type Targeted Testing"](https://arxiv.org/abs/1410.5370).
+3. <a id="property"></a>**A property has a proof status and a runtime result.**
+   `property "name" = (x: T) -> claim` states a claim for every x in its input
+   domain. The [decider](#refinement-decider) and any [lemma](#lemmas) try to prove
+   it. A test build also executes the same claim against the emitted program,
+   whether or not the checker proves it. Both cases use the same generator and
+   runner, with boundary values first ([generators](#generators)). A production
+   build erases the property.
+
+   The report keeps `proved` or `unproved` separate from the number of completed
+   runtime evaluations. A false claim reports `counterexample` and fails the test,
+   even when the claim is proved. The diagnostic gives the input, claim, source
+   location, and seed needed to reproduce it. A violated proof assumption, such as
+   an integer intermediate outside the [safe range](#numbers-and-conditions),
+   reports an assumption failure. A false claim under satisfied assumptions is a
+   proof/runtime disagreement. Test builds retain integer range checks.
+
+   An empty input domain, exhausted generation budget, unsupported check, or timeout
+   is reported explicitly with its completed evaluation count. A run with zero
+   evaluations supplies no runtime evidence. The runner evaluates the boolean claim
+   over the actual functions; an erased lemma call is not a runtime assertion.
+   This extends the gradual path from testing to verification in Seidel, Vazou and
+   Jhala, ["Type Targeted Testing"](https://arxiv.org/abs/1410.5370), with runtime
+   checks of proved claims against the emitted program ([checked run](#checked-run)).
 4. <a id="generators"></a>**A generator is derived from the type.** The test generator is
    an [automatic protocol](#derived-and-automatic-protocols). For a [refinement
    type](#refined-types-are-nominal), the generator satisfies the predicate by
@@ -1257,9 +1273,13 @@ module under test or in a sibling file. A production build emits neither
    as a top-level value, with no requires clause in scope, so a call that a function
    body may make under its own `requires` is reported as unproven there; each form
    costs one extra check of the file set.
-7. <a id="coverage"></a>**Coverage counts proofs.** The report for a module lists each
-   refinement, precondition and property as `proved`, `tested n` or `neither`. A line
-   count says what ran; this says what is known.
+7. <a id="coverage"></a>**Coverage records proofs and runtime evidence separately.**
+   The report for each refinement, precondition, and property records its proof
+   status and completed runtime evaluation count. A proved claim with zero runtime
+   evaluations differs from a proved claim tested on n inputs. Counterexamples,
+   assumption failures, and incomplete runs retain their outcomes. A proof of a
+   conditional claim retains its assumptions; testing it does not establish that
+   every production caller satisfies them.
 
 **Provisional.** No program has run this. The evidence program is the geometry port or
 the playground port: every pure function there gets a property, every service gets a

@@ -7,6 +7,64 @@ import (
 	"quill/internal/types"
 )
 
+func TestProofDoesNotAuthorizeAnotherPath(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		path         string
+		wantRejected bool
+	}{
+		{"same path", `"notes.txt"`, false},
+		{"different path", `"private.txt"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, `
+error Denied {}
+service policy : { owns: (user: string, path: string) -> bool }
+service file : { read: (user: string, path: string) -> string requires policy.owns(user, path) }
+ensure : (check: Effect<r, e, bool>) -> Effect<r, (e | Denied), Proof<check>>
+ensure = check -> do { allowed <- check, if allowed then ok(proof) else err(Denied) }
+read = ignored -> do {
+  ensure(policy.owns("ana", "notes.txt")),
+  file.read("ana", `+tc.path+`)
+}
+`)
+			if tc.wantRejected {
+				if len(diagnostics) != 1 || !hasDiagnostic(diagnostics, "call", `requires policy.owns("ana", "private.txt")`) {
+					t.Fatalf("proof for another path must not permit a read: %v", diagnostics)
+				}
+			} else if len(diagnostics) != 0 {
+				t.Fatalf("proof for the same path must permit a read: %v", diagnostics)
+			}
+		})
+	}
+}
+
+func TestArrayBoundsProofNamesItsArray(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		array        string
+		wantRejected bool
+	}{
+		{"original array", "xs", false},
+		{"another array", "ys", true},
+		{"empty replacement", "[]", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, `
+first : (xs: Array<int>, ys: Array<int>) -> int requires 0 < Array.length(xs)
+first = (xs, ys) -> Array.at(`+tc.array+`, 0)
+`)
+			if tc.wantRejected {
+				if len(diagnostics) != 1 || !hasDiagnostic(diagnostics, "call", "Array.at requires") {
+					t.Fatalf("bounds for xs must not authorize another array: %v", diagnostics)
+				}
+			} else if len(diagnostics) != 0 {
+				t.Fatalf("bounds must authorize the original array: %v", diagnostics)
+			}
+		})
+	}
+}
+
 // A Proof result holds its body to the fact: a tail path that establishes
 // nothing is rejected, so `proof` builds a Proof only where P is known
 // (design.md#proof-values).

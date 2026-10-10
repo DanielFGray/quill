@@ -480,6 +480,17 @@ func TestOrderedMapOperations(t *testing.T) {
 		}
 		fmt.Fprintf(&commands, "Command { operation: %s, expected: [%s] },\n", operation, strings.Join(entries, ","))
 	}
+	// Extreme keys must compare correctly without subtracting them, since their
+	// difference exceeds the safe integer range. Replacement and repeated removal
+	// must preserve the other entries and each preceding version.
+	for _, key := range []int{-9007199254740991, 0, 9007199254740991} {
+		add(key, 1, false)
+		add(key, 2, false)
+	}
+	for _, key := range []int{0, -9007199254740991, 9007199254740991} {
+		add(key, 0, true)
+		add(key, 0, true)
+	}
 	// Ascending and descending runs force both single rotations; this permutation
 	// and mixed updates also exercise the inner-child rotations and root removal.
 	for i := -24; i <= 24; i++ {

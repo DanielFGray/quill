@@ -21,6 +21,8 @@ test "in range" = do { expect(9007199254740990 + 1 == 9007199254740991) }
 test "negation" = do { expect(-(-9007199254740991) == 9007199254740991) }
 test "subtract and multiply" = do { expect(10 - 4 == 6), expect(3 * 4 == 12) }
 test "float" = expect(9007199254740992.0 + 1.0 == 9007199254740992.0)
+test "intermediate positive overflow" = expect((9007199254740991 + 2) - 9007199254740991 == 1)
+test "intermediate negative overflow" = expect((-9007199254740991 - 2) + 9007199254740991 == -1)
 `
 	program := checkSource(t, "int-checks.quill", source)
 	checked := EmitModule(program, absRuntime(t), Origin{Name: "int-checks.quill", Source: source}, Options{Tests: true, CheckInt: true})
@@ -63,8 +65,8 @@ process.stdout.write(JSON.stringify(outcomes));`
 	if err := json.Unmarshal(output, &outcomes); err != nil {
 		t.Fatalf("decode outcomes %q: %v", output, err)
 	}
-	if len(outcomes) != 8 {
-		t.Fatalf("got %d outcomes, want 8: %s", len(outcomes), output)
+	if len(outcomes) != 10 {
+		t.Fatalf("got %d outcomes, want 10: %s", len(outcomes), output)
 	}
 	if outcomes[0].Success || !outcomes[0].Defect || !strings.Contains(outcomes[0].Cause, "int + out of range: 9007199254740991 + 1") {
 		t.Fatalf("overflow outcome = %+v, want defect naming the operation and operands", outcomes[0])
@@ -80,5 +82,13 @@ process.stdout.write(JSON.stringify(outcomes));`
 	}
 	if !outcomes[4].Success || !outcomes[5].Success || !outcomes[6].Success || !outcomes[7].Success {
 		t.Fatalf("in-range, negation, subtraction, multiplication, or float outcome failed: %+v", outcomes)
+	}
+	// The final result is in range, but the intermediate operation has already
+	// lost integer precision and must fail before the outer operation runs.
+	for i, operation := range []string{"int + out of range: 9007199254740991 + 2", "int - out of range: -9007199254740991 - 2"} {
+		outcome := outcomes[i+8]
+		if outcome.Success || !outcome.Defect || !strings.Contains(outcome.Cause, operation) {
+			t.Fatalf("intermediate overflow outcome = %+v, want defect naming %s", outcome, operation)
+		}
 	}
 }
