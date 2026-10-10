@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: eager-shadow-call-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: eager-value-cycle
+-- role: must-compile
+-- note: a let-bound local function shadows a module function that reads a later binding; calling the local adds no initializer dependency on the module function's body.
+f = x -> b + x
+a = let f = (x -> x + 1) in f(0)
+b = a + 1
+service out : { printLine: string -> unit }
+main = out.printLine(if b == 2 then "ok" else "fail")

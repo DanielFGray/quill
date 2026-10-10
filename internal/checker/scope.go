@@ -67,8 +67,8 @@ func (s *Scope) Resolve(name string, members map[string]bool) (string, bool) {
 	return "", false
 }
 
-// shadowed reports whether name is bound by a local, alias or not.
-func (s *Scope) shadowed(name string) bool {
+// Shadowed reports whether name is bound by a local, alias or not.
+func (s *Scope) Shadowed(name string) bool {
 	for scope := s; scope != nil; scope = scope.parent {
 		if _, ok := scope.alias[name]; ok {
 			return true
@@ -190,12 +190,24 @@ func extendCheckedAlias(scope *Scope, name string, value Expr, members map[strin
 func FreeNames(x Expr, bound map[string]bool) map[string]bool {
 	free := map[string]bool{}
 	scopeWalk(x, NewScope(bound), nil, func(node Expr, scope *Scope) bool {
-		if name, ok := node.(*Name); ok && !scope.shadowed(name.Text) {
+		if name, ok := node.(*Name); ok && !scope.Shadowed(name.Text) {
 			free[name.Text] = true
 		}
 		return true
 	})
 	return free
+}
+
+// WalkEager walks x with scope tracking for let/match/do, but skipping lambda
+// bodies entirely (they are deferred). The visitor receives each non-lambda
+// node and the scope at that point. Returning false prunes the node's children.
+func WalkEager(x Expr, visit func(Expr, *Scope) bool) {
+	scopeWalk(x, NewScope(nil), nil, func(node Expr, scope *Scope) bool {
+		if _, ok := node.(*Lambda); ok {
+			return false
+		}
+		return visit(node, scope)
+	})
 }
 
 // ForEachLambdaFree calls visit for every lambda in body with the names its

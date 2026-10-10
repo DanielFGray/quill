@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: eager-shadow-do-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: eager-value-cycle
+-- role: must-compile
+-- note: do-bound local shadows module name; no dependency edge added.
+a = do { b <- ok(1), ok(b + 1) }
+b = do { a <- ok(2), ok(a + 2) }
+pub answer = a
+service out : { printLine: string -> unit }
+main = do {
+  v <- answer,
+  out.printLine(if v == 2 then "ok" else "fail")
+}

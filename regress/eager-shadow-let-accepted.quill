@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: eager-shadow-let-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: eager-value-cycle
+-- role: must-compile
+-- note: let-bound local shadows module name; no dependency edge added, program initializes in correct order.
+a = let b = 1 in b + 1
+b = let a = 2 in a + 2
+pub answer = a
+service out : { printLine: string -> unit }
+main = out.printLine(if answer == 2 then "ok" else "fail")

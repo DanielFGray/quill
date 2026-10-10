@@ -80,10 +80,7 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 			}
 			body = lambda.Body
 		}
-		walk(body, func(expr checker.Expr) bool {
-			if _, deferred := expr.(*checker.Lambda); deferred {
-				return false
-			}
+		checker.WalkEager(body, func(expr checker.Expr, scope *checker.Scope) bool {
 			for _, source := range expr.Info().Dictionaries {
 				addDictionaryDependency(owner, source)
 			}
@@ -116,11 +113,8 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 				if _, deferred := method.Value.(*checker.Lambda); deferred {
 					continue
 				}
-				walk(method.Value, func(expr checker.Expr) bool {
-					if _, lambda := expr.(*checker.Lambda); lambda {
-						return false
-					}
-					if value, ok := expr.(*checker.Name); ok {
+				checker.WalkEager(method.Value, func(expr checker.Expr, scope *checker.Scope) bool {
+					if value, ok := expr.(*checker.Name); ok && !scope.Shadowed(value.Text) {
 						addBindingDependency(item, value.Text)
 					}
 					for _, source := range expr.Info().Dictionaries {
@@ -133,23 +127,18 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 		}
 		for _, name := range item.bindings {
 			binding := bindings[name]
-			walk(binding.Value, func(expr checker.Expr) bool {
-				if _, lambda := expr.(*checker.Lambda); lambda {
-					return false
-				}
-				if value, ok := expr.(*checker.Name); ok {
+			checker.WalkEager(binding.Value, func(expr checker.Expr, scope *checker.Scope) bool {
+				if value, ok := expr.(*checker.Name); ok && !scope.Shadowed(value.Text) {
 					addBindingDependency(item, value.Text)
 				}
-				for _, info := range []checker.Expr{expr} {
-					for _, source := range info.Info().Dictionaries {
-						addDictionaryDependency(item, source)
-					}
+				for _, source := range expr.Info().Dictionaries {
+					addDictionaryDependency(item, source)
 				}
 				call, ok := expr.(*checker.Call)
 				if !ok {
 					return true
 				}
-				if function, ok := call.Function.(*checker.Name); ok {
+				if function, ok := call.Function.(*checker.Name); ok && !scope.Shadowed(function.Text) {
 					addCalledBindingDependencies(item, function.Text, map[string]bool{})
 				}
 				selection, ok := call.Function.(*checker.Select)
