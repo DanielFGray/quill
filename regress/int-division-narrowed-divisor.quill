@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: int-division-narrowed-divisor
+-- outcome: ACCEPTED
+-- feature: calls
+-- role: must-compile
+-- note: a divisor narrowed by an if is known to be nonzero in the branch
+safeDiv = (a, b) -> if b != 0 then Int.div(a, b) else 0
+main = ok(safeDiv(9, 2))

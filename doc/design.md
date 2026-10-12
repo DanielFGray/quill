@@ -1578,6 +1578,20 @@ rec`](#let-rec).
 payload and a field pattern pun the same way: `PostNotFound { id }` builds
 `PostNotFound { id: id }`, and `Pressed { key, at } -> ...` binds `key` and `at`.
 
+<a id="int-division"></a>
+
+### Int division and remainder
+
+`Int.div(a, b)` and `Int.rem(a, b)` follow JavaScript, because Quill runs there: the
+quotient truncates toward zero (`Int.div(-7, 2)` is `-3`), and the remainder takes the
+dividend's sign (`Int.rem(-7, 2)` is `-1`). Each requires `b != 0`, since a zero
+divisor gives NaN or Infinity and leaves the [int contract](#numbers-and-conditions).
+The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
+returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may show a zero's
+sign. They are named functions, not operators, so the grammar and the operator table
+do not change, and `/` stays float-only. The decider treats a result as an opaque
+term. Strings compare by a named function, not by `<` (proposed, ts-0150ba).
+
 <a id="numbers-and-conditions"></a>
 
 ### Numbers and conditions
@@ -1636,7 +1650,7 @@ payload and a field pattern pun the same way: `PostNotFound { id }` builds
    between values of a bare type variable, gives the difference graph the facts
    `a <= b` and `b <= a` and merges nothing; `a <= b` and `b <= a` merge a pair only
    when the pair is identity. No Quill operation observes the sign of an int zero: there is no
-   int-to-float conversion, no int division or `%`, and `String`, `JSON` and array indexing treat `-0` as `0`; a pure foreign
+   int-to-float conversion, [int division and remainder](#int-division) normalise `-0` to `0`, and `String`, `JSON` and array indexing treat `-0` as `0`; a pure foreign
    function is trusted as a function of the int's value. So an int `==` is identity and needs no normalisation.
    Source: SMT-LIB keeps `fp.eq` (IEEE equality) apart from `=` (identity); Brain, Tinelli,
    Ruemmer and Wahl, [An Automatable Formal Semantics for IEEE-754 Floating-Point

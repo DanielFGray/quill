@@ -30,7 +30,7 @@ main = ok(epochMillis(stamped))
 	for _, binding := range program.Foreign {
 		byName[binding.Name] = binding
 	}
-	if len(program.Foreign) != 16 {
+	if len(program.Foreign) != 17 {
 		t.Fatalf("program records %d foreign members, want the core and date-fns declarations: %+v", len(program.Foreign), program.Foreign)
 	}
 	for _, name := range []string{"Unknown", "Exit", "Array", "Seq", "ok", "err", "expect", "proof", "acquireRelease"} {
@@ -78,7 +78,7 @@ main = ok(cosh(0.5))
 	if len(diagnostics) != 0 {
 		t.Fatalf("a global foreign import was rejected: %v", diagnostics)
 	}
-	if len(program.Foreign) != 10 {
+	if len(program.Foreign) != 11 {
 		t.Fatalf("program records %d members, want the core declarations and global cosh: %+v", len(program.Foreign), program.Foreign)
 	}
 	byName := map[string]ForeignBinding{}

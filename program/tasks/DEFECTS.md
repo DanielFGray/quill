@@ -119,11 +119,11 @@ Find each task's state with `prog show <id>`.
 - **Written:** `Effect<{ sqlite, os }, never, { store }>`.
 - **Task:** ts-93ae60. program/posts needs it too.
 
-### D14 — Remainder and string ordering
+### D14 — String ordering
 
-- **Written:** `year % 4`, `day > today` on two IsoDates,
-  `Array.sortUnique` over days, and `key.sequence >= " "`.
-- **Task:** ts-0150ba.
+- **Written:** `day > today` on two IsoDates, `Array.sortUnique` over days, and
+  `key.sequence >= " "`. Remainder is now `Int.rem` (design.md#int-division).
+- **Task:** ts-0150ba, which decides a named string comparison.
 
 ### D15 — Annotated binds
 

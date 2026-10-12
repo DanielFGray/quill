@@ -1087,7 +1087,7 @@ P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 | `err` | no first-class type | a direct call infers the typed failure from its argument |
 | `expect` | no first-class type | `expect(c)` with `c: bool` has type `Effect<{}, ExpectFailed, unit>`; see S25 |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
-| `/` | `(float, float) -> float` | no integer division; `div` is not in this grammar |
+| `/` | `(float, float) -> float` | no integer division operator; `Int.div` and `Int.rem` are core functions (design.md#int-division) |
 | `++` | `(string, string) -> string` | |
 | `==` `!=` | `(a, a) -> bool` | structural data equality; Ref cells compare by identity |
 | `<` `<=` `>` `>=` | on `int` and `float` | |

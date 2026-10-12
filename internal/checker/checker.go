@@ -87,6 +87,7 @@ var (
 
 var (
 	CoreArrayDeclarationID = DeclarationID{Module: coreModule, Name: "Array"}
+	CoreIntDeclarationID   = DeclarationID{Module: coreModule, Name: "Int"}
 	CoreMapDeclarationID   = DeclarationID{Module: coreModule, Name: "Map"}
 	CoreRefDeclarationID   = DeclarationID{Module: coreModule, Name: "Ref"}
 	CoreSeqDeclarationID   = DeclarationID{Module: coreModule, Name: "Seq"}
