@@ -186,7 +186,7 @@ tileCenterKey = p -> ""
 -- canonicalisation and tileCenterKey. Skeleton returns the origin only.
 buildRegistry : (TilingGeometry, float) -> TileRegistry
 buildRegistry = (geometry, radiusR) -> TileRegistry {
-  geometry: geometry,
+  geometry,
   tiles: [originTile],
   byCenter: AssocCons { key: "", value: originTile, rest: AssocNil },
   byKey: AssocCons { key: "", value: originTile, rest: AssocNil }

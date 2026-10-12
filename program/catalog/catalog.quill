@@ -197,7 +197,7 @@ decodeImage = (u, path) -> match reqInt(u, path, "id") {
               then DecodeFailed { path: path ++ ".size", message: "size below 0" }
               else match reqUrl(u, path, "url") {
                 Decoded { value: url } -> Decoded {
-                  value: Image { id: id, created: created, title: title, kind: kind, size: size, url: url }
+                  value: Image { id, created, title, kind, size, url }
                 },
                 DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
               },
@@ -249,7 +249,7 @@ decodeRating = (u, path) -> match reqInt(u, path, "id") {
         Decoded { value: title } -> match reqText(u, path, "text", 1, 1000) {
           Decoded { value: text } -> match reqImages(u, path, "images") {
             Decoded { value: images } -> Decoded {
-              value: Rating { id: id, stars: stars, title: title, text: text, images: images }
+              value: Rating { id, stars, title, text, images }
             },
             DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
           },
@@ -325,17 +325,17 @@ decodeProduct = (u, path) -> match reqInt(u, path, "id") {
                     Decoded { value: images } -> match reqRatings(u, path, "ratings") {
                       Decoded { value: ratings } -> Decoded {
                         value: Product {
-                          id: id,
-                          created: created,
-                          title: title,
-                          brand: brand,
-                          description: description,
-                          price: price,
-                          discount: discount,
-                          quantity: quantity,
-                          tags: tags,
-                          images: images,
-                          ratings: ratings
+                          id,
+                          created,
+                          title,
+                          brand,
+                          description,
+                          price,
+                          discount,
+                          quantity,
+                          tags,
+                          images,
+                          ratings
                         }
                       },
                       DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }

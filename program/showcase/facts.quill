@@ -21,7 +21,7 @@ canRead = (user, path) -> do {
 
 report = (user, path) -> do {
   allowed <- canRead(user, path),
-  if allowed then file.readFile(user, path) else err(Denied { user: user, path: path })
+  if allowed then file.readFile(user, path) else err(Denied { user, path })
 }
 
 main = ok(0)

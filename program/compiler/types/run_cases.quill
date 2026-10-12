@@ -27,7 +27,7 @@ controlErr = unifyAll(controlU, effect(TyRowEmpty, TyRowVar { name: "e", level: 
 )
 controlBound = match controlErr {
   Ok -> equal(resolve(controlU, TyRowVar { name: "e", level: 0, lacks: [] }), union(["ParseError"])),
-  Mismatch { reason: reason, path: path } -> no
+  Mismatch { reason, path } -> no
 }
 failU = makeUnifier(0)
 failLeft = effect(member("io", named("Io"), TyRowEmpty), TyRowVar { name: "e", level: 0, lacks: [] }, TyVar { name: "a", level: 0 })
@@ -35,7 +35,7 @@ failRight = effect(member("net", named("Net"), TyRowEmpty), union(["ParseError"]
 failErr = unifyAll(failU, failLeft, failRight)
 rollbackCleared = match failErr {
   Ok -> no,
-  Mismatch { reason: reason, path: path } -> match equal(resolve(failU, TyRowVar { name: "e", level: 0, lacks: [] }), TyRowVar { name: "e", level: 0, lacks: [] }) {
+  Mismatch { reason, path } -> match equal(resolve(failU, TyRowVar { name: "e", level: 0, lacks: [] }), TyRowVar { name: "e", level: 0, lacks: [] }) {
     true -> equal(resolve(failU, TyVar { name: "a", level: 0 }), TyVar { name: "a", level: 0 }),
     false -> no
   }
@@ -44,7 +44,7 @@ varU = makeUnifier(0)
 varErr = unifyAll(varU, TyVar { name: "a", level: 0 }, tyInt)
 unifyVarOk = match varErr {
   Ok -> equal(resolve(varU, TyVar { name: "a", level: 0 }), tyInt),
-  Mismatch { reason: reason, path: path } -> no
+  Mismatch { reason, path } -> no
 }
 ignoredCycle = setCycle
 main = ok(MkOut {
@@ -53,7 +53,7 @@ main = ok(MkOut {
   printInt: printType(tyInt) == "int",
   printCycle: printType(cycleLoop) == "Loop<<cycle>>",
   unifyVar: unifyVarOk,
-  controlBound: controlBound,
-  rollbackCleared: rollbackCleared,
+  controlBound,
+  rollbackCleared,
   sharedOk: equal(sharedFn, sharedFn)
 })

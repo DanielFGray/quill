@@ -33,14 +33,14 @@ let rec buildFunctionsEffect : int -> Effect<{}, never, Type> = depth -> match d
 
 -- A genuine non-tail structural descent, without collection lookup or building.
 let rec walkFunctions = typ -> match typ {
-  TyPrim { name: name } -> 0,
-  TyFunc { parts: parts } -> 1 + walkFunctions(funcDomain(parts)),
+  TyPrim { name } -> 0,
+  TyFunc { parts } -> 1 + walkFunctions(funcDomain(parts)),
   TyVar { name: n, level: lv } -> 0,
-  TyRowVar { name: n, level: lv, lacks: lacks } -> 0,
+  TyRowVar { name: n, level: lv, lacks } -> 0,
   TyRowEmpty -> 0,
-  TyRowExtend { label: lab, variance: variance, parts: parts } -> 0,
-  TyRowCase { label: lab, variance: variance, parts: parts } -> 0,
-  TyApply { con: con, args: args } -> 0
+  TyRowExtend { label: lab, variance, parts } -> 0,
+  TyRowCase { label: lab, variance, parts } -> 0,
+  TyApply { con, args } -> 0
 }
 
 let rec sharedFunctions = depth -> match depth == 0 {
@@ -56,5 +56,5 @@ sharedProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0), sharedFunctions(d
 deepProbe = depth -> unifySucceeded(unifyAll(makeUnifier(0), plainFunctions(depth), plainFunctions(depth)))
 unifySucceeded = result -> match result {
   Ok -> yes,
-  Mismatch { reason: reason, path: path } -> no
+  Mismatch { reason, path } -> no
 }

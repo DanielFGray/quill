@@ -24,7 +24,7 @@ type BoostAxis =
   | AxisZ
 
 v4 : (float, float, float, float) -> V4
-v4 = (x, y, z, w) -> V4 { x: x, y: y, z: z, w: w }
+v4 = (x, y, z, w) -> V4 { x, y, z, w }
 
 origin : V4
 origin = V4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
@@ -114,7 +114,7 @@ hdist = (a, b) -> 0.0 - minkowski(a, b)
 -- GAP D1: fromKlein needs Math.sqrt. Algebraic shape shown; scale is wrong without sqrt.
 -- Source: s = 1/sqrt(1-(x²+y²+z²)); return (x*s,y*s,z*s,s).
 fromKlein : (float, float, float) -> V4
-fromKlein = (x, y, z) -> V4 { x: x, y: y, z: z, w: 1.0 }
+fromKlein = (x, y, z) -> V4 { x, y, z, w: 1.0 }
 
 -- toKlein: xyz/w. Fully expressible (division is in P51).
 toKleinX : V4 -> float

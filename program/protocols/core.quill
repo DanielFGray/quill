@@ -45,7 +45,7 @@ implement Foldable<Option> {
 }
 
 implement Monad<Option> {
-  of = value -> Some { value: value },
+  of = value -> Some { value },
   flatMap = (f, option) -> match option {
     None -> None,
     Some { value: x } -> f(x)
@@ -55,29 +55,29 @@ implement Monad<Option> {
 implement Functor<Result<failure>> {
   map = (f, result) -> match result {
     Failure { cause: failure } -> Failure { cause: failure },
-    Success { value: value } -> Success { value: f(value) }
+    Success { value } -> Success { value: f(value) }
   }
 }
 
 implement Foldable<Result<failure>> {
   fold = (step, initial, result) -> match result {
     Failure { cause: failure } -> initial,
-    Success { value: value } -> step(initial, value)
+    Success { value } -> step(initial, value)
   }
 }
 
 implement Monad<Result<failure>> {
-  of = value -> Success { value: value },
+  of = value -> Success { value },
   flatMap = (f, result) -> match result {
     Failure { cause: failure } -> Failure { cause: failure },
-    Success { value: value } -> f(value)
+    Success { value } -> f(value)
   }
 }
 
 implement Functor<Tree> {
   map = (f, tree) -> match tree {
-    Tip { value: value } -> Tip { value: f(value) },
-    Fork { left: left, right: right } -> Fork {
+    Tip { value } -> Tip { value: f(value) },
+    Fork { left, right } -> Fork {
       left: map(f, left),
       right: map(f, right)
     }
@@ -86,8 +86,8 @@ implement Functor<Tree> {
 
 implement Foldable<Tree> {
   fold = (step, initial, tree) -> match tree {
-    Tip { value: value } -> step(initial, value),
-    Fork { left: left, right: right } -> fold(
+    Tip { value } -> step(initial, value),
+    Fork { left, right } -> fold(
       step,
       fold(step, initial, left),
       right
@@ -132,7 +132,7 @@ sequencePair = (first, second) -> {
   let selected = left;
   selected;
   right <- second;
-  { left: selected, right: right }
+  { left: selected, right }
 }
 
 mapAfterOf = (value, f) -> map(f, of(value))
@@ -192,7 +192,7 @@ implement Eq<a> => Eq<Option<a>> {
 implement Show<a> => Show<Option<a>> {
   show = option -> match option {
     None -> "None",
-    Some { value: value } -> "Some(" ++ Show.show(value) ++ ")"
+    Some { value } -> "Some(" ++ Show.show(value) ++ ")"
   }
 }
 
@@ -210,8 +210,8 @@ implement Eq<failure>, Eq<value> => Eq<Result<failure, value>> {
 }
 implement Show<failure>, Show<value> => Show<Result<failure, value>> {
   show = result -> match result {
-    Failure { cause: cause } -> "Failure(" ++ Show.show(cause) ++ ")",
-    Success { value: value } -> "Success(" ++ Show.show(value) ++ ")"
+    Failure { cause } -> "Failure(" ++ Show.show(cause) ++ ")",
+    Success { value } -> "Success(" ++ Show.show(value) ++ ")"
   }
 }
 
@@ -231,8 +231,8 @@ implement Eq<a> => Eq<Tree<a>> {
 }
 implement Show<a> => Show<Tree<a>> {
   show = tree -> match tree {
-    Tip { value: value } -> "Tip(" ++ Show.show(value) ++ ")",
-    Fork { left: left, right: right } -> "Fork(" ++ Show.show(left) ++ ", " ++ Show.show(right) ++ ")"
+    Tip { value } -> "Tip(" ++ Show.show(value) ++ ")",
+    Fork { left, right } -> "Fork(" ++ Show.show(left) ++ ", " ++ Show.show(right) ++ ")"
   }
 }
 
