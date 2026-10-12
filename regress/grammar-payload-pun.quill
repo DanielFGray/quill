@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: grammar-payload-pun
+-- outcome: ACCEPTED
+-- feature: adt-construction
+-- role: must-compile
+-- note: P42 PayloadField and P57 FieldPattern accept a bare name for `name: name` (design.md#record-puns)
+type Shape = | Rect { width: float, height: float }
+area : (width: float, height: float) -> float
+area = (width, height) -> match Rect { width, height } {
+  Rect { width, height } -> width * height
+}
+main = ok(area(2.0, 3.0))

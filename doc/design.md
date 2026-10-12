@@ -1572,9 +1572,11 @@ rec`](#let-rec).
 
 <a id="record-puns"></a>
 
-### A record value may pun its fields
+### A field may pun its name
 
-`{ label: e }` is a record value, and `{ users }` is `{ users: users }`.
+`{ label: e }` is a record value, and `{ users }` is `{ users: users }`. A constructor
+payload and a field pattern pun the same way: `PostNotFound { id }` builds
+`PostNotFound { id: id }`, and `Pressed { key, at } -> ...` binds `key` and `at`.
 
 <a id="numbers-and-conditions"></a>
 

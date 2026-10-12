@@ -285,7 +285,7 @@ P17e TestDecl      ::= "test"~ StringLit "=" Expr
 P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
-P19a PayloadField  ::= LowerName ":" Expr
+P19a PayloadField  ::= LowerName [ ":" Expr ]
 P19b ImportDecl    ::= "import" StringLit "{" [ ImportName { "," ImportName } [ "," ] ] "}"
 P19c ImportName    ::= LowerName | UpperName
 P19d ForeignDecl   ::= "import" "foreign" ForeignHost ForeignTarget
@@ -720,7 +720,7 @@ P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
 P54  ElementPattern ::= Pattern | RestPattern
 P55  RestPattern   ::= "..." ( LowerName | "_" )
 P56  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
-P57  FieldPattern  ::= LowerName ":" Pattern
+P57  FieldPattern  ::= LowerName [ ":" Pattern ]
 P58  LiteralPattern ::= IntLit | FloatLit | StringLit | "-" IntLit | "-" FloatLit
 ```
 
@@ -961,7 +961,8 @@ An Effect match may handle only complete error tags. A value match may also
 handle primitive literal values and array shapes. A record remains unmatchable;
 use field access for it (S3).
 
-A field pattern (P57) may bind a name or contain another pattern, and may name
+A field pattern (P57) may bind a name, contain another pattern, or stand as a bare
+name that binds the field under its own name, and may name
 any subset of a constructor's fields; the rest are ignored (S6). Exhaustiveness
 is per constructor, so leaving a field unbound cannot hide a case.
 

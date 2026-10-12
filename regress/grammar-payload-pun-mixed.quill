@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: grammar-payload-pun-mixed
+-- outcome: ACCEPTED
+-- feature: adt-construction
+-- role: must-compile
+-- note: a pun and a spelled-out field may share one payload and one pattern
+type Shape = | Rect { width: float, height: float }
+tall : (width: float) -> Shape
+tall = width -> Rect { width, height: width * 2.0 }
+height : (shape: Shape) -> float
+height = shape -> match shape {
+  Rect { width, height: h } -> h
+}
+main = ok(height(tall(1.0)))

@@ -982,7 +982,6 @@ func TestArrayPatternFormsThatAreRefused(t *testing.T) {
 		"x=match a{[...]->b}",
 		"x=match a{[b,]x->b}",
 		"x=match a{[,]->b}",
-		"x=match a{Circle{x}->b}",
 		"x=match a{Circle{x:}->b}",
 		"x=match a{1|->b}",
 		"x=match a{-\"s\"->b}",
@@ -1058,7 +1057,7 @@ func TestMalformedPatternDiagnosticsPointAtTheBrokenForm(t *testing.T) {
 	for _, test := range []struct {
 		source, production, token string
 	}{
-		{`x=match a{Circle{x}->b}`, "P57 FieldPattern", "}"},
+		{`x=match a{Circle{x y}->b}`, "P57 FieldPattern", "y"},
 		{`x=match a{Circle{x:}->b}`, "P48 PatternAtom", "}"},
 		{`x=match a{1|->b}`, "P48 PatternAtom", "->"},
 		{`x=match a{-"s"->b}`, "P58 LiteralPattern", `"s"`},
@@ -1622,5 +1621,21 @@ func TestArraySpreadNeedsAnExpression(t *testing.T) {
 	_, diagnostics := syntax.Parse("spread.quill", "value = [...]")
 	if len(diagnostics) != 1 || diagnostics[0].Production != "P52 Array" || !strings.Contains(diagnostics[0].Message, "expression after ...") {
 		t.Fatalf("spread without an expression gave %v", diagnostics)
+	}
+}
+
+func TestPayloadAndPatternFieldsMayPun(t *testing.T) {
+	for _, test := range []struct{ source, want string }{
+		{"x=Rect{width,height:2.0}", "value x=construct(name(Rect),width:name(width),height:float(2.0))"},
+		{"x=match a{Circle{x,y:1}->b}", "value x=match(name(a),Circle{x:x,y:int(1)}:name(b))"},
+	} {
+		file, diagnostics := syntax.Parse("pun.quill", test.source)
+		if len(diagnostics) != 0 {
+			t.Errorf("%s: %v", test.source, diagnostics)
+			continue
+		}
+		if got := describeFile(file); !strings.Contains(got, test.want) {
+			t.Errorf("%s\n got %s\nwant %s", test.source, got, test.want)
+		}
 	}
 }

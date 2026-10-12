@@ -1919,6 +1919,10 @@ func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
 	if err != nil {
 		return PayloadField{}, err
 	}
+	if p.token().Kind == Comma || p.token().Kind == RBrace {
+		value := &Name{ExprInfo: p.info(name.Span.Start, name.Span.End), Text: name.Text, Kind: LowerName}
+		return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
+	}
 	if _, err = p.expect(Colon, "P19a PayloadField"); err != nil {
 		return PayloadField{}, err
 	}
@@ -2453,6 +2457,9 @@ func (p *parser) readPatternField() (PatternField, *Diagnostic) {
 	field, err := p.expect(LowerName, "P57 FieldPattern")
 	if err != nil {
 		return PatternField{}, err
+	}
+	if p.token().Kind == Comma || p.token().Kind == RBrace {
+		return PatternField{Span: p.span(field), Name: field.Text, Binding: p.binding(field)}, nil
 	}
 	if _, err = p.expect(Colon, "P57 FieldPattern"); err != nil {
 		return PatternField{}, err

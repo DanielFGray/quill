@@ -2,7 +2,7 @@
 -- id: geo-d14-try
 -- outcome: REJECTED
 -- phase: parse
--- diagnostic: expected P19a PayloadField
+-- diagnostic: expected P17 ValueDecl
 -- feature: exceptions
 -- role: known-defect
 -- note: geometry D14 — try/catch handler braces are unsupported syntax.
