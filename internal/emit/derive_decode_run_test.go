@@ -75,3 +75,43 @@ console.log(JSON.stringify([
 		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// A named refinement's predicate runs after its base check, so a value of the wrong base
+// type reports the base, and a value of the right base that breaks the predicate reports the
+// refined type with its predicate text. A refinement inside a recursive type reports at the
+// path of its field.
+func TestDerivedDecodeChecksANamedRefinementInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Port = int where p -> p >= 0 and p < 65536
+type Name = string where s -> s != ""
+type Listener = { port: Port, name: Name } derive (Decode)
+type Hop = | End | Next { port: Port, rest: Hop } derive (Decode)
+pub readListener : Unknown -> Result<DecodeError, Listener>
+readListener = u -> Decode.decode(u)
+pub readHop : Unknown -> Result<DecodeError, Hop>
+readHop = u -> Decode.decode(u)
+`)
+	runner := `import * as m from "./program.mjs";
+console.log(JSON.stringify([
+  m.readListener({ port: 80, name: "a" }),
+  m.readListener({ port: 70000, name: "" }),
+  m.readListener({ port: -1, name: "a" }),
+  m.readListener({ port: "x", name: "a" }),
+  m.readHop({ _tag: "Next", port: 70000, rest: { _tag: "End" } }),
+  m.readHop({ _tag: "Next", port: 1, rest: { _tag: "Next", port: 2, rest: { _tag: "End" } } }),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[{"_tag":"Ok","value":{"port":80,"name":"a"}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.port","expected":"Port (p >= 0 and p < 65536)","found":"70000"},{"path":"$.name","expected":"Name (s != \"\")","found":"\"\""}]}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.port","expected":"Port (p >= 0 and p < 65536)","found":"-1"}]}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.port","expected":"int","found":"\"x\""}]}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.port","expected":"Port (p >= 0 and p < 65536)","found":"70000"}]}},` +
+		`{"_tag":"Ok","value":{"_tag":"Next","port":1,"rest":{"_tag":"Next","port":2,"rest":{"_tag":"End"}}}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}

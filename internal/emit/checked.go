@@ -29,14 +29,9 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 		if !isRefined || i >= len(params) {
 			continue
 		}
-		ref, known := e.refinements[refined.Name]
+		ref, known := e.refinedNamespace(refined.Name)
 		if !known {
 			refuse("checked build: %s takes %s, a refined type this module neither declares nor imports, so its predicate is not emitted", bind.Name, refined.Name)
-		}
-		// An imported type's predicate is emitted once, in its declaring module. This
-		// module imports the namespace and calls check, so no predicate text is copied.
-		if ref.Module != e.modulePath {
-			e.valueReferences[checker.DeclarationID{Module: ref.Module, Name: refined.Name}] = true
 		}
 		checks = append(checks, violation(
 			refined.Name+".check("+params[i]+")._tag === \"None\"",

@@ -105,3 +105,18 @@ func TestDerivedDecodeRefusesAGenericType(t *testing.T) {
 type Box<a> = { value: a } derive (Decode)
 `)
 }
+
+// A named refinement is decoded by its own holds, after its base check. The expected text
+// names the type and its predicate, so a failure reads as the rule that broke.
+func TestDerivedDecodeChecksANamedRefinement(t *testing.T) {
+	assertDecoders(t, `import "quill/prelude"
+type Port = int where p -> p >= 0 and p < 65536
+type Listener = { port: Port } derive (Decode)
+pub readListener : Unknown -> Result<DecodeError, Listener>
+readListener = u -> Decode.decode(u)
+`, `const $check1 = ($value2) => ((typeof $value2 === "object" && $value2 !== null && !Array.isArray($value2) && (Number.isSafeInteger($value2.port) && Port.holds($value2.port))));
+const $build3 = ($value2) => ({ port: $value2.port });
+const $collect4 = ($value2, $path5) => ((typeof $value2 === "object" && $value2 !== null && !Array.isArray($value2) ? [...(Number.isSafeInteger($value2.port) ? (Port.holds($value2.port) ? [] : [{ path: $path5 + ".port", expected: "Port (p >= 0 and p < 65536)", found: (JSON.stringify($value2.port) ?? String($value2.port)) }]) : (Number.isSafeInteger($value2.port) ? [] : [{ path: $path5 + ".port", expected: "int", found: (JSON.stringify($value2.port) ?? String($value2.port)) }]))] : [{ path: $path5, expected: "object", found: (JSON.stringify($value2) ?? String($value2)) }]));
+const $decode6 = ($value7) => ($check1($value7) ? { _tag: "Ok", value: $build3($value7) } : { _tag: "Err", cause: { failures: $collect4($value7, "$") } });
+const $dict0 = { decode: $decode6, check: $check1, build: $build3, collect: $collect4 };`)
+}

@@ -64,7 +64,8 @@ type derivation struct {
 // has its own implementation, written or derived, resolves wherever the file declares
 // it. The shapes accepted here are the shapes the walk visits in emit: a primitive, a
 // record, an array, an option, a refinement over an accepted base, and a type with
-// an implementation of the protocol.
+// an implementation of the protocol. Decode accepts only a named refinement among
+// refinements, because its runtime check is the named type's predicate.
 func (c *Checker) validateDerivations(declarations []syntax.Decl) {
 	for _, declaration := range declarations {
 		implementation, ok := declaration.(*syntax.ImplementDecl)
@@ -113,11 +114,11 @@ func (c *Checker) derivationFault(d derivation, path string, t types.Type) strin
 	case types.ShapeArray:
 		return c.derivationFault(d, path, s.Inner)
 	case types.ShapeRefinement:
-		// A decoder that skipped the predicate would state a fact the value does not
-		// hold, so Decode rejects a refined field until refinement checking exists.
-		// Encode writes the base, which is what the refined value is.
-		if d.protocol.Protocol == "Decode" {
-			return path + " is refined; decoding a refinement is rejected until refinement checking arrives in ts-084c54"
+		// Decode runs a named refinement's check, which is its predicate. An inline
+		// refinement has no predicate the decoder can run, so a decoder over it would
+		// skip the fact it states. Encode writes the base, which is what the value is.
+		if _, named := t.(types.Refined); !named && d.protocol.Protocol == "Decode" {
+			return path + " is an inline refinement; decoding one is rejected until its predicate has a runtime form"
 		}
 		return c.derivationFault(d, path, s.Inner)
 	case types.ShapeOption:

@@ -174,10 +174,10 @@ effects established, and it holds the program to it:
    fact that comes from an effect.
 2. **A test whose services are all provided is deterministic, and the checker says
    so** ([determinism by type](#determinism-by-type)).
-3. **A decoder derived from a refined type checks the predicate**, so a value from the
-   outside world enters a refined type only through a check
-   ([derived decoders](#derived-decoders)). A derived Decode rejects a refined type until
-   it checks the predicate.
+3. **A decoder derived from a named refined type checks the predicate**, so a value from
+   the outside world enters a named refined type only through a check
+   ([derived decoders](#derived-decoders)). A derived Decode rejects an inline refinement,
+   whose predicate has no runtime form yet.
 
 These claims hold only where a foreign declaration cannot lie. So the rules for who may
 declare a foreign member, and for which foreign results are checked, are part of this
@@ -646,8 +646,9 @@ that the checker knows to hold at a point in the program.
    The subtype rule lives in one place, _flow_. Every point where a value meets an
    expected type goes through it: an argument, a declared binding type, a branch, a
    field, an element and a result. Flow lets a refined value widen to its base. Any
-   other value enters a refined type only through `R.check`, or where the decider
-   proves the predicate at that point. At run time, a refined value is its base value.
+   other value enters a refined type only through `R.check`, through a derived Decode
+   (which runs the same predicate `R.check` runs), or where the decider proves the predicate
+   at that point. At run time, a refined value is its base value.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.
@@ -1726,16 +1727,19 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   registers it as it registers a written implementation. A field is accepted when it
   is a primitive, a record, an array, an Option that does not nest another, a
   refinement over an accepted base, or a type with an implementation of the protocol.
-  A function, a foreign value and a nested Option are rejected by name. The body of a
+  A function, a foreign value and a nested Option are rejected by name. Decode accepts
+  a named refinement only, and rejects an inline refinement by name, because the decoder
+  runs a named type's predicate and an inline predicate has no runtime form. The body of a
   derived protocol is written by one walk, `Walk` in `internal/emit/derive.go`, which
   each derived protocol supplies with its own visitor. Encode writes a record as a
   plain object, a union as its `_tag` beside its payload fields, a refinement as its
   base, and an Option field as no key for None. Decode writes four functions for each
   type: `check` is a boolean that allocates nothing, `build` runs only where `check`
   holds, `collect` lists every failing path, and `decode` joins them. An absent key,
-  undefined or null decodes to None, and unknown keys are stripped. A derived Decode
-  rejects a refinement until the decoder checks its predicate, because a decoder that
-  skipped the predicate would forge the fact. A derive over a type parameter is refused
+  undefined or null decodes to None, and unknown keys are stripped. A named refinement
+  decodes as its base, then runs the type's `holds` predicate, the same one `check` runs.
+  A failure names the type and its predicate, as `Port (p >= 0 and p < 65536)`. A derive
+  over a type parameter is refused
   for now. The shape of each type comes from
   `types.Describe`, which the checker and the walk both read. The emitter inlines
   primitives, arrays and options where the type is known. A dictionary is called only

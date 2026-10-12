@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: derive-decode-refinement-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: A derived Decode checks a named refinement's predicate after its base: an int range, a string refinement over the built-in vocabulary, and a refinement inside a recursive type. The decoder calls the refined type's own check (design.md#derived-and-automatic-protocols).
+import "quill/prelude"
+
+type Port = int where p -> p >= 0 and p < 65536
+type Name = string where s -> s != ""
+type Listener = { port: Port, name: Name } derive (Decode)
+type Hop = | End | Next { port: Port, rest: Hop } derive (Decode)
+
+readListener : Unknown -> Result<DecodeError, Listener>
+readListener = u -> Decode.decode(u)
+readHop : Unknown -> Result<DecodeError, Hop>
+readHop = u -> Decode.decode(u)

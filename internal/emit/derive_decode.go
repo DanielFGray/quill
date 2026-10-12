@@ -31,6 +31,9 @@ type decoder struct {
 	// dictionary returns the JavaScript name of the Decode dictionary of a declared type.
 	// Its parts are called by reference, so a recursive type does not unfold.
 	dictionary func(t types.Type) string
+	// refinement returns the declaration of a named refined type, whose namespace holds
+	// its predicate.
+	refinement func(name string) checker.Refinement
 }
 
 func (de decoder) Primitive(t types.Type) decoding {
@@ -147,11 +150,32 @@ func (de decoder) Option(element decoding) decoding {
 	}
 }
 
-// Refinement has no decoder. The checker rejects a derived Decode over a refined field, so
-// this is reached only by a defect in the checker.
-func (de decoder) Refinement(_ types.Type, _ decoding) decoding {
-	refuse("derive: Decode of a refinement is not emitted; the checker rejects it first")
-	return decoding{}
+// Refinement decodes a named refined type. A value is valid when its base is valid and the
+// type's predicate holds. The predicate reads the built base, which is the value the refined
+// type holds at run time, and runs only after the base check, so it never sees a value of
+// the wrong base type.
+//
+// This is the one place the compiler mints a refined value from a runtime check. A value
+// that reaches a refined type from outside enters only here, so a decoder never states a
+// fact its predicate does not hold. The checker rejects an inline refinement, so t is named.
+func (de decoder) Refinement(t types.Type, base decoding) decoding {
+	named, ok := t.(types.Refined)
+	if !ok {
+		refuse("derive: Decode of an inline refinement is not emitted; the checker rejects it first")
+	}
+	ref := de.refinement(named.Name)
+	holds := func(v string) string {
+		return named.Name + ".holds(" + base.build(v) + ")"
+	}
+	return decoding{
+		check: func(v string) string { return "(" + base.check(v) + " && " + holds(v) + ")" },
+		build: base.build,
+		collect: func(v, path string) string {
+			expected := named.Name + " (" + ref.Text + ")"
+			return "(" + base.check(v) + " ? (" + holds(v) + " ? [] : " + failure(path, expected, v) + ") : " + base.collect(v, path) + ")"
+		},
+		identity: base.identity,
+	}
 }
 
 func (de decoder) Named(t types.Type) decoding {
@@ -263,6 +287,12 @@ func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation
 	} else {
 		visitor := decoder{fresh: e.fresh, dictionary: func(t types.Type) string {
 			return e.derivedDictionary(checker.PreludeDecodeDeclID, t)
+		}, refinement: func(name string) checker.Refinement {
+			ref, known := e.refinedNamespace(name)
+			if !known {
+				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", name)
+			}
+			return ref
 		}}
 		body = Walk[decoding](implementation.Derived.Shape, visitor)
 	}
