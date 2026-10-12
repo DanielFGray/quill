@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { array, int } from './emitter.js';
+import { array } from './emitter.js';
 
 // The prelude helpers the emitter calls by name. They are compiler conventions
 // rather than part of the runtime's semantic surface, so what is pinned here is
@@ -53,10 +53,4 @@ test('fold over a million elements finishes in constant stack', () => {
   const million = new Array(1000000);
   for (let i = 0; i < million.length; i++) million[i] = i;
   assert.equal(array.fold(million, 0, (a, x) => a + x), 999999 * 1000000 / 2);
-});
-test('int division truncates, the remainder keeps the dividend sign, and neither yields a negative zero', () => {
-  assert.equal(int.div(-7, 2), -3);
-  assert.equal(int.rem(-7, 2), -1);
-  assert.ok(Object.is(int.div(-1, 2), 0));
-  assert.ok(Object.is(int.rem(-2, 2), 0));
 });

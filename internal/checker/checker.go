@@ -73,6 +73,8 @@ const (
 	ErrIntrinsic
 	AcquireReleaseIntrinsic
 	ExpectIntrinsic
+	DivIntrinsic
+	RemIntrinsic
 )
 
 const coreModule = "<core>"
@@ -83,11 +85,12 @@ var (
 	coreProof          = DeclarationID{Module: coreModule, Name: "proof"}
 	coreAcquireRelease = DeclarationID{Module: coreModule, Name: "acquireRelease"}
 	coreExpect         = DeclarationID{Module: coreModule, Name: "expect"}
+	coreDiv            = DeclarationID{Module: coreModule, Name: "div"}
+	coreRem            = DeclarationID{Module: coreModule, Name: "rem"}
 )
 
 var (
 	CoreArrayDeclarationID = DeclarationID{Module: coreModule, Name: "Array"}
-	CoreIntDeclarationID   = DeclarationID{Module: coreModule, Name: "Int"}
 	CoreMapDeclarationID   = DeclarationID{Module: coreModule, Name: "Map"}
 	CoreRefDeclarationID   = DeclarationID{Module: coreModule, Name: "Ref"}
 	CoreSeqDeclarationID   = DeclarationID{Module: coreModule, Name: "Seq"}
@@ -3975,6 +3978,10 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 		return ErrIntrinsic
 	case coreAcquireRelease:
 		return AcquireReleaseIntrinsic
+	case coreDiv:
+		return DivIntrinsic
+	case coreRem:
+		return RemIntrinsic
 	default:
 		return NoIntrinsic
 	}

@@ -36,14 +36,6 @@ const array = {
   at: (xs, i) => xs[i],
 };
 
-// The int namespace, for Int.div and Int.rem used as values. A call emits the
-// same expression inline. The added 0 turns a negative zero into 0, so no int
-// observes a zero's sign (design.md#int-division).
-const int = {
-  div: (a, b) => Math.trunc(a / b) + 0,
-  rem: (a, b) => (a % b) + 0,
-};
-
 // fromNullable is the one conversion the boundary performs on a value: a
 // declared Option<a> reads a host answer that may be null or undefined, and
 // Quill's Option is a tagged node rather than a nullable value (design.md#nullable-option). Every
@@ -53,4 +45,4 @@ function fromNullable(value) {
   return value === null || value === undefined ? { _tag: "None" } : { _tag: "Some", value };
 }
 
-export { option, array, int, fromNullable };
+export { option, array, fromNullable };

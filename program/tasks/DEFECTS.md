@@ -122,7 +122,7 @@ Find each task's state with `prog show <id>`.
 ### D14 — String ordering
 
 - **Written:** `day > today` on two IsoDates, `Array.sortUnique` over days, and
-  `key.sequence >= " "`. Remainder is now `Int.rem` (design.md#int-division).
+  `key.sequence >= " "`. Remainder is now `rem` (design.md#int-division).
 - **Task:** ts-0150ba, which decides a named string comparison.
 
 ### D15 — Annotated binds

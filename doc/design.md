@@ -1582,15 +1582,15 @@ payload and a field pattern pun the same way: `PostNotFound { id }` builds
 
 ### Int division and remainder
 
-`Int.div(a, b)` and `Int.rem(a, b)` follow JavaScript, because Quill runs there: the
-quotient truncates toward zero (`Int.div(-7, 2)` is `-3`), and the remainder takes the
-dividend's sign (`Int.rem(-7, 2)` is `-1`). Each requires `b != 0`, since a zero
+`div(a, b)` and `rem(a, b)` are core functions that follow JavaScript, because Quill runs there: the
+quotient truncates toward zero (`div(-7, 2)` is `-3`), and the remainder takes the
+dividend's sign (`rem(-7, 2)` is `-1`). Each requires `b != 0`, since a zero
 divisor gives NaN or Infinity and leaves the [int contract](#numbers-and-conditions).
 The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
 returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may show a zero's
 sign. They are named functions, not operators, so the grammar and the operator table
-do not change, and `/` stays float-only. The decider treats a result as an opaque
-term. Strings compare by a named function, not by `<` (proposed, ts-0150ba).
+do not change, and `/` stays float-only. Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
+term. Strings compare through the `Ord` protocol (ts-fc1ff3), not through a separate function.
 
 <a id="numbers-and-conditions"></a>
 

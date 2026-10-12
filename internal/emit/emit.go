@@ -281,7 +281,6 @@ func (e *emitter) localName(name string) string {
 var emitterAlias = map[string]string{
 	"Option": "option",
 	"Array":  "array",
-	"Int":    "int",
 }
 
 // use records a reference to a runtime name and returns it.
@@ -2234,9 +2233,6 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 				values := e.callArgs(args, stmts)
 				return e.parenthesize(values[0]) + "[" + values[1] + "]"
 			}
-			if base.Declaration == checker.CoreIntDeclarationID && len(args) == 2 {
-				return e.intCall(selected.Field, e.callArgs(args, stmts))
-			}
 			if base.Declaration == checker.CoreRefDeclarationID {
 				if text, ok := e.refCall(selected.Field, args, stmts); ok {
 					return text
@@ -2328,6 +2324,11 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 			values := e.callArgs(args, stmts)
 			return e.use("AcquireRelease") + "(" + values[0] + ", " + values[1] + ")", true
 		}
+	case checker.DivIntrinsic, checker.RemIntrinsic:
+		if len(args) == 2 {
+			values := e.callArgs(args, stmts)
+			return intExpression(intrinsic, e.parenthesize(values[0]), e.parenthesize(values[1])), true
+		}
 	case checker.ExpectIntrinsic:
 		// args are the condition and its message (S25). The failure is the
 		// ExpectFailed case of the error row, shaped as every tagged error is.
@@ -2338,6 +2339,16 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 		}
 	}
 	return "", false
+}
+
+// intExpression is div or rem as JavaScript computes it. The added 0 turns a
+// negative zero (-1 / 2 truncated, or -2 % 2) into 0, so no int observes a zero's
+// sign (design.md#int-division).
+func intExpression(intrinsic checker.Intrinsic, a, b string) string {
+	if intrinsic == checker.DivIntrinsic {
+		return "(Math.trunc(" + a + " / " + b + ") + 0)"
+	}
+	return "(" + a + " % " + b + " + 0)"
 }
 
 func title(name string) string {
@@ -2397,18 +2408,6 @@ func (e *emitter) refCall(field string, args []checker.Expr, stmts *[]string) (s
 	}
 	values := e.callArgs(args, stmts)
 	return e.use(runtimeFunction) + "(" + strings.Join(values, ", ") + ")", true
-}
-
-// intCall emits Int.div and Int.rem inline, as JavaScript computes them. The added
-// 0 turns a negative zero (for example -1 / 2 truncated, or -2 % 2) into 0, so no
-// int observes a zero's sign (design.md#int-division).
-func (e *emitter) intCall(field string, values []string) string {
-	operator := map[string]string{"div": "/", "rem": "%"}[field]
-	a, b := e.parenthesize(values[0]), e.parenthesize(values[1])
-	if field == "div" {
-		return "(Math.trunc(" + a + " / " + b + ") + 0)"
-	}
-	return "(" + a + " " + operator + " " + b + " + 0)"
 }
 
 // mapCall emits a Map operation selected off the Map namespace. Map.new is a
@@ -2958,8 +2957,6 @@ func (e *emitter) name(n *checker.Name) string {
 		return e.useEmitter("option", "Option")
 	case checker.CoreArrayDeclarationID:
 		return e.useEmitter("array", "Array")
-	case checker.CoreIntDeclarationID:
-		return e.useEmitter("int", "Int")
 	case checker.CoreTrueDeclarationID, checker.CoreFalseDeclarationID:
 		return n.Text
 	}
@@ -2971,6 +2968,8 @@ func (e *emitter) name(n *checker.Name) string {
 		return "($v) => " + e.use("Fail") + "($v)"
 	case checker.AcquireReleaseIntrinsic:
 		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)"
+	case checker.DivIntrinsic, checker.RemIntrinsic:
+		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b")
 	}
 	if e.locals[n.Text] {
 		return e.applyNameDictionaries(e.localName(n.Text), n.Info().Dictionaries, n.Info().Type)

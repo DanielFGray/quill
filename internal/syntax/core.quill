@@ -10,11 +10,9 @@ import foreign js global {
   },
   -- Division and remainder follow JavaScript (the quotient truncates toward zero and
   -- the remainder takes the dividend's sign), and a zero divisor is refused because
-  -- it would leave int (design.md#int-division).
-  Int : {
-    div: (a: int, b: int) -> int requires b != 0,
-    rem: (a: int, b: int) -> int requires b != 0
-  },
+  -- it would leave int (design.md#int-division). The emitter inlines both.
+  div : (a: int, b: int) -> int requires b != 0,
+  rem : (a: int, b: int) -> int requires b != 0,
   -- Seq is a lazy range; the compiler lowers its only consumer, fold, to a loop.
   Seq : { fold: (Seq<a>, b, (b, a) -> b) -> b },
   ok : a -> Effect<{}, never, a>,
