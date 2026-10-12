@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: derive-decode-refinement-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: decoding a refinement is rejected
+-- feature: protocols
+-- role: must-reject
+-- note: A derived Decode over a refined field is rejected. A decoder that skipped the predicate would state a fact the value does not hold (design.md#derived-decoders). Encode of the same field is accepted.
+import "quill/prelude"
+
+type Port = int where p -> p >= 0 and p < 65536
+type Listener = { port: Port } derive (Decode)

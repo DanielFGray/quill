@@ -130,7 +130,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 		for _, declaration := range files[path].Declarations {
 			implementation, ok := declaration.(*syntax.ImplementDecl)
-			if !ok {
+			if !ok || (implementation.DerivedFrom != nil && !c.derivesProtocol(implementation)) {
 				continue
 			}
 			info, valid := c.implementationInfo(implementation)

@@ -1,0 +1,291 @@
+package emit
+
+import (
+	"strconv"
+	"strings"
+
+	"quill/internal/checker"
+	"quill/internal/types"
+)
+
+// decoding is the Decode visitor's result for one type. Each part is JavaScript text over
+// the expression of a value, so a derived decoder is a few expressions and no binding
+// for an intermediate value.
+type decoding struct {
+	// check is a boolean expression: the value is a valid instance of the type. It builds
+	// nothing, so a valid value takes the fast path without allocating.
+	check func(v string) string
+	// build is the decoded value. It is evaluated only where check holds.
+	build func(v string) string
+	// collect is an array expression with a DecodeFailure for each failing path under the
+	// value v, at path. It is empty where check holds.
+	collect func(v, path string) string
+	// identity says build returns v unchanged, so an array of these needs no copy.
+	identity bool
+}
+
+// decoder is the Decode visitor. It writes each shape as a check, a build and a collect.
+type decoder struct {
+	// fresh returns a name that no other binding in the module uses.
+	fresh func(base string) string
+	// dictionary returns the JavaScript name of the Decode dictionary of a declared type.
+	// Its parts are called by reference, so a recursive type does not unfold.
+	dictionary func(t types.Type) string
+}
+
+func (de decoder) Primitive(t types.Type) decoding {
+	switch {
+	case types.Equal(t, types.Int):
+		return leafDecoding("int", func(v string) string { return "Number.isSafeInteger(" + v + ")" })
+	case types.Equal(t, types.Float):
+		return leafDecoding("float", func(v string) string { return "Number.isFinite(" + v + ")" })
+	case types.Equal(t, types.String):
+		return leafDecoding("string", func(v string) string { return "typeof " + v + " === \"string\"" })
+	case types.Equal(t, types.Bool):
+		return leafDecoding("bool", func(v string) string { return "typeof " + v + " === \"boolean\"" })
+	case types.Equal(t, types.Unit):
+		return leafDecoding("unit", func(v string) string { return v + " === null" })
+	}
+	refuse("derive: Decode has no wire form for %s", types.Print(t))
+	return decoding{}
+}
+
+func (de decoder) Record(fields []Field[decoding]) decoding {
+	return decoding{
+		check: func(v string) string {
+			conditions := []string{objectTest(v)}
+			for _, field := range fields {
+				conditions = append(conditions, field.Value.check(v+"."+field.Name))
+			}
+			return "(" + strings.Join(conditions, " && ") + ")"
+		},
+		build: func(v string) string {
+			return objectLiteral(fieldBuilds(fields, v))
+		},
+		collect: func(v, path string) string {
+			return "(" + objectTest(v) + " ? [" + strings.Join(fieldCollects(fields, v, path), ", ") + "] : " + failure(path, "object", v) + ")"
+		},
+	}
+}
+
+// Union decodes by the tag. The check and the build test each constructor's tag in
+// turn. The collect also names the expected tags, when no constructor matches.
+func (de decoder) Union(constructors []Constructor[decoding]) decoding {
+	return decoding{
+		check: func(v string) string {
+			chain := "false"
+			for i := len(constructors) - 1; i >= 0; i-- {
+				constructor := constructors[i]
+				chain = v + "._tag === " + strconv.Quote(constructor.Name) + " ? " + payloadCheck(constructor.Fields, v) + " : " + chain
+			}
+			return "(" + taggedTest(v) + " && (" + chain + "))"
+		},
+		build: func(v string) string {
+			var b strings.Builder
+			last := len(constructors) - 1
+			for i, constructor := range constructors {
+				entries := append([]string{"_tag: " + strconv.Quote(constructor.Name)}, fieldBuilds(constructor.Fields, v)...)
+				literal := objectLiteral(entries)
+				if i == last {
+					// A checked value is one of the constructors, so the last one needs no test.
+					b.WriteString(literal)
+					break
+				}
+				b.WriteString(v + "._tag === " + strconv.Quote(constructor.Name) + " ? " + literal + " : ")
+			}
+			return "(" + b.String() + ")"
+		},
+		collect: func(v, path string) string {
+			var b strings.Builder
+			b.WriteString("(!(" + taggedTest(v) + ") ? " + failure(path, "object", v) + " : ")
+			names := make([]string, len(constructors))
+			for i, constructor := range constructors {
+				names[i] = strconv.Quote(constructor.Name)
+				b.WriteString(v + "._tag === " + names[i] + " ? [" + strings.Join(fieldCollects(constructor.Fields, v, path), ", ") + "] : ")
+			}
+			b.WriteString(failure(path, "one of "+strings.Join(names, ", "), v+"._tag") + ")")
+			return b.String()
+		},
+	}
+}
+
+func (de decoder) Array(element decoding) decoding {
+	return decoding{
+		check: func(v string) string {
+			item := de.fresh("item")
+			return "(Array.isArray(" + v + ") && " + v + ".every((" + item + ") => (" + element.check(item) + ")))"
+		},
+		build: func(v string) string {
+			if element.identity {
+				return v
+			}
+			item := de.fresh("item")
+			return v + ".map((" + item + ") => (" + element.build(item) + "))"
+		},
+		collect: func(v, path string) string {
+			item, index := de.fresh("item"), de.fresh("index")
+			return "(!Array.isArray(" + v + ") ? " + failure(path, "array", v) + " : " +
+				v + ".flatMap((" + item + ", " + index + ") => (" + element.collect(item, indexPath(path, index)) + ")))"
+		},
+	}
+}
+
+// Option reads an absent key, undefined and null as None, which is how Encode writes
+// None in a field. Any other value is Some of its element.
+func (de decoder) Option(element decoding) decoding {
+	return decoding{
+		check: func(v string) string {
+			return "(" + v + " == null || (" + element.check(v) + "))"
+		},
+		build: func(v string) string {
+			return "(" + v + " == null ? { _tag: \"None\" } : " +
+				objectLiteral([]string{"_tag: \"Some\"", "value: " + element.build(v)}) + ")"
+		},
+		collect: func(v, path string) string {
+			return "(" + v + " == null ? [] : " + element.collect(v, path) + ")"
+		},
+	}
+}
+
+// Refinement has no decoder. The checker rejects a derived Decode over a refined field, so
+// this is reached only by a defect in the checker.
+func (de decoder) Refinement(_ types.Type, _ decoding) decoding {
+	refuse("derive: Decode of a refinement is not emitted; the checker rejects it first")
+	return decoding{}
+}
+
+func (de decoder) Named(t types.Type) decoding {
+	dictionary := de.dictionary(t)
+	return decoding{
+		check: func(v string) string { return dictionary + ".check(" + v + ")" },
+		build: func(v string) string { return dictionary + ".build(" + v + ")" },
+		collect: func(v, path string) string {
+			return dictionary + ".collect(" + v + ", " + path + ")"
+		},
+	}
+}
+
+// leafDecoding is a primitive: test is its check, and the value is its own decoded form.
+func leafDecoding(expected string, test func(v string) string) decoding {
+	return decoding{
+		check: test,
+		build: func(v string) string { return v },
+		collect: func(v, path string) string {
+			return "(" + test(v) + " ? [] : " + failure(path, expected, v) + ")"
+		},
+		identity: true,
+	}
+}
+
+// enumerationDecoding is a type whose constructors carry no payload. Its value is the
+// constructor's name at run time, so the check compares the string.
+func enumerationDecoding(shape types.Type) decoding {
+	var names []string
+	for _, constructor := range types.Describe(shape).Cases {
+		names = append(names, strconv.Quote(constructor.Label))
+	}
+	return leafDecoding("one of "+strings.Join(names, ", "), func(v string) string {
+		tests := make([]string, len(names))
+		for i, name := range names {
+			tests[i] = v + " === " + name
+		}
+		return "(" + strings.Join(tests, " || ") + ")"
+	})
+}
+
+// failure is the DecodeFailure of the value v at path. JSON.stringify gives the found form
+// of a value, and String covers undefined, which has no JSON form.
+func failure(path, expected, v string) string {
+	found := "(JSON.stringify(" + v + ") ?? String(" + v + "))"
+	return "[{ path: " + path + ", expected: " + strconv.Quote(expected) + ", found: " + found + " }]"
+}
+
+// objectTest is true for a record: a non-null object that is not an array.
+func objectTest(v string) string {
+	return "typeof " + v + " === \"object\" && " + v + " !== null && !Array.isArray(" + v + ")"
+}
+
+// taggedTest is true for a union value: a non-null object. The tag is tested after it.
+func taggedTest(v string) string {
+	return "typeof " + v + " === \"object\" && " + v + " !== null"
+}
+
+// payloadCheck is the check of a constructor's payload fields, read from the value itself.
+// A constructor with no payload holds for any value that has its tag.
+func payloadCheck(fields []Field[decoding], v string) string {
+	if len(fields) == 0 {
+		return "true"
+	}
+	conditions := make([]string, len(fields))
+	for i, field := range fields {
+		conditions[i] = field.Value.check(v + "." + field.Name)
+	}
+	return "(" + strings.Join(conditions, " && ") + ")"
+}
+
+// fieldBuilds writes the entry of each field of the decoded object of v.
+func fieldBuilds(fields []Field[decoding], v string) []string {
+	entries := make([]string, len(fields))
+	for i, field := range fields {
+		entries[i] = field.Name + ": " + field.Value.build(v+"."+field.Name)
+	}
+	return entries
+}
+
+// fieldCollects writes the failures of each field of v, spread into one array. A field's
+// path extends the path of the value it is read from.
+func fieldCollects(fields []Field[decoding], v, path string) []string {
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		parts[i] = "..." + field.Value.collect(v+"."+field.Name, keyPath(path, field.Name))
+	}
+	return parts
+}
+
+// keyPath is the path of a field of the value at path.
+func keyPath(path, key string) string {
+	return path + " + " + strconv.Quote("."+key)
+}
+
+// indexPath is the path of an element of the array at path. index is a JavaScript name.
+func indexPath(path, index string) string {
+	return path + " + \"[\" + " + index + " + \"]\""
+}
+
+// emitDerivedDecode writes the Decode dictionary of a derived type. decode runs the fast
+// path, and on failure the collecting path. check, build and collect are the parts a type
+// that names this one calls, so they are on the dictionary too.
+func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation, name string) {
+	refuseGenericDerivation(implementation)
+	var body decoding
+	if implementation.Derived.Representation == checker.StringLiteral {
+		body = enumerationDecoding(implementation.Derived.Shape)
+	} else {
+		visitor := decoder{fresh: e.fresh, dictionary: func(t types.Type) string {
+			return e.derivedDictionary(checker.PreludeDecodeDeclID, t)
+		}}
+		body = Walk[decoding](implementation.Derived.Shape, visitor)
+	}
+	value, path := e.fresh("value"), e.fresh("path")
+	check, build, collect := e.fresh("check"), e.fresh("build"), e.fresh("collect")
+	e.f("const %s = (%s) => (%s);\n", check, value, body.check(value))
+	e.f("const %s = (%s) => (%s);\n", build, value, body.build(value))
+	e.f("const %s = (%s, %s) => (%s);\n", collect, value, path, body.collect(value, path))
+	decodeValue, decode := e.fresh("value"), e.fresh("decode")
+	e.f("const %s = (%s) => (%s(%s) ? { _tag: \"Ok\", value: %s(%s) } : { _tag: \"Err\", cause: { failures: %s(%s, \"$\") } });\n",
+		decode, decodeValue, check, decodeValue, build, decodeValue, collect, decodeValue)
+	e.f("const %s = { decode: %s, check: %s, build: %s, collect: %s };\n", name, decode, check, build, collect)
+	e.f("export { %s as %s };\n", name, dictionaryExportName(implementation.Module, implementation.Key))
+}
+
+// writeDecodeAdapters writes check, build and collect for a hand-written Decode dictionary,
+// over its decode. A written decoder reports its failures from the root path "$", and
+// collect re-roots them at the path of the value it decodes.
+func (e *emitter) writeDecodeAdapters(name string) {
+	value, path := e.fresh("value"), e.fresh("path")
+	result, reason := e.fresh("result"), e.fresh("failure")
+	e.f(" check: (%s) => (%s.decode(%s)._tag === \"Ok\"),", value, name, value)
+	e.f(" build: (%s) => (%s.decode(%s).value),", value, name, value)
+	e.f(" collect: (%s, %s) => ((%s) => (%s._tag === \"Ok\" ? [] : %s.cause.failures.map((%s) => ({ path: %s + %s.path.slice(1), expected: %s.expected, found: %s.found }))))(%s.decode(%s)),",
+		value, path, result, result, result, reason, path, reason, reason, reason, name, value)
+}

@@ -78,6 +78,10 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !ok {
 			continue
 		}
+		if implementation.DerivedFrom != nil && !c.derivesProtocol(implementation) {
+			c.report(implementation.Span, implementation.Protocol, "derive: cannot derive "+implementation.Protocol+"; only the prelude's Decode and Encode derive", nil, nil)
+			continue
+		}
 		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
 		if !exists {
 			c.report(implementation.Span, implementation.Protocol, c.unboundMessage(implementation.Protocol, "protocol: unknown protocol"), nil, nil)
@@ -160,11 +164,13 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			}
 		}
 		for _, method := range protocol.declaration.Methods {
-			if !provided[method.Name] {
+			// A derived body is the emitter's walk, so the programmer provides no method.
+			if !provided[method.Name] && implementation.DerivedFrom == nil {
 				c.report(implementation.Span, method.Name, "protocol: missing implementation method", nil, nil)
 			}
 		}
 	}
+	c.validateDerivations(declarations)
 	c.validateSuperclassImplementations(declarations)
 }
 
@@ -570,6 +576,9 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 			continue
 		}
 		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context}
+		if implementation.DerivedFrom != nil {
+			checkedImplementation.Derived = c.derivedShape(implementation.DerivedFrom)
+		}
 		for _, superclass := range c.implementationSuperclassPredicates(registered) {
 			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
 		}

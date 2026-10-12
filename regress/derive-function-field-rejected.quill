@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: derive-function-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: holds a function
+-- feature: protocols
+-- role: must-reject
+-- note: A function has no wire form, so a record that holds one cannot derive Decode. The diagnostic names the field.
+import "quill/prelude"
+
+type Handler = { run: int -> int } derive (Decode)

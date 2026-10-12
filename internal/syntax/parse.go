@@ -54,6 +54,11 @@ func parse(name, source string, reserved map[string][]types.Param) (*File, []Dia
 		}
 		anchor = start.pos
 		file.Declarations = append(file.Declarations, decl)
+		if declared, ok := decl.(*TypeDecl); ok {
+			for _, derived := range declared.Derives {
+				file.Declarations = append(file.Declarations, derived)
+			}
+		}
 	}
 	p.checkAnnotations()
 	file.Unions = p.unions
@@ -294,6 +299,10 @@ const testKeyword = "test"
 
 // rejectsKeyword is the word P17f reads, read the same way as testKeyword.
 const rejectsKeyword = "rejects"
+
+// deriveKeyword is the word P14j reads. It is a LowerName everywhere else, and a `(`
+// after it is what makes it a clause, so no declaration that begins `derive (` is lost.
+const deriveKeyword = "derive"
 
 const (
 	foreignKeyword  = "foreign"
@@ -789,12 +798,15 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		span := p.span(start)
-		if public {
-			span.Start = pubTok.Span.Start
+		declared := &TypeDecl{Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{{Span: name.Span, Name: name.Text, Fields: fields}}}
+		if err := p.readDerives(declared); err != nil {
+			return nil, err
 		}
-		constructor := Constructor{Span: name.Span, Name: name.Text, Fields: fields}
-		return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{constructor}}, nil
+		declared.Span = p.span(start)
+		if public {
+			declared.Span.Start = pubTok.Span.Start
+		}
+		return declared, nil
 	}
 	if p.token().Kind != Pipe && !(p.token().Kind == UpperName && p.peek(1).Kind == LBrace) {
 		// A refined type declaration: `type Port = int where p -> p >= 0`. The
@@ -858,11 +870,53 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if omittedPipe && p.token().Kind == Where {
 		return nil, p.fail("P14 TypeDecl", "a refinement needs a simple base type, not a constructor with fields")
 	}
-	span := p.span(start)
-	if public {
-		span.Start = pubTok.Span.Start
+	declared := &TypeDecl{Public: public, Name: name.Text, Params: params, Constructors: constructors}
+	if err := p.readDerives(declared); err != nil {
+		return nil, err
 	}
-	return &TypeDecl{Span: span, Public: public, Name: name.Text, Params: params, Constructors: constructors}, nil
+	declared.Span = p.span(start)
+	if public {
+		declared.Span.Start = pubTok.Span.Start
+	}
+	return declared, nil
+}
+
+// readDerives reads the optional P14j clause after a type's constructors and sets
+// declared.Derives to one implementation per protocol it names. Each has the
+// head the declaration gives its own type, and a context that holds the protocol
+// for every type parameter, so a derived implementation over `Box<a>` assumes
+// Decode<a> for the fields that hold a. A clause with no `(` after `derive` is no
+// clause: the next declaration may begin with a LowerName.
+func (p *parser) readDerives(declared *TypeDecl) *Diagnostic {
+	if p.token().Kind != LowerName || p.token().Text != deriveKeyword || p.peek(1).Kind != LParen {
+		return nil
+	}
+	p.pos++
+	if _, err := p.expect(LParen, "P14j DeriveClause"); err != nil {
+		return err
+	}
+	var params []types.Type
+	for _, param := range declared.Params {
+		params = append(params, p.annotationVar(param.Name))
+	}
+	head := types.Apply{Con: types.NewCon(declared.Name, declared.Params...), Args: params}
+	for {
+		protocol, err := p.expect(UpperName, "P14j DeriveClause")
+		if err != nil {
+			return err
+		}
+		var context []ProtocolConstraint
+		for _, param := range params {
+			context = append(context, ProtocolConstraint{Span: p.span(protocol), Protocol: protocol.Text, Args: []types.Type{param}})
+		}
+		declared.Derives = append(declared.Derives, &ImplementDecl{Span: p.span(protocol), Context: context,
+			Protocol: protocol.Text, Args: []types.Type{head}, DerivedFrom: declared})
+		if !p.match(Comma) || p.token().Kind == RParen {
+			break
+		}
+	}
+	_, err := p.expect(RParen, "P14j DeriveClause")
+	return err
 }
 
 // readAliasDecl reads P14i. `alias` names either a type (`alias Name<a> = Type`, an

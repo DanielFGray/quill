@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: derive-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: A derive clause registers Decode and Encode for a record, a tagged union, an array, an option and a nested type. Outer names Inner before Inner is declared, so the field checks run after every implementation is registered. Each annotated wrapper resolves its implementation through Decode.decode or Encode.encode.
+import "quill/prelude"
+
+type Outer = { inner: Inner, tags: Array<Inner> } derive (Decode, Encode)
+type Inner = { n: int, label: Option<string> } derive (Decode, Encode)
+type Shape = | Circle { radius: int } | Empty derive (Decode, Encode)
+
+readOuter : Unknown -> Result<DecodeError, Outer>
+readOuter = u -> Decode.decode(u)
+writeOuter : Outer -> Unknown
+writeOuter = o -> Encode.encode(o)
+readShape : Unknown -> Result<DecodeError, Shape>
+readShape = u -> Decode.decode(u)
+writeShape : Shape -> Unknown
+writeShape = s -> Encode.encode(s)

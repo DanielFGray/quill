@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: derive-unknown-protocol-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cannot derive Show
+-- feature: protocols
+-- role: must-reject
+-- note: Only the prelude's Decode and Encode derive. Show is named but not derivable, so the clause is refused before the name is looked up.
+import "quill/prelude"
+
+type Flag = | On | Off derive (Show)

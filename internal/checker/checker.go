@@ -97,6 +97,8 @@ var (
 	CoreTrueDeclarationID  = DeclarationID{Module: coreModule, Name: "true"}
 	CoreFalseDeclarationID = DeclarationID{Module: coreModule, Name: "false"}
 	PreludeOptionDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
+	PreludeEncodeDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Encode"}
+	PreludeDecodeDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Decode"}
 )
 
 type Literal struct {
@@ -323,6 +325,19 @@ type CheckedImplementation struct {
 	Context      []types.Predicate
 	Superclasses []DictionaryArgument
 	Methods      []CheckedMethod
+	// Derived is set when a derive clause wrote this implementation. Methods is then
+	// empty, and the emitter's walk writes the body from Derived. Nil for a written
+	// implementation.
+	Derived *Derivation
+}
+
+// Derivation is the declared type that a derived implementation's body is written from.
+type Derivation struct {
+	// Representation is how the declared type's values look at run time.
+	Representation Representation
+	// Shape is the declared type as types.Describe reads it: the record of its fields
+	// for a PlainObject, and otherwise the row of its constructors.
+	Shape types.Type
 }
 
 type CheckedMethod struct {

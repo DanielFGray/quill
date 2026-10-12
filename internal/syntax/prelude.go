@@ -24,7 +24,7 @@ pub protocol Encode<a> { encode: a -> Unknown }
 
 // PreludePath is the import path of the prelude module. No file has this name:
 // the compiler supplies the module from preludeSource (design.md#prelude-module).
-const PreludePath = "quill/prelude"
+const PreludePath = types.PreludeModule
 
 // Core returns the fixed declarations that every module receives from core.quill.
 // The embedded sources are parsed under these names, so a span names its file.

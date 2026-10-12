@@ -16,7 +16,7 @@ the design record, `doc/design.md`.
 
 A quoted word followed by `~` is a contextual word: the grammar reads it as a
 keyword where it stands, and it is also a LowerName everywhere a LowerName is
-allowed. `"test"~` and `"rejects"~` are the only ones. The mark is for the test
+allowed. `"test"~`, `"rejects"~` and `"derive"~` are the only ones. The mark is for the test
 harness, which must not treat a valid name as an invalid input.
 
 Production numbers are stable labels, not reading order. The lexical block is
@@ -259,9 +259,11 @@ P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | Alias
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
-                    ( BracedFields | "|" Constructor { "|" Constructor }
-                    | UpperName BracedFields { "|" Constructor } | RefinedDecl )
+                    ( ( BracedFields | "|" Constructor { "|" Constructor }
+                    | UpperName BracedFields { "|" Constructor } ) [ DeriveClause ]
+                    | RefinedDecl )
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
+P14j DeriveClause  ::= "derive"~ "(" UpperName { "," UpperName } [ "," ] ")"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
 P14c ImplementDecl ::= "implement" [ ProtocolConstraint { "," ProtocolConstraint } "=>" ]
@@ -1864,3 +1866,42 @@ Every existing declaration keeps its derivation. Section 3's P12 gains one
 alternative, and no existing witness reaches it. The form has no `pub` variant and
 no recursive alternative, so the oracle in `internal/syntax/grammar_oracle_test.go`
 finds no new ambiguity with P17, P17a or P17e.
+
+## 21. Derivation record: the `derive` clause
+
+Checked before applying P14j, against the grammar as it stood. The form is
+`type T<a> = ... derive (Decode, Encode)`: a trailing clause on a type declaration
+whose body is a braced record or a constructor list. Its first two tokens are the
+LowerName `derive` and `(`, and nothing else follows the declaration body but
+the next declaration.
+
+**Two tokens decide it.** P12 starts a declaration with `pub`, `import`, `service`,
+`protocol`, `implement`, `type`, `alias`, `error`, `main`, `let`, or a LowerName.
+A LowerName that starts P17, P17a or P17c is followed by `=`, `:` or `let`. A
+LowerName followed by `(` starts no declaration, because `(` appears in P17a only
+after the `:` of an Annotation. So `derive (` cannot begin a declaration, and the
+clause cannot take a declaration's first token.
+
+**The clause follows a body with no separator.** The body of P14 ends at a `}` or at
+a Constructor, and no production continues either with a LowerName. The grammar has
+no separator between a declaration and the next one, so the clause adds no
+ambiguity with P12.
+
+**Refined types take no clause.** P14's RefinedDecl alternative is outside the
+bracket that holds P14j. A refined type's decoder is written from its predicate and
+base (design.md#derived-decoders), so the grammar gives it no derive form.
+
+### Why `derive` is marked `"derive"~`
+
+`derive` is a LowerName wherever a name is allowed: `derive = 1` and `derive : int`
+are valid. Without the mark, the grammar would present `derive` as reserved, and the
+oracle would reject those declarations. The parser reads the word as a clause only
+when a `(` follows it; the mark is read by the test harness only.
+
+### What this does not break
+
+Every existing declaration keeps its derivation. P14 gains one optional suffix on
+its non-refined alternatives, and P12 gains no alternative. No witness that
+reaches P14 without the word `derive` changes its derivation. The oracle in
+`internal/syntax/grammar_oracle_test.go` finds no new ambiguity with P17, P17a or
+P17c.

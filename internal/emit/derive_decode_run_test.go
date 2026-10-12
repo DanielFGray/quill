@@ -1,0 +1,77 @@
+package emit
+
+import "testing"
+
+// The derived decoders run in Node. A valid nested payload decodes, with an unknown key
+// stripped and an absent and a null Option read as None. A payload with three errors
+// reports each one with its path. Each derived encoder's output decodes back to the same
+// value. A field whose type has a hand-written decoder reads it through the adapters.
+func TestDerivedDecodeRunsInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Inner = { n: int, label: Option<string> } derive (Decode, Encode)
+type Shape = | Circle { radius: int } | Empty derive (Decode, Encode)
+type Outer = { inner: Inner, tags: Array<Inner>, shape: Shape } derive (Decode, Encode)
+type List = | Nil | Cons { head: int, tail: List } derive (Decode, Encode)
+type Flag = | On | Off derive (Decode, Encode)
+type Stamp = | Fixed | Other
+implement Decode<Stamp> {
+  decode = u -> Ok { value: Fixed }
+}
+type Refused = | Nope
+implement Decode<Refused> {
+  decode = u -> Err { cause: DecodeFailed { failures: [FailedAt { path: "$", expected: "Refused", found: "other" }] } }
+}
+type Gate = { stamp: Stamp } derive (Decode)
+type Closed = { refused: Refused } derive (Decode)
+pub readOuter : Unknown -> Result<DecodeError, Outer>
+readOuter = u -> Decode.decode(u)
+pub writeOuter : Outer -> Unknown
+writeOuter = o -> Encode.encode(o)
+pub readList : Unknown -> Result<DecodeError, List>
+readList = u -> Decode.decode(u)
+pub writeList : List -> Unknown
+writeList = l -> Encode.encode(l)
+pub readFlag : Unknown -> Result<DecodeError, Flag>
+readFlag = u -> Decode.decode(u)
+pub writeFlag : Flag -> Unknown
+writeFlag = f -> Encode.encode(f)
+pub readGate : Unknown -> Result<DecodeError, Gate>
+readGate = u -> Decode.decode(u)
+pub readClosed : Unknown -> Result<DecodeError, Closed>
+readClosed = u -> Decode.decode(u)
+`)
+	runner := `import * as m from "./program.mjs";
+const valid = { inner: { n: 1, label: "a", extra: 9 }, tags: [{ n: 2 }], shape: { _tag: "Circle", radius: 3 } };
+const bad = { inner: { n: "x" }, tags: [{ n: 1 }, { n: 2.5 }], shape: { _tag: "Square" } };
+const absent = { inner: { n: 0 }, tags: [], shape: { _tag: "Empty" } };
+const nulled = { inner: { n: 0, label: null }, tags: [], shape: { _tag: "Empty" } };
+const decoded = m.readOuter(valid);
+console.log(JSON.stringify([
+  decoded,
+  m.readOuter(bad),
+  m.readOuter(absent),
+  m.readOuter(nulled),
+  m.readOuter(m.writeOuter(decoded.value)),
+  m.readList(m.writeList({ _tag: "Cons", head: 1, tail: { _tag: "Cons", head: 2, tail: { _tag: "Nil" } } })),
+  m.readFlag(m.writeFlag("Off")),
+  m.readGate({ stamp: "anything" }),
+  m.readClosed({ refused: 1 }),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[{"_tag":"Ok","value":{"inner":{"n":1,"label":{"_tag":"Some","value":"a"}},"tags":[{"n":2,"label":{"_tag":"None"}}],"shape":{"_tag":"Circle","radius":3}}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.inner.n","expected":"int","found":"\"x\""},{"path":"$.tags[1].n","expected":"int","found":"2.5"},{"path":"$.shape","expected":"one of \"Circle\", \"Empty\"","found":"\"Square\""}]}},` +
+		`{"_tag":"Ok","value":{"inner":{"n":0,"label":{"_tag":"None"}},"tags":[],"shape":{"_tag":"Empty"}}},` +
+		`{"_tag":"Ok","value":{"inner":{"n":0,"label":{"_tag":"None"}},"tags":[],"shape":{"_tag":"Empty"}}},` +
+		`{"_tag":"Ok","value":{"inner":{"n":1,"label":{"_tag":"Some","value":"a"}},"tags":[{"n":2,"label":{"_tag":"None"}}],"shape":{"_tag":"Circle","radius":3}}},` +
+		`{"_tag":"Ok","value":{"_tag":"Cons","head":1,"tail":{"_tag":"Cons","head":2,"tail":{"_tag":"Nil"}}}},` +
+		`{"_tag":"Ok","value":"Off"},` +
+		`{"_tag":"Ok","value":{"stamp":"Fixed"}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.refused","expected":"Refused","found":"other"}]}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}

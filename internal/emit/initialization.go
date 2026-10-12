@@ -112,6 +112,19 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 			for _, superclass := range implementation.Superclasses {
 				addDictionaryDependency(item, superclass)
 			}
+			if implementation.Derived != nil {
+				// A derived body has no methods to scan, so its dependencies are the
+				// dictionaries of the declared types its fields name.
+				for _, named := range derivedNamedTypes(implementation.Derived.Shape) {
+					module, key, ok := derivedDictionaryKey(implementation.Key.Protocol, named)
+					if !ok {
+						continue
+					}
+					if identity := dictionaryIdentity(module, key); identity != item.key && items[identity] != nil {
+						item.dependencies = append(item.dependencies, identity)
+					}
+				}
+			}
 			for _, method := range implementation.Methods {
 				if _, deferred := method.Value.(*checker.Lambda); deferred {
 					continue

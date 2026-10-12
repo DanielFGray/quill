@@ -126,6 +126,11 @@ type ImplementDecl struct {
 	Protocol string
 	Args     []types.Type
 	Methods  []ImplementationMethod
+	// DerivedFrom is the declaration whose trailing `derive` clause wrote this
+	// implementation, and nil for one the programmer wrote. A derived implementation
+	// has no Methods: its body is the emitter's walk over the declaration's fields
+	// (design.md#derived-and-automatic-protocols).
+	DerivedFrom *TypeDecl
 }
 
 type ImplementationMethod struct {
@@ -232,6 +237,11 @@ type TypeDecl struct {
 	// A type written with P15's `| Constructor` list has Record false, and S7 applies
 	// to it as to every other pair of names.
 	Record bool
+	// Derives are the implementations its trailing `derive (…)` clause stands for,
+	// one per protocol named. The parser appends each to the file after this
+	// declaration, so the checker reads a derived implementation as it reads a
+	// written one.
+	Derives []*ImplementDecl
 }
 
 // AliasDecl is P14i. An alias is a type-level name for a type: `alias Name<a> = Type`.

@@ -235,8 +235,8 @@ func OptionAtResult(t types.Type) bool {
 }
 
 func isOptionType(t types.Type) bool {
-	applied, isApplied := t.(types.Apply)
-	return isApplied && constructorID(applied.Con) == PreludeOptionDeclID && len(applied.Args) == 1
+	_, ok := types.OptionElement(t)
+	return ok
 }
 
 // firstOption is the outermost Option application in a type, or nil.

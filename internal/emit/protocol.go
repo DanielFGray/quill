@@ -29,6 +29,17 @@ func (e *emitter) registerImplementations(implementations []checker.CheckedImple
 func (e *emitter) emitImplementation(implementation checker.CheckedImplementation) {
 	key := implementation.Key
 	name := e.dictionaryNames[dictionaryIdentity(implementation.Module, key)]
+	if implementation.Derived != nil {
+		switch key.Protocol {
+		case checker.PreludeEncodeDeclID:
+			e.emitDerivedEncode(implementation, name)
+		case checker.PreludeDecodeDeclID:
+			e.emitDerivedDecode(implementation, name)
+		default:
+			refuse("derive: %s has no derived body", key.Protocol.Name)
+		}
+		return
+	}
 	contextParams := make([]string, len(implementation.Context))
 	for i := range contextParams {
 		contextParams[i] = e.fresh("context")
@@ -57,6 +68,11 @@ func (e *emitter) emitImplementation(implementation checker.CheckedImplementatio
 			e.f("%s ", statement)
 		}
 		e.f("return %s; })(),", value)
+	}
+	// A context-free Decode dictionary also carries the three parts a derived type calls,
+	// so a derived decoder reads this dictionary the same way it reads its own.
+	if key.Protocol == checker.PreludeDecodeDeclID && len(contextParams) == 0 {
+		e.writeDecodeAdapters(name)
 	}
 	if len(implementation.Superclasses) > 0 {
 		e.str(" super: {")

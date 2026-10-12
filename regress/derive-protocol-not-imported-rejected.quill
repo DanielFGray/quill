@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: derive-protocol-not-imported-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unknown protocol
+-- feature: protocols
+-- role: must-reject
+-- note: Decode is derivable, but the file does not import the prelude that declares it, so the name is unbound and the clause reports that as it would for a written implement.
+type Flag = | On | Off derive (Decode)

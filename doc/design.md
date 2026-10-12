@@ -176,7 +176,8 @@ effects established, and it holds the program to it:
    so** ([determinism by type](#determinism-by-type)).
 3. **A decoder derived from a refined type checks the predicate**, so a value from the
    outside world enters a refined type only through a check
-   ([derived decoders](#derived-decoders)).
+   ([derived decoders](#derived-decoders)). A derived Decode rejects a refined type until
+   it checks the predicate.
 
 These claims hold only where a foreign declaration cannot lie. So the rules for who may
 declare a foreign member, and for which foreign results are checked, are part of this
@@ -1719,8 +1720,28 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   order. Printing writes Quill syntax. A module implements the protocol itself to
   override it, for example to keep an opaque type's invariant. The emitter emits an
   instance only where it is used.
-- Decode and Encode have choices, so they are derived with a trailing clause:
-  `type T = | ... derive (Decode, Encode)`. There is no standalone derive form.
+- Decode and Encode have choices, so a type derives them with a trailing clause:
+  `type T = | ... derive (Decode, Encode)`. There is no standalone derive form. The
+  parser lowers each name to an implementation with no methods, and the checker
+  registers it as it registers a written implementation. A field is accepted when it
+  is a primitive, a record, an array, an Option that does not nest another, a
+  refinement over an accepted base, or a type with an implementation of the protocol.
+  A function, a foreign value and a nested Option are rejected by name. The body of a
+  derived protocol is written by one walk, `Walk` in `internal/emit/derive.go`, which
+  each derived protocol supplies with its own visitor. Encode writes a record as a
+  plain object, a union as its `_tag` beside its payload fields, a refinement as its
+  base, and an Option field as no key for None. Decode writes four functions for each
+  type: `check` is a boolean that allocates nothing, `build` runs only where `check`
+  holds, `collect` lists every failing path, and `decode` joins them. An absent key,
+  undefined or null decodes to None, and unknown keys are stripped. A derived Decode
+  rejects a refinement until the decoder checks its predicate, because a decoder that
+  skipped the predicate would forge the fact. A derive over a type parameter is refused
+  for now. The shape of each type comes from
+  `types.Describe`, which the checker and the walk both read. The emitter inlines
+  primitives, arrays and options where the type is known. A dictionary is called only
+  where a type parameter stands in for the type. No prelude primitive implementations
+  are written for this. The design target is under 1 microsecond to decode valid data
+  of about 2 kB.
 
 <a id="prelude"></a>
 

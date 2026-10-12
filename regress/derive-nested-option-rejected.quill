@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: derive-nested-option-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nests an Option
+-- feature: protocols
+-- role: must-reject
+-- note: Option<Option<a>> has no wire form. An absent key and a null both decode to the outer None, so the encoding cannot round-trip (design.md#option-fields).
+import "quill/prelude"
+
+type Maybe = { value: Option<Option<int>> } derive (Decode)

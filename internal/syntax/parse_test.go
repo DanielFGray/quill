@@ -210,6 +210,7 @@ var productionCases = []productionCase{
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
 	{"P14i", "alias Name<a>=a", "alias Name<a>=var(a)"},
+	{"P14j", "type Flag=|On derive(Decode,Encode)", "adt Flag=On{};implement Decode<Flag>{};implement Encode<Flag>{}"},
 	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
@@ -306,8 +307,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 116 {
-		t.Fatalf("have %d cases, want 116", len(productionCases))
+	if len(productionCases) != 117 {
+		t.Fatalf("have %d cases, want 117", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
