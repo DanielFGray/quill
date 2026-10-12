@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: modules-missing-import-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S16
+-- feature: modules
+-- role: must-reject
+-- note: An import that names no file is a checker error at the import, like any other unresolved name. The loader does not stop on it, so the report carries the import's location and every other diagnostic in the program.
+import "./modules-missing-import-absent.quill" { helper }
+main = ok(helper)

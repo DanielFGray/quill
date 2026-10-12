@@ -20,7 +20,6 @@
 -- and a userland library, quill/sql, with a query builder, the sql service, and
 -- a Postgres layer for it.
 
-import "quill/prelude"
 import "quill/sql" { Where, SqlError, column, matches }
 
 -- Ids. One constructor each, so a PostId is never passed where a UserId is

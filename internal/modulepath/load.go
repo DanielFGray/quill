@@ -1,6 +1,8 @@
 package modulepath
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -53,8 +55,8 @@ func loadModules(held []*syntax.File, entries ...string) ([]Module, error) {
 		seen[canonical(file.Name)] = true
 	}
 	var loaded []Module
-	var visit func(name string) error
-	visit = func(name string) error {
+	var load, visit func(name string) error
+	load = func(name string) error {
 		if seen[canonical(name)] {
 			return nil
 		}
@@ -67,8 +69,17 @@ func loadModules(held []*syntax.File, entries ...string) ([]Module, error) {
 		loaded = append(loaded, Module{Name: name, Source: string(source), File: file})
 		return follow(file, visit)
 	}
+	// visit loads an imported module. An import naming no file is left out: the
+	// checker reports it at the import (S16), with a location, as it reports any
+	// other unresolved name.
+	visit = func(name string) error {
+		if err := load(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
 	for _, entry := range entries {
-		if err := visit(entry); err != nil {
+		if err := load(entry); err != nil {
 			return nil, err
 		}
 	}
