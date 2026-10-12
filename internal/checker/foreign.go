@@ -72,11 +72,8 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []For
 	bound := make([]ForeignBinding, 0, len(decl.Members))
 	for _, member := range decl.Members {
 		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName}
-		c.declare(member.Name, member.Span, origin)
 		switch member.Kind {
 		case syntax.ForeignType:
-			c.typeParams[member.Name] = member.Params
-			c.typeOwners[member.Name] = c.file
 			binding.Params = member.Params
 		default:
 			typ := c.expandAliases(member.Type)
@@ -88,7 +85,7 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []For
 			// The Ref and Map rule a written top-level type already follows: a
 			// member whose type mentions a mutable value shares its variables
 			// rather than being instantiated afresh at each use.
-			c.monomorphic[member.Name] = types.ContainsConstructor(typ, "Ref", "Map")
+			c.monomorphic[member.Name] = containsMutableType(typ)
 			c.foreignMembers[member.Name] = binding
 			binding.Type = typ
 		}
@@ -239,7 +236,7 @@ func OptionAtResult(t types.Type) bool {
 
 func isOptionType(t types.Type) bool {
 	applied, isApplied := t.(types.Apply)
-	return isApplied && applied.Con.Name == "Option" && len(applied.Args) == 1
+	return isApplied && constructorID(applied.Con) == PreludeOptionDeclID && len(applied.Args) == 1
 }
 
 // firstOption is the outermost Option application in a type, or nil.
@@ -549,7 +546,7 @@ func (c *Checker) producesProof(declared types.Type) bool {
 			return true
 		}
 		if applied, ok := t.(types.Apply); ok {
-			id := c.namedTypeIdentity(applied.Con.Name, resolver)
+			id := constructorID(applied.Con)
 			if id != (DeclarationID{}) {
 				key := namedTypeVisitFor(id, applied.Args)
 				// Only unit-ness of a type argument can turn a substituted inline
@@ -557,11 +554,11 @@ func (c *Checker) producesProof(declared types.Type) bool {
 				// Repeating this finite state closes both ordinary and argument-changing
 				// cycles without treating a growing concrete type as a new state.
 				if !active[key] && !finished[key] {
-					if shape := c.namedTypeShapeForApply(applied, id, resolver); shape != nil {
+					if shape := c.namedTypeShapeForApply(id, resolver); shape != nil {
 						replacements := map[string]types.Type{}
 						for i, param := range shape.params {
 							if i < len(applied.Args) {
-								replacements["rigid/"+shape.name+"/"+param.Name] = applied.Args[i]
+								replacements["rigid/"+shape.identity.Name+"/"+param.Name] = applied.Args[i]
 							}
 						}
 						active[key] = true
@@ -612,13 +609,13 @@ func (c *Checker) foreignResultRefinement(member syntax.ForeignMember) (types.Ty
 			if _, _, result, isEffect := types.EffectParts(value); isEffect {
 				return walk(result, resolver)
 			}
-			identity := c.namedTypeIdentity(value.Con.Name, resolver)
+			identity := constructorID(value.Con)
 			if identity != (DeclarationID{}) && !active[identity] {
-				if shape := c.namedTypeShapeForApply(value, identity, resolver); shape != nil {
+				if shape := c.namedTypeShapeForApply(identity, resolver); shape != nil {
 					replacements := map[string]types.Type{}
 					for i, param := range shape.params {
 						if i < len(value.Args) {
-							replacements["rigid/"+shape.name+"/"+param.Name] = value.Args[i]
+							replacements["rigid/"+shape.identity.Name+"/"+param.Name] = value.Args[i]
 						}
 					}
 					active[identity] = true
@@ -659,16 +656,7 @@ func namedTypeVisitFor(identity DeclarationID, args []types.Type) namedTypeVisit
 	return namedTypeVisit{identity: identity, unitArgs: string(states)}
 }
 
-func (c *Checker) namedTypeIdentity(name string, resolver *namedTypeShape) DeclarationID {
-	if resolver != nil {
-		if identity, found := resolver.references[name]; found {
-			return identity
-		}
-	}
-	return c.identities[name]
-}
-
-func (c *Checker) namedTypeShapeForApply(applied types.Apply, identity DeclarationID, resolver *namedTypeShape) *namedTypeShape {
+func (c *Checker) namedTypeShapeForApply(identity DeclarationID, resolver *namedTypeShape) *namedTypeShape {
 	if resolver != nil {
 		if shape := resolver.dependencies[identity]; shape != nil {
 			return shape
@@ -677,7 +665,10 @@ func (c *Checker) namedTypeShapeForApply(applied types.Apply, identity Declarati
 	if shape := c.namedTypeShapes[identity]; shape != nil {
 		return shape
 	}
-	return c.namedTypeShape(applied.Con.Name)
+	if !c.adtNames[identity] {
+		return nil
+	}
+	return c.buildNamedTypeShape(identity, map[DeclarationID]*namedTypeShape{})
 }
 
 // foreignMemberResult follows the declared arrow chain to the final codomain. It

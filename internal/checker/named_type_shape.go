@@ -8,22 +8,12 @@ import (
 // types in those fields. It does not grant access to constructor values.
 type namedTypeShape struct {
 	identity     DeclarationID
-	name         string
 	params       []types.Param
 	fields       []types.Type
-	references   map[string]DeclarationID
 	dependencies map[DeclarationID]*namedTypeShape
 }
 
-func (c *Checker) namedTypeShape(name string) *namedTypeShape {
-	identity := c.identities[name]
-	if identity == (DeclarationID{}) {
-		return nil
-	}
-	return c.buildNamedTypeShape(identity, name, map[DeclarationID]*namedTypeShape{})
-}
-
-func (c *Checker) buildNamedTypeShape(identity DeclarationID, name string, shapes map[DeclarationID]*namedTypeShape) *namedTypeShape {
+func (c *Checker) buildNamedTypeShape(identity DeclarationID, shapes map[DeclarationID]*namedTypeShape) *namedTypeShape {
 	if shape, found := shapes[identity]; found {
 		return shape
 	}
@@ -31,14 +21,13 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, name string, shape
 		return shape
 	}
 	shape := &namedTypeShape{
-		identity: identity, name: name,
-		params:       append([]types.Param(nil), c.typeParams[name]...),
-		references:   map[string]DeclarationID{},
+		identity:     identity,
+		params:       append([]types.Param(nil), c.typeParams[identity]...),
 		dependencies: map[DeclarationID]*namedTypeShape{},
 	}
 	shapes[identity] = shape
 	for _, constructor := range c.constructors {
-		if constructor.parent != name || c.identities[constructor.parent] != identity {
+		if constructor.parent != identity {
 			continue
 		}
 		for _, fieldName := range constructor.order {
@@ -47,13 +36,11 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, name string, shape
 	}
 	for _, field := range shape.fields {
 		walkApplies(field, func(applied types.Apply) {
-			dependencyName := applied.Con.Name
-			dependencyID := c.identities[dependencyName]
-			if dependencyID == (DeclarationID{}) || (!c.adtNames[dependencyName] && c.namedTypeShapes[dependencyID] == nil) {
+			dependencyID := constructorID(applied.Con)
+			if !c.adtNames[dependencyID] && c.namedTypeShapes[dependencyID] == nil {
 				return
 			}
-			shape.references[dependencyName] = dependencyID
-			shape.dependencies[dependencyID] = c.buildNamedTypeShape(dependencyID, dependencyName, shapes)
+			shape.dependencies[dependencyID] = c.buildNamedTypeShape(dependencyID, shapes)
 		})
 	}
 	return shape

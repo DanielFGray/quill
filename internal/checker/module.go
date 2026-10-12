@@ -226,6 +226,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			names := make([]string, 0, len(imp.Names))
 			for _, n := range imp.Names {
 				ex, found := dep.exports[n.Text]
+				if found && ex.public {
+					for _, shape := range ex.shapes {
+						c.importNamedTypeShape(shape)
+					}
+				}
 				if found && ex.protocol != nil {
 					c.protocols[n.Text] = *ex.protocol
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
@@ -241,7 +246,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if ex.refinement != nil {
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					c.refinements[n.Text] = *ex.refinement
-					c.typeParams[n.Text] = ex.typeParams
+					c.typeParams[c.identities[n.Text]] = ex.typeParams
 					c.env[n.Text] = ex.typ
 					names = append(names, n.Text)
 					refinedImports[n.Text] = Refinement{Module: target, Text: ex.refinement.text}
@@ -249,7 +254,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				if ex.alias != nil {
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-					c.typeParams[n.Text] = ex.alias.params
+					c.typeParams[c.identities[n.Text]] = ex.alias.params
 					c.aliases[n.Text] = *ex.alias
 					continue
 				}
@@ -260,18 +265,15 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if ex.qualified.Type != nil {
 					c.schemes[n.Text] = ex.qualified
 				}
-				c.monomorphic[n.Text] = types.ContainsConstructor(ex.typ, "Ref", "Map")
+				c.monomorphic[n.Text] = containsMutableType(ex.typ)
 				if ex.ctor != nil {
 					c.constructors[n.Text] = *ex.ctor
 					c.typeOwners[ex.ctor.parent] = ex.owner
 				}
 				if ex.typeHead {
-					c.typeParams[n.Text] = ex.typeParams
-					c.adtNames[n.Text] = true
-					c.typeOwners[n.Text] = ex.owner
-					if ex.shape != nil {
-						c.importNamedTypeShape(ex.shape)
-					}
+					c.typeParams[c.identities[n.Text]] = ex.typeParams
+					c.adtNames[c.identities[n.Text]] = true
+					c.typeOwners[c.identities[n.Text]] = ex.owner
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -351,11 +353,11 @@ type export struct {
 	ctor         *constructor
 	typeParams   []types.Param
 	unionMembers []string
-	unionKey     string
+	unionKey     DeclarationID
 	public       bool
 	protocol     *protocolInfo
 	alias        *aliasInfo
-	shape        *namedTypeShape
+	shapes       []*namedTypeShape
 	// refinement is set on a public refined type: the importer rebuilds the type's
 	// refinement from it, and reads the predicate from it (design.md#checked-run).
 	refinement *refinementInfo
@@ -439,16 +441,12 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[name] {
 			continue
 		}
-		isTypeHead := ctor.parent == name
-		var shape *namedTypeShape
-		if isTypeHead {
-			shape = c.namedTypeShape(ctor.parent)
-		}
-		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead, shape: shape}
+		isTypeHead := ctor.parent == c.identities[name]
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
 		}
-		key := types.Print(types.Apply{Con: types.NewCon(ctor.parent)})
+		key := ctor.parent
 		if members, ok := c.unionMembers[key]; ok {
 			ex.unionMembers = members
 			ex.unionKey = key
@@ -465,27 +463,75 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		info := c.refinements[refined.Name]
 		out[refined.Name] = export{typ: refinedNamespace(refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
 	}
-	for name, params := range c.typeParams {
+	for name, id := range c.identities {
+		params, isType := c.typeParams[id]
+		if !isType {
+			continue
+		}
 		if !public[name] {
 			continue
 		}
 		if _, ok := out[name]; ok {
 			continue
 		}
-		out[name] = export{typ: types.Apply{Con: types.NewCon(name, params...)}, typeParams: params, public: true, owner: c.file, typeHead: true, shape: c.namedTypeShape(name)}
+		out[name] = export{typ: types.Apply{Con: c.namedConstructor(name)}, typeParams: params, public: true, owner: c.file, typeHead: true}
 	}
 	for name, alias := range c.aliases {
 		if !public[name] {
 			continue
 		}
 		info := alias
+		info.target = c.expandAliases(alias.target)
 		out[name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
 	}
 	for name, declaration := range out {
 		declaration.identity = c.identities[name]
+		declaration.shapes = c.exportTypeShapes(declaration)
 		out[name] = declaration
 	}
 	return out
+}
+
+// Exports retain the fields of types used in their signatures, including private
+// types behind an alias. This metadata grants no constructor access, but lets the
+// importing checker validate foreign results without trusting the host's facts.
+func (c *Checker) exportTypeShapes(declaration export) []*namedTypeShape {
+	var shapes []*namedTypeShape
+	seen := map[DeclarationID]bool{}
+	visit := func(t types.Type) {
+		walkApplies(t, func(application types.Apply) {
+			id := constructorID(application.Con)
+			if seen[id] || (!c.adtNames[id] && c.namedTypeShapes[id] == nil) {
+				return
+			}
+			seen[id] = true
+			shapes = append(shapes, c.buildNamedTypeShape(id, map[DeclarationID]*namedTypeShape{}))
+		})
+	}
+	visit(declaration.typ)
+	visit(declaration.qualified.Type)
+	for _, predicate := range declaration.qualified.Predicates {
+		for _, argument := range predicate.Args {
+			visit(argument)
+		}
+	}
+	if declaration.alias != nil {
+		visit(declaration.alias.target)
+	}
+	if declaration.protocol != nil {
+		protocol := declaration.protocol.declaration
+		constraints := append([]syntax.ProtocolConstraint(nil), protocol.Requires...)
+		for _, method := range protocol.Methods {
+			visit(method.Type)
+			constraints = append(constraints, method.Constraints...)
+		}
+		for _, constraint := range constraints {
+			for _, argument := range constraint.Args {
+				visit(argument)
+			}
+		}
+	}
+	return shapes
 }
 
 // refinedNamespace is the type of a refined type's name used as a value: a record
@@ -494,7 +540,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 func refinedNamespace(name string, base types.Type) types.Type {
 	refined := types.Refined{Name: name, Base: base}
 	return types.Record(types.Row(
-		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{refined}})},
+		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}, Args: []types.Type{refined}})},
 	))
 }
 

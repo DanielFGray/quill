@@ -404,12 +404,12 @@ func (c *Checker) constructorNames(typ types.Type) []string {
 	}
 	var names []string
 	for name, constructor := range c.constructors {
-		if constructor.parent == app.Con.Name {
+		if constructor.parent == constructorID(app.Con) {
 			names = append(names, name)
 		}
 	}
 	if len(names) == 0 {
-		names = c.unionMembers[types.Print(types.Apply{Con: types.NewCon(app.Con.Name)})]
+		names = c.unionMembers[constructorID(app.Con)]
 	}
 	slices.Sort(names)
 	return names

@@ -509,7 +509,8 @@ type Con struct {
 // representation lets a label from R satisfy E, or the other way round, so the
 // two cannot be quietly merged into one effect.
 var Effect = Con{
-	Name: "Effect",
+	Module: "<core>",
+	Name:   "Effect",
 	Params: []Param{
 		{Name: "R", Variance: Contravariant},
 		{Name: "E", Variance: Covariant, Row: true},
@@ -524,7 +525,7 @@ func EffectOf(r, e, a Type) Type { return Apply{Con: Effect, Args: []Type{r, e, 
 // and value type.
 func EffectParts(t Type) (r, e, a Type, ok bool) {
 	x, ok := t.(Apply)
-	if !ok || x.Con.Name != "Effect" || len(x.Args) != 3 {
+	if !ok || !sameCon(x.Con, Effect) || len(x.Args) != 3 {
 		return nil, nil, nil, false
 	}
 	return x.Args[0], x.Args[1], x.Args[2], true
@@ -598,6 +599,7 @@ func (ApplyVar) isType() {}
 // The element argument is invariant: a program can neither put an int into an
 // array of strings nor take one out of it.
 var Array = Con{
+	Module: "<core>",
 	Name:   "Array",
 	Params: []Param{{Name: "a"}},
 }
@@ -612,22 +614,25 @@ func ArrayOf(element Type) Apply { return Apply{Con: Array, Args: []Type{element
 // stands for it only after unification, which the caller has done.
 func ArrayElement(t Type) (Type, bool) {
 	app, ok := t.(Apply)
-	if !ok || app.Con.Name != Array.Name || len(app.Args) != 1 {
+	if !ok || !sameCon(app.Con, Array) || len(app.Args) != 1 {
 		return nil, false
 	}
 	return app.Args[0], true
 }
 
 // ContainsConstructor reports whether t contains an application of one of the
-// named constructors, including inside function and row types.
-func ContainsConstructor(t Type, names ...string) bool {
-	wanted := make(map[string]bool, len(names))
-	for _, name := range names {
-		wanted[name] = true
-	}
+// declarations, including inside function and row types.
+func ContainsConstructor(t Type, constructors ...Con) bool {
 	return ContainsType(t, func(part Type) bool {
 		app, ok := part.(Apply)
-		return ok && wanted[app.Con.Name]
+		if ok {
+			for _, con := range constructors {
+				if app.Con.Module == con.Module && app.Con.Name == con.Name {
+					return true
+				}
+			}
+		}
+		return false
 	})
 }
 

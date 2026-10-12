@@ -141,7 +141,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: duplicate implementation for "+prior.head, nil, nil)
 			continue
 		}
-		c.implementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: c.file, context: syntaxPredicates(implementation.Context)}
+		c.implementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: c.file, context: c.elaboratePredicates(syntaxPredicates(implementation.Context))}
 		if !c.implementationIsLocal(protocol, constructor) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: orphan implementation", nil, nil)
 		}
@@ -167,11 +167,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 	switch t := t.(type) {
 	case types.Apply:
-		if params, ok := c.typeParams[t.Con.Name]; ok {
-			t.Con = types.NewCon(t.Con.Name, params...)
-		} else if t.Con.Name == "Effect" {
-			t.Con = types.NewCon("Effect", types.Effect.Params...)
-		}
+		t.Con = c.resolveConstructor(t.Con)
 		args := make([]types.Type, len(t.Args))
 		for i, arg := range t.Args {
 			args[i] = c.completeTypeConstructors(arg)
@@ -218,6 +214,7 @@ func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 				continue
 			}
 			for i, argument := range constraint.Args {
+				argument = c.expandAliases(argument)
 				if err := c.u.DefaultKinds(argument); err != nil {
 					c.report(constraint.Span, constraint.Protocol, "protocol: constraint kind mismatch: "+err.Error(), argument, nil)
 					continue
@@ -570,7 +567,7 @@ func (c *Checker) implementationIsLocal(protocol protocolInfo, constructor strin
 	if protocol.owner == c.file {
 		return true
 	}
-	return c.typeOwners[constructor] == c.file
+	return c.typeOwners[c.identities[constructor]] == c.file
 }
 
 func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []CheckedImplementation {
@@ -589,7 +586,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !valid || !registeredHere || registered.declaration != implementation {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Module: registered.owner, Head: implementation.Args[0], Context: registered.context}
+		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context}
 		for _, superclass := range c.implementationSuperclassPredicates(registered) {
 			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
 		}
@@ -599,7 +596,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		}
 		methodTypes := map[string]types.Qualified{}
 		for _, method := range protocol.declaration.Methods {
-			methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: types.Substitute(method.Type, replacements), Predicates: registered.context})
+			methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: c.expandAliases(types.Substitute(method.Type, replacements)), Predicates: registered.context})
 		}
 		for _, method := range implementation.Methods {
 			scheme, found := methodTypes[method.Name]

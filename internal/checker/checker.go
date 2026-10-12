@@ -354,7 +354,7 @@ type constructor struct {
 	typ    types.Type
 	fields map[string]types.Type
 	order  []string // field names in declaration order
-	parent string
+	parent DeclarationID
 	repr   Representation // decided once for the whole declaring type, so an import of one constructor still knows it
 }
 
@@ -445,8 +445,8 @@ type Checker struct {
 	open                    map[string]bool // group members still being inferred; uses share their type
 	constructors            map[string]constructor
 	namedTypeShapes         map[DeclarationID]*namedTypeShape
-	typeParams              map[string][]types.Param
-	typeOwners              map[string]string
+	typeParams              map[DeclarationID][]types.Param
+	typeOwners              map[DeclarationID]string
 	identities              map[string]DeclarationID
 	shadowableCore          map[DeclarationID]bool
 	signatures              map[string]types.Type
@@ -456,10 +456,10 @@ type Checker struct {
 	predicateAliases        map[string]predicateAliasInfo
 	refinements             map[string]refinementInfo
 	writtenAliases          map[string][]string
-	unionMembers            map[string][]string // exported to another module; exhaustiveness reads constructors
+	unionMembers            map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
-	adtNames                map[string]bool
+	adtNames                map[DeclarationID]bool
 	protocols               map[string]protocolInfo
 	implementations         map[string]implementationInfo
 	externalImplementations map[string]implementationInfo
@@ -556,14 +556,15 @@ func newChecker(file string) *Checker {
 func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Checker {
 	c := &Checker{
 		file: file, config: config, core: core, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[string][]types.Param{}, typeOwners: map[string]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
-		adtNames:  map[string]bool{},
+		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		adtNames:  map[DeclarationID]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.installPreludeBuiltins()
+	c.collectDeclarations(c.core)
 	c.bindCore()
 	return c
 }
@@ -674,7 +675,7 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		return c.unify(span, name, expected, view)
 	}
 	if _, record := c.u.Resolve(expected).(types.RecordType); record {
-		if app, ok := c.u.Resolve(actual).(types.Apply); ok && len(c.constructorsOf(app.Con.Name)) > 1 {
+		if app, ok := c.u.Resolve(actual).(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
 			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(actual)+" has more than one constructor. Annotate the parameter with its type", nil, nil)
 			return false
 		}
@@ -690,7 +691,7 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 }
 
 // constructorsOf lists the constructors of the named type, in no fixed order.
-func (c *Checker) constructorsOf(typeName string) []constructor {
+func (c *Checker) constructorsOf(typeName DeclarationID) []constructor {
 	var found []constructor
 	for _, con := range c.constructors {
 		if con.parent == typeName {
@@ -712,7 +713,7 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 	if !ok {
 		return nil, false
 	}
-	constructors := c.constructorsOf(app.Con.Name)
+	constructors := c.constructorsOf(constructorID(app.Con))
 	if len(constructors) != 1 {
 		return nil, false
 	}
@@ -1377,7 +1378,7 @@ func (c *Checker) equalsItself(t types.Type) bool {
 	case types.Refined:
 		return c.equalsItself(n.Base)
 	case types.Apply:
-		return n.Con.Name != "Effect"
+		return constructorID(n.Con) != constructorID(types.Effect)
 	}
 	return false
 }
@@ -2242,20 +2243,21 @@ func predicateInterval(binder string, predicate syntax.Expr) (decider.Interval, 
 // seqType builds the Seq type over one element type. Seq is a builtin type
 // constructor, one parameter, like Ref and Map.
 func (c *Checker) seqType(element types.Type) types.Type {
-	return types.Apply{Con: types.NewCon("Seq", c.typeParams["Seq"]...), Args: []types.Type{element}}
+	return types.Apply{Con: c.namedConstructor("Seq"), Args: []types.Type{element}}
 }
 func (c *Checker) installPreludeBuiltins() {
-	for _, name := range []string{"Ref", "Map", "true", "false"} {
+	for _, name := range []string{"Ref", "Map", "bytes", "true", "false"} {
 		id := DeclarationID{Module: coreModule, Name: name}
 		c.identities[name] = id
 	}
+	c.typeParams[DeclarationID{Module: coreModule, Name: "bytes"}] = nil
 	for _, name := range []string{"ok", "err", "acquireRelease", "expect"} {
 		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}
 	refParameter := types.Param{}
-	c.typeParams["Ref"] = []types.Param{refParameter}
+	c.typeParams[c.identities["Ref"]] = []types.Param{refParameter}
 	refType := func(value types.Type) types.Type {
-		return types.Apply{Con: types.NewCon("Ref", refParameter), Args: []types.Type{value}}
+		return types.Apply{Con: c.namedConstructor("Ref"), Args: []types.Type{value}}
 	}
 	cell := c.freshType()
 	cellRef := refType(cell)
@@ -2266,9 +2268,9 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "eq", Type: types.Function([]types.Type{cellRef, cellRef}, types.Bool)},
 	))
 	keyParameter, valueParameter := types.Param{}, types.Param{}
-	c.typeParams["Map"] = []types.Param{keyParameter, valueParameter}
+	c.typeParams[c.identities["Map"]] = []types.Param{keyParameter, valueParameter}
 	key, value := c.freshType(), c.freshType()
-	table := types.Apply{Con: types.NewCon("Map", keyParameter, valueParameter), Args: []types.Type{key, value}}
+	table := types.Apply{Con: c.namedConstructor("Map"), Args: []types.Type{key, value}}
 	c.env["Map"] = types.Record(types.Row(
 		types.Entry{Label: "new", Type: types.Function([]types.Type{types.Unit}, table)},
 		types.Entry{Label: "has", Type: types.Function([]types.Type{table, key}, types.Bool)},
@@ -2278,8 +2280,9 @@ func (c *Checker) installPreludeBuiltins() {
 	// Option's constructors come from the prelude; getOrElse, map and andThen
 	// are the operations the engine's null sites ask for.
 	absent, present := c.freshType(), c.freshType()
-	optionA := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{absent}}
-	optionB := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{present}}
+	optionCon := types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}
+	optionA := types.Apply{Con: optionCon, Args: []types.Type{absent}}
+	optionB := types.Apply{Con: optionCon, Args: []types.Type{present}}
 	c.env["Option"] = types.Record(types.Row(
 		types.Entry{Label: "getOrElse", Type: types.Function([]types.Type{optionA, absent}, absent)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
@@ -2288,16 +2291,16 @@ func (c *Checker) installPreludeBuiltins() {
 	// Array is immutable, so its operations do not need a mutable-value restriction.
 	arrayElement, mapped := c.freshType(), c.freshType()
 	array := types.ArrayOf(arrayElement)
-	option := types.Apply{Con: types.NewCon("Option", types.Param{Name: "a"}), Args: []types.Type{arrayElement}}
+	option := types.Apply{Con: optionCon, Args: []types.Type{arrayElement}}
 	c.env[types.Array.Name] = types.Record(types.Row(
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
 	))
-	c.typeParams["Seq"] = syntax.CoreTypeParams("Seq")
-	c.typeParams[types.Array.Name] = types.Array.Params
+	c.typeParams[CoreSeqDeclarationID] = syntax.CoreTypeParams("Seq")
+	c.typeParams[CoreArrayDeclarationID] = types.Array.Params
 	// true and false are parser keywords, so foreign declarations cannot name them.
 	for _, name := range []string{"true", "false"} {
-		c.env[name] = types.Apply{Con: types.NewCon("bool")}
+		c.env[name] = types.Bool
 	}
 }
 
@@ -2363,6 +2366,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	file = &withPrelude
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
+	c.collectDeclarations(file.Declarations[len(c.core):])
 	for _, declaration := range file.Declarations {
 		if alias, ok := declaration.(*syntax.AliasDecl); ok {
 			c.collectAlias(alias)
@@ -2372,15 +2376,16 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateIntPredicate(predicate.Body, predicate.Span)
 		}
 	}
-	// First pass installs names and constructor shapes, allowing forward references.
+	for _, declaration := range file.Declarations {
+		if d, ok := declaration.(*syntax.RefinedDecl); ok {
+			c.refinements[d.Name] = refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span}
+		}
+	}
+	// Elaborate written types after all declaration identities are in scope.
 	for _, d := range file.Declarations {
 		origin := c.declarationOrigin(d)
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
-			c.declare(d.Name, d.Span, origin)
-			c.typeParams[d.Name] = d.Params
-			c.typeOwners[d.Name] = c.file
-			c.adtNames[d.Name] = true
 			seenParams := map[string]bool{}
 			for _, p := range d.Params {
 				if seenParams[p.Name] {
@@ -2389,9 +2394,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 			for _, ctor := range d.Constructors {
-				if !d.Record || ctor.Name != d.Name {
-					c.declare(ctor.Name, ctor.Span, origin)
-				}
 				seenFields := map[string]bool{}
 				for _, field := range ctor.Fields {
 					if seenFields[field.Name] {
@@ -2401,8 +2403,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 			}
 		case *syntax.ErrorDecl:
-			c.declare(d.Name, d.Span, origin)
-			c.adtNames[d.Name] = true
 			seenFields := map[string]bool{}
 			for _, field := range d.Fields {
 				if seenFields[field.Name] {
@@ -2427,8 +2427,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[name] = true
 			}
 		case *syntax.RefinedDecl:
-			c.declare(d.Name, d.Span, origin)
-			c.typeParams[d.Name] = d.Params
 			seenParams := map[string]bool{}
 			for _, p := range d.Params {
 				if seenParams[p.Name] {
@@ -2440,20 +2438,16 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span}
 			c.env[d.Name] = refinedNamespace(d.Name, base)
 		case *syntax.ValueDecl:
-			c.declare(d.Name, d.Span, origin)
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
 		case *syntax.RecDecl:
-			c.declare(d.Name, d.Span, origin)
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
 		case *syntax.MainDecl:
-			c.declare("main", d.Span, origin)
 			c.rememberWrittenAliases("main", d.Type)
 		case *syntax.ServiceDecl:
-			c.declare(d.Name, d.Span, origin)
 			serviceType := c.expandAliases(d.Type)
 			_, valid := serviceSurface(serviceType)
 			if !valid {
@@ -2464,7 +2458,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
 			c.rememberWrittenAliases(d.Name, d.Type)
-			c.signaturePredicates[d.Name] = syntaxPredicates(d.Constraints)
+			c.signaturePredicates[d.Name] = c.elaboratePredicates(syntaxPredicates(d.Constraints))
 			if d.Public {
 				c.publicSigs[d.Name] = true
 			}
@@ -2475,8 +2469,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
 			}
 		case *syntax.ProtocolDecl:
-			c.declare(d.Name, d.Span, origin)
-			c.protocols[d.Name] = protocolInfo{declaration: d, owner: c.file}
+			c.protocols[d.Name] = protocolInfo{declaration: c.elaborateProtocol(d), owner: c.file}
 		case *syntax.ImplementDecl:
 			// Implementations do not introduce value names. Their semantic
 			// validation runs after protocol and type declarations are collected.
@@ -2498,8 +2491,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			// The inferred params, not the parser's, state the kind of each
 			// parameter: a row parameter is rigid as a RowVar so its kind and
 			// lacks-set survive quantification (design.md#protocols).
-			params := c.typeParams[d.Name]
-			con := types.NewCon(d.Name, params...)
+			params := c.typeParams[c.identities[d.Name]]
+			con := c.namedConstructor(d.Name)
 			app := types.Apply{Con: con}
 			if len(params) > 0 {
 				app.Args = make([]types.Type, len(params))
@@ -2525,17 +2518,17 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: d.Name, repr: typeRepresentation(d)}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], repr: typeRepresentation(d)}
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
-			c.unionMembers[types.Print(app)] = members
+			c.unionMembers[constructorID(app.Con)] = members
 		case *syntax.ErrorDecl:
 			fields := map[string]types.Type{}
 			for _, f := range d.Fields {
-				fields[f.Name] = f.Type
+				fields[f.Name] = c.expandAliases(f.Type)
 			}
-			errType := types.Type(types.Apply{Con: types.NewCon(d.Name)})
+			errType := types.Type(types.Apply{Con: c.namedConstructor(d.Name)})
 			if len(d.Fields) > 0 {
 				entries := []types.Entry{}
 				for _, f := range d.Fields {
@@ -2543,9 +2536,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}
-			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: d.Name, repr: TaggedObject}
+			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.identities[d.Name], repr: TaggedObject}
 			c.env[d.Name] = errType
-			c.unionMembers[types.Print(types.Apply{Con: types.NewCon(d.Name)})] = []string{d.Name}
+			c.unionMembers[c.identities[d.Name]] = []string{d.Name}
 		}
 	}
 	// S11 and the row portion of S12 are checked while their source declaration
@@ -2680,7 +2673,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		if !valid {
 			c.report(u.Span, "S13", "union members must be named cases or one row variable", nil, nil)
 		}
-		c.unify(u.Span, "S13", u.Result, makeUnion(names, cases, tail))
+		c.unify(u.Span, "S13", u.Result, c.makeUnion(names, cases, tail))
 	}
 	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}}
 	for _, d := range file.Declarations {
@@ -2922,6 +2915,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			declared = syntaxPredicates(declaration.Constraints)
 		}
 	}
+	declared = c.elaboratePredicates(declared)
 	declared = c.resolvePredicates(declared, span)
 	resolved := c.resolvePredicates(c.activePredicates, span)
 	constraints := resolved
@@ -2949,7 +2943,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		}
 	}
 	c.env[name] = t
-	c.monomorphic[name] = types.ContainsConstructor(t, "Ref", "Map")
+	c.monomorphic[name] = containsMutableType(t)
 	c.schemes[name] = types.Qualified{Type: t, Predicates: constraints}
 	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
 }
@@ -3548,8 +3542,12 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 	switch x := t.(type) {
 	case types.Apply:
 		name := x.Con.Name
-		params, known := c.typeParams[name]
-		if name == "Effect" {
+		id := constructorID(x.Con)
+		params, known := x.Con.Params, x.Con.Module != ""
+		if declared, found := c.typeParams[id]; found {
+			params = declared
+		}
+		if id == constructorID(types.Effect) {
 			params, known = types.Effect.Params, true
 			if len(x.Args) > 0 {
 				switch c.u.Resolve(x.Args[0]).(type) {
@@ -3559,7 +3557,7 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 				}
 			}
 		}
-		if c.adtNames[name] {
+		if c.adtNames[id] {
 			known = true
 		}
 		if name == "never" || name == "int" || name == "string" || name == "bool" || name == "float" || name == "unit" || name == "bytes" {
@@ -3663,10 +3661,10 @@ func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[strin
 	replacements := map[string]types.Type{}
 	for _, p := range c.typeParams[con.parent] {
 		if p.Row {
-			replacements["rigid/"+con.parent+"/"+p.Name] = c.freshRow()
+			replacements["rigid/"+con.parent.Name+"/"+p.Name] = c.freshRow()
 			continue
 		}
-		replacements["rigid/"+con.parent+"/"+p.Name] = c.freshType()
+		replacements["rigid/"+con.parent.Name+"/"+p.Name] = c.freshType()
 	}
 	fields := make(map[string]types.Type, len(con.fields))
 	for name, field := range con.fields {
@@ -3763,21 +3761,21 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 	for changed := true; changed; {
 		changed = false
 		for _, td := range declared {
-			params := c.typeParams[td.Name]
-			rows := adtRowParams(td, params, c.typeParams)
+			params := c.typeParams[c.identities[td.Name]]
+			rows := c.adtRowParams(td, params)
 			for i := range params {
 				if rows[params[i].Name] && !params[i].Row {
 					params[i].Row = true
 					changed = true
 				}
 			}
-			c.typeParams[td.Name] = params
+			c.typeParams[c.identities[td.Name]] = params
 		}
 	}
-	foreignTypes := map[string]bool{}
+	foreignTypes := map[DeclarationID]bool{}
 	for _, binding := range c.foreign {
 		if binding.Kind == syntax.ForeignType {
-			foreignTypes[binding.Name] = true
+			foreignTypes[c.identities[binding.Name]] = true
 		}
 	}
 	if len(foreignTypes) == 0 {
@@ -3786,10 +3784,11 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 	for _, d := range declarations {
 		for _, t := range declarationTypes(d) {
 			walkApplies(types.NormalizeRowVariables(t), func(app types.Apply) {
-				if !foreignTypes[app.Con.Name] {
+				id := constructorID(c.resolveConstructor(app.Con))
+				if !foreignTypes[id] {
 					return
 				}
-				params := c.typeParams[app.Con.Name]
+				params := c.typeParams[id]
 				for i, arg := range app.Args {
 					if i >= len(params) {
 						break
@@ -3798,7 +3797,7 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 						params[i].Row = true
 					}
 				}
-				c.typeParams[app.Con.Name] = params
+				c.typeParams[id] = params
 			})
 		}
 	}
@@ -3807,17 +3806,17 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 // adtRowParams names the parameters a Quill type's constructors use as rows: an
 // Effect error slot or a record tail reads a bare name as a RowVar, so a RowVar
 // bearing a parameter's name marks that parameter a row.
-func adtRowParams(d *syntax.TypeDecl, params []types.Param, typeParams map[string][]types.Param) map[string]bool {
+func (c *Checker) adtRowParams(d *syntax.TypeDecl, params []types.Param) map[string]bool {
 	rows := map[string]bool{}
 	for _, ctor := range d.Constructors {
 		for _, field := range ctor.Fields {
-			markRowParams(field.Type, params, typeParams, rows)
+			c.markRowParams(field.Type, params, rows)
 		}
 	}
 	return rows
 }
 
-func markRowParams(t types.Type, params []types.Param, typeParams map[string][]types.Param, rows map[string]bool) {
+func (c *Checker) markRowParams(t types.Type, params []types.Param, rows map[string]bool) {
 	if v, ok := t.(types.RowVar); ok {
 		for _, p := range params {
 			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
@@ -3827,8 +3826,9 @@ func markRowParams(t types.Type, params []types.Param, typeParams map[string][]t
 		return
 	}
 	if app, ok := t.(types.Apply); ok {
+		declared := c.typeParams[constructorID(c.resolveConstructor(app.Con))]
 		for i, arg := range app.Args {
-			if i < len(typeParams[app.Con.Name]) && typeParams[app.Con.Name][i].Row {
+			if i < len(declared) && declared[i].Row {
 				for _, param := range params {
 					if isParameter(arg, param.Name) {
 						rows[param.Name] = true
@@ -3838,7 +3838,7 @@ func markRowParams(t types.Type, params []types.Param, typeParams map[string][]t
 		}
 	}
 	for _, child := range typeChildren(t) {
-		markRowParams(child, params, typeParams, rows)
+		c.markRowParams(child, params, rows)
 	}
 }
 
@@ -3966,7 +3966,7 @@ func (c *Checker) expectCall(n *syntax.Call, local map[string]localBinding) Expr
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: n.Span, Type: t} }
 	message := &Literal{ExprInfo: info(types.String), Value: "expect(" + c.sourceSlice(condition.Info().Span) + ") failed"}
 	fn := &Name{ExprInfo: info(c.freshType()), Text: "expect", Declaration: coreExpect, Intrinsic: ExpectIntrinsic}
-	failure := types.Case("ExpectFailed", types.Apply{Con: types.NewCon("ExpectFailed")}, c.freshRow())
+	failure := types.Case("ExpectFailed", types.Apply{Con: c.namedConstructor("ExpectFailed")}, c.freshRow())
 	return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), failure, types.Unit)), Function: fn, Arguments: []Expr{arg, message}}
 }
 
@@ -4039,17 +4039,17 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	}
 	// An Array is matchable on its length rather than on a tag (S1), so it is a
 	// scrutinee the exhaustiveness rule can decide.
-	return c.adtNames[app.Con.Name] || app.Con.Name == types.Array.Name
+	return c.adtNames[constructorID(app.Con)] || constructorID(app.Con) == CoreArrayDeclarationID
 }
 
-func makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {
+func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {
 	row := tail
 	for i := len(cases) - 1; i >= 0; i-- {
 		row = types.Case(headName(cases[i]), cases[i], row)
 	}
 	for i := len(names) - 1; i >= 0; i-- {
 		name := names[i]
-		row = types.Case(name, types.Apply{Con: types.NewCon(name)}, row)
+		row = types.Case(name, types.Apply{Con: c.namedConstructor(name)}, row)
 	}
 	return row
 }
@@ -4726,7 +4726,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			resolved = c.u.Resolve(record.Row())
 		}
 		if app, ok := resolved.(types.Apply); ok {
-			if constructors := c.constructorsOf(app.Con.Name); len(constructors) == 1 {
+			if constructors := c.constructorsOf(constructorID(app.Con)); len(constructors) == 1 {
 				ct, fields := c.instantiateConstructor(constructors[0])
 				result := ct
 				if f, ok := result.(types.Func); ok {
@@ -5131,7 +5131,7 @@ func (c *Checker) markMutableCandidates(file *syntax.File) {
 			default:
 				continue
 			}
-			if !c.monomorphic[name] && (types.ContainsConstructor(typ, "Ref", "Map") || c.mutableCandidateExpr(body, c.monomorphic)) {
+			if !c.monomorphic[name] && (containsMutableType(c.expandAliases(typ)) || c.mutableCandidateExpr(body, c.monomorphic)) {
 				c.monomorphic[name] = true
 				changed = true
 			}

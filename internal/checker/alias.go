@@ -19,8 +19,6 @@ func (c *Checker) expandAliases(t types.Type) types.Type {
 
 // collectAlias records an alias before checking uses, including uses that appear earlier.
 func (c *Checker) collectAlias(d *syntax.AliasDecl) {
-	c.declare(d.Name, d.Span, c.declarationOrigin(d))
-	c.typeParams[d.Name] = d.Params
 	c.aliases[d.Name] = aliasInfo{
 		params: d.Params,
 		target: c.aliasTarget(d),
@@ -138,7 +136,7 @@ func (c *Checker) aliasUses(target types.Type) []string {
 	seen := map[string]bool{}
 	var walk func(types.Type)
 	walk = func(t types.Type) {
-		if x, ok := t.(types.Apply); ok {
+		if x, ok := t.(types.Apply); ok && x.Con.Module == "" {
 			if _, isAlias := c.aliases[x.Con.Name]; isAlias && !seen[x.Con.Name] {
 				seen[x.Con.Name] = true
 				used = append(used, x.Con.Name)
@@ -157,6 +155,10 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 	if !ok {
 		return rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
+	if x.Con.Module != "" {
+		x.Con = c.resolveConstructor(x.Con)
+		return rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
+	}
 	if ref, isRefined := c.refinements[x.Con.Name]; isRefined {
 		return types.Refined{Name: x.Con.Name, Base: c.expand(ref.base, expanding)}
 	}
@@ -164,9 +166,7 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 	if !isAlias || len(x.Args) != len(info.params) {
 		typ := rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 		if applied, ok := typ.(types.Apply); ok {
-			if params, declared := c.typeParams[applied.Con.Name]; declared {
-				applied.Con = types.NewCon(applied.Con.Name, params...)
-			}
+			applied.Con = c.resolveConstructor(applied.Con)
 			return applied
 		}
 		return typ
@@ -307,7 +307,6 @@ type predicateAliasInfo struct {
 // collectPredicateAlias records a predicate alias before checking uses, including
 // uses that appear earlier.
 func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
-	c.declare(d.Name, d.Span, c.declarationOrigin(d))
 	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
 }
 
