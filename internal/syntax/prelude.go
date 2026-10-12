@@ -11,6 +11,15 @@ import (
 var coreSource string
 
 const preludeSource = `pub type Option<a> = | None | Some { value: a }
+
+pub type Result<e, a> = | Err { cause: e } | Ok { value: a }
+
+pub type DecodeFailure = | FailedAt { path: string, expected: string, found: string }
+
+pub type DecodeError = | DecodeFailed { failures: Array<DecodeFailure> }
+
+pub protocol Decode<a> { decode: Unknown -> Result<DecodeError, a> }
+pub protocol Encode<a> { encode: a -> Unknown }
 `
 
 // PreludePath is the import path of the prelude module. No file has this name:
