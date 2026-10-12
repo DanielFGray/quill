@@ -2116,6 +2116,9 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		if n.Value == nil {
 			refuse("a checked selection has no receiver: %s", n.Field)
 		}
+		if text, ok := e.kernelValue(n); ok {
+			return text
+		}
 		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
 	case *checker.Unary:
 		if n.Operator == syntax.Not {
@@ -2229,6 +2232,9 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 			return e.serviceCall(selected, args, stmts)
 		}
 		if base, isName := selected.Value.(*checker.Name); isName {
+			if text, ok := e.kernelCall(base, selected.Field, args, stmts); ok {
+				return text
+			}
 			if base.Declaration == checker.CoreArrayDeclarationID && selected.Field == "at" && len(args) == 2 {
 				values := e.callArgs(args, stmts)
 				return e.parenthesize(values[0]) + "[" + values[1] + "]"
@@ -2809,7 +2815,8 @@ func caseHead(arm checker.Arm) string {
 }
 
 // binary emits an infix operation with the parentheses JS precedence demands
-// and no more.
+// and no more. Comparisons at int, float and string are the plain JavaScript
+// operator; any other Ord use calls the dictionary (design.md#ord).
 func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 	left := e.jsWith(n.Left, stmts)
 	right := e.jsWith(n.Right, stmts)
@@ -2818,6 +2825,10 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 		return e.equality(n.Left.Info().Type, left, right, false)
 	case syntax.NotEqual:
 		return e.equality(n.Left.Info().Type, left, right, true)
+	case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+		if text, ok := e.ordComparison(n, left, right); ok {
+			return text
+		}
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
 	text := e.parenthesizeOperand(left, n.Left, prec, false) + " " + op + " " + e.parenthesizeOperand(right, n.Right, prec, true)
@@ -2827,6 +2838,43 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")"
 	}
 	return text
+}
+
+// ordComparison emits a comparison that resolved through Ord. Primitives keep
+// the plain operator; every other type calls lt or le, swapping for gt and ge.
+func (e *emitter) ordComparison(n *checker.Binary, left, right string) (string, bool) {
+	operand := ordOperandBase(n.Left.Info().Type)
+	if types.Equal(operand, types.Int) || types.Equal(operand, types.Float) || types.Equal(operand, types.String) {
+		return "", false
+	}
+	if len(n.Info().Dictionaries) == 0 {
+		refuse("a checked Ord comparison has no selected dictionary")
+	}
+	dict := e.dictionaryValue(n.Info().Dictionaries[0])
+	method := "lt"
+	first, second := left, right
+	switch n.Operator {
+	case syntax.LessEqual:
+		method = "le"
+	case syntax.Greater:
+		first, second = right, left
+	case syntax.GreaterEqual:
+		method = "le"
+		first, second = right, left
+	}
+	return dict + "." + method + "(" + first + ", " + second + ")", true
+}
+
+// ordOperandBase reads through a refinement to the type Ord decided on: a refined
+// int or string compares as its base (design.md#refined-types-are-nominal).
+func ordOperandBase(t types.Type) types.Type {
+	switch refinement := t.(type) {
+	case types.Refined:
+		return ordOperandBase(refinement.Base)
+	case types.Inline:
+		return ordOperandBase(refinement.Base)
+	}
+	return t
 }
 
 // equality picks === for the primitive scalars and DataEqual for the flat

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: int-minmax
+-- outcome: ACCEPTED
+-- feature: integers
+-- role: must-compile
+-- note: design.md#core-kernels. Int.max and Int.min are core kernels: the larger and the smaller of two ints, with the argument order the caller writes. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/int-minmax.quill` runs them under node.
+
+test "max takes the larger argument" = expect(Int.max(2, 7) == 7 and Int.max(7, 2) == 7)
+test "max of equal arguments is that argument" = expect(Int.max(-3, -3) == -3)
+test "max crosses zero" = expect(Int.max(-1, 0) == 0)
+test "min takes the smaller argument" = expect(Int.min(2, 7) == 2 and Int.min(7, 2) == 2)
+test "min of equal arguments is that argument" = expect(Int.min(-3, -3) == -3)
+test "min crosses zero" = expect(Int.min(-1, 0) == -1)
+test "min and max together are the ends of a range" = expect(Int.min(1, 2) == 1 and Int.max(1, 2) == 2)
+test "a bound is the smaller of two candidates" = expect(Int.max(0, Int.min(4, 9)) == 4)

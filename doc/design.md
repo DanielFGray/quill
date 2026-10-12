@@ -1592,7 +1592,26 @@ The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaS
 returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may show a zero's
 sign. They are named functions, not operators, so the grammar and the operator table
 do not change, and `/` stays float-only. Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
-term. Strings compare through the `Ord` protocol (ts-fc1ff3), not through a separate function.
+term. Strings compare through the [`Ord` protocol](#ord), not through a separate function.
+
+<a id="ord"></a>
+
+### Ord: comparison through a protocol
+
+`Ord<a>` is a core protocol with `lt` and `le`; `>` and `>=` swap the arguments of
+those two at the use. int, float and string implement it. At those three types a
+comparison emits the plain JavaScript operator with no dictionary. At any other type
+with an Ord implementation the emitter calls the dictionary; at a type with none the
+checker reports that there is no implementation.
+
+String order is by UTF-16 code unit, which is what JavaScript `<` does. A locale-aware
+order is a later named function (`String.collate`), not the Ord instance.
+Float comparisons keep JavaScript semantics: any comparison with NaN is false. The
+decider's treatment of float order (a weak order on floats does not prove equality or
+inequality) is unchanged, and int comparisons keep the facts the decider uses today.
+Automatic Ord for user types by declaration order remains separate
+([derived and automatic protocols](#derived-and-automatic-protocols)); a user
+`implement Ord<T>` is an ordinary protocol implementation.
 
 <a id="numbers-and-conditions"></a>
 
@@ -1758,6 +1777,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    - the literal types `int`, `float`, `string`, `bool`, `unit`, `bytes`, `BigInt` and
      `never`, and `true` and `false`;
    - Array, with its kernels `length`, `at` and `fold`; `Seq` and its `fold`;
+   - `String` and `Int`, with their [kernels](#core-kernels);
    - Effect, `ok`, `err`, `Exit` and `acquireRelease`;
    - `Unknown` and `JsError`, which the FFI needs; `proof`;
    - `and`, `or` and `not`;
@@ -1798,6 +1818,78 @@ extend syntax, and a second way would stop the emitter from knowing that `+` at 
 JavaScript's `+`. The explicit import is PureScript's: the compiler gives each module
 only [`Prim`](https://pursuit.purescript.org/builtins/docs/Prim), and the module writes
 `import Prelude`.
+
+<a id="core-kernels"></a>
+<a id="string-operations"></a>
+
+### Strings and ints are core kernels
+
+`String` and `Int` are core namespaces beside `Array`, and every member of either is a
+kernel: a function the emitter writes as the JavaScript its declaration names, with no
+runtime helper between the call and that JavaScript. They exist because the language has
+`++`, `==` and comparison over strings and nothing else, so each of these operations was
+a foreign helper a program had to declare and trust: seventeen of them, plus two
+`String.prototype` methods, on the programs ported so far. They are in scope in every
+module with no import, and they are kernels rather than prelude functions so a call costs
+one JavaScript expression and nothing else ([speed and size first](#speed-and-size-first)).
+
+1. <a id="core-kernels-emit-directly"></a>**A kernel emits as the JavaScript it names.**
+   `String.length(s)` emits `s.length`, `String.trim(s)` emits `s.trim()`, `Int.max(a, b)`
+   emits `(Math.max(a, b) + 0)`, and so on: one expression, in place, with no import. The
+   `+ 0` is the one [int division and remainder](#int-division) uses, because `Math.max` of
+   two negative zeros is a negative zero and no int observes the sign of its zero.
+   A kernel is a FUNCTION of its declared arguments, so a kernel that is only referenced
+   (`sizeOf = String.length`) emits the same call lifted to a function of that arity, which
+   is how a kernel reaches `Array.fold` whole. A member of either namespace the emitter
+   does not know is refused, because the namespace name is the JavaScript global of that
+   spelling and a read of it is a call that silently does something else.
+2. <a id="code-units"></a>**A Quill string is a JavaScript string, so a count is a count
+   of code units.** `length`, `take`, `drop`, `dropEnd`, `padStart`, `padEnd`, `repeat`
+   and `chars` count and cut UTF-16 code units, and string order is by code unit, which is
+   the [Ord](#ord) decision and the same one JavaScript `<` makes. `chars` returns the code
+   units as one-element strings, so `Array.length(String.chars(s))` is `String.length(s)`
+   for every string; a character above the basic plane is two elements. A code-point API
+   is a later addition beside this one, never a change to it: a language that counts code
+   units in `length` must not count characters in `chars`.
+3. **A count is a count of what comes first, so a negative one is refused.** `take`,
+   `drop`, `dropEnd`, `repeat`, `padStart` and `padEnd` each `requires n >= 0`, as `at`
+   requires its bound ([preconditions](#preconditions)): the checker proves it where it can
+   and refuses the call where it cannot, rather than reading the string from the other end.
+4. **The semantics a host leaves open are stated here.** A pad brings a string UP TO a
+   width and never cuts one, so a width below the string's own length leaves the string as
+   it is. `lines` drops the one newline that ends the last line, so the lines of `"a\nb\n"`
+   are two and not three. `words` cuts at a run of whitespace and drops what is left empty,
+   so the words of `" "` are none. `replace` replaces EVERY occurrence: JavaScript's own
+   `String.prototype.replace` replaces only the first, which no caller of that name
+   expects, so the kernel names `replaceAll`. `split` keeps the empty pieces and `join`
+   reads them back, which is what makes the pair a pair.
+5. **`Int.max` and `Int.min` are `int -> int -> int`.** No `Float.max` or `Float.min`
+   exists, because no ported program calls one and a float's `max` would have to answer
+   the NaN question the [int contract](#numbers-and-conditions) keeps away from ints. There
+   is no `Int` -> float conversion either, so an int kernel never sees a value that is not
+   an int.
+6. **`String.head` and `Int.parse` are blocked.** Their result is `Option`, which is a
+   [prelude](#prelude-module) type and the core cannot name it, so a core foreign member
+   cannot return one. A sentinel value is not the answer. The open choice is whether
+   `Option` moves into the core, which is what Elm's library does by putting `Maybe`
+   beside `String.length`, or whether the checker merges a prelude-written `head` and
+   `parse` into these namespaces for a file that imports the prelude, as it already does
+   for `Array.get`. The first is the honest one and the larger change; the second
+   unblocks the port now.
+7. **Cost, measured on `program/catalog`, the one ported program that builds.** Its
+   foreign block declares seventeen members; three of them are kernels now, so the block
+   loses 114 bytes of declarations and `decode.mjs` loses its 50-byte `strLen`. The
+   fourteen call sites that used them each state the fill they must now name, so the
+   emitted module is 46 bytes LARGER and the source is 114 bytes smaller: a pad that names
+   its fill is five bytes per call site, and that is the whole price. What the slice buys
+   is not bytes: three of the seventeen unchecked promises about the host are gone, and a
+   program that pads with a digit writes one call instead of a second function. A runtime
+   helper was the alternative and nothing needs one: every member is one JavaScript
+   expression, so there is no import and no bundle cost. Elm's
+   [`String`](https://github.com/elm/core/blob/master/src/String.elm) is the prior art for
+   the surface, down to `head` returning `Maybe Char`; Rust's
+   [`str`](https://doc.rust-lang.org/std/primitive.str.html) is the prior art for counting
+   bytes, characters and code points as three separate questions, of which Quill asks one.
 
 <a id="markup"></a>
 
@@ -2343,6 +2435,10 @@ type to implement every operator to get one.
 operator. At string it emits `a + b`. This is PureScript's
 [Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup),
 under the name of what it does.
+
+Comparisons (`<`, `<=`, `>`, `>=`) resolve through [`Ord`](#ord). That half is declared
+in core with int, float and string instances; the arithmetic protocols above remain the
+rest of this design.
 
 ---
 

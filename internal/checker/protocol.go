@@ -553,7 +553,9 @@ func typeVariableNames(t types.Type) []string {
 }
 
 func (c *Checker) implementationIsLocal(protocol protocolInfo, constructor DeclarationID) bool {
-	if protocol.owner == c.file {
+	// A core protocol is ambient: any module may implement it for a type it owns,
+	// and core itself may implement it for the primitives (design.md#ord).
+	if protocol.owner == c.file || protocol.owner == coreModule {
 		return true
 	}
 	return c.typeOwners[constructor] == c.file
@@ -575,41 +577,69 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !valid || !registeredHere || registered.declaration != implementation {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context}
+		methods := c.checkImplementationMethodBodies(implementation, registered, protocol)
+		// Primitive Ord dictionaries are emitted as an inline object when a
+		// generic use needs one; they are not module bindings (design.md#ord).
+		if isCoreOrdPrimitive(registered.key) {
+			continue
+		}
+		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context, Methods: methods}
 		if implementation.DerivedFrom != nil {
 			checkedImplementation.Derived = c.derivedShape(implementation.DerivedFrom)
 		}
 		for _, superclass := range c.implementationSuperclassPredicates(registered) {
 			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
 		}
-		replacements := make(map[string]types.Type, len(protocol.declaration.Params))
-		for i, parameter := range protocol.declaration.Params {
-			replacements[parameter.Name] = implementation.Args[i]
-		}
-		methodTypes := map[string]types.Qualified{}
-		for _, method := range protocol.declaration.Methods {
-			methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: c.expandAliases(types.Substitute(method.Type, replacements)), Predicates: registered.context})
-		}
-		for _, method := range implementation.Methods {
-			scheme, found := methodTypes[method.Name]
-			if !found {
-				continue
-			}
-			c.activePredicates = nil
-			expected := scheme.Type
-			body := c.infer(method.Body, nil, expected)
-			c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
-			unresolved := c.resolvePredicates(c.activePredicates, method.Span)
-			for _, predicate := range unresolved {
-				if !c.predicateEntailed(scheme.Predicates, predicate) {
-					c.report(method.Span, method.Name, "protocol: missing context "+constraintKey(predicate), nil, nil)
-				}
-			}
-			checkedImplementation.Methods = append(checkedImplementation.Methods, CheckedMethod{Name: method.Name, Type: expected, Value: body, Dictionaries: scheme.Predicates})
-		}
 		checked = append(checked, checkedImplementation)
 	}
 	return checked
+}
+
+// checkImplementationMethodBodies types each method of one implementation and
+// reports a missing context when the body needs a dictionary the head does not
+// assume. Primitive Ord implementations are checked here and then dropped from
+// the program's emitted dictionaries.
+func (c *Checker) checkImplementationMethodBodies(implementation *syntax.ImplementDecl, registered implementationInfo, protocol protocolInfo) []CheckedMethod {
+	replacements := make(map[string]types.Type, len(protocol.declaration.Params))
+	for i, parameter := range protocol.declaration.Params {
+		replacements[parameter.Name] = implementation.Args[i]
+	}
+	methodTypes := map[string]types.Qualified{}
+	for _, method := range protocol.declaration.Methods {
+		methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: c.expandAliases(types.Substitute(method.Type, replacements)), Predicates: registered.context})
+	}
+	var methods []CheckedMethod
+	for _, method := range implementation.Methods {
+		scheme, found := methodTypes[method.Name]
+		if !found {
+			continue
+		}
+		c.activePredicates = nil
+		expected := scheme.Type
+		body := c.infer(method.Body, nil, expected)
+		c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
+		unresolved := c.resolvePredicates(c.activePredicates, method.Span)
+		for _, predicate := range unresolved {
+			if !c.predicateEntailed(scheme.Predicates, predicate) {
+				c.report(method.Span, method.Name, "protocol: missing context "+constraintKey(predicate), nil, nil)
+			}
+		}
+		methods = append(methods, CheckedMethod{Name: method.Name, Type: expected, Value: body, Dictionaries: scheme.Predicates})
+	}
+	return methods
+}
+
+// isCoreOrdPrimitive reports the Ord implementations whose comparisons emit as
+// the plain JavaScript operator, so they have no module dictionary.
+func isCoreOrdPrimitive(key ImplementationKey) bool {
+	if key.Protocol != CoreOrdDeclarationID {
+		return false
+	}
+	switch key.Constructor.Name {
+	case "int", "float", "string":
+		return key.Constructor.Module == coreModule
+	}
+	return false
 }
 
 func protocolHasMethod(protocol *syntax.ProtocolDecl, name string) bool {

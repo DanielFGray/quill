@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: ord-string-sort-days
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: IsoDate-like strings compare with < and >= the way the tasks port needs (program/tasks/DEFECTS.md D14)
+alias IsoDate = string
+
+later : (day: IsoDate, today: IsoDate) -> bool
+later = (day, today) -> day > today
+
+keyed : (sequence: string) -> bool
+keyed = sequence -> sequence >= " "
+
+main = ok(later("2026-10-13", "2026-10-12") and keyed("a") and not keyed(""))

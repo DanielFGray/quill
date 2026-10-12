@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: ord-no-implementation-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: no implementation for Ord<
+-- feature: ord
+-- role: must-reject
+-- note: a record with no Ord instance cannot be compared with <
+type Point = { x: int, y: int }
+
+main = ok(Point { x: 0, y: 0 } < Point { x: 1, y: 1 })

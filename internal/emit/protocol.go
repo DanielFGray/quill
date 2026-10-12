@@ -137,6 +137,9 @@ func dictionaryProtocol(source checker.DictionaryArgument, context []types.Predi
 func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 	switch source := source.(type) {
 	case checker.ImplementationDictionary:
+		if text, ok := ordPrimitiveDictionary(source.Key); ok {
+			return text
+		}
 		return e.dictionaryReference(source.Module, source.Key)
 	case checker.AppliedImplementationDictionary:
 		name := e.dictionaryReference(source.Module, source.Key)
@@ -167,6 +170,21 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 
 func dictionaryIdentity(module string, key checker.ImplementationKey) string {
 	return module + "\x00" + key.String()
+}
+
+// ordPrimitiveDictionary is the inline Ord dictionary for int, float and string.
+// Those instances are not module bindings: a direct comparison emits the plain
+// operator, and a generic use that needs a dictionary gets this object
+// (design.md#ord).
+func ordPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
+	if key.Protocol != checker.CoreOrdDeclarationID || key.Constructor.Module != checker.CoreOrdDeclarationID.Module {
+		return "", false
+	}
+	switch key.Constructor.Name {
+	case "int", "float", "string":
+		return "({ lt: (a, b) => a < b, le: (a, b) => a <= b })", true
+	}
+	return "", false
 }
 
 // Export names encode both parts of a dictionary identity so the owning module

@@ -30,13 +30,26 @@ main = ok(epochMillis(stamped))
 	for _, binding := range program.Foreign {
 		byName[binding.Name] = binding
 	}
-	if len(program.Foreign) != 18 {
-		t.Fatalf("program records %d foreign members, want the core and date-fns declarations: %+v", len(program.Foreign), program.Foreign)
+	// Every core member reaches the program, and the file's own seven are the
+	// only others. The core's members are counted where they are declared rather
+	// than written down here, so a core that grows does not leave this stale.
+	core := map[string]bool{}
+	for _, declaration := range syntax.Core() {
+		block, isBlock := declaration.(*syntax.ForeignDecl)
+		if !isBlock {
+			continue
+		}
+		for _, member := range block.Members {
+			core[member.Name] = true
+		}
 	}
-	for _, name := range []string{"Unknown", "Exit", "Array", "Seq", "ok", "err", "expect", "proof", "acquireRelease"} {
+	for name := range core {
 		if _, found := byName[name]; !found {
 			t.Errorf("core foreign declaration %s is missing from the program", name)
 		}
+	}
+	if len(program.Foreign) != len(core)+7 {
+		t.Fatalf("program records %d foreign members, want the core and date-fns declarations: %+v", len(program.Foreign), program.Foreign)
 	}
 	for _, want := range []struct {
 		name    string
@@ -78,7 +91,13 @@ main = ok(cosh(0.5))
 	if len(diagnostics) != 0 {
 		t.Fatalf("a global foreign import was rejected: %v", diagnostics)
 	}
-	if len(program.Foreign) != 12 {
+	core := 0
+	for _, declaration := range syntax.Core() {
+		if block, isBlock := declaration.(*syntax.ForeignDecl); isBlock {
+			core += len(block.Members)
+		}
+	}
+	if len(program.Foreign) != core+1 {
 		t.Fatalf("program records %d members, want the core declarations and global cosh: %+v", len(program.Foreign), program.Foreign)
 	}
 	byName := map[string]ForeignBinding{}

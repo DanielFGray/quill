@@ -39,7 +39,11 @@ func typeConstructorID(t types.Type) (DeclarationID, bool) {
 }
 
 func (c *Checker) prepareProtocol(declaration *syntax.ProtocolDecl) protocolInfo {
-	info := protocolInfo{declaration: c.elaborateProtocol(declaration), owner: c.file,
+	owner := c.file
+	if c.isCoreDecl(declaration) {
+		owner = coreModule
+	}
+	info := protocolInfo{declaration: c.elaborateProtocol(declaration), owner: owner,
 		requires: c.elaboratePredicates(syntaxPredicates(declaration.Requires)), constraints: map[string][]types.Predicate{}}
 	for _, method := range declaration.Methods {
 		info.constraints[method.Name] = c.elaboratePredicates(syntaxPredicates(method.Constraints))
@@ -53,9 +57,13 @@ func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (impleme
 		args[i] = c.completeTypeConstructors(argument)
 	}
 	head, constructor, valid := implementationHead(args)
+	owner := c.file
+	if c.isCoreDecl(declaration) {
+		owner = coreModule
+	}
 	key := ImplementationKey{Protocol: c.identities[declaration.Protocol], Constructor: constructor}
 	return implementationInfo{declaration: declaration, key: key, args: args, head: head,
-		owner: c.file, context: c.elaboratePredicates(syntaxPredicates(declaration.Context))}, valid
+		owner: owner, context: c.elaboratePredicates(syntaxPredicates(declaration.Context))}, valid
 }
 
 // Resolve declaration references before any body needs a dictionary. These
@@ -63,6 +71,34 @@ func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (impleme
 func collectImplementations(settings checkSettings, files map[string]*syntax.File, order []string) (map[ImplementationKey]implementationInfo, map[DeclarationID]protocolInfo, []Diagnostic) {
 	resolvers := map[string]*Checker{}
 	protocols := map[DeclarationID]protocolInfo{}
+	// Core protocols and implementations are ambient: every module sees them, and
+	// a user `implement Ord<T>` needs Ord in this registry (design.md#ord).
+	coreChecker := newConfiguredChecker(coreModule, settings.config, settings.core)
+	for _, declaration := range settings.core {
+		if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
+			protocols[coreChecker.identities[protocol.Name]] = coreChecker.prepareProtocol(protocol)
+		}
+	}
+	implementations := map[ImplementationKey]implementationInfo{}
+	var diagnostics []Diagnostic
+	for _, declaration := range settings.core {
+		implementation, ok := declaration.(*syntax.ImplementDecl)
+		if !ok {
+			continue
+		}
+		info, valid := coreChecker.implementationInfo(implementation)
+		if !valid || !implementationContextVariablesValid(implementation) {
+			continue
+		}
+		if _, declared := protocols[info.key.Protocol]; !declared {
+			continue
+		}
+		if prior, duplicate := implementations[info.key]; duplicate {
+			diagnostics = append(diagnostics, Diagnostic{File: coreModule, Span: implementation.Span, Name: implementation.Protocol, Message: "protocol: duplicate implementation for " + prior.head})
+			continue
+		}
+		implementations[info.key] = info
+	}
 	for _, path := range order {
 		file := files[path]
 		if file == nil {
@@ -121,8 +157,6 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 		resolvers[path] = c
 	}
-	implementations := map[ImplementationKey]implementationInfo{}
-	var diagnostics []Diagnostic
 	for _, path := range order {
 		c := resolvers[path]
 		if c == nil {

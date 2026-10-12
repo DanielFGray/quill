@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: ord-float-nan
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: float Ord keeps JavaScript semantics: any comparison with NaN is false (design.md#ord)
+nan = 0.0 / 0.0
+main = ok(not (nan < 0.0) and not (nan <= 0.0) and not (nan > 0.0) and not (nan >= 0.0) and not (0.0 < nan))

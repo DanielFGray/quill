@@ -8,6 +8,45 @@ import foreign js global {
     -- The runtime uses a loop, so folding does not grow the call stack.
     fold: (Array<a>, b, (b, a) -> b) -> b
   },
+  -- A Quill string is a JavaScript string, so length, take, drop, the pads and
+  -- the indexes count UTF-16 code units (design.md#string-operations). chars cuts
+  -- at those same units, so Array.length(String.chars(s)) is String.length(s) for
+  -- every string: a character above the basic plane is two elements, because the
+  -- language counts code units and does not promise characters.
+  String : {
+    length: string -> int,
+    contains: (s: string, part: string) -> bool,
+    startsWith: (s: string, prefix: string) -> bool,
+    -- A count names how much of the string to keep, so a negative one names
+    -- nothing and is refused the way div's zero divisor is
+    -- (design.md#preconditions).
+    take: (s: string, n: int) -> string requires n >= 0,
+    drop: (s: string, n: int) -> string requires n >= 0,
+    dropEnd: (s: string, n: int) -> string requires n >= 0,
+    chars: string -> Array<string>,
+    -- lines drops the newline that ends the last line, so the lines of "a\nb\n"
+    -- are two and not three. words cuts at a run of whitespace and drops what is
+    -- left empty, so the words of " " are none at all.
+    lines: string -> Array<string>,
+    words: string -> Array<string>,
+    split: (s: string, separator: string) -> Array<string>,
+    join: (parts: Array<string>, separator: string) -> string,
+    repeat: (s: string, n: int) -> string requires n >= 0,
+    -- A pad brings a string up to a width and never cuts one, so a width below
+    -- the string's own length leaves the string as it is.
+    padStart: (s: string, n: int, fill: string) -> string requires n >= 0,
+    padEnd: (s: string, n: int, fill: string) -> string requires n >= 0,
+    trim: string -> string,
+    toUpper: string -> string,
+    -- replace replaces every occurrence. JavaScript's own String.prototype.replace
+    -- replaces only the first, which is not what a caller of this name expects,
+    -- so the emitter names replaceAll.
+    replace: (s: string, from: string, to: string) -> string
+  },
+  Int : {
+    max: (a: int, b: int) -> int,
+    min: (a: int, b: int) -> int
+  },
   -- Division and remainder follow JavaScript (the quotient truncates toward zero and
   -- the remainder takes the dividend's sign), and a zero divisor is refused because
   -- it would leave int (design.md#int-division). The emitter inlines both.
@@ -29,3 +68,24 @@ error JsError { name: string, message: string, stack: string, original: Unknown 
 
 -- The typed failure of a false expect(c) (S25). It names the claim that broke.
 error ExpectFailed { message: string }
+
+-- Comparison operators resolve through Ord (design.md#ord). gt and ge swap the
+-- arguments of lt and le at the use. Primitive uses emit the plain JavaScript
+-- operator; a user implementation is an ordinary dictionary call.
+protocol Ord<a> { lt: (a, a) -> bool, le: (a, a) -> bool }
+
+implement Ord<int> {
+  lt = (left, right) -> left < right,
+  le = (left, right) -> left <= right
+}
+
+implement Ord<float> {
+  lt = (left, right) -> left < right,
+  le = (left, right) -> left <= right
+}
+
+-- String order is by UTF-16 code unit, which is what JavaScript `<` does.
+implement Ord<string> {
+  lt = (left, right) -> left < right,
+  le = (left, right) -> left <= right
+}

@@ -94,12 +94,24 @@ var (
 	CoreMapDeclarationID   = DeclarationID{Module: coreModule, Name: "Map"}
 	CoreRefDeclarationID   = DeclarationID{Module: coreModule, Name: "Ref"}
 	CoreSeqDeclarationID   = DeclarationID{Module: coreModule, Name: "Seq"}
-	CoreTrueDeclarationID  = DeclarationID{Module: coreModule, Name: "true"}
-	CoreFalseDeclarationID = DeclarationID{Module: coreModule, Name: "false"}
-	PreludeOptionDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
-	PreludeEncodeDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Encode"}
-	PreludeDecodeDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Decode"}
+	// The String and Int namespaces hold kernels the emitter writes as the
+	// JavaScript they name (design.md#core-kernels), so emission asks for them by
+	// the identity their declaration gives rather than by their spelling.
+	CoreStringDeclarationID = DeclarationID{Module: coreModule, Name: "String"}
+	CoreIntDeclarationID    = DeclarationID{Module: coreModule, Name: "Int"}
+	CoreOrdDeclarationID    = DeclarationID{Module: coreModule, Name: "Ord"}
+	CoreTrueDeclarationID   = DeclarationID{Module: coreModule, Name: "true"}
+	CoreFalseDeclarationID  = DeclarationID{Module: coreModule, Name: "false"}
+	PreludeOptionDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
+	PreludeEncodeDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Encode"}
+	PreludeDecodeDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Decode"}
 )
+
+// isOrdPrimitive reports the types whose comparisons emit the plain JavaScript
+// operator with no Ord dictionary (design.md#ord).
+func isOrdPrimitive(t types.Type) bool {
+	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
+}
 
 type Literal struct {
 	ExprInfo
@@ -4831,18 +4843,27 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
 			c.unify(n.Span, "operator", lt, rt)
 			out = types.Bool
+		case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
+			// Comparisons resolve through Ord (design.md#ord). A known primitive
+			// emits the plain operator with no dictionary; any other type needs
+			// an Ord implementation. gt and ge swap arguments at the use.
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			out = types.Bool
+			left := c.u.Resolve(lt)
+			var predicates []types.Predicate
+			if !isOrdPrimitive(left) {
+				predicate := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{left}}
+				predicates = []types.Predicate{predicate}
+				c.activePredicates = append(c.activePredicates, predicate)
+			}
+			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.And, syntax.Or:
 			c.flow(n.Span, "operator", types.Bool, l.Info().Type, n.Left)
 			c.flow(n.Span, "operator", types.Bool, r.Info().Type, n.Right)
 			out = types.Bool
 		default:
-			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
-			c.unify(n.Span, "operator", lt, rt)
-			left := c.u.Resolve(lt)
-			if !types.Equal(left, types.Float) && !types.Equal(left, types.Int) {
-				c.unify(n.Span, "operator", left, types.Int)
-			}
-			out = types.Bool
+			c.report(n.Span, "operator", "unknown binary operator", nil, nil)
 		}
 		return &Binary{ExprInfo: info(out), Operator: n.Operator, Left: l, Right: r}
 	case *syntax.RangeExpr:

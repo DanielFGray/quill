@@ -138,6 +138,10 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **[Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html)** — a name clash between imports is an error at the use, not at the import.
 - **[Haskell 2010, section 4.3.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-760004.3.2)** — method definitions in an instance bind no names in their bodies, so a method body reaches the top-level name ([protocol-declarations](doc/design.md#protocol-declarations)).
 
+### String and int kernels ([core-kernels](doc/design.md#core-kernels))
+- **[Elm's `String`](https://github.com/elm/core/blob/master/src/String.elm)** — the surface and its semantics, including `head` returning an optional value beside `length`.
+- **[Rust's `str`](https://doc.rust-lang.org/std/primitive.str.html)** — bytes, characters and code points as three separate questions, of which Quill asks one.
+
 ### Pipe and capture ([pipe](doc/design.md#pipe), [capture](doc/design.md#capture))
 - **Gleam [pipelines](https://tour.gleam.run/functions/pipelines/) and [function captures](https://tour.gleam.run/functions/function-captures/)** — a pipe that passes its left side first, and a one-hole capture.
 - **[Effect-TS `Function.dual`](https://github.com/Effect-TS/effect/blob/main/packages/effect/src/Function.ts)** — both calling conventions, which Quill gets at compile time.

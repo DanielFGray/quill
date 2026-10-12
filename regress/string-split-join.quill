@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: string-split-join
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#string-operations. split and join are a pair, words cuts at a run of whitespace and drops what is left empty, lines drops the newline that ends the last line, and replace replaces every occurrence. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-split-join.quill` runs them under node.
+
+test "split and join are a pair" = expect(String.join(String.split("a,b,c", ","), "-") == "a-b-c")
+test "split keeps the empty pieces" = expect(Array.length(String.split("a,,b", ",")) == 3)
+test "joining nothing is the empty string" = expect(String.join([], "-") == "")
+test "words cuts at a run of whitespace" = expect(String.join(String.words(" a  b "), "|") == "a|b")
+test "the words of whitespace are none" = expect(Array.length(String.words("   ")) == 0)
+test "lines drops the newline that ends the last line" = expect(Array.length(String.lines("a\nb\n")) == 2)
+test "lines of a string without a final newline are the same" = expect(Array.length(String.lines("a\nb")) == 2)
+test "a blank line between two lines is a line" = expect(Array.length(String.lines("a\n\nb")) == 3)
+test "chars cuts at the code units length counts" = expect(Array.length(String.chars("abc")) == 3 and String.join(String.chars("ab"), "") == "ab")
+test "chars of the empty string is none" = expect(Array.length(String.chars("")) == 0)
+test "replace replaces every occurrence" = expect(String.replace("a-b-a", "-", "+") == "a+b+a")
+test "replace with an absent part changes nothing" = expect(String.replace("abc", "-", "+") == "abc")

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: string-pad
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#string-operations. A pad brings a string up to a width and never cuts one: a string already at that width, or wider, is unchanged. The fill is the caller's string, so padding by two at a time is one call and not two. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-pad.quill` runs them under node.
+
+test "padStart fills at the front" = expect(String.padStart("7", 3, "0") == "007")
+test "padEnd fills at the back" = expect(String.padEnd("7", 3, ".") == "7..")
+test "a string at the width is unchanged" = expect(String.padStart("abc", 3, "0") == "abc" and String.padEnd("abc", 3, "0") == "abc")
+test "a fill longer than one unit repeats" = expect(String.padEnd("7", 5, "ab") == "7abab")
+test "a width below the string leaves it whole" = expect(String.padStart("abc", 0, "0") == "abc" and String.padEnd("abc", 2, "0") == "abc")
+test "repeat counts copies" = expect(String.repeat("ab", 3) == "ababab")
+test "repeat of nothing is the empty string" = expect(String.repeat("ab", 0) == "")
+test "two numbers pad to one width" = expect(String.padStart("12", 4, "0") ++ String.padEnd("34", 4, "0") == "00123400")

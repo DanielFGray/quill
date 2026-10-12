@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: ord-user-type
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: a user implement Ord<T> makes < work through the dictionary (design.md#ord)
+type Version = { major: int, minor: int }
+
+implement Ord<Version> {
+  lt = (left, right) -> if left.major == right.major then left.minor < right.minor else left.major < right.major,
+  le = (left, right) -> if left.major == right.major then left.minor <= right.minor else left.major < right.major
+}
+
+main = ok(Version { major: 1, minor: 0 } < Version { major: 1, minor: 1 })

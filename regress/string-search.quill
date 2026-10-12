@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: string-search
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#core-kernels. String.contains and String.startsWith are core kernels, in scope in every module with no import. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-search.quill` runs them under node.
+
+test "contains finds a part anywhere" = expect(String.contains("abc", "b") and String.contains("abc", "c"))
+test "contains is false for an absent part" = expect(not String.contains("abc", "z"))
+test "the empty string is in every string" = expect(String.contains("abc", ""))
+test "contains is case sensitive" = expect(not String.contains("abc", "B"))
+test "startsWith reads the front only" = expect(String.startsWith("abc", "ab") and not String.startsWith("abc", "bc"))
+test "every string starts with the empty string" = expect(String.startsWith("abc", ""))

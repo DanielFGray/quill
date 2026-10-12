@@ -87,11 +87,12 @@ nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 
 }
 
 func TestSuperclassContextEntailedThroughProjection(t *testing.T) {
+	// Rank stands in for a user protocol that requires Eq; core already binds Ord.
 	file := parseModule(t, "superclass-context.quill", `import "quill/prelude"
 protocol Eq<a> { eq: (a, a) -> bool }
-protocol Ord<a> requires Eq<a> { less: (a, a) -> bool }
+protocol Rank<a> requires Eq<a> { less: (a, a) -> bool }
 implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }
-implement Ord<a> => Ord<Option<a>> { less = (x, y) -> match x {
+implement Rank<a> => Rank<Option<a>> { less = (x, y) -> match x {
 None -> 0 == 0,
 Some { value: left } -> match y { None -> 0 == 1, Some { value: right } -> Eq.eq(left, right) }
 } }`)

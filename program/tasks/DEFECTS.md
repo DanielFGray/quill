@@ -27,11 +27,21 @@ Find each task's state with `prog show <id>`.
   utcDay, toIsoString) and `Zone` (utc), `Effect` (map, mapError, catchAll,
   either, forEach, forEachIndexed), and `Option` beyond the built-ins (flatMap,
   toArray, isSome, getOrPanic).
-- **Now:** `Effect` is a keyword, so `Effect.map` does not parse. The built-in
-  `Option` has `map`, `getOrElse` and `andThen`. `flatMap` is written because
-  the Monad protocol names it (design.md#protocols).
-- **Tasks:** ts-1521c0 (string and number utilities), ts-c061c7 (Functor, Monad
-  and Foldable in Quill), ts-5f730b (dates and zones).
+- **Now:** `String` and `Int` are in the core (design.md#core-kernels), so
+  seventeen of the eighteen `String` members and `Int.max` and `Int.min` check and
+  run with no import. `String.padEnd` takes a fill, so the two `view.quill` call
+  sites read `String.padEnd(label, 10, " ")` and
+  `String.padEnd(state(e) |> Option.getOrElse(""), 9, " ")`. `String.chars`
+  counts UTF-16 code units (design.md#code-units), so a character above the basic
+  plane is two presses in `stories.quill`; the program needs no handling for
+  that. `String.head` and `Int.parse` are blocked: their result is `Option`, a
+  prelude type the core cannot name, so a core foreign member cannot return one.
+  A sentinel is not the answer. `Effect` is a keyword, so `Effect.map` does not
+  parse. The built-in `Option` has `map`, `getOrElse` and `andThen`. `flatMap` is
+  written because the Monad protocol names it (design.md#protocols).
+- **Tasks:** ts-1521c0 (string and number utilities; `head` and `parse` left),
+  ts-c061c7 (Functor, Monad and Foldable in Quill), ts-5f730b (dates and
+  zones).
 
 ### D2 — A refinement predicate that calls a function
 
@@ -123,7 +133,9 @@ Find each task's state with `prog show <id>`.
 
 - **Written:** `day > today` on two IsoDates, `Array.sortUnique` over days, and
   `key.sequence >= " "`. Remainder is now `rem` (design.md#int-division).
-- **Task:** ts-0150ba, which decides a named string comparison.
+- **Now:** string implements `Ord` by UTF-16 code unit, so `<` / `<=` / `>` / `>=`
+  work on strings and emit the plain JavaScript operator (design.md#ord).
+- **Task:** ts-0150ba (string half via ts-cbf7e0).
 
 ### D15 — Annotated binds
 

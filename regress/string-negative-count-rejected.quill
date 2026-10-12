@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: string-negative-count-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: String.take requires -1 >= 0
+-- feature: strings
+-- role: must-reject
+-- note: design.md#string-operations. A negative count names no characters, so the kernel refuses it the way div refuses a zero divisor rather than reading the string from the other end.
+head = s -> String.take(s, -1)
+main = ok(head("abc"))

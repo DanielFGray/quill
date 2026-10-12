@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: string-case-trim
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#string-operations. toUpper leaves every character the case rules do not name, and trim removes whitespace at both ends and none inside. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-case-trim.quill` runs them under node.
+
+test "toUpper cases every character" = expect(String.toUpper("aBc") == "ABC")
+test "toUpper leaves the characters case does not name" = expect(String.toUpper("a1-b") == "A1-B")
+test "toUpper of the empty string is the empty string" = expect(String.toUpper("") == "")
+test "trim cuts whitespace at both ends" = expect(String.trim("  a b  ") == "a b")
+test "trim keeps whitespace inside" = expect(String.trim(" a  b ") == "a  b")
+test "trim of whitespace is the empty string" = expect(String.trim(" \t ") == "")
+test "trim of nothing is nothing" = expect(String.trim("") == "")
+test "case and trim are independent" = expect(String.toUpper(String.trim("  ab  ")) == "AB")

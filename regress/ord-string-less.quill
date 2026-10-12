@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: ord-string-less
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: string implements Ord by UTF-16 code unit, so a < b works and emits the plain JavaScript operator (design.md#ord)
+main = ok("a" < "b")

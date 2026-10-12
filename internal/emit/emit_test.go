@@ -518,6 +518,7 @@ process.stdout.write(JSON.stringify(value[0]));
 
 // Operators emit as plain JavaScript with JS precedence, and equality on the
 // primitive scalars is === while data equality goes through DataEqual.
+// Ord comparisons at int, float and string are the plain operator with no dictionary.
 func TestOperators(t *testing.T) {
 	program := checkSource(t, "ops.quill", `
 type Shape = | Round { radius: float }
@@ -536,6 +537,9 @@ dataNotEq = round != twin
 dataDiff = round != flat
 scalarNotEq = greeting != "b"
 scalarDiff = "a" != "b"
+intLess = 1 < 2
+floatLess = 1.0 < 2.0
+stringLess = "a" < "b"
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `export const sum = 1 + 2;`)
@@ -548,6 +552,12 @@ scalarDiff = "a" != "b"
 	assertContains(t, src, `export const dataNotEq = !DataEqual(round, twin);`)
 	assertContains(t, src, `export const scalarNotEq = greeting !== "b";`)
 	assertContains(t, src, `export const scalarDiff = "a" !== "b";`)
+	assertContains(t, src, `export const intLess = 1 < 2;`)
+	assertContains(t, src, `export const floatLess = 1.0 < 2.0;`)
+	assertContains(t, src, `export const stringLess = "a" < "b";`)
+	if strings.Contains(src, ".lt(") || strings.Contains(src, ".le(") {
+		t.Fatalf("primitive Ord comparisons must not call a dictionary:\n%s", src)
+	}
 	if strings.Contains(src, "!round ===") {
 		t.Fatalf("a negated scalar equality must not parenthesise as !a === b:\n%s", src)
 	}

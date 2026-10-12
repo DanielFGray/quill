@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: string-slice
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#string-operations. A count counts code units, and a count past the end of the string is the whole string rather than a refusal. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-slice.quill` runs them under node.
+
+test "length counts code units" = expect(String.length("abc") == 3 and String.length("") == 0)
+test "take keeps the first n" = expect(String.take("abcdef", 3) == "abc")
+test "take of nothing is the empty string" = expect(String.take("abc", 0) == "")
+test "take of more than there is is the whole string" = expect(String.take("ab", 5) == "ab")
+test "drop skips the first n" = expect(String.drop("abcdef", 3) == "def")
+test "drop of nothing is the string" = expect(String.drop("abc", 0) == "abc")
+test "drop of more than there is is the empty string" = expect(String.drop("ab", 5) == "")
+test "dropEnd drops from the end" = expect(String.dropEnd("abcdef", 3) == "abc")
+test "dropEnd of nothing is the string" = expect(String.dropEnd("abc", 0) == "abc")
+test "dropEnd of all of it is the empty string" = expect(String.dropEnd("abc", 5) == "")
+test "take and dropEnd are two ends of one count" = expect(String.dropEnd(String.take("abcdef", 4), 1) == "abc")
