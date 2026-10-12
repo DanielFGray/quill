@@ -495,6 +495,8 @@ type Param struct {
 // and marks Layer's arguments the wrong way round, which nothing about the name
 // could catch.
 type Con struct {
+	// Module and Name identify the declaration. Name alone is the display name.
+	Module string
 	Name   string
 	Params []Param
 }
@@ -887,10 +889,9 @@ func typePart(parts []Type, i int) Type {
 	return parts[i]
 }
 
-// sameCon compares two constructors by value. Nothing interns a constructor, so
-// its name and the claims it makes about its arguments are what identify one.
+// sameCon compares declarations and their argument contracts.
 func sameCon(a, b Con) bool {
-	return a.Name == b.Name && slices.Equal(a.Params, b.Params)
+	return a.Module == b.Module && a.Name == b.Name && slices.Equal(a.Params, b.Params)
 }
 
 // byLabel orders members by label.
@@ -920,7 +921,7 @@ func nodeKey(t Type) any {
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}
 	case Apply:
 		if len(t.Args) != 0 {
-			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
+			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), module: t.Con.Module, label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
 		}
 	case ApplyVar:
 		return nodeIdentity{parts: sliceKey(t.Args), kind: 5, length: len(t.Args), label: t.Head.Name}
@@ -937,6 +938,7 @@ func nodeKey(t Type) any {
 type nodeIdentity struct {
 	parts    any
 	kind     uint8
+	module   string
 	label    string
 	length   int
 	params   any

@@ -109,6 +109,9 @@ func TestEqual(t *testing.T) {
 		{"same primitive", Int, Int, true},
 		{"different primitives", Int, String, false},
 		{"primitive is not an application", Int, named("int"), false},
+		{"same declaration", Apply{Con: Con{Module: "a.quill", Name: "Pair"}}, Apply{Con: Con{Module: "a.quill", Name: "Pair"}}, true},
+		{"same name in different modules", Apply{Con: Con{Module: "a.quill", Name: "Pair"}}, Apply{Con: Con{Module: "b.quill", Name: "Pair"}}, false},
+		{"unresolved name differs from a declaration", Apply{Con: NewCon("Pair")}, Apply{Con: Con{Module: "a.quill", Name: "Pair"}}, false},
 
 		{"same type variable", Var{Name: "a"}, Var{Name: "a"}, true},
 		{"different type variables", Var{Name: "a"}, Var{Name: "b"}, false},

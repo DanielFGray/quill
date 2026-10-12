@@ -897,6 +897,23 @@ func TestSharedArgumentsDoNotHideConstructorMismatch(t *testing.T) {
 	}
 }
 
+func TestUnifyConstructorModules(t *testing.T) {
+	left := Apply{Con: Con{Module: "a.quill", Name: "Pair", Params: []Param{{Name: "a"}}}, Args: []Type{Int}}
+	for _, module := range []string{"a.quill", "b.quill", ""} {
+		t.Run(module, func(t *testing.T) {
+			right := left
+			right.Con.Module = module
+			err := New().Unify(left, right)
+			if (err == nil) != (module == "a.quill") {
+				t.Fatalf("unifying a.quill.Pair with %q.Pair returned %v", module, err)
+			}
+			if got := Print(right); got != "Pair<int>" {
+				t.Fatalf("display name is %q, want Pair<int>", got)
+			}
+		})
+	}
+}
+
 // TestSharedPartsDoNotHideAPreconditionMismatch is the same question one level
 // down (design.md#preconditions): two function types with the same parameters and
 // result and different `requires` demands, reached through a pair of types that

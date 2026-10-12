@@ -257,6 +257,28 @@ func TestInstantiatePreservesSharedSubterms(t *testing.T) {
 	}
 }
 
+func TestResolveKeepsConstructorModules(t *testing.T) {
+	args := []Type{Var{Name: "a"}}
+	left := Apply{Con: Con{Module: "a.quill", Name: "Pair", Params: []Param{{Name: "a"}}}, Args: args}
+	right := left
+	right.Con.Module = "b.quill"
+	u := New()
+	if err := u.Unify(args[0], Int); err != nil {
+		t.Fatal(err)
+	}
+	resolved := u.Resolve(Function([]Type{left, right}, right)).(Func)
+	parameters := resolved.Parameters()
+	for i, module := range []string{"a.quill", "b.quill"} {
+		application := parameters[i].(Apply)
+		if application.Con.Module != module || !Equal(application.Args[0], Int) {
+			t.Fatalf("parameter %d lost its declaration or substitution: %#v", i, application)
+		}
+	}
+	if resolved.Result().(Apply).Con.Module != "b.quill" {
+		t.Fatal("the result lost its declaring module")
+	}
+}
+
 // A function type is more than the shape of its parameters and result: the
 // `requires` demand it makes of its caller (design.md#preconditions) and the
 // names it gives its parameters belong to it. A walk that rebuilds a type
