@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#lemmas. The `proof` form returns evidence for the declared proposition.
+-- note: design.md#let-equations. The `proof` form returns evidence for the declared proposition.
 
 reflexive : (n: int) -> Proof<0 <= n> requires 0 <= n
 reflexive = n -> proof

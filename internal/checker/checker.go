@@ -292,11 +292,6 @@ type Program struct {
 	// for a type it imports goes through an import of the declaring module, so the
 	// predicate is emitted once, where it is declared.
 	Refinements map[string]Refinement
-	// Verified maps each function the checker verified as pure and total to its
-	// type: the functions this module declares and those of the modules it imports.
-	// It is the set the decider unfolds (design.md#lemmas). A checked build emits a
-	// call from a requires clause only to one of these.
-	Verified map[DeclarationID]types.Type
 }
 
 // RefinedType is one named refined type this module declares: its name, its
@@ -471,9 +466,8 @@ type Checker struct {
 	activePredicates        []types.Predicate
 	bounds                  map[int]decider.Interval
 	bindings                decider.Bindings
-	// exprKeys memoises structuralExprKey over bindings. The unfolding loop asks for
-	// the same node's key many times, and a key does not change once the node is
-	// bound.
+	// exprKeys memoises structuralExprKey over bindings: a key does not change
+	// once the node is bound.
 	exprKeys   map[syntax.Expr]string
 	bindingSeq int
 	// bindingTypes maps a binding id to its type, so the decider can ask whether a
@@ -502,25 +496,12 @@ type Checker struct {
 	resultFactTail bool
 	// currentBindingName is the name of the binding whose body is being inferred,
 	// so a result-fact diagnostic names the function it belongs to.
-	currentBindingName  string
-	unfoldDefinitions   map[DeclarationID]unfoldFunction
-	localFunctions      map[string]unfoldFunction
-	verifiedUnfolding   map[DeclarationID]unfoldFunction
-	unfoldTypes         map[DeclarationID]types.Type
-	unfoldNameIDs       map[string]DeclarationID
-	bodyBindings        map[bodyName]int
-	unfoldingEnabled    bool
-	checkingTermination bool
+	currentBindingName string
 	// readingPredicate is set while a signature predicate is checked as an
 	// expression: a call whose result is Effect<R, E, bool> is a fact atom there,
 	// and reads as the bool it reports (design.md#predicate-demands).
 	readingPredicate bool
-	unfoldNeeded     bool
-	unfoldCapHits    int
-	unfoldTraces     []*unfoldTrace
-	// config is the Config that started this check. Its unfold trace writer is
-	// per check, so two checks in one process with different writers do not
-	// share output.
+	// config is the Config that started this check.
 	config Config
 	// core is the core this check runs with: the embedded one, or the parse of
 	// config.CoreSource, shared by every module of one check.
@@ -576,7 +557,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Check
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
-		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{},
+		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.installPreludeBuiltins()
 	c.bindCore()
@@ -1182,10 +1163,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 		convertedFacts[i] = c.constructorTerms(fact)
 	}
 	facts = convertedFacts
-	c.unfoldHints = nil
-	c.unfoldTraces = nil
-	if c.unfoldEntailment(demand, facts, "pass 1: demand as written") {
-		c.flushTraces(demand, true)
+	if c.decide(demand, facts) {
 		return true
 	}
 	expandedDemand := c.expandPredicateAlias(demand)
@@ -1193,9 +1171,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	for i, f := range facts {
 		expandedFacts[i] = c.expandPredicateAlias(f)
 	}
-	proved := c.unfoldEntailment(expandedDemand, expandedFacts, "pass 2: predicate aliases expanded")
-	c.flushTraces(demand, proved)
-	return proved
+	return c.decide(expandedDemand, expandedFacts)
 }
 
 func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
@@ -1404,15 +1380,6 @@ func (c *Checker) equalsItself(t types.Type) bool {
 
 // calleeType is the declared type of a top-level function named by a call.
 func (c *Checker) calleeType(name *syntax.Name) types.Type {
-	if id, found := c.unfoldNameIDs[name.Text]; found {
-		if typ := c.unfoldTypes[id]; typ != nil {
-			return typ
-		}
-		if definition, exists := c.unfoldDefinitions[id]; exists {
-			return definition.typ
-		}
-		return nil
-	}
 	return c.env[name.Text]
 }
 
@@ -2661,7 +2628,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.env["main"] = c.expandAliases(d.Type)
 		}
 	}
-	c.localFunctions = c.localUnfoldFunctions(file.Declarations)
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		var names []string
@@ -2818,22 +2784,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
 	// Every body is inferred and every type is solved, so a call's purity is final.
-	// A proof demand built over an ill-typed expression says nothing the type error
-	// has not said. Pass 0 (no imported unfolding) reports proof failures that pass
-	// 1 settles, so its diagnostics do not mark a module as ill-typed.
-	if len(c.diagnostics) == 0 || !c.unfoldingEnabled {
-		c.dischargeDemands()
-		c.checkLemmaTermination(file.Declarations)
-	} else {
-		c.demands = nil
-	}
+	c.dischargeDemands()
 	if len(c.demands) != 0 {
 		panic("checker: a requires demand was queued after the module's demands were discharged")
-	}
-	for name, id := range c.identities {
-		if typ := c.env[name]; typ != nil {
-			c.unfoldTypes[id] = c.u.Resolve(typ)
-		}
 	}
 	return program, c.diagnostics
 }
@@ -4232,7 +4185,7 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 			tail = name
 		}
 		if !c.inlineFactKnownAt(proof, local, tail) {
-			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.unfoldHintText(), nil, nil)
+			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil), nil, nil)
 		}
 		return &Literal{ExprInfo: info(expected), Value: ""}
 	}
@@ -4306,7 +4259,7 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 // addLetEquation makes `name == value` known in the let body when the value is
 // pure: its type is not an Effect and equals itself (equalsItself), and every call in it is pure. The name keeps
 // its binding identity, so the decider reads the equation as a definition of
-// that binding (design.md#lemmas). An effectful value adds nothing.
+// that binding (design.md#let-equations). An effectful value adds nothing.
 func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, valueType types.Type) {
 	// The name equals its value only where the value equals itself under the
 	// emitted ==: not a float scalar, whose === is false for NaN.
@@ -4327,6 +4280,33 @@ func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, 
 	c.bindings[name] = local.id
 	equation := &syntax.Binary{Operator: syntax.Equal, Left: name, Right: binding.Value, Identity: true}
 	c.knownFacts = append(append([]fact(nil), c.knownFacts...), fact{atom: equation})
+}
+
+// pureType reports whether t, after every arrow, is not an Effect.
+func (c *Checker) pureType(t types.Type) bool {
+	for {
+		function, ok := c.u.Resolve(t).(types.Func)
+		if !ok {
+			break
+		}
+		t = function.Result()
+	}
+	_, _, _, effectful := types.EffectParts(c.u.Resolve(t))
+	return !effectful
+}
+
+// isProofResult reports whether t, after every arrow, is a Proof: unit refined
+// by a predicate.
+func isProofResult(t types.Type) bool {
+	for {
+		function, ok := t.(types.Func)
+		if !ok {
+			break
+		}
+		t = function.Result()
+	}
+	inline, ok := t.(types.Inline)
+	return ok && types.Equal(inline.Base, types.Unit)
 }
 
 func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBinding, expected types.Type) Expr {
@@ -5961,8 +5941,6 @@ func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 	var holder types.Type
 	if id := c.bindings[qualifier]; id != 0 {
 		holder = c.bindingTypes[id]
-	} else if id, canonical := c.unfoldNameIDs[qualifier.Text]; canonical {
-		holder = c.env[id.Name]
 	} else {
 		holder = c.env[qualifier.Text]
 	}

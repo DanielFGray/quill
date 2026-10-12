@@ -1,22 +1,22 @@
 -- showcase: compiles
 -- A checked integer result follows the returned value into a later demand.
 
-floorZero : (n: int) -> int ensures result -> result >= 0
+floorZero : (n: int) -> int where result -> result >= 0
 floorZero = n -> if n >= 0 then n else 0
 
 nonnegative : (n: int) -> unit requires n >= 0
 nonnegative = n -> ()
 
-atLeastInput : (n: int) -> int ensures result -> result >= n
+atLeastInput : (n: int) -> int where result -> result >= n
 atLeastInput = n -> n
 
 atLeast : (n: int, bound: int) -> unit requires n >= bound
 atLeast = (n, bound) -> ()
 
-box : (n: int) -> { value: int } requires n >= 0 ensures result -> result.value >= 0
+box : (n: int) -> { value: int } where result -> result.value >= 0 requires n >= 0
 box = n -> { value: n }
 
-countNonnegative : (n: int) -> Effect<{}, never, int> ensures result -> result >= 0
+countNonnegative : (n: int) -> Effect<{}, never, int where result -> result >= 0>
 countNonnegative = n -> ok(if n >= 0 then n else 0)
 
 main = ok(nonnegative(floorZero(-3)))

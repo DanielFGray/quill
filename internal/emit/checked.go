@@ -161,8 +161,10 @@ func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, functi
 	return "(" + e.equality(p.Operand, left, right, p.Op == "!=") + ")"
 }
 
-// callJS renders a call in a `requires` clause to a function the checker verified
-// as pure and total (checker.Program.Verified). The call names the function the way
+// callJS renders a call in a `requires` clause to a pure top-level function. The
+// checker does not prove the function terminates, so a clause that calls one that
+// does not makes the checked run hang at the call (design.md#checked-run). The
+// call names the function the way
 // the module body does: its own JavaScript, renamed when renameReserved renamed it,
 // and imported when another module declares it. Every other callee refuses the
 // build, and the refusal names it.
@@ -180,9 +182,9 @@ func (e *emitter) callJS(call types.PredCall, names map[string]string, function 
 	if unicode.IsUpper(rune(callee.Name[0])) {
 		refuse("checked build: %s requires calls %s, a constructor; the emitter does not render a constructor in a clause, because the checked program does not carry its field order or representation", function, callee.Name)
 	}
-	signature, verified := e.verifiedSignature(callee.Name, names)
-	if !verified {
-		refuse("checked build: %s requires calls %s, which the checker does not verify as pure and total, so the clause cannot be checked at run time", function, callee.Name)
+	signature, pure := e.pureSignature(callee.Name, names)
+	if !pure {
+		refuse("checked build: %s requires calls %s, which is not a pure top-level function, so the clause cannot be checked at run time", function, callee.Name)
 	}
 	// A polymorphic callee takes dictionary arguments that the clause does not pass.
 	fn, isFunc := signature.(types.Func)
@@ -207,15 +209,39 @@ func (e *emitter) callJS(call types.PredCall, names map[string]string, function 
 	return emitted + "(" + strings.Join(arguments, ", ") + ")"
 }
 
-// verifiedSignature returns the type of a clause's callee when the checker verified
-// it. A name that is a parameter is never a callee.
-func (e *emitter) verifiedSignature(name string, names map[string]string) (types.Type, bool) {
+// pureSignature returns the type of a clause's callee when it is a top-level
+// function whose result, after every arrow, is not an Effect. A name that is a
+// parameter is never a callee.
+func (e *emitter) pureSignature(name string, names map[string]string) (types.Type, bool) {
 	if _, isParam := names[name]; isParam {
 		return nil, false
 	}
-	id, _ := e.calleeIdentity(name)
-	signature, verified := e.verified[id]
-	return signature, verified
+	signature, found := e.signatures[name]
+	if !found {
+		return nil, false
+	}
+	result := signature
+	for {
+		function, isFunc := result.(types.Func)
+		if !isFunc {
+			break
+		}
+		result = function.Result()
+	}
+	if isEffectType(result) {
+		return nil, false
+	}
+	return signature, true
+}
+
+// signatures maps each top-level binding of the program, declared or imported,
+// to its type.
+func signatures(program *checker.Program) map[string]types.Type {
+	out := make(map[string]types.Type, len(program.Bindings))
+	for _, binding := range program.Bindings {
+		out[binding.Name] = binding.Type
+	}
+	return out
 }
 
 // calleeIdentity is the declaration a clause name refers to: an import's declaring

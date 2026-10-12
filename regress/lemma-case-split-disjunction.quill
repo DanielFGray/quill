@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#implication, design.md#lemmas. The body writes the case split: the then-branch meets the disjunction from `n <= 0`, the else-branch from `not (n <= 0)`.
+-- note: design.md#implication, design.md#let-equations. The body writes the case split: the then-branch meets the disjunction from `n <= 0`, the else-branch from `not (n <= 0)`.
 
 split : (n: int) -> Proof<n <= 0 or 1 <= n>
 split = n -> if n <= 0 then proof else proof

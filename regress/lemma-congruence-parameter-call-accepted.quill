@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#implication. A call through a function parameter has no definition to unfold, so it stays an atom and congruence proves the goal.
+-- note: design.md#implication. A call through a function parameter is an atom, and congruence proves the goal from a == b.
 
 viaParam : (g: int -> bool, a: int, b: int) -> Proof<g(a) == g(b)>
   requires a == b

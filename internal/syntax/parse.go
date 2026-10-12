@@ -1103,33 +1103,6 @@ func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Typ
 		}
 		function = function.WithPrecondition(names, predicate)
 	}
-	if p.match(Ensures) {
-		binder, err := p.expect(LowerName, "P22 ArrowType")
-		if err != nil {
-			return nil, err
-		}
-		if binder.Text != "result" {
-			return nil, p.fail("P22 ArrowType", "ensures binds the name result")
-		}
-		if _, err := p.expect(Arrow, "P22 ArrowType"); err != nil {
-			return nil, err
-		}
-		predicateExpr, err := p.readExpr()
-		if err != nil {
-			return nil, err
-		}
-		predicate, ok := PredicateFromExpr(predicateExpr)
-		if !ok {
-			return nil, p.fail("P20 FunctionType", "ensures must be a pure predicate")
-		}
-		result := function.Result()
-		if requirements, errors, value, isEffect := types.EffectParts(result); isEffect {
-			result = types.EffectOf(requirements, errors, types.InlineWhere(value, "result", predicate))
-		} else {
-			result = types.InlineWhere(result, "result", predicate)
-		}
-		function = function.WithResult(result)
-	}
 	return function, nil
 }
 

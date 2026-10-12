@@ -93,7 +93,7 @@ Lexer rules a parser needs:
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
-P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ] [ "ensures" LowerName "->" Expr ]
+P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ]
 P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
@@ -158,8 +158,9 @@ The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 
 P20 keeps `ArrowType` reachable. P22 ends an arrow with a whole `Type`, which
 permits a simple result and makes arrow chains associate to the right. The
-optional `requires` and `ensures` clauses follow the full chain and apply to that
-function type. `ensures result -> P` refines the result type with `P`.
+optional `requires` clause follows the full chain and applies to that function
+type. A guarantee on the result is a refinement of the result type:
+`-> int where result -> result >= 0`.
 
 Type precedence, tightest first:
 
@@ -167,7 +168,7 @@ Type precedence, tightest first:
 |---|---|---|
 | 1 | `Effect<...>`, `{...}`, `(...)` — P24, P25, P26 | atomic |
 | 2 | `->` (P22) | right |
-| 3 | `requires`, `ensures` (P22) | suffix |
+| 3 | `requires` (P22) | suffix |
 | 4 | `:` labelled type (P21) | right |
 
 `->` binds tighter than `:`. So `readFile: string -> bytes` is a one-field

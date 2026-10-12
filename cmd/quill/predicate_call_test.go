@@ -10,8 +10,7 @@ import (
 	"quill/internal/testutil"
 )
 
-// evenModule declares a pure, total predicate that a requires clause may call. The
-// predicate recurses on n - 2, which the checker verifies as terminating.
+// evenModule declares a pure predicate that a requires clause may call.
 const evenModule = "pub even : (n: int) -> bool\neven = n -> n == 0 or (n >= 2 and even(n - 2))\n"
 
 // TestCheckedRunLocalPredicateInRequires builds a requires clause that calls a
@@ -138,18 +137,18 @@ func arrayElementsModule(parameter, arguments string) string {
 		"pub outer : (" + parameter + ", i: int, j: int) -> int\n  requires " + clause + "\nouter = (" + arguments + ") -> pick(a, i, j)\n"
 }
 
-// TestCheckedRunRefusesUnverifiedPredicateInRequires names the refusal for a callee
-// the checker does not verify: its termination check fails, so the clause cannot be
-// checked at run time and the build stops, naming the callee.
-func TestCheckedRunRefusesUnverifiedPredicateInRequires(t *testing.T) {
+// TestCheckedRunRefusesEffectfulPredicateInRequires names the refusal for a callee
+// that is not pure: an Effect has no value to test at run time, so the build stops
+// and names the callee.
+func TestCheckedRunRefusesEffectfulPredicateInRequires(t *testing.T) {
 	src := t.TempDir()
-	writeFixture(t, filepath.Join(src, "a.quill"), "spin : (n: int) -> bool\nspin = n -> spin(n + 1)\n\npub half : (n: int) -> int\n  requires spin(n)\nhalf = n -> n\n\npub outer : (n: int) -> int\n  requires spin(n)\nouter = n -> half(n)\n")
+	writeFixture(t, filepath.Join(src, "a.quill"), "service gate : { open: int -> bool }\n\npub half : (n: int) -> int\n  requires gate.open(n)\nhalf = n -> n\n")
 	err := build(filepath.Join(src, "a.quill"), "./runtime.js", t.TempDir(), true, false)
 	if err == nil {
-		t.Fatal("checked build accepted a requires clause that calls an unverified predicate")
+		t.Fatal("checked build accepted a requires clause that calls an effectful check")
 	}
-	if !strings.Contains(err.Error(), "half requires calls spin, which the checker does not verify as pure and total") {
-		t.Fatalf("refusal does not name spin and the reason:\n%v", err)
+	if !strings.Contains(err.Error(), "half requires calls") {
+		t.Fatalf("refusal does not name the callee:\n%v", err)
 	}
 }
 

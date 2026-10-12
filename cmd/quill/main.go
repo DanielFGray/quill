@@ -48,17 +48,12 @@ func main() {
 	if os.Args[1] == "check" {
 		flags := flag.NewFlagSet("check", flag.ExitOnError)
 		jsonOutput := flags.Bool("json", false, "print diagnostics as JSON")
-		explain := flags.Bool("explain-unfold", false, "print the unfolder's steps, caps and facts for each demand that failed or hit a cap")
 		_ = flags.Parse(os.Args[2:])
 		if flags.NArg() == 0 {
-			fmt.Fprintln(os.Stderr, "usage: quill check [-json] [-explain-unfold] <entry.quill>...")
+			fmt.Fprintln(os.Stderr, "usage: quill check [-json] <entry.quill>...")
 			os.Exit(2)
 		}
-		config := checker.Config{}
-		if *explain {
-			config.ExplainUnfold = os.Stdout
-		}
-		results, err := checkWithConfig(flags.Args(), config)
+		results, err := checkWithConfig(flags.Args(), checker.Config{})
 		if err == nil {
 			err = writeCheck(results, *jsonOutput, os.Stdout, os.Stderr)
 		}

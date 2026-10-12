@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#lemmas. A call to another lemma returns the declared proof.
+-- note: design.md#let-equations. A call to another lemma returns the declared proof.
 
 base : (n: int) -> Proof<0 <= n> requires 0 <= n
 base = n -> proof

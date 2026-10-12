@@ -5,7 +5,7 @@
 -- feature: proof-values
 -- role: must-reject
 -- diagnostic: this proof must establish 0 < Array.length(xs)
--- note: design.md#lemmas. An arm's facts hold in that arm only: the empty arm gives length 0, so it cannot prove the length positive.
+-- note: design.md#let-equations. An arm's facts hold in that arm only: the empty arm gives length 0, so it cannot prove the length positive.
 
 wrongArm : (xs: Array<int>) -> Proof<0 < Array.length(xs)>
 wrongArm = xs -> match xs { [] -> proof, [h, ...t] -> proof }

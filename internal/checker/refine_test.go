@@ -67,9 +67,9 @@ main = { let result = floorZero(1); ok(nonnegative(result)) }
 	}
 }
 
-func TestEnsuresChecksAndFlows(t *testing.T) {
+func TestResultGuaranteeChecksAndFlows(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-floorZero : (n: int) -> int ensures result -> result >= 0
+floorZero : (n: int) -> int where result -> result >= 0
 floorZero = n -> if n >= 0 then n else 0
 
 nonnegative : (n: int) -> unit requires n >= 0
@@ -78,13 +78,13 @@ nonnegative = n -> ()
 main = { let result = floorZero(1); ok(nonnegative(result)) }
 `)
 	if len(diagnostics) != 0 {
-		t.Fatalf("ensures must check the result and flow to later demands: %v", diagnostics)
+		t.Fatalf("a result refinement must check the result and flow to later demands: %v", diagnostics)
 	}
 }
 
-func TestEnsuresRetainsParameterIdentity(t *testing.T) {
+func TestResultGuaranteeRetainsParameterIdentity(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-atLeastInput : (n: int) -> int ensures result -> result >= n
+atLeastInput : (n: int) -> int where result -> result >= n
 atLeastInput = n -> n
 
 atLeast : (n: int, bound: int) -> unit requires n >= bound
@@ -93,13 +93,13 @@ atLeast = (n, bound) -> ()
 main = ok(atLeast(atLeastInput(10), 10))
 `)
 	if len(diagnostics) != 0 {
-		t.Fatalf("ensures must retain parameter identities: %v", diagnostics)
+		t.Fatalf("a result refinement must retain parameter identities: %v", diagnostics)
 	}
 }
 
-func TestRecordEnsuresFollowsCheckedFieldIntoCaller(t *testing.T) {
+func TestRecordResultGuaranteeFollowsCheckedFieldIntoCaller(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-box : (n: int) -> { value: int } requires n >= 0 ensures result -> result.value >= 0
+box : (n: int) -> { value: int } where result -> result.value >= 0 requires n >= 0
 box = n -> { value: n }
 
 nonnegative : (n: int) -> unit requires n >= 0
@@ -112,9 +112,9 @@ main = { let boxed = box(2); ok(nonnegative(boxed.value)) }
 	}
 }
 
-func TestFalseRecordEnsuresRejected(t *testing.T) {
+func TestFalseRecordResultGuaranteeRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-box : (n: int) -> { value: int } ensures result -> result.value >= 0
+box : (n: int) -> { value: int } where result -> result.value >= 0
 box = n -> { value: -1 }
 main = ok(())
 `)
@@ -123,20 +123,20 @@ main = ok(())
 	}
 }
 
-func TestFalseEnsuresRejected(t *testing.T) {
+func TestFalseResultGuaranteeRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-positive : (n: int) -> int ensures result -> result >= 0
+positive : (n: int) -> int where result -> result >= 0
 positive = n -> n - 1
 main = ok(())
 `)
 	if !hasDiagnostic(diagnostics, "positive", "positive's result must imply result >= 0") {
-		t.Fatalf("want the false ensures guarantee rejected, got %v", diagnostics)
+		t.Fatalf("want the false result guarantee rejected, got %v", diagnostics)
 	}
 }
 
-func TestFalseEffectEnsuresRejected(t *testing.T) {
+func TestFalseEffectResultGuaranteeRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-bad : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+bad : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
 bad = ignored -> ok(-1)
 main = ok(())
 `)
@@ -145,9 +145,9 @@ main = ok(())
 	}
 }
 
-func TestEffectEnsuresStillRequiresAnEffectResult(t *testing.T) {
+func TestEffectResultGuaranteeStillRequiresAnEffectResult(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-invalid : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+invalid : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
 invalid = ignored -> 0
 main = ok(())
 `)
@@ -156,11 +156,11 @@ main = ok(())
 	}
 }
 
-func TestEffectEnsuresFlowsOnlyAfterSuccessfulBind(t *testing.T) {
+func TestEffectResultGuaranteeFlowsOnlyAfterSuccessfulBind(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-count : (n: int) -> Effect<{}, never, int> ensures result -> result >= 0
+count : (n: int) -> Effect<{}, never, int where result -> result >= 0>
 count = n -> ok(if n >= 0 then n else 0)
-zero : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+zero : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
 zero = ignored -> ok(0)
 
 nonnegative : (n: int) -> unit requires n >= 0

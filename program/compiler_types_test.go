@@ -28,9 +28,6 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatal("no program/compiler/types/*.quill files; the port is missing")
 	}
-	// The unifier proof is a separate, self-contained model. Include it in the
-	// same check gate so changes to the proof engine cannot silently break it.
-	paths = append(paths, "compiler/types/lemmas/unifier.quill.md", "compiler/types/lemmas/closure.quill")
 	for _, path := range paths {
 		source := compilerTypesSource(t, path)
 		name := filepath.Base(path)
@@ -52,36 +49,6 @@ func TestCompilerTypesSourcesParseAndCheck(t *testing.T) {
 			}
 			t.Fatalf("%s: check %d diagnostics:\n%s", name, len(checkErrors), b.String())
 		}
-	}
-}
-
-func TestOrderedMapLemmasCheckAgainstTheStdlib(t *testing.T) {
-	paths := []string{"../stdlib/ordered_map.quill", "compiler/types/lemmas/ordered_map.quill"}
-	files := make([]*syntax.File, 0, len(paths))
-	for _, path := range paths {
-		var source []byte
-		if strings.HasPrefix(path, "compiler/") {
-			source = compilerTypesSource(t, path)
-		} else {
-			var err error
-			source, err = os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		file, parseDiagnostics := syntax.Parse(path, string(source))
-		if len(parseDiagnostics) != 0 {
-			t.Fatalf("%s parse diagnostics: %v", path, parseDiagnostics)
-		}
-		files = append(files, file)
-	}
-	_, diagnostics := checker.CheckAll(files)
-	if len(diagnostics) != 0 {
-		var messages []string
-		for _, diagnostic := range diagnostics {
-			messages = append(messages, diagnostic.Error())
-		}
-		t.Fatalf("ordered-map lemma diagnostics:\n%s", strings.Join(messages, "\n"))
 	}
 }
 
@@ -763,7 +730,7 @@ func compilerTypesSource(t *testing.T, rel string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(rel) == "types.quill" || filepath.Dir(rel) == "compiler/types/lemmas" {
+	if filepath.Base(rel) == "types.quill" {
 		return source
 	}
 	library, err := os.ReadFile("compiler/types/types.quill")
@@ -776,13 +743,6 @@ func compilerTypesSource(t *testing.T, rel string) []byte {
 			t.Fatal(err)
 		}
 		library = append(append(orderedMap, '\n'), library...)
-	}
-	if filepath.Base(rel) == "pure_forest.quill" {
-		prototype, err := os.ReadFile("compiler/types/pure_unifier.quill")
-		if err != nil {
-			t.Fatal(err)
-		}
-		library = append(append(library, '\n'), prototype...)
 	}
 	return append(append(library, '\n'), source...)
 }

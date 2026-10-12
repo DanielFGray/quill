@@ -18,10 +18,6 @@ import (
 // The deep chain also exercises the actual parent walk, without a recursive
 // input builder that exhausts the JavaScript stack before the walk starts.
 func TestPureForestPersistence(t *testing.T) {
-	source, err := os.ReadFile("pure_forest.quill")
-	if err != nil {
-		t.Fatal(err)
-	}
 	library, err := os.ReadFile("types.quill")
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +26,7 @@ func TestPureForestPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source = append(append(append(append(library, '\n'), prototype...), '\n'), source...)
+	source := append(append(library, '\n'), prototype...)
 	source = append(source, []byte(`
 type ForestResult = | ForestResultValue {
   saved: int, left: int, right: int, untouched: int, overwritten: int, deep: int

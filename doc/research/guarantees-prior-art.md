@@ -181,7 +181,7 @@ to `apply`, `map` or `fold`) has three sources of design:
 Option A: an unannotated function parameter takes on the argument's `requires`, and
 the caller of the generic function owes it per call. This is the Dafny shape
 (`f.requires(t)` is a property of the value). It fixes `apply(pass2, k)`. It does not
-fix `map`/`fold`, because Quill's logic has no quantifiers (design.md#lemmas), so the
+fix `map`/`fold`, because Quill's logic has no quantifiers (design.md#implication), so the
 caller cannot discharge a `requires` for every element.
 
 Option B: let a function type in a signature carry `ensures` and `requires`, with the

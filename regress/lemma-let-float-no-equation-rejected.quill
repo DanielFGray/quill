@@ -5,7 +5,7 @@
 -- feature: proof-values
 -- role: must-reject
 -- diagnostic: same requires n == a / zero(a)
--- note: design.md#lemmas. A let of a float value adds no equation: n is NaN when a / zero(a) is 0/0, and the emitted `===` is false for NaN.
+-- note: design.md#let-equations. A let of a float value adds no equation: n is NaN when a / zero(a) is 0/0, and the emitted `===` is false for NaN.
 
 same : (x: float, y: float) -> int
   requires x == y

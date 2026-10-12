@@ -5,7 +5,7 @@
 -- feature: proof-values
 -- role: must-reject
 -- diagnostic: this proof must establish size(y) <= 5 or size(y) >= 6
--- note: design.md#lemmas. The let equation names the bound value only: t == size(x) says nothing about size(y).
+-- note: design.md#let-equations. The let equation names the bound value only: t == size(x) says nothing about size(y).
 
 size : (x: int) -> int
 size = x -> let y = x + 1 in y

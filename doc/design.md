@@ -103,9 +103,8 @@ Effect-TS in the playground can be replaced with Quill. Four programs measure it
    [recursion](#let-rec), [type parameters](#type-parameters) and failures of different
    kinds.
 4. **The compiler itself.** The self-hosted port in `program/compiler/` measures pure
-   data structures with invariants (union-find, the unifier's undo trail, the closure
-   of difference bounds), mutation through Ref, and array loops whose indexes must be
-   proved. Its general algorithms are [supplied in the standard
+   data structures (union-find, the unifier's undo trail, the closure of difference
+   bounds), mutation through Ref, and array loops whose indexes must be proved. Its general algorithms are [supplied in the standard
    library](#stdlib-supplies-compiler-algorithms). The Go compiler stays the first
    stage of the bootstrap ([the compiler is in Go](#compiler-in-go)).
 
@@ -576,9 +575,8 @@ that the checker knows to hold at a point in the program.
    operand is NaN. The weak order must be entailed and the disequality stated: a
    disequality derived from an order would make the two rules call each other. A refuted
    `not (a < b)` gives `b <= a` for ints only, since a NaN float makes both false.
-   Every `Array.length(x)` term in a demand or a fact gets the fact `0 <= Array.length(x)`
-   in every module, whether or not a lemma unfolds: one rule, because an array's length
-   is non-negative for every value.
+   Every `Array.length(x)` term in a demand or a fact gets the fact `0 <= Array.length(x)`:
+   one rule, because an array's length is non-negative for every value.
    It covers literals, ranges and array indexes, as the Checker
    Framework's Index Checker does. It lives with the [type-level
    interpreter](#type-level-interpreter). Source: Aebi and Furia, "Practical Range
@@ -669,24 +667,23 @@ that the checker knows to hold at a point in the program.
    [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A checked pure function may return an
    inline refinement that states a predicate about its value: `(n: int) -> int where
-   result -> result >= 0`. A signature may write the same contract as
-   `(n: int) -> int ensures result -> result >= 0`; `ensures` binds `result` and
-   refines the declared result type. The checker checks every successful return path
-   against that predicate.
+   result -> result >= 0`. The checker checks every successful return path against
+   that predicate.
    A trusted pure call makes the substituted predicate known while
    the enclosing expression is checked. A caller that binds the returned value keeps
    the predicate for that binding, and the local value uses the base type for ordinary
    operations. Operator typing reads an inline result through its base type while
    keeping the expression's checked type; that widening step adds no fact. Foreign
-   calls and function parameters do not establish result facts. An `ensures` clause on
-   an Effect refines its success payload. The checker validates general integer
+   calls and function parameters do not establish result facts. On an Effect, the
+   refinement is written on the success payload: `Effect<r, e, int where result ->
+   result >= 0>`. The checker validates general integer
    payloads on each successful return path, then adds the fact after a checked Effect
    call is bound with `<-`. A deferred Effect created by a checked direct call keeps
    its result provenance through `let` aliases; the fact appears only when the alias
    is bound with `<-`. Effect values passed through parameters or stored in records
    still need provenance rules. Boolean implications remain conditional.
    A record-valued function can state a whole-record fact such as
-   `ensures result -> result.value >= 0`. When the body returns a record literal, the
+   `{ value: int } where result -> result.value >= 0`. When the body returns a record literal, the
    checker reduces that field read to the literal field value for the return check.
    A checked call transfers the fact to a bound record, where a later field read can
    meet a `requires` clause. This does not refine record field types in storage.
@@ -726,7 +723,7 @@ that the checker knows to hold at a point in the program.
    proof, so float equality keeps the IEEE rule of
    [equality and identity](#equality-and-identity), while record and array equality
    keeps data identity. Checked builds render these terms using the same data equality
-   helper as ordinary expressions. This lets a lemma state its actual constructor
+   helper as ordinary expressions. This lets a predicate state an actual constructor
    case instead of naming it through a helper. Liquid Haskell also admits literals
    and data constructors in refinement predicates
    ([specification](https://ucsd-progsys.github.io/liquidhaskell/specifications/)).
@@ -734,8 +731,8 @@ that the checker knows to hold at a point in the program.
    follows from the known facts by these steps: the same atom after substitution (two
    calls are the same atom when their functions and arguments are the same); an alias
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
-   `A or B`; declared result facts; the definitions that [lemmas](#lemmas) unfold; and
-   the arithmetic and equalities of item 2. A pure call is also the same atom as a
+   `A or B`; declared result facts; the [equations the checker states](#let-equations);
+   and the arithmetic and equalities of item 2. A pure call is also the same atom as a
    call to the same function over arguments the facts prove equal. A call is pure when
    its own type, read after unification, is neither an Effect nor a type variable; a
    selected call and a call to a local function count. A call in a `requires` predicate
@@ -744,10 +741,7 @@ that the checker knows to hold at a point in the program.
    A foreign function is pure only under the foreign `pure` marker. The checker queues
    each call's `requires` demand with the facts in hand and discharges every demand
    once all bodies of the module are inferred, so no demand reads a type that a later
-   binding still decides. A module that needs imported unfolding is checked twice. In
-   the second check, a module with a type error discharges no demand and checks no
-   lemma's termination: a demand over an ill-typed expression repeats the type error,
-   so its proof errors appear once the type errors are fixed. Facts that no
+   binding still decides. Facts that no
    value satisfies meet every demand, because the branch cannot run. A demand that
    needs more is an error that names the facts in hand.
 11. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
@@ -763,14 +757,14 @@ that the checker knows to hold at a point in the program.
     A pure fact refers to immutable data. When an operation changes the relevant
     structure, a proof about the original structure does not establish the fact for
     the result. Noonan's map API gives the changed key set a fresh name and supplies
-    proof conversion where membership survives, section 4.3. In Quill, that
-    conversion is a [lemma](#lemmas). The
+    proof conversion where membership survives, section 4.3. Quill has no such
+    conversion: a fact about the original structure does not carry over. The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
 12. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
    only from running a check ([narrowing](#narrowing)). A pure fact comes from
-    narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
-    [lemma](#lemmas), whose body the checker proves. A pure `let` also gives a fact: the
-    definition of its own name, `name == value` ([lemmas](#lemmas)). That equation
+    narrowing on a pure predicate, or from the [decider](#refinement-decider). A pure
+    `let` also gives a fact: the definition of its own name, `name == value`
+    ([let equations](#let-equations)). That equation
     restates the binding, so it is a decider fact and not a forged one. A [Proof](#proof-values), a
     [result fact](#result-facts) and a `requires` carry a fact from one of these
    sources and introduce none of their own. A foreign member cannot return an inline
@@ -782,105 +776,35 @@ that the checker knows to hold at a point in the program.
     and a derived decoder cannot state an effectful fact in a result, and they may
     carry a [`requires`](#preconditions). A derived decoder checks pure predicates
     only.
-13. <a id="lemmas"></a>**Lemmas.** A lemma is a function with a `requires P` and a
-    `Proof<Q>` result. The checker proves its body, as it proves every Proof result.
-    Its parameters act as "for all" variables that each call instantiates, so the
-    logic has no quantifiers:
-    `insertKeeps : (m: Map<k, v>, key: k, value: v, j: k) -> Proof<member(j, insert(key,
-    value, m))> requires member(j, m)`. The body writes the case splits, as `match`
-    and `if`, and the induction, as a recursive call on a smaller argument. The
-    decider checks each step with no case split of its own ([implication](#implication)).
-    A pure, total function contributes an equation for each call in the demand or a
-    known fact. The checker substitutes the arguments into the body. It selects an
-    `if` branch only when the decider proves its condition or its negation from the
-    known facts and earlier equations. It selects a `match` arm only when the scrutinee
-    is known to equal a constructor, or, for an array pattern, to equal an array
-    literal whose length fixes the arm. A record pattern that names only some fields, or
-    none, gives the same fact in its arm: the omitted fields stand for fresh terms. A `let` whose value is pure (its type is not an
-    Effect, its type equals itself as above, and every call in it is pure) makes `name == value` known in its body, with
-    the name's binding identity; a `let` of an effectful value adds nothing. A `let` of a
-    float scalar or of a value of a bare type variable adds nothing either, because the
-    emitted `===` is false for a NaN. This is
-    the singleton-type rule of Liquid Haskell (Rondon, Kawaguchi and Jhala, PLDI 2008,
-    [doi.org/10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602)). When a
-    known equation `t == L` has an array literal L on either side, and
+13. <a id="let-equations"></a>**Equations the checker states.** A `let` whose value
+    is pure (its type is not an Effect, its type equals itself as above, and every
+    call in it is pure) makes `name == value` known in its body, with the name's
+    binding identity. A `let` of an effectful value adds nothing. A `let` of a float
+    scalar or of a value of a bare type variable adds nothing either, because the
+    emitted `===` is false for a NaN. This is the singleton-type rule of Liquid
+    Haskell (Rondon, Kawaguchi and Jhala, PLDI 2008,
+    [doi.org/10.1145/1375581.1375602](https://doi.org/10.1145/1375581.1375602)).
+    When a known equation `t == L` has an array literal L on either side, and
     `Array.length(t)` occurs in the demand or the facts, `Array.length(t)` equals
-    `Array.length(L)`, and the literal's own length equation follows. A match arm states the length and the
-    elements its array pattern matches, and every `Array.length` is at least 0. A
-    call known to hold also makes its unfolded body known. A demand that is such a
-    call, alone or under `and`, `or` and `not`, is proved through the same unfolded
-    body: the equation `call == body` is known, and the decider matches a call atom
-    only against facts. The checker unfolds the
-    innermost calls first, and a call with no definition, such as `Array.length`,
-    costs no step. For example, where `xs == Cons(h, t)` is known,
-    `length(xs)` becomes `1 + length(t)`. The checker unfolds for at most four rounds.
-    It spends at most 128 steps on attempted unfoldings and branch decisions per
-    entailment. A cap leaves the remaining calls opaque. `quill check -explain-unfold <file>` prints, for each demand that failed or hit a cap, the demand and where it was made, each unfolded call with its step and round, whether a cap was hit, and the facts at the final entailment. It is the same unfolder, with no trace computed when the flag is off. A lemma and a function it
-    unfolds are
-    total: pure, with exhaustive matches, and terminating. The checker applies this
-    rule to each lemma and each pure function that its proof unfolds. Each recursive
-    call in a recursive group must descend at one shared parameter position. A call
-    descends when its argument is a variable bound by a pattern inside a match on
-    that parameter, or when the parameter is an `int`, the argument falls by a positive
-    integer literal, and the decider proves the decrease and a lower bound for the new
-    argument from the function precondition and branch facts at the call. A call also
-    descends when the parameter is an `int`, the argument is the parameter plus a
-    positive integer literal, and the decider proves that the argument is at most a
-    bound term B. Each candidate B is the greater side of a known comparison
-    (`p < B`, `p <= B`, `B > p`, `B >= p`, or `p + k <= B`, with `not` of a comparison
-    flipped); no other search finds bounds. B names only parameters that the call
-    passes unchanged, in the same position, and module-level functions, so B has the
-    same value at every level of a self-recursive call. The measure is B minus the
-    parameter: it falls by the literal and stays at least 0, which is the metric
-    measure of Vazou et al. read upward. The rising rule applies to a function's
-    calls to itself; a mutually recursive group still needs the falling or structural
-    rule. A recursive group has one measure, chosen once for the whole group: a
-    parameter position and a kind (structural, falling, or rising with one bound B),
-    tried in that order at each position. Every recursive call in the group must
-    decrease that measure; a call is never accepted on its own, because one call
-    that rises and another that falls at the same position can loop. The rising kind
-    is limited to a group of one function, because B is written in that function's
-    parameter names, so "the same value at every level" has no meaning between two
-    different functions. The step must be an integer literal of at least 1. B names a module-level function or value only through a name
-    with no local binding, because a local of the same name can depend on the rising
-    parameter. A call that is neither falling nor rising, or that rises at a position other
-    than the one the group shares, does not descend. The measure
-    uses the function parameter's binding; a shadowed name is not
-    that parameter. The rule does not use
-    lexicographic orders or size-change graphs. It reports a call when it cannot
-    prove descent. A lemma or an unfolded function also fails if its body calls a
-    service, a check, or a foreign function. A function with a bare type-variable
-    result cannot supply a lemma's proof. Exhaustiveness remains the match check's
-    job ([exhaustiveness](#exhaustiveness)). A lemma cannot relate checks: they
-    state external state, which no body proves. The emitter erases a lemma call,
-    because a pure, total call that returns unit has no effect. The rule follows
-    refinement reflection
-    and Proof by Logical Evaluation in Liquid Haskell ([Vazou et al., POPL
-    2018](https://arxiv.org/abs/1711.03842)). It uses the structural and metric
-    measures described by Vazou et al.; full size-change termination handles more
-    call patterns and has a PSPACE-complete decision problem ([Lee, Jones and
-    Ben-Amram, POPL 2001](https://doi.org/10.1145/360204.360210)). Dafny's
-    [`lemma`](https://dafny.org/dafny/QuickReference) is erased in the same way.
-    Integer descent assumes the [int contract](#numbers-and-conditions): every value
-    and intermediate result is a finite safe integer.
-    The first measurement used `go run ./cmd/quill check` three times per file. The
-    best wall time for `closure.quill` changed from 0.30 s to 0.063 s, and its diagnostic
-    count changed from 9 to 10. The best time for `unifier.quill` changed from 0.30 s to
-    0.095 s, and its count changed from 23 to 33. The added messages identify calls that
-    the termination checker rejected. The four-round regression hit the round cap twice
-    because entailment checks the original demand and its alias-expanded form. The
-    checker test with one call more than the step cap hit it once (the cap was then 64). The measurements cover the command's
-    wall time, not an isolated decider cost. On three
-    larger files, the best times before and after were 0.138 s and 0.144 s for
-    `program/compiler/types/types.quill`, 0.050 s and 0.052 s for
-    `program/geometry/tiling.quill`, and 0.055 s and 0.057 s for
-    `program/geometry/lorentz.quill`. Each time is the best of three
-    `go run ./cmd/quill check` runs. The first `types.quill` run after the change took
-    1.881 s while the Go command compiled; the other two runs set the best time.
+    `Array.length(L)`, and the literal's own length equation follows. A match arm
+    states the length and the elements its array pattern matches. A record pattern
+    that names only some fields, or none, gives the same fact in its arm: the
+    omitted fields stand for fresh terms.
+
+    The checker never reads a function's body to prove a fact about a call to it. A
+    function whose result is a `Proof<P>` is checked like any function with a result
+    fact: P must follow from the facts on each return path. The checker does not
+    check that such a function terminates, and the emitter keeps its calls. A call
+    that never returns never delivers its Proof, so no code runs under a fact the
+    call did not establish. Proofs about a function's definition (refinement
+    reflection, [Vazou et al., POPL 2018](https://arxiv.org/abs/1711.03842)) were
+    built and removed: no application program used them, and they cost about 2,500
+    lines of checker and 12 s of gate time. `git log doc/design.md` has the
+    removal.
 
 Decoding a refined type decodes the base and then checks the predicate. An index proved
 to be in bounds gives `Array.at(xs, i)` with no Option. The target programs for facts are
-`examples/services/main.quill` for checks and the self-hosted compiler for lemmas.
+`examples/services/main.quill`, `program/posts` and `program/tasks`.
 Abstract refinements, automatic inference of undeclared result facts and case splits
 in the decider wait until a program needs them.
 
@@ -955,8 +879,11 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    byte for byte. A test builds a program both ways and compares the two.
 4. **A clause the emitter cannot render stops the build.** The emitter renders
    comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
-   names, `Array.length(xs)`, `Array.at(xs, i)`, and a call to a function the checker
-   verifies as pure and total, the set the decider unfolds. Such a call is the function's
+   names, `Array.length(xs)`, `Array.at(xs, i)`, and a call to a pure top-level function:
+   one whose result, after every arrow, is not an Effect. The checker does not prove
+   that the function terminates, so a clause that calls one that loops makes the checked
+   run hang at that call; the hang is visible, and a production build has no clause to
+   run. Such a call is the function's
    own JavaScript, named as the module body names it (a reserved-word name is renamed
    there, and the clause uses the new name), and imported when another module declares
    it. `==` and `!=` follow the expression rule: `===` when both operands are scalars,
@@ -1012,7 +939,7 @@ arrays, and literal values (["Warnings for pattern matching", JFP 2007](https://
 
 Float literal patterns use numeric equality. `0.0` matches both positive and negative zero. No float literal matches NaN. A float match needs `_` or a binding arm to cover NaN. Integer and string literal patterns also need a catch-all because their domains are open. A nullary ADT such as `Stage` keeps constructor patterns such as `Load`. A quoted string pattern matches a plain `string`. `_` is allowed and free. Tooling that reports when `_` absorbs a new constructor remains the separate work in ts-a9d4a2.
 
-An arm adds its pattern facts while checking its body. A literal arm adds `x == lit`. A nested pattern adds the constructor equation for the whole nested shape, such as `x == Some { value: Point { x: px } }`. An array pattern adds its length constraint and an index equation for each fixed element; `[a, b]` gives `length(xs) == 2`, `xs[0] == a`, and `xs[1] == b`, while `[a, ...rest]` gives `length(xs) >= 1` and `xs[0] == a`. An or-pattern adds the disjunction of its alternatives' facts. A guard adds its boolean condition after the pattern facts hold. These facts must keep their binding identities, so the decider can use them in ordered-map and unifier lemmas.
+An arm adds its pattern facts while checking its body. A literal arm adds `x == lit`. A nested pattern adds the constructor equation for the whole nested shape, such as `x == Some { value: Point { x: px } }`. An array pattern adds its length constraint and an index equation for each fixed element; `[a, b]` gives `length(xs) == 2`, `xs[0] == a`, and `xs[1] == b`, while `[a, ...rest]` gives `length(xs) >= 1` and `xs[0] == a`. An or-pattern adds the disjunction of its alternatives' facts. A guard adds its boolean condition after the pattern facts hold. These facts must keep their binding identities, so the decider can use them in a later demand.
 
 Effect matches keep their row-based meaning. An unguarded constructor arm handles
 a whole error tag. A binding name or `_` handles all remaining tags, and an
@@ -1305,8 +1232,7 @@ module under test or in a sibling file. A production build emits neither
    goes through the simulator; here the checker enforces it.
 3. <a id="property"></a>**A property has a proof status and a runtime result.**
    `property "name" = (x: T) -> claim` states a claim for every x in its input
-   domain. The [decider](#refinement-decider) and any [lemma](#lemmas) try to prove
-   it. A test build also executes the same claim against the emitted program,
+   domain. The [decider](#refinement-decider) tries to prove it. A test build also executes the same claim against the emitted program,
    whether or not the checker proves it. Both cases use the same generator and
    runner, with boundary values first ([generators](#generators)). A production
    build erases the property.
@@ -1322,7 +1248,7 @@ module under test or in a sibling file. A production build emits neither
    An empty input domain, exhausted generation budget, unsupported check, or timeout
    is reported explicitly with its completed evaluation count. A run with zero
    evaluations supplies no runtime evidence. The runner evaluates the boolean claim
-   over the actual functions; an erased lemma call is not a runtime assertion.
+   over the actual functions.
    This extends the gradual path from testing to verification in Seidel, Vazou and
    Jhala, ["Type Targeted Testing"](https://arxiv.org/abs/1410.5370), with runtime
    checks of proved claims against the emitted program ([checked run](#checked-run)).
@@ -1359,9 +1285,9 @@ module under test or in a sibling file. A production build emits neither
 the playground port: every pure function there gets a property, every service gets a
 fake, and the entry stands if a bug that a hand-written test missed turns up or the
 fakes stay shorter than the code they replace. **Unsourced.** The cost of the generator
-protocol on build time, and the size of the simulator's scheduler, are not measured. Part
-3 depends on the [lemma epic](#lemmas) for what it can prove; before that, the decider
-alone proves only linear arithmetic facts.
+protocol on build time, and the size of the simulator's scheduler, are not measured. In
+part 3 the decider proves only the facts of [implication](#implication): linear
+arithmetic, equalities and the atoms in hand.
 
 I found no arXiv paper that ties deterministic simulation testing to an effect or
 capability type (searches for effect handlers with simulation, and capability injection
@@ -1497,8 +1423,7 @@ and tilde fences with other info strings, indented code, and HTML comments are p
 Only an opener in prose starts a Quill block. A UTF-8 byte order mark at the start of
 the file is blanked as prose, one space per byte. An unclosed block is a syntax
 diagnostic at its opening line, with the original line as its snippet. Imports use the
-full `.quill.md` path. The first real program using this loader is pending; the
-unifier lemmas will validate it in a later task.
+full `.quill.md` path. No program uses this loader yet.
 
 <a id="own-syntax"></a>
 
@@ -1691,7 +1616,7 @@ rec`](#let-rec).
    `-0.0` from `0.0`, so equal data can replace each other. (Map keys and Cause
    deduplication still keep `-0` and `0` as one key.) The decider's congruence closure
    needs identity, so it merges two sides of a fact only when it is identity:
-   a compiler-made equation (a `let`, an unfolding, a match arm without a float literal), an
+   a compiler-made equation (a `let` or a match arm without a float literal), an
    equation whose sides have an int, bool, string, data or refined type, or an equation with a nonzero
    float literal or int on one side. A stated or narrowed `==` between floats, or
    between values of a bare type variable, gives the difference graph the facts
@@ -1906,7 +1831,7 @@ preserves these distances, including imports above the entry directory. The runt
 import uses the supplied specifier.
 
 Ordinary JavaScript imports contain only value names the emitted code references,
-tracked by checked declaration identity. Types and lemmas erase. Constructor
+tracked by checked declaration identity. Types erase. Constructor
 expressions emit inline as strings, tagged objects, or plain objects, according to
 their checked representation. They need no JavaScript export binding. Imported
 values take precedence over core foreign bindings of the same name.
@@ -2407,20 +2332,17 @@ feature that the port or its standard library uses lands in the Go compiler firs
 
 <a id="pure-unifier"></a>
 
-### The unifier proofs must use the running forest
+### The unifier's forest is persistent
 
 The user chose a pure unifier backed by the standard library's
-[integer ordered map](#ordered-map). Each operation returns a new forest value,
-and the lemmas use that representation and its running functions.
+[integer ordered map](#ordered-map). Each operation returns a new forest value.
 `program/compiler/types/types.quill` is still the shipped Ref
 version; `pure_unifier.quill` is the experimental persistent version beside it.
 
 **The list experiment.** `PUnifier` contains an immutable parent list, an immutable
 list of variable entries, the node count, and the fresh-name supply. New entries
 retain the preceding version. `pParent`, `pRoot`, and `pJoin` implement the running
-parent forest. `pure_forest.quill` states eight lemmas over those exact functions;
-it contains no second parent implementation. The root lemmas require that a walk
-reaches a root within its supplied bound.
+parent forest.
 
 `pUnifyAll` registers inputs, checks constructor and row kinds, unifies type and
 row variables, checks occurrence and levels, propagates lacks constraints, and
@@ -2439,16 +2361,15 @@ Parent lookup reads at most n assignments; a new parent link takes constant time
 and space. A walk of h parents costs O(n h). Variable-entry lookup is also linear,
 so a sequence of new bindings can cost quadratically. Repeated updates increase
 list length. These are reasons to measure the full unifier, rather than infer its
-speed from eight accepted proofs or a parent-only test.
+speed from a parent-only test.
 
 **Rollback.** A saved immutable state is the rollback value. `pFinish` returns that
 complete state after a failed attempt, including bindings, levels, lacks
 constraints, and fresh-name supply. No undo trail or history array is needed.
-History lemmas become unnecessary; equality with the saved value includes every
-field and removes the old history gap. The prototype restores supply after
+Equality with the saved value includes every field. The prototype restores supply after
 failure, while the shipped code retains it. This difference remains explicit in
 the immutable-state slice. The oracle verifies rollback of bindings, levels,
-constraints, and invented names; parent proofs alone do not prove all metadata.
+constraints, and invented names.
 
 **Measurements.** `TestPureUnifierOracle` runs the 29 oracle cases that execute
 today against both versions. It shares the original case table, type-building
@@ -2500,26 +2421,15 @@ GOCACHE=/tmp/quill-gocache script/safe-go-test.sh ./program/ -run '^TestPureUnif
 
 The separate `measure_ref_pathological.mjs` runner has been removed.
 
-**Alternatives and proof cost.** Conchon and Filliâtre's
+**Alternatives.** Conchon and Filliâtre's
 [persistent union-find paper](https://doi.org/10.1145/1292535.1292541), also available
 as the [authors' PDF](https://usr.lmf.cnrs.fr/~jcf/publis/puf-wml07.pdf), uses mutable
 references and rerooting behind a persistent interface. That would retain the
 gap between a pure model and mutable code which this change must remove.
 
-A pure balanced map gives O(log n) lookup and update per parent step. An opaque
-map needs read-after-write facts, often called select/store facts: reading an
-updated key gives its new value; reading a different key gives the old value.
-The decider has no map rules of that kind. Current `Map.set` mutates its argument,
-so adding facts to that operation alone does not supply persistence.
-
-A balanced tree written as Quill data can instead prove its running lookup,
-update, and rotations by induction. Estimated scope is **L** for the tree and its
-proofs, then **M** for integration and measurement. Approximately 12 to 18
-pointwise lemmas cover integer ordering, subtree ordering, same-key and other-key
-lookup, rotations, stored heights, and balance after insertion. These counts are
-planning estimates, not measured proof effort. Existing constructor unfolding,
-induction, congruence, and integer bounds supply the expected mechanisms; any
-remaining obligation needs explicit work by the proof-engine owner. A concrete
+A pure balanced tree written as Quill data gives O(log n) lookup and update per
+parent step, and every update returns a new value. Current `Map.set` mutates its
+argument, so it does not supply persistence. A concrete
 implementation to inspect is [OCaml 5.4's persistent Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml).
 
 A parent tree alone leaves the variable and visited lists' costs. Parent and cell
@@ -2536,8 +2446,6 @@ must pass before any ratio can exist. The original task's full-depth Definition
 of Done and its first report still contain that older requirement. Full-depth
 restoration remains separate work, with its dependency on this comparison removed.
 
-The old model/history-gap prose in `lemmas/unifier.quill.md` still describes the
-shipped implementation. The user's pure decision governs its later replacement.
 The supply-retention comment in `types.quill` remains accurate for shipped code;
 the prototype's whole-state rollback restores supply. `DEFECTS.md` still claims
 all 31 oracle cases pass at full depth; the measured 29-pass/two-skip result takes
@@ -2589,30 +2497,10 @@ Each update returns a new value and preserves every preceding map.
 The representation is an AVL tree. Each node stores its subtree height, and the
 two child heights differ by at most one. Insertion and removal restore this bound
 with single or double rotations. Height comparisons use integer differences;
-weight-based balance needs size ratios as well. The height invariant fits the
-current difference-bound decider more directly, so this module uses AVL balance.
+weight-based balance needs size ratios as well, so this module uses AVL balance.
 The performance comparison still measures this choice against the list prototype
 and the Ref unifier. It includes emitted size and remaining name and visited-list
 costs, as required by the [pure-unifier decision](#pure-unifier).
-
-The laws refer to this module's running functions. They prove lookup after
-insertion at the same and another key, lookup preservation under rotations,
-subtree ordering, stored height correctness, and balance after updates. Ordering
-uses the core integer comparisons. A string comparator or a generic order
-requires its own proved laws before extending the key type.
-
-The proofs are in `program/compiler/types/lemmas/ordered_map*.quill`, and
-`ordered_map_laws.quill` names each headline law. The invariants are the recursive
-predicates `isBst` (order), `heightOk` (stored heights) and `isAvl` (the balance
-bound), after the plan in Nipkow's [Functional Algorithms,
-Verified!](https://functional-algorithms-verified.org/), AVL chapter. Every law about
-`insert` and `remove` requires `isBst` and `heightOk`, because rebalancing reads the
-stored heights to name a child's shape. The balance laws also require `isAvl`.
-`insertFound` and `removeMissing` give the same-key lookup, `insertOther` and
-`removeOther` the other keys, `insertBst` and `removeBst` the order,
-`insertHeightOk` and `removeHeightOk` the stored heights, and `insertAvl` and
-`removeAvl` the balance bound and a height that moves by at most one. Checking the
-whole set takes about 110 s and 1.6 GB, so a change to a lemma file costs that.
 
 Prior art: [Conchon and Filliâtre's persistent union-find paper,
 section 1](https://usr.lmf.cnrs.fr/~jcf/publis/puf-wml07.pdf) describes the pure

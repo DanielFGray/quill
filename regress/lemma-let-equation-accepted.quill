@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#lemmas. A pure let gives `name == value` in its body, so each branch on the name is a branch on the value.
+-- note: design.md#let-equations. A pure let gives `name == value` in its body, so each branch on the name is a branch on the value.
 
 size : (x: int) -> int
 size = x -> let y = x + 1 in y

@@ -347,7 +347,7 @@ func TestEntails(t *testing.T) {
 }
 
 // Congruence closure proves equality by transitivity and function congruence
-// (design.md#refinement-decider, design.md#lemmas): from the two rootAfterUnion results and
+// (design.md#refinement-decider): from the two rootAfterUnion results and
 // the equality of the old roots, the two post-union walks are equal. This is
 // the equality half of the unionKeepsEquiv lemma in
 // program/compiler/types/lemmas/unifier.quill (the step that waits on slice 3).

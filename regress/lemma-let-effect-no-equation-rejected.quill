@@ -5,7 +5,7 @@
 -- feature: proof-values
 -- role: must-reject
 -- diagnostic: needsSame requires v == r.get(a)
--- note: design.md#lemmas. A let of an Effect value adds no equation, so the name is not known equal to the call that built it.
+-- note: design.md#let-equations. A let of an Effect value adds no equation, so the name is not known equal to the call that built it.
 
 needsSame : (e: Effect<{}, never, int>, f: Effect<{}, never, int>) -> Proof<0 <= 0> requires e == f
 needsSame = (e, f) -> proof

@@ -48,7 +48,6 @@ const (
 	Protocol
 	Implement
 	Requires
-	Ensures
 	Do
 	Provide
 	Match
@@ -137,7 +136,7 @@ var vocabulary = map[string]Kind{
 	"service": Service, "default": Default, "type": Type, "alias": Alias, "error": Error, "main": Main,
 	"let": Let, "rec": Rec, "bounded": Bounded, "in": In, "if": If, "then": Then, "else": Else,
 	"import": Import, "pub": Pub,
-	"protocol": Protocol, "implement": Implement, "requires": Requires, "ensures": Ensures,
+	"protocol": Protocol, "implement": Implement, "requires": Requires,
 	"do": Do, "provide": Provide, "match": Match, "where": Where, "and": And, "or": Or, "not": Not,
 	"true": True, "false": False,
 	"Effect": Effect, "never": Never, "int": Int, "string": String,

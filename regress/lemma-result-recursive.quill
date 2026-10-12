@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: proof-values
 -- role: must-compile
--- note: design.md#lemmas. A recursive call returns the proof declared by the recursive function.
+-- note: design.md#let-equations. A recursive call returns the proof declared by the recursive function.
 
 type Nat = | Zero | Succ { previous: Nat }
 

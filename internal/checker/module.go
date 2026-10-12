@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -14,12 +13,9 @@ import (
 
 // Config is the checker's configuration, as go/types takes a Config value
 // (Config.Trace, Config.Error) and checks through its method. The zero Config
-// is the default: no unfold trace, the embedded core. Only a caller that sets
-// a field constructs one.
+// is the default: the embedded core. Only a caller that sets a field
+// constructs one.
 type Config struct {
-	// ExplainUnfold, when set, receives a plain-text block for each demand
-	// the facts in hand failed to entail. A nil writer is the off state.
-	ExplainUnfold io.Writer
 	// CoreSource is a replacement for the embedded core's source. Empty
 	// means the embedded core. A non-empty source is parsed under the
 	// core's file name, so its spans name the core file.
@@ -58,19 +54,7 @@ func (c Config) CheckAll(files []*syntax.File) (map[string]*Program, []Diagnosti
 // holds only results made under the same implementations. A nil cache checks
 // everything.
 func (c Config) CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
-	// A cached module skips the proof search the trace reports on.
-	if c.ExplainUnfold != nil {
-		cache = nil
-	}
-	settings := checkSettings{config: c, core: c.core()}
-	// Imported proofs can unfold definitions from modules with no local lemmas.
-	// Collect certified bodies first, then check every module with that set.
-	programs, diagnostics, verified, unfoldTypes, needed := checkAll(settings, cache, 0, files, unfolding{})
-	if !needed {
-		return programs, diagnostics
-	}
-	programs, diagnostics, _, _, _ = checkAll(settings, cache, 1, files, unfolding{definitions: verified, types: unfoldTypes})
-	return programs, diagnostics
+	return checkAll(checkSettings{config: c, core: c.core()}, cache, files)
 }
 
 // core is the core a check with this Config runs with: the embedded core, or
@@ -97,11 +81,9 @@ func CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Progr
 	return Config{}.CheckAllCached(cache, files)
 }
 
-// ModuleCache holds the checked state of modules for CheckAllCached. The first
-// pass of a check finds the lemma bodies and the second proves with them, so each
-// pass has its own entries.
+// ModuleCache holds the checked state of modules for CheckAllCached.
 type ModuleCache struct {
-	passes          [2]map[string]*moduleState
+	modules         map[string]*moduleState
 	implementations string
 	coreSource      string
 }
@@ -114,9 +96,6 @@ type moduleState struct {
 	publicRow   types.Type
 	checker     *Checker // retained only for constructor/type metadata at export time
 	diagnostics []Diagnostic
-	verified    map[DeclarationID]unfoldFunction
-	unfoldTypes map[DeclarationID]types.Type
-	needed      bool
 }
 
 type checkSettings struct {
@@ -124,14 +103,8 @@ type checkSettings struct {
 	core   []syntax.Decl
 }
 
-type unfolding struct {
-	definitions map[DeclarationID]unfoldFunction
-	types       map[DeclarationID]types.Type
-}
-
-func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syntax.File, unfold unfolding) (map[string]*Program, []Diagnostic, map[DeclarationID]unfoldFunction, map[DeclarationID]types.Type, bool) {
+func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
 	cfg := settings.config
-	unfoldDefinitions, unfoldTypes := unfold.definitions, unfold.types
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -160,10 +133,10 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature || cache.coreSource != cfg.CoreSource {
 			cache.implementations = signature
 			cache.coreSource = cfg.CoreSource
-			cache.passes = [2]map[string]*moduleState{}
+			cache.modules = nil
 		}
-		if cache.passes[pass] == nil {
-			cache.passes[pass] = map[string]*moduleState{}
+		if cache.modules == nil {
+			cache.modules = map[string]*moduleState{}
 		}
 	}
 	color := map[string]int{} // 0 white, 1 gray, 2 black
@@ -209,9 +182,6 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 	states := map[string]*moduleState{}
 	reused := map[string]bool{}
 	programs := map[string]*Program{}
-	verified := map[DeclarationID]unfoldFunction{}
-	verifiedTypes := map[DeclarationID]types.Type{}
-	neededUnfolding := false
 
 	for _, path := range order {
 		file := byPath[path]
@@ -219,27 +189,15 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 			continue
 		}
 		if cache != nil {
-			if state := cache.passes[pass][path]; state != nil && state.source == file.Source && importsReused(file, path, reused) {
+			if state := cache.modules[path]; state != nil && state.source == file.Source && importsReused(file, path, reused) {
 				states[path], reused[path] = state, true
 				diagnostics = append(diagnostics, state.diagnostics...)
-				neededUnfolding = neededUnfolding || state.needed
-				for id, definition := range state.verified {
-					verified[id] = definition
-				}
-				for id, typ := range state.unfoldTypes {
-					verifiedTypes[id] = typ
-				}
 				programs[path] = state.programCopy()
 				continue
 			}
 		}
 		c := newConfiguredChecker(path, cfg, settings.core)
 		c.externalImplementations = globalImplementations
-		c.unfoldDefinitions = unfoldDefinitions
-		if unfoldTypes != nil {
-			c.unfoldTypes = unfoldTypes
-		}
-		c.unfoldingEnabled = unfoldDefinitions != nil
 		var importedRows []types.Type
 		var importRefs []ImportRef
 		var importedBindings []Binding
@@ -324,13 +282,6 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 		}
 		program, _ := c.check(file)
 		maps.Copy(program.Refinements, refinedImports)
-		neededUnfolding = neededUnfolding || c.unfoldNeeded
-		for id, definition := range c.verifiedUnfolding {
-			verified[id] = definition
-		}
-		for id, typ := range c.unfoldTypes {
-			verifiedTypes[id] = typ
-		}
 		publicRow := modulePublicRow(file, program, c)
 		reqs := []types.Type{publicRow}
 		reqs = append(reqs, importedRows...)
@@ -358,11 +309,9 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 				program.Bindings[i].Imported = true
 			}
 		}
-		// An imported value binding carries its resolved type, so the emitter can
-		// drop a lemma import from the import clause by type (design.md#lemmas):
-		// the exporting module erased the lemma's definition and export.
+		// An imported value binding carries its resolved type, so a checked build
+		// can render a call to it from a requires clause (design.md#checked-run).
 		program.Bindings = append(program.Bindings, importedBindings...)
-		program.Verified = verifiedSignatures(verified)
 		states[path] = &moduleState{
 			source:      file.Source,
 			program:     program,
@@ -370,13 +319,10 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 			publicRow:   publicRow,
 			checker:     c,
 			diagnostics: moduleDiagnostics,
-			verified:    c.verifiedUnfolding,
-			unfoldTypes: c.unfoldTypes,
-			needed:      c.unfoldNeeded,
 		}
 		programs[path] = program
 		if cache != nil {
-			cache.passes[pass][path] = states[path]
+			cache.modules[path] = states[path]
 			programs[path] = states[path].programCopy()
 		}
 	}
@@ -395,7 +341,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, pass int, files []*syn
 		program.Tests = append(program.Tests, forms...)
 		sortTestsBySource(program.Tests)
 	}
-	return programs, diagnostics, verified, verifiedTypes, neededUnfolding
+	return programs, diagnostics
 }
 
 type export struct {
@@ -632,16 +578,6 @@ func RowHasLabel(row types.Type, label string) bool {
 
 // programCopy is the module's program for a caller to change: the cache keeps the
 // original, and a rejects form appends to Tests.
-// verifiedSignatures keeps the type of each verified function. The decider's
-// unfolding table holds whole definitions, which the emitter does not need.
-func verifiedSignatures(verified map[DeclarationID]unfoldFunction) map[DeclarationID]types.Type {
-	signatures := make(map[DeclarationID]types.Type, len(verified))
-	for id, definition := range verified {
-		signatures[id] = definition.typ
-	}
-	return signatures
-}
-
 func (m *moduleState) programCopy() *Program {
 	program := *m.program
 	program.Tests = slices.Clip(program.Tests)
