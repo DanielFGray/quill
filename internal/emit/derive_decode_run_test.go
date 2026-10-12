@@ -76,6 +76,40 @@ console.log(JSON.stringify([
 	}
 }
 
+// An inline record refinement runs the same rule-after-fields path as a named one: a
+// bad field skips the rule, and a broken rule reports at the record path with expected
+// text `{ start: int, end: int } (r.start < r.end)`. Encode writes the base unchanged.
+func TestDerivedDecodeChecksAnInlineRecordRefinementInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Packet = { range: { start: int, end: int } where r -> r.start < r.end } derive (Decode, Encode)
+pub readPacket : Unknown -> Result<DecodeError, Packet>
+readPacket = u -> Decode.decode(u)
+pub writePacket : Packet -> Unknown
+writePacket = p -> Encode.encode(p)
+`)
+	runner := `import * as m from "./program.mjs";
+const valid = { range: { start: 1, end: 4 } };
+const decoded = m.readPacket(valid);
+console.log(JSON.stringify([
+  decoded,
+  m.readPacket({ range: { start: 4, end: 1 } }),
+  m.readPacket({ range: { start: "x", end: 1 } }),
+  m.readPacket(m.writePacket(decoded.value)),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[{"_tag":"Ok","value":{"range":{"start":1,"end":4}}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.range","expected":"{ start: int, end: int } (r.start < r.end)","found":"{\"start\":4,\"end\":1}"}]}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.range.start","expected":"int","found":"\"x\""}]}},` +
+		`{"_tag":"Ok","value":{"range":{"start":1,"end":4}}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
 // A named refinement over a record runs its rule after the fields decode: a bad field
 // skips the rule, and a broken rule reports at the record path with expected text
 // `Range (r.start < r.end)`. Encode writes the base record unchanged.

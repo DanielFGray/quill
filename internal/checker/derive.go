@@ -114,12 +114,9 @@ func (c *Checker) derivationFault(d derivation, path string, t types.Type) strin
 	case types.ShapeArray:
 		return c.derivationFault(d, path, s.Inner)
 	case types.ShapeRefinement:
-		// Decode runs a named refinement's check, which is its predicate. An inline
-		// refinement has no predicate the decoder can run, so a decoder over it would
-		// skip the fact it states. Encode writes the base, which is what the value is.
-		if _, named := t.(types.Refined); !named && d.protocol.Protocol == "Decode" {
-			return path + " is an inline refinement; decoding one is rejected until its predicate has a runtime form"
-		}
+		// Decode runs the refinement's predicate after its base: a named type's
+		// holds, or an inline predicate rendered into the decoder. Encode writes
+		// the base, which is what the value is.
 		return c.derivationFault(d, path, s.Inner)
 	case types.ShapeOption:
 		// Option<Option<a>> has no wire form: an absent key and a null would both

@@ -34,6 +34,9 @@ type decoder struct {
 	// refinement returns the declaration of a named refined type, whose namespace holds
 	// its predicate.
 	refinement func(name string) checker.Refinement
+	// predicate renders an inline refinement's predicate with the binder bound to a
+	// JavaScript expression of the built base value.
+	predicate func(pred types.PredicateExpr, names map[string]string) string
 }
 
 func (de decoder) Primitive(t types.Type) decoding {
@@ -150,28 +153,37 @@ func (de decoder) Option(element decoding) decoding {
 	}
 }
 
-// Refinement decodes a named refined type. A value is valid when its base is valid and the
-// type's predicate holds. The predicate reads the built base, which is the value the refined
-// type holds at run time, and runs only after the base check, so it never sees a value of
-// the wrong base type.
+// Refinement decodes a refined type, named or inline. A value is valid when its base is
+// valid and the predicate holds. The predicate reads the built base, which is the value
+// the refined type holds at run time, and runs only after the base check, so it never
+// sees a value of the wrong base type. A named type calls its holds; an inline predicate
+// is rendered in place with the binder bound to that built base.
 //
 // This is the one place the compiler mints a refined value from a runtime check. A value
 // that reaches a refined type from outside enters only here, so a decoder never states a
-// fact its predicate does not hold. The checker rejects an inline refinement, so t is named.
+// fact its predicate does not hold.
 func (de decoder) Refinement(t types.Type, base decoding) decoding {
-	named, ok := t.(types.Refined)
-	if !ok {
-		refuse("derive: Decode of an inline refinement is not emitted; the checker rejects it first")
-	}
-	ref := de.refinement(named.Name)
-	holds := func(v string) string {
-		return named.Name + ".holds(" + base.build(v) + ")"
+	var holds func(v string) string
+	var expected string
+	switch refined := t.(type) {
+	case types.Refined:
+		ref := de.refinement(refined.Name)
+		holds = func(v string) string {
+			return refined.Name + ".holds(" + base.build(v) + ")"
+		}
+		expected = refined.Name + " (" + ref.Text + ")"
+	case types.Inline:
+		holds = func(v string) string {
+			return de.predicate(refined.Predicate, map[string]string{refined.Binder: base.build(v)})
+		}
+		expected = inlineBaseAsWritten(refined.Base) + " (" + types.PredicateString(refined.Predicate, nil) + ")"
+	default:
+		refuse("derive: Decode of a refinement met %T, which is neither named nor inline", t)
 	}
 	return decoding{
 		check: func(v string) string { return "(" + base.check(v) + " && " + holds(v) + ")" },
 		build: base.build,
 		collect: func(v, path string) string {
-			expected := named.Name + " (" + ref.Text + ")"
 			return "(" + base.check(v) + " ? (" + holds(v) + " ? [] : " + failure(path, expected, v) + ") : " + base.collect(v, path) + ")"
 		},
 		identity: base.identity,
@@ -187,6 +199,21 @@ func (de decoder) Named(t types.Type) decoding {
 			return dictionary + ".collect(" + v + ", " + path + ")"
 		},
 	}
+}
+
+// inlineBaseAsWritten renders an inline refinement's base in declaration order.
+// types.Print sorts record labels, which is not the form the source wrote; a
+// DecodeFailed expected text names the base as written.
+func inlineBaseAsWritten(t types.Type) string {
+	s := types.Describe(t)
+	if s.Shape != types.ShapeRecord {
+		return types.Print(t)
+	}
+	parts := make([]string, len(s.Fields))
+	for i, field := range s.Fields {
+		parts[i] = field.Label + ": " + inlineBaseAsWritten(field.Type)
+	}
+	return "{ " + strings.Join(parts, ", ") + " }"
 }
 
 // leafDecoding is a primitive: test is its check, and the value is its own decoded form.
@@ -293,6 +320,8 @@ func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation
 				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", name)
 			}
 			return ref
+		}, predicate: func(pred types.PredicateExpr, names map[string]string) string {
+			return e.predicateJS(pred, names, "derive")
 		}}
 		body = Walk[decoding](implementation.Derived.Shape, visitor)
 	}

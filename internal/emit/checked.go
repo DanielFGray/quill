@@ -54,10 +54,11 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
 }
 
-// predicateJS renders a `requires` predicate as a JavaScript expression over the
-// function's own parameters. names maps each predicate parameter name to its
-// JavaScript name. The predicate is the checker's form, so the emitter sees no
-// source text; every form it cannot render is a refusal that names the function.
+// predicateJS renders a predicate as a JavaScript expression. names maps each
+// binder or parameter name to its JavaScript form. A checked `requires` clause
+// and a derived Decode of an inline refinement both call it. The predicate is
+// the checker's form, so the emitter sees no source text; every form it cannot
+// render is a refusal that names the function.
 func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string, function string) string {
 	switch p := pred.(type) {
 	case types.PredName:
@@ -122,6 +123,10 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 			refuse("checked build: %s requires uses the operator %q, which is not emitted", function, p.Op)
 		}
 		return "(" + e.predicateJS(p.Left, names, function) + " " + operator + " " + e.predicateJS(p.Right, names, function) + ")"
+	case types.PredSelect:
+		// The checker already validated that a binder field names a field of the
+		// base record, so the emitter never refuses an unknown field here.
+		return e.predicateJS(p.Value, names, function) + "." + p.Field
 	case types.PredCall:
 		if length, isLength := p.Function.(types.PredSelect); isLength && length.Field == "length" && len(p.Arguments) == 1 {
 			if module, isName := length.Value.(types.PredName); isName && module.Name == "Array" {
