@@ -1639,3 +1639,17 @@ func TestPayloadAndPatternFieldsMayPun(t *testing.T) {
 		}
 	}
 }
+
+func TestLambdaOfNoParametersTakesUnit(t *testing.T) {
+	file, diagnostics := syntax.Parse("unit-lambda.quill", "x=() -> 1")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	lambda := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.Lambda)
+	if len(lambda.Parameters) != 1 || !lambda.Parameters[0].Unit {
+		t.Fatalf("parameters = %+v, want one unit parameter", lambda.Parameters)
+	}
+	if _, diagnostics := syntax.Parse("unit-literal.quill", "x=()"); len(diagnostics) != 0 {
+		t.Fatalf("a unit literal must still parse: %v", diagnostics)
+	}
+}

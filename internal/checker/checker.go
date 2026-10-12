@@ -4062,6 +4062,11 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			parameterTypes[i] = p.Type
 		}
 	}
+	for i, p := range lambda.Parameters {
+		if p.Unit {
+			c.unify(p.Span, "lambda parameter", types.Unit, parameterTypes[i])
+		}
+	}
 	child := copyEnv(local)
 	priorBounds := c.bounds
 	c.bounds = copyBounds(priorBounds)

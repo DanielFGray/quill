@@ -677,7 +677,7 @@ P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
 P30d Provide       ::= "provide" Expr "in" Expr
-P31  Lambda        ::= ( "(" LowerName { "," LowerName } [ "," ] ")" | LowerName ) "->" Expr
+P31  Lambda        ::= ( "(" LowerName { "," LowerName } [ "," ] ")" | "(" ")" | LowerName ) "->" Expr
 P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern [ "if" Expr ] "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"

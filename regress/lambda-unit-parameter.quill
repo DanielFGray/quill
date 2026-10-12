@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: lambda-unit-parameter
+-- outcome: ACCEPTED
+-- feature: calls
+-- role: must-compile
+-- note: P31 `() -> body` is a lambda of one unit parameter, called as f() (design.md#one-call-form)
+answer = () -> 42
+main = ok(answer())

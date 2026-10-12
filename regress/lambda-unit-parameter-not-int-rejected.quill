@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lambda-unit-parameter-not-int-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unit and int do not unify
+-- feature: calls
+-- role: must-reject
+-- note: the parameter of `() -> body` is unit, so a function that takes an int refuses it
+double : int -> int
+double = () -> 2
+main = ok(double(1))

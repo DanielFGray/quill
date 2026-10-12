@@ -1459,7 +1459,7 @@ workarounds](#effect-ts-in-the-language) for TypeScript's grammar.
    `a -> body`. A call is `f(a, b)`, and it supplies every parameter. A call with the
    wrong count is an error that names the missing or the extra argument. `f(a)(b)` calls
    the function that `f(a)` returns. A function of no parameters takes `unit` and is
-   called as `f()`. Application by juxtaposition does not exist.
+   called as `f()`, and it is written `() -> body`. Application by juxtaposition does not exist.
 3. <a id="capture"></a>**Capture.** `add(1, _)` is the lambda `x -> add(1, x)`. A
    capture holds one `_`, written directly in a call's argument list, as in [Gleam's
    function captures](https://tour.gleam.run/functions/function-captures/). A call

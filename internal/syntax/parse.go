@@ -1537,7 +1537,15 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 
 func (p *parser) readLambdaParams() ([]Binding, bool) {
 	mark := p.pos
-	p.pos++
+	open := p.take()
+	if p.token().Kind == RParen {
+		p.pos++
+		if p.stops[p.pos] || !p.match(Arrow) {
+			p.pos = mark
+			return nil, false
+		}
+		return []Binding{{Span: Span{open.Span.Start, p.previous().Span.End}, Name: "_", Type: p.fresh(), Unit: true}}, true
+	}
 	var params []Binding
 	for {
 		t, err := p.expect(LowerName, "P31 Lambda")

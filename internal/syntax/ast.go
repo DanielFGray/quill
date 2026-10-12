@@ -423,6 +423,9 @@ type Binding struct {
 	Span Span
 	Name string
 	Type types.Var
+	// Unit marks the parameter of a lambda written `() -> body`: its type is unit
+	// and it binds no name the body can use.
+	Unit bool
 }
 type PayloadField struct {
 	Span  Span
