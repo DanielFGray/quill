@@ -38,20 +38,20 @@ func (c *Checker) implementationFor(predicate types.Predicate) (implementationIn
 	if len(predicate.Args) != 1 {
 		return implementationInfo{}, nil, false
 	}
-	head, concrete := typeConstructorName(predicate.Args[0])
+	head, concrete := typeConstructorID(predicate.Args[0])
 	if !concrete {
 		return implementationInfo{}, nil, false
 	}
-	key := predicate.Protocol + "/" + head
+	key := ImplementationKey{Protocol: predicateID(predicate), Constructor: head}
 	implementation, found := c.implementations[key]
 	if !found {
 		implementation, found = c.externalImplementations[key]
 	}
-	if !found || len(implementation.declaration.Args) != 1 {
+	if !found || len(implementation.args) != 1 {
 		return implementationInfo{}, nil, false
 	}
 	replacements := map[string]types.Type{}
-	if !matchImplementationType(implementation.declaration.Args[0], predicate.Args[0], replacements) {
+	if !matchImplementationType(implementation.args[0], predicate.Args[0], replacements) {
 		return implementationInfo{}, nil, false
 	}
 	context := make([]types.Predicate, len(implementation.context))
@@ -60,7 +60,7 @@ func (c *Checker) implementationFor(predicate types.Predicate) (implementationIn
 		for j, argument := range requirement.Args {
 			arguments[j] = types.Substitute(argument, replacements)
 		}
-		context[i] = types.Predicate{Protocol: requirement.Protocol, Args: arguments}
+		context[i] = types.Predicate{Module: requirement.Module, Protocol: requirement.Protocol, Args: arguments}
 	}
 	return implementation, context, true
 }
@@ -77,7 +77,7 @@ func matchImplementationType(pattern, wanted types.Type, replacements map[string
 		return true
 	case types.Apply:
 		actual, ok := wanted.(types.Apply)
-		if !ok || pattern.Con.Name != actual.Con.Name || len(pattern.Args) != len(actual.Args) {
+		if !ok || constructorID(pattern.Con) != constructorID(actual.Con) || len(pattern.Args) != len(actual.Args) {
 			return false
 		}
 		for i, argument := range pattern.Args {
@@ -98,7 +98,7 @@ func (c *Checker) reducePredicate(predicate types.Predicate) ([]types.Predicate,
 	if len(predicate.Args) == 0 {
 		return nil, &predicate
 	}
-	if _, concrete := typeConstructorName(predicate.Args[0]); !concrete {
+	if _, concrete := typeConstructorID(predicate.Args[0]); !concrete {
 		return []types.Predicate{predicate}, nil
 	}
 	_, context, found := c.implementationFor(predicate)
@@ -117,13 +117,14 @@ func (c *Checker) reducePredicate(predicate types.Predicate) ([]types.Predicate,
 }
 
 func (c *Checker) implementationSuperclassPredicates(implementation implementationInfo) []types.Predicate {
-	protocol := c.protocols[implementation.protocol].declaration
+	protocol := c.protocols[implementation.key.Protocol].declaration
 	replacements := map[string]types.Type{}
 	for i, parameter := range protocol.Params {
-		replacements[parameter.Name] = implementation.declaration.Args[i]
+		replacements[parameter.Name] = implementation.args[i]
 	}
-	predicates := syntaxPredicates(protocol.Requires)
+	predicates := append([]types.Predicate(nil), c.protocols[implementation.key.Protocol].requires...)
 	for i, predicate := range predicates {
+		predicates[i].Args = make([]types.Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
 			predicates[i].Args[j] = types.Substitute(argument, replacements)
 		}

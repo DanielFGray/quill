@@ -27,7 +27,7 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 	implementations := map[string]checker.CheckedImplementation{}
 	for i := range program.Implementations {
 		implementation := program.Implementations[i]
-		key := dictionaryIdentity(implementation.Module, implementationKey(implementation.Protocol, implementation.Head))
+		key := dictionaryIdentity(implementation.Module, implementation.Key)
 		implementations[key] = implementation
 		items[key] = &initializer{key: key, implementation: &implementation}
 	}
@@ -215,7 +215,7 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 		}
 	}
 	for i := range program.Implementations {
-		key := dictionaryIdentity(program.Implementations[i].Module, implementationKey(program.Implementations[i].Protocol, program.Implementations[i].Head))
+		key := dictionaryIdentity(program.Implementations[i].Module, program.Implementations[i].Key)
 		roots = append(roots, key)
 	}
 	if bindingItem["main"] != "" {
@@ -228,7 +228,7 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 			for i, member := range cycle {
 				item := items[member]
 				if item.implementation != nil {
-					members[i] = fmt.Sprintf("%s<%s>", item.implementation.Protocol, types.Print(item.implementation.Head))
+					members[i] = fmt.Sprintf("%s<%s>", item.implementation.Key.Protocol.Name, types.Print(item.implementation.Head))
 					continue
 				}
 				members[i] = strings.Join(item.bindings, ", ")

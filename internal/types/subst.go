@@ -134,7 +134,7 @@ func SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualifi
 		for j, argument := range predicate.Args {
 			args[j] = Substitute(argument, replacements)
 		}
-		out.Predicates[i] = Predicate{Protocol: predicate.Protocol, Args: args}
+		out.Predicates[i] = Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}
 	return out
 }
@@ -155,7 +155,7 @@ func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 		for j, argument := range predicate.Args {
 			args[j] = m.mapType(u.Resolve(argument))
 		}
-		out.Predicates[i] = Predicate{Protocol: predicate.Protocol, Args: args}
+		out.Predicates[i] = Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}
 	return out
 }

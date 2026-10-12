@@ -144,7 +144,7 @@ type emitter struct {
 
 type dictionaryImport struct {
 	module string
-	key    string
+	key    checker.ImplementationKey
 	local  string
 }
 

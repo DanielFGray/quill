@@ -110,35 +110,6 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		byPath[normalizePath(f.Name)] = f
 	}
 	var diagnostics []Diagnostic
-	globalImplementations := map[string]implementationInfo{}
-	for path, file := range byPath {
-		for _, declaration := range file.Declarations {
-			implementation, ok := declaration.(*syntax.ImplementDecl)
-			if !ok || len(implementation.Args) != 1 {
-				continue
-			}
-			_, head, valid := implementationHead(implementation.Args)
-			if !valid || !implementationContextVariablesValid(implementation) {
-				continue
-			}
-			key := implementation.Protocol + "/" + head
-			if prior, duplicate := globalImplementations[key]; duplicate {
-				diagnostics = append(diagnostics, Diagnostic{File: path, Span: implementation.Span, Name: implementation.Protocol, Message: "protocol: duplicate implementation for " + prior.head})
-				continue
-			}
-			globalImplementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: path, context: syntaxPredicates(implementation.Context)}
-		}
-	}
-	if cache != nil {
-		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature || cache.coreSource != cfg.CoreSource {
-			cache.implementations = signature
-			cache.coreSource = cfg.CoreSource
-			cache.modules = nil
-		}
-		if cache.modules == nil {
-			cache.modules = map[string]*moduleState{}
-		}
-	}
 	color := map[string]int{} // 0 white, 1 gray, 2 black
 	var order []string
 	var visit func(string, syntax.Span) bool
@@ -179,6 +150,17 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		}
 	}
 
+	globalImplementations, globalProtocols, registryDiagnostics := collectImplementations(settings, byPath, order)
+	diagnostics = append(diagnostics, registryDiagnostics...)
+	if cache != nil {
+		if signature := implementationSignature(globalImplementations, files); cache.implementations != signature || cache.coreSource != cfg.CoreSource {
+			cache.implementations, cache.coreSource = signature, cfg.CoreSource
+			cache.modules = nil
+		}
+		if cache.modules == nil {
+			cache.modules = map[string]*moduleState{}
+		}
+	}
 	states := map[string]*moduleState{}
 	reused := map[string]bool{}
 	programs := map[string]*Program{}
@@ -198,6 +180,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		}
 		c := newConfiguredChecker(path, cfg, settings.core)
 		c.externalImplementations = globalImplementations
+		c.protocols = maps.Clone(globalProtocols)
 		var importedRows []types.Type
 		var importRefs []ImportRef
 		var importedBindings []Binding
@@ -232,7 +215,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					}
 				}
 				if found && ex.protocol != nil {
-					c.protocols[n.Text] = *ex.protocol
+					c.protocols[ex.identity] = *ex.protocol
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					continue
 				}
@@ -379,7 +362,7 @@ func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolIn
 	for _, declaration := range file.Declarations {
 		protocol, ok := declaration.(*syntax.ProtocolDecl)
 		if ok && protocol.Public {
-			protocols[protocol.Name] = c.protocols[protocol.Name]
+			protocols[protocol.Name] = c.protocols[c.identities[protocol.Name]]
 		}
 	}
 	return protocols
@@ -643,21 +626,21 @@ func importsReused(file *syntax.File, path string, reused map[string]bool) bool 
 
 // implementationSignature names the protocol implementations of a file set by key,
 // owner and source text, because every module sees every implementation.
-func implementationSignature(implementations map[string]implementationInfo, files []*syntax.File) string {
+func implementationSignature(implementations map[ImplementationKey]implementationInfo, files []*syntax.File) string {
 	sources := map[string]string{}
 	for _, file := range files {
 		sources[normalizePath(file.Name)] = file.Source
 	}
-	keys := make([]string, 0, len(implementations))
+	keys := make([]ImplementationKey, 0, len(implementations))
 	for key := range implementations {
 		keys = append(keys, key)
 	}
-	slices.Sort(keys)
+	slices.SortFunc(keys, func(a, b ImplementationKey) int { return strings.Compare(a.String(), b.String()) })
 	var signature strings.Builder
 	for _, key := range keys {
 		info := implementations[key]
 		span := info.declaration.Span
-		signature.WriteString(key + "\x00" + info.owner + "\x00")
+		signature.WriteString(key.String() + "\x00" + info.owner + "\x00")
 		if source := sources[info.owner]; span.End.Offset <= len(source) {
 			signature.WriteString(source[span.Start.Offset:span.End.Offset])
 		}

@@ -66,15 +66,15 @@ nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 
 	}
 	use := programs["app.quill"].Bindings[0].Value.(*Call).Function
 	outer, ok := use.Info().Dictionaries[0].(AppliedImplementationDictionary)
-	if !ok || outer.Key != "Eq/Option" || len(outer.Arguments) != 1 {
+	if !ok || outer.Key != (ImplementationKey{Protocol: DeclarationID{Module: "lib.quill", Name: "Eq"}, Constructor: PreludeOptionDeclID}) || len(outer.Arguments) != 1 {
 		t.Fatalf("outer = %#v", use.Info().Dictionaries)
 	}
 	inner, ok := outer.Arguments[0].(AppliedImplementationDictionary)
-	if !ok || inner.Key != "Eq/Option" || len(inner.Arguments) != 1 {
+	if !ok || inner.Key != (ImplementationKey{Protocol: DeclarationID{Module: "lib.quill", Name: "Eq"}, Constructor: PreludeOptionDeclID}) || len(inner.Arguments) != 1 {
 		t.Fatalf("inner = %#v", outer.Arguments)
 	}
 	leaf, ok := inner.Arguments[0].(ImplementationDictionary)
-	if !ok || leaf.Key != "Eq/int" {
+	if !ok || leaf.Key != (ImplementationKey{Protocol: DeclarationID{Module: "lib.quill", Name: "Eq"}, Constructor: DeclarationID{Module: coreModule, Name: "int"}}) {
 		t.Fatalf("leaf = %#v", inner.Arguments)
 	}
 }
@@ -94,14 +94,14 @@ Some { value: left } -> match y { None -> 0 == 1, Some { value: right } -> Eq.eq
 	method := program.Implementations[1].Methods[0]
 	use := method.Value.(*Lambda).Body.(*Match).Arms[1].Body.(*Match).Arms[1].Body.(*Call).Function
 	projection, ok := use.Info().Dictionaries[0].(ProjectionDictionary)
-	if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != "Eq" {
+	if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != (DeclarationID{Module: "superclass-context.quill", Name: "Eq"}) {
 		t.Fatalf("projection = %#v", use.Info().Dictionaries)
 	}
 	superclass, ok := program.Implementations[1].Superclasses[0].(AppliedImplementationDictionary)
-	if !ok || superclass.Key != "Eq/Option" || len(superclass.Arguments) != 1 {
+	if !ok || superclass.Key != (ImplementationKey{Protocol: DeclarationID{Module: "superclass-context.quill", Name: "Eq"}, Constructor: PreludeOptionDeclID}) || len(superclass.Arguments) != 1 {
 		t.Fatalf("superclass applied dictionary = %#v", program.Implementations[1].Superclasses)
 	}
-	if projection, ok := superclass.Arguments[0].(ProjectionDictionary); !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != "Eq" {
+	if projection, ok := superclass.Arguments[0].(ProjectionDictionary); !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != (DeclarationID{Module: "superclass-context.quill", Name: "Eq"}) {
 		t.Fatalf("superclass context argument = %#v", superclass.Arguments)
 	}
 }

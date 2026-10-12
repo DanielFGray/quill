@@ -12,11 +12,14 @@ type protocolInfo struct {
 	declaration *syntax.ProtocolDecl
 	owner       string
 	paramKinds  []string
+	requires    []types.Predicate
+	constraints map[string][]types.Predicate
 }
 
 type implementationInfo struct {
 	declaration *syntax.ImplementDecl
-	protocol    string
+	key         ImplementationKey
+	args        []types.Type
 	head        string
 	owner       string
 	context     []types.Predicate
@@ -62,12 +65,12 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				c.report(protocol.Span, protocol.Name, "protocol: cannot infer parameter kind: "+err.Error(), nil, nil)
 			}
 		}
-		info := c.protocols[protocol.Name]
+		info := c.protocols[c.identities[protocol.Name]]
 		info.paramKinds = make([]string, len(protocol.Params))
 		for i, parameter := range protocol.Params {
 			info.paramKinds[i] = c.u.KindOfVariable(parameter)
 		}
-		c.protocols[protocol.Name] = info
+		c.protocols[c.identities[protocol.Name]] = info
 	}
 	c.validateRequirementCycles(declarations)
 	for _, declaration := range declarations {
@@ -75,12 +78,13 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !ok {
 			continue
 		}
-		protocol, exists := c.protocols[implementation.Protocol]
+		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
 		if !exists {
 			c.report(implementation.Span, implementation.Protocol, "protocol: unknown protocol", nil, nil)
 			continue
 		}
-		head, constructor, valid := implementationHead(implementation.Args)
+		registeredInfo, valid := c.implementationInfo(implementation)
+		constructor := registeredInfo.key.Constructor
 		if !valid {
 			_, record := implementation.Args[0].(types.RecordType)
 			if len(implementation.Args) == 1 && (types.IsRow(implementation.Args[0]) || record) {
@@ -136,12 +140,12 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !contextValid {
 			continue
 		}
-		key := implementation.Protocol + "/" + constructor
+		key := registeredInfo.key
 		if prior, duplicate := c.implementations[key]; duplicate {
 			c.report(implementation.Span, implementation.Protocol, "protocol: duplicate implementation for "+prior.head, nil, nil)
 			continue
 		}
-		c.implementations[key] = implementationInfo{declaration: implementation, protocol: implementation.Protocol, head: head, owner: c.file, context: c.elaboratePredicates(syntaxPredicates(implementation.Context))}
+		c.implementations[key] = registeredInfo
 		if !c.implementationIsLocal(protocol, constructor) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: orphan implementation", nil, nil)
 		}
@@ -175,9 +179,11 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 		t.Args = args
 		return t
 	case types.ApplyVar:
+		args := make([]types.Type, len(t.Args))
 		for i, arg := range t.Args {
-			t.Args[i] = c.completeTypeConstructors(arg)
+			args[i] = c.completeTypeConstructors(arg)
 		}
+		t.Args = args
 		return t
 	case types.Func:
 		return t.Map(c.completeTypeConstructors)
@@ -194,7 +200,7 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 
 func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConstraint) {
 	for _, constraint := range constraints {
-		protocol, ok := c.protocols[constraint.Protocol]
+		protocol, ok := c.protocols[c.identities[constraint.Protocol]]
 		if !ok {
 			c.report(constraint.Span, constraint.Protocol, "protocol: unknown protocol", nil, nil)
 			continue
@@ -209,7 +215,7 @@ func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConst
 func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 	validate := func(constraints []syntax.ProtocolConstraint) {
 		for _, constraint := range constraints {
-			protocol, ok := c.protocols[constraint.Protocol]
+			protocol, ok := c.protocols[c.identities[constraint.Protocol]]
 			if !ok || len(constraint.Args) != len(protocol.declaration.Params) {
 				continue
 			}
@@ -256,42 +262,30 @@ func (c *Checker) protocolParameterKind(protocol protocolInfo, index int) string
 }
 
 func (c *Checker) validateRequirementCycles(declarations []syntax.Decl) {
-	state := map[string]uint8{}
-	var visit func(string)
-	visit = func(name string) {
-		if state[name] == 2 {
+	state := map[DeclarationID]uint8{}
+	var visit func(DeclarationID)
+	visit = func(id DeclarationID) {
+		if state[id] == 2 {
 			return
 		}
-		if state[name] == 1 {
-			p := c.protocols[name]
-			c.report(p.declaration.Span, name, "protocol: cyclic requires", nil, nil)
+		p, exists := c.protocols[id]
+		if !exists {
 			return
 		}
-		state[name] = 1
-		p := c.protocols[name]
-		for _, required := range p.declaration.Requires {
-			if _, ok := c.protocols[required.Protocol]; ok {
-				visit(required.Protocol)
-			}
+		if state[id] == 1 {
+			c.report(p.declaration.Span, id.Name, "protocol: cyclic requires", nil, nil)
+			return
 		}
-		state[name] = 2
+		state[id] = 1
+		for _, required := range p.requires {
+			visit(predicateID(required))
+		}
+		state[id] = 2
 	}
-	visited := map[string]bool{}
 	for _, declaration := range declarations {
 		if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
-			visit(protocol.Name)
-			visited[protocol.Name] = true
+			visit(c.identities[protocol.Name])
 		}
-	}
-	var imported []string
-	for name := range c.protocols {
-		if !visited[name] {
-			imported = append(imported, name)
-		}
-	}
-	sort.Strings(imported)
-	for _, name := range imported {
-		visit(name)
 	}
 }
 
@@ -301,17 +295,17 @@ func (c *Checker) validateSuperclassImplementations(declarations []syntax.Decl) 
 		if !ok || len(decl.Args) == 0 {
 			continue
 		}
-		_, head, valid := implementationHead(decl.Args)
+		info, valid := c.implementationInfo(decl)
 		if !valid {
 			continue
 		}
-		implementation, exists := c.implementations[decl.Protocol+"/"+head]
+		implementation, exists := c.implementations[info.key]
 		if !exists {
 			continue
 		}
 		for _, wanted := range c.implementationSuperclassPredicates(implementation) {
 			if c.dictionaryFor(implementation.context, wanted) == nil {
-				c.report(implementation.declaration.Span, implementation.protocol, "protocol: missing superclass implementation "+wanted.Protocol, nil, nil)
+				c.report(implementation.declaration.Span, implementation.key.Protocol.Name, "protocol: missing superclass implementation "+wanted.Protocol, nil, nil)
 			}
 		}
 	}
@@ -337,14 +331,13 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 		if predicateEqual(c.u, assumption, wanted) {
 			return ParameterDictionary{Index: index}
 		}
-		if path, ok := c.superclassPath(assumption, wanted, map[string]bool{}); ok {
+		if path, ok := c.superclassPath(assumption, wanted, nil); ok {
 			return ProjectionDictionary{Index: index, Path: path}
 		}
 	}
 	implementation, context, found := c.implementationFor(wanted)
 	if found {
-		head, _ := typeConstructorName(wanted.Args[0])
-		key := implementation.protocol + "/" + head
+		key := implementation.key
 		if len(context) == 0 {
 			return ImplementationDictionary{Key: key, Module: implementation.owner}
 		}
@@ -360,13 +353,17 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 	return nil
 }
 
-func (c *Checker) superclassPath(source, wanted types.Predicate, seen map[string]bool) ([]string, bool) {
-	key := constraintKey(source) + " => " + constraintKey(wanted)
-	if seen[key] || len(source.Args) == 0 {
+func (c *Checker) superclassPath(source, wanted types.Predicate, seen []types.Predicate) ([]DeclarationID, bool) {
+	if len(source.Args) == 0 {
 		return nil, false
 	}
-	seen[key] = true
-	protocol, ok := c.protocols[source.Protocol]
+	for _, previous := range seen {
+		if predicateEqual(c.u, previous, source) {
+			return nil, false
+		}
+	}
+	seen = append(seen, source)
+	protocol, ok := c.protocols[predicateID(source)]
 	if !ok || len(source.Args) != len(protocol.declaration.Params) {
 		return nil, false
 	}
@@ -374,17 +371,17 @@ func (c *Checker) superclassPath(source, wanted types.Predicate, seen map[string
 	for i, parameter := range protocol.declaration.Params {
 		replacements[parameter.Name] = source.Args[i]
 	}
-	for _, required := range protocol.declaration.Requires {
+	for _, required := range protocol.requires {
 		args := make([]types.Type, len(required.Args))
 		for i, argument := range required.Args {
 			args[i] = c.u.Resolve(types.Substitute(argument, replacements))
 		}
-		parent := types.Predicate{Protocol: required.Protocol, Args: args}
+		parent := types.Predicate{Module: required.Module, Protocol: required.Protocol, Args: args}
 		if predicateEqual(c.u, parent, wanted) {
-			return []string{required.Protocol}, true
+			return []DeclarationID{predicateID(required)}, true
 		}
 		if tail, ok := c.superclassPath(parent, wanted, seen); ok {
-			return append([]string{required.Protocol}, tail...), true
+			return append([]DeclarationID{predicateID(required)}, tail...), true
 		}
 	}
 	return nil, false
@@ -472,22 +469,8 @@ func (c *Checker) reportMissingDictionary(span syntax.Span, predicate types.Pred
 	c.report(span, predicate.Protocol, message, nil, nil)
 }
 
-func typeConstructorName(t types.Type) (string, bool) {
-	switch t := t.(type) {
-	case types.Primitive:
-		return types.Print(t), true
-	case types.Apply:
-		return t.Con.Name, true
-	case types.ApplyVar:
-		return t.Head.Name, false
-	case types.Var:
-		return t.Name, false
-	}
-	return "", false
-}
-
 func predicateEqual(unifier *types.Unifier, a, b types.Predicate) bool {
-	if a.Protocol != b.Protocol || len(a.Args) != len(b.Args) {
+	if predicateID(a) != predicateID(b) || len(a.Args) != len(b.Args) {
 		return false
 	}
 	for i := range a.Args {
@@ -507,7 +490,7 @@ func resolvePredicate(unifier *types.Unifier, predicate types.Predicate) types.P
 	for i, argument := range predicate.Args {
 		args[i] = unifier.Resolve(argument)
 	}
-	return types.Predicate{Protocol: predicate.Protocol, Args: args}
+	return types.Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 }
 
 func (c *Checker) predicateHasAmbiguousVariable(predicate types.Predicate, typ types.Type) bool {
@@ -563,11 +546,11 @@ func typeVariableNames(t types.Type) []string {
 	return names
 }
 
-func (c *Checker) implementationIsLocal(protocol protocolInfo, constructor string) bool {
+func (c *Checker) implementationIsLocal(protocol protocolInfo, constructor DeclarationID) bool {
 	if protocol.owner == c.file {
 		return true
 	}
-	return c.typeOwners[c.identities[constructor]] == c.file
+	return c.typeOwners[constructor] == c.file
 }
 
 func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []CheckedImplementation {
@@ -577,16 +560,16 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !ok {
 			continue
 		}
-		protocol, exists := c.protocols[implementation.Protocol]
+		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
 		if !exists || len(implementation.Args) != len(protocol.declaration.Params) {
 			continue
 		}
-		_, head, valid := implementationHead(implementation.Args)
-		registered, registeredHere := c.implementations[implementation.Protocol+"/"+head]
+		info, valid := c.implementationInfo(implementation)
+		registered, registeredHere := c.implementations[info.key]
 		if !valid || !registeredHere || registered.declaration != implementation {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Protocol: implementation.Protocol, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context}
+		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context}
 		for _, superclass := range c.implementationSuperclassPredicates(registered) {
 			checkedImplementation.Superclasses = append(checkedImplementation.Superclasses, c.dictionaryFor(registered.context, superclass))
 		}
@@ -629,22 +612,22 @@ func protocolHasMethod(protocol *syntax.ProtocolDecl, name string) bool {
 	return false
 }
 
-func implementationHead(args []types.Type) (string, string, bool) {
+func implementationHead(args []types.Type) (string, DeclarationID, bool) {
 	if len(args) != 1 {
-		return "", "", false
+		return "", DeclarationID{}, false
 	}
-	var constructor string
+	var constructor DeclarationID
 	var variables []types.Type
 	switch head := args[0].(type) {
 	case types.Apply:
-		constructor = head.Con.Name
+		constructor = constructorID(head.Con)
 		variables = head.Args
 	case types.Primitive:
-		constructor = types.Print(head)
+		constructor = DeclarationID{Module: coreModule, Name: types.Print(head)}
 	case types.ApplyVar:
-		return "", "", false
+		return "", DeclarationID{}, false
 	default:
-		return "", "", false
+		return "", DeclarationID{}, false
 	}
 	seen := map[string]bool{}
 	for _, argument := range variables {
@@ -655,14 +638,14 @@ func implementationHead(args []types.Type) (string, string, bool) {
 		case types.RowVar:
 			name = variable.Name
 		default:
-			return "", "", false
+			return "", DeclarationID{}, false
 		}
 		if seen[name] {
-			return "", "", false
+			return "", DeclarationID{}, false
 		}
 		seen[name] = true
 	}
-	return types.Print(args[0]), constructor, constructor != ""
+	return types.Print(args[0]), constructor, constructor != (DeclarationID{})
 }
 
 func typeMentionsVar(t types.Type, name string) bool {
@@ -727,17 +710,26 @@ func normalizePredicates(unifier *types.Unifier, predicates []types.Predicate) [
 		for j, argument := range predicate.Args {
 			args[j] = unifier.Resolve(argument)
 		}
-		resolved[i] = types.Predicate{Protocol: predicate.Protocol, Args: args}
+		resolved[i] = types.Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}
-	sort.SliceStable(resolved, func(i, j int) bool { return constraintKey(resolved[i]) < constraintKey(resolved[j]) })
+	sort.SliceStable(resolved, func(i, j int) bool {
+		if resolved[i].Module != resolved[j].Module {
+			return resolved[i].Module < resolved[j].Module
+		}
+		return constraintKey(resolved[i]) < constraintKey(resolved[j])
+	})
 	out := resolved[:0]
-	previous := ""
 	for _, predicate := range resolved {
-		key := constraintKey(predicate)
-		if len(out) == 0 || key != previous {
+		duplicate := false
+		for _, previous := range out {
+			if predicateEqual(unifier, previous, predicate) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
 			out = append(out, predicate)
 		}
-		previous = key
 	}
 	return out
 }

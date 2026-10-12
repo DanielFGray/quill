@@ -158,7 +158,7 @@ implement Functor<Tree> {
 	if use == nil || len(use.Info().Dictionaries) != 1 {
 		t.Fatalf("bare alias dictionary = %#v, want one resolved dictionary", use)
 	}
-	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != "Functor/Tree" {
+	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != (ImplementationKey{Protocol: DeclarationID{Module: "protocol-instance-alias.quill", Name: "Functor"}, Constructor: DeclarationID{Module: "protocol-instance-alias.quill", Name: "Tree"}}) {
 		t.Fatalf("bare alias dictionary = %#v, want Functor/Tree implementation", use.Info().Dictionaries[0])
 	}
 }
@@ -283,7 +283,7 @@ mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 			t.Fatalf("superclass use elaboration = %#v", use)
 		}
 		projection, ok := use.Info().Dictionaries[0].(ProjectionDictionary)
-		if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != "Functor" {
+		if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != (DeclarationID{Module: "protocol-projection.quill", Name: "Functor"}) {
 			t.Fatalf("superclass dictionary = %#v", use.Info().Dictionaries[0])
 		}
 		return
@@ -314,7 +314,7 @@ result = Functor.map(id, MkBox{value: 1})`
 			if use == nil || len(use.Info().Dictionaries) != 1 {
 				t.Fatalf("concrete method elaboration = %#v", use)
 			}
-			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != "Functor/Box" {
+			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != (ImplementationKey{Protocol: DeclarationID{Module: "protocol-concrete.quill", Name: "Functor"}, Constructor: DeclarationID{Module: "protocol-concrete.quill", Name: "Box"}}) {
 				t.Fatalf("concrete method dictionary = %#v", use.Info().Dictionaries[0])
 			}
 			return

@@ -24,6 +24,8 @@ type Type interface {
 // Protocol names are resolved by the checker; this value stays independent of
 // any particular registry so qualified schemes can cross module boundaries.
 type Predicate struct {
+	// Module is the declaring module of Protocol, or empty before resolution.
+	Module   string
 	Protocol string
 	Args     []Type
 }

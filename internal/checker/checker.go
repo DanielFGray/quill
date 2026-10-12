@@ -30,18 +30,18 @@ type ExprInfo struct {
 type DictionaryArgument interface{ dictionaryArgument() }
 
 type ImplementationDictionary struct {
-	Key    string
+	Key    ImplementationKey
 	Module string
 }
 type AppliedImplementationDictionary struct {
-	Key       string
+	Key       ImplementationKey
 	Module    string
 	Arguments []DictionaryArgument
 }
 type ParameterDictionary struct{ Index int }
 type ProjectionDictionary struct {
 	Index int
-	Path  []string
+	Path  []DeclarationID
 }
 
 func (ImplementationDictionary) dictionaryArgument()        {}
@@ -317,7 +317,7 @@ type Refinement struct {
 // CheckedImplementation contains method bodies after type checking and
 // dictionary selection, ready for lowering without another inference pass.
 type CheckedImplementation struct {
-	Protocol     string
+	Key          ImplementationKey
 	Module       string
 	Head         types.Type
 	Context      []types.Predicate
@@ -460,9 +460,9 @@ type Checker struct {
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[DeclarationID]bool
-	protocols               map[string]protocolInfo
-	implementations         map[string]implementationInfo
-	externalImplementations map[string]implementationInfo
+	protocols               map[DeclarationID]protocolInfo
+	implementations         map[ImplementationKey]implementationInfo
+	externalImplementations map[ImplementationKey]implementationInfo
 	currentDeclarations     []syntax.Decl
 	schemes                 map[string]types.Qualified
 	foreign                 []ForeignBinding
@@ -559,7 +559,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Check
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
-		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
+		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
@@ -2469,7 +2469,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
 			}
 		case *syntax.ProtocolDecl:
-			c.protocols[d.Name] = protocolInfo{declaration: c.elaborateProtocol(d), owner: c.file}
+			c.protocols[c.identities[d.Name]] = c.prepareProtocol(d)
 		case *syntax.ImplementDecl:
 			// Implementations do not introduce value names. Their semantic
 			// validation runs after protocol and type declarations are collected.
@@ -4683,7 +4683,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		return &Update{ExprInfo: info(types.Record(output)), Base: base, Fields: fields}
 	case *syntax.Select:
 		if qualifier, ok := n.Value.(*syntax.Name); ok {
-			if protocol, found := c.protocols[qualifier.Text]; found {
+			if protocol, found := c.protocols[c.identities[qualifier.Text]]; found {
 				for _, method := range protocol.declaration.Methods {
 					if method.Name != n.Field {
 						continue
@@ -4695,8 +4695,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 						replacements[parameter.Name] = target
 						arguments[i] = target
 					}
-					predicates := []types.Predicate{{Protocol: protocol.declaration.Name, Args: arguments}}
-					predicates = append(predicates, syntaxPredicates(method.Constraints)...)
+					predicates := []types.Predicate{{Module: c.identities[qualifier.Text].Module, Protocol: protocol.declaration.Name, Args: arguments}}
+					predicates = append(predicates, protocol.constraints[method.Name]...)
 					qualified := types.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
 					instance := c.u.InstantiateQualified(qualified)
 					c.activePredicates = append(c.activePredicates, instance.Predicates...)

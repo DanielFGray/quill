@@ -15,7 +15,7 @@ import (
 // emits a reference to one.
 func (e *emitter) registerImplementations(implementations []checker.CheckedImplementation) {
 	for _, implementation := range implementations {
-		key := implementationKey(implementation.Protocol, implementation.Head)
+		key := implementation.Key
 		identity := dictionaryIdentity(implementation.Module, key)
 		if _, exists := e.dictionaryNames[identity]; !exists {
 			e.dictionaryNames[identity] = e.fresh("dict")
@@ -27,7 +27,7 @@ func (e *emitter) registerImplementations(implementations []checker.CheckedImple
 // position. Context-free implementations are objects; contextual ones are
 // factories that receive their checked dictionaries first.
 func (e *emitter) emitImplementation(implementation checker.CheckedImplementation) {
-	key := implementationKey(implementation.Protocol, implementation.Head)
+	key := implementation.Key
 	name := e.dictionaryNames[dictionaryIdentity(implementation.Module, key)]
 	contextParams := make([]string, len(implementation.Context))
 	for i := range contextParams {
@@ -65,7 +65,7 @@ func (e *emitter) emitImplementation(implementation checker.CheckedImplementatio
 			if !ok {
 				refuse("a superclass dictionary has no protocol name")
 			}
-			e.f(" %s: ", protocol)
+			e.f(" %s: ", strconv.Quote(protocol.String()))
 			e.write(e.dictionaryValue(superclass))
 			if i+1 < len(implementation.Superclasses) {
 				e.str(",")
@@ -100,48 +100,22 @@ func dictionaryDependencies(source checker.DictionaryArgument) []string {
 	return keys
 }
 
-func implementationKey(protocol string, head types.Type) string {
-	name, ok := typeConstructor(head)
-	if !ok {
-		refuse("a checked protocol implementation has no constructor head")
-	}
-	return protocol + "/" + name
-}
-
-func typeConstructor(head types.Type) (string, bool) {
-	switch head := head.(type) {
-	case types.Apply:
-		return head.Con.Name, true
-	case types.Primitive:
-		return types.Print(head), true
-	default:
-		return "", false
-	}
-}
-
-func dictionaryProtocol(source checker.DictionaryArgument, context []types.Predicate) (string, bool) {
+func dictionaryProtocol(source checker.DictionaryArgument, context []types.Predicate) (checker.DeclarationID, bool) {
 	switch source := source.(type) {
 	case checker.ImplementationDictionary:
-		return protocolInKey(source.Key)
+		return source.Key.Protocol, true
 	case checker.AppliedImplementationDictionary:
-		return protocolInKey(source.Key)
+		return source.Key.Protocol, true
 	case checker.ParameterDictionary:
 		if source.Index >= 0 && source.Index < len(context) {
-			return context[source.Index].Protocol, true
+			return checker.DeclarationID{Module: context[source.Index].Module, Name: context[source.Index].Protocol}, true
 		}
 	case checker.ProjectionDictionary:
 		if len(source.Path) > 0 {
 			return source.Path[len(source.Path)-1], true
 		}
 	}
-	return "", false
-}
-
-func protocolInKey(key string) (string, bool) {
-	if slash := strings.IndexByte(key, '/'); slash > 0 {
-		return key[:slash], true
-	}
-	return "", false
+	return checker.DeclarationID{}, false
 }
 
 func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
@@ -166,7 +140,7 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 		}
 		value := e.dictionaryParams[source.Index]
 		for _, protocol := range source.Path {
-			value += ".super." + protocol
+			value += ".super[" + strconv.Quote(protocol.String()) + "]"
 		}
 		return value
 	default:
@@ -175,15 +149,17 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 	}
 }
 
-func dictionaryIdentity(module, key string) string { return module + "\x00" + key }
+func dictionaryIdentity(module string, key checker.ImplementationKey) string {
+	return module + "\x00" + key.String()
+}
 
 // Export names encode both parts of a dictionary identity so the owning module
 // and every importer derive the same collision-free ES export name.
-func dictionaryExportName(module, key string) string {
+func dictionaryExportName(module string, key checker.ImplementationKey) string {
 	return "__quill_dictionary_" + hex.EncodeToString([]byte(dictionaryIdentity(module, key)))
 }
 
-func (e *emitter) dictionaryReference(module, key string) string {
+func (e *emitter) dictionaryReference(module string, key checker.ImplementationKey) string {
 	identity := dictionaryIdentity(module, key)
 	if name, ok := e.dictionaryNames[identity]; ok {
 		return name
@@ -211,7 +187,7 @@ func (e *emitter) emitDictionaryImports() {
 	sort.Strings(modules)
 	for _, module := range modules {
 		imports := byModule[module]
-		sort.Slice(imports, func(i, j int) bool { return imports[i].key < imports[j].key })
+		sort.Slice(imports, func(i, j int) bool { return imports[i].key.String() < imports[j].key.String() })
 		parts := make([]string, len(imports))
 		for i, imported := range imports {
 			parts[i] = dictionaryExportName(module, imported.key) + " as " + imported.local

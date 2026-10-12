@@ -1,0 +1,138 @@
+package checker
+
+import (
+	"strconv"
+
+	"quill/internal/modulepath"
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
+
+// ImplementationKey identifies the protocol and type declarations, independent
+// of the module that supplies their implementation.
+type ImplementationKey struct {
+	Protocol    DeclarationID
+	Constructor DeclarationID
+}
+
+func (key ImplementationKey) String() string {
+	return key.Protocol.String() + "/" + key.Constructor.String()
+}
+
+func (id DeclarationID) String() string {
+	return strconv.Quote(id.Module) + ":" + strconv.Quote(id.Name)
+}
+
+func predicateID(predicate types.Predicate) DeclarationID {
+	return DeclarationID{Module: predicate.Module, Name: predicate.Protocol}
+}
+
+func typeConstructorID(t types.Type) (DeclarationID, bool) {
+	switch t := t.(type) {
+	case types.Apply:
+		return constructorID(t.Con), true
+	case types.Primitive:
+		return DeclarationID{Module: coreModule, Name: types.Print(t)}, true
+	default:
+		return DeclarationID{}, false
+	}
+}
+
+func (c *Checker) prepareProtocol(declaration *syntax.ProtocolDecl) protocolInfo {
+	info := protocolInfo{declaration: c.elaborateProtocol(declaration), owner: c.file,
+		requires: c.elaboratePredicates(syntaxPredicates(declaration.Requires)), constraints: map[string][]types.Predicate{}}
+	for _, method := range declaration.Methods {
+		info.constraints[method.Name] = c.elaboratePredicates(syntaxPredicates(method.Constraints))
+	}
+	return info
+}
+
+func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (implementationInfo, bool) {
+	args := make([]types.Type, len(declaration.Args))
+	for i, argument := range declaration.Args {
+		args[i] = c.completeTypeConstructors(argument)
+	}
+	head, constructor, valid := implementationHead(args)
+	key := ImplementationKey{Protocol: c.identities[declaration.Protocol], Constructor: constructor}
+	return implementationInfo{declaration: declaration, key: key, args: args, head: head,
+		owner: c.file, context: c.elaboratePredicates(syntaxPredicates(declaration.Context))}, valid
+}
+
+// Resolve declaration references before any body needs a dictionary. These
+// checkers collect metadata only; module checking still owns semantic diagnostics.
+func collectImplementations(settings checkSettings, files map[string]*syntax.File, order []string) (map[ImplementationKey]implementationInfo, map[DeclarationID]protocolInfo, []Diagnostic) {
+	resolvers := map[string]*Checker{}
+	protocols := map[DeclarationID]protocolInfo{}
+	for _, path := range order {
+		file := files[path]
+		if file == nil {
+			continue
+		}
+		c := newConfiguredChecker(path, settings.config, settings.core)
+		for _, declaration := range file.Declarations {
+			if imported, ok := declaration.(*syntax.ImportDecl); ok {
+				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
+					for _, name := range imported.Names {
+						if id, found := dependency.identities[name.Text]; found {
+							c.identities[name.Text] = id
+							if params, found := dependency.typeParams[id]; found {
+								c.typeParams[id] = params
+							}
+							if alias, found := dependency.aliases[name.Text]; found {
+								alias.target = dependency.expandAliases(alias.target)
+								c.aliases[name.Text] = alias
+							}
+							if refinement, found := dependency.refinements[name.Text]; found {
+								refinement.base = dependency.expandAliases(refinement.base)
+								c.refinements[name.Text] = refinement
+							}
+						}
+					}
+				}
+			}
+		}
+		declarations := append(append([]syntax.Decl(nil), syntax.Prelude()...), file.Declarations...)
+		c.collectDeclarations(declarations)
+		for _, declaration := range declarations {
+			if alias, ok := declaration.(*syntax.AliasDecl); ok {
+				c.collectAlias(alias)
+			}
+			if refinement, ok := declaration.(*syntax.RefinedDecl); ok {
+				c.refinements[refinement.Name] = refinementInfo{base: refinement.Base, binder: refinement.Binder, predicate: refinement.Predicate, span: refinement.Span}
+			}
+		}
+		for _, declaration := range declarations {
+			if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
+				protocols[c.identities[protocol.Name]] = c.prepareProtocol(protocol)
+			}
+		}
+		resolvers[path] = c
+	}
+	implementations := map[ImplementationKey]implementationInfo{}
+	var diagnostics []Diagnostic
+	for _, path := range order {
+		c := resolvers[path]
+		if c == nil {
+			continue
+		}
+		for _, declaration := range files[path].Declarations {
+			implementation, ok := declaration.(*syntax.ImplementDecl)
+			if !ok {
+				continue
+			}
+			info, valid := c.implementationInfo(implementation)
+			if !valid || !implementationContextVariablesValid(implementation) {
+				continue
+			}
+			if _, declared := protocols[info.key.Protocol]; !declared {
+				continue
+			}
+			if prior, duplicate := implementations[info.key]; duplicate {
+				diagnostics = append(diagnostics, Diagnostic{File: path, Span: implementation.Span, Name: implementation.Protocol, Message: "protocol: duplicate implementation for " + prior.head})
+				continue
+			}
+			implementations[info.key] = info
+		}
+	}
+	return implementations, protocols, diagnostics
+}

@@ -91,11 +91,14 @@ func (c *Checker) resolveConstructor(con types.Con) types.Con {
 func (c *Checker) elaboratePredicates(predicates []types.Predicate) []types.Predicate {
 	result := make([]types.Predicate, len(predicates))
 	for i, predicate := range predicates {
+		if predicate.Module == "" {
+			predicate.Module = c.identities[predicate.Protocol].Module
+		}
 		args := make([]types.Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
 			args[j] = c.expandAliases(argument)
 		}
-		result[i] = types.Predicate{Protocol: predicate.Protocol, Args: args}
+		result[i] = types.Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}
 	return result
 }

@@ -71,56 +71,56 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 			}
 		}
 	}
-	if source := findProtocolDictionary(bindings["optionTotal"].Value, "Foldable"); source != "Foldable/Option" {
+	if source := findProtocolDictionary(bindings["optionTotal"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Option") {
 		t.Fatalf("Option fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["resultTotal"].Value, "Foldable"); source != "Foldable/Result" {
+	if source := findProtocolDictionary(bindings["resultTotal"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Result") {
 		t.Fatalf("Result fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["treeTotal"].Value, "Foldable"); source != "Foldable/Tree" {
+	if source := findProtocolDictionary(bindings["treeTotal"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Tree") {
 		t.Fatalf("Tree fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTotal"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["arrayTotal"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Array fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Array mapped fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Functor"); source != "Functor/Array" {
+	if source := findProtocolDictionary(bindings["arrayMappedTotal"].Value, "Functor"); source != protocolFixtureKey("Functor", "Array") {
 		t.Fatalf("Array mapped functor dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Foldable"); source != "Foldable/Option" {
+	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Option") {
 		t.Fatalf("Option tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Monad"); source != "Monad/Option" {
+	if source := findProtocolDictionary(bindings["optionTryFold"].Value, "Monad"); source != protocolFixtureKey("Monad", "Option") {
 		t.Fatalf("Option tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Array tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Monad"); source != "Monad/Option" {
+	if source := findProtocolDictionary(bindings["arrayTryFold"].Value, "Monad"); source != protocolFixtureKey("Monad", "Option") {
 		t.Fatalf("Array tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Array tryFoldNone fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Monad"); source != "Monad/Option" {
+	if source := findProtocolDictionary(bindings["arrayTryFoldNone"].Value, "Monad"); source != protocolFixtureKey("Monad", "Option") {
 		t.Fatalf("Array tryFoldNone monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Result tryFold fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Monad"); source != "Monad/Result" {
+	if source := findProtocolDictionary(bindings["resultTryFold"].Value, "Monad"); source != protocolFixtureKey("Monad", "Result") {
 		t.Fatalf("Result tryFold monad dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Foldable"); source != "Foldable/Array" {
+	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Foldable"); source != protocolFixtureKey("Foldable", "Array") {
 		t.Fatalf("Array tryFoldEmpty fold dictionary = %q", source)
 	}
-	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Monad"); source != "Monad/Option" {
+	if source := findProtocolDictionary(bindings["arrayTryFoldEmpty"].Value, "Monad"); source != protocolFixtureKey("Monad", "Option") {
 		t.Fatalf("Array tryFoldEmpty monad dictionary = %q", source)
 	}
 	for _, implementation := range program.Implementations {
-		if implementation.Protocol == "Show" && strings.HasPrefix(types.Print(implementation.Head), "Result<") {
+		if implementation.Key.Protocol.Name == "Show" && strings.HasPrefix(types.Print(implementation.Head), "Result<") {
 			if len(implementation.Context) != 2 {
 				t.Fatalf("Result context = %#v", implementation.Context)
 			}
@@ -133,11 +133,11 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 				}
 			}
 		}
-		if implementation.Protocol != "Functor" || types.Print(implementation.Head) != "Tree" {
+		if implementation.Key.Protocol.Name != "Functor" || types.Print(implementation.Head) != "Tree" {
 			continue
 		}
 		for _, method := range implementation.Methods {
-			if method.Name == "map" && findProtocolDictionary(method.Value, "Functor") != "Functor/Tree" {
+			if method.Name == "map" && findProtocolDictionary(method.Value, "Functor") != protocolFixtureKey("Functor", "Tree") {
 				t.Fatalf("recursive Tree map dictionary = %q", findProtocolDictionary(method.Value, "Functor"))
 			}
 		}
@@ -151,23 +151,23 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 	}
 	use := bindings["nestedDescription"].Value.(*checker.Call).Function
 	outer, ok := use.Info().Dictionaries[0].(checker.AppliedImplementationDictionary)
-	if !ok || outer.Key != "Show/Option" || len(outer.Arguments) != 1 {
+	if !ok || outer.Key != protocolFixtureKey("Show", "Option") || len(outer.Arguments) != 1 {
 		t.Fatalf("nested Show dictionary = %#v", use.Info().Dictionaries)
 	}
 	tree, ok := outer.Arguments[0].(checker.AppliedImplementationDictionary)
-	if !ok || tree.Key != "Show/Tree" || len(tree.Arguments) != 1 {
+	if !ok || tree.Key != protocolFixtureKey("Show", "Tree") || len(tree.Arguments) != 1 {
 		t.Fatalf("Tree context dictionary = %#v", outer.Arguments)
 	}
 	leaf, ok := tree.Arguments[0].(checker.ImplementationDictionary)
-	if !ok || leaf.Key != "Show/string" {
+	if !ok || leaf.Key != protocolFixtureKey("Show", "string") {
 		t.Fatalf("leaf Show dictionary = %#v", tree.Arguments)
 	}
 	nestedEq := bindings["nestedEqual"].Value.(*checker.Call).Function.Info().Dictionaries[0]
 	eqTree, ok := nestedEq.(checker.AppliedImplementationDictionary)
-	if !ok || eqTree.Key != "Eq/Tree" || len(eqTree.Arguments) != 1 {
+	if !ok || eqTree.Key != protocolFixtureKey("Eq", "Tree") || len(eqTree.Arguments) != 1 {
 		t.Fatalf("nested equalOptions argument dictionary = %#v", nestedEq)
 	}
-	if leaf, ok := eqTree.Arguments[0].(checker.ImplementationDictionary); !ok || leaf.Key != "Eq/int" {
+	if leaf, ok := eqTree.Arguments[0].(checker.ImplementationDictionary); !ok || leaf.Key != protocolFixtureKey("Eq", "int") {
 		t.Fatalf("nested equality leaf dictionary = %#v", eqTree.Arguments)
 	}
 }
@@ -452,12 +452,26 @@ result = f(1, "ok", 7, unused -> "unused")
 	}
 }
 
-func findProtocolDictionary(expression checker.Expr, protocol string) string {
+func protocolFixtureKey(protocol, constructor string) checker.ImplementationKey {
+	module := "protocols/core.quill"
+	switch constructor {
+	case "Option":
+		module = "prelude.quill"
+	case "Array", "int", "string":
+		module = "<core>"
+	}
+	return checker.ImplementationKey{
+		Protocol:    checker.DeclarationID{Module: "protocols/core.quill", Name: protocol},
+		Constructor: checker.DeclarationID{Module: module, Name: constructor},
+	}
+}
+
+func findProtocolDictionary(expression checker.Expr, protocol string) checker.ImplementationKey {
 	if expression == nil {
-		return ""
+		return checker.ImplementationKey{}
 	}
 	for _, source := range expression.Info().Dictionaries {
-		if implementation, ok := source.(checker.ImplementationDictionary); ok && strings.HasPrefix(implementation.Key, protocol+"/") {
+		if implementation, ok := source.(checker.ImplementationDictionary); ok && implementation.Key.Protocol == (checker.DeclarationID{Module: "protocols/core.quill", Name: protocol}) {
 			return implementation.Key
 		}
 	}
@@ -465,17 +479,17 @@ func findProtocolDictionary(expression checker.Expr, protocol string) string {
 	case *checker.Lambda:
 		return findProtocolDictionary(expression.Body, protocol)
 	case *checker.Call:
-		if found := findProtocolDictionary(expression.Function, protocol); found != "" {
+		if found := findProtocolDictionary(expression.Function, protocol); found != (checker.ImplementationKey{}) {
 			return found
 		}
 		for _, argument := range expression.Arguments {
-			if found := findProtocolDictionary(argument, protocol); found != "" {
+			if found := findProtocolDictionary(argument, protocol); found != (checker.ImplementationKey{}) {
 				return found
 			}
 		}
 	case *checker.Construct:
 		for _, field := range expression.Fields {
-			if found := findProtocolDictionary(field.Value, protocol); found != "" {
+			if found := findProtocolDictionary(field.Value, protocol); found != (checker.ImplementationKey{}) {
 				return found
 			}
 		}
@@ -484,25 +498,25 @@ func findProtocolDictionary(expression checker.Expr, protocol string) string {
 	case *checker.Unary:
 		return findProtocolDictionary(expression.Operand, protocol)
 	case *checker.Binary:
-		if found := findProtocolDictionary(expression.Left, protocol); found != "" {
+		if found := findProtocolDictionary(expression.Left, protocol); found != (checker.ImplementationKey{}) {
 			return found
 		}
 		return findProtocolDictionary(expression.Right, protocol)
 	case *checker.Match:
-		if found := findProtocolDictionary(expression.Value, protocol); found != "" {
+		if found := findProtocolDictionary(expression.Value, protocol); found != (checker.ImplementationKey{}) {
 			return found
 		}
 		for _, arm := range expression.Arms {
-			if found := findProtocolDictionary(arm.Body, protocol); found != "" {
+			if found := findProtocolDictionary(arm.Body, protocol); found != (checker.ImplementationKey{}) {
 				return found
 			}
 		}
 	case *checker.Do:
 		for _, step := range expression.Steps {
-			if found := findProtocolDictionary(step.Value, protocol); found != "" {
+			if found := findProtocolDictionary(step.Value, protocol); found != (checker.ImplementationKey{}) {
 				return found
 			}
 		}
 	}
-	return ""
+	return checker.ImplementationKey{}
 }
