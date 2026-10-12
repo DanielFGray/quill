@@ -75,6 +75,11 @@ the Acknowledgements of `README.md`.
 
 ## Rules for this codebase
 
+**Delete first, then build the replacement.** When a change replaces a form, a path or
+a function, delete the old one before writing the new one, and let the build and tests
+show every caller to migrate. Do not keep the old form as an alias, a deprecation, or a
+second path: that is legacy code, and the project keeps none.
+
 **"A parser is not a checker."** A file with a semantic error still parses;
 exhaustiveness, the `main` boundary, and the union rules belong to the checker.
 `ts-795b24`'s test list names this rule.
