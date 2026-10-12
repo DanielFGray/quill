@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refine-inline-predicate-unknown-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: record has no such field
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. An inline refinement's predicate must only name fields of the base record. The field 'nope' does not exist.
+
+type Listener = { range: { start: int, end: int } where r -> r.nope < 3 }

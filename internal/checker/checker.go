@@ -2320,9 +2320,9 @@ func (c *Checker) installPreludeBuiltins() {
 }
 
 // installPreludeOption binds the operations whose types name the prelude's
-// Option: the Option namespace and Array.get. The checker calls it only when the
-// file binds the name Option to the prelude's declaration, so a file without that
-// import has neither.
+// Option: the Option namespace, Array.get, String.head and Int.parse. The
+// checker calls it only when the file binds the name Option to the prelude's
+// declaration, so a file without that import has neither.
 func (c *Checker) installPreludeOption() {
 	// getOrElse, map and andThen are the operations the engine's null sites ask for.
 	absent, present := c.freshType(), c.freshType()
@@ -2344,6 +2344,27 @@ func (c *Checker) installPreludeOption() {
 	merged := mergeCoreRecords(c.env[types.Array.Name], get)
 	c.env[types.Array.Name] = merged
 	c.schemes[types.Array.Name] = types.Qualified{Type: merged}
+
+	// String.head and Int.parse name Option, which the core cannot, so their
+	// types are merged into the core namespaces the way get is merged into Array.
+	// The emitter writes each call inline through the same kernel path the other
+	// String and Int members use (design.md#core-kernels).
+	head := types.Record(types.Row(
+		types.Entry{Label: "head", Type: types.Function([]types.Type{types.String}, types.Apply{Con: optionCon, Args: []types.Type{types.String}})},
+	))
+	parse := types.Record(types.Row(
+		types.Entry{Label: "parse", Type: types.Function([]types.Type{types.String}, types.Apply{Con: optionCon, Args: []types.Type{types.Int}})},
+	))
+	for _, ns := range []struct {
+		name  string
+		extra types.RecordType
+	}{
+		{"String", head}, {"Int", parse},
+	} {
+		m := mergeCoreRecords(c.env[ns.name], ns.extra)
+		c.env[ns.name] = m
+		c.schemes[ns.name] = types.Qualified{Type: m}
+	}
 }
 
 func (c *Checker) bindCore() {
@@ -3630,7 +3651,7 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
 	case types.Inline:
 		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
-		c.validateIntPredicate(x.Predicate, span)
+		c.validatePredicateFieldAccess(x.Base, x.Binder, x.Predicate, span)
 	case types.RecordType:
 		c.validateTypeStructureWithArity(x.Row(), span, allowPartial)
 	case types.RowExtend:
@@ -4761,6 +4782,37 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		v := c.infer(n.Value, local, nil)
 		var out types.Type = c.freshType()
 		resolved := c.u.Resolve(v.Info().Type)
+
+		// If the value is an inline refinement, read through it to its base for field access.
+		// The result keeps the refinement only if the field itself is refined (design.md#refined-types-are-nominal).
+		if inline, ok := resolved.(types.Inline); ok {
+			base := c.u.Resolve(inline.Base)
+			if record, ok := base.(types.RecordType); ok {
+				base = c.u.Resolve(record.Row())
+			}
+			if row, ok := base.(types.RowExtend); ok {
+				for {
+					if row.Label == n.Field {
+						fieldType := row.Value()
+						// If the field type is itself an inline refinement, keep it.
+						if _, isInline := c.u.Resolve(fieldType).(types.Inline); isInline {
+							return &Select{ExprInfo: info(fieldType), Value: v, Field: n.Field}
+						}
+						return &Select{ExprInfo: info(c.u.Resolve(fieldType)), Value: v, Field: n.Field}
+					}
+					tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
+					if !ok {
+						break
+					}
+					row = tail
+				}
+				if _, open := c.u.Resolve(row.Tail()).(types.RowVar); !open {
+					c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
+					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
+				}
+			}
+		}
+
 		if record, ok := resolved.(types.RecordType); ok {
 			resolved = c.u.Resolve(record.Row())
 		}

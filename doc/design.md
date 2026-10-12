@@ -1868,14 +1868,18 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    the NaN question the [int contract](#numbers-and-conditions) keeps away from ints. There
    is no `Int` -> float conversion either, so an int kernel never sees a value that is not
    an int.
-6. **`String.head` and `Int.parse` are blocked.** Their result is `Option`, which is a
-   [prelude](#prelude-module) type and the core cannot name it, so a core foreign member
-   cannot return one. A sentinel value is not the answer. The open choice is whether
-   `Option` moves into the core, which is what Elm's library does by putting `Maybe`
-   beside `String.length`, or whether the checker merges a prelude-written `head` and
-   `parse` into these namespaces for a file that imports the prelude, as it already does
-   for `Array.get`. The first is the honest one and the larger change; the second
-   unblocks the port now.
+6. **`String.head` and `Int.parse` are prelude members, not core kernels.** Their result
+   is `Option`, a [prelude](#prelude-module) type the core cannot name, so neither is
+   declared in `core.quill`. The checker merges their types into the `String` and `Int`
+   namespaces the way it merges `Array.get` into `Array`, only for a file that imports
+   the prelude. `head` is the prelude expression
+   `if String.length(s) == 0 then None else Some { value: String.take(s, 1) }`, and
+   `parse` is `Some`/`None` over `Int.isNumeral` and `Int.fromNumeral`. The emitter writes
+   both calls inline, through the same kernel path the other String and Int members use,
+   because those namespaces have no runtime object to hang a helper on (`Array` has one,
+   which is why `Array.get` is a runtime helper). There is no second path: the checker
+   merge and the kernel path are the existing mechanisms, and the only new fact is that
+   these two members name `Option`.
 7. **Cost, measured on `program/catalog`, the one ported program that builds.** Its
    foreign block declares seventeen members; three of them are kernels now, so the block
    loses 114 bytes of declarations and `decode.mjs` loses its 50-byte `strLen`. The
@@ -1890,6 +1894,16 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    the surface, down to `head` returning `Maybe Char`; Rust's
    [`str`](https://doc.rust-lang.org/std/primitive.str.html) is the prior art for counting
    bytes, characters and code points as three separate questions, of which Quill asks one.
+
+<a id="int-parse"></a>
+8. **A numeral is an optional `-`, then decimal digits, then a value in the safe-integer
+   range.** `Int.isNumeral(s)` emits as `/-?\d+$/.test(s) && Number.isSafeInteger(Number(s))`,
+   and `Int.fromNumeral(s)` emits as `Number(s)`, with `requires Int.isNumeral(s)`
+   discharged where the checker proves it ([preconditions](#preconditions)), exactly as
+   `Array.at`'s bound is discharged before the runtime reads the array. Leading zeros are
+   allowed: they name the same integer. A leading `+`, whitespace, an exponent, a decimal
+   point and a non-ASCII digit are not numerals. The range check refuses a digit string
+   `Number` would round out of the safe range.
 
 <a id="markup"></a>
 

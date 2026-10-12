@@ -60,10 +60,25 @@ var coreKernels = map[checker.DeclarationID]map[string]coreKernel{
 		"trim":       {"%[1]s.trim()", 1},
 		"toUpper":    {"%[1]s.toUpperCase()", 1},
 		"replace":    {"%[1]s.replaceAll(%[2]s, %[3]s)", 3},
+		// head is a prelude member, not a core one: its type names Option, which
+		// the core cannot (design.md#core-kernels), so the checker merges the type
+		// in when a file imports the prelude. Its emission is still inline, as a
+		// String member's is, because the namespace has no runtime object to hang a
+		// helper on. The tagged nodes are Option's representation (design.md#nullable-option).
+		"head": {"(%[1]s.length === 0 ? { _tag: \"None\" } : { _tag: \"Some\", value: %[1]s.slice(0, 1) })", 1},
 	},
 	checker.CoreIntDeclarationID: {
 		"max": {"(Math.max(%[1]s, %[2]s) + 0)", 2},
 		"min": {"(Math.min(%[1]s, %[2]s) + 0)", 2},
+		// A numeral is an optional minus, then decimal digits, then a value within
+		// the safe-integer range (design.md#int-parse). fromNumeral reads the int a
+		// numeral names; the checker proves isNumeral before the runtime reads it,
+		// as Array.at's bound is proved before the runtime reads the array.
+		"isNumeral":   {"/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s))", 1},
+		"fromNumeral": {"Number(%[1]s)", 1},
+		// parse is a prelude member over isNumeral and fromNumeral, merged in when
+		// a file imports the prelude, emitted inline for the same reason as head.
+		"parse": {"/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) } : { _tag: \"None\" }", 1},
 	},
 }
 

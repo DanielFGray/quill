@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: string-head
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: strings
+-- role: must-compile
+-- note: String.head returns the first UTF-16 code unit as an Option, None for the empty string. It is a prelude member merged into the String namespace, so it is in scope only where the prelude is imported.
+import "quill/prelude"
+
+first : Option<string> = String.head("abc")
+none : Option<string> = String.head("")

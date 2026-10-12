@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: int-parse
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: integers
+-- role: must-compile
+-- note: Int.parse reads a numeral (optional minus, decimal digits, safe-integer range) into an Option, None otherwise. Int.isNumeral and Int.fromNumeral are core kernels; parse is a prelude member over them.
+import "quill/prelude"
+
+some : Option<int> = Int.parse("42")
+negative : Option<int> = Int.parse("-7")
+zero : Option<int> = Int.parse("0")
+none : Option<int> = Int.parse("4.5")
