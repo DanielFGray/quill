@@ -793,10 +793,31 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	// shorthand for the one-constructor type whose constructor takes the type's own
 	// name, so the two forms reach the checker as one AST and only Record tells
 	// them apart (design.md#distinct-record-types, design.md#type-and-constructor-share-a-name).
+	// A braced base followed by `where` is RefinedDecl (P23a): the base is a
+	// BracedType, not a nominal record declaration.
 	if p.token().Kind == LBrace {
 		fields, err := p.readTypeFields()
 		if err != nil {
 			return nil, err
+		}
+		if p.token().Kind == Where {
+			p.pos++
+			binder, err := p.expect(LowerName, "P23a RefinedDecl")
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(Arrow, "P23a RefinedDecl"); err != nil {
+				return nil, err
+			}
+			predicate, err := p.readExpr()
+			if err != nil {
+				return nil, err
+			}
+			span := p.span(start)
+			if public {
+				span.Start = pubTok.Span.Start
+			}
+			return &RefinedDecl{Span: span, Public: public, Name: name.Text, Params: params, Base: recordTypeFromFields(fields), Binder: binder.Text, Predicate: predicate}, nil
 		}
 		declared := &TypeDecl{Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{{Span: name.Span, Name: name.Text, Fields: fields}}}
 		if err := p.readDerives(declared); err != nil {
@@ -1040,6 +1061,18 @@ func (p *parser) readTypeFields() ([]TypeField, *Diagnostic) {
 		return nil, err
 	}
 	return readItems(p, RBrace, "P18 BracedFields", p.readTypeField)
+}
+
+// recordTypeFromFields is the structural record a named refinement takes as its
+// base when the declaration writes a braced field list before `where`. Field
+// order matches readRecordType: the first written field is the outermost row
+// member.
+func recordTypeFromFields(fields []TypeField) types.Type {
+	var tail types.Type = types.RowEmpty{}
+	for i := len(fields) - 1; i >= 0; i-- {
+		tail = types.Member(fields[i].Name, fields[i].Type, tail)
+	}
+	return types.Record(tail)
 }
 
 func (p *parser) readTypeField() (TypeField, *Diagnostic) {

@@ -67,6 +67,9 @@ const maxSafeInt = 9007199254740991
 // Decide folds predicate with the refined type's binder bound to a closed
 // value. Both inputs are syntax.Expr, so the decider never imports the checker.
 func Decide(binder string, predicate, value syntax.Expr) Decision {
+	if record, ok := closedRecord(value); ok {
+		return DecidePredicateEnv(projectRecordBinder(predicate, binder, record), nil, nil)
+	}
 	v, ok := eval(value, "", 0, false)
 	if !ok {
 		// The value is not a closed integer expression, so no decision.
@@ -77,7 +80,12 @@ func Decide(binder string, predicate, value syntax.Expr) Decision {
 
 // DecideEnv decides the predicate for every assignment in env. Arithmetic is
 // evaluated as binary64. Multiplication of two varying intervals is unknown.
+// A closed record literal projects each binder.field in the predicate to that
+// field's term, then decides the result (design.md#predicate-terms).
 func DecideEnv(binder string, predicate, value syntax.Expr, env map[int]Interval, bindings Bindings) Decision {
+	if record, ok := closedRecord(value); ok {
+		return DecidePredicateEnv(projectRecordBinder(predicate, binder, record), env, bindings)
+	}
 	v, ok := intervalValue(value, binder, env, bindings)
 	if !ok {
 		return Unknown
@@ -93,6 +101,46 @@ func DecideEnv(binder string, predicate, value syntax.Expr, env map[int]Interval
 	}
 	bindPredicateName(predicate, binder, refinementBinderID, flowBindings)
 	return foldInterval(predicate, "", flow, flowBindings)
+}
+
+// closedRecord is a record literal with no spread base: each field is a term the
+// predicate may read through the binder.
+func closedRecord(value syntax.Expr) (*syntax.RecordExpr, bool) {
+	record, ok := value.(*syntax.RecordExpr)
+	if !ok || record.Base != nil {
+		return nil, false
+	}
+	return record, true
+}
+
+// projectRecordBinder replaces each binder.field in predicate with that field's
+// value from the record. The result is a new tree; the caller's predicate is
+// not mutated.
+func projectRecordBinder(predicate syntax.Expr, binder string, record *syntax.RecordExpr) syntax.Expr {
+	switch n := predicate.(type) {
+	case *syntax.Select:
+		if name, ok := n.Value.(*syntax.Name); ok && name.Text == binder {
+			for _, field := range record.Fields {
+				if field.Name == n.Field {
+					return field.Value
+				}
+			}
+			return n
+		}
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: projectRecordBinder(n.Value, binder, record), Field: n.Field}
+	case *syntax.Unary:
+		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: projectRecordBinder(n.Operand, binder, record)}
+	case *syntax.Binary:
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: projectRecordBinder(n.Left, binder, record), Right: projectRecordBinder(n.Right, binder, record), Identity: n.Identity}
+	case *syntax.Call:
+		arguments := make([]syntax.Expr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			arguments[i] = projectRecordBinder(argument, binder, record)
+		}
+		return &syntax.Call{ExprInfo: n.ExprInfo, Function: projectRecordBinder(n.Function, binder, record), Arguments: arguments}
+	default:
+		return predicate
+	}
 }
 
 // ClosedValue evaluates a closed numeric expression with emitted JavaScript

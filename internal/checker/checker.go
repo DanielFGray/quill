@@ -4828,22 +4828,19 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		var out types.Type = c.freshType()
 		resolved := c.u.Resolve(v.Info().Type)
 
-		// If the value is an inline refinement, read through it to its base for field access.
-		// The result keeps the refinement only if the field itself is refined (design.md#refined-types-are-nominal).
-		if inline, ok := resolved.(types.Inline); ok {
-			base := c.u.Resolve(inline.Base)
+		// A refinement (named or inline) over a record: field access reads the base
+		// record's fields (design.md#refined-types-are-nominal). The result keeps a
+		// refinement only when the field's own type is one.
+		if c.isRefinement(resolved) {
+			base := c.refinementBase(resolved)
 			if record, ok := base.(types.RecordType); ok {
 				base = c.u.Resolve(record.Row())
 			}
 			if row, ok := base.(types.RowExtend); ok {
 				for {
 					if row.Label == n.Field {
-						fieldType := row.Value()
-						// If the field type is itself an inline refinement, keep it.
-						if _, isInline := c.u.Resolve(fieldType).(types.Inline); isInline {
-							return &Select{ExprInfo: info(fieldType), Value: v, Field: n.Field}
-						}
-						return &Select{ExprInfo: info(c.u.Resolve(fieldType)), Value: v, Field: n.Field}
+						fieldType := c.u.Resolve(row.Value())
+						return &Select{ExprInfo: info(fieldType), Value: v, Field: n.Field}
 					}
 					tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
 					if !ok {

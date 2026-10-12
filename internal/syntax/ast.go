@@ -268,8 +268,9 @@ type PredicateAliasDecl struct {
 	Body   types.PredicateExpr
 }
 
-// RefinedDecl is a named refined type: `type Port = int where p -> p >= 0`. The
-// base, binder and predicate are the refined type's own; the checker binds the
+// RefinedDecl is a named refined type: `type Port = int where p -> p >= 0`, or
+// over a record base `type Range = { start: int, end: int } where r -> r.start < r.end`.
+// The base, binder and predicate are the refined type's own; the checker binds the
 // name to a Refined type carrying the base, and gives the name a `check` value,
 // `Port.check : int -> Option<Port>`, whose body is the predicate. The predicate
 // is an ordinary expression in the AST; the checker checks it once with the

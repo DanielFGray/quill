@@ -239,6 +239,7 @@ var productionCases = []productionCase{
 	{"P22a", "x:(left:int, string)->bool", "signature x=(int, string) -> bool"},
 	{"P23", "x:string", "signature x=string"},
 	{"P23a", "type Port = int where p -> p >= 0", "refined Port=int where p -> >=(name(p),int(0))"},
+	{"P23a", "type Range = { start: int, end: int } where r -> r.start < r.end", "refined Range={start:int|{end:int|never}} where r -> <(select(name(r),start),select(name(r),end))"},
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
@@ -307,8 +308,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 117 {
-		t.Fatalf("have %d cases, want 117", len(productionCases))
+	if len(productionCases) != 118 {
+		t.Fatalf("have %d cases, want 118", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refine-record-literal-unproved-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: Range needs r.start < r.end
+-- note: design.md#refined-types-are-nominal. A record literal that breaks the named refinement is rejected with the existing refinement diagnostic; there is no other way to forge a Range.
+
+type Range = { start: int, end: int } where r -> r.start < r.end
+
+accept : Range -> int
+accept = r -> r.end - r.start
+
+main = ok(accept({ start: 4, end: 1 }))

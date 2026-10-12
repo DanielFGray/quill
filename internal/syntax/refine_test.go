@@ -29,6 +29,27 @@ func TestRefinedDeclParses(t *testing.T) {
 	}
 }
 
+// A named refinement may take a record as its base: the braced field list after
+// `=` is a BracedType, not a nominal TypeDecl, when `where` follows
+// (doc/grammar.md P14, P23a).
+func TestRefinedDeclOverRecordParses(t *testing.T) {
+	file, diagnostics := syntax.Parse("refine.quill", "type Range = { start: int, end: int } where r -> r.start < r.end")
+	if len(diagnostics) != 0 {
+		t.Fatalf("%v", diagnostics)
+	}
+	want := "refined Range={start:int|{end:int|never}} where r -> <(select(name(r),start),select(name(r),end))"
+	if got := describeFile(file); got != want {
+		t.Fatalf("AST = %s, want %s", got, want)
+	}
+	decl := file.Declarations[0].(*syntax.RefinedDecl)
+	if decl.Name != "Range" || decl.Binder != "r" {
+		t.Fatalf("decl = %+v", decl)
+	}
+	if got := types.Print(decl.Base); got != "{ end: int, start: int }" {
+		t.Fatalf("base = %s, want a closed record", got)
+	}
+}
+
 // A `>` or `>=` comparison inside an inline refinement that sits in a type
 // argument parses as the comparison, not as the closing angle: the parser reads
 // `Effect<r, e, int where p -> p > 0>` and the argument still closes at its `>`

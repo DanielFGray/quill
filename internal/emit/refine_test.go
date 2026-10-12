@@ -4,6 +4,36 @@ import (
 	"testing"
 )
 
+// A named refinement over a record emits holds and check over the base object:
+// field reads in the predicate are ordinary property access
+// (design.md#refined-types-are-nominal).
+func TestRefinedRecordCheckUnderNode(t *testing.T) {
+	program := checkSource(t, "refine-record.quill", `
+import "quill/prelude"
+type Range = { start: int, end: int } where r -> r.start < r.end
+
+type Out = | Result { ok: Option<Range>, bad: Option<Range> }
+
+main = ok(Result {
+  ok: Range.check({ start: 1, end: 4 }),
+  bad: Range.check({ start: 4, end: 1 })
+})
+`)
+	got := runEmittedResult(t, program)
+	ok, isOk := got["ok"].(map[string]any)
+	if !isOk || ok["_tag"] != "Some" {
+		t.Fatalf("Range.check(valid) = %v, want Some", got["ok"])
+	}
+	value, _ := ok["value"].(map[string]any)
+	if value["start"] != float64(1) || value["end"] != float64(4) {
+		t.Fatalf("Range.check(valid) value = %v, want {start:1, end:4}", ok["value"])
+	}
+	bad, isBad := got["bad"].(map[string]any)
+	if !isBad || bad["_tag"] != "None" {
+		t.Fatalf("Range.check(inverted) = %v, want None", got["bad"])
+	}
+}
+
 // A refined type's check function is the only place the predicate runs: a value
 // that satisfies it wraps in Some, one that does not is None, and the refined
 // value is its base, with no wrapper (design.md#no-silent-casts, design.md#speed-and-size-first).

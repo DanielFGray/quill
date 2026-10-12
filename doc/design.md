@@ -640,9 +640,13 @@ that the checker knows to hold at a point in the program.
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
-   nominality and invariance belong to named refinements. An inline refinement — a [result
-   fact](#result-facts) `bool where b -> b => P`, or a [proof](#proof-values) `Proof<P>` — is
-   structural: its identity is its predicate, and it is checked by implication, never unified.
+   nominality and invariance belong to named refinements. The base may be a primitive or a
+   record: `type Range = { start: int, end: int } where r -> r.start < r.end` is nominal
+   like `Port`, with `Range.check` over the base record, field reads through a `Range`
+   value reaching the base fields, and widening to the base record where a record is
+   expected. An inline refinement — a [result fact](#result-facts) `bool where b -> b => P`,
+   or a [proof](#proof-values) `Proof<P>` — is structural: its identity is its predicate,
+   and it is checked by implication, never unified.
    The subtype rule lives in one place, _flow_. Every point where a value meets an
    expected type goes through it: an argument, a declared binding type, a branch, a
    field, an element and a result. Flow lets a refined value widen to its base. Any
@@ -1759,12 +1763,13 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   holds, `collect` lists every failing path, and `decode` joins them. An absent key,
   undefined or null decodes to None, and unknown keys are stripped. A named refinement
   decodes as its base, then runs the type's `holds` predicate, the same one `check` runs.
-  A failure names the type and its predicate, as `Port (p >= 0 and p < 65536)`. A derive
-  over a type parameter is refused
-  for now. The shape of each type comes from
-  `types.Describe`, which the checker and the walk both read. The emitter inlines
-  primitives, arrays and options where the type is known. A dictionary is called only
-  where a type parameter stands in for the type. No prelude primitive implementations
+  A failure names the type and its predicate, as `Port (p >= 0 and p < 65536)` or
+  `Range (r.start < r.end)`. When the base is a record, the rule runs only after every
+  field is valid; a broken field skips the record rule, and a broken rule reports at the
+  record's path. A derive over a type parameter is refused for now. The shape of each
+  type comes from `types.Describe`, which the checker and the walk both read. The emitter
+  inlines primitives, arrays and options where the type is known. A dictionary is called
+  only where a type parameter stands in for the type. No prelude primitive implementations
   are written for this. The design target is under 1 microsecond to decode valid data
   of about 2 kB.
 

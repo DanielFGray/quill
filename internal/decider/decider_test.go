@@ -61,6 +61,25 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+// A named refinement over a record decides its predicate by reading the
+// literal's field terms (design.md#predicate-terms).
+func TestDecideRecordLiteral(t *testing.T) {
+	file, diagnostics := syntax.Parse("test.quill", "type Range = { start: int, end: int } where r -> r.start < r.end\n")
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse: %v", diagnostics)
+	}
+	predicate := file.Declarations[0].(*syntax.RefinedDecl).Predicate
+	if got := Decide("r", predicate, val(t, "{ start: 1, end: 2 }")); got != True {
+		t.Errorf("valid range: got %v, want True", got)
+	}
+	if got := Decide("r", predicate, val(t, "{ start: 2, end: 1 }")); got != False {
+		t.Errorf("inverted range: got %v, want False", got)
+	}
+	if got := Decide("r", predicate, val(t, "{ start: n, end: 2 }")); got != Unknown {
+		t.Errorf("open field: got %v, want Unknown", got)
+	}
+}
+
 func TestDecideUnknown(t *testing.T) {
 	tests := []struct {
 		what  string

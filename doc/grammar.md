@@ -108,15 +108,18 @@ P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
 ```
 
 A refined type is declared as the right side of a named type declaration (P14,
-P23a): `type Port = int where p -> p >= 0 and p < 65536`. The base `T` is a
-simple type, `x` is a binder, and the predicate `e` is an ordinary pure
-expression (`and`, `or`, `not`, comparisons, calls) over `x`. Predicate terms
-include all expression literals, constructor and record values, and array
-literals (design.md#predicate-terms). The binder `x` is
-in scope inside `e` and nowhere else, and it does not reach the base `T`. A
-function or union base is parenthesised, because the base is one simple type:
-`type F = (int -> int) where f -> f(0) > 0`. The checker binds the name `Port`
-to the refinement and gives the name a `check` value (design.md#no-silent-casts).
+P23a): `type Port = int where p -> p >= 0 and p < 65536`, or over a record
+`type Range = { start: int, end: int } where r -> r.start < r.end`. The base
+`T` is a simple type (including a BracedType), `x` is a binder, and the
+predicate `e` is an ordinary pure expression (`and`, `or`, `not`, comparisons,
+calls, field reads) over `x`. Predicate terms include all expression literals,
+constructor and record values, and array literals (design.md#predicate-terms).
+The binder `x` is in scope inside `e` and nowhere else, and it does not reach
+the base `T`. A function or union base is parenthesised, because the base is
+one simple type: `type F = (int -> int) where f -> f(0) > 0`. After `=`, a
+braced field list followed by `where` is RefinedDecl, not a nominal record
+declaration. The checker binds the name `Port` to the refinement and gives the
+name a `check` value (design.md#no-silent-casts).
 
 `where` also stands in a type position for an inline refinement, a structural
 predicate-qualified type: `int where result -> result >= 0` states a predicate
