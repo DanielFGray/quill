@@ -1,0 +1,224 @@
+-- showcase: blocked
+-- What the screens show: the tree turned into lines. A port of effect-smos
+-- src/view.ts.
+--
+-- Pure, so every screen is tested without a terminal. app.quill owns the
+-- selection and the keys; this module owns only what each line says.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
+-- predicates, D3 module-owned facts.
+
+import "./entry.quill" { Entry, IsoDate, Path, Property, within, state, locate, check, blank, withState }
+import "./commands.quill" { agenda }
+
+-- Which list is up.
+pub type Mode = | List | Agenda
+
+-- One row of a list screen over tree t: the entry it points at, and its text without the
+-- selection marker. Every row points at an entry; there are no headers.
+pub type Row<t> = { at: Path where p -> within(t, p), text: string }
+
+-- The rows on screen, top to bottom.
+rows : (tree: Array<Entry>, mode: Mode) -> Array<Row<tree>>
+pub rows = (entries, mode) -> match mode {
+  List -> listRows(entries),
+  Agenda -> agendaRows(entries)
+}
+
+-- The line above the rows: which screen is up, and which day it is.
+header : (mode: Mode, today: IsoDate) -> string
+pub header = (mode, today) ->
+  (match mode { List -> "all tasks", Agenda -> "agenda" }) ++ "  " ++ today
+
+-- The keys each screen binds, printed on its last line. Each fits in one
+-- 80-column line.
+pub listLegend = "j/k move e open t state d done s snooze n next c/C capture x del a agenda q quit"
+pub detailLegend = "j/k move e edit t state d done s snooze C child x del Esc back"
+pub bodyLegend = "j/k move Enter new e edit x del Esc back"
+
+-- One row of the detail screen: what the row is, so the app knows what `e`
+-- opens for it. The value an editor prefills travels on the field, so the app
+-- never parses the text back.
+pub type Field =
+  | TitleField { value: string }
+  | StateField { value: string }
+  | ScheduledField { value: Option<IsoDate> }
+  | DeadlineField { value: Option<IsoDate> }
+  | TagsField { value: Array<string> }
+  | PropertyField { name: string, value: string }
+  | NewProperty
+  | BodyField
+  | ChildrenField
+  | HistoryField
+
+pub type FieldRow = { field: Field, text: string }
+
+-- The detail screen for one entry: every field, then its history, oldest
+-- first.
+detailRows : (e: Entry) -> Array<FieldRow>
+pub detailRows = e -> {
+  let row = (field, label, value) -> { field, text: String.padEnd(label, 10) ++ value };
+  let current = state(e) |> Option.getOrElse("");
+  [
+    row(TitleField { value: e.title }, "title", e.title),
+    row(StateField { value: current }, "state", orDash(current)),
+    row(ScheduledField { value: e.scheduled }, "scheduled", e.scheduled |> Option.getOrElse("-")),
+    row(DeadlineField { value: e.deadline }, "deadline", e.deadline |> Option.getOrElse("-")),
+    row(TagsField { value: e.tags }, "tags", orDash(bracketed(e.tags))),
+    ...Array.map(e.properties, p ->
+      row(PropertyField { name: p.name, value: p.value }, "property", p.name ++ " = " ++ p.value)),
+    row(NewProperty, "property", "+ add"),
+    row(BodyField, "body",
+      if e.contents == "" then "-" else show(Array.length(String.lines(e.contents))) ++ " lines"),
+    row(ChildrenField, "children", orDash(String.join(Array.map(e.children, c -> c.title), ", "))),
+    ...(match e.history {
+      [] -> [row(HistoryField, "history", "-")],
+      _ -> Array.mapIndexed(e.history, (i, change) ->
+        row(HistoryField, if i == 0 then "history" else "", stampText(change.at) ++ "  " ++ change.state))
+    })
+  ]
+}
+
+listRows = entries -> Array.map(locate(entries), found -> {
+  at: found.at,
+  text: String.repeat("  ", Array.length(found.at) - 1) ++ column(found.entry) ++ dates(found.entry)
+    ++ tagList(found.entry)
+})
+
+-- A day's first row carries the day; the rows under it are indented to match.
+agendaRows = entries -> Array.flatMap(agenda(entries), day -> {
+  let marked = [
+    ...Array.map(day.scheduled, found -> { marker: "@", found }),
+    ...Array.map(day.due, found -> { marker: "!", found })
+  ];
+  Array.mapIndexed(marked, (i, m) -> {
+    at: m.found.at,
+    text: (if i == 0 then day.day ++ " " else String.repeat(" ", String.length(day.day) + 1))
+      ++ m.marker ++ " " ++ column(m.found.entry) ++ tagList(m.found.entry)
+  })
+})
+
+-- The state padded so titles line up, blank for an entry that never had one.
+column = e -> String.padEnd(state(e) |> Option.getOrElse(""), 9) ++ e.title
+
+dates = e -> match [
+  ...Option.toArray(e.scheduled |> Option.map(d -> "@" ++ d)),
+  ...Option.toArray(e.deadline |> Option.map(d -> "!" ++ d))
+] {
+  [] -> "",
+  parts -> "  " ++ String.join(parts, " ")
+}
+
+tagList = e -> match e.tags { [] -> "", tags -> "  " ++ bracketed(tags) }
+
+bracketed = tags -> match tags { [] -> "", _ -> "[" ++ String.join(tags, " ") ++ "]" }
+
+orDash = s -> if s == "" then "-" else s
+
+-- `2026-10-11T17:40:04.522Z` as `2026-10-11 17:40`.
+stampText = at -> String.replace(String.take(at, 16), "T", " ")
+
+-- ---------------------------------------------------------------------------
+-- Tests, ported from effect-smos test/view.test.ts.
+
+t1 = "2026-10-11T17:40:04.522Z"
+
+project = {
+  ...blank("project"),
+  children: [withState({ ...blank("step one"), scheduled: Some { value: "2026-10-12" }, tags: ["work"] }, "TODO", t1)]
+}
+
+loose = withState({ ...blank("loose"), deadline: Some { value: "2026-10-11" } }, "DONE", t1)
+
+both = withState({ ...blank("both"), scheduled: Some { value: "2026-10-11" }, deadline: Some { value: "2026-10-11" } }, "TODO", t1)
+
+texts = rows -> Array.map(rows, row -> row.text)
+
+test "list rows indent by depth and pad the state so titles line up" = {
+  expect(texts(rows([project, loose], List)) == [
+    "         project",
+    "  TODO     step one  @2026-10-12  [work]",
+    "DONE     loose  !2026-10-11"
+  ])
+}
+
+test "every row carries the path of the entry it points at" = {
+  let tree = [project];
+  expect(Array.map(rows(tree, List), row -> check(tree, row.at) |> Option.map(f -> f.entry.title))
+    == [Some { value: "project" }, Some { value: "step one" }])
+}
+
+test "agenda rows carry the day once, then blank it, and mark why they are there" = {
+  expect(texts(rows([project, both], Agenda)) == [
+    "2026-10-11 @ TODO     both",
+    "           ! TODO     both",
+    "2026-10-12 @ TODO     step one  [work]"
+  ])
+}
+
+test "an entry with no dates has no agenda row" = {
+  expect(rows([blank("heading")], Agenda) == [])
+}
+
+test "the header names the screen and the day" = {
+  expect(header(List, "2026-10-11") == "all tasks  2026-10-11" and header(Agenda, "2026-10-11") == "agenda  2026-10-11")
+}
+
+test "every legend fits one 80-column line and names its keys" = {
+  expect(Array.all([listLegend, detailLegend, bodyLegend], l -> String.length(l) <= 80)
+    and Array.all(["e open", "t state", "c/C capture", "x del"], k -> String.contains(listLegend, k))
+    and String.contains(detailLegend, "Esc back")
+    and String.contains(bodyLegend, "Enter new"))
+}
+
+test "detail rows show every field, then the history, oldest first" = {
+  let rich = withState(withState({
+    ...blank("write the report"),
+    scheduled: Some { value: "2026-10-15" },
+    deadline: Some { value: "2026-10-20" },
+    tags: ["work", "urgent"],
+    properties: [{ name: "client", value: "Acme Corp" }],
+    contents: "line one\nline two",
+    children: [blank("refactor")]
+  }, "TODO", "2026-10-11T17:40:04.522Z"), "STARTED", "2026-10-11T18:05:11.000Z");
+  let detail = detailRows(rich);
+  expect(texts(detail) == [
+    "title     write the report",
+    "state     STARTED",
+    "scheduled 2026-10-15",
+    "deadline  2026-10-20",
+    "tags      [work urgent]",
+    "property  client = Acme Corp",
+    "property  + add",
+    "body      2 lines",
+    "children  refactor",
+    "history   2026-10-11 17:40  TODO",
+    "          2026-10-11 18:05  STARTED"
+  ] and Array.map(detail, row -> row.field) == [
+    TitleField { value: "write the report" },
+    StateField { value: "STARTED" },
+    ScheduledField { value: Some { value: "2026-10-15" } },
+    DeadlineField { value: Some { value: "2026-10-20" } },
+    TagsField { value: ["work", "urgent"] },
+    PropertyField { name: "client", value: "Acme Corp" },
+    NewProperty,
+    BodyField,
+    ChildrenField,
+    HistoryField,
+    HistoryField
+  ])
+}
+
+test "detail rows of an entry with nothing set say so instead of going blank" = {
+  expect(texts(detailRows(blank("bare"))) == [
+    "title     bare",
+    "state     -",
+    "scheduled -",
+    "deadline  -",
+    "tags      -",
+    "property  + add",
+    "body      -",
+    "children  -",
+    "history   -"
+  ])
+}

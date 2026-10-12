@@ -1,0 +1,164 @@
+# What program/tasks needs that Quill does not have yet
+
+Program: `~/build/effect-smos` (read-only), a terminal task manager on Effect 4,
+Solid and opentui. The port is target program 5 (design.md#target-programs).
+
+Each `*.quill` file here is written as it would be in the language Quill should
+be, so none of them builds yet. Each file's header lists what blocks it. Three
+rules decide what a file says when the language says no:
+
+1. **A gap keeps the ideal code.** The file writes what it should be able to
+   write, and the gap is listed below with the prog task that closes it.
+2. **A decision is followed.** Where the design rules the ideal code out, the
+   file follows the design. The cost is listed below, so the decision can be
+   weighed again against a real program.
+3. **A mistake is fixed.** A form that the language already has under another
+   spelling is rewritten. It is not listed.
+
+Find each task's state with `prog show <id>`.
+
+## Gaps
+
+### D1 — The standard library
+
+- **Written:** `String` (join, contains, length, split, words, trim, padStart,
+  padEnd, repeat, take, drop, dropEnd, head, chars, lines, replace,
+  startsWith, toUpper), `Int` (max, min, parse), `Date` (inZone, addDays,
+  utcDay, toIsoString) and `Zone` (utc), `Effect` (map, mapError, catchAll,
+  either, forEach, forEachIndexed), and `Option` beyond the built-ins (flatMap,
+  toArray, isSome, getOrPanic).
+- **Now:** `Effect` is a keyword, so `Effect.map` does not parse. The built-in
+  `Option` has `map`, `getOrElse` and `andThen`. `flatMap` is written because
+  the Monad protocol names it (design.md#protocols).
+- **Tasks:** ts-1521c0 (string and number utilities), ts-c061c7 (Functor, Monad
+  and Foldable in Quill), ts-5f730b (dates and zones).
+
+### D2 — A refinement predicate that calls a function
+
+- **Written:** `type IsoDate = string where s -> isCalendarDay(s)`, and
+  `"2026-10-15"` wherever an `IsoDate` is expected, in fixtures and tests.
+- **Now:** "unbound name": a type's predicate cannot see value declarations.
+  The checker never reads a function's body (design.md#let-equations), so it
+  cannot prove a literal is a calendar day either. The task records that open
+  point.
+- **Task:** ts-8154f6.
+
+### D3 — Facts a module owns
+
+- **Written:** `fact within(tree, at)` in `entry.quill`; `assume` on `locate`
+  and `check`; `Located<tree>` and `Row<t>`, types whose refinement names a
+  value parameter.
+- **Now:** none of the three forms parse.
+- **Task:** ts-513d24. program/posts needs the same three.
+
+### D4 — quill/clock
+
+- **Written:** `clock.now()` and `systemClock` in `main.quill`.
+- **Task:** ts-90dd16.
+
+### D5 — quill/sqlite and quill/os
+
+- **Written:** the `sqlite` service (open, run, all with a decoder derived from
+  the row type, transaction) and the `os` service (home, exists, makeDirs,
+  dirname, tempDir, timeZone, printError, exit), with Bun and Node layers.
+- **Task:** ts-739180.
+
+### D6 — Tuples
+
+- **Written:** `match (head, word) { ... }` in `commands.quill`, `entry.quill`
+  and `app.quill`, and tuple values in `stories.quill`.
+- **Now:** "no tuples; write f(x, y)".
+- **Task:** ts-9133fb.
+
+### D7 — Puns in constructor payloads and field patterns
+
+- **Written:** `SaveFailed { cause }`, `Pressed { key, at } ->`,
+  `Title { value } ->`, `ReadFailed { path, cause } ->`.
+- **Now:** a pun is allowed only in a record value (design.md#record-puns).
+- **Task:** ts-00d075.
+
+### D8 — A lambda of no parameters
+
+- **Written:** `load: () -> { ... }` for a service method of type
+  `unit -> T`, and `Effect.map(() -> None)` over a unit result.
+- **Now:** a function of no parameters is called as `f()`
+  (design.md#one-call-form), but P31 cannot define one.
+- **Task:** ts-b10553.
+
+### D9 — Markup
+
+- **Written:** `view` in `app.quill` and `Frame` in `live.quill`, in JSX.
+  `Frame` is a component, so its name is capitalised.
+- **Now:** no markup, and P17 allows only a lower-case value name.
+- **Tasks:** ts-4c8f62 (grammar; its log records the capitalised name),
+  ts-a1bcfa (hole and element protocols).
+
+### D10 — The UI libraries and a terminal renderer
+
+- **Written:** `quill/fold` (Program, Node, Fold.run), its terminal target
+  (box, text, keys, resizes, terminal, opentui, and `lines`, which renders to
+  strings for the stories), and `quill/live` (Atom, For, Show).
+- **Tasks:** ts-8a31f5 (Elm-style library), ts-1dcd95 (terminal renderer),
+  ts-d236b3 (run-once library).
+
+### D11 — `use` bindings
+
+- **Written:** `use db <- sqlite.open(path);` binds a resource for the rest of
+  a block and releases it when the block ends.
+- **Task:** ts-c0a298.
+
+### D12 — Property tests with derived generators
+
+- **Written:** `property "save then load gives the same tree" = (tree:
+  Array<Entry>) -> ...` in `store.quill`. It stands in for effect-smos's
+  round-trip, state-name and sibling-order tests.
+- **Task:** ts-fd2a1f.
+
+### D13 — Service labels in layer types
+
+- **Written:** `Effect<{ sqlite, os }, never, { store }>`.
+- **Task:** ts-93ae60. program/posts needs it too.
+
+### D14 — Remainder and string ordering
+
+- **Written:** `year % 4`, `day > today` on two IsoDates,
+  `Array.sortUnique` over days, and `key.sequence >= " "`.
+- **Task:** ts-0150ba.
+
+### D15 — Annotated binds
+
+- **Written:** `rows : Array<EntryRow> <- sqlite.all(db, ...)`, so the row
+  decoder comes from the stated type.
+- **Now:** P35b has no annotation on a bind.
+- **Task:** ts-824441.
+
+## Costs of decisions
+
+### C1 — `_` is only a capture
+
+design.md#capture. A lambda that ignores an argument that is not unit names
+the argument: `subscriptions: ignored -> [...]` in `app.quill`, and
+`rebuild(tree, at, ignored -> [])` in `entry.quill`.
+
+### C2 — `provide` takes a record
+
+design.md#provide-over-records. A layer that is a call needs a label that
+nothing reads: `provide { store: sqliteStore(path) } in ...`, in `main.quill`
+and three tests in `store.quill`.
+
+### C3 — The pipe binds more loosely than a comparison
+
+Grammar P37i. A comparison of a piped value needs parentheses:
+`(saved(after.commands) |> Option.map(f)) == Some { value: x }`, in the
+assertions in `stories.quill` and `commands.quill`.
+
+### C4 — `let rec` is a top-level declaration
+
+design.md#let-rec. `build` in `store.quill` cannot close over the grouped rows
+of `readAll`, so the groups go in as one parameter.
+
+### C5 — The checker never reads a function's body
+
+design.md#let-equations. `locate` and `check` state `within(tree, at)` with
+`assume`. Nothing proves that a path they return reaches an entry, and the
+compiler lists both assumptions.

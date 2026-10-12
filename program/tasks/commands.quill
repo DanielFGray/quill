@@ -1,0 +1,322 @@
+-- showcase: blocked
+-- What the daily loop does to a tree: capture, edit, remove, set a state,
+-- snooze, with `next` and `agenda` as the queries it answers. A port of
+-- effect-smos src/commands.ts.
+--
+-- Every function here is pure. The TypeScript commands are Effects for two
+-- reasons: they read the Clock, and they fail with NoSuchEntry. Here the
+-- instant comes in as an argument (the key press that caused the change
+-- carries it, see app.quill), and a path carries within(tree, at), so no
+-- command can miss. Both reasons are gone.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
+-- predicates, D3 module-owned facts, D6 tuples, D7 puns in payloads and
+-- patterns, D14 remainder and string ordering.
+
+import "./entry.quill" {
+  Entry, IsoDate, StateName, Instant, Property, Path, Located, within,
+  blank, withState, locate, check, replace, removeAt, isActionable, addDays, state, doneStates
+}
+
+-- The state capture gives an entry when the caller names none.
+pub defaultState : StateName = "TODO"
+
+-- The state `done` sets.
+pub doneState : StateName = "DONE"
+
+-- What capture creates: an entry without history, and the state its first
+-- record names.
+pub type Capture = { entry: Entry, state: StateName }
+
+-- One field change. The detail screen edits one field at a time, so an edit
+-- is a variant, not a record of optional fields: "clear the deadline" is
+-- `Deadline { value: None }`, and "leave it alone" is no edit at all.
+pub type Edit =
+  | Title { value: string }
+  | Scheduled { value: Option<IsoDate> }
+  | Deadline { value: Option<IsoDate> }
+  | Tags { value: Array<string> }
+  | Properties { value: Array<Property> }
+  | Contents { value: string }
+
+-- Append a new entry at the root, or as the last child of `parent`.
+capture : (tree: Array<Entry>, init: Capture, parent: Option<Path where p -> within(tree, p)>, stamp: Instant) -> Array<Entry>
+pub capture = (tree, init, parent, stamp) -> {
+  let created = withState(init.entry, init.state, stamp);
+  match parent {
+    None -> [...tree, created],
+    Some { value: at } -> replace(tree, at, p -> { ...p, children: [...p.children, created] })
+  }
+}
+
+-- Read a capture line in the syntax the rows display.
+--
+-- Words split on whitespace: `@day` sets scheduled, `!day` sets deadline,
+-- `#word` adds a tag, and `today` and `tomorrow` after `@` or `!` resolve
+-- against `today`. Every other word is title text. A word that starts with
+-- `@` or `!` but names no day stays in the title, so a mention like `@anna`
+-- is never swallowed. The last day of each kind wins. An empty title is the
+-- caller's to reject.
+parseCapture : (text: string, today: IsoDate) -> Capture
+pub parseCapture = (text, today) -> {
+  let read = (init, word) -> match (String.head(word), captureDay(String.drop(word, 1), today)) {
+    (Some { value: "@" }, Some { value: day }) -> { ...init, scheduled: Some { value: day } },
+    (Some { value: "!" }, Some { value: day }) -> { ...init, deadline: Some { value: day } },
+    (Some { value: "#" }, _) if String.length(word) > 1 -> {
+      let tag = String.drop(word, 1);
+      if Array.contains(init.tags, tag) then init else { ...init, tags: [...init.tags, tag] }
+    },
+    _ -> { ...init, title: if init.title == "" then word else init.title ++ " " ++ word }
+  };
+  { entry: Array.fold(String.words(text), blank(""), read), state: defaultState }
+}
+
+captureDay = (word, today) ->
+  if word == "today" then Some { value: today }
+  else if word == "tomorrow" then Some { value: addDays(today, 1) }
+  else IsoDate.check(word)
+
+-- Record a move into `to`. The vocabulary belongs to the caller, so the
+-- store holds whatever the caller spells.
+setState : (tree: Array<Entry>, at: Path, to: StateName, stamp: Instant) -> Array<Entry> requires within(tree, at)
+pub setState = (tree, at, to, stamp) -> replace(tree, at, e -> withState(e, to, stamp))
+
+-- Push an entry off its day: to tomorrow when it is scheduled for today or
+-- earlier, one day on when it is further out. A task is never snoozed onto a
+-- day that has passed, and never pulled towards today.
+snooze : (tree: Array<Entry>, at: Path, today: IsoDate) -> Array<Entry> requires within(tree, at)
+pub snooze = (tree, at, today) -> replace(tree, at, e -> { ...e, scheduled: Some { value: snoozeDay(e.scheduled, today) } })
+
+snoozeDay : (scheduled: Option<IsoDate>, today: IsoDate) -> IsoDate
+pub snoozeDay = (scheduled, today) -> match scheduled {
+  Some { value: day } if day > today -> addDays(day, 1),
+  _ -> addDays(today, 1)
+}
+
+-- Set one field: effect-smos's update. A date is an IsoDate already, so
+-- there is nothing left to check; effect-smos checks it here and again in the
+-- store.
+edit : (tree: Array<Entry>, at: Path, change: Edit) -> Array<Entry> requires within(tree, at)
+pub edit = (tree, at, change) -> replace(tree, at, e -> match change {
+    Title { value } -> { ...e, title: value },
+    Scheduled { value } -> { ...e, scheduled: value },
+    Deadline { value } -> { ...e, deadline: value },
+    Tags { value } -> { ...e, tags: value },
+    Properties { value } -> { ...e, properties: value },
+    Contents { value } -> { ...e, contents: value }
+  })
+
+remove : (tree: Array<Entry>, at: Path) -> Array<Entry> requires within(tree, at)
+pub remove = (tree, at) -> removeAt(tree, at)
+
+-- The oldest actionable entry: the first in tree order whose state is not
+-- terminal. New entries are appended, so tree order is capture order and
+-- `next` is first in, first out.
+next : (tree: Array<Entry>, done: Array<string>) -> Option<Located<tree>>
+pub next = (tree, done) -> Array.find(locate(tree), found -> isActionable(found.entry, done))
+
+-- One day on the agenda, with the entries that carry each kind of date on it.
+pub type AgendaDay<t> = { day: IsoDate, scheduled: Array<Located<t>>, due: Array<Located<t>> }
+
+-- Every dated entry, grouped by the day its date names, ascending. An entry
+-- appears under its scheduled day and under its deadline day, so one entry
+-- can land on two days. Terminal entries stay: a view decorates them.
+pub agenda = tree -> {
+  let dated = locate(tree);
+  let days = Array.sortUnique(Array.flatMap(dated, found ->
+    [...Option.toArray(found.entry.scheduled), ...Option.toArray(found.entry.deadline)]));
+  Array.map(days, day -> {
+    day,
+    scheduled: Array.filter(dated, found -> found.entry.scheduled == Some { value: day }),
+    due: Array.filter(dated, found -> found.entry.deadline == Some { value: day })
+  })
+}
+
+-- ---------------------------------------------------------------------------
+-- Tests, ported from effect-smos test/commands.test.ts. effect-smos runs each
+-- command as an Effect to read its stamp and its NoSuchEntry; these are plain
+-- calls. Its three NoSuchEntry tests are the `rejects` cases at the end: a
+-- path no check produced does not type.
+
+t1 = "2026-10-11T17:40:04.522Z"
+
+stated = (title, name) -> withState(blank(title), name, t1)
+
+-- The entry at `at` in a tree a test built, where the path is known to hold.
+entryOf = (tree, path) -> check(tree, path) |> Option.map(f -> f.entry)
+
+test "capture appends an entry whose first state carries the stamp" = {
+  let tree = capture([], { entry: blank("buy milk"), state: defaultState }, None, t1);
+  expect(Array.map(tree, e -> e.title) == ["buy milk"]
+    and Array.map(tree, e -> e.history) == [[{ at: t1, state: "TODO" }]])
+}
+
+test "capture takes the state, dates and properties it is handed" = {
+  let made = {
+    ...blank("review PR"),
+    scheduled: Some { value: "2026-10-12" },
+    tags: ["work"],
+    properties: [{ name: "owner", value: "dana" }],
+    contents: "two lines\nhere"
+  };
+  let tree = capture([], { entry: made, state: "WAITING" }, None, t1);
+  expect(tree == [withState(made, "WAITING", t1)])
+}
+
+test "capture nests under the parent it is given" = {
+  let tree = [blank("project")];
+  let after = match check(tree, [0]) {
+    Some { value: found } -> capture(tree, { entry: blank("step"), state: defaultState }, Some { value: found.at }, t1),
+    None -> tree
+  };
+  expect(Array.map(after, e -> Array.map(e.children, c -> c.title)) == [["step"]])
+}
+
+test "done records the terminal state after the earlier history" = {
+  let tree = [stated("a", "TODO")];
+  let after = match check(tree, [0]) {
+    Some { value: found } -> setState(tree, found.at, doneState, t1),
+    None -> tree
+  };
+  expect((entryOf(after, [0]) |> Option.flatMap(state)) == Some { value: "DONE" }
+    and (entryOf(after, [0]) |> Option.map(e -> Array.length(e.history))) == Some { value: 2 })
+}
+
+test "done sets the terminal state name the caller owns" = {
+  let tree = [stated("a", "TODO")];
+  let after = match check(tree, [0]) {
+    Some { value: found } -> setState(tree, found.at, "ARCHIVED", t1),
+    None -> tree
+  };
+  expect((entryOf(after, [0]) |> Option.flatMap(state)) == Some { value: "ARCHIVED" })
+}
+
+test "snooze pushes the scheduled day forward and records nothing in history" = {
+  let target = { ...stated("a", "TODO"), scheduled: Some { value: "2026-10-11" } };
+  let after = match check([target], [0]) {
+    Some { value: found } -> snooze([target], found.at, "2026-10-11"),
+    None -> []
+  };
+  expect(after == [{ ...target, scheduled: Some { value: "2026-10-12" } }])
+}
+
+test "snooze lands tomorrow at the earliest and never pulls a task forward" = {
+  expect(snoozeDay(None, "2026-10-11") == "2026-10-12"
+    and snoozeDay(Some { value: "2026-10-11" }, "2026-10-11") == "2026-10-12"
+    and snoozeDay(Some { value: "2026-10-08" }, "2026-10-11") == "2026-10-12"
+    and snoozeDay(Some { value: "2026-10-20" }, "2026-10-11") == "2026-10-21")
+}
+
+test "next walks the tree in order and takes the first actionable entry" = {
+  let tree = [
+    { ...blank("project"), children: [stated("already done", "DONE"), stated("the one", "TODO")] },
+    blank("stateless heading")
+  ];
+  expect((next(tree, doneStates) |> Option.map(f -> f.entry.title)) == Some { value: "the one" })
+}
+
+test "next returns nothing when every entry is terminal or stateless" = {
+  expect(next([stated("a", "DONE"), blank("heading")], doneStates) == None and next([], doneStates) == None)
+}
+
+test "agenda groups dated entries under the day each date names, ascending" = {
+  let tree = [
+    { ...blank("late"), scheduled: Some { value: "2026-10-20" } },
+    { ...blank("today"), scheduled: Some { value: "2026-10-11" }, deadline: Some { value: "2026-10-13" } },
+    blank("undated")
+  ];
+  let titles = found -> Array.map(found, f -> f.entry.title);
+  expect(Array.map(agenda(tree), d -> { day: d.day, scheduled: titles(d.scheduled), due: titles(d.due) }) == [
+    { day: "2026-10-11", scheduled: ["today"], due: [] },
+    { day: "2026-10-13", scheduled: [], due: ["today"] },
+    { day: "2026-10-20", scheduled: ["late"], due: [] }
+  ])
+}
+
+test "agenda keeps terminal entries, because the view decorates them" = {
+  let shipped = { ...stated("shipped", "DONE"), scheduled: Some { value: "2026-10-11" } };
+  expect(Array.map(agenda([shipped]), d -> Array.map(d.scheduled, f -> f.entry.title)) == [["shipped"]])
+}
+
+test "parseCapture reads the syntax the rows display" = {
+  let init = parseCapture("pay rent @2026-11-01 !2026-10-31 #home #bills", "2026-10-11");
+  expect(init.entry == {
+    ...blank("pay rent"),
+    scheduled: Some { value: "2026-11-01" },
+    deadline: Some { value: "2026-10-31" },
+    tags: ["home", "bills"]
+  } and init.state == defaultState)
+}
+
+test "parseCapture resolves today and tomorrow against the day it is given" = {
+  expect(parseCapture("call @tomorrow", "2026-10-11").entry.scheduled == Some { value: "2026-10-12" }
+    and parseCapture("call !today", "2026-10-11").entry.deadline == Some { value: "2026-10-11" })
+}
+
+test "a word that starts like a date but is not one stays in the title" = {
+  let init = parseCapture("mail @anna @2026-13-01 !urgent", "2026-10-11");
+  expect(init.entry == blank("mail @anna @2026-13-01 !urgent"))
+}
+
+test "the last date of a kind wins and a repeated tag is kept once" = {
+  let init = parseCapture("x @2026-11-01 @2026-11-02 #home #home", "2026-10-11");
+  expect(init.entry.scheduled == Some { value: "2026-11-02" } and init.entry.tags == ["home"])
+}
+
+-- effect-smos's update takes a record of optional fields; an Edit is one
+-- field, so a test of several fields applies several edits.
+test "edit sets the field it is given and leaves the rest alone" = {
+  let target = { ...stated("old", "TODO"), scheduled: Some { value: "2026-10-11" } };
+  let after = match check([target], [0]) {
+    Some { value: found } -> Array.fold(
+      [Title { value: "new" }, Tags { value: ["work"] }, Contents { value: "notes" },
+        Properties { value: [{ name: "client", value: "Acme Corp" }] }],
+      [target],
+      (tree, change) -> edit(tree, found.at, change)),
+    None -> []
+  };
+  expect(after == [{ ...target, title: "new", tags: ["work"], contents: "notes",
+    properties: [{ name: "client", value: "Acme Corp" }] }])
+}
+
+test "a Scheduled edit of None clears the day and of Some sets it" = {
+  let target = { ...blank("x"), scheduled: Some { value: "2026-10-11" } };
+  let after = change -> match check([target], [0]) {
+    Some { value: found } -> edit([target], found.at, change),
+    None -> []
+  };
+  expect(after(Scheduled { value: None }) == [{ ...target, scheduled: None }]
+    and after(Scheduled { value: Some { value: "2026-11-02" } }) == [{ ...target, scheduled: Some { value: "2026-11-02" } }])
+}
+
+test "remove takes an entry out of the tree, its children with it" = {
+  let tree = [blank("keep"), { ...blank("target"), children: [blank("child")] }];
+  let after = match check(tree, [1]) { Some { value: found } -> remove(tree, found.at), None -> tree };
+  expect(after == [blank("keep")])
+}
+
+test "remove finds an entry nested in children" = {
+  let tree = [{ ...blank("branch"), children: [blank("deep")] }];
+  let after = match check(tree, [0, 0]) { Some { value: found } -> remove(tree, found.at), None -> tree };
+  expect(after == [blank("branch")])
+}
+
+-- effect-smos refuses a bad date inside update (BadDate). Here an Edit holds
+-- an IsoDate, so the bad day is refused where the literal is written.
+rejects "IsoDate" {
+  tree -> Deadline { value: Some { value: "2026-02-30" } }
+}
+
+-- effect-smos's NoSuchEntry: a path that no check produced has no
+-- within(tree, at), so a command on it does not type.
+rejects "within(tree, at)" {
+  tree -> remove(tree, [0])
+}
+
+rejects "within(tree, at)" {
+  tree -> snooze(tree, [0], "2026-10-11")
+}
+
+rejects "within(tree, at)" {
+  tree -> capture(tree, { entry: blank("step"), state: defaultState }, Some { value: [0] }, t1)
+}

@@ -1,0 +1,52 @@
+-- showcase: blocked
+-- The review screen's frame on the run-once library, quill/live: Solid's
+-- model, on the fibrae design (design.md#markup-two-libraries). It is here
+-- to show that the markup in app.quill is not tied to the Elm style: the
+-- same tags, a different library.
+--
+-- A component runs once. A hole holding an Atom<a> is live: the library
+-- binds it to its place and writes only that place when the atom changes. A
+-- hole holding a plain value is written once. Which one a hole is comes from
+-- its type, through the hole protocol the library implements
+-- (design.md#markup), so the compiler knows nothing about reactivity and
+-- Solid's compiler transform is a library instance here.
+--
+-- A derived value is written with Atom.map (design.md#markup-explicit-
+-- derivation): `headerLine(model)` on an Atom<Model> is a type error, where
+-- Solid tracks reads implicitly. That keeps every dependency in the source.
+--
+-- effect-smos's app.tsx is this file plus app.quill's update, with the state
+-- in eight signals. Moving a selection there writes two of them; here the
+-- model is one Atom, and For keys rows by index, so a move redraws the two
+-- rows whose marker changed.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D9 markup, D10 the UI
+-- libraries.
+
+import "./app.quill" { Model, linesOf, cursorOf, headerLine, legendOf, note, viewHeight }
+import "quill/live" { Atom, For, Show }
+import "quill/fold" { Node }
+import "quill/fold/terminal" { box, text }
+
+-- The frame for a model held in an atom. The run loop runs app.quill's
+-- update and sets the atom, so both libraries share one update.
+Frame : (props: { model: Atom<Model> }) -> Node<never>
+pub Frame = props -> {
+  let window = Atom.map(props.model, m -> {
+    let all = linesOf(m, m.screen);
+    let cursor = cursorOf(m, m.screen);
+    let top = Int.min(cursor.top, Int.max(0, Array.length(all) - 1));
+    Array.mapIndexed(Array.slice(all, top, top + viewHeight(m)), (i, line) ->
+      { line, selected: top + i == cursor.selected })
+  });
+  <box flexDirection="column" width="100%" height="100%">
+    <text truncate>{Atom.map(props.model, headerLine)}</text>
+    <For each={window}>
+      {row -> <text truncate>{Atom.map(row, r -> if r.selected then "> " else "  ")}{Atom.map(row, r -> r.line)}</text>}
+    </For>
+    <Show when={Atom.map(props.model, note)}>
+      {line -> <text truncate>{line}</text>}
+    </Show>
+    <text truncate>{Atom.map(props.model, m -> legendOf(m.screen))}</text>
+  </box>
+}

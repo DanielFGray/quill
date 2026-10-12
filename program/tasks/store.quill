@@ -1,0 +1,204 @@
+-- showcase: blocked
+-- The store: one SQLite database under ~/.tasks/. A port of effect-smos
+-- src/store.ts.
+--
+-- The model stays a plain tree in memory. The store only persists: read the
+-- tree, write the tree. Nothing derived is stored: a state lives in
+-- state_change alone, and the current state is read back from the last record.
+--
+-- Application code depends on the `store` service, never on a database, so a
+-- test supplies the tree in memory. The TypeScript version has no such seam:
+-- its UI tests write a temporary database file for every case.
+--
+-- The TypeScript store checks every date before a write (InvalidEntry). Here
+-- an Entry holds IsoDate values, so a bad day cannot reach `save`, and a bad
+-- day already in the file fails the derived decoder on `load`. InvalidEntry
+-- has no case left, so it is gone.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D5 quill/sqlite and
+-- quill/os, D7 puns in payloads and patterns, D8 `() ->`, D11 `use` bindings,
+-- D12 property tests, D13 label shorthand in rows, D15 annotated binds.
+
+import "./entry.quill" { Entry, IsoDate, StateName, Instant, Property }
+import "quill/sqlite" { sqlite, Db, SqliteError }
+import "quill/os" { os }
+
+pub error ReadFailed { path: string, cause: string }
+pub error WriteFailed { path: string, cause: string }
+
+service store : {
+  load: unit -> Array<Entry>,
+  save: Array<Entry> -> unit
+}
+
+-- ~/.tasks/tasks.db
+pub defaultPath = Effect.map(os.home(), home -> home ++ "/.tasks/tasks.db")
+
+-- ---------------------------------------------------------------------------
+-- The SQLite layer. Reading a store that was never written gives an empty
+-- tree and creates nothing.
+
+pub sqliteStore : (path: string) -> Effect<{ sqlite, os }, never, { store }>
+sqliteStore = path -> ok({
+  store: {
+    load: () -> {
+      exists <- os.exists(path);
+      if exists
+      then withDb(path, readAll) |> Effect.mapError(e -> ReadFailed { path, cause: show(e) })
+      else ok([])
+    },
+    save: entries -> {
+      os.makeDirs(os.dirname(path));
+      withDb(path, db -> sqlite.transaction(db, writeAll(db, entries)))
+        |> Effect.mapError(e -> WriteFailed { path, cause: show(e) })
+    }
+  }
+})
+
+-- Open, create the tables, and run `body`. `use` binds a resource for the
+-- rest of the block and releases it when the block ends, whether it failed
+-- or not, as Effect's Scope does; sqlite.open says how to release, so no
+-- caller writes the close.
+withDb = (path, body) -> {
+  use db <- sqlite.open(path);
+  sqlite.run(db, "PRAGMA foreign_keys = ON", {});
+  Effect.forEach(schema, statement -> sqlite.run(db, statement, {}));
+  body(db)
+}
+
+schema = [
+  "CREATE TABLE IF NOT EXISTS entry (
+     id        INTEGER PRIMARY KEY,
+     parent    INTEGER REFERENCES entry(id) ON DELETE CASCADE,
+     position  INTEGER NOT NULL,
+     title     TEXT    NOT NULL,
+     scheduled TEXT,
+     deadline  TEXT,
+     contents  TEXT    NOT NULL DEFAULT ''
+   )",
+  "CREATE TABLE IF NOT EXISTS tag (
+     entry    INTEGER NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
+     position INTEGER NOT NULL,
+     name     TEXT    NOT NULL,
+     PRIMARY KEY (entry, position)
+   )",
+  "CREATE TABLE IF NOT EXISTS property (
+     entry INTEGER NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
+     name  TEXT    NOT NULL,
+     value TEXT    NOT NULL,
+     PRIMARY KEY (entry, name)
+   )",
+  "CREATE TABLE IF NOT EXISTS state_change (
+     entry    INTEGER NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
+     position INTEGER NOT NULL,
+     at       TEXT    NOT NULL,
+     state    TEXT    NOT NULL CHECK (state <> ''),
+     PRIMARY KEY (entry, position)
+   )"
+]
+
+-- Rows as SQLite returns them. sqlite.all decodes each row through the
+-- decoder derived from these types (design.md#derived-decoders), so a
+-- scheduled day that is not a calendar day, or an empty state, fails the read.
+type EntryRow = {
+  id: int, parent: Option<int>, position: int, title: string,
+  scheduled: Option<IsoDate>, deadline: Option<IsoDate>, contents: string
+}
+type TagRow = { entry: int, name: string }
+type PropertyRow = { entry: int, name: string, value: string }
+type ChangeRow = { entry: int, at: Instant, state: StateName }
+
+-- Cascades to tag, property and state_change, so one delete clears the store.
+-- Ids are handed out in tree order, so reading by id gives tree order back.
+-- Statement parameters are a record, bound by name ($id) through its derived
+-- encoder, so a row of mixed types needs no array of mixed values.
+writeAll = (db, entries) -> {
+  sqlite.run(db, "DELETE FROM entry", {});
+  let lastId = Ref.new(0);
+  Effect.forEachIndexed(entries, (i, root) -> insertEntry(db, lastId, root, None, i))
+}
+
+let rec insertEntry = (db, lastId, e, parent, position) -> {
+  let id = Ref.get(lastId) + 1;
+  Ref.set(lastId, id);
+  sqlite.run(db,
+    "INSERT INTO entry (id, parent, position, title, scheduled, deadline, contents)
+     VALUES ($id, $parent, $position, $title, $scheduled, $deadline, $contents)",
+    { id, parent, position, title: e.title, scheduled: e.scheduled, deadline: e.deadline, contents: e.contents });
+  Effect.forEachIndexed(e.tags, (i, name) ->
+    sqlite.run(db, "INSERT INTO tag (entry, position, name) VALUES ($id, $i, $name)", { id, i, name }));
+  Effect.forEach(e.properties, p ->
+    sqlite.run(db, "INSERT INTO property (entry, name, value) VALUES ($id, $name, $value)",
+      { id, name: p.name, value: p.value }));
+  Effect.forEachIndexed(e.history, (i, change) ->
+    sqlite.run(db, "INSERT INTO state_change (entry, position, at, state) VALUES ($id, $i, $at, $state)",
+      { id, i, at: change.at, state: change.state }));
+  Effect.forEachIndexed(e.children, (i, child) -> insertEntry(db, lastId, child, Some { value: id }, i))
+}
+
+readAll = db -> {
+  rows : Array<EntryRow> <- sqlite.all(db,
+    "SELECT id, parent, position, title, scheduled, deadline, contents FROM entry ORDER BY parent, position", {});
+  tags : Array<TagRow> <- sqlite.all(db, "SELECT entry, name FROM tag ORDER BY entry, position", {});
+  properties : Array<PropertyRow> <- sqlite.all(db,
+    "SELECT entry, name, value FROM property ORDER BY entry, rowid", {});
+  changes : Array<ChangeRow> <- sqlite.all(db,
+    "SELECT entry, at, state FROM state_change ORDER BY entry, position", {});
+  ok(build({
+    children: Array.groupBy(rows, r -> r.parent),
+    tagsOf: Array.groupBy(tags, r -> r.entry),
+    propertiesOf: Array.groupBy(properties, r -> r.entry),
+    changesOf: Array.groupBy(changes, r -> r.entry)
+  }, None))
+}
+
+-- The entries under `parent`, from the rows grouped by the entry they belong
+-- to. `let rec` is a top-level declaration (design.md#let-rec), so the
+-- groups travel as a parameter.
+let rec build = (rows, parent) -> Array.map(Map.get(rows.children, parent, {}), row -> {
+  title: row.title,
+  scheduled: row.scheduled,
+  deadline: row.deadline,
+  tags: Array.map(Map.get(rows.tagsOf, row.id, {}), r -> r.name),
+  properties: Array.map(Map.get(rows.propertiesOf, row.id, {}), r -> { name: r.name, value: r.value }),
+  contents: row.contents,
+  history: Array.map(Map.get(rows.changesOf, row.id, {}), r -> { at: r.at, state: r.state }),
+  children: build(rows, Some { value: row.id })
+})
+
+-- ---------------------------------------------------------------------------
+-- Tests. These need a file, so they provide the real sqlite and os layers
+-- and are not deterministic by type (design.md#determinism-by-type); the app
+-- needs no store in its tests at all, because its commands are data.
+
+-- A property holds for every value the generator derived from the parameter
+-- types gives, and a failure is shrunk to a smallest case. The generator for
+-- IsoDate and StateName comes from their refinements, so every generated tree
+-- is one the store must accept. effect-smos tests five hand-built trees; this
+-- is Effect's Schema-derived Arbitrary with fast-check, without a schema value.
+property "save then load gives the same tree" = (tree: Array<Entry>) -> {
+  use dir <- os.tempDir("tasks-");
+  let path = dir ++ "/tasks.db";
+  provide { store: sqliteStore(path) } in {
+    store.save(tree);
+    loaded <- store.load();
+    expect(loaded == tree)
+  }
+}
+
+test "a store that was never written is empty, and reading it creates nothing" = {
+  use dir <- os.tempDir("tasks-");
+  let path = dir ++ "/tasks.db";
+  loaded <- provide { store: sqliteStore(path) } in store.load();
+  exists <- os.exists(path);
+  expect(loaded == [] and not exists)
+}
+
+test "a day that is not a calendar day fails the read" = {
+  use dir <- os.tempDir("tasks-");
+  let path = dir ++ "/tasks.db";
+  withDb(path, db -> sqlite.run(db,
+    "INSERT INTO entry (id, parent, position, title, scheduled) VALUES (1, NULL, 0, 'x', '2026-02-30')", {}));
+  result <- Effect.either(provide { store: sqliteStore(path) } in store.load());
+  expect(match result { Left { value: ReadFailed } -> true, _ -> false })
+}

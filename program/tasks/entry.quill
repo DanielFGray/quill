@@ -1,0 +1,257 @@
+-- showcase: blocked
+-- The entry tree: what a task store holds. A port of effect-smos src/entry.ts.
+--
+-- Pure data and pure functions. Nothing here reads a clock, a file or a
+-- database.
+--
+-- The TypeScript version checks a date with isIsoDate at three places (update,
+-- capture parsing, and again in the store before a write). Here IsoDate is a
+-- refined type: a string becomes an IsoDate only through IsoDate.check, so an
+-- Entry cannot hold a bad day and the store has nothing to re-check.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
+-- predicates, D3 module-owned facts, D6 tuples, D14 remainder and string
+-- ordering.
+
+
+-- `YYYY-MM-DD` naming a real calendar day, leap years included (D2).
+pub type IsoDate = string where s -> isCalendarDay(s)
+
+-- A UTC instant as the clock writes it, `2026-10-11T17:40:04.522Z`.
+pub alias Instant = string
+
+-- A state name of any spelling. Empty is not a state, as the store's
+-- `check (state <> '')` says.
+pub type StateName = string where s -> String.length(s) >= 1
+
+-- One recorded move into a state, at the instant it happened.
+pub type StateChange = { at: Instant, state: StateName }
+
+-- A property keeps its insertion order, as the store's rowid order does.
+pub type Property = { name: string, value: string }
+
+pub type Entry = {
+  title: string,
+  scheduled: Option<IsoDate>,
+  deadline: Option<IsoDate>,
+  tags: Array<string>,
+  properties: Array<Property>,
+  contents: string,
+  -- Every state change, oldest first. The current state is the last one.
+  history: Array<StateChange>,
+  children: Array<Entry>
+}
+
+-- An entry with every optional field empty, so callers state only what
+-- differs with a record update: `{ ...blank("x"), tags: ["work"] }`.
+pub blank = title -> {
+  title,
+  scheduled: None,
+  deadline: None,
+  tags: [],
+  properties: [],
+  contents: "",
+  history: [],
+  children: []
+}
+
+-- The state now in force: the last recorded change.
+state : (e: Entry) -> Option<StateName>
+pub state = e -> Array.last(e.history) |> Option.map(change -> change.state)
+
+-- The states that mean finished. State names are free, so this is a
+-- convention the caller owns. Matched without regard to case.
+pub doneStates = ["DONE", "CANCELLED", "FAILED"]
+
+pub isDone = (e, done) -> match state(e) {
+  Some { value: current } -> Array.contains(done, String.toUpper(current)),
+  None -> false
+}
+
+-- A `next` candidate: a state that is not terminal. An entry never given a
+-- state is a heading, not a task.
+pub isActionable = (e, done) -> Option.isSome(state(e)) and not isDone(e, done)
+
+-- Record a move into `to` at `at`, keeping the earlier history.
+pub withState = (e, to, at) -> { ...e, history: [...e.history, { at, state: to }] }
+
+-- An entry's place in the tree: the child indices from the root, so [2, 0] is
+-- the first child of the third root. The TypeScript version addresses an entry
+-- by object identity (indexOf), which needs the view to hold the very object
+-- the tree holds. A value has no identity here, and a path says the same thing
+-- without one.
+pub type Path = Array<int>
+
+-- `at` reaches an entry of `tree`. Only this module states it: locate and
+-- check give a path with the fact, and replace and removeAt require it. So a
+-- command never meets a path that reaches nothing, and the TypeScript
+-- NoSuchEntry error has no case left. A path read before a change carries the
+-- fact for the old tree only, so it is checked again (`check`) against the
+-- new one.
+fact within(tree, at)
+
+pub type Located<t> = { at: Path where p -> within(t, p), entry: Entry }
+
+-- Every entry with its path, parents before their children.
+assume locate : (tree: Array<Entry>) -> Array<Located<tree>>
+locate = tree -> locateUnder([], tree)
+
+-- The path again, with the fact for this tree, if it still reaches an entry.
+assume check : (tree: Array<Entry>, at: Path) -> Option<Located<tree>>
+check = (tree, at) -> entryAt(tree, at) |> Option.map(entry -> { at, entry })
+
+-- The tree with the entry at `at` replaced by `change(entry)`. Only the path
+-- to it is rebuilt.
+replace : (tree: Array<Entry>, at: Path, change: Entry -> Entry) -> Array<Entry> requires within(tree, at)
+pub replace = (tree, at, change) -> rebuild(tree, at, e -> [change(e)])
+
+-- The tree without the entry at `at`; its children go with it.
+removeAt : (tree: Array<Entry>, at: Path) -> Array<Entry> requires within(tree, at)
+pub removeAt = (tree, at) -> rebuild(tree, at, ignored -> [])
+
+let rec locateUnder = (prefix, entries) -> Array.flatMapIndexed(entries, (i, e) -> {
+  let at = [...prefix, i];
+  [{ at, entry: e }, ...locateUnder(at, e.children)]
+})
+
+let rec entryAt = (entries, at) -> match at {
+  [] -> None,
+  [i] -> Array.get(entries, i),
+  [i, ...rest] -> Array.get(entries, i) |> Option.flatMap(e -> entryAt(e.children, rest))
+}
+
+-- Replace the entry at `at` with the entries `with` gives: one to edit it,
+-- none to remove it. A path that reaches nothing is unreachable here, because
+-- within(tree, at) is required by every caller.
+let rec rebuild = (entries, at, with) -> match (at, Array.get(entries, Array.head(at) |> Option.getOrElse(-1))) {
+  ([i], Some { value: e }) -> Array.splice(entries, i, 1, with(e)),
+  ([i, ...rest], Some { value: parent }) ->
+    Array.splice(entries, i, 1, [{ ...parent, children: rebuild(parent.children, rest, with) }]),
+  _ -> unreachable("within(tree, at) holds, so every index of at is in range")
+}
+
+-- ---------------------------------------------------------------------------
+-- Calendar days
+
+pub isCalendarDay = s -> match String.split(s, "-") {
+  [y, m, d] ->
+    String.length(y) == 4 and String.length(m) == 2 and String.length(d) == 2 and
+    (match (Int.parse(y), Int.parse(m), Int.parse(d)) {
+      (Some { value: year }, Some { value: month }, Some { value: day }) ->
+        month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month),
+      _ -> false
+    }),
+  _ -> false
+}
+
+-- The calendar day an instant falls on in `zone`. A day is local, the date a
+-- person plans for; a history stamp is a UTC instant. The zone is a
+-- parameter: effect-smos reads the host zone inside isoDate, so its tests
+-- give a different "today" on a machine east of UTC+6.
+isoDate : (ms: int, zone: Zone) -> IsoDate
+pub isoDate = (ms, zone) -> {
+  let local = Date.inZone(ms, zone);
+  format(local.year, local.month, local.day)
+}
+
+-- An instant as a history stamp: ISO-8601, UTC, milliseconds included.
+instant : (ms: int) -> Instant
+pub instant = ms -> Date.toIsoString(ms)
+
+-- The day `by` days after `day`; a negative `by` counts backwards. The
+-- arithmetic runs on UTC days so a zone that skips midnight cannot shift it.
+addDays : (day: IsoDate, by: int) -> IsoDate
+pub addDays = (day, by) -> {
+  let moved = Date.addDays(Date.utcDay(day), by);
+  format(moved.year, moved.month, moved.day)
+}
+
+-- A formatted day is a calendar day by construction, but the checker cannot
+-- see that through string formatting, so it is checked.
+format = (year, month, day) ->
+  IsoDate.check(show(year) ++ "-" ++ pad2(month) ++ "-" ++ pad2(day))
+    |> Option.getOrPanic("format builds a calendar day")
+
+pad2 = n -> String.padStart(show(n), 2, "0")
+
+daysInMonth = (year, month) ->
+  if month == 2 then (if isLeap(year) then 29 else 28)
+  else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
+
+isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+-- ---------------------------------------------------------------------------
+-- Tests, ported from effect-smos test/entry.test.ts.
+
+t1 = "2026-10-11T17:40:04.522Z"
+t2 = "2026-10-11T17:40:18.177Z"
+
+stated = (title, name) -> withState(blank(title), name, t1)
+
+test "an entry with no history has no state" = {
+  let e = blank("a heading");
+  expect(state(e) == None and not isDone(e, doneStates) and not isActionable(e, doneStates))
+}
+
+test "the current state is the last recorded change" = {
+  let e = withState(withState(blank("a"), "TODO", t1), "STARTED", t2);
+  expect(state(e) == Some { value: "STARTED" }
+    and e.history == [{ at: t1, state: "TODO" }, { at: t2, state: "STARTED" }])
+}
+
+test "withState records the change and keeps every other field" = {
+  let before = { ...blank("a"), tags: ["work"] };
+  expect(withState(before, "TODO", t1) == { ...before, history: [{ at: t1, state: "TODO" }] })
+}
+
+test "state names are free, and only the done set is terminal" = {
+  let done = name -> isDone(stated("a", name), doneStates);
+  expect(done("DONE") and done("CANCELLED") and done("FAILED")
+    and not done("TODO") and not done("WAITING") and not done("sandwich")
+    and isActionable(stated("a", "sandwich"), doneStates)
+    and not isActionable(stated("a", "DONE"), doneStates))
+}
+
+test "terminal is a convention the caller owns, matched without regard to case" = {
+  expect(isDone(stated("a", "done"), doneStates)
+    and isDone(stated("a", "Cancelled"), doneStates)
+    and isDone(stated("a", "BLOCKED"), ["BLOCKED"])
+    and not isDone(stated("a", "DONE"), ["BLOCKED"]))
+}
+
+test "locate walks parents before children, and each path reaches its entry" = {
+  let tree = [
+    { ...blank("project"), children: [blank("step"), blank("step")] },
+    blank("another")
+  ];
+  let found = locate(tree);
+  expect(Array.map(found, f -> f.at) == [[0], [0, 0], [0, 1], [1]]
+    and Array.map(found, f -> f.entry.title) == ["project", "step", "step", "another"])
+}
+
+test "check finds a path again only while it still reaches an entry" = {
+  let tree = [{ ...blank("project"), children: [blank("step")] }];
+  expect((check(tree, [0, 0]) |> Option.map(f -> f.entry.title)) == Some { value: "step" }
+    and check(tree, [0, 1]) == None
+    and check(removeAt(tree, [0]), [0, 0]) == None)
+}
+
+test "a calendar date is a real day, not just three numbers" = {
+  expect(isCalendarDay("2028-02-29") and not isCalendarDay("2027-02-29")
+    and not isCalendarDay("2026-02-30") and not isCalendarDay("2026-13-01")
+    and not isCalendarDay("11/1") and not isCalendarDay("2026-1-1"))
+}
+
+-- effect-smos builds its instants from a local Date so the test holds in
+-- every zone. Here the zone is an argument, so the test names it.
+test "isoDate names the calendar day an instant falls on in a zone" = {
+  -- 2026-10-05T13:45:00Z and 2026-01-01T00:00:00Z.
+  expect(isoDate(1791207900000, Zone.utc) == "2026-10-05" and isoDate(1767225600000, Zone.utc) == "2026-01-01")
+}
+
+test "addDays rolls over months, years and leap days" = {
+  expect(addDays("2026-10-11", 0) == "2026-10-11" and addDays("2026-10-11", 7) == "2026-10-18"
+    and addDays("2026-10-31", 1) == "2026-11-01" and addDays("2026-12-31", 1) == "2027-01-01"
+    and addDays("2028-02-28", 1) == "2028-02-29" and addDays("2026-03-01", -1) == "2026-02-28"
+    and addDays("2026-01-01", -1) == "2025-12-31")
+}

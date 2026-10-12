@@ -104,9 +104,9 @@ notifyCommenters = (postId, commentAuthor) -> {
 -- Wiring. A request provides its session; the process provides the stores.
 
 -- The HTTP router (out of scope here) calls handle with the session cookie.
-pub handle = (sessionId, route) -> provide { signedIn(sessionId) } in route
+pub handle = (sessionId, route) -> provide { session: signedIn(sessionId) } in route
 
-main = provide { postgresStores, postgres("postgres://localhost/app") } in ok(())
+main = provide { postgresStores, sql: postgres("postgres://localhost/app") } in ok(())
 
 -- ---------------------------------------------------------------------------
 -- Tests. Every service is in memory, so these are deterministic and need no
@@ -140,20 +140,20 @@ recording = () -> {
 
 test "a private post is hidden from other members" = {
   out <- recording();
-  provide { memoryStores(fixture), signedInAs(bo), out.layer } in listPosts(None);
+  provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in listPosts(None);
   expect(Array.map(Ref.get(out.replies), rows -> Array.map(rows, p -> p.id)) == [[PostId { value: 1 }]])
 }
 
 test "editing another member's post is not found" = {
   out <- recording();
-  result <- provide { memoryStores(fixture), signedInAs(bo), out.layer } in
+  result <- provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in
     Effect.either(editPost(PostId { value: 1 }, { body: "mine now", privacy: Public }));
   expect(result == Left(PostNotFound { id: PostId { value: 1 } }))
 }
 
 test "a reader who lost access gets no email" = {
   out <- recording();
-  provide { memoryStores(fixture), out.layer } in notifyCommenters(PostId { value: 2 }, ana.id);
+  provide { stores: memoryStores(fixture), fakes: out.layer } in notifyCommenters(PostId { value: 2 }, ana.id);
   expect(Ref.get(out.sent) == [])
 }
 
@@ -177,5 +177,5 @@ rejects "only ./schema builds a Viewer" {
   (id) -> Viewer { id, role: Admin, session: "" }
 }
 rejects "postStore states schema's facts, so only schema's layers supply it" {
-  provide { ok({ postStore: { select: (viewer, filter) -> [], insert: (viewer, values) -> values } }) } in listPosts(None)
+  provide { forged: ok({ postStore: { select: (viewer, filter) -> [], insert: (viewer, values) -> values } }) } in listPosts(None)
 }

@@ -88,7 +88,7 @@ string-keyed Context) and some of its good design.
 ### Target programs measure the language
 
 The goal is a language that matches Effect 4 in semantics and performance, so that
-Effect-TS in the playground can be replaced with Quill. Four programs measure it:
+Effect-TS in the playground can be replaced with Quill. Five programs measure it:
 
 1. **The playground** (TypeScript with Effect 4). Its Effect surface by call sites:
    Schema about 250, Predicate about 37, Option and Result about 50, Layer, Context and
@@ -107,6 +107,12 @@ Effect-TS in the playground can be replaced with Quill. Four programs measure it
    bounds), mutation through Ref, and array loops whose indexes must be proved. Its general algorithms are [supplied in the standard
    library](#stdlib-supplies-compiler-algorithms). The Go compiler stays the first
    stage of the bootstrap ([the compiler is in Go](#compiler-in-go)).
+5. **An interactive terminal program.** `program/tasks` ports effect-smos, a task
+   manager on Effect 4, Solid and opentui: an entry tree in SQLite, a clock, a
+   keyboard-driven UI in the Elm style, and its tests. It measures services and
+   layers at an application's edge, [markup](#markup) and the UI libraries,
+   and facts that make a command unable to miss. `program/tasks/DEFECTS.md`
+   lists what it cannot yet express.
 
 <a id="webgl-validates-ffi"></a>
 

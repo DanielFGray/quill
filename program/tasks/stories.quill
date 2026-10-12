@@ -1,0 +1,174 @@
+-- showcase: blocked
+-- The review loop's tests, ported from effect-smos test/ui.test.ts as story
+-- tests in foldkit's sense: a model, a run of messages, then what the model,
+-- the commands and the screen say.
+--
+-- effect-smos drives a mock terminal over a temporary database, sleeps 50 ms
+-- after each key, and polls up to 25 frames for one that holds. Here each
+-- story is a fold over the pure `update`: no terminal, no file, no sleep,
+-- and the clock is the `at` on each key. So a capture of `@tomorrow` is
+-- checked against the exact day, where effect-smos can only check its shape
+-- and that it is not the fixture's day.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
+-- predicates, D3 module-owned facts, D6 tuples, D7 puns in payloads and
+-- patterns, D10 the UI libraries. Also what each module it imports is blocked
+-- on.
+
+import "./entry.quill" { Entry, blank, withState, locate }
+import "./commands.quill" { remove }
+import "./app.quill" { Model, Message, Step, Pressed, SaveFailed, Command, Save, Exit, ListScreen, start, update, view }
+import "quill/fold/terminal" { Key, lines }
+
+-- 2026-10-11T17:40:04.522Z
+t1 = 1791740404522
+
+todo = { ...withState(blank("write the report"), "TODO", "2026-10-11T17:40:04.522Z"), scheduled: Some { value: "2026-10-15" } }
+loose = blank("buy milk")
+finished = withState(blank("file taxes"), "DONE", "2026-10-11T17:40:04.522Z")
+
+-- Fold messages through update, keeping every command in order.
+story : (model: Model, messages: Array<Message>) -> Step
+story = (model, messages) -> Array.fold(messages, { model, commands: [] }, (sofar, message) -> {
+  let step = update(sofar.model, message);
+  { model: step.model, commands: [...sofar.commands, ...step.commands] }
+})
+
+press = name -> Pressed { key: { name, sequence: name, shift: false, ctrl: false, meta: false }, at: t1 }
+shifted = name -> Pressed { key: { name, sequence: String.toUpper(name), shift: true, ctrl: false, meta: false }, at: t1 }
+typed = text -> Array.map(String.chars(text), c -> press(c))
+-- Clear a prefilled prompt before typing over it.
+erase = count -> Array.map(Array.range(0, count), ignored -> press("backspace"))
+
+-- The screen as 80 by 14 lines of text, and the line the selection is on.
+screen = model -> lines(view(model), 80, 14)
+selected = model -> Array.find(screen(model), line -> String.startsWith(line, ">")) |> Option.getOrElse("")
+
+-- The tree the last Save command wrote, which is what the store would hold.
+saved = commands -> Array.findLast(commands, c -> match c { Save -> true, _ -> false })
+  |> Option.map(c -> match c { Save { tree } -> tree, _ -> [] })
+
+begin = entries -> start(entries, t1, Zone.utc, 14)
+
+test "the first frame names the screen and shows the tree" = {
+  let shown = screen(begin([todo, loose]));
+  expect(Array.contains(shown, "all tasks  2026-10-11")
+    and Array.any(shown, l -> String.contains(l, "TODO     write the report  @2026-10-15"))
+    and String.contains(selected(begin([todo, loose])), "write the report"))
+}
+
+test "j and k move the selection, and neither end can be left" = {
+  let at = keys -> selected(story(begin([todo, loose]), Array.map(keys, press)).model);
+  expect(String.contains(at(["j"]), "buy milk")
+    and String.contains(at(["j", "j"]), "buy milk")
+    and String.contains(at(["j", "k", "k"]), "write the report"))
+}
+
+test "d marks the selected entry done and saves the tree" = {
+  let after = story(begin([todo]), [press("d")]);
+  expect((saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> Array.last(e.history))))
+    == Some { value: [Some { value: { at: "2026-10-11T17:40:04.522Z", state: "DONE" } }] })
+}
+
+test "c captures a line through the prompt, and tomorrow is the next day" = {
+  let after = story(begin([todo]), [press("c"), ...typed("buy milk @tomorrow #errand"), press("return")]);
+  let captured = saved(after.commands) |> Option.flatMap(tree -> Array.find(tree, e -> e.title == "buy milk"));
+  expect((captured |> Option.map(e -> (e.scheduled, e.tags)))
+    == Some { value: (Some { value: "2026-10-12" }, ["errand"]) })
+}
+
+test "escape closes the prompt without capturing" = {
+  let after = story(begin([todo]), [press("c"), ...typed("half a line"), press("escape")]);
+  expect(after.commands == [] and not Array.any(screen(after.model), l -> String.contains(l, "half a line")))
+}
+
+test "a bad date in a prompt is refused and nothing is saved" = {
+  let after = story(begin([todo]), [press("e"), press("j"), press("j"), press("e"), ...erase(10), ...typed("2026-02-30"), press("return")]);
+  expect(after.commands == [] and after.model.message == Some { value: "scheduled is not a date: 2026-02-30" })
+}
+
+test "s snoozes the selected entry to the day after its scheduled day" = {
+  let after = story(begin([todo]), [press("s")]);
+  expect((saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> e.scheduled)))
+    == Some { value: [Some { value: "2026-10-16" }] })
+}
+
+test "n jumps to the next actionable entry" = {
+  let before = begin([finished, todo]);
+  expect(String.contains(selected(before), "file taxes")
+    and String.contains(selected(story(before, [press("n")]).model), "write the report"))
+}
+
+test "a toggles to the agenda and back" = {
+  let once = story(begin([todo]), [press("a")]).model;
+  let twice = story(once, [press("a")]).model;
+  expect(Array.contains(screen(once), "agenda  2026-10-11") and Array.contains(screen(twice), "all tasks  2026-10-11"))
+}
+
+test "t opens the state prompt prefilled, and the entry lands in the new state" = {
+  let prompted = story(begin([todo]), [press("t")]).model;
+  let after = story(prompted, [...erase(4), ...typed("WAITING"), press("return")]);
+  expect(Array.contains(screen(prompted), "state> TODO_")
+    and (saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> Array.map(e.history, c -> c.state))))
+      == Some { value: [["TODO", "WAITING"]] })
+}
+
+test "e opens the detail screen, and an edit there is saved" = {
+  let opened = story(begin([todo]), [press("e")]).model;
+  let prompted = story(opened, [press("j"), press("j"), press("e")]).model;
+  let after = story(prompted, [...erase(10), ...typed("2026-12-01"), press("return")]);
+  expect(Array.any(screen(opened), l -> String.contains(l, "title     write the report"))
+    and Array.any(screen(opened), l -> String.contains(l, "Esc back"))
+    and Array.contains(screen(prompted), "scheduled> 2026-10-15_")
+    and Array.any(screen(after.model), l -> String.contains(l, "scheduled 2026-12-01"))
+    and (saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> e.scheduled)))
+      == Some { value: [Some { value: "2026-12-01" }] })
+}
+
+test "the detail screen adds a property through two prompts" = {
+  let named = story(begin([todo]), [press("e"), ...Array.map(Array.range(0, 5), ignored -> press("j")),
+    press("e"), ...typed("client"), press("return")]).model;
+  let after = story(named, [...typed("Acme Corp"), press("return")]);
+  expect(Array.contains(screen(named), "value> _")
+    and (saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> e.properties)))
+      == Some { value: [[{ name: "client", value: "Acme Corp" }]] })
+}
+
+test "the body screen inserts a line and keeps the rest" = {
+  let notes = withState({ ...blank("notes"), contents: "line one\nline two" }, "TODO", "2026-10-11T17:40:04.522Z");
+  let body = story(begin([notes]), [press("e"), ...Array.map(Array.range(0, 6), ignored -> press("j")), press("e")]).model;
+  let after = story(body, [press("return"), ...typed("line three"), press("return")]);
+  expect(Array.contains(screen(body), "body  notes")
+    and (saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> e.contents)))
+      == Some { value: ["line one\nline three\nline two"] })
+}
+
+test "C captures a child under the selected entry" = {
+  let after = story(begin([todo]), [shifted("c"), ...typed("outline"), press("return")]);
+  expect((saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> Array.map(e.children, c -> c.title))))
+    == Some { value: [["outline"]] })
+}
+
+test "x deletes the selected entry and says what it took" = {
+  let after = story(begin([todo, loose]), [press("x")]);
+  expect((saved(after.commands) |> Option.map(tree -> Array.map(tree, e -> e.title))) == Some { value: ["buy milk"] }
+    and after.model.message == Some { value: "deleted write the report" })
+}
+
+test "a failed save is said on screen, and the tree stays changed" = {
+  let after = story(begin([todo]), [press("d"), SaveFailed { cause: "disk full" }]);
+  expect(Array.contains(screen(after.model), "save failed: disk full")
+    and Array.any(screen(after.model), l -> String.contains(l, "DONE")))
+}
+
+test "escape walks back from detail to list, and q exits" = {
+  let after = story(begin([todo]), [press("e"), press("escape"), press("q")]);
+  expect(after.model.screen == ListScreen and after.commands == [Exit])
+}
+
+-- A path read from one tree is refused by a command on another
+-- (entry.quill's within). After `remove`, the old path may name a different
+-- entry or none, so it must be checked again.
+rejects "within(tree, at)" {
+  (tree, other) -> Array.map(locate(tree), found -> remove(other, found.at))
+}

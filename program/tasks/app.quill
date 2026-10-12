@@ -1,0 +1,419 @@
+-- showcase: blocked
+-- The one interface: a review list on the terminal, one key per transition.
+-- A port of effect-smos src/app.tsx, written in the Elm style of foldkit
+-- (https://github.com/foldkit/foldkit) on the userland library quill/fold
+-- (design.md#markup-two-libraries).
+--
+--   Model     every piece of screen state, as one value
+--   Message   what happened: a key press, a resize, a failed save
+--   update    (Model, Message) -> { model, commands }, pure
+--   Command   what to do outside: save the tree, exit. Data, not an Effect,
+--             so a test compares commands with ==, and `run` is the one place
+--             a command touches a service
+--   view      Model -> Node<Message>, in markup
+--
+-- What the TypeScript versions cannot do:
+--
+-- * effect-smos keeps its state in Solid signals inside the component. Its
+--   tests render to a mock terminal, sleep 50 ms after each key, and poll
+--   frames until one holds. Here a test folds messages through `update` and
+--   reads the model, the commands, and the rendered lines, with no terminal,
+--   no clock and no sleep.
+-- * foldkit views take `h: HtmlBuilder<Message>` and use builder calls, not
+--   JSX, because TypeScript types every JSX element as JSX.Element and erases
+--   the message type. Markup here is desugared before checking
+--   (design.md#markup), so `view` is markup and its type is Node<Message>.
+-- * A key press carries the instant the terminal read it. update needs the
+--   time for a history stamp and for "today", and reads it from the message,
+--   so update stays pure where effect-smos reads the Clock in each command.
+--
+-- Blocked on (DEFECTS.md): D1 the standard library, D3 module-owned facts, D6
+-- tuples, D7 puns in payloads and patterns, D8 `() ->`, D9 markup, D10 the UI
+-- libraries, D13 label shorthand in rows, D14 remainder and string ordering.
+
+import "./entry.quill" {
+  Entry, IsoDate, Instant, StateName, Path, Property, within,
+  isoDate, instant, locate, check, doneStates
+}
+import "./commands.quill" {
+  Edit, Title, Scheduled, Deadline, Tags, Properties, Contents,
+  capture, parseCapture, setState, doneState, snooze, edit, remove, next
+}
+import "./view.quill" {
+  Mode, List, Agenda, Field,
+  TitleField, StateField, ScheduledField, DeadlineField, TagsField, PropertyField,
+  NewProperty, BodyField,
+  rows, header, detailRows, listLegend, detailLegend, bodyLegend
+}
+import "./store.quill" { store }
+import "quill/fold" { Program, Node }
+import "quill/fold/terminal" { Key, terminal, keys, resizes, box, text }
+
+pub type Message =
+  -- `at` is when the terminal read the key, in milliseconds since the epoch.
+  | Pressed { key: Key, at: int }
+  | Resized { height: int }
+  | SaveFailed { cause: string }
+
+pub type Command = | Save { tree: Array<Entry> } | Exit
+
+pub type Screen = | ListScreen | AgendaScreen | DetailScreen | BodyScreen
+
+-- What a prompt writes when Enter commits it.
+type PromptKind =
+  | CaptureRoot
+  | CaptureChild
+  | SetState
+  | EditTitle
+  | EditScheduled
+  | EditDeadline
+  | EditTags
+  | PropertyName
+  | PropertyValue { name: string }
+  | LineEdit
+  | LineNew
+
+type Prompt = { kind: PromptKind, label: string, text: string }
+
+-- Where one screen's selection and its first visible line are.
+type Cursor = { selected: int, top: int }
+
+pub type Model = {
+  entries: Array<Entry>,
+  screen: Screen,
+  list: Cursor,
+  agenda: Cursor,
+  detail: Cursor,
+  body: Cursor,
+  -- The entry the detail and body screens are open on. It is a plain Path:
+  -- a change can remove the entry, so each use checks it against the tree.
+  open: Path,
+  -- Where Escape returns from the detail screen.
+  returnTo: Mode,
+  prompt: Option<Prompt>,
+  message: Option<string>,
+  -- The day of the last message in `zone`, for the header and for capture's
+  -- `today`.
+  today: IsoDate,
+  zone: Zone,
+  -- Terminal rows; the header and the legend take two of them.
+  height: int
+}
+
+pub type Step = { model: Model, commands: Array<Command> }
+
+-- The whole program, for main.quill to run.
+program : (entries: Array<Entry>, at: int, zone: Zone, height: int) -> Program<Model, Message, Command>
+pub program = (entries, at, zone, height) -> {
+  init: { model: start(entries, at, zone, height), commands: [] },
+  update,
+  view,
+  run,
+  subscriptions: ignored -> [keys((key, at) -> Pressed { key, at }), resizes(height -> Resized { height })]
+}
+
+start : (entries: Array<Entry>, at: int, zone: Zone, height: int) -> Model
+pub start = (entries, at, zone, height) -> {
+  entries,
+  screen: ListScreen,
+  list: home, agenda: home, detail: home, body: home,
+  open: [],
+  returnTo: List,
+  prompt: None,
+  message: None,
+  today: isoDate(at, zone),
+  zone,
+  height
+}
+
+home = { selected: 0, top: 0 }
+
+-- ---------------------------------------------------------------------------
+-- update: one message in, the next model and its commands out.
+
+update : (model: Model, message: Message) -> Step
+pub update = (model, message) -> match message {
+  Resized { height } -> stay(clampAll({ ...model, height })),
+  SaveFailed { cause } -> stay(say(model, "save failed: " ++ cause)),
+  Pressed { key, at } -> {
+    let dated = { ...model, today: isoDate(at, model.zone) };
+    match model.prompt {
+      Some { value: prompt } -> promptKey(dated, prompt, key, instant(at)),
+      None -> screenKey({ ...dated, message: None }, key, instant(at))
+    }
+  }
+}
+
+-- Run one command. The only place update's decisions reach a service. A
+-- command that has something to report answers with a message.
+run : (command: Command) -> Effect<{ store, terminal }, never, Option<Message>>
+pub run = command -> match command {
+  Save { tree } -> store.save(tree)
+    |> Effect.map(() -> None)
+    |> Effect.catchAll(e -> ok(Some { value: SaveFailed { cause: show(e) } })),
+  Exit -> Effect.map(terminal.close(), () -> None)
+}
+
+screenKey = (model, key, stamp) -> {
+  let s = model.screen;
+  let target = targetOf(model);
+  match key.name {
+    "j" | "down" -> stay(moveTo(model, s, cursorOf(model, s).selected + 1)),
+    "k" | "up" -> stay(moveTo(model, s, cursorOf(model, s).selected - 1)),
+    "a" -> stay(match s {
+      ListScreen -> { ...model, screen: AgendaScreen },
+      AgendaScreen -> { ...model, screen: ListScreen },
+      _ -> model
+    }),
+    "n" -> stay(match s { ListScreen | AgendaScreen -> jumpToNext(model), _ -> model }),
+    "e" | "return" -> stay(match s {
+      ListScreen | AgendaScreen -> target |> Option.map(at -> openDetail(model, at)) |> Option.getOrElse(model),
+      DetailScreen -> editField(model, Array.get(fieldRows(model), model.detail.selected) |> Option.map(r -> r.field)),
+      BodyScreen -> if key.name == "return"
+        then ask(model, LineNew, "line> ", "")
+        else ask(model, LineEdit, "line> ", Array.get(bodyLines(model), model.body.selected) |> Option.getOrElse(""))
+    }),
+    -- The parser reports letters in lower case and carries case on `shift`,
+    -- so `C`, capture under this one, is the same key.
+    "c" -> stay(if not key.shift then ask(model, CaptureRoot, "capture> ", "")
+      else if Option.isSome(target) then ask(model, CaptureChild, "capture> ", "")
+      else model),
+    "t" -> stay(match target {
+      Some { value: found } -> ask(model, SetState, "state> ", stateText(found.entry)),
+      None -> model
+    }),
+    "d" -> onTarget(model, target, found -> setState(model.entries, found.at, doneState, stamp)),
+    "s" -> onTarget(model, target, found -> snooze(model.entries, found.at, model.today)),
+    "x" -> match (s, target) {
+      (BodyScreen, Some { value: found }) ->
+        change(model, edit(model.entries, found.at, Contents { value: String.join(
+          Array.removeAt(bodyLines(model), model.body.selected), "\n") })),
+      (_, Some { value: found }) -> {
+        let removed = change(model, remove(model.entries, found.at));
+        let back = if s == DetailScreen then { ...removed.model, screen: screenOf(model.returnTo) } else removed.model;
+        { ...removed, model: say(back, "deleted " ++ found.entry.title) }
+      },
+      _ -> stay(model)
+    },
+    "escape" -> match s {
+      DetailScreen -> stay({ ...model, screen: screenOf(model.returnTo) }),
+      BodyScreen -> stay({ ...model, screen: DetailScreen }),
+      _ -> { model, commands: [Exit] }
+    },
+    "q" -> { model, commands: [Exit] },
+    _ -> stay(model)
+  }
+}
+
+promptKey = (model, prompt, key, stamp) -> match key.name {
+  "escape" -> stay({ ...model, prompt: None }),
+  "return" -> commit({ ...model, prompt: None }, prompt, stamp),
+  "backspace" -> stay(typing(model, prompt, String.dropEnd(prompt.text, 1))),
+  _ -> stay(if isPrintable(key) then typing(model, prompt, prompt.text ++ key.sequence) else model)
+}
+
+-- What Enter does with a prompt's text.
+commit = (model, prompt, stamp) -> {
+  let text = prompt.text;
+  let trimmed = String.trim(text);
+  let target = targetOf(model);
+  let field = change -> onTarget(model, target, found -> edit(model.entries, found.at, change));
+  match prompt.kind {
+    CaptureRoot | CaptureChild -> {
+      let init = parseCapture(text, model.today);
+      if init.entry.title == "" then stay(say(model, "capture needs a title"))
+      else if prompt.kind == CaptureRoot then change(model, capture(model.entries, init, None, stamp))
+      else onTarget(model, target, found ->
+        capture(model.entries, init, Some { value: found.at }, stamp))
+    },
+    SetState -> match StateName.check(trimmed) {
+      Some { value: name } -> onTarget(model, target, found -> setState(model.entries, found.at, name, stamp)),
+      None -> stay(say(model, "a state needs a name"))
+    },
+    EditTitle -> if trimmed == "" then stay(say(model, "a title needs words")) else field(Title { value: trimmed }),
+    EditScheduled -> day(model, "scheduled", trimmed, d -> field(Scheduled { value: d })),
+    EditDeadline -> day(model, "deadline", trimmed, d -> field(Deadline { value: d })),
+    EditTags -> field(Tags { value: String.words(text) }),
+    PropertyName -> match (trimmed, target) {
+      ("", _) | (_, None) -> stay(model),
+      (name, Some { value: found }) -> stay(ask(model, PropertyValue { name }, "value> ",
+        Array.find(found.entry.properties, p -> p.name == name) |> Option.map(p -> p.value) |> Option.getOrElse("")))
+    },
+    PropertyValue { name } -> onTarget(model, target, found ->
+      edit(model.entries, found.at, Properties { value: setProperty(found.entry.properties, name, text) })),
+    LineEdit -> field(Contents { value: String.join(
+      Array.setAt(bodyLines(model), model.body.selected, text), "\n") }),
+    LineNew -> {
+      let below = model.body.selected + 1;
+      let inserted = field(Contents { value: String.join(Array.insertAt(bodyLines(model), below, text), "\n") });
+      { ...inserted, model: moveTo(inserted.model, BodyScreen, below) }
+    }
+  }
+}
+
+-- An empty answer clears the day; anything else must be a calendar day. The
+-- prompt is the one place a typed string becomes an IsoDate. effect-smos finds
+-- a bad day inside its update command, and again in the store.
+day = (model, field, text, apply) ->
+  if text == "" then apply(None)
+  else match IsoDate.check(text) {
+    Some { value: d } -> apply(Some { value: d }),
+    None -> stay(say(model, field ++ " is not a date: " ++ text))
+  }
+
+-- An empty value deletes the property; a new name goes last.
+setProperty = (properties, name, value) ->
+  if value == "" then Array.filter(properties, p -> p.name != name)
+  else if Array.any(properties, p -> p.name == name)
+  then Array.map(properties, p -> if p.name == name then { name, value } else p)
+  else [...properties, { name, value }]
+
+-- Take a changed tree and save it. The screen shows the tree at once; a
+-- failed save comes back as SaveFailed and says so on screen.
+change = (model, tree) -> { model: clampAll({ ...model, entries: tree, message: None }), commands: [Save { tree }] }
+
+onTarget = (model, target, command) -> match target {
+  Some { value: found } -> change(model, command(found)),
+  None -> stay(model)
+}
+
+stay = model -> { model, commands: [] }
+
+say = (model, text) -> { ...model, message: Some { value: text } }
+
+ask = (model, kind, label, text) -> { ...model, prompt: Some { value: { kind, label, text } } }
+
+typing = (model, prompt, text) -> { ...model, prompt: Some { value: { ...prompt, text } } }
+
+-- ---------------------------------------------------------------------------
+-- Navigation
+
+-- The entry an action is addressed to, with within(model.entries, at). The
+-- list screens take it from the row under the selection; the detail screens
+-- check `open` again, because a change may have removed it.
+targetOf = model -> match model.screen {
+  DetailScreen | BodyScreen -> check(model.entries, model.open),
+  ListScreen -> selectedRow(model, List, model.list),
+  AgendaScreen -> selectedRow(model, Agenda, model.agenda)
+}
+
+selectedRow = (model, mode, cursor) -> Array.get(rows(model.entries, mode), cursor.selected)
+  |> Option.flatMap(row -> check(model.entries, row.at))
+
+openDetail = (model, found) -> {
+  ...model,
+  open: found.at,
+  detail: home,
+  body: home,
+  returnTo: if model.screen == AgendaScreen then Agenda else List,
+  screen: DetailScreen
+}
+
+jumpToNext = model -> match next(model.entries, doneStates)
+  |> Option.flatMap(found -> Array.findIndex(rows(model.entries, List), r -> r.at == found.at)) {
+  None -> say(model, "nothing is actionable"),
+  Some { value: index } -> moveTo({ ...model, screen: ListScreen }, ListScreen, index)
+}
+
+editField = (model, field) -> match field {
+  Some { value: TitleField { value } } -> ask(model, EditTitle, "title> ", value),
+  Some { value: StateField { value } } -> ask(model, SetState, "state> ", value),
+  Some { value: ScheduledField { value } } -> ask(model, EditScheduled, "scheduled> ", value |> Option.getOrElse("")),
+  Some { value: DeadlineField { value } } -> ask(model, EditDeadline, "deadline> ", value |> Option.getOrElse("")),
+  Some { value: TagsField { value } } -> ask(model, EditTags, "tags> ", String.join(value, " ")),
+  Some { value: PropertyField { name, value } } -> ask(model, PropertyValue { name }, "value> ", value),
+  Some { value: NewProperty } -> ask(model, PropertyName, "property name> ", ""),
+  Some { value: BodyField } -> { ...model, body: home, screen: BodyScreen },
+  _ -> model
+}
+
+-- Move a screen's selection, keeping it inside the list and the window.
+moveTo = (model, s, to) -> {
+  let index = clampIndex(to, Array.length(linesOf(model, s)));
+  let cursor = cursorOf(model, s);
+  let height = viewHeight(model);
+  let top = if index < cursor.top then index
+    else if index >= cursor.top + height then index - height + 1
+    else cursor.top;
+  withCursor(model, s, { selected: index, top: Int.max(0, top) })
+}
+
+-- After the tree changes, keep each selection inside its list. Keep the old
+-- top while the selection is still in the window, else the nearest top that
+-- shows it.
+clampAll = model -> Array.fold([ListScreen, AgendaScreen, DetailScreen, BodyScreen], model, (m, s) -> {
+  let cursor = cursorOf(m, s);
+  let index = clampIndex(cursor.selected, Array.length(linesOf(m, s)));
+  let lower = Int.max(0, index - viewHeight(m) + 1);
+  withCursor(m, s, { selected: index, top: Int.min(Int.max(cursor.top, lower), index) })
+})
+
+clampIndex = (to, length) -> Int.min(Int.max(to, 0), Int.max(length - 1, 0))
+
+pub cursorOf = (model, s) -> match s {
+  ListScreen -> model.list, AgendaScreen -> model.agenda, DetailScreen -> model.detail, BodyScreen -> model.body
+}
+
+withCursor = (model, s, cursor) -> match s {
+  ListScreen -> { ...model, list: cursor },
+  AgendaScreen -> { ...model, agenda: cursor },
+  DetailScreen -> { ...model, detail: cursor },
+  BodyScreen -> { ...model, body: cursor }
+}
+
+screenOf = mode -> match mode { List -> ListScreen, Agenda -> AgendaScreen }
+
+stateText = e -> Array.last(e.history) |> Option.map(change -> change.state) |> Option.getOrElse("")
+
+-- ---------------------------------------------------------------------------
+-- view. Lowercase tags are the terminal renderer's elements; text and holes
+-- follow JSX (design.md#markup). The view sends no message (keys arrive by
+-- subscription), so its type is Node<never>, which fits Node<Message>.
+
+view : (model: Model) -> Node<Message>
+pub view = model -> {
+  let s = model.screen;
+  let all = linesOf(model, s);
+  let cursor = cursorOf(model, s);
+  let top = Int.min(cursor.top, Int.max(0, Array.length(all) - 1));
+  <box flexDirection="column" width="100%" height="100%">
+    <text truncate>{headerLine(model)}</text>
+    {Array.mapIndexed(Array.slice(all, top, top + viewHeight(model)), (i, line) ->
+      <text truncate>{if top + i == cursor.selected then "> " else "  "}{line}</text>)}
+    {Option.map(note(model), line -> <text truncate>{line}</text>)}
+    <text truncate>{legendOf(s)}</text>
+  </box>
+}
+
+-- The lines of a screen, which is also what its selection indexes.
+pub linesOf = (model, s) -> match s {
+  ListScreen -> Array.map(rows(model.entries, List), r -> r.text),
+  AgendaScreen -> Array.map(rows(model.entries, Agenda), r -> r.text),
+  DetailScreen -> Array.map(fieldRows(model), r -> r.text),
+  BodyScreen -> bodyLines(model)
+}
+
+opened = model -> check(model.entries, model.open) |> Option.map(found -> found.entry)
+
+fieldRows = model -> opened(model) |> Option.map(detailRows) |> Option.getOrElse([])
+
+bodyLines = model -> opened(model) |> Option.map(e -> String.split(e.contents, "\n")) |> Option.getOrElse([])
+
+pub headerLine = model -> match model.screen {
+  DetailScreen -> opened(model) |> Option.map(e -> e.title) |> Option.getOrElse(""),
+  BodyScreen -> "body  " ++ (opened(model) |> Option.map(e -> e.title) |> Option.getOrElse("")),
+  ListScreen -> header(List, model.today),
+  AgendaScreen -> header(Agenda, model.today)
+}
+
+pub legendOf = s -> match s { DetailScreen -> detailLegend, BodyScreen -> bodyLegend, _ -> listLegend }
+
+-- The line under the rows: the prompt when one is open, else the message.
+pub note = model -> match model.prompt {
+  Some { value: p } -> Some { value: p.label ++ p.text ++ "_" },
+  None -> model.message
+}
+
+pub viewHeight = model -> Int.max(1, model.height - 2 - (if Option.isSome(note(model)) then 1 else 0))
+
+isPrintable = key -> not key.ctrl and not key.meta and String.length(key.sequence) == 1 and key.sequence >= " "
