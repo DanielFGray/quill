@@ -45,7 +45,13 @@ import foreign js global {
   },
   Int : {
     max: (a: int, b: int) -> int,
-    min: (a: int, b: int) -> int
+    min: (a: int, b: int) -> int,
+    -- A numeral is an optional minus, then decimal digits, then a value within
+    -- the safe-integer range (design.md#int-parse). fromNumeral reads the int a
+    -- numeral names, and its precondition is the checker's proof that the string
+    -- is one, so the runtime reads it without testing again.
+    isNumeral: string -> bool,
+    fromNumeral: (s: string) -> int requires Int.isNumeral(s)
   },
   -- Division and remainder follow JavaScript (the quotient truncates toward zero and
   -- the remainder takes the dividend's sign), and a zero divisor is refused because

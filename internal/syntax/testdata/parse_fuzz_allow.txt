@@ -1,9 +1,20 @@
 # Known parser diagnostic-localization findings, one key per line.
 #
-# A key is "<file>:<edit-line> <op> -> line <diag-line> (<production>)". The test
-# fails when a finding is not listed here, so a newly introduced far diagnostic is
-# a regression. It also fails on a listed key that no sampled edit produces, and names
-# that key, so a parser change that fixes a finding removes its line in the same commit.
+# A key is "<file> <op> <edit> -> (<production>) #<occurrence>": the corpus
+# file, the edit operation (delete, insert, swap), the edited token's text
+# (the deleted token, the inserted token, or the two swapped tokens), the
+# production of the far diagnostic, and the occurrence index of that construct
+# among identical pins in the file, in token order. No key holds a line number.
+# The test fails when a finding is not listed here, so a newly introduced far
+# diagnostic is a regression. It also fails on a listed key that no sampled edit
+# produces, and names that key, so a parser change that fixes a finding removes
+# its key in the same commit.
+#
+# The keys carry no line numbers because the samples do not depend on them: a
+# corpus edit that only moves lines (a blank line, a comment, an import) changes
+# neither the token stream nor the seeded edit positions, so every key stays
+# current. Re-pin this list only when the sampling itself changes, and review
+# each new key.
 #
 # An expected-token diagnostic is reported at the end of the previous token when the
 # found token starts a later line. What remains is an edit after which the parser
@@ -12,8 +23,4 @@
 # waiting), so the first token that cannot continue it is several lines away.
 # Only a recovery that guesses where the construct should have ended would move
 # these, and that guess belongs in the parser.
-#
-# The keys are per-file stable: the test seeds each corpus file's edits from its
-# cleaned path (fileSeed in fuzz_parse_test.go). Re-pin this list only when the
-# sampling itself changes, and review each new key.
-../../regress/effect-value-positions.quill:31 insert -> line 34 (P41 Args)
+../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
