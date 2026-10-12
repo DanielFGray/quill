@@ -452,6 +452,7 @@ type Checker struct {
 	signatures              map[string]types.Type
 	signaturePredicates     map[string][]types.Predicate
 	publicSigs              map[string]bool
+	ambiguousImports        map[string][]string // names two brace-less imports bring at different identities; unbound here
 	aliases                 map[string]aliasInfo
 	predicateAliases        map[string]predicateAliasInfo
 	refinements             map[string]refinementInfo
@@ -3564,7 +3565,7 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 			known = true
 		}
 		if !known {
-			c.report(span, name, "S11: type application head is undeclared", nil, nil)
+			c.report(span, name, c.unboundMessage(name, "S11: type application head is undeclared"), nil, nil)
 		} else {
 			if (!allowPartial && len(x.Args) != len(params)) || (allowPartial && len(x.Args) > len(params)) {
 				c.report(span, name, "S11: type application has wrong arity", nil, nil)
@@ -4443,7 +4444,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 		}
-		c.report(n.Span, n.Text, "unbound name", nil, nil)
+		c.report(n.Span, n.Text, c.unboundMessage(n.Text, "unbound name"), nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 	case *syntax.Lambda:
 		return c.inferLambda(n, local, expected, nil)

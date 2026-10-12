@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: import-all-local-wins
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A local declaration wins over a name an import without braces brings. The local answer is used and the import raises no error.
+import "import-all-lib.quill"
+answer = 7
+main = ok(answer)

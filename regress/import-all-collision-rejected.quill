@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: import-all-collision-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: brought by imports without braces
+-- feature: modules
+-- role: must-reject
+-- note: Two imports without braces bring answer. The imports are not errors. A use of answer is an error, and the report names both imports.
+import "import-all-lib.quill"
+import "import-all-other-lib.quill"
+main = ok(answer)

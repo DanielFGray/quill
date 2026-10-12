@@ -136,11 +136,14 @@ type ImplementationMethod struct {
 
 // ImportDecl is P19b. Path is the StringLit contents (no quotes). Names are the
 // bare bindings brought into the importer; the target module's public
-// requirements row is added regardless of which names are listed.
+// requirements row is added regardless of which names are listed. Braced is
+// false for an import without a brace list, which brings every public name of
+// the target instead of the listed ones.
 type ImportDecl struct {
-	Span  Span
-	Path  string
-	Names []ImportedName
+	Span   Span
+	Path   string
+	Braced bool
+	Names  []ImportedName
 }
 
 // ImportedName is P19c: a LowerName or UpperName from the target module.

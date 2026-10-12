@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: import-all-type-collision-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: brought by imports without braces
+-- feature: modules
+-- role: must-reject
+-- note: Two imports without braces bring the type Color. A use of Color in a signature is an error, as for a value.
+import "import-all-lib.quill"
+import "import-all-other-lib.quill"
+paint : Color -> int
+paint = c -> 1
+main = ok(paint(Red))

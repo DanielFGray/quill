@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: import-all-braced-wins
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A name an import lists in braces wins over the same name from an import without braces, so answer is the braced import's answer.
+import "import-all-other-lib.quill" { answer }
+import "import-all-lib.quill"
+main = ok(answer)

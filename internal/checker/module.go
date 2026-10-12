@@ -185,6 +185,18 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		var importRefs []ImportRef
 		var importedBindings []Binding
 		refinedImports := map[string]Refinement{}
+		brings, ambiguous := wildcardImports(file, declaredNameSet(checkedDeclarations(file)), func(imp *syntax.ImportDecl) map[string]DeclarationID {
+			dep, ok := states[modulepath.Resolve(path, imp.Path)]
+			if !ok {
+				return nil
+			}
+			ids := make(map[string]DeclarationID, len(dep.exports))
+			for name, ex := range dep.exports {
+				ids[name] = ex.identity
+			}
+			return ids
+		})
+		c.ambiguousImports = ambiguous
 		for _, d := range file.Declarations {
 			imp, ok := d.(*syntax.ImportDecl)
 			if !ok {
@@ -193,6 +205,12 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			target := modulepath.Resolve(path, imp.Path)
 			dep, ok := states[target]
 			if !ok {
+				if !imp.Braced {
+					diagnostics = append(diagnostics, Diagnostic{
+						File: path, Span: imp.Span, Name: imp.Path,
+						Message: "S16: import module not found: " + target,
+					})
+				}
 				for _, n := range imp.Names {
 					diagnostics = append(diagnostics, Diagnostic{
 						File: path, Span: n.Span, Name: n.Text,
@@ -206,8 +224,12 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.services[label] = service
 				}
 			}
-			names := make([]string, 0, len(imp.Names))
-			for _, n := range imp.Names {
+			listed := imp.Names
+			if !imp.Braced {
+				listed = brings[imp]
+			}
+			names := make([]string, 0, len(listed))
+			for _, n := range listed {
 				ex, found := dep.exports[n.Text]
 				if found && ex.public {
 					for _, shape := range ex.shapes {
@@ -368,17 +390,19 @@ func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolIn
 	return protocols
 }
 
-func collectExports(file *syntax.File, program *Program, c *Checker) map[string]export {
-	out := map[string]export{}
+// publicNames lists the names a module exports. An import without braces brings
+// exactly these. A value is public when it is marked pub or when a public
+// signature names it, and both cases are read from the file's declarations.
+func publicNames(file *syntax.File) map[string]bool {
 	public := map[string]bool{}
 	for _, d := range file.Declarations {
 		switch d := d.(type) {
 		case *syntax.ValueDecl:
-			if d.Public || c.publicSigs[d.Name] {
+			if d.Public {
 				public[d.Name] = true
 			}
 		case *syntax.RecDecl:
-			if d.Public || c.publicSigs[d.Name] {
+			if d.Public {
 				public[d.Name] = true
 			}
 		case *syntax.TypeSig:
@@ -405,8 +429,18 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			if d.Public {
 				public[d.Name] = true
 			}
+		case *syntax.ProtocolDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
 		}
 	}
+	return public
+}
+
+func collectExports(file *syntax.File, program *Program, c *Checker) map[string]export {
+	out := map[string]export{}
+	public := publicNames(file)
 	for _, b := range program.Bindings {
 		if !public[b.Name] {
 			continue

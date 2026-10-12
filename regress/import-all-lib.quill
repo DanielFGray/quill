@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: import-all-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for the import-all-* cases. Its public names are the ones a brace-less import brings.
+pub type Color = | Red | Green
+pub answer = 42
+pub name : Color -> string
+name = color -> match color {
+  Red -> "red",
+  Green -> "green"
+}

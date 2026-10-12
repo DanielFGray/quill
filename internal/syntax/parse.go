@@ -243,9 +243,11 @@ func (p *parser) readImportDecl() (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = p.expect(LBrace, "P19b ImportDecl"); err != nil {
-		return nil, err
+	path := escapes.Replace(pathTok.Text[1 : len(pathTok.Text)-1])
+	if p.token().Kind != LBrace {
+		return &ImportDecl{Span: p.span(start), Path: path}, nil
 	}
+	p.pos++
 	var names []ImportedName
 	if p.token().Kind != RBrace {
 		for {
@@ -266,7 +268,7 @@ func (p *parser) readImportDecl() (Decl, *Diagnostic) {
 	if _, err = p.expect(RBrace, "P19b ImportDecl"); err != nil {
 		return nil, err
 	}
-	return &ImportDecl{Span: p.span(start), Path: escapes.Replace(pathTok.Text[1 : len(pathTok.Text)-1]), Names: names}, nil
+	return &ImportDecl{Span: p.span(start), Path: path, Braced: true, Names: names}, nil
 }
 
 func (p *parser) readImportName() (ImportedName, *Diagnostic) {

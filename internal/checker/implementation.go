@@ -70,29 +70,42 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 		c := newConfiguredChecker(path, settings.config, settings.core)
 		for _, declaration := range file.Declarations {
-			if imported, ok := declaration.(*syntax.ImportDecl); ok {
+			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Braced {
 				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
 					for _, name := range imported.Names {
-						if id, found := dependency.identities[name.Text]; found {
-							c.identities[name.Text] = id
-							if params, found := dependency.typeParams[id]; found {
-								c.typeParams[id] = params
-							}
-							if alias, found := dependency.aliases[name.Text]; found {
-								alias.target = dependency.expandAliases(alias.target)
-								c.aliases[name.Text] = alias
-							}
-							if refinement, found := dependency.refinements[name.Text]; found {
-								refinement.base = dependency.expandAliases(refinement.base)
-								c.refinements[name.Text] = refinement
-							}
-						}
+						importIdentity(c, dependency, name.Text)
 					}
 				}
 			}
 		}
-		declarations := append(append([]syntax.Decl(nil), syntax.Prelude()...), file.Declarations...)
+		declarations := checkedDeclarations(file)
 		c.collectDeclarations(declarations)
+		// An import without braces binds after the file's own declarations, so
+		// a name the file declares is never overwritten by an import. An ambiguous
+		// name stays unbound here; checkAll reports its uses.
+		brings, _ := wildcardImports(file, declaredNameSet(declarations), func(imp *syntax.ImportDecl) map[string]DeclarationID {
+			target := modulepath.Resolve(path, imp.Path)
+			dependency, targetFile := resolvers[target], files[target]
+			if dependency == nil || targetFile == nil {
+				return nil
+			}
+			ids := map[string]DeclarationID{}
+			for name := range publicNames(targetFile) {
+				if id, found := dependency.identities[name]; found {
+					ids[name] = id
+				}
+			}
+			return ids
+		})
+		for _, declaration := range file.Declarations {
+			if imported, ok := declaration.(*syntax.ImportDecl); ok && !imported.Braced {
+				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
+					for _, name := range brings[imported] {
+						importIdentity(c, dependency, name.Text)
+					}
+				}
+			}
+		}
 		for _, declaration := range declarations {
 			if alias, ok := declaration.(*syntax.AliasDecl); ok {
 				c.collectAlias(alias)
@@ -135,4 +148,26 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 	}
 	return implementations, protocols, diagnostics
+}
+
+// importIdentity binds a name a braced or brace-less import brings into c, with
+// the declaration identity and the alias and refinement metadata it has in
+// dependency. Implementation heads read these before the module is checked.
+func importIdentity(c, dependency *Checker, name string) {
+	id, found := dependency.identities[name]
+	if !found {
+		return
+	}
+	c.identities[name] = id
+	if params, found := dependency.typeParams[id]; found {
+		c.typeParams[id] = params
+	}
+	if alias, found := dependency.aliases[name]; found {
+		alias.target = dependency.expandAliases(alias.target)
+		c.aliases[name] = alias
+	}
+	if refinement, found := dependency.refinements[name]; found {
+		refinement.base = dependency.expandAliases(refinement.base)
+		c.refinements[name] = refinement
+	}
 }

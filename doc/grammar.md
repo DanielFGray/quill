@@ -286,7 +286,8 @@ P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= LowerName ":" Type
 P19a PayloadField  ::= LowerName [ ":" Expr ]
-P19b ImportDecl    ::= "import" StringLit "{" [ ImportName { "," ImportName } [ "," ] ] "}"
+P19b ImportDecl    ::= "import" StringLit
+                    [ "{" [ ImportName { "," ImportName } [ "," ] ] "}" ]
 P19c ImportName    ::= LowerName | UpperName
 P19d ForeignDecl   ::= "import" "foreign" ForeignHost ForeignTarget
                     "{" [ ForeignMember { "," ForeignMember } [ "," ] ] "}"
@@ -311,11 +312,13 @@ static rules). There is no separate module-name declaration.
 import "lib.quill" { load, Point }
 ```
 
-P19b is the only import form. The string is the module path. The brace list is
-the names brought into scope; an import without a name list is not a production,
-because the decision that import must say which names arrive (or that they are
-qualified) is settled by requiring the list. Qualification-by-alias is not in
-this grammar: every imported name is bound bare in the importer.
+P19b is the only import form. The string is the module path. With a brace list,
+the listed names are brought into scope. Without one, the import brings every
+public name of the module (S15). A name the importing file declares itself, or
+that a braced import lists, takes precedence over a name an import without braces
+brings. Two imports without braces that bring one name leave it unbound, and a
+use of that name is an error (S15). Qualification-by-alias is not in this
+grammar: every imported name is bound bare in the importer.
 
 `pub` marks the public surface of a module. Only a `pub` declaration may appear
 in another file's import list (S15). A declaration without `pub` is private to
@@ -1290,8 +1293,11 @@ S13  A parenthesised union contains named cases and at most one row variable.
      The parser retains every member; the checker rejects a union that violates
      this rule before constructing its type value.
 S14  The module import graph is a DAG. An import cycle is rejected.
-S15  Every name in an ImportDecl refers to a `pub` declaration of the target
-     module. A name that is missing or not `pub` is rejected.
+S15  Every name in a braced ImportDecl refers to a `pub` declaration of the target
+     module. A name that is missing or not `pub` is rejected. An ImportDecl
+     without braces brings only the target's `pub` names. A name that two such
+     imports bring at different identities is unbound, and a use of it is
+     rejected.
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
@@ -1628,9 +1634,6 @@ Rejected alternatives, and why:
 - `import lib/path.{load}` — Gleam paths without a string need a new lexical
   form for `/` inside names; a StringLit already exists (P6) and needs no lexer
   change.
-- `import "lib.quill"` with no brace list — fails the brief's requirement that
-  import state which names arrive (or that they be qualified). Alias
-  qualification is not in this grammar, so the brace list is mandatory.
 - ES `import { load } from "..."` — `from` again, and it reads as JavaScript
   surface; Quill's declarations are keyword-led (service, type, let, main).
 
@@ -1681,7 +1684,8 @@ is not an export.
 `import "lib.quill" { load, }` derives by the same trailing-comma convention as
 P18/P25. `import "lib.quill" { }` derives (empty name list); S15 is vacuously
 true of the names, and the importer still receives the target's public
-requirements row. An empty import is therefore a deliberate row-only dependency.
+requirements row. An empty import is therefore a deliberate row-only dependency. Omitting the braces
+is a different import: it brings every public name of the module.
 
 ### What this does not break
 

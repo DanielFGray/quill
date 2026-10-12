@@ -10,51 +10,81 @@ import (
 func (c *Checker) collectDeclarations(declarations []syntax.Decl) {
 	for _, declaration := range declarations {
 		origin := c.declarationOrigin(declaration)
-		bind := func(name string, span syntax.Span) { c.declare(name, span, origin) }
-		bindType := func(name string, span syntax.Span, params []types.Param) {
-			bind(name, span)
-			id := c.identities[name]
-			c.typeParams[id] = params
-			c.typeOwners[id] = c.file
-		}
-		switch d := declaration.(type) {
-		case *syntax.TypeDecl:
-			bindType(d.Name, d.Span, d.Params)
-			c.adtNames[c.identities[d.Name]] = true
-			for _, constructor := range d.Constructors {
-				if !d.Record || constructor.Name != d.Name {
-					bind(constructor.Name, constructor.Span)
-				}
+		for _, name := range declaredNames(declaration) {
+			c.declare(name.name, name.span, origin)
+			if !name.isType {
+				continue
 			}
-		case *syntax.ErrorDecl:
-			bindType(d.Name, d.Span, nil)
-			c.adtNames[c.identities[d.Name]] = true
-		case *syntax.AliasDecl:
-			bindType(d.Name, d.Span, d.Params)
-		case *syntax.RefinedDecl:
-			bindType(d.Name, d.Span, d.Params)
-		case *syntax.PredicateAliasDecl:
-			bind(d.Name, d.Span)
-		case *syntax.ValueDecl:
-			bind(d.Name, d.Span)
-		case *syntax.RecDecl:
-			bind(d.Name, d.Span)
-		case *syntax.MainDecl:
-			bind("main", d.Span)
-		case *syntax.ServiceDecl:
-			bind(d.Name, d.Span)
-		case *syntax.ProtocolDecl:
-			bind(d.Name, d.Span)
-		case *syntax.ForeignDecl:
-			for _, member := range d.Members {
-				if member.Kind == syntax.ForeignType {
-					bindType(member.Name, member.Span, member.Params)
-				} else {
-					bind(member.Name, member.Span)
-				}
+			id := c.identities[name.name]
+			c.typeParams[id] = name.params
+			c.typeOwners[id] = c.file
+			if name.isADT {
+				c.adtNames[id] = true
 			}
 		}
 	}
+}
+
+// declaredName is one name a declaration binds in its file. A type name also
+// carries its parameters, and isADT marks the types whose constructors are values.
+type declaredName struct {
+	name   string
+	span   syntax.Span
+	isType bool
+	params []types.Param
+	isADT  bool
+}
+
+// declaredNames lists the names one declaration binds, in declaration order.
+// collectDeclarations and the import rules both read it, so they agree on what
+// a file declares.
+func declaredNames(declaration syntax.Decl) []declaredName {
+	switch d := declaration.(type) {
+	case *syntax.TypeDecl:
+		names := []declaredName{{name: d.Name, span: d.Span, isType: true, params: d.Params, isADT: true}}
+		for _, constructor := range d.Constructors {
+			if !d.Record || constructor.Name != d.Name {
+				names = append(names, declaredName{name: constructor.Name, span: constructor.Span})
+			}
+		}
+		return names
+	case *syntax.ErrorDecl:
+		return []declaredName{{name: d.Name, span: d.Span, isType: true, isADT: true}}
+	case *syntax.AliasDecl:
+		return []declaredName{{name: d.Name, span: d.Span, isType: true, params: d.Params}}
+	case *syntax.RefinedDecl:
+		return []declaredName{{name: d.Name, span: d.Span, isType: true, params: d.Params}}
+	case *syntax.PredicateAliasDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.ValueDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.RecDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.MainDecl:
+		return []declaredName{{name: "main", span: d.Span}}
+	case *syntax.ServiceDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.ProtocolDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.ForeignDecl:
+		var names []declaredName
+		for _, member := range d.Members {
+			names = append(names, declaredName{name: member.Name, span: member.Span, isType: member.Kind == syntax.ForeignType, params: member.Params})
+		}
+		return names
+	}
+	return nil
+}
+
+// declaredNameSet is the set of names the declarations bind in one file.
+func declaredNameSet(declarations []syntax.Decl) map[string]bool {
+	names := map[string]bool{}
+	for _, declaration := range declarations {
+		for _, name := range declaredNames(declaration) {
+			names[name.name] = true
+		}
+	}
+	return names
 }
 
 func constructorID(con types.Con) DeclarationID {

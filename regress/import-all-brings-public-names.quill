@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: import-all-brings-public-names
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: An import without braces brings every public name of the module: a value, a type with its constructors, and a function over that type.
+import "import-all-lib.quill"
+label : string
+label = name(Red)
+main = ok(answer)

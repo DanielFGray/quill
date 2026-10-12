@@ -1232,6 +1232,33 @@ func TestMatchDelimiterAndNestedConstruction(t *testing.T) {
 	}
 }
 
+// The brace list is optional. Without it, the import brings every public name; an
+// empty brace list brings none. The two must parse to different declarations.
+func TestImportBracesAreOptional(t *testing.T) {
+	cases := []struct {
+		source string
+		braced bool
+		names  int
+	}{
+		{`import "lib.quill"`, false, 0},
+		{`import "lib.quill" { }`, true, 0},
+		{`import "lib.quill" { load }`, true, 1},
+	}
+	for _, c := range cases {
+		file, diagnostics := syntax.Parse("imports.quill", c.source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("%s: %v", c.source, diagnostics)
+		}
+		decl, ok := file.Declarations[0].(*syntax.ImportDecl)
+		if !ok {
+			t.Fatalf("%s: parsed as %T, want ImportDecl", c.source, file.Declarations[0])
+		}
+		if decl.Braced != c.braced || len(decl.Names) != c.names {
+			t.Fatalf("%s: braced=%v names=%d, want braced=%v names=%d", c.source, decl.Braced, len(decl.Names), c.braced, c.names)
+		}
+	}
+}
+
 func describeFile(file *syntax.File) string {
 	if file == nil {
 		return "nil"
@@ -1240,6 +1267,10 @@ func describeFile(file *syntax.File) string {
 	for _, decl := range file.Declarations {
 		switch d := decl.(type) {
 		case *syntax.ImportDecl:
+			if !d.Braced {
+				parts = append(parts, "import "+strconv.Quote(d.Path))
+				continue
+			}
 			names := make([]string, len(d.Names))
 			for i, n := range d.Names {
 				names[i] = n.Text
