@@ -103,8 +103,29 @@ type checkSettings struct {
 	core   []syntax.Decl
 }
 
+// withPreludeModule adds the prelude to files when a file imports it. The prelude
+// has no file on disk, so the import would otherwise find no module.
+func withPreludeModule(files []*syntax.File) []*syntax.File {
+	imported := false
+	for _, file := range files {
+		if file.Name == syntax.PreludePath {
+			return files
+		}
+		for _, d := range file.Declarations {
+			if imp, ok := d.(*syntax.ImportDecl); ok && modulepath.Resolve(file.Name, imp.Path) == syntax.PreludePath {
+				imported = true
+			}
+		}
+	}
+	if !imported {
+		return files
+	}
+	return append(slices.Clone(files), syntax.PreludeModule())
+}
+
 func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
 	cfg := settings.config
+	files = withPreludeModule(files)
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -185,7 +206,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		var importRefs []ImportRef
 		var importedBindings []Binding
 		refinedImports := map[string]Refinement{}
-		brings, ambiguous := wildcardImports(file, declaredNameSet(checkedDeclarations(file)), func(imp *syntax.ImportDecl) map[string]DeclarationID {
+		brings, ambiguous := wildcardImports(file, declaredNameSet(file.Declarations), func(imp *syntax.ImportDecl) map[string]DeclarationID {
 			dep, ok := states[modulepath.Resolve(path, imp.Path)]
 			if !ok {
 				return nil
@@ -286,6 +307,9 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			}
 			importedRows = append(importedRows, dep.publicRow)
 			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
+		}
+		if c.identities["Option"] == PreludeOptionDeclID {
+			c.installPreludeOption()
 		}
 		program, _ := c.check(file)
 		maps.Copy(program.Refinements, refinedImports)

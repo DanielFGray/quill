@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-const contextEquality = `protocol Eq<a> { eq: (a, a) -> bool }
+const contextEquality = `import "quill/prelude"
+protocol Eq<a> { eq: (a, a) -> bool }
 implement Eq<int> { eq = (x, y) -> x == y }
 implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }
 `
@@ -21,6 +22,10 @@ wrapped = (x, y) -> Eq.eq(Some { value: x }, Some { value: y })`)
 		t.Fatal(diagnostics)
 	}
 	for _, binding := range program.Bindings {
+		// An imported constructor is a binding too, and it carries no dictionaries of its own.
+		if binding.Imported {
+			continue
+		}
 		if len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Eq" {
 			t.Fatalf("constraints = %#v", binding.Dictionaries)
 		}
@@ -55,10 +60,12 @@ implement Eq<a> => Eq<Box<a>> { eq = (x, y) -> Eq.eq(x.value, y.value) }`)
 }
 
 func TestImplementationContextsCrossModulesAndApplyRecursively(t *testing.T) {
-	lib := parseModule(t, "lib.quill", `pub protocol Eq<a> { eq: (a, a) -> bool }
+	lib := parseModule(t, "lib.quill", `import "quill/prelude"
+pub protocol Eq<a> { eq: (a, a) -> bool }
 implement Eq<int> { eq = (x, y) -> x == y }
 implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }`)
-	app := parseModule(t, "app.quill", `import "lib.quill" { Eq }
+	app := parseModule(t, "app.quill", `import "quill/prelude"
+import "lib.quill" { Eq }
 nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 } })`)
 	programs, diagnostics := CheckAll([]*syntax.File{lib, app})
 	if len(diagnostics) != 0 {
@@ -80,7 +87,8 @@ nested = Eq.eq(Some { value: Some { value: 1 } }, Some { value: Some { value: 2 
 }
 
 func TestSuperclassContextEntailedThroughProjection(t *testing.T) {
-	file := parseModule(t, "superclass-context.quill", `protocol Eq<a> { eq: (a, a) -> bool }
+	file := parseModule(t, "superclass-context.quill", `import "quill/prelude"
+protocol Eq<a> { eq: (a, a) -> bool }
 protocol Ord<a> requires Eq<a> { less: (a, a) -> bool }
 implement Eq<a> => Eq<Option<a>> { eq = (x, y) -> 0 == 0 }
 implement Ord<a> => Ord<Option<a>> { less = (x, y) -> match x {
@@ -136,7 +144,8 @@ func TestImplementationContextRegressionsHaveOneFault(t *testing.T) {
 }
 
 func TestAmbiguityCheckedAfterContextReduction(t *testing.T) {
-	file := parseModule(t, "ambiguous-context.quill", `protocol Inspect<a> { inspect: a -> int }
+	file := parseModule(t, "ambiguous-context.quill", `import "quill/prelude"
+protocol Inspect<a> { inspect: a -> int }
 implement Inspect<a> => Inspect<Option<a>> { inspect = x -> 0 }
 ambiguous = ignored -> Inspect.inspect(None)`)
 	_, diagnostics := Check(file)

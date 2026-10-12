@@ -5,5 +5,7 @@
 -- feature: calls
 -- role: must-compile
 -- note: A constructor payload can be a call argument.
+import "quill/prelude"
+
 f = x -> x
 result = f(Some { value: 1 })

@@ -9,6 +9,7 @@ import (
 // value is its base, with no wrapper (design.md#no-silent-casts, design.md#speed-and-size-first).
 func TestRefinedCheckUnderNode(t *testing.T) {
 	program := checkSource(t, "refine.quill", `
+import "quill/prelude"
 type Port = int where p -> p >= 0 and p < 65536
 
 type Out = | Result { low: Option<Port>, high: Option<Port> }
@@ -33,6 +34,7 @@ main = ok(Result {
 // refinement checks (design.md#numbers-and-conditions).
 func TestBinary64RefinementChecksAgreeWithRuntime(t *testing.T) {
 	program := checkSource(t, "refine-binary64.quill", `
+import "quill/prelude"
 type One = float where p -> p == 1.0
 type Positive = float where p -> p > 0.0
 
@@ -64,6 +66,7 @@ main = ok(Result {
 // associative in binary64 (design.md#numbers-and-conditions).
 func TestBinary64RefinementChecksPreserveGrouping(t *testing.T) {
 	program := checkSource(t, "refine-grouping.quill", `
+import "quill/prelude"
 type Zero = float where p -> p == 0.0
 type Mul = float where p -> p == 243194379878006752.0
 

@@ -5,5 +5,7 @@
 -- feature: application
 -- role: must-compile
 -- note: A match argument is parenthesised.
+import "quill/prelude"
+
 identity = x -> x
 result = identity (match Some { value: 1 } { Some { value: x } -> x, None -> 0 })

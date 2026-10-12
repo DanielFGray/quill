@@ -7,6 +7,8 @@
 -- README.md for the schema citation and the domain rules, and DEFECTS.md for
 -- every place where the language cannot express what the program needs.
 
+import "quill/prelude"
+
 import foreign js "./decode.mjs" {
   hasField : (Unknown, string) -> bool,
   getField : (Unknown, string) -> Unknown,

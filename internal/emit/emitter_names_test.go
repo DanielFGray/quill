@@ -21,6 +21,7 @@ func TestEmitterChosenNamesCannotCollideWithMatchBindings(t *testing.T) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			program := checkSource(t, "emitter-name.quill", `
+import "quill/prelude"
 type Out = | Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: `+name+` } -> `+name+` }
 main = ok(Result { got: unwrap(Some { value: 7 }) })
@@ -34,6 +35,7 @@ main = ok(Result { got: unwrap(Some { value: 7 }) })
 
 	t.Run("Some { value: v } returns ok:true with got:7", func(t *testing.T) {
 		program := checkSource(t, "emitter-v-reproduction.quill", `
+import "quill/prelude"
 type Out = | Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: v } -> v }
 main = ok(Result { got: unwrap(Some { value: 7 }) })

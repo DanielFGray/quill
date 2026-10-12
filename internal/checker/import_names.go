@@ -9,12 +9,6 @@ import (
 	"quill/internal/syntax"
 )
 
-// checkedDeclarations lists the declarations a file is checked with: the prelude
-// merged ahead of the file's own declarations. Its names are declared locally.
-func checkedDeclarations(file *syntax.File) []syntax.Decl {
-	return append(slices.Clone(syntax.Prelude()), file.Declarations...)
-}
-
 // wildcardImports decides which names each import without braces brings into
 // file, and which names two such imports bring at different identities. An
 // import without braces brings every public name of its target, except a name

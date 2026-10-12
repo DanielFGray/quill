@@ -12,6 +12,7 @@ import (
 // of design.md#no-silent-casts's subtyping rule.
 func TestRefinedValueFlowsIntoItsBase(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 type Port = int where p -> p >= 0 and p < 65536
 
 accept : Port -> int
@@ -542,6 +543,7 @@ func TestFloatRefinementProofIsConservative(t *testing.T) {
 // one does not flow into the other.
 func TestDistinctRefinedTypesDoNotFlowIntoEachOther(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 type Low = int where p -> p >= 0
 type High = int where p -> p <= 100
 
@@ -670,6 +672,7 @@ xs : Array<int> = one
 // The checked value of Port.check flows into a Port parameter.
 func TestMatchOnCheckAccepted(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 type Port = int where p -> p >= 0 and p < 65536
 
 accept : Port -> int

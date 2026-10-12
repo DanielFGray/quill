@@ -13,6 +13,7 @@ import (
 
 func TestBundleDropsUnusedBindingsEmitterHelpersAndRuntimePrimitives(t *testing.T) {
 	program := checkSource(t, "dce.quill", `
+import "quill/prelude"
 pub total = Array.fold([2, ...[3]], 0, (acc, value) -> acc + value)
 unusedArray = [9]
 unusedOpt = Some { value: 10 }

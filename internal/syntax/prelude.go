@@ -10,8 +10,12 @@ import (
 //go:embed core.quill
 var coreSource string
 
-const preludeSource = `type Option<a> = | None | Some { value: a }
+const preludeSource = `pub type Option<a> = | None | Some { value: a }
 `
+
+// PreludePath is the import path of the prelude module. No file has this name:
+// the compiler supplies the module from preludeSource (design.md#prelude-module).
+const PreludePath = "quill/prelude"
 
 // Core returns the fixed declarations that every module receives from core.quill.
 // The embedded sources are parsed under these names, so a span names its file.
@@ -65,18 +69,12 @@ var coreTypeParams = sync.OnceValue(func() map[string][]types.Param {
 	}
 })
 
-// Prelude returns the declarations every module starts with from the prelude.
-func Prelude() []Decl { return prelude().Declarations }
-
-// IsPreludeDeclaration reports whether d is one of the declarations embedded
-// from the prelude source.
-func IsPreludeDeclaration(d Decl) bool {
-	for _, declaration := range prelude().Declarations {
-		if d == declaration {
-			return true
-		}
-	}
-	return false
+// PreludeModule returns the prelude as a module named by PreludePath. The
+// checker supplies it to a file set only when a file imports that path.
+func PreludeModule() *File {
+	module := *prelude()
+	module.Name = PreludePath
+	return &module
 }
 
 var core = sync.OnceValue(func() *File {

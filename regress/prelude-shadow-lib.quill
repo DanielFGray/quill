@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: prelude-shadow-lib
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: Support module for prelude-braced-name-beats-brace-less. It declares a Some of its own, which the prelude also declares.
+pub type Reading = | Empty | Some { value: int }

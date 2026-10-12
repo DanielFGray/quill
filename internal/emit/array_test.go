@@ -56,6 +56,7 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 // Array function against a value the program computes.
 func TestArrayLiteralsPatternsAndFunctionsUnderNode(t *testing.T) {
 	program := checkSource(t, "array.quill", `
+import "quill/prelude"
 type Out = | Result { literal: int, empty: int, mapped: Array<int>, length: int,
   first: Option<int>, past: Option<int>, negative: Option<int>,
   shape: string, fixed: string, nested: int, tail: Array<int> }
@@ -181,6 +182,7 @@ func repeatX(n int) string {
 // tagged object through `_tag`.
 func TestArrayElementArmsAreSkippedWhenTheTagDiffers(t *testing.T) {
 	program := checkSource(t, "array-elements.quill", `
+import "quill/prelude"
 type Colour = | Red | Green
 type Out = | Result { some: int, none: int, two: int, empty: int, flag: int, inner: int, colour: string, red: string }
 pick : Array<Option<int>> -> int = xs -> match xs {

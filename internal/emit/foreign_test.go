@@ -435,6 +435,7 @@ main = ok(onData(n -> ok(())))
 // decide what to do with a conversion the boundary does not have.
 func TestOptionOutsideTheResultIsRefusedBeforeEmission(t *testing.T) {
 	_, diagnostics := checker.Check(mustParse(t, `
+import "quill/prelude"
 import foreign js "./foreign-fixture.mjs" {
   unwrap : Option<int> -> int
 }

@@ -6,4 +6,6 @@
 -- feature: application
 -- role: must-reject
 -- note: Block and lambda arguments require parentheses.
+import "quill/prelude"
+
 r = f match x { Some -> 1 }

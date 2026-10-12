@@ -5,5 +5,7 @@
 -- feature: parametric-types
 -- role: must-compile
 -- note: Option.getOrElse is data-last; a None yields the fallback and a Some yields its value.
+import "quill/prelude"
+
 absent : int = Option.getOrElse(None, 0)
 present : int = Option.getOrElse(Some { value: 7 }, 0)

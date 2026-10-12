@@ -6,6 +6,8 @@
 -- feature: ffi
 -- role: must-reject
 -- note: One Option at the result is the conversion there is; two are not. A nested Option<Option<a>> would need the inner one converted too, and no host answer distinguishes "absent" from "a value that is itself absent" — which is the reason design.md#nullable-option keeps Option tagged rather than nullable.
+import "quill/prelude"
+
 import foreign js "./foreign-fixture.mjs" {
   twice : string -> Option<Option<int>>
 }

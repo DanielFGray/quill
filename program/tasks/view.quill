@@ -8,6 +8,8 @@
 -- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
 -- predicates, D3 module-owned facts.
 
+import "quill/prelude"
+
 import "./entry.quill" { Entry, IsoDate, Path, Property, within, state, locate, check, blank, withState }
 import "./commands.quill" { agenda }
 

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: prelude-option-without-import-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S11
+-- feature: modules
+-- role: must-reject
+-- note: A file with no prelude import has no Option, so the type name is undeclared and the constructor is unbound.
+maybe : Option<int> = Some { value: 1 }

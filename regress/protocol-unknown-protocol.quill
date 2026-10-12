@@ -5,4 +5,6 @@
 -- diagnostic: unknown protocol
 -- feature: protocols
 -- role: must-reject
+import "quill/prelude"
+
 implement Missing<Option> { get = x -> 1 }

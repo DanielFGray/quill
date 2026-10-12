@@ -2,6 +2,8 @@
 -- Type features in one file: a refinement type, a sum type with exhaustive match,
 -- bounds-proven array indexing, a checked refinement, and an unannotated field access.
 
+import "quill/prelude"
+
 type Port = int where p -> p >= 0 and p < 65536
 
 type Shape =

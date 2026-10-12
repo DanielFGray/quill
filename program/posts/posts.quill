@@ -11,6 +11,8 @@
 -- It does not build until schema.quill does. README.md maps each SQL policy to
 -- the line that uses it.
 
+import "quill/prelude"
+
 import "./schema.quill" {
   Viewer, Post, PostId, UserId, OrgId, User, Fixture, Member, Admin, Private, Public,
   canSee, isOwnerOf, posts,

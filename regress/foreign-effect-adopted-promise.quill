@@ -4,6 +4,8 @@
 -- feature: ffi
 -- role: must-compile
 -- note: An Effect type says nothing about whether the host answered now or later, so the boundary tests each answer for a thenable once per call (design.md#sync-or-async). The promise here resolves on a later turn and the run waits for it; the rejection is the same failure as a throw, on the channel the declared E picked. The second member answers with an absent value, so the Option conversion is proved on a promise as well as on a plain answer.
+import "quill/prelude"
+
 import foreign js "./foreign-fixture.mjs" {
   readLater : string -> Effect<{}, (JsError), string>,
   maybeLater : int -> Effect<{}, (JsError), Option<string>>

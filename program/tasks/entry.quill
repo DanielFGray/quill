@@ -15,6 +15,8 @@
 
 
 -- `YYYY-MM-DD` naming a real calendar day, leap years included (D2).
+import "quill/prelude"
+
 pub type IsoDate = string where s -> isCalendarDay(s)
 
 -- A UTC instant as the clock writes it, `2026-10-11T17:40:04.522Z`.

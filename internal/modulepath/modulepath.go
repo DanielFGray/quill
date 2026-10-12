@@ -6,12 +6,17 @@ package modulepath
 import (
 	"path/filepath"
 	"strings"
+
+	"quill/internal/syntax"
 )
 
 // Resolve joins a relative import onto its importer's directory: an absolute
 // import stays absolute. Names are cleaned, so spellings that name one file
 // resolve to one identity.
 func Resolve(importerPath, importPath string) string {
+	if importPath == syntax.PreludePath {
+		return importPath
+	}
 	if filepath.IsAbs(importPath) {
 		return filepath.Clean(importPath)
 	}

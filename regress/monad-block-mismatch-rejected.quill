@@ -6,6 +6,8 @@
 -- feature: monad-blocks
 -- role: must-reject
 -- note: One sequential block cannot bind values from different Monad constructors.
+import "quill/prelude"
+
 type Box<a> = | Box { value: a }
 mixed = {
   option <- Some { value: 1 };

@@ -1,9 +1,0 @@
--- quill-regress
--- id: option-redeclared
--- outcome: REJECTED
--- phase: check
--- diagnostic: S7
--- feature: parametric-types
--- role: must-reject
--- note: Option is reserved by the prelude, so a file that declares it declares a duplicate.
-type Option<a> = | Missing

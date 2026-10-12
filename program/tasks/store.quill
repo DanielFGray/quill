@@ -19,6 +19,8 @@
 -- quill/os, D7 puns in payloads and patterns, D8 `() ->`, D11 `use` bindings,
 -- D12 property tests, D13 label shorthand in rows, D15 annotated binds.
 
+import "quill/prelude"
+
 import "./entry.quill" { Entry, IsoDate, StateName, Instant, Property }
 import "quill/sqlite" { sqlite, Db, SqliteError }
 import "quill/os" { os }

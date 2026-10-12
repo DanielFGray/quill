@@ -81,6 +81,7 @@ main = ok(0)
 
 func TestWrittenTypesResolveBeforeForwardDeclarations(t *testing.T) {
 	file := parseModule(t, "forward.quill", `
+import "quill/prelude"
 alias Wrapped = Pair
 import foreign js global { make : unit -> Wrapped }
 service sink : { send: Pair -> unit }
@@ -108,7 +109,7 @@ main = sink.send(pair)
 		case "items":
 			check(binding.Name, binding.Type, coreModule, "Array")
 		case "optional":
-			check(binding.Name, binding.Type, "prelude.quill", "Option")
+			check(binding.Name, binding.Type, PreludeOptionDeclID.Module, PreludeOptionDeclID.Name)
 		}
 	}
 	check("foreign result", DeclaredResult(program.Foreign[len(program.Foreign)-1].Type), "forward.quill", "Pair")

@@ -72,6 +72,7 @@ func TestArrayIsReserved(t *testing.T) {
 
 func TestArrayFunctionTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 xs : Array<int> = [1, 2, 3]
 total : int = Array.fold(xs, 0, (a, x) -> a + x)
 joined : string = Array.fold(xs, "", (a, x) -> a ++ "!")
@@ -84,12 +85,14 @@ past : Option<int> = Array.get(xs, 99)
 	if len(diagnostics) != 0 {
 		t.Fatalf("the four Array functions were refused: %v", diagnostics)
 	}
+	// Array.get is in the prelude, so the sources that name it import the prelude.
+	prelude := "import \"quill/prelude\"\n"
 	for _, c := range []struct{ source, part string }{
 		{`bad = Array.fold([1, 2], "", (a, x) -> a ++ x)`, "different built-in types"},
 		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "do not unify"},
 		{`bad : string = Array.length([1, 2])`, "do not unify"},
-		{`bad : Option<string> = Array.get([1, 2], 0)`, "do not unify"},
-		{`bad : Array<int> = Array.get([1, 2], 0)`, "do not unify"},
+		{prelude + `bad : Option<string> = Array.get([1, 2], 0)`, "do not unify"},
+		{prelude + `bad : Array<int> = Array.get([1, 2], 0)`, "do not unify"},
 	} {
 		if _, diagnostics := checkSource(t, c.source); !checkDiagHas(diagnostics, c.part) && !checkDiagHas(diagnostics, "expects") {
 			t.Errorf("%s was accepted", c.source)
@@ -153,6 +156,7 @@ twice : Array<int> -> int = xs -> match xs { [] -> 0, [x] -> x, [y] -> y, [x, ..
 // case it misses is named by the witness, element by element.
 func TestArrayMatchOnRefutableElements(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 pick : Array<Option<int>> -> int = xs -> match xs {
   [] -> 0,
   [None] -> 1,
@@ -165,6 +169,7 @@ pick : Array<Option<int>> -> int = xs -> match xs {
 	}
 	// One constructor is not both.
 	if _, diagnostics := checkSource(t, `
+import "quill/prelude"
 first : Array<Option<int>> -> int = xs -> match xs {
   [] -> 0,
   [Some { value: v }] -> v,
@@ -230,6 +235,7 @@ pick = xs -> match xs {
 	// None second element and a Some first element with anything, so one pair of the
 	// four is left.
 	if _, diagnostics := checkSource(t, `
+import "quill/prelude"
 gaps = xs -> match xs {
   [] -> 0,
   [None, None] -> 1,
@@ -323,6 +329,7 @@ repeated = xs -> match xs {
 // refutes, and one whose every column an earlier arm covers cannot.
 func TestArrayReachabilityDescendsIntoLaterColumns(t *testing.T) {
 	const source = `
+import "quill/prelude"
 both = xs -> match xs {
   [a] -> 0,
   [Some { value: v }, a] -> 1,
@@ -387,6 +394,7 @@ bad : Array<int> -> int = xs -> match xs { [[a, b], ...rest] -> a, [] -> 0 }
 	}
 	// A constructor arm cannot match an array, and the reverse.
 	if _, diagnostics := checkSource(t, `
+import "quill/prelude"
 xs : Array<int> = [1]
 bad : Array<int> -> int = xs -> match xs { [] -> 0, None -> 1, [x, ...rest] -> x }
 `); !hasDiagnostic(diagnostics, "Array", "every arm must be an array pattern") {
@@ -416,6 +424,7 @@ bad : Array<int> = match work { Stop { message: m } -> [], [] -> [], [x, ...rest
 // constructor element binds its fields, and a boolean element must be a bool.
 func TestArrayElementPatterns(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 cells : Array<Option<int>> = [Some { value: 1 }]
 heads : Array<Option<int>> -> Array<int> = xs -> match xs {
   [] -> [],
@@ -429,6 +438,7 @@ flags : Array<bool> -> int = xs -> match xs { [true, ...rest] -> 1, [] -> -1, [f
 	}
 	// One constructor of a two-case type is not the other.
 	if _, diagnostics := checkSource(t, `
+import "quill/prelude"
 cells : Array<Option<int>> -> int = xs -> match xs { [] -> 0, [Some { value: h }, ...rest] -> h }
 `); !checkDiagHas(diagnostics, "non-exhaustive match: missing [None]") {
 		t.Fatalf("a match missing the other constructor was accepted: %v", diagnostics)
@@ -440,6 +450,7 @@ flags : Array<int> -> int = xs -> match xs { [true, ...rest] -> 1, [] -> -1 }
 		t.Fatalf("a boolean pattern over int elements was accepted: %v", diagnostics)
 	}
 	if _, diagnostics := checkSource(t, `
+import "quill/prelude"
 heads : Array<Option<int>> -> Array<int> = xs -> match xs { [Some { first: h }, ...rest] -> [h], [] -> [] }
 `); !hasDiagnostic(diagnostics, "first", "no field of this constructor") {
 		t.Fatalf("a field the constructor does not have was accepted: %v", diagnostics)

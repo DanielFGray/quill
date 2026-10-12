@@ -558,6 +558,7 @@ scalarDiff = "a" != "b"
 // definition arity rather than through the arity helper.
 func TestPreludeNamespaceCallsAreKnownDefinitions(t *testing.T) {
 	program := checkSource(t, "prelude-arity.quill", `
+import "quill/prelude"
 doubled = Option.map(Some { value: 3 }, x -> x + x)
 total = Array.fold([], 0, (a, x) -> a + x)
 got = Map.get(Map.new(()), 0, "x")

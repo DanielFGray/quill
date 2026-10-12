@@ -33,12 +33,12 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 		},
 		{
 			name:       "missing implementation method",
-			source:     "protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> {}",
+			source:     "import \"quill/prelude\"\nprotocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> {}",
 			diagnostic: "missing implementation method",
 		},
 		{
 			name:       "extra implementation method",
-			source:     "protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
+			source:     "import \"quill/prelude\"\nprotocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
 			diagnostic: "extra implementation method",
 		},
 		{
@@ -50,7 +50,8 @@ implement Eq<int> { eq = (x, y) -> x == y }`,
 		},
 		{
 			name: "implementation kind mismatch",
-			source: `protocol Eq<a> { eq: (a, a) -> bool }
+			source: `import "quill/prelude"
+protocol Eq<a> { eq: (a, a) -> bool }
 implement Eq<Option> { eq = (x, y) -> x == y }`,
 			diagnostic: "implementation head kind mismatch",
 		},
@@ -87,7 +88,8 @@ implement Monad<Box> { flatMap = (f, xs) -> xs }`,
 }
 
 func TestQualifiedMethodInfersConstraintOnFunctionBinding(t *testing.T) {
-	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+	source := `import "quill/prelude"
+protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 implement Functor<Option> { map = (f, xs) -> xs }
 id = x -> x
 mapped = x -> Functor.map(id, x)

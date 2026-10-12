@@ -13,6 +13,8 @@
 -- predicates, D3 module-owned facts, D6 tuples, D7 puns in payloads and
 -- patterns, D14 remainder and string ordering.
 
+import "quill/prelude"
+
 import "./entry.quill" {
   Entry, IsoDate, StateName, Instant, Property, Path, Located, within,
   blank, withState, locate, check, replace, removeAt, isActionable, addDays, state, doneStates

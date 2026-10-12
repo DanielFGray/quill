@@ -5,6 +5,8 @@
 -- diagnostic: no implementation for UnsatisfiedEq<string>
 -- feature: implementation-contexts
 -- role: must-reject
+import "quill/prelude"
+
 protocol UnsatisfiedEq<a> { eq: (a, a) -> bool }
 implement UnsatisfiedEq<a> => UnsatisfiedEq<Option<a>> { eq = (x, y) -> 0 == 0 }
 bad = UnsatisfiedEq.eq(Some { value: "left" }, Some { value: "right" })

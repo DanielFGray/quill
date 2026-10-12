@@ -6,6 +6,8 @@
 -- feature: arrays
 -- role: must-reject
 -- note: an element pattern that is a constructor does not cover its whole length. These arms handle the empty array, length one holding a Some, and every length from two up, so a one-element array holding a None is the value they miss, and the witness names it.
+import "quill/prelude"
+
 first : Array<Option<int>> -> int = xs -> match xs {
   [] -> 0,
   [Some { value: v }] -> v,

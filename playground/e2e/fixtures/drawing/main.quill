@@ -1,6 +1,8 @@
 -- A drawing program: two black 2D rects on the frame's canvas, found with
 -- document.querySelector through a foreign global, as the WebGL demo does.
 -- The canvas owns its pixels; probes read them back from the screen.
+import "quill/prelude"
+
 import foreign js global {
   type Canvas,
   type Ctx2d,

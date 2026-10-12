@@ -5,6 +5,8 @@
 -- role: must-compile
 -- note: design.md#no-silent-casts. A port is read as an int from a host service, checked with Port.check, and the checked Port flows into a function that takes Port. A refined value is its base at run time.
 
+import "quill/prelude"
+
 type Port = int where p -> p >= 0 and p < 65536
 
 service network : { nextPort: unit -> int }

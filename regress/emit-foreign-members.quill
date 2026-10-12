@@ -5,6 +5,8 @@
 -- feature: ffi
 -- role: must-compile
 -- note: One module that uses every member kind and every conversion the boundary knows, so the emitted JavaScript can be read whole. internal/emit/testdata/golden/emit-foreign-members.js is the hand-written target; internal/emit TestPureGoldensMatchByteForByte requires the emitter to reproduce it byte for byte.
+import "quill/prelude"
+
 import foreign js "host-kit" {
   type Counter,
   add : (int, int) -> int,

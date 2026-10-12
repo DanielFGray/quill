@@ -526,7 +526,7 @@ func TestOptionCrossesOnlyAsTheResult(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			_, diagnostics := checkSource(t, "import foreign js global { "+test.sig+" }\nmain = ok(0)")
+			_, diagnostics := checkSource(t, "import \"quill/prelude\"\nimport foreign js global { "+test.sig+" }\nmain = ok(0)")
 			if test.reject {
 				if !hasDiagnosticContaining(diagnostics, "S23") {
 					t.Fatalf("an Option the boundary cannot convert was accepted: %v", diagnostics)

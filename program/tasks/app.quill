@@ -31,6 +31,8 @@
 -- tuples, D7 puns in payloads and patterns, D8 `() ->`, D9 markup, D10 the UI
 -- libraries, D13 label shorthand in rows, D14 remainder and string ordering.
 
+import "quill/prelude"
+
 import "./entry.quill" {
   Entry, IsoDate, Instant, StateName, Path, Property, within,
   isoDate, instant, locate, check, doneStates

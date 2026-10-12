@@ -3,5 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: implementation-contexts
 -- role: must-compile
+import "quill/prelude"
+
 protocol ContextAcceptedEq<a> { eq: (a, a) -> bool }
 implement ContextAcceptedEq<a> => ContextAcceptedEq<Option<a>> { eq = (x, y) -> 0 == 0 }

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: prelude-braced-name-beats-brace-less
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: A name an import lists in braces wins over the same name from an import without braces. Some comes from the prelude, so the value has the prelude's Option type, not the Reading type that the brace-less import brings.
+import "prelude-shadow-lib.quill"
+import "quill/prelude" { Option, Some }
+
+maybe : Option<int> = Some { value: 1 }

@@ -5,6 +5,8 @@
 -- feature: calls
 -- role: must-compile
 -- note: Calls can span lines in arms and steps; commas still delimit them.
+import "quill/prelude"
+
 result = match Some { value: 1 } {
   Some { value: x } -> ok(
     x

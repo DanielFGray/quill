@@ -14,6 +14,7 @@ import (
 // methods must produce.
 func TestOptionMethodsUnderNode(t *testing.T) {
 	program := checkSource(t, "option.quill", `
+import "quill/prelude"
 type Out = | Result {
   noneFallback: int,
   someValue: int,

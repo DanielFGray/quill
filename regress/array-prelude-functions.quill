@@ -5,6 +5,8 @@
 -- feature: arrays
 -- role: must-compile
 -- note: the four Array functions are in scope in every module, data-first, and a value of one array type reaches each of them.
+import "quill/prelude"
+
 xs : Array<int> = [1, 2, 3]
 total : int = Array.fold(xs, 0, (a, x) -> a + x)
 joined : string = Array.fold(xs, "", (a, x) -> a ++ "!")

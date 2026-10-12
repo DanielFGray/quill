@@ -4,6 +4,8 @@
 -- Self-contained: the grammar has no modules/imports (DEFECTS D4). Lorentz types
 -- are restated here rather than shared.
 
+import "quill/prelude"
+
 type V4 = { x: float, y: float, z: float, w: float }
 
 type M4 = {

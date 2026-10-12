@@ -2,6 +2,8 @@
 -- The generic folds, maps and sequencing functions below are each inferred once
 -- and then used with Option, Result, Tree and Effect where their shapes permit.
 
+import "quill/prelude"
+
 protocol Functor<f> {
   map: (a -> b, f<a>) -> f<b>
 }

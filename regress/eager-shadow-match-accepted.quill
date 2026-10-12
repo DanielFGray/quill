@@ -5,6 +5,8 @@
 -- feature: eager-value-cycle
 -- role: must-compile
 -- note: a name bound by a match pattern shadows a module name, so it adds no initializer dependency edge.
+import "quill/prelude"
+
 a = match Some { value: 1 } { Some { value: b } -> b + 1, None -> 0 }
 b = match Some { value: 2 } { Some { value: a } -> a + 2, None -> 0 }
 pub answer = a

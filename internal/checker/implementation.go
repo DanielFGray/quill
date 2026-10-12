@@ -78,7 +78,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 				}
 			}
 		}
-		declarations := checkedDeclarations(file)
+		declarations := file.Declarations
 		c.collectDeclarations(declarations)
 		// An import without braces binds after the file's own declarations, so
 		// a name the file declares is never overwritten by an import. An ambiguous

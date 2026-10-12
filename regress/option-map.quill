@@ -5,5 +5,7 @@
 -- feature: parametric-types
 -- role: must-compile
 -- note: Option.map is data-first; it lifts a function over Some and leaves None alone.
+import "quill/prelude"
+
 doubled : Option<int> = Option.map(Some { value: 3 }, x -> x + x)
 empty : Option<int> = Option.map(None, x -> x + x)

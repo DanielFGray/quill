@@ -277,6 +277,7 @@ func TestProtocolCorrectionProbesRun(t *testing.T) {
 	items := strings.TrimSuffix(strings.Repeat(`"x",`, 4096), ",")
 	wantLinear := strings.Repeat("Sx", 4096)
 	source := strings.ReplaceAll(`
+import "quill/prelude"
 protocol Show<a> { show: a -> string }
 implement Show<string> { show = value -> "S" ++ value }
 renderMethod : Show<a> => a -> string = Show.show
@@ -456,7 +457,7 @@ func protocolFixtureKey(protocol, constructor string) checker.ImplementationKey 
 	module := "protocols/core.quill"
 	switch constructor {
 	case "Option":
-		module = "prelude.quill"
+		module = "quill/prelude"
 	case "Array", "int", "string":
 		module = "<core>"
 	}

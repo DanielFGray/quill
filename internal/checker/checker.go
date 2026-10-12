@@ -96,7 +96,7 @@ var (
 	CoreSeqDeclarationID   = DeclarationID{Module: coreModule, Name: "Seq"}
 	CoreTrueDeclarationID  = DeclarationID{Module: coreModule, Name: "true"}
 	CoreFalseDeclarationID = DeclarationID{Module: coreModule, Name: "false"}
-	PreludeOptionDeclID    = DeclarationID{Module: "prelude.quill", Name: "Option"}
+	PreludeOptionDeclID    = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
 )
 
 type Literal struct {
@@ -2278,8 +2278,26 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "get", Type: types.Function([]types.Type{table, key, value}, value)},
 		types.Entry{Label: "set", Type: types.Function([]types.Type{table, key, value}, types.Unit)},
 	))
-	// Option's constructors come from the prelude; getOrElse, map and andThen
-	// are the operations the engine's null sites ask for.
+	// Array is immutable, so its operations do not need a mutable-value restriction.
+	arrayElement, mapped := c.freshType(), c.freshType()
+	array := types.ArrayOf(arrayElement)
+	c.env[types.Array.Name] = types.Record(types.Row(
+		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
+	))
+	c.typeParams[CoreSeqDeclarationID] = syntax.CoreTypeParams("Seq")
+	c.typeParams[CoreArrayDeclarationID] = types.Array.Params
+	// true and false are parser keywords, so foreign declarations cannot name them.
+	for _, name := range []string{"true", "false"} {
+		c.env[name] = types.Bool
+	}
+}
+
+// installPreludeOption binds the operations whose types name the prelude's
+// Option: the Option namespace and Array.get. The checker calls it only when the
+// file binds the name Option to the prelude's declaration, so a file without that
+// import has neither.
+func (c *Checker) installPreludeOption() {
+	// getOrElse, map and andThen are the operations the engine's null sites ask for.
 	absent, present := c.freshType(), c.freshType()
 	optionCon := types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}
 	optionA := types.Apply{Con: optionCon, Args: []types.Type{absent}}
@@ -2289,20 +2307,16 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
 		types.Entry{Label: "andThen", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, optionB)}, optionB)},
 	))
-	// Array is immutable, so its operations do not need a mutable-value restriction.
-	arrayElement, mapped := c.freshType(), c.freshType()
-	array := types.ArrayOf(arrayElement)
+	arrayElement := c.freshType()
 	option := types.Apply{Con: optionCon, Args: []types.Type{arrayElement}}
-	c.env[types.Array.Name] = types.Record(types.Row(
-		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
-		types.Entry{Label: "get", Type: types.Function([]types.Type{array, types.Int}, option)},
+	get := types.Record(types.Row(
+		types.Entry{Label: "get", Type: types.Function([]types.Type{types.ArrayOf(arrayElement), types.Int}, option)},
 	))
-	c.typeParams[CoreSeqDeclarationID] = syntax.CoreTypeParams("Seq")
-	c.typeParams[CoreArrayDeclarationID] = types.Array.Params
-	// true and false are parser keywords, so foreign declarations cannot name them.
-	for _, name := range []string{"true", "false"} {
-		c.env[name] = types.Bool
-	}
+	// bindCore has already written Array's scheme, which field lookup reads, so
+	// the record is updated in both places.
+	merged := mergeCoreRecords(c.env[types.Array.Name], get)
+	c.env[types.Array.Name] = merged
+	c.schemes[types.Array.Name] = types.Qualified{Type: merged}
 }
 
 func (c *Checker) bindCore() {
@@ -2359,12 +2373,12 @@ func (c *Checker) isCoreDecl(d syntax.Decl) bool {
 }
 
 func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
-	// Core and prelude declarations precede user declarations. Core names are
-	// reserved except for the core values that support local shadowing.
-	withPrelude := *file
-	withPrelude.Declarations = append(slices.Clone(c.core), syntax.Prelude()...)
-	withPrelude.Declarations = append(withPrelude.Declarations, file.Declarations...)
-	file = &withPrelude
+	// Core declarations precede user declarations. Core names are reserved except
+	// for the core values that support local shadowing. The prelude is not merged:
+	// a file that imports it binds its names through the import.
+	withCore := *file
+	withCore.Declarations = append(slices.Clone(c.core), file.Declarations...)
+	file = &withCore
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
 	c.collectDeclarations(file.Declarations[len(c.core):])
@@ -3511,9 +3525,6 @@ func (c *Checker) declare(name string, span syntax.Span, module string) {
 func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
 	if c.isCoreDecl(declaration) {
 		return coreModule
-	}
-	if syntax.IsPreludeDeclaration(declaration) {
-		return "prelude.quill"
 	}
 	return c.file
 }

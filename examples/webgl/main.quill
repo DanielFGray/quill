@@ -1,3 +1,5 @@
+import "quill/prelude"
+
 import foreign js global {
   type Canvas,
   type GL,

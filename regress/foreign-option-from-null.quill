@@ -4,6 +4,8 @@
 -- feature: ffi
 -- role: must-compile
 -- note: A declared Option is the one value the boundary converts: a host answer that is null or undefined becomes None (design.md#nullable-option), and anything else becomes Some. Option stays tagged because a nullable-represented Option breaks on Option<Option<a>> and would diverge from Effect.
+import "quill/prelude"
+
 import foreign js "./foreign-fixture.mjs" {
   find : string -> Option<string>
 }

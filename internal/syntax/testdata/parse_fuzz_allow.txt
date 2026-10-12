@@ -16,7 +16,5 @@
 # The keys are per-file stable: the test seeds each corpus file's edits from its
 # cleaned path (fileSeed in fuzz_parse_test.go). Re-pin this list only when the
 # sampling itself changes, and review each new key.
-../../program/catalog/catalog.quill:350 delete -> line 360 (P33 Match)
-../../program/geometry/tiling.quill:174 delete -> line 179 (P12 Decl)
-../../regress/apply-newline.quill:13 insert -> line 16 (P41 Args)
+../../program/catalog/catalog.quill:351 delete -> line 362 (P33 Match)
 ../../regress/effect-value-positions.quill:31 insert -> line 34 (P41 Args)

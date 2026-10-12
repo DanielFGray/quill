@@ -149,14 +149,19 @@ func TestEmptyConstructorNameIsAvailable(t *testing.T) {
 	}
 }
 
-func TestOptionIsReserved(t *testing.T) {
-	_, diagnostics := checkSource(t, "type Option<a> = | Missing")
-	if !hasDiagnostic(diagnostics, "Option", "S7") {
-		t.Fatalf("declaring Option was not a duplicate: %v", diagnostics)
+// A file without the prelude import has no Option, so it may declare its own.
+func TestOptionDeclaredWithoutPreludeImport(t *testing.T) {
+	_, diagnostics := checkSource(t, "type Option<a> = | Missing\ntype Mine = | None")
+	if len(diagnostics) != 0 {
+		t.Fatalf("declaring Option and None without the prelude was rejected: %v", diagnostics)
 	}
-	_, diagnostics = checkSource(t, "type Mine = | None")
-	if !hasDiagnostic(diagnostics, "None", "S7") {
-		t.Fatalf("declaring None was not a duplicate: %v", diagnostics)
+}
+
+// A local declaration wins over the brace-less prelude import (design.md#import-all).
+func TestOptionDeclaredBesidePreludeImport(t *testing.T) {
+	_, diagnostics := checkSource(t, "import \"quill/prelude\"\ntype Option<a> = | Missing")
+	if len(diagnostics) != 0 {
+		t.Fatalf("declaring Option beside the prelude import was rejected: %v", diagnostics)
 	}
 }
 
@@ -195,6 +200,7 @@ first = xs -> match xs { [h, ...rest] -> h }
 
 func TestOptionMethodTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
+import "quill/prelude"
 fallback : int = Option.getOrElse(None, 0)
 mapped : Option<int> = Option.map(Some { value: 2 }, x -> x + 1)
 chained : Option<int> = Option.andThen(Some { value: 3 }, x -> Some { value: x })
@@ -205,18 +211,21 @@ opened = opt -> match opt { None -> 0, Some { value: v } -> v }
 		t.Fatalf("Option methods, or a match over Option, were rejected: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
+import "quill/prelude"
 bad = Option.getOrElse(Some { value: 1 }, "no")
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("getOrElse with a string fallback for Option<int> was accepted")
 	}
 	_, diagnostics = checkSource(t, `
+import "quill/prelude"
 bad = Option.map(Some { value: 1 }, x -> x ++ "!")
 `)
 	if len(diagnostics) == 0 {
 		t.Fatal("mapping a string append over Option<int> was accepted")
 	}
 	_, diagnostics = checkSource(t, `
+import "quill/prelude"
 opened : Option<int> -> int
 opened = opt -> match opt { Some { value: v } -> v }
 `)
