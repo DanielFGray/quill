@@ -1088,22 +1088,49 @@ func (p *parser) readTypeClause(row, demand bool) (types.Type, *Diagnostic) {
 // readTypePrecondition attaches the optional predicate to the function type
 // just parsed. The function type owns the parameter names used by the demand.
 func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Type, *Diagnostic) {
-	if !p.match(Requires) {
-		return typ, nil
-	}
 	function, ok := typ.(types.Func)
 	if !ok {
-		return nil, p.fail("P20 FunctionType", "requires follows a function type")
+		return typ, nil
 	}
-	predicateExpr, err := p.readExpr()
-	if err != nil {
-		return nil, err
+	if p.match(Requires) {
+		predicateExpr, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		predicate, ok := PredicateFromExpr(predicateExpr)
+		if !ok {
+			return nil, p.fail("P20 FunctionType", "requires must be a pure predicate")
+		}
+		function = function.WithPrecondition(names, predicate)
 	}
-	predicate, ok := PredicateFromExpr(predicateExpr)
-	if !ok {
-		return nil, p.fail("P20 FunctionType", "requires must be a pure predicate")
+	if p.match(Ensures) {
+		binder, err := p.expect(LowerName, "P22 ArrowType")
+		if err != nil {
+			return nil, err
+		}
+		if binder.Text != "result" {
+			return nil, p.fail("P22 ArrowType", "ensures binds the name result")
+		}
+		if _, err := p.expect(Arrow, "P22 ArrowType"); err != nil {
+			return nil, err
+		}
+		predicateExpr, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		predicate, ok := PredicateFromExpr(predicateExpr)
+		if !ok {
+			return nil, p.fail("P20 FunctionType", "ensures must be a pure predicate")
+		}
+		result := function.Result()
+		if requirements, errors, value, isEffect := types.EffectParts(result); isEffect {
+			result = types.EffectOf(requirements, errors, types.InlineWhere(value, "result", predicate))
+		} else {
+			result = types.InlineWhere(result, "result", predicate)
+		}
+		function = function.WithResult(result)
 	}
-	return function.WithPrecondition(names, predicate), nil
+	return function, nil
 }
 
 // PredicateFromExpr converts a parsed predicate to its types form. Each node keeps
@@ -1970,6 +1997,9 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		}
 		return &Literal{ExprInfo: ExprInfo{Span: token.Span, Type: typ}, Kind: token.Kind, Value: value}, nil
 	case LBrace:
+		if p.hasBlockSeparator() {
+			return p.readBlock()
+		}
 		p.pos++
 		var base Expr
 		if p.token().Kind == Ellipsis {
@@ -2004,7 +2034,7 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			return nil, p.fail("P45 Paren", "no tuples; write f(x, y)")
 		}
 		if _, err := p.expect(RParen, "P45 Paren"); err != nil {
-			return nil, err
+			return nil, p.failAt(token, "P45 Paren", "the parenthesized expression opened here is missing )")
 		}
 		value.Info().Span = p.span(token)
 		return value, nil
@@ -2027,7 +2057,7 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 				}
 			}
 			if _, err := p.expect(RBracket, "P52 Array"); err != nil {
-				return nil, err
+				return nil, p.failAt(token, "P52 Array", "the array opened here is missing ]")
 			}
 		}
 		return &Array{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Elements: elements}, nil
@@ -2035,6 +2065,95 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		return nil, p.fail("P44 Atom", "`_` is a capture only as a call argument, like f(a, _)")
 	}
 	return nil, p.fail("P44 Atom", "use a name, literal, unit or parenthesised expression")
+}
+
+// hasBlockSeparator selects a block only when a semicolon occurs at this brace
+// level. This lets every expression position share the same block syntax while
+// commas and semicolons inside nested records and blocks keep their own meaning.
+func (p *parser) hasBlockSeparator() bool {
+	parens, brackets, braces := 0, 0, 0
+	for i := p.pos + 1; i < len(p.tokens); i++ {
+		switch p.tokens[i].Kind {
+		case LParen:
+			parens++
+		case RParen:
+			parens--
+		case LBracket:
+			brackets++
+		case RBracket:
+			brackets--
+		case LBrace:
+			braces++
+		case RBrace:
+			if braces == 0 {
+				return false
+			}
+			braces--
+		case Semicolon:
+			if braces == 0 && parens == 0 && brackets == 0 {
+				return true
+			}
+		case EOF:
+			return false
+		}
+	}
+	return false
+}
+
+func (p *parser) readBlock() (Expr, *Diagnostic) {
+	start := p.take()
+	var steps []Step
+	for {
+		step, err := p.readBlockStep()
+		if err != nil {
+			return nil, err
+		}
+		if p.match(Semicolon) {
+			steps = append(steps, step)
+			if p.token().Kind == RBrace || p.token().Kind == EOF {
+				return nil, p.fail("P35 Block", "write a result expression after the final semicolon")
+			}
+			continue
+		}
+		result := step.Value
+		if _, err = p.expect(RBrace, "P35 Block"); err != nil {
+			return nil, err
+		}
+		return &DoExpr{ExprInfo: p.info(start.Span.Start, p.previous().Span.End), Steps: steps, Result: result}, nil
+	}
+}
+
+func (p *parser) readBlockStep() (Step, *Diagnostic) {
+	start := p.token()
+	if p.match(Let) {
+		name, err := p.expect(LowerName, "P35 Block let")
+		if err != nil {
+			return Step{}, err
+		}
+		if _, err = p.expect(Assign, "P35 Block let"); err != nil {
+			return Step{}, err
+		}
+		value, err := p.readExpr()
+		if err != nil {
+			return Step{}, err
+		}
+		binding := p.binding(name)
+		return Step{Span: p.span(start), Binding: &binding, Value: value, Kind: ValueStep}, nil
+	}
+	var binding *Binding
+	kind := DiscardStep
+	if p.token().Kind == LowerName && p.peek(1).Kind == Bind {
+		name := p.take()
+		p.pos++
+		value := p.binding(name)
+		binding = &value
+		kind = EffectStep
+	}
+	value, err := p.readExpr()
+	if err != nil {
+		return Step{}, err
+	}
+	return Step{Span: p.span(start), Binding: binding, Value: value, Kind: kind}, nil
 }
 
 var escapes = strings.NewReplacer("\\n", "\n", "\\t", "\t", "\\r", "\r", "\\\"", "\"", "\\\\", "\\")
@@ -2558,6 +2677,9 @@ func (p *parser) expect(kind Kind, production string) (Token, *Diagnostic) {
 }
 func (p *parser) fail(production, message string) *Diagnostic {
 	return located(p.name, p.source, p.token(), production, message)
+}
+func (p *parser) failAt(token Token, production, message string) *Diagnostic {
+	return located(p.name, p.source, token, production, message)
 }
 func (p *parser) enter(production string) *Diagnostic {
 	if p.depth >= maxNesting {

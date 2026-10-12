@@ -3,8 +3,11 @@ package emit
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"quill/internal/checker"
+	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 type initializer struct {
@@ -172,20 +175,28 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 
 	var ordered []initializer
 	colors := map[string]uint8{}
+	var active, cycle []string
 	var visit func(string) error
 	visit = func(key string) error {
 		switch colors[key] {
 		case 2:
 			return nil
 		case 1:
-			return fmt.Errorf("initializer dependency cycle at %s", key)
+			start := 0
+			for active[start] != key {
+				start++
+			}
+			cycle = append(append([]string(nil), active[start:]...), key)
+			return fmt.Errorf("initializer dependency cycle")
 		}
 		colors[key] = 1
+		active = append(active, key)
 		for _, dependency := range items[key].dependencies {
 			if err := visit(dependency); err != nil {
 				return err
 			}
 		}
+		active = active[:len(active)-1]
 		colors[key] = 2
 		ordered = append(ordered, *items[key])
 		return nil
@@ -212,7 +223,23 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 	}
 	for _, key := range roots {
 		if err := visit(key); err != nil {
-			refuse("%v", err)
+			members := make([]string, len(cycle))
+			file, span := "", syntax.Span{}
+			for i, member := range cycle {
+				item := items[member]
+				if item.implementation != nil {
+					members[i] = fmt.Sprintf("%s<%s>", item.implementation.Protocol, types.Print(item.implementation.Head))
+					continue
+				}
+				members[i] = strings.Join(item.bindings, ", ")
+				if file == "" && len(item.bindings) > 0 {
+					if binding := bindings[item.bindings[0]]; binding.Value != nil {
+						span = binding.Value.Info().Span
+						file = span.Start.File
+					}
+				}
+			}
+			refuseAt(file, span, "%v: %s", err, strings.Join(members, " -> "))
 		}
 	}
 	return ordered

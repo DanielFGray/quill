@@ -194,7 +194,7 @@ func (e *emitter) callJS(call types.PredCall, names map[string]string, function 
 	}
 	id, imported := e.calleeIdentity(callee.Name)
 	emitted := callee.Name
-	if renamed, isRenamed := e.renamedTop[callee.Name]; isRenamed && !imported {
+	if renamed, isRenamed := e.renamedTop[callee.Name]; isRenamed {
 		emitted = renamed
 	}
 	if imported {

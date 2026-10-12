@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: result-guarantee-false-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: positive's result must imply result >= 0
+-- note: A returned-value predicate must hold on every successful return path.
+
+positive : (n: int) -> int where result -> result >= 0
+positive = n -> n - 1
+main = ok(())

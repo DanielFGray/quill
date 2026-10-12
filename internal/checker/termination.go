@@ -856,6 +856,7 @@ func recursiveCalls(expression syntax.Expr, parameters []string) []recursiveCall
 					deleteOwnerAndDescent(step.Binding.Name, owner, smaller)
 				}
 			}
+			walk(n.Result, locals, owner, smaller, facts, measureAllowed)
 		case *syntax.LetExpr:
 			for _, binding := range n.Bindings {
 				walk(binding.Value, locals, owner, smaller, facts, measureAllowed)
@@ -1010,6 +1011,7 @@ func (c *Checker) effectInSourceBody(body syntax.Expr) string {
 					bound[step.Binding.Name] = true
 				}
 			}
+			visit(n.Result, bound)
 		case *syntax.LetExpr:
 			for _, binding := range n.Bindings {
 				visit(binding.Value, bound)

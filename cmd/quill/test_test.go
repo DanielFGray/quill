@@ -45,6 +45,19 @@ func TestRunTestsPassingFile(t *testing.T) {
 	}
 }
 
+func TestRunTestsMixedValueAndEffectBlock(t *testing.T) {
+	requireNode(t)
+	entry := "../../program/showcase/mixed-blocks.quill"
+	var out bytes.Buffer
+	status, err := runTests([]string{entry}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 || !strings.Contains(out.String(), "ok mixed-blocks.quill: blocks in nested expressions\n") {
+		t.Fatalf("status %d; output:\n%s", status, out.String())
+	}
+}
+
 func TestRunTestsFailingFilePrintsItsMessage(t *testing.T) {
 	requireNode(t)
 	var out bytes.Buffer

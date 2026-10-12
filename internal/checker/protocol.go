@@ -402,6 +402,9 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		info.Dictionaries = make([]DictionaryArgument, len(info.Predicates))
 		for i, predicate := range info.Predicates {
 			info.Dictionaries[i] = c.dictionaryFor(assumptions, predicate)
+			if info.Dictionaries[i] == nil {
+				c.reportMissingDictionary(info.Span, predicate)
+			}
 		}
 	}
 	switch expression := expression.(type) {
@@ -458,6 +461,18 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		c.elaborateDictionaries(expression.LayersExpr, assumptions)
 		c.elaborateDictionaries(expression.Body, assumptions)
 	}
+}
+
+// reportMissingDictionary keeps an unresolved elaboration from reaching the
+// emitter as a nil dictionary. Predicate resolution reports ordinary missing
+// implementations first; this catches a lost assumption or ordering error.
+func (c *Checker) reportMissingDictionary(span syntax.Span, predicate types.Predicate) {
+	if len(c.diagnostics) > 0 {
+		return
+	}
+	key := constraintKey(resolvePredicate(c.u, predicate))
+	message := "protocol: no dictionary source for " + key
+	c.report(span, predicate.Protocol, message, nil, nil)
 }
 
 func typeConstructorName(t types.Type) (string, bool) {

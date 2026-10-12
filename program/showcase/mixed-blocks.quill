@@ -1,0 +1,22 @@
+-- showcase: compiles
+-- A pure calculation and an Effect bind share one sequential block form.
+
+service out : { printLine: string -> unit }
+
+describe = n -> {
+  let doubled = n * 2;
+  doubled + 1
+}
+
+main = {
+  result <- ok(describe({ let input = 20; input }));
+  out.printLine(if result == 41 then "pass" else "fail")
+}
+
+test "blocks in nested expressions" = {
+  let argument = describe({ let input = 20; input });
+  let branch = describe(if true then { let input = 20; input } else 0);
+  let record = { value: { let input = 20; input } };
+  expect(argument == 41 and branch == 41 and describe(record.value) == 41)
+}
+

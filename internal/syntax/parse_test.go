@@ -61,6 +61,51 @@ func TestExamplesParse(t *testing.T) {
 	}
 }
 
+func TestSemicolonSelectsNestedBlockWithoutChangingRecords(t *testing.T) {
+	source := `main = { let answer = { value: 41 }.value; log(answer); answer + 1 }`
+	file, diagnostics := syntax.Parse("block.quill", source)
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse failed: %v", diagnostics)
+	}
+	block := file.Declarations[0].(*syntax.MainDecl).Body.(*syntax.DoExpr)
+	if len(block.Steps) != 2 || block.Steps[0].Kind != syntax.ValueStep || block.Steps[0].Binding.Name != "answer" || block.Steps[1].Kind != syntax.DiscardStep {
+		t.Fatalf("block steps = %#v", block.Steps)
+	}
+	if _, ok := block.Steps[0].Value.(*syntax.Select); !ok {
+		t.Fatalf("nested record became %T", block.Steps[0].Value)
+	}
+	if block.Result == nil {
+		t.Fatal("block lost its final expression")
+	}
+
+	for _, record := range []string{"main = {}", "main = { answer }", "main = { answer: 42 }"} {
+		file, diagnostics = syntax.Parse("record.quill", record)
+		if len(diagnostics) != 0 {
+			t.Fatalf("record %q failed to parse: %v", record, diagnostics)
+		}
+		if _, ok := file.Declarations[0].(*syntax.MainDecl).Body.(*syntax.RecordExpr); !ok {
+			t.Errorf("%q parsed as %T, want RecordExpr", record, file.Declarations[0].(*syntax.MainDecl).Body)
+		}
+	}
+}
+
+func TestBlockRequiresFinalExpression(t *testing.T) {
+	_, diagnostics := syntax.Parse("block.quill", "main = { value <- action(); }")
+	if len(diagnostics) == 0 || !strings.Contains(diagnostics[0].Message, "result expression") {
+		t.Fatalf("diagnostics = %v, want missing result expression", diagnostics)
+	}
+}
+
+func TestMissingArrayCloserPointsToItsOpenerAcrossBlock(t *testing.T) {
+	_, diagnostics := syntax.Parse("block.quill", "value = [ { let item = 1; item }\n")
+	if len(diagnostics) != 1 {
+		t.Fatalf("diagnostics = %v, want one missing closer", diagnostics)
+	}
+	if diagnostics[0].Token.Span.Start.Line != 1 || !strings.Contains(diagnostics[0].Message, "missing ]") {
+		t.Fatalf("diagnostic = %v, want the array opener on line 1", diagnostics[0])
+	}
+}
+
 func TestExpectedTokenAfterLineBreakPointsToPreviousTokenEnd(t *testing.T) {
 	for _, test := range []struct {
 		name, source, message string
@@ -210,6 +255,8 @@ var productionCases = []productionCase{
 	{"P34", "x=match a{Circle if ready->b}", "value x=match(name(a),Circle{} if name(ready):name(b))"},
 	{"P35", "x=do{}", "value x=do[]"},
 	{"P36", "x=do{a<-b,c}", "value x=do[a<-name(b),name(c)]"},
+	{"P35a", "x={let a=1; a}", "value x=block[let a=int(1);name(a)]"},
+	{"P35b", "x={f(); f()}", "value x=block[call(name(f),unit);call(name(f),unit)]"},
 	{"P37", "x=a+b*c", "value x=+(name(a),*(name(b),name(c)))"},
 	{"P37a", "x=a and b", "value x=and(name(a),name(b))"},
 	{"P37b", "x=not a", "value x=not(name(a))"},
@@ -259,8 +306,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 114 {
-		t.Fatalf("have %d cases, want 114", len(productionCases))
+	if len(productionCases) != 116 {
+		t.Fatalf("have %d cases, want 116", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -414,6 +461,26 @@ func TestUnionQuestionDefersS13(t *testing.T) {
 	}
 	if got := describeType(file.Unions[1].Members[0], file); got != "ParseError" {
 		t.Fatalf("named case = %s", got)
+	}
+}
+
+func TestSingletonUnionInEffectErrorSlotIsARow(t *testing.T) {
+	file, diagnostics := syntax.Parse("single-error.quill", "run : Effect<{}, (DecodeError), string>")
+	if len(diagnostics) != 0 {
+		t.Fatalf("a singleton error row was rejected: %v", diagnostics)
+	}
+	app, ok := file.Declarations[0].(*syntax.TypeSig).Type.(types.Apply)
+	if !ok || app.Con.Name != "Effect" {
+		t.Fatalf("signature type = %s, want Effect application", types.Print(file.Declarations[0].(*syntax.TypeSig).Type))
+	}
+	if len(file.Unions) != 1 || len(file.Unions[0].Members) != 1 {
+		t.Fatalf("parsed unions = %d, want one singleton union", len(file.Unions))
+	}
+	if !types.Equal(app.Args[1], file.Unions[0].Result) {
+		t.Fatal("Effect error argument is not linked to the singleton union")
+	}
+	if got := describeType(file.Unions[0].Members[0], file); got != "DecodeError" {
+		t.Fatalf("singleton error row member = %s, want DecodeError", got)
 	}
 }
 
@@ -1454,6 +1521,22 @@ func describeExpr(expr syntax.Expr) string {
 	case *syntax.RangeExpr:
 		return "range(" + describeExpr(e.Lo) + "," + describeExpr(e.Hi) + ")"
 	case *syntax.DoExpr:
+		if e.Result != nil {
+			var parts []string
+			for _, step := range e.Steps {
+				prefix := ""
+				if step.Binding != nil {
+					switch step.Kind {
+					case syntax.ValueStep:
+						prefix = "let " + step.Binding.Name + "="
+					case syntax.EffectStep:
+						prefix = step.Binding.Name + "<-"
+					}
+				}
+				parts = append(parts, prefix+describeExpr(step.Value))
+			}
+			return "block[" + strings.Join(parts, ";") + ";" + describeExpr(e.Result) + "]"
+		}
 		var parts []string
 		for _, step := range e.Steps {
 			prefix := ""

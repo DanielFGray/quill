@@ -376,7 +376,7 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 		steps := make([]Step, len(n.Steps))
 		inner := env
 		for i, step := range n.Steps {
-			steps[i] = Step{Name: step.Name, Value: uniquify(step.Value, inner, protected, fresh)}
+			steps[i] = Step{Name: step.Name, Value: uniquify(step.Value, inner, protected, fresh), Kind: step.Kind}
 			if step.Name != "" {
 				var emitted string
 				inner, emitted = renameBinding(inner, step.Name, protected, fresh)
@@ -582,7 +582,7 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 		steps := make([]Step, len(n.Steps))
 		inner := scope
 		for i, step := range n.Steps {
-			steps[i] = Step{Name: step.Name, Value: resolveAliases(step.Value, inner, members)}
+			steps[i] = Step{Name: step.Name, Value: resolveAliases(step.Value, inner, members), Kind: step.Kind}
 			if step.Name != "" {
 				inner = extendCheckedAlias(inner, step.Name, steps[i].Value, members)
 			}

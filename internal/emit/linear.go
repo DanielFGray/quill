@@ -176,7 +176,8 @@ func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 		e.stack = e.stack[:len(e.stack)-1]
 	})
 	e.str(";\n")
-	e.f("export const %s = (%s) => %s(%s", bind.Name, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "), worker, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "))
+	e.str(e.bindingHead(bind.Name))
+	e.f("(%s) => %s(%s", strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "), worker, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "))
 	for range plan.arrayParams {
 		e.str(", " + noOffset.value())
 	}

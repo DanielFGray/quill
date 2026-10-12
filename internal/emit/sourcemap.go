@@ -105,6 +105,27 @@ func (w *writer) atLineColumn(span syntax.Span, line, col int) {
 	w.append(mark{line: line, col: col, srcLine: srcLine, srcCol: srcCol})
 }
 
+// replaceAtLineColumn changes the source location for text already marked at a
+// generated position. A parent declaration can be rendered after its child value
+// has marked the same position during ahead-of-time string construction.
+func (w *writer) replaceAtLineColumn(span syntax.Span, line, col int) {
+	if w.origin == nil || span.Start.Line < 1 {
+		return
+	}
+	srcLine, srcCol, ok := w.origin.position(span.Start)
+	if !ok {
+		return
+	}
+	for i := range w.marks {
+		if w.marks[i].line == line && w.marks[i].col == col {
+			w.marks[i].srcLine = srcLine
+			w.marks[i].srcCol = srcCol
+			return
+		}
+	}
+	w.append(mark{line: line, col: col, srcLine: srcLine, srcCol: srcCol})
+}
+
 // originInput returns the origin the writer records against, so a scratch
 // writer can inherit it.
 func (w *writer) originInput() *Origin {

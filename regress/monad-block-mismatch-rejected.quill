@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: monad-block-mismatch-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: block monad
+-- feature: monad-blocks
+-- role: must-reject
+-- note: One sequential block cannot bind values from different Monad constructors.
+type Box<a> = | Box { value: a }
+mixed = {
+  option <- Some { value: 1 };
+  boxed <- Box { value: 2 };
+  option
+}

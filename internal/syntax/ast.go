@@ -383,7 +383,8 @@ type MatchExpr struct {
 }
 type DoExpr struct {
 	ExprInfo
-	Steps []Step
+	Steps  []Step
+	Result Expr
 }
 type ProvideExpr struct {
 	ExprInfo
@@ -541,13 +542,23 @@ func (p Pattern) BoundNames() []string {
 	return names
 }
 
-// A bare step has no binding. Its expression still has a type and must be
-// checked as an Effect by S10; the parser does not decide that semantic rule.
+// Kind records whether a step binds an unexecuted value, executes an Effect,
+// or evaluates an expression without keeping its value. The checker assigns
+// the runtime meaning from the expression type.
 type Step struct {
 	Span    Span
 	Binding *Binding
 	Value   Expr
+	Kind    StepKind
 }
+
+type StepKind uint8
+
+const (
+	EffectStep StepKind = iota
+	ValueStep
+	DiscardStep
+)
 
 func (*Name) expression()        {}
 func (*Literal) expression()     {}

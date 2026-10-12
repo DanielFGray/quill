@@ -24,9 +24,10 @@ func (c *Checker) applyCallResult(function types.Func, arguments []syntax.Expr, 
 			repl[name] = c.argumentPredicate(arguments[i], local)
 		}
 	}
-	return types.MapInlines(function.Result(), proofMap(func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
-		return substitutePredNames(pred, repl, bound)
-	}))
+	return types.MapInlines(function.Result(), func(inline types.Inline, bound []string) types.Inline {
+		inline.Predicate = substitutePredNames(inline.Predicate, repl, append(append([]string(nil), bound...), inline.Binder))
+		return inline
+	})
 }
 
 // argumentPredicate is the predicate an argument stands for once a call
@@ -142,6 +143,25 @@ func tagProofNames(t types.Type, child map[string]localBinding, names []string) 
 			return types.PredName{Name: name.Name, ID: id, At: name.At}
 		})
 	}))
+}
+
+// tagResultNames gives parameter references in a function result their binding
+// identities while keeping each inline refinement's result binder local.
+func tagResultNames(t types.Type, child map[string]localBinding, names []string) types.Type {
+	ids := make(map[string]int, len(names))
+	for _, name := range names {
+		ids[name] = child[name].id
+	}
+	return types.MapInlines(t, func(inline types.Inline, bound []string) types.Inline {
+		inline.Predicate = mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
+			id, ok := ids[name.Name]
+			if !ok || name.ID != 0 || name.Name == inline.Binder || slices.Contains(bound, name.Name) {
+				return name
+			}
+			return types.PredName{Name: name.Name, ID: id, At: name.At}
+		})
+		return inline
+	})
 }
 
 // proofMap lifts a predicate rewrite to the Proof refinements of a type: a

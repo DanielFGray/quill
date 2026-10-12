@@ -15,8 +15,8 @@ import (
 	"quill/internal/syntax"
 )
 
-// featureExample maps a language feature to an testdata/*.quill file that must
-// compile. An empty string means the feature is documented only from regress/.
+// featureExample maps a language feature to a Quill file that must compile.
+// An empty string means the feature is documented only from regress/.
 // The generator refuses to emit a row when a non-empty path is missing.
 var featureExample = map[string]string{
 	"bindings":               "testdata/a-pure-value-and-call.quill",
@@ -24,6 +24,8 @@ var featureExample = map[string]string{
 	"type-signatures":        "testdata/a-pure-value-and-call.quill",
 	"operators":              "testdata/i-operators.quill",
 	"do-blocks":              "testdata/b-do-block.quill",
+	"monad-blocks":           "program/protocols/core.quill",
+	"semicolon-blocks":       "",
 	"service-declarations":   "testdata/c-service-call-inferred.quill",
 	"capability-records":     "testdata/c-service-call-inferred.quill",
 	"adt-construction":       "testdata/d-adt-match.quill",

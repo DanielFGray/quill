@@ -541,6 +541,17 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	if withTests {
 		e.emitTests(program.Tests)
 	}
+	exportNames := make([]string, 0, len(e.renamedTop))
+	for source := range e.renamedTop {
+		exportNames = append(exportNames, source)
+	}
+	sort.Strings(exportNames)
+	for _, source := range exportNames {
+		local := e.renamedTop[source]
+		if _, emitted := bindings[local]; emitted {
+			e.f("export { %s as %s };\n", local, source)
+		}
+	}
 	if program.Main != nil {
 		e.str("\n")
 		e.str("export function run($host = new Map()) {\n")
@@ -565,7 +576,11 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			if !e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: name}] {
 				continue
 			}
-			names = append(names, name)
+			if local, renamed := e.renamedTop[name]; renamed {
+				names = append(names, name+" as "+local)
+			} else {
+				names = append(names, name)
+			}
 		}
 		if len(names) == 0 {
 			continue
@@ -795,12 +810,17 @@ func (e *emitter) verdict(failure string) string {
 // a const before its line (design.md#top-level-order).
 func (e *emitter) binding(bind checker.Binding) {
 	declaration := e.declaration(bind)
+	line, col := e.w.line, e.w.col
 	e.w.at(declaration)
 	if plan, optimized := e.linear[bind.Name]; optimized && plan.nonTail {
 		e.linearTopBinding(bind, plan)
+		e.w.replaceAtLineColumn(declaration, line, col)
 		return
 	}
 	e.initializer(bind)
+	// Initializer rendering can mark its value before the binding text is written.
+	// The declaration owns the first generated column, so restore that mapping.
+	e.w.replaceAtLineColumn(declaration, line, col)
 	e.str(";\n")
 }
 
@@ -815,21 +835,31 @@ func (e *emitter) binding(bind checker.Binding) {
 func (e *emitter) initializer(bind checker.Binding) {
 	switch {
 	case isEffectType(bind.Type):
-		e.f("export const %s = ", bind.Name)
+		e.str(e.bindingHead(bind.Name))
 		e.str(e.eff(bind.Value))
 	case arrowArity(bind.Type) > 0:
-		e.f("export const %s = ", bind.Name)
+		e.str(e.bindingHead(bind.Name))
 		e.topFunction(bind)
 	default:
 		var stmts []string
 		text := e.jsWith(bind.Value, &stmts)
 		e.writeStatements(stmts)
-		e.f("export const %s = ", bind.Name)
+		e.str(e.bindingHead(bind.Name))
 		if _, isCall := bind.Value.(*checker.Call); isCall {
 			e.str("/* @__PURE__ */ ")
 		}
 		e.str(text)
 	}
+}
+
+// Reserved source names are valid export names but need distinct local identifiers.
+func (e *emitter) bindingHead(name string) string {
+	for _, local := range e.renamedTop {
+		if local == name {
+			return "const " + name + " = "
+		}
+	}
+	return "export const " + name + " = "
 }
 
 // writeStatements writes lifted consts, each on its own line.
@@ -1647,7 +1677,7 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		out.Steps = make([]checker.Step, len(n.Steps))
 		inner := shadowed
 		for i, step := range n.Steps {
-			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, at)}
+			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, at), Kind: step.Kind}
 			if step.Name != "" {
 				inner = extended(inner, step.Name)
 			}
@@ -2111,9 +2141,10 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		return condition + " ? " + then + " : " + otherwise
 	case *checker.Array:
 		return e.array(n, stmts)
-	case *checker.Do, *checker.Provide:
-		// A do block or provide whose type is not Effect cannot be written in a
-		// checked program; the checker keeps their types Effect.
+	case *checker.Do:
+		return e.doBlock(n, stmts)
+	case *checker.Provide:
+		// A provide expression must produce an Effect value.
 		panic("emit: impure node in pure position")
 	}
 	panic(fmt.Sprintf("emit: unhandled expression %T", x))
@@ -3140,10 +3171,76 @@ func armSpan(arm checker.Arm) syntax.Span {
 }
 
 func (e *emitter) doBlock(n *checker.Do, stmts *[]string) string {
+	if len(n.Info().Predicates) > 0 {
+		return e.monadBlock(n)
+	}
+	if !isEffectType(n.Info().Type) {
+		return e.pureBlock(n.Steps)
+	}
 	if len(n.Steps) == 0 {
 		return e.use("Succeed") + "(null)"
 	}
 	return e.doSteps(n.Steps)
+}
+
+// monadBlock lowers a checked generic block through its resolved Monad dictionary.
+// Pure steps run inside flatMap callbacks so a deferred monad does not evaluate
+// later block work before its earlier action completes.
+func (e *emitter) monadBlock(n *checker.Do) string {
+	dictionary := ""
+	for index, predicate := range n.Info().Predicates {
+		if predicate.Protocol != "Monad" {
+			continue
+		}
+		if index >= len(n.Info().Dictionaries) {
+			refuse("a checked Monad block has no resolved dictionary")
+		}
+		dictionary = e.dictionaryValue(n.Info().Dictionaries[index])
+		break
+	}
+	if dictionary == "" {
+		refuse("a checked Monad block has no Monad predicate")
+	}
+	if len(n.Steps) == 0 {
+		return dictionary + ".of(null)"
+	}
+
+	var lower func(int) string
+	lower = func(index int) string {
+		step := n.Steps[index]
+		if index == len(n.Steps)-1 {
+			value := e.jsWith(step.Value, nil)
+			if step.Kind == syntax.EffectStep {
+				return value
+			}
+			return dictionary + ".of(" + value + ")"
+		}
+
+		ignored := e.fresh("ignored")
+		switch step.Kind {
+		case syntax.ValueStep:
+			value := e.jsWith(step.Value, nil)
+			var next string
+			e.withLocals([]string{step.Name}, func() { next = lower(index + 1) })
+			return dictionary + ".flatMap((" + ignored + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + dictionary + ".of(null))"
+		case syntax.EffectStep:
+			action := e.jsWith(step.Value, nil)
+			if step.Name == "" {
+				return dictionary + ".flatMap((" + ignored + ") => " + lower(index+1) + ", " + action + ")"
+			}
+			value := e.fresh("value")
+			var next string
+			e.withLocals([]string{step.Name}, func() { next = lower(index + 1) })
+			return dictionary + ".flatMap((" + value + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + action + ")"
+		case syntax.DiscardStep:
+			value := e.jsWith(step.Value, nil)
+			return dictionary + ".flatMap((" + ignored + ") => { " + value + "; return " + lower(index+1) + "; }, " + dictionary + ".of(null))"
+		default:
+			refuse("a checked Monad block has unknown step kind %d", step.Kind)
+			return ""
+		}
+	}
+	return lower(0)
 }
 
 func (e *emitter) doSteps(steps []checker.Step) string {
@@ -3161,7 +3258,10 @@ func (e *emitter) doSteps(steps []checker.Step) string {
 func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
 	step := steps[0]
 	var body []string
-	value := e.stepValueWith(step.Value, &body)
+	value := e.jsWith(step.Value, &body)
+	if step.Kind != syntax.ValueStep {
+		value = e.stepValueWith(step.Value, &body)
+	}
 	for _, stmt := range body {
 		b.WriteString(indent(stmt, "  "))
 	}
@@ -3169,13 +3269,51 @@ func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
 	case len(steps) == 1:
 		b.WriteString(indent("return "+value+";", "  "))
 		return
-	case step.Name == "":
+	case step.Kind == syntax.ValueStep && step.Name != "":
+		b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
+		e.withLocals([]string{step.Name}, func() { e.writeSteps(b, steps[1:]) })
+	case step.Name == "" && (step.Kind == syntax.EffectStep || isEffectType(step.Value.Info().Type)):
 		b.WriteString(indent("yield* "+value+";", "  "))
 		e.writeSteps(b, steps[1:])
+	case step.Name == "":
+		b.WriteString(indent(value+";", "  "))
+		e.writeSteps(b, steps[1:])
 	default:
-		b.WriteString(indent("const "+step.Name+" = yield* "+value+";", "  "))
+		if step.Kind == syntax.ValueStep {
+			b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
+		} else {
+			b.WriteString(indent("const "+step.Name+" = yield* "+value+";", "  "))
+		}
 		e.withLocals([]string{step.Name}, func() { e.writeSteps(b, steps[1:]) })
 	}
+}
+
+func (e *emitter) pureBlock(steps []checker.Step) string {
+	var b strings.Builder
+	b.WriteString("(() => {\n")
+	e.writePureSteps(&b, steps)
+	b.WriteString("})()")
+	return b.String()
+}
+
+func (e *emitter) writePureSteps(b *strings.Builder, steps []checker.Step) {
+	step := steps[0]
+	var body []string
+	value := e.jsWith(step.Value, &body)
+	for _, stmt := range body {
+		b.WriteString(indent(stmt, "  "))
+	}
+	if len(steps) == 1 {
+		b.WriteString(indent("return "+value+";", "  "))
+		return
+	}
+	if step.Kind == syntax.ValueStep && step.Name != "" {
+		b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
+		e.withLocals([]string{step.Name}, func() { e.writePureSteps(b, steps[1:]) })
+		return
+	}
+	b.WriteString(indent(value+";", "  "))
+	e.writePureSteps(b, steps[1:])
 }
 
 // stepValueWith lifts a pure do step because the runtime expects an Effect.
@@ -3218,7 +3356,14 @@ func (e *emitter) provide(n *checker.Provide) string {
 // back to its value's span.
 func (e *emitter) declaration(bind checker.Binding) syntax.Span {
 	if e.w.origin != nil {
-		if span, ok := e.w.origin.declarations[bind.Name]; ok {
+		sourceName := bind.Name
+		for source, local := range e.renamedTop {
+			if local == bind.Name {
+				sourceName = source
+				break
+			}
+		}
+		if span, ok := e.w.origin.declarations[sourceName]; ok {
 			return span
 		}
 	}

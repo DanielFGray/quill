@@ -35,9 +35,14 @@ pub let rec fold = (map, initial, step) -> match map {
     fold(right, step(fold(left, initial, step), key, value), step)
 }
 
+pub size : OrderedMap<a> -> int where result -> result >= 0
 pub let rec size = map -> match map {
   MapEmpty -> 0,
-  MapNode { left: left, right: right } -> size(left) + 1 + size(right)
+  MapNode { left: left, right: right } -> {
+    let leftSize = size(left);
+    let rightSize = size(right);
+    leftSize + 1 + rightSize
+  }
 }
 
 pub height = map -> match map {

@@ -516,6 +516,8 @@ type Command = { operation: Operation, expected: Array<Entry> }
 type Bounds = | NoBound | Bound { value: int }
 type Check = { valid: bool, height: int, count: int }
 type MapTestResult = { pass: bool, commands: int }
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
 below = (limit, key) -> match limit { NoBound -> true, Bound { value: value } -> key < value }
 above = (limit, key) -> match limit { NoBound -> true, Bound { value: value } -> value < key }
 verify : (map: OrderedMap<int>, low: Bounds, high: Bounds) -> Check
@@ -540,11 +542,13 @@ let rec reads = (map, entries) -> match entries {
 }
 execute : (commands: Array<Command>, map: OrderedMap<int>, previous: Array<Entry>, pass: bool, count: int) -> MapTestResult
 let rec execute = (commands, map, previous, pass, count) -> match commands {
- [] -> MapTestResult { pass: pass and size(map) == 0, commands: count },
+ [] -> let finalSize = size(map) in MapTestResult { pass: pass and finalSize == 0 and nonnegative(finalSize) == (), commands: count },
  [command, ...rest] ->
   let next = match command.operation { Put { key: key, value: value } -> insert(map, key, value), Drop { key: key } -> remove(map, key) } in
   let check = verify(next, NoBound, NoBound) in
-  execute(rest, next, command.expected, pass and check.valid and size(next) == check.count and sameEntries(contents(next), command.expected) and reads(next, command.expected) and sameEntries(contents(map), previous), count + 1)
+  let nextSize = size(next) in
+  let sizeCheck = nonnegative(nextSize) == () in
+  execute(rest, next, command.expected, pass and check.valid and sizeCheck and nextSize == check.count and sameEntries(contents(next), command.expected) and reads(next, command.expected) and sameEntries(contents(map), previous), count + 1)
 }
 commands : Array<Command>
 commands = [

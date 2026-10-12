@@ -58,6 +58,19 @@ func TestCheckedRunReservedWordPredicateInRequires(t *testing.T) {
 	requireViolation(t, violation, "outer requires static(n); arguments {\"n\":-1}")
 }
 
+func TestCheckedRunImportedReservedWordPredicateInRequires(t *testing.T) {
+	src := t.TempDir()
+	writeFixture(t, filepath.Join(src, "a.quill"), "pub static : (n: int) -> bool\nstatic = n -> n >= 0\n")
+	writeFixture(t, filepath.Join(src, "b.quill"), "import \"a.quill\" { static }\n\npub half : (n: int) -> int\n  requires static(n)\nhalf = n -> n\n\npub outer : (n: int) -> int\n  requires static(n)\nouter = n -> half(n)\n")
+	out := buildChecked(t, filepath.Join(src, "b.quill"))
+	result, violation := callUnderNode(t, out, "./b.js", "outer", "2")
+	if violation != "" || result != "2" {
+		t.Fatalf("outer(2) = %s, violation %q; want 2 and no violation", result, violation)
+	}
+	_, violation = callUnderNode(t, out, "./b.js", "outer", "-1")
+	requireViolation(t, violation, "outer requires static(n); arguments {\"n\":-1}")
+}
+
 // TestCheckedRunDataEqualityInRequires compares two record parameters with ==. The
 // clause must compare their contents, so two equal records pass. A === comparison
 // would compare identity and refuse them.

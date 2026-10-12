@@ -190,6 +190,28 @@ func TestBuildReportsDiagnosticsWithTheirPosition(t *testing.T) {
 	}
 }
 
+func TestBuildReportsInitializerCycleWithPositionAndPath(t *testing.T) {
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "entry.quill")
+	source := `protocol Lookup<a> { get: a -> int }
+implement Lookup<int> { get = n -> b }
+a = Lookup.get(1)
+b = a + 1
+main = ok(())
+`
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := build(entry, "rt", t.TempDir(), false, false)
+	if err == nil {
+		t.Fatal("build accepted a cycle through a protocol dictionary")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "entry.quill:3:") || !strings.Contains(message, "a -> b -> a") {
+		t.Fatalf("cycle diagnostic lacks source position or ordered members: %v", err)
+	}
+}
+
 // Discovery reads the parser's ImportDecl nodes, so text that only looks like
 // an import inside a string or a comment discovers nothing.
 func TestWithImportsIgnoresImportLikeTextInStringsAndComments(t *testing.T) {

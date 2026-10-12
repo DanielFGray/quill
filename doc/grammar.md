@@ -42,7 +42,7 @@ P4   IntLit         ::= Digit { Digit }
 P5   FloatLit       ::= Digit { Digit } "." Digit { Digit }
 P6   StringLit      ::= '"' { any char | Escape } '"'
 P7   UnitLit        ::= "(" ")"
-P8   Punct          ::= "(" | ")" | "{" | "}" | "[" | "]" | "," | "." | ":" | "|"
+P8   Punct          ::= "(" | ")" | "{" | "}" | "[" | "]" | "," | "." | ":" | "|" | ";"
 P9   Op             ::= "->" | "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<"
                       | "<=" | ">" | ">=" | "|>"
 P10  Escape         ::= "\\" ( "n" | "t" | "r" | '"' | "\\" )
@@ -93,7 +93,7 @@ Lexer rules a parser needs:
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
-P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ]
+P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ] [ "ensures" LowerName "->" Expr ]
 P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
 P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
@@ -119,10 +119,11 @@ function or union base is parenthesised, because the base is one simple type:
 to the refinement and gives the name a `check` value (design.md#no-silent-casts).
 
 `where` also stands in a type position for an inline refinement, a structural
-predicate-qualified type: `bool where b -> b => c` states that a true value of
-the type implies the check `c` (design.md#result-facts). The base is a simple
-type, the binder is in scope in the predicate and nowhere else, and the
-predicate may use the implication atom `=>`, which binds loosest. An inline
+predicate-qualified type: `int where result -> result >= 0` states a predicate
+about a value of that type. For `bool where b -> b => c`, a true value implies
+the check `c` (design.md#result-facts). The base is a simple type, the binder is
+in scope in the predicate and nowhere else, and the predicate may use the
+implication atom `=>`, which binds loosest. An inline
 refinement is distinct from a named refined type: it has no name and no `check`
 value, its identity is its predicate, and it is checked by implication, never
 unified (design.md#refined-types-are-nominal).
@@ -149,15 +150,16 @@ P26 remains a parseable form when that rule is violated. The AST retains all
 members, and the checker validates the rule before building the union row.
 When P26 has one member and occurs where a type is expected, its parentheses
 group that type. Where a row is expected, it remains a one-member union, so
-`(Stop)` in the error-row argument of `Effect` denotes the `Stop` row.
+`(Stop)` in the error-row argument of `Effect` denotes the `Stop` row
+(design.md#singleton-error-row-syntax).
 
 The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.
 
 P20 keeps `ArrowType` reachable. P22 ends an arrow with a whole `Type`, which
 permits a simple result and makes arrow chains associate to the right. The
-optional `requires` clause follows the full chain and applies to that function
-type.
+optional `requires` and `ensures` clauses follow the full chain and apply to that
+function type. `ensures result -> P` refines the result type with `P`.
 
 Type precedence, tightest first:
 
@@ -165,7 +167,7 @@ Type precedence, tightest first:
 |---|---|---|
 | 1 | `Effect<...>`, `{...}`, `(...)` — P24, P25, P26 | atomic |
 | 2 | `->` (P22) | right |
-| 3 | `requires` (P22) | suffix |
+| 3 | `requires`, `ensures` (P22) | suffix |
 | 4 | `:` labelled type (P21) | right |
 
 `->` binds tighter than `:`. So `readFile: string -> bytes` is a one-field
@@ -198,6 +200,7 @@ by `provide`.
 { io: Io | r }                           -- open, tail r
 { width: float, height: float }          -- a record, or a constructor payload
 (ParseError | NoSuchFile)                -- a closed error row
+(ParseError)                             -- a one-tag error row in Effect's E slot
 (ParseError | e)                         -- an open error row
 never                                    -- the empty row
 ```
@@ -668,7 +671,7 @@ omission means no declared default.
 ## 5. Expressions
 
 ```
-P30  Expr          ::= Lambda | Let | If | Provide | Match | DoBlock | OpExpr
+P30  Expr          ::= Lambda | Let | If | Provide | Match | Block | DoBlock | OpExpr
 P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
@@ -678,6 +681,8 @@ P33  Match         ::= "match" Expr "{" [ Arm { "," Arm } [ "," ] ] "}"
 P34  Arm           ::= Pattern [ "if" Expr ] "->" Expr
 P35  DoBlock       ::= "do" "{" [ Step { "," Step } [ "," ] ] "}"
 P36  Step          ::= LowerName "<-" Expr | Expr
+P35a Block         ::= "{" BlockStep ";" { BlockStep ";" } Expr "}"
+P35b BlockStep     ::= "let" LowerName "=" Expr | LowerName "<-" Expr | Expr
 P37  OpExpr        ::= PipeExpr
 P37i PipeExpr       ::= OrExpr { "|>" Callable Args }
 P37j Callable       ::= Atom { FieldAccess }
@@ -697,7 +702,7 @@ P41a Arg           ::= Expr | "_"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
-                      | UnitLit | Paren | Record | Array
+                      | UnitLit | Paren | Record | Block | Array
 P45  Paren         ::= "(" Expr ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
@@ -802,10 +807,10 @@ The `in`, `if`, `then`, and `else` tokens are reserved words. A call's arguments
 end before these tokens, so `let x = f(a) in g(x)` and `if p(x) then f(a) else g(b)`
 parse without parentheses around calls.
 
-P44 includes record literals and otherwise consists of leaf tokens plus `Paren`;
-`do` and `match` are not in it. So a suffix applies to a name, a literal, or a
-parenthesised expression, and to nothing else: a `lambda`, a `do` block, and a
-`match` all need parentheses before a suffix. `f(match x { ... })` is fine, because P41 takes a whole `Expr`. So is
+P44 includes record literals and semicolon blocks, and otherwise consists of
+leaf tokens plus `Paren`; `do` and `match` are not in it. So a suffix applies to
+a name, a literal, a block, or a parenthesised expression: a `lambda`, a `do`
+block, and a `match` need parentheses before a suffix. `f(match x { ... })` is fine, because P41 takes a whole `Expr`. So is
 `(match x { ... }).y`, and `match x { ... }.y` is not. The same is why a `match`
 cannot be an operand of a binary operator without parentheses, which is the price
 of not having to decide what `1 + match x { ... }` means.
@@ -835,10 +840,36 @@ an application and not an index (design.md#no-index-syntax).
 `unit` argument may be left out, and `io.getName : unit -> string` is called
 `io.getName()`.
 
-## 6. `do` blocks
+## 6. Sequential blocks
 
-`do` replaces the generator form (design.md#own-syntax). There is no generator object, no
-iteration protocol, and no `yield` delegation operator.
+Braces with a semicolon at their own brace level form a block expression. A
+block has one or more steps and a final result expression:
+
+```
+describe = n -> {
+  let doubled = n * 2;
+  doubled + 1
+}
+```
+
+A step can bind a pure value with `let`, bind a Monad value with `<-`, or
+evaluate an expression and discard its value. The final expression gives the
+block's result. A pure block has the final expression's type. If a block
+sequences a Monad value, it has that Monad's type constructor applied to the
+result type. A final value of that Monad is returned directly; a pure result is
+lifted with `Monad.of`. Effect blocks keep their composed requirement and error
+rows. Braces without a top-level semicolon remain records, including `{}` and
+`{ answer: 42 }`.
+
+`Block` is an expression, so it can appear in a call argument, a branch, or a
+record field. A semicolon inside a nested brace group does not select the outer
+brace as a block.
+
+### `do` blocks
+
+`do` remains a comma-separated form for programs that use it. Its steps now
+sequence any Monad, with no generator object, iteration protocol, or `yield`
+delegation operator.
 
 ```
 title = do {
@@ -848,16 +879,14 @@ title = do {
 }
 ```
 
-A step is either a bind, `name <- expr`, or a bare `expr` run for its effect. The
-value of the block is the value of its last step. There is no `return`: nothing
+A step is either a bind, `name <- expr`, or a bare Monad-valued expression whose
+result is discarded. The block returns the final Monad value. There is no
+`return`: nothing
 else in the language returns explicitly, and a second way to end a block would be
 a second thing to check.
 
-Every step's expression must be an Effect (S10). So the block is an Effect, its
-value is well defined, and no step is secretly a pure binding. To finish with a
-value that is already computed, wrap it: `ok(n)`. The cost is one word, and
-the alternative, letting a bare `int` be a step, makes "is this step an effect or
-a value" a question about types instead of a question about the grammar.
+Every `do` step must be a Monad value (S10). A pure step belongs in a
+semicolon block. A `do` block returns the final Monad value.
 
 ## 7. `match`
 
@@ -1230,7 +1259,12 @@ S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
 S9   A service declaration's type is a closed record of function methods. Its
      declaration name is the service label; service labels are unique.
-S10  Every step expression in a do block is an Effect.
+S10  Every step expression in a do block is a Monad value.
+S10a In a semicolon block, `let` binds a pure value, `<-` binds a Monad value, and a
+     bare step discards either a pure value or a Monad value. The final
+     expression supplies the result value. When the block sequences a Monad,
+     a pure result is lifted with Monad.of and a result of the same Monad is
+     returned directly. Effect blocks retain composed requirement and error rows.
 S11  The head of a type application is a declared name: a reserved type, a type
      declared by P14 or P14i, a tag declared by P16, or a type declared by a P19g foreign
      member. An undeclared name is an error.
@@ -1347,12 +1381,13 @@ language can satisfy it by erasing `E`.
 | token | uses | how they are kept apart |
 |---|---|---|
 | `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P56, P19b | one separator everywhere, trailing comma allowed everywhere |
+| `;` | separates steps and result in P35a | only a semicolon at the current brace level selects a block; nested groups retain their own delimiters |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26) | the three never nest. P14 sits at declaration level, P25 inside braces, P26 inside parens |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
 | `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
-| `{` | BracedFields (P18), BracedType (P25), match/do bodies, BracedPayload (P42), BracedPattern (P56), import names (P19b), foreign members (P19d) | by the token that opened the declaration or expression. P19b follows a StringLit after `import`, and P19d follows a host and a target after `import foreign`, so the two never meet |
+| `{` | BracedFields (P18), BracedType (P25), match/do bodies, semicolon Block (P35a), BracedPayload (P42), BracedPattern (P56), import names (P19b), foreign members (P19d) | a semicolon at the current brace level selects Block; otherwise the expression braces form a record. Other braces are selected by the token that opened their declaration or expression |
 | `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (design.md#grammar-rules-found-by-derivation/design.md#grammar-rules-found-by-derivation). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 | `>` | comparison (P37c), type-argument closer (P24) | a comparison is followed by an operand; a closer is followed by a token that continues or ends the type, or by the next declaration's head. Section 2 states the rule for an inline refinement in a type argument. |
 

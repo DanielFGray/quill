@@ -297,6 +297,7 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 				scope = next
 			}
 		}
+		out = append(out, referencesAt(n.Result, scope, deferred || len(n.Steps) > 0)...)
 		return out
 	case *syntax.ProvideExpr:
 		out := referencesAt(n.Layers, bound, deferred)

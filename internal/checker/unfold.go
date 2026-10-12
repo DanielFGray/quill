@@ -65,7 +65,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass
 		roots := append([]syntax.Expr{demand}, known...)
 		roots = append(roots, exposed...)
 		for _, fact := range c.arrayLengthFacts(roots, append(append([]syntax.Expr(nil), known...), exposed...)) {
-			key := structuralExprKey(fact, c.bindings)
+			key := c.exprKey(fact)
 			if _, present := lengthFacts[key]; !present {
 				lengthFacts[key] = struct{}{}
 				known = append(known, fact)
@@ -82,7 +82,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass
 				if !ok {
 					return false
 				}
-				key := structuralExprKey(call, c.bindings)
+				key := c.exprKey(call)
 				if _, done := unfolded[key]; done {
 					return false
 				}
@@ -139,7 +139,7 @@ func (c *Checker) unfoldEntailment(demand syntax.Expr, facts []syntax.Expr, pass
 		c.unfoldCapHits++
 	}
 	for _, fact := range c.arrayLengthFacts(append([]syntax.Expr{demand}, known...), known) {
-		if _, present := lengthFacts[structuralExprKey(fact, c.bindings)]; !present {
+		if _, present := lengthFacts[c.exprKey(fact)]; !present {
 			known = append(known, fact)
 		}
 	}
@@ -183,7 +183,7 @@ func (c *Checker) expandBooleanCalls(demand syntax.Expr, bodies map[string]synta
 		}
 		return &syntax.Unary{Operator: syntax.Not, Operand: operand}, true
 	case *syntax.Call:
-		body, ok := bodies[structuralExprKey(n, c.bindings)]
+		body, ok := bodies[c.exprKey(n)]
 		if !ok || depth == 0 {
 			return demand, false
 		}
@@ -233,7 +233,7 @@ func (c *Checker) hasPendingUnfold(demand syntax.Expr, facts, exposed []syntax.E
 			if !ok {
 				return false
 			}
-			key := structuralExprKey(call, c.bindings)
+			key := c.exprKey(call)
 			if _, done := unfolded[key]; done {
 				return false
 			}
@@ -636,7 +636,7 @@ func (c *Checker) cloneForUnfold(definition unfoldFunction, expression syntax.Ex
 		for i := range steps {
 			steps[i].Value = c.cloneForUnfold(definition, n.Steps[i].Value, substitutions, freshIDs)
 		}
-		return &syntax.DoExpr{ExprInfo: n.ExprInfo, Steps: steps}
+		return &syntax.DoExpr{ExprInfo: n.ExprInfo, Steps: steps, Result: c.cloneForUnfold(definition, n.Result, substitutions, freshIDs)}
 	case *syntax.ProvideExpr:
 		return &syntax.ProvideExpr{ExprInfo: n.ExprInfo, Layers: c.cloneForUnfold(definition, n.Layers, substitutions, freshIDs), Body: c.cloneForUnfold(definition, n.Body, substitutions, freshIDs)}
 	default:
@@ -765,11 +765,22 @@ func syntaxChildren(expression syntax.Expr) []syntax.Expr {
 		for _, step := range n.Steps {
 			add(step.Value)
 		}
+		add(n.Result)
 	case *syntax.ProvideExpr:
 		add(n.Layers)
 		add(n.Body)
 	}
 	return children
+}
+
+// exprKey is structuralExprKey over this checker's bindings, computed once per node.
+func (c *Checker) exprKey(expression syntax.Expr) string {
+	if key, ok := c.exprKeys[expression]; ok {
+		return key
+	}
+	key := structuralExprKey(expression, c.bindings)
+	c.exprKeys[expression] = key
+	return key
 }
 
 func structuralExprKey(expression syntax.Expr, bindings decider.Bindings) string {
@@ -864,6 +875,7 @@ func writeExprKey(key *strings.Builder, expression syntax.Expr, bindings decider
 			}
 			writeExprKey(key, step.Value, bindings)
 		}
+		writeExprKey(key, n.Result, bindings)
 		key.WriteByte(';')
 	case *syntax.ProvideExpr:
 		key.WriteByte('p')
@@ -955,7 +967,7 @@ func (c *Checker) arrayLengthFacts(roots, established []syntax.Expr) []syntax.Ex
 			if !ok || !c.isArrayLength(call) {
 				return false
 			}
-			key := structuralExprKey(call, c.bindings)
+			key := c.exprKey(call)
 			if _, done := seen[key]; !done {
 				seen[key] = struct{}{}
 				bounds = append(bounds, &syntax.Binary{Operator: syntax.LessEqual, Left: &syntax.Literal{Kind: syntax.IntLit, Value: "0"}, Right: call})
@@ -963,7 +975,7 @@ func (c *Checker) arrayLengthFacts(roots, established []syntax.Expr) []syntax.Ex
 					bounds = append(bounds, equation)
 				}
 				// A term known equal to a literal has the literal's length.
-				for _, literal := range literals[structuralExprKey(call.Arguments[0], c.bindings)] {
+				for _, literal := range literals[c.exprKey(call.Arguments[0])] {
 					literalLength := &syntax.Call{Function: call.Function, Arguments: []syntax.Expr{literal}}
 					bounds = append(bounds, &syntax.Binary{Operator: syntax.Equal, Left: call, Right: literalLength, Identity: true})
 					if equation, ok := c.literalLengthEquation(literalLength); ok {
@@ -992,7 +1004,7 @@ func (c *Checker) equatedLiterals(established []syntax.Expr) map[string][]*synta
 			for _, sides := range [][2]syntax.Expr{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
 				if literal, ok := sides[1].(*syntax.Array); ok {
 					if _, isLiteral := sides[0].(*syntax.Array); !isLiteral {
-						key := structuralExprKey(sides[0], c.bindings)
+						key := c.exprKey(sides[0])
 						literals[key] = append(literals[key], literal)
 					}
 				}

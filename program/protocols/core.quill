@@ -124,10 +124,14 @@ mapThenFold = (f, seed, values) -> fold(
   map(f, values)
 )
 
-sequencePair = (first, second) -> flatMap(
-  left -> flatMap(right -> of({ left: left, right: right }), second),
-  first
-)
+sequencePair = (first, second) -> {
+  let firstAction = first;
+  left <- firstAction;
+  let selected = left;
+  selected;
+  right <- second;
+  { left: selected, right: right }
+}
 
 mapAfterOf = (value, f) -> map(f, of(value))
 

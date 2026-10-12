@@ -227,6 +227,7 @@ type ArrayElement struct {
 type Step struct {
 	Name  string
 	Value Expr
+	Kind  syntax.StepKind
 }
 
 type Binding struct {
@@ -404,9 +405,11 @@ func fieldOrder(fields []syntax.TypeField) []string {
 // `if ok` makes them known. They live on the binding, not in a side map, so the
 // narrowing's facts and the binding they belong to are one record.
 type localBinding struct {
-	typ   types.Type
-	id    int
-	facts []fact
+	typ                 types.Type
+	id                  int
+	facts               []fact
+	trustedFunction     bool
+	trustedEffectResult bool
 }
 
 // fact is one fact a true value of a binding establishes, or one fact known at a
@@ -423,11 +426,12 @@ type fact struct {
 }
 
 // resultFactCheck is set while the checker holds a function body to its declared
-// result fact (design.md#result-facts): a `bool where b -> b => P` result. Every tail path of
-// the body must establish P, checked by implication, never structural equality.
+// result predicate (design.md#result-facts). Every successful tail path must
+// establish it, checked by implication, never structural equality.
 type resultFactCheck struct {
 	name      string              // the binding name, for the diagnostic
 	predicate types.PredicateExpr // P, the fact a true result implies
+	binder    string              // the result name in a value refinement
 	params    []string            // the function's parameter names, which P reads
 	expected  types.Type          // the type every returned tail must meet
 }
@@ -467,7 +471,11 @@ type Checker struct {
 	activePredicates        []types.Predicate
 	bounds                  map[int]decider.Interval
 	bindings                decider.Bindings
-	bindingSeq              int
+	// exprKeys memoises structuralExprKey over bindings. The unfolding loop asks for
+	// the same node's key many times, and a key does not change once the node is
+	// bound.
+	exprKeys   map[syntax.Expr]string
+	bindingSeq int
 	// bindingTypes maps a binding id to its type, so the decider can ask whether a
 	// name is an int (decider.Typing).
 	bindingTypes map[int]types.Type
@@ -567,7 +575,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Check
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[string][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[string]bool{},
 		protocols: map[string]protocolInfo{}, implementations: map[string]implementationInfo{}, externalImplementations: map[string]implementationInfo{}, schemes: map[string]types.Qualified{},
-		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{},
+		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{}, unfoldDefinitions: map[DeclarationID]unfoldFunction{}, localFunctions: map[string]unfoldFunction{}, verifiedUnfolding: map[DeclarationID]unfoldFunction{}, unfoldTypes: map[DeclarationID]types.Type{}, unfoldNameIDs: map[string]DeclarationID{},
 	}
 	c.installPreludeBuiltins()
@@ -862,6 +870,15 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 		c.unify(span, name, a, b)
 		return c.u.Resolve(a)
 	}
+	if inline, ok := a.(types.Inline); ok {
+		if other, same := b.(types.Inline); same && types.Equal(inline, other) {
+			return a
+		}
+		a = c.u.Resolve(inline.Base)
+	}
+	if inline, ok := b.(types.Inline); ok {
+		b = c.u.Resolve(inline.Base)
+	}
 	if ar, ok := a.(types.Refined); ok {
 		if br, ok := b.(types.Refined); ok && br.Name == ar.Name {
 			return a
@@ -881,11 +898,14 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 	return c.u.Resolve(a)
 }
 
-// refinementBase reads through a refined type to its base: a refined operand
+// refinementBase reads through a refinement to its base: a refined operand
 // runs as its base value, so an operator reads the base to decide the result.
 func (c *Checker) refinementBase(t types.Type) types.Type {
-	if r, ok := c.u.Resolve(t).(types.Refined); ok {
-		return c.u.Resolve(r.Base)
+	switch refinement := c.u.Resolve(t).(type) {
+	case types.Refined:
+		return c.u.Resolve(refinement.Base)
+	case types.Inline:
+		return c.u.Resolve(refinement.Base)
 	}
 	return c.u.Resolve(t)
 }
@@ -895,13 +915,22 @@ func (c *Checker) refinementBase(t types.Type) types.Type {
 // Operands without a refinement pass through untouched, keeping the exact
 // types unification reports on.
 func (c *Checker) widenedOperands(left, right types.Type) (types.Type, types.Type) {
-	if _, ok := c.u.Resolve(left).(types.Refined); ok {
+	if c.isRefinement(left) {
 		left = c.refinementBase(left)
 	}
-	if _, ok := c.u.Resolve(right).(types.Refined); ok {
+	if c.isRefinement(right) {
 		right = c.refinementBase(right)
 	}
 	return left, right
+}
+
+func (c *Checker) isRefinement(t types.Type) bool {
+	switch c.u.Resolve(t).(type) {
+	case types.Refined, types.Inline:
+		return true
+	default:
+		return false
+	}
 }
 
 // valueText names the value a diagnostic is about: the expression's source
@@ -1646,7 +1675,11 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 	case types.PredBinary:
 		return &syntax.Binary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: predicateOp(p.Op), Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
 	case types.PredSelect:
-		return &syntax.Select{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Value: predicateToSyntax(p.Value, args), Field: p.Field}
+		value := predicateToSyntax(p.Value, args)
+		if field := literalRecordField(value, p.Field); field != nil {
+			return field
+		}
+		return &syntax.Select{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Value: value, Field: p.Field}
 	case types.PredCall:
 		arguments := make([]syntax.Expr, len(p.Arguments))
 		for i, argument := range p.Arguments {
@@ -1655,6 +1688,27 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		return &syntax.Call{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Function: predicateToSyntax(p.Function, args), Arguments: arguments}
 	case types.PredImplies:
 		return &syntax.Binary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: syntax.FatArrow, Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
+	}
+	return nil
+}
+
+func literalRecordField(value syntax.Expr, field string) syntax.Expr {
+	var fields []syntax.PayloadField
+	switch record := value.(type) {
+	case *syntax.RecordExpr:
+		if record.Base != nil {
+			return nil
+		}
+		fields = record.Fields
+	case *syntax.Construct:
+		fields = record.Fields
+	default:
+		return nil
+	}
+	for _, candidate := range fields {
+		if candidate.Name == field {
+			return candidate.Value
+		}
 	}
 	return nil
 }
@@ -1774,35 +1828,234 @@ func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, chec
 	c.knownFacts = append(c.knownFacts, c.proofFact(inline.Predicate))
 }
 
-// resultFactOf reads the fact a type's result declares and holds its body to
-// (design.md#result-facts, design.md#proof-values): a `bool where b -> b => P` value type or a
-// proof `unit where _ -> P`, directly or inside an Effect result. It returns nil
-// when the type declares none.
+// addReturnedResultFact makes a pure value refinement available after a checked
+// Quill call has been bound. General Effect results remain unsupported here.
+func (c *Checker) addReturnedResultFact(result types.Type, source syntax.Expr, name string, local map[string]localBinding) bool {
+	if !c.trustedResultCall(source, local) {
+		return false
+	}
+	return c.addKnownReturnedResultFact(result, name, local)
+}
+
+func (c *Checker) addKnownReturnedResultFact(result types.Type, name string, local map[string]localBinding) bool {
+	inline, ok := c.u.Resolve(result).(types.Inline)
+	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+		return false
+	}
+	binding, ok := local[name]
+	if !ok {
+		return false
+	}
+	predicate := mapPredNames(inline.Predicate, func(predName types.PredName) types.PredicateExpr {
+		if predName.Name == inline.Binder && predName.ID == 0 {
+			return types.PredName{Name: name, ID: binding.id, At: predName.At}
+		}
+		return predName
+	})
+	c.knownFacts = append(c.knownFacts, c.proofFact(predicate))
+	return true
+}
+
+// addDirectResultFact makes a checked pure call's result predicate available at
+// the call expression. The fact contains the call itself, so it is valid for
+// strict operators without inventing a local binding identity.
+func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local map[string]localBinding) {
+	call, ok := source.(*syntax.Call)
+	if !ok || !c.trustedResultCall(source, local) {
+		return
+	}
+	checkedCall, ok := checked.(*Call)
+	if !ok {
+		return
+	}
+	function, ok := c.u.Resolve(checkedCall.Function.Info().Type).(types.Func)
+	if !ok {
+		return
+	}
+	result := c.u.Resolve(function.Result())
+	if _, _, _, isEffect := types.EffectParts(result); isEffect {
+		return
+	}
+	inline, ok := result.(types.Inline)
+	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+		return
+	}
+	parameterArgs := make(map[string]syntax.Expr, len(call.Arguments))
+	parameterNames := make(map[string]bool, len(function.ParameterNames()))
+	for i, name := range function.ParameterNames() {
+		parameterNames[name] = true
+		if i < len(call.Arguments) {
+			parameterArgs[name] = call.Arguments[i]
+		}
+	}
+	args := make(map[string]syntax.Expr, len(parameterArgs)+1)
+	valid := true
+	mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
+		if name.Name == inline.Binder && name.ID == 0 {
+			args[predBindingKey(name)] = call
+		} else if argument, ok := parameterArgs[name.Name]; ok {
+			args[predBindingKey(name)] = argument
+		} else if parameterNames[name.Name] {
+			valid = false
+		} else if name.ID != 0 {
+			node := &syntax.Name{Text: name.Name}
+			c.bindings[node] = name.ID
+			args[predBindingKey(name)] = node
+		}
+		return name
+	})
+	if !valid {
+		return
+	}
+	predicate := predicateToSyntax(inline.Predicate, args)
+	c.knownFacts = append(c.knownFacts, fact{atom: predicate, checkText: c.sourceSlice(source.Info().Span)})
+}
+
+// trustedResultCall accepts only calls to functions whose implementation Quill
+// checked. Function parameters and host functions can carry written types but no
+// checked body at this call site.
+func (c *Checker) trustedResultCall(source syntax.Expr, local map[string]localBinding) bool {
+	call, ok := source.(*syntax.Call)
+	if !ok {
+		return false
+	}
+	name, ok := call.Function.(*syntax.Name)
+	if !ok {
+		return false
+	}
+	if binding, found := local[name.Text]; found {
+		return binding.trustedFunction
+	}
+	if c.currentBindingName == name.Text {
+		return true
+	}
+	return c.foreignMembers[name.Text].Name == ""
+}
+
+func (c *Checker) bindLocalValue(local map[string]localBinding, name string, value syntax.Expr, typ types.Type) {
+	trustedFunction := c.trustedFunctionValue(value, local)
+	trustedEffectResult := c.trustedEffectResultValue(value, typ, local)
+	c.bindLocal(local, name, typ)
+	binding := local[name]
+	binding.trustedFunction = trustedFunction
+	binding.trustedEffectResult = trustedEffectResult
+	local[name] = binding
+}
+
+func (c *Checker) trustedEffectResultValue(value syntax.Expr, typ types.Type, local map[string]localBinding) bool {
+	_, _, result, isEffect := types.EffectParts(c.u.Resolve(typ))
+	if !isEffect {
+		return false
+	}
+	inline, ok := c.u.Resolve(result).(types.Inline)
+	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+		return false
+	}
+	switch source := value.(type) {
+	case *syntax.Call:
+		return c.trustedResultCall(source, local)
+	case *syntax.Name:
+		binding, ok := local[source.Text]
+		return ok && binding.trustedEffectResult
+	default:
+		return false
+	}
+}
+
+func (c *Checker) trustedFunctionValue(value syntax.Expr, local map[string]localBinding) bool {
+	switch expression := value.(type) {
+	case *syntax.Lambda:
+		return true
+	case *syntax.Name:
+		if binding, found := local[expression.Text]; found {
+			return binding.trustedFunction
+		}
+		return c.foreignMembers[expression.Text].Name == ""
+	}
+	return false
+}
+
+// widenResultBinding erases the carried refinement from an ordinary value's
+// type after addReturnedResultFact has moved its predicate into the local facts.
+// Operators can then use the base type without discarding the checked fact.
+func (c *Checker) widenResultBinding(name string, local map[string]localBinding) {
+	binding, ok := local[name]
+	if !ok {
+		return
+	}
+	inline, ok := c.u.Resolve(binding.typ).(types.Inline)
+	if !ok || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+		return
+	}
+	binding.typ = inline.Base
+	local[name] = binding
+	c.bindingTypes[binding.id] = inline.Base
+}
+
+// resultFactOf reads the predicate a function result declares and holds its body
+// to (design.md#result-facts, design.md#proof-values). General value predicates
+// apply to pure results; Effects retain the existing proof and boolean-check
+// contracts until their success payload can be validated safely.
 func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 	t = c.u.Resolve(t)
-	if _, _, valueType, isEffect := types.EffectParts(t); isEffect {
+	_, _, valueType, isEffect := types.EffectParts(t)
+	if isEffect {
 		t = valueType
 	}
 	inline, ok := c.u.Resolve(t).(types.Inline)
 	if !ok {
 		return nil
 	}
-	predicate, ok := inlineFactPred(inline)
-	if !ok {
-		return nil
+	if isEffect && types.Equal(inline.Base, types.Bool) {
+		if _, booleanImplication := inline.Predicate.(types.PredImplies); !booleanImplication {
+			return nil
+		}
+	}
+	predicate := inline.Predicate
+	// A boolean implication states its right side only when the result is true.
+	// Other inline refinements state a predicate about the returned value itself.
+	if implies, ok := predicate.(types.PredImplies); ok && types.Equal(inline.Base, types.Bool) {
+		predicate = implies.Right
 	}
 	expected := types.Type(inline)
 	if !types.Equal(inline.Base, types.Unit) {
 		expected = inline.Base
 	}
-	return &resultFactCheck{predicate: predicate, expected: expected}
+	return &resultFactCheck{predicate: predicate, binder: inline.Binder, expected: expected}
+}
+
+func widenEffectResultRefinement(t types.Type) types.Type {
+	requirements, errors, result, isEffect := types.EffectParts(t)
+	if !isEffect {
+		return t
+	}
+	inline, refined := result.(types.Inline)
+	if !refined || types.Equal(inline.Base, types.Unit) {
+		return t
+	}
+	return types.EffectOf(requirements, errors, inline.Base)
 }
 
 // resultFactSyntax renders a result fact as a syntax expression over the local
 // bindings: each parameter name reads the parameter's binding, so the decider
 // compares the fact's names by binding identity, never spelling.
-func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBinding) syntax.Expr {
-	return c.predicateSyntax(rf.predicate, rf.params, local)
+func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBinding, result syntax.Expr) syntax.Expr {
+	args := make(map[string]syntax.Expr, len(rf.params)+1)
+	for _, name := range rf.params {
+		if binding, ok := local[name]; ok {
+			node := &syntax.Name{Text: name}
+			c.bindings[node] = binding.id
+			args[name] = node
+		}
+	}
+	if rf.binder != "" {
+		if call, ok := result.(*syntax.Call); ok && len(call.Arguments) == 1 && c.isBuiltinOKCall(call.Function, local) {
+			result = call.Arguments[0]
+		}
+		args[rf.binder] = result
+	}
+	c.bindTaggedNames(rf.predicate, args)
+	return predicateToSyntax(rf.predicate, args)
 }
 
 // predicateSyntax renders a predicate over parameter names as a syntax expression
@@ -1833,6 +2086,9 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if call, ok := tail.(*syntax.Call); ok && c.isBuiltinErrCall(call.Function, local) {
 		return
 	}
+	if call, ok := tail.(*syntax.Call); ok && c.isBuiltinOKCall(call.Function, local) && len(call.Arguments) == 1 && resultTailChecksItself(call.Arguments[0]) {
+		return
+	}
 	if _, _, value, isEffect := types.EffectParts(c.u.Resolve(actual)); isEffect {
 		actual = value
 	}
@@ -1848,7 +2104,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if proofResult(rf.expected) {
 		return
 	}
-	fact := c.resultFactSyntax(rf, local)
+	fact := c.resultFactSyntax(rf, local, tail)
 	if c.entails(fact, c.knownFactsAt(tail)) {
 		return
 	}
@@ -3873,7 +4129,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	// bindings. The lambda's own type keeps the declared spelling (declaredResult).
 	declaredResult := bodyExpected
 	if bodyExpected != nil {
-		bodyExpected = tagProofNames(bodyExpected, child, names)
+		bodyExpected = tagResultNames(bodyExpected, child, names)
 	}
 	// Hold the body to a declared result fact (design.md#result-facts): a `bool where
 	// b -> b => P` result checks every tail path by implication, not by
@@ -3884,6 +4140,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 		if function, ok := c.u.Resolve(expected).(types.Func); ok {
 			rf.params = function.ParameterNames()
 		}
+		bodyExpected = widenEffectResultRefinement(bodyExpected)
 	}
 	savedFact := c.resultFact
 	savedTail := c.resultFactTail
@@ -3937,6 +4194,8 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	if bodyExpected != nil {
 		if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
 			if rf == nil {
+				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
+			} else if _, _, _, isEffect := types.EffectParts(c.u.Resolve(declaredResult)); isEffect {
 				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
 			}
 			resultType = c.u.Resolve(declaredResult)
@@ -4029,8 +4288,11 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 		seen[binding.Name] = true
 		value := c.infer(binding.Value, child, nil)
 		bindings = append(bindings, LetBinding{Name: binding.Name, Value: value})
-		c.bindLocal(child, binding.Name, value.Info().Type)
+		c.bindLocalValue(child, binding.Name, binding.Value, value.Info().Type)
 		c.addProofResultFact(value.Info().Type, binding.Value, value)
+		if c.addReturnedResultFact(value.Info().Type, binding.Value, binding.Name, child) {
+			c.widenResultBinding(binding.Name, child)
+		}
 		c.addLetEquation(binding, child[binding.Name], value.Info().Type)
 	}
 	body := c.infer(expression.Body, child, expected)
@@ -4114,60 +4376,6 @@ func (c *Checker) inferRightOperand(n *syntax.Binary, local map[string]localBind
 	return right
 }
 
-func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBinding, expected types.Type) Expr {
-	child := copyEnv(local)
-	steps := make([]Step, 0, len(expression.Steps))
-	var last types.Type = types.Unit
-	var effects []types.Type
-	var requirements []types.Type
-	savedTail := c.resultFactTail
-	savedKnown := c.knownFacts
-	savedFactTail := c.factTail
-	for i, step := range expression.Steps {
-		c.factTail = step.Value
-		tail := savedTail && i == len(expression.Steps)-1
-		c.resultFactTail = tail
-		stepExpected := types.Type(nil)
-		if tail {
-			stepExpected = expected
-		}
-		value := c.infer(step.Value, child, stepExpected)
-		req, err, result, isEffect := c.effectRows(value.Info().Type)
-		if !isEffect {
-			c.report(step.Span, "do", "S10: each do step must be Effect", nil, value.Info().Type)
-			continue
-		}
-		effects = append(effects, err)
-		requirements = append(requirements, req)
-		last = result
-		if tail && c.resultFact != nil && !resultTailChecksItself(step.Value) {
-			c.checkResultFactTail(step.Value, value.Info().Type, child)
-		}
-		name := ""
-		if step.Binding != nil {
-			name = step.Binding.Name
-			typ := result
-			if atom, isCheck := c.checkAtomSyntax(step.Value, value.Info().Type); isCheck && isBoolResult(c.u.Resolve(result)) {
-				typ = types.InlineWhere(types.Bool, "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: atom})
-				c.bindLocal(child, name, typ)
-				binding := child[name]
-				binding.facts = c.narrowFacts(step.Value, value)
-				child[name] = binding
-				steps = append(steps, Step{Name: name, Value: value})
-				continue
-			}
-			c.bindLocal(child, name, typ)
-		}
-		steps = append(steps, Step{Name: name, Value: value})
-		c.addProofResultFact(result, step.Value, value)
-	}
-	c.resultFactTail = savedTail
-	c.knownFacts = savedKnown
-	c.factTail = savedFactTail
-	typ := types.EffectOf(types.Record(c.composeRows(expression.Span, requirements)), c.composeRows(expression.Span, effects), last)
-	return &Do{ExprInfo: ExprInfo{Span: expression.Span, Type: typ}, Steps: steps}
-}
-
 func resultTailChecksItself(expression syntax.Expr) bool {
 	switch expression.(type) {
 	case *syntax.IfExpr, *syntax.LetExpr, *syntax.MatchExpr, *syntax.DoExpr:
@@ -4186,6 +4394,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 			}
 		}
 		c.callTypes[call] = e.Info().Type
+		c.addDirectResultFact(call, e, local)
 	}
 	return e
 }
@@ -4974,6 +5183,9 @@ func (c *Checker) mutableCandidateExpr(expression syntax.Expr, candidates map[st
 			}
 		}
 	case *syntax.DoExpr:
+		if expression.Result != nil {
+			return c.mutableCandidateExpr(expression.Result, candidates)
+		}
 		if len(expression.Steps) > 0 {
 			return c.mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value, candidates)
 		}
@@ -5329,7 +5541,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 		body = c.infer(arm.Body, child, expected)
 		c.branchFacts = priorBranches
-		if c.resultFact != nil && c.resultFactTail {
+		if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(arm.Body) {
 			c.checkResultFactTail(arm.Body, body.Info().Type, child)
 		}
 		addBody(arm, body)

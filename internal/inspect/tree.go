@@ -144,6 +144,9 @@ func exprNode(e syntax.Expr, role string) *Node {
 			}
 			n.Children = append(n.Children, step)
 		}
+		if e.Result != nil {
+			n.Children = append(n.Children, exprNode(e.Result, "result"))
+		}
 	default:
 		n.Kind = "unknown"
 	}

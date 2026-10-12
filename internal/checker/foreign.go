@@ -117,6 +117,10 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 		c.report(member.Span, member.Name, "a foreign function cannot produce a fact", nil, nil)
 		return
 	}
+	if result, found := c.foreignResultRefinement(member); found {
+		c.report(member.Span, member.Name, "a foreign member cannot return a refined value that Quill has not checked: "+types.Print(result), result, nil)
+		return
+	}
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
 		if _, isFunction := member.Type.(types.Func); !isFunction {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)
@@ -581,6 +585,61 @@ func (c *Checker) producesProof(declared types.Type) bool {
 		return false
 	}
 	return walk(foreignMemberResult(declared), nil)
+}
+
+// foreignResultRefinement finds a refinement anywhere in a value a foreign
+// member returns. A host result has no checked Quill body, so its declared
+// predicate cannot establish a fact. Function parameters describe later calls,
+// not values produced by this boundary, so a returned function is followed only
+// through its result type.
+func (c *Checker) foreignResultRefinement(member syntax.ForeignMember) (types.Type, bool) {
+	active := map[DeclarationID]bool{}
+	var found types.Type
+	var walk func(types.Type, *namedTypeShape) bool
+	walk = func(t types.Type, resolver *namedTypeShape) bool {
+		switch value := t.(type) {
+		case types.Inline:
+			if !types.Equal(value.Base, types.Unit) {
+				found = value
+				return true
+			}
+		case types.Refined:
+			found = value
+			return true
+		case types.Func:
+			return walk(value.Result(), resolver)
+		case types.Apply:
+			if _, _, result, isEffect := types.EffectParts(value); isEffect {
+				return walk(result, resolver)
+			}
+			identity := c.namedTypeIdentity(value.Con.Name, resolver)
+			if identity != (DeclarationID{}) && !active[identity] {
+				if shape := c.namedTypeShapeForApply(value, identity, resolver); shape != nil {
+					replacements := map[string]types.Type{}
+					for i, param := range shape.params {
+						if i < len(value.Args) {
+							replacements["rigid/"+shape.name+"/"+param.Name] = value.Args[i]
+						}
+					}
+					active[identity] = true
+					for _, field := range shape.fields {
+						if walk(types.Substitute(field, replacements), shape) {
+							delete(active, identity)
+							return true
+						}
+					}
+					delete(active, identity)
+				}
+			}
+		}
+		for _, child := range typeChildren(t) {
+			if walk(child, resolver) {
+				return true
+			}
+		}
+		return false
+	}
+	return found, walk(foreignMemberResult(member.Type), nil)
 }
 
 type namedTypeVisit struct {

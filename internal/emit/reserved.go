@@ -39,7 +39,7 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 	top := map[string]string{}
 	for i, bind := range program.Bindings {
 		out.Bindings[i] = bind
-		if bind.Imported || !reserved[bind.Name] {
+		if !reserved[bind.Name] {
 			continue
 		}
 		top[bind.Name] = fresh(bind.Name)
@@ -243,7 +243,7 @@ func renameExpr(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh 
 		steps := make([]checker.Step, len(n.Steps))
 		inner := env
 		for i, step := range n.Steps {
-			steps[i] = checker.Step{Name: step.Name, Value: renameExpr(step.Value, inner, reserved, fresh)}
+			steps[i] = checker.Step{Name: step.Name, Value: renameExpr(step.Value, inner, reserved, fresh), Kind: step.Kind}
 			if step.Name != "" {
 				var emitted string
 				inner, emitted = renameBinding(inner, step.Name, reserved, fresh)

@@ -133,6 +133,36 @@ forwarded = xs -> mapped(xs)`
 	}
 }
 
+func TestImplementationMethodGetsDictionaryForConstrainedAlias(t *testing.T) {
+	source := `protocol Functor<f> { map: (a -> b, f<a>) -> f<b> }
+map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
+type Tree<a> = | Tip { value: a } | Fork { left: Tree<a>, right: Tree<a> }
+implement Functor<Tree> {
+  map = (f, tree) -> match tree {
+    Tip { value: value } -> Tip { value: f(value) },
+    Fork { left: left, right: right } -> Fork { left: map(f, left), right: map(f, right) }
+  }
+}`
+	file, parseDiagnostics := syntax.Parse("protocol-instance-alias.quill", source)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
+	}
+	program, diagnostics := Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check diagnostics: %v", diagnostics)
+	}
+	if len(program.Implementations) != 1 || len(program.Implementations[0].Methods) != 1 {
+		t.Fatalf("checked implementations = %#v", program.Implementations)
+	}
+	use := findProtocolUse(program.Implementations[0].Methods[0].Value, false)
+	if use == nil || len(use.Info().Dictionaries) != 1 {
+		t.Fatalf("bare alias dictionary = %#v, want one resolved dictionary", use)
+	}
+	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != "Functor/Tree" {
+		t.Fatalf("bare alias dictionary = %#v, want Functor/Tree implementation", use.Info().Dictionaries[0])
+	}
+}
+
 func TestProtocolConstraintRules(t *testing.T) {
 	tests := []struct {
 		name, source, diagnostic string

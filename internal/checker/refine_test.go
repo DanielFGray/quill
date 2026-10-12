@@ -50,6 +50,240 @@ main = ok(accept(70000))
 	}
 }
 
+// An inline result refinement is checked against the returned value, then its
+// predicate follows the bound value into a later precondition (design.md#result-facts).
+func TestValueResultRefinementChecksAndFlows(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+floorZero : (n: int) -> int where result -> result >= 0
+floorZero = n -> if n >= 0 then n else 0
+
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+
+main = { let result = floorZero(1); ok(nonnegative(result)) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the checked result fact must satisfy the later demand: %v", diagnostics)
+	}
+}
+
+func TestEnsuresChecksAndFlows(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+floorZero : (n: int) -> int ensures result -> result >= 0
+floorZero = n -> if n >= 0 then n else 0
+
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+
+main = { let result = floorZero(1); ok(nonnegative(result)) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("ensures must check the result and flow to later demands: %v", diagnostics)
+	}
+}
+
+func TestEnsuresRetainsParameterIdentity(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+atLeastInput : (n: int) -> int ensures result -> result >= n
+atLeastInput = n -> n
+
+atLeast : (n: int, bound: int) -> unit requires n >= bound
+atLeast = (n, bound) -> ()
+
+main = ok(atLeast(atLeastInput(10), 10))
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("ensures must retain parameter identities: %v", diagnostics)
+	}
+}
+
+func TestRecordEnsuresFollowsCheckedFieldIntoCaller(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+box : (n: int) -> { value: int } requires n >= 0 ensures result -> result.value >= 0
+box = n -> { value: n }
+
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+
+main = { let boxed = box(2); ok(nonnegative(boxed.value)) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a checked record result must establish its field guarantee: %v", diagnostics)
+	}
+}
+
+func TestFalseRecordEnsuresRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+box : (n: int) -> { value: int } ensures result -> result.value >= 0
+box = n -> { value: -1 }
+main = ok(())
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("a false field guarantee on a record result must be rejected")
+	}
+}
+
+func TestFalseEnsuresRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+positive : (n: int) -> int ensures result -> result >= 0
+positive = n -> n - 1
+main = ok(())
+`)
+	if !hasDiagnostic(diagnostics, "positive", "positive's result must imply result >= 0") {
+		t.Fatalf("want the false ensures guarantee rejected, got %v", diagnostics)
+	}
+}
+
+func TestFalseEffectEnsuresRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+bad : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+bad = ignored -> ok(-1)
+main = ok(())
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("a false guarantee on an Effect success value must be rejected")
+	}
+}
+
+func TestEffectEnsuresStillRequiresAnEffectResult(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+invalid : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+invalid = ignored -> 0
+main = ok(())
+`)
+	if len(diagnostics) == 0 {
+		t.Fatal("an Effect contract must reject a pure result")
+	}
+}
+
+func TestEffectEnsuresFlowsOnlyAfterSuccessfulBind(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+count : (n: int) -> Effect<{}, never, int> ensures result -> result >= 0
+count = n -> ok(if n >= 0 then n else 0)
+zero : (ignored: unit) -> Effect<{}, never, int> ensures result -> result >= 0
+zero = ignored -> ok(0)
+
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+
+main = {
+  value <- count(-1);
+  let pending = count(-2);
+  deferredValue <- pending;
+  zeroValue <- zero(());
+  let zeroChecked = nonnegative(zeroValue);
+  let deferredChecked = nonnegative(deferredValue);
+  ok(nonnegative(value))
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a checked Effect result must establish its fact after bind: %v", diagnostics)
+	}
+}
+
+func TestFalseValueResultRefinementRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+positive : (n: int) -> int where result -> result >= 0
+positive = n -> n - 1
+main = ok(())
+`)
+	if !hasDiagnostic(diagnostics, "positive", "positive's result must imply result >= 0") {
+		t.Fatalf("want the false result guarantee rejected, got %v", diagnostics)
+	}
+}
+
+func TestRecursiveFalseValueResultRefinementRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+bad : (n: int) -> int where result -> result >= 0
+bad = n -> if n == 0 then -1 else bad(n)
+main = ok(())
+`)
+	if !hasDiagnostic(diagnostics, "bad", "bad's result must imply result >= 0") {
+		t.Fatalf("a recursive call must not excuse a false successful return: %v", diagnostics)
+	}
+}
+
+func TestValueResultRefinementKeepsParameterIdentityAcrossShadowing(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+atLeastInput : (n: int) -> int where result -> result >= n
+atLeastInput = n -> { let n = 0; n }
+main = ok(())
+`)
+	if !hasDiagnostic(diagnostics, "atLeastInput", "atLeastInput's result must imply result >= n") {
+		t.Fatalf("a shadowed local must not replace the parameter in the result guarantee: %v", diagnostics)
+	}
+}
+
+func TestForeignRefinedResultIsRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  hostNumber : unit -> int where result -> result >= 0
+}
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+main = {
+  let readNumber = hostNumber;
+  let value = readNumber(());
+  ok(nonnegative(value))
+}
+`)
+	if !hasDiagnosticContaining(diagnostics, "a foreign member cannot return a refined value that Quill has not checked") {
+		t.Fatalf("a foreign result predicate must be refused at its declaration: %v", diagnostics)
+	}
+}
+
+func TestForeignDirectRefinedResultIsRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  hostNumber : unit -> int where result -> result >= 0
+}
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+main = ok(nonnegative(hostNumber(())))
+`)
+	if !hasDiagnosticContaining(diagnostics, "a foreign member cannot return a refined value that Quill has not checked") {
+		t.Fatalf("a direct foreign result predicate must be refused at its declaration: %v", diagnostics)
+	}
+}
+
+func TestFunctionParameterResultRefinementDoesNotCreateAFact(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+nonnegative : (n: int) -> unit requires n >= 0
+nonnegative = n -> ()
+use : (f: (n: int) -> int where result -> result >= 0) -> unit
+use = f -> nonnegative(f(1))
+main = ok(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "nonnegative requires f(1) >= 0, which is not known here") {
+		t.Fatalf("a function parameter's result type must not establish a fact: %v", diagnostics)
+	}
+}
+
+func TestForeignBooleanResultImplicationIsRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import foreign js global {
+  accepts : (n: int) -> bool where result -> result => n >= 0
+}
+main = ok(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "a foreign member cannot return a refined value that Quill has not checked") {
+		t.Fatalf("a foreign boolean cannot claim a conditional result fact: %v", diagnostics)
+	}
+}
+
+func TestForeignNamedRefinedResultIsRejected(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Natural = int where n -> n >= 0
+import foreign js global {
+  natural : unit -> Natural
+}
+main = ok(())
+`)
+	if !hasDiagnosticContaining(diagnostics, "a foreign member cannot return a refined value that Quill has not checked") {
+		t.Fatalf("a foreign result cannot bypass a named refinement: %v", diagnostics)
+	}
+}
+
 // The decider proves a refined predicate of a closed value, so a literal inside
 // the range flows into Port without a check (design.md#refinement-decider).
 func TestInRangeLiteralEnteringRefinedType(t *testing.T) {

@@ -37,20 +37,6 @@ ordinary code, and the workaround is named.
   decoder cannot read it from the types. A predicate the type does not state
   is a check the derivation cannot emit.
 
-## D3 — A one-tag error row has no annotation
-
-- **Source:** A helper that raises exactly one tag, e.g.
-  `Unknown -> Effect<r, (DecodeError), string>`.
-- **Closest:** No annotation, or a multi-tag union such as
-  `Effect<r, (FetchError | DecodeError), Unknown>`. `(DecodeError)` parses
-  as the P26 one-member grouping rule, not a row, and
-  `(DecodeError | never)` is rejected by S13 ("union members must be named
-  cases or one row variable"). The two-tag union form is load-bearing in
-  this program only where two tags genuinely occur.
-- **Cost:** Single-failure helpers carry no closed signature; their rows
-  close through composition into `pipeline` and the final match at `main`.
-  A reader cannot see a helper's failure contract in its type.
-
 ## D4 — Scoped labels count every raise site
 
 - **Status:** Partly fixed by ts-8cff67: steps of one do block that raise the same tag now merge it (design.md#e-scoped-labels). A tag raised again through an effect-polymorphic helper still duplicates, so the single-raise-site shape is still the safe one.
@@ -156,4 +142,4 @@ later edit that adds a second `err` of the same tag breaks `main`.
 | Group by brand, totals, averages over nullable discounts, sort, fixed-width report | Written; exact-report test |
 | `Price`/`Quantity`/`Discount` refinements via `R.check` | Written |
 | Bun host with real `fetch()`; test double from fixtures, no network | Written; live run in the task report |
-| Derived decoders, string prelude, Effect-returning services, literal patterns, Map iteration, int division, string ordering, importable protocols | Blocked (D1–D10) |
+| Derived decoders, string prelude, Effect-returning services, literal patterns, Map iteration, int division, string ordering, importable protocols | Blocked (D1, D2, D4–D10) |

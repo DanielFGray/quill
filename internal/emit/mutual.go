@@ -362,8 +362,9 @@ func (e *emitter) emitMutual(plan *mutualGroup) {
 			}
 			dictionaryArgs = ", " + strings.Join(arguments, ", ")
 		}
-		e.f("export const %s = (%s) => %s(%d%s%s);\n",
-			name, join(all), plan.driver, plan.tags[name], dictionaryArgs, wrapperArgs(plan, name))
+		e.str(e.bindingHead(name))
+		e.f("(%s) => %s(%d%s%s);\n",
+			join(all), plan.driver, plan.tags[name], dictionaryArgs, wrapperArgs(plan, name))
 	}
 }
 

@@ -251,6 +251,16 @@ unifier serves both. A comes last so that Effect is a Functor and a Monad in A
 ([protocols](#protocols)), as in ZIO. The R argument is [a record
 type](#r-is-a-record).
 
+<a id="singleton-error-row-syntax"></a>
+
+### A singleton union stays a row in a row slot
+
+`(Stop)` denotes a one-tag row when it appears in a row-typed argument such as
+Effect's E parameter. In an ordinary type position, one-member parentheses group
+the type. The parser uses the constructor parameter's kind to choose the meaning;
+this lets a helper declare one failure without adding a fake tag or row variable.
+The grammar records the same rule in [rows by hand](grammar.md#rows-by-hand).
+
 <a id="r-contravariant"></a>
 
 ### R is contravariant where an effect consumes it
@@ -399,8 +409,10 @@ in either form.
   implementation abstracts over a capability](#no-capability-abstraction).
 - A function binding generalises with its constraints. A value binding with a
   constraint does not, as in Haskell's monomorphism restriction.
-- `do` desugars through any Monad. The bare `fold` binding works over any Foldable, and
-  the bare `tryFold` binding combines a Foldable with a Monad for effectful folds.
+- `do` and semicolon blocks compose through any Monad. Effect blocks keep their
+  generator lowering; generic blocks call the selected dictionary's `flatMap` and
+  `of`. The bare `fold` binding works over any Foldable, and the bare `tryFold`
+  binding combines a Foldable with a Monad for effectful folds.
 - A constraint compiles to a dictionary argument, an ordinary JavaScript object, unless
   the function is [specialised](#operator-protocols).
 
@@ -655,12 +667,34 @@ that the checker knows to hold at a point in the program.
    otherwise. In the arm `Cons(h, t)` of `match xs`, the fact
    `xs == Cons(h, t)` is known. The other sources of a fact are in
    [item 11](#no-forged-facts).
-7. <a id="result-facts"></a>**Result facts.** A function result may state what a true
-   result implies: `(user: string, path: string) -> Effect<r, never, bool where b -> b
-   => mayRead(user, path)>`. The checker holds every path of the body to that
-   statement. Source: the latent propositions of Typed Racket (Tobin-Hochstadt and
-   Felleisen, ICFP 2010), and TypeScript's `x is T`, which TypeScript trusts where Quill
-   checks.
+7. <a id="result-facts"></a>**Result facts.** A checked pure function may return an
+   inline refinement that states a predicate about its value: `(n: int) -> int where
+   result -> result >= 0`. A signature may write the same contract as
+   `(n: int) -> int ensures result -> result >= 0`; `ensures` binds `result` and
+   refines the declared result type. The checker checks every successful return path
+   against that predicate.
+   A trusted pure call makes the substituted predicate known while
+   the enclosing expression is checked. A caller that binds the returned value keeps
+   the predicate for that binding, and the local value uses the base type for ordinary
+   operations. Operator typing reads an inline result through its base type while
+   keeping the expression's checked type; that widening step adds no fact. Foreign
+   calls and function parameters do not establish result facts. An `ensures` clause on
+   an Effect refines its success payload. The checker validates general integer
+   payloads on each successful return path, then adds the fact after a checked Effect
+   call is bound with `<-`. A deferred Effect created by a checked direct call keeps
+   its result provenance through `let` aliases; the fact appears only when the alias
+   is bound with `<-`. Effect values passed through parameters or stored in records
+   still need provenance rules. Boolean implications remain conditional.
+   A record-valued function can state a whole-record fact such as
+   `ensures result -> result.value >= 0`. When the body returns a record literal, the
+   checker reduces that field read to the literal field value for the return check.
+   A checked call transfers the fact to a bound record, where a later field read can
+   meet a `requires` clause. This does not refine record field types in storage.
+   A boolean implication remains conditional: `(user: string, path:
+   string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>` states the
+   right side only when the value is true. Source: the latent propositions of Typed
+   Racket (Tobin-Hochstadt and Felleisen, ICFP 2010), and TypeScript's `x is T`, which
+   TypeScript trusts where Quill checks.
 8. <a id="proof-values"></a>**Proof values.** `Proof<P>` is `unit where _ -> P`, a value
    that carries a fact as a result or a field. `proof` builds one where P is known, and
    P comes from the expected type. A do step or a `let` binding whose result is a
@@ -733,14 +767,15 @@ that the checker knows to hold at a point in the program.
     conversion is a [lemma](#lemmas). The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
 12. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
-    only from running a check ([narrowing](#narrowing)). A pure fact comes from
+   only from running a check ([narrowing](#narrowing)). A pure fact comes from
     narrowing on a pure predicate, from the [decider](#refinement-decider), or from a
     [lemma](#lemmas), whose body the checker proves. A pure `let` also gives a fact: the
     definition of its own name, `name == value` ([lemmas](#lemmas)). That equation
     restates the binding, so it is a decider fact and not a forged one. A [Proof](#proof-values), a
     [result fact](#result-facts) and a `requires` carry a fact from one of these
-    sources and introduce none of their own. A foreign declaration cannot return a
-    `Proof` or a type that contains one. The checker follows named type fields,
+   sources and introduce none of their own. A foreign member cannot return an inline
+   or named refined value because Quill does not check that host result. A foreign
+   declaration cannot return a `Proof` or a type that contains one. The checker follows named type fields,
     substitutes generic arguments, and retains field shapes across imports even
     when only the type is imported. Recursive traversal retains argument properties
     that can change whether a field contains a Proof. So a foreign signature, a service member
@@ -846,8 +881,8 @@ that the checker knows to hold at a point in the program.
 Decoding a refined type decodes the base and then checks the predicate. An index proved
 to be in bounds gives `Array.at(xs, i)` with no Option. The target programs for facts are
 `examples/services/main.quill` for checks and the self-hosted compiler for lemmas.
-Abstract refinements, inference of result facts and case splits in the decider wait
-until a program needs them.
+Abstract refinements, automatic inference of undeclared result facts and case splits
+in the decider wait until a program needs them.
 
 Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io/papers/ghosts-of-departed-proofs-functional-pearls), for facts as erased values.
 Quill takes it with three changes: checks in place of names, narrowing in place of proof
@@ -1590,10 +1625,11 @@ fixity declaration ([PureScript syntax: binary operators](https://github.com/pur
 
 <a id="let-in"></a>
 
-### Local bindings use let and in, not a braced block
+### Local bindings use let and in, and blocks can bind values
 
-`let a = e, b = f(a) in body`. Braces mean records, so `{ x }` is the punned record, not
-a block. Local bindings are monomorphic (Vytiniotis, Peyton Jones and Schrijvers, "Let should
+`let a = e, b = f(a) in body` remains a local binding form. A brace group with a
+semicolon at its own level is also a sequential block; braces without one remain
+records, so `{ x }` is the punned record. Local bindings are monomorphic (Vytiniotis, Peyton Jones and Schrijvers, "Let should
 not be generalised", TLDI 2010). A local recursive helper is a top-level [`let
 rec`](#let-rec).
 
@@ -2126,10 +2162,12 @@ a code generator for TypeScript.
    JavaScript has its type's arity, so no adapter is needed at the boundary. Sources:
    [ReScript 11's uncurried mode](https://www.rescript-lang.org/docs/manual/migrate-to-v11/), [Gleam](https://gleam.run/), and [OCaml's `caml_call1`..`caml_callN`](https://ocsigen.org/js_of_ocaml/).
 3. Data: see [section 7](#flat-data).
-4. <a id="do-as-generator"></a>A do block emits as a generator,
+4. <a id="do-as-generator"></a>An Effect block emits as a generator,
    `gen(function* () { const x = yield* e; ... })`, as `Effect.gen` does. A helper
    drives the generator through FlatMap. Effects are single-shot, so the single-shot
-   limit of a generator costs nothing.
+   limit of a generator costs nothing. A block whose Monad is generic emits calls to
+   its selected `flatMap` and `of` dictionary methods; the Effect path keeps the
+   generator lowering for its smaller, faster output.
 5. <a id="top-level-order"></a>**Top level.** Every top-level binding is a plain
    `export const`, in a topological order of the hazard graph. Cycles through functions
    only may come in any order. The checker rejects every group whose hazard graph has a

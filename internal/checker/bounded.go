@@ -187,6 +187,7 @@ func (c *Checker) boundedIn(x syntax.Expr, member string, members map[string]boo
 				inner = inner.Extend([]string{step.Binding.Name})
 			}
 		}
+		c.boundedIn(n.Result, member, members, arities, tail, inner)
 	case *syntax.ProvideExpr:
 		c.boundedIn(n.Layers, member, members, arities, false, scope)
 		c.boundedIn(n.Body, member, members, arities, tail, scope)

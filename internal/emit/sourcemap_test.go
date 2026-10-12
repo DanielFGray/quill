@@ -99,6 +99,26 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	}
 }
 
+func TestRenamedReservedBindingMapsToItsDeclaration(t *testing.T) {
+	source := "pub static : int\nstatic = 7\n"
+	program := checkSource(t, "reserved.quill", source)
+	module := EmitModule(program, "./rt.js", Origin{Name: "reserved.quill", Source: source, Declarations: declarations(t, source)}, Options{})
+	generated := strings.Index(module.JS, "const $static")
+	if generated < 0 {
+		t.Fatalf("emitted module has no renamed binding:\n%s", module.JS)
+	}
+	line := strings.Count(module.JS[:generated], "\n")
+	col := generated - strings.LastIndex(module.JS[:generated], "\n") - 1
+	got, ok := decodeMappings(t, module.Map.Mappings)[[2]int{line, col}]
+	if !ok {
+		t.Fatalf("renamed binding at %d:%d has no source mapping", line, col)
+	}
+	want := declarations(t, source)["static"].Start
+	if got != [2]int{want.Line - 1, want.Column - 1} {
+		t.Fatalf("renamed binding maps to %d:%d, want declaration at %d:%d", got[0]+1, got[1]+1, want.Line, want.Column)
+	}
+}
+
 func declarations(t *testing.T, source string) map[string]syntax.Span {
 	t.Helper()
 	file, diags := syntax.Parse("e.quill", source)

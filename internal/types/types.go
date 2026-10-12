@@ -375,6 +375,13 @@ func (f Func) WithPrecondition(params []string, predicate PredicateExpr) Func {
 	return f
 }
 
+// WithResult replaces the function result and retains its declared parameters and demand.
+func (f Func) WithResult(result Type) Func {
+	parts := append([]Type(nil), f.parts...)
+	parts[len(parts)-1] = result
+	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition}
+}
+
 // Precondition returns the function's `requires` demand, or nil when it has none.
 func (f Func) Precondition() *Precondition { return f.precondition }
 
