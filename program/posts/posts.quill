@@ -1,0 +1,182 @@
+-- showcase: blocked
+-- posts: the server of effect-web-template's posts and organizations, with its
+-- row-level security policies used from application code. The database owns
+-- the rules; schema.quill names them and supplies the stores; this module
+-- demands the rules where a value leaves the database: an HTTP reply, an
+-- email, a billing link.
+--
+-- Handlers depend on services only. Production provides the Postgres layers;
+-- each test provides the in-memory ones, with no database.
+--
+-- It does not build until schema.quill does. README.md maps each SQL policy to
+-- the line that uses it.
+
+import "quill/prelude"
+import "./schema" {
+  Viewer, Post, PostId, UserId, OrgId, User, Fixture, Member, Admin, Private, Public,
+  canSee, isOwnerOf, posts,
+  session, postStore, orgStore,
+  signedIn, signedInAs, postgresStores, memoryStores
+}
+import "quill/sql" { eq, all, postgres }
+
+error Denied { action: string }
+error PostNotFound { id: PostId }
+
+-- What leaves the server. A reply to a viewer holds only posts that viewer may
+-- see, and an email about a post goes only to a reader who may see it.
+service http : {
+  replyPosts: (viewer: Viewer, posts: Array<Post where p -> canSee(viewer, p)>) -> unit
+}
+service email : {
+  newComment: (to: User, post: Post) -> unit requires canSee(to, post)
+}
+-- Billing lives outside the database, so no row-level policy can guard it.
+service billing : {
+  portalUrl: (viewer: Viewer, org: OrgId) -> string requires isOwnerOf(viewer, org)
+}
+
+-- ---------------------------------------------------------------------------
+-- HTTP handlers
+
+-- GET /posts?author=
+listPosts = author -> {
+  viewer <- session.viewer();
+  rows <- postStore.select(viewer, match author {
+    Some { value: id } -> posts.author |> eq(Some { value: id }),
+    None -> all
+  });
+  http.replyPosts(viewer, rows)
+}
+
+-- GET /posts/:id. A post the viewer may not see is not found, as with RLS.
+getPost = id -> {
+  viewer <- session.viewer();
+  rows <- postStore.select(viewer, posts.id |> eq(id));
+  match rows {
+    [] -> err(PostNotFound { id }),
+    _ -> http.replyPosts(viewer, rows)
+  }
+}
+
+-- POST /posts
+createPost = values -> {
+  viewer <- session.viewer();
+  post <- postStore.insert(viewer, values);
+  http.replyPosts(viewer, [post])
+}
+
+-- PATCH /posts/:id. Zero rows changed means missing or not the viewer's.
+editPost = (id, values) -> {
+  viewer <- session.viewer();
+  changed <- postStore.update(viewer, posts.id |> eq(id), values);
+  if changed == 0 then err(PostNotFound { id }) else ok(())
+}
+
+-- GET /orgs/:org/billing. The billing portal is not a table, so this is a rule
+-- row-level security cannot hold. isOwner's true result is the fact.
+billingPortal = org -> {
+  viewer <- session.viewer();
+  ensure(orgStore.isOwner(viewer, org), Denied { action: "billing" });
+  billing.portalUrl(viewer, org)
+}
+
+-- ---------------------------------------------------------------------------
+-- Worker job: a new comment notifies the post's other commenters. It reads as
+-- the owner, where row-level security cannot help: the database's user is the
+-- worker, not the reader. The post may have become private since a reader
+-- commented, so each reader is checked. canSee has a body, so a plain `if`
+-- decides it.
+notifyCommenters = (postId, commentAuthor) -> {
+  found <- postStore.byIdAsOwner(postId);
+  match found {
+    None -> ok(()),
+    Some { value: post } -> {
+      readers <- postStore.commentersAsOwner(postId);
+      Effect.forEach(readers, reader ->
+        if reader.id != commentAuthor and canSee(reader, post)
+        then email.newComment(reader, post)
+        else ok(()))
+    }
+  }
+}
+
+-- ---------------------------------------------------------------------------
+-- Wiring. A request provides its session; the process provides the stores.
+
+-- The HTTP router (out of scope here) calls handle with the session cookie.
+pub handle = (sessionId, route) -> provide { signedIn(sessionId) } in route
+
+main = provide { postgresStores, postgres("postgres://localhost/app") } in ok(())
+
+-- ---------------------------------------------------------------------------
+-- Tests. Every service is in memory, so these are deterministic and need no
+-- database (design.md#determinism-by-type).
+
+ana = { id: UserId { value: "ana" }, username: "ana", role: Member, isVerified: true }
+bo = { id: UserId { value: "bo" }, username: "bo", role: Member, isVerified: true }
+
+fixture : Fixture = {
+  users: [ana, bo],
+  posts: [
+    { id: PostId { value: 1 }, author: Some { value: ana.id }, body: "hello", privacy: Public },
+    { id: PostId { value: 2 }, author: Some { value: ana.id }, body: "notes", privacy: Private }
+  ],
+  memberships: []
+}
+
+-- Records what each fake receives.
+recording = () -> {
+  let replies = Ref.new([]);
+  let sent = Ref.new([]);
+  ok({
+    replies, sent,
+    layer: ok({
+      http: { replyPosts: (viewer, rows) -> Ref.set(replies, [...Ref.get(replies), rows]) },
+      email: { newComment: (to, post) -> Ref.set(sent, [...Ref.get(sent), to.username]) },
+      billing: { portalUrl: (viewer, org) -> "https://billing.test" }
+    })
+  })
+}
+
+test "a private post is hidden from other members" = {
+  out <- recording();
+  provide { memoryStores(fixture), signedInAs(bo), out.layer } in listPosts(None);
+  expect(Array.map(Ref.get(out.replies), rows -> Array.map(rows, p -> p.id)) == [[PostId { value: 1 }]])
+}
+
+test "editing another member's post is not found" = {
+  out <- recording();
+  result <- provide { memoryStores(fixture), signedInAs(bo), out.layer } in
+    Effect.either(editPost(PostId { value: 1 }, { body: "mine now", privacy: Public }));
+  expect(result == Left(PostNotFound { id: PostId { value: 1 } }))
+}
+
+test "a reader who lost access gets no email" = {
+  out <- recording();
+  provide { memoryStores(fixture), out.layer } in notifyCommenters(PostId { value: 2 }, ana.id);
+  expect(Ref.get(out.sent) == [])
+}
+
+-- What the checker refuses.
+rejects "email.newComment requires canSee(to, post)" {
+  (to, post) -> email.newComment(to, post)
+}
+rejects "rows read as the owner carry no canSee fact" {
+  (viewer, id) -> {
+    found <- postStore.byIdAsOwner(id);
+    match found {
+      Some { value: post } -> http.replyPosts(viewer, [post]),
+      None -> ok(())
+    }
+  }
+}
+rejects "billing.portalUrl requires isOwnerOf(viewer, org)" {
+  (viewer, org) -> billing.portalUrl(viewer, org)
+}
+rejects "only ./schema builds a Viewer" {
+  (id) -> Viewer { id, role: Admin, session: "" }
+}
+rejects "postStore states schema's facts, so only schema's layers supply it" {
+  provide { ok({ postStore: { select: (viewer, filter) -> [], insert: (viewer, values) -> values } }) } in listPosts(None)
+}

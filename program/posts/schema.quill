@@ -1,0 +1,180 @@
+-- showcase: blocked
+-- The module a schema generator would emit for effect-web-template's
+-- app_public schema (pg-sourcerer task "Emit a Quill schema module from
+-- introspection"). Written by hand until the generator exists. Each item names
+-- the SQL object it comes from. The database owns every rule; this module names
+-- them, so application code can demand them.
+--
+-- It does not build until these pieces land (quill task "Module-owned facts,
+-- opaque types, and assume on foreign declarations"):
+--   opaque type     only this module builds a Viewer
+--   fact            a predicate this module owns; with a body other modules can
+--                   reason with it, without one it is opaque
+--   assume          a signature whose result fact the module states, because
+--                   the database checked it; the compiler lists every one
+--   owned services  a service whose surface states this module's facts is
+--                   supplied only by this module's layers, so no fake can forge
+--                   a fact
+--   label shorthand in a layer type, `{ postStore }` is the label with its
+--                   declared surface, so a surface is written once
+-- and a userland library, quill/sql, with a query builder, the sql service, and
+-- a Postgres layer for it.
+
+import "quill/prelude"
+import "quill/sql" { Where, SqlError, column, matches }
+
+-- Ids. One constructor each, so a PostId is never passed where a UserId is
+-- wanted. Tests build them, so they are not opaque.
+type UserId = | UserId { value: string }
+type PostId = | PostId { value: int }
+type OrgId = | OrgId { value: string }
+
+-- users.role: check (role in ('user', 'admin'))
+type Role = | Member | Admin
+-- enum app_public.privacy
+type Privacy = | Private | Secret | Public
+-- posts.body: check (length(body) between 1 and 1500)
+type Body = string where s -> length(s) >= 1 and length(s) <= 1500
+
+-- Tables. A nullable column is an Option.
+type User = { id: UserId, username: string, role: Role, isVerified: bool }
+type Post = { id: PostId, author: Option<UserId>, body: Body, privacy: Privacy }
+type Membership = { org: OrgId, user: UserId, isOwner: bool }
+
+-- Column grants to the visitor role are the write types.
+-- grant insert (body, privacy), update (body, privacy) on posts
+type PostInsert = { body: Body, privacy: Privacy }
+type PostUpdate = { body: Body, privacy: Privacy }
+
+-- The session's user: current_user_id() and that user's role. Only this module
+-- builds one, so holding a Viewer means a session was verified.
+opaque type Viewer = { id: UserId, role: Role, session: string }
+
+error Unauthenticated {}
+
+-- ---------------------------------------------------------------------------
+-- Policies. A policy in the fragment the generator can translate becomes a
+-- fact with a body: any module can reason with it, and narrow on it.
+
+-- posts "select public or own or if admin"
+fact canSee(who, post) = post.privacy == Public or post.author == Some { value: who.id } or who.role == Admin
+-- posts "update own"
+fact canEdit(who, post) = post.author == Some { value: who.id }
+
+-- organizations "update_owner" is an exists over organization_memberships. The
+-- generator keeps a policy over another table opaque: only the database (or
+-- this module's fake of it) decides it.
+fact isOwnerOf(who, org)
+
+pub posts = { id: column("id"), author: column("user_id"), privacy: column("privacy") }
+
+-- ---------------------------------------------------------------------------
+-- Services. Application code depends on these surfaces, never on a
+-- connection, so a test supplies them in memory.
+
+-- The current request's viewer.
+service session : { viewer: unit -> Viewer }
+
+-- posts. Reads and writes as the viewer go through the visitor role, where the
+-- policies apply. The two owner reads bypass them and carry no fact, as the
+-- template's PgRootDB does.
+service postStore : {
+  select: (viewer: Viewer, filter: Where<Post>) -> Array<Post where p -> canSee(viewer, p)>,
+  insert: (viewer: Viewer, values: PostInsert) -> Post where p -> canEdit(viewer, p),
+  update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> int,
+  delete: (viewer: Viewer, filter: Where<Post>) -> int,
+  byIdAsOwner: (id: PostId) -> Option<Post>,
+  commentersAsOwner: (post: PostId) -> Array<User>
+}
+
+-- organizations. invite runs app_public.invite_to_organization, which holds the
+-- checks (owner, not a member, verified) and raises on each.
+service orgStore : {
+  isOwner: (viewer: Viewer, org: OrgId) -> bool where b -> b => isOwnerOf(viewer, org),
+  invite: (viewer: Viewer, org: OrgId, username: string) -> unit
+}
+
+-- ---------------------------------------------------------------------------
+-- Layers for Postgres. Each method runs one statement through the sql service.
+-- The results' facts are assumed: Postgres checked them.
+
+-- current_user_id() under the given session. One of the two places a Viewer is
+-- built.
+signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
+signedIn = sessionId -> {
+  found <- sql.call(sessionId, "app_public.current_user", {});
+  match found {
+    Some { value: user } ->
+      ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: sessionId } } }),
+    None -> err(Unauthenticated {})
+  }
+}
+
+assume postgresStores : Effect<{ sql }, never, { postStore, orgStore }>
+postgresStores = ok({
+  postStore: {
+    select: (viewer, filter) -> sql.select(viewer.session, "app_public.posts", filter),
+    insert: (viewer, values) -> sql.insert(viewer.session, "app_public.posts", values),
+    update: (viewer, filter, values) -> sql.update(viewer.session, "app_public.posts", filter, values),
+    delete: (viewer, filter) -> sql.delete(viewer.session, "app_public.posts", filter),
+    byIdAsOwner: id -> sql.callAsOwner("app_public.posts_by_id", id),
+    commentersAsOwner: post -> sql.callAsOwner("app_private.post_commenters", post)
+  },
+  orgStore: {
+    isOwner: (viewer, org) -> sql.call(viewer.session, "app_public.organizations_current_user_is_owner", org),
+    invite: (viewer, org, username) ->
+      sql.call(viewer.session, "app_public.invite_to_organization", { org, username })
+  }
+})
+
+-- ---------------------------------------------------------------------------
+-- Layers in memory, for tests. canSee has a body, so the fake proves it by
+-- filtering. isOwnerOf has none, so the fake decides it from the fixture's
+-- memberships and assumes it; it may, because this module owns the fact. An
+-- assume accepts only the facts the checker cannot prove, and the compiler
+-- reports which ones those are: here, isOwnerOf alone.
+
+type Fixture = { users: Array<User>, posts: Array<Post>, memberships: Array<Membership> }
+
+-- The other place a Viewer is built.
+signedInAs : (user: User) -> Effect<{}, never, { session }>
+signedInAs = user -> ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: "" } } })
+
+assume memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
+memoryStores = fixture -> {
+  let rows = Ref.new(fixture.posts);
+  let nextId = Ref.new(1000);
+  let visible = (viewer, filter) ->
+    Array.filter(Ref.get(rows), p -> matches(filter, p) and canSee(viewer, p));
+  ok({
+    postStore: {
+      select: visible,
+      insert: (viewer, values) -> {
+        let post = { ...values, id: PostId { value: Ref.get(nextId) }, author: Some { value: viewer.id } };
+        Ref.set(nextId, Ref.get(nextId) + 1);
+        Ref.set(rows, [...Ref.get(rows), post]);
+        post
+      },
+      update: (viewer, filter, values) -> {
+        let hits = Array.filter(Ref.get(rows), p -> matches(filter, p) and canEdit(viewer, p));
+        Ref.set(rows, Array.map(Ref.get(rows), p ->
+          if matches(filter, p) and canEdit(viewer, p) then { ...p, ...values } else p));
+        Array.length(hits)
+      },
+      delete: (viewer, filter) -> {
+        let keep = Array.filter(Ref.get(rows), p ->
+          not (matches(filter, p) and (canEdit(viewer, p) or viewer.role == Admin)));
+        let removed = Array.length(Ref.get(rows)) - Array.length(keep);
+        Ref.set(rows, keep);
+        removed
+      },
+      byIdAsOwner: id -> Array.find(Ref.get(rows), p -> p.id == id),
+      commentersAsOwner: post -> fixture.users
+    },
+    orgStore: {
+      isOwner: (viewer, org) -> Array.any(fixture.memberships, m ->
+        m.org == org and m.user == viewer.id and m.isOwner),
+      invite: (viewer, org, username) -> ()
+    }
+  })
+}
