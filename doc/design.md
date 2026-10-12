@@ -174,10 +174,9 @@ effects established, and it holds the program to it:
    fact that comes from an effect.
 2. **A test whose services are all provided is deterministic, and the checker says
    so** ([determinism by type](#determinism-by-type)).
-3. **A decoder derived from a named refined type checks the predicate**, so a value from
-   the outside world enters a named refined type only through a check
-   ([derived decoders](#derived-decoders)). A derived Decode rejects an inline refinement,
-   whose predicate has no runtime form yet.
+3. **A decoder derived from a refined type checks the predicate**, so a value from
+   the outside world enters a refined type, named or inline, only through a check
+   ([derived decoders](#derived-decoders)).
 
 These claims hold only where a foreign declaration cannot lie. So the rules for who may
 declare a foreign member, and for which foreign results are checked, are part of this
@@ -1753,8 +1752,9 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   is a primitive, a record, an array, an Option that does not nest another, a
   refinement over an accepted base, or a type with an implementation of the protocol.
   A function, a foreign value and a nested Option are rejected by name. Decode accepts
-  a named refinement only, and rejects an inline refinement by name, because the decoder
-  runs a named type's predicate and an inline predicate has no runtime form. The body of a
+  a named or inline refinement over an accepted base: a named type runs its `holds`, and
+  an inline predicate is rendered into the decoder with the same rule-after-fields
+  semantics and expected text `{ start: int, end: int } (r.start < r.end)`. The body of a
   derived protocol is written by one walk, `Walk` in `internal/emit/derive.go`, which
   each derived protocol supplies with its own visitor. Encode writes a record as a
   plain object, a union as its `_tag` beside its payload fields, a refinement as its
@@ -2492,6 +2492,150 @@ copies before emission also follows
 [Rust monomorphisation](https://rustc-dev-guide.rust-lang.org/backend/monomorph.html).
 Unlike Rust's copies for every concrete type, this pass substitutes only primitive
 operator dictionaries; it leaves user dictionaries as parameters.
+
+Binary operators that need different operand types, or a result that is neither
+operand, are [multi-parameter protocols with a determined output](#multi-parameter-protocols).
+
+<a id="multi-parameter-protocols"></a>
+
+### Operator protocols may take several type parameters, with a determined output
+
+A protocol may relate several types, and name which of them the others determine.
+The spelling is a functional dependency on the protocol header, after the type
+parameters and before `requires` or the method record:
+
+```
+protocol Mul<a, b, out> | a, b -> out {
+  mul: (a, b) -> out
+}
+```
+
+An instance supplies the whole argument tuple, including the determined
+parameter. The dependency asserts that the determining parameters pick at most
+one `out`:
+
+```
+implement Mul<int, int, int> { mul = (a, b) -> a * b }
+implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
+implement Mul<b -> c, a -> b, a -> c> { mul = (f, g) -> x -> f(g(x)) }
+implement Div<string, string, Array<string>> { div = (s, sep) -> /* split */ }
+```
+
+**Why this spelling.** Quill protocols are [record-shaped dictionaries of
+methods](#protocol-declarations). An associated `type Output` as in
+[Rust's `Mul`](https://doc.rust-lang.org/std/ops/trait.Mul.html) would put a type
+member beside method fields and need a projection form Quill does not have.
+Functional dependencies keep methods as ordinary typed names, put determination
+in the header, and reuse `ProtocolConstraint`, which already takes several type
+arguments. The grammar change is one optional fundep clause on the protocol
+declaration (`doc/grammar.md`):
+
+```
+P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
+                    [ Fundeps ]
+                    [ "requires" ProtocolConstraint { "," ProtocolConstraint } ]
+                    ProtocolMethods
+P14k Fundeps       ::= "|" Fundep { "," Fundep }
+P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
+```
+
+`implement` and constraints stay as they are: `Mul<a, b, out>` and
+`implement Mul<Vec2, float, Vec2>`.
+
+**Coherence and the orphan rule.** An implementation is keyed by the protocol
+and the constructor of each *determining* argument (the left-hand side of every
+fundep), not by the determined output. `ImplementationKey` becomes that tuple.
+Two instances that agree on the determining constructors and disagree on `out`
+are a coherence error, because they break the dependency. The orphan rule keeps
+the implementation with the protocol or with at least one of the types in that
+determining tuple, as PureScript does for multi-parameter classes and as Rust
+does when `Self` or `Rhs` is local. Same-type primitive instances in core remain
+one entry each: `Mul<int, int, int>`, `Mul<float, float, float>`.
+
+**Inference.** A use of `*` no longer unifies the operands. It introduces
+`Mul<a, b, out>` with a fresh `out`, improves `out` from the fundep once an
+instance matches, and types the result as `out`. An unresolved operand still
+generalises: today's `Add<a>` becomes `Mul<a, b, out>` (or `Add<a, b, out>` when
+Add takes the same form), and the binding carries that constraint. When several
+instances remain after improvement, the diagnostic names the protocol and the
+operand types that failed to pick one instance, for example `no unique
+implementation of Mul for Vec2 and float`. When none match, it names the
+protocol and those types the same way today's missing same-type implementation
+names the protocol and one type.
+
+Quill's integer and float literals are already concrete (`2` is int, `2.0` is
+float), so they do not carry a Haskell-style `Num a => a` obligation. `2 * x`
+with `x: Vec2` searches for `Mul<int, Vec2, out>`. Open: whether an int literal
+beside a float-carrying operand should widen to float, or whether the program
+must write `2.0` or supply `Mul<int, Vec2, …>`.
+
+**Instance heads with shared variables.** Variables may appear in more than one
+argument of the head, including the determined output, so long as every variable
+in a determined position also appears among the determining arguments (Jones's
+coverage condition). Function composition is the test:
+`implement Mul<b -> c, a -> b, a -> c>`; string split is
+`implement Div<string, string, Array<string>>`.
+
+**Specialiser.** The specialiser's primitive key is the protocol plus the
+constructor of each determining operand. `int * int` and `float * float` still
+select the core same-type instances and emit the plain JavaScript operator, as
+[operator specialisation](#operator-protocols) does today. A mixed pair such as
+`Vec2 * float` keeps a dictionary call (or a specialised copy that inlines that
+dictionary) because the instance is not a core primitive. Copy names append each
+determining choice in order, for example `scale$Vec2$float`.
+
+**Where instances live.** Decided: core keeps only the same-type primitive
+instances (`int`/`float` for arithmetic, `string`/`Array` for Append as today).
+Instances that change the result or mix operands for core types (string split,
+function composition) live in `quill/prelude` and are opt-in by
+`import "quill/prelude"`. A userspace type implements the protocols for itself
+in the module that owns the type (or the protocol), under the orphan rule above.
+
+**What this unlocks.** The same shape gives `Convert<a, b>` (no determined
+parameter beyond the pair) and `Index<container, key, value>` with
+`| container, key -> value`, without a second protocol mechanism.
+
+**Measurement.** The first program that must prove the feature is
+`program/geometry`: scale a `Vec2` by a float with `v * s`. Beside it, a compose
+regress (`f * g` under prelude import) and a string-split regress
+(`"a,b" / ","` under prelude import) exercise the shared-variable and
+determined-Array cases. Until those programs run, the design is provisional
+(AGENTS.md, "A feature needs a program that uses it").
+
+**Prior art.**
+
+- [Rust `std::ops::Mul`](https://doc.rust-lang.org/std/ops/trait.Mul.html).
+  Lesson: operands may differ and `Output` is an associated type the instance
+  picks. Cost: associated types need projection; Quill takes the fundep spelling
+  instead and keeps the operand/output flexibility.
+- [Jones, "Type Classes with Functional Dependencies" (ESOP 2000)](https://doi.org/10.1007/3-540-46425-5_15).
+  Lesson: multi-parameter classes without dependencies infer ambiguous or wrong
+  types; a dependency makes the relation a partial function and improves
+  inference. Cost: instance heads must satisfy coverage, and conflicting
+  instances become coherence errors.
+- [GHC functional dependencies](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/functional_dependencies.html).
+  Lesson: the `| a b -> out` syntax and improvement rules Quill copies. Cost:
+  fundep interactions with other extensions are subtle; Quill starts with one
+  dependency direction on operator and conversion protocols.
+- [GHC type families](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_families.html).
+  Lesson: associated type synonyms are another way to determine an output from
+  indices. Cost: a second type-level definition form and open/closed family
+  rules; Quill does not take this for operators.
+- [PureScript multi-parameter classes and fundeps](https://book.purescript.org/chapter6.html#functional-dependencies).
+  Lesson: `| stream -> element` commits instance search once the determining
+  side is known; the orphan rule allows the instance next to any argument type.
+  Cost: without the fundep, `genericTail`-style programs leave parameters
+  unsolved and fail late.
+- [Haskell numeric defaulting](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_defaulting.html)
+  (the Num problem). Lesson: overloaded numeric literals force a defaulting
+  table and still surprise at `show (read "…")`-shaped ambiguities. Cost Quill
+  avoids today by keeping literals concrete; the open literal-widen question
+  above is the remaining edge.
+
+Open: whether unary `Neg` and same-type `Append` stay single-parameter (their
+methods have one type); whether Add and Sub take the multi-parameter form in
+the same change as Mul and Div; whether an int literal beside a float-carrying
+operand widens.
 
 ---
 

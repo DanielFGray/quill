@@ -58,6 +58,12 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 
 ### Operators and specialisation
 - **Rust, [`std::ops`](https://doc.rust-lang.org/std/ops/index.html)** — one protocol per operator, so a type implements only the operators it has ([operator-protocols](doc/design.md#operator-protocols)).
+- **Rust, [`std::ops::Mul`](https://doc.rust-lang.org/std/ops/trait.Mul.html)** — operands may differ and the instance determines the result type ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
+- **[Jones, "Type Classes with Functional Dependencies" (ESOP 2000)](https://doi.org/10.1007/3-540-46425-5_15)** — multi-parameter protocols with a dependency that determines the output ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
+- **GHC, [functional dependencies](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/functional_dependencies.html)** — the `| a, b -> out` spelling and improvement ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
+- **GHC, [type families](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_families.html)** — associated type synonyms as the rejected alternative to fundeps for a determined output ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
+- **PureScript, [multi-parameter classes and fundeps](https://book.purescript.org/chapter6.html#functional-dependencies)** — committing instance search from the determining side, and the multi-parameter orphan rule ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
+- **Haskell, [numeric defaulting](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_defaulting.html)** — why Quill keeps numeric literals concrete rather than `Num`-overloaded ([multi-parameter-protocols](doc/design.md#multi-parameter-protocols)).
 - **GHC, [`SPECIALISE`](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html#specialize-pragma)** and **Rust, [monomorphisation](https://doc.rust-lang.org/book/ch10-01-syntax.html#performance-of-code-using-generics)** — a constrained function used at a known type is copied for that type, so generic numeric code pays for no dictionary ([operator-protocols](doc/design.md#operator-protocols)).
 
 ### Scopes
