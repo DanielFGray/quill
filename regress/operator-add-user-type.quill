@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: operator-add-user-type
+-- outcome: ACCEPTED
+-- feature: operator-protocols
+-- role: must-compile
+-- note: design.md#operator-protocols. A user implement Add<Vec2> makes `+` call the dictionary, which is what the geometry port's vector code needs.
+type Vec2 = { x: int, y: int }
+
+implement Add<Vec2> {
+  add = (left, right) -> Vec2 { x: left.x + right.x, y: left.y + right.y }
+}
+
+main = ok(Vec2 { x: 1, y: 2 } + Vec2 { x: 3, y: 4 })

@@ -1591,7 +1591,8 @@ divisor gives NaN or Infinity and leaves the [int contract](#numbers-and-conditi
 The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
 returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may show a zero's
 sign. They are named functions, not operators, so the grammar and the operator table
-do not change, and `/` stays float-only. Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
+do not change. Among numeric types, `/` stays float-only; user types may implement
+Div ([operator protocols](#operator-protocols)). Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
 term. Strings compare through the [`Ord` protocol](#ord), not through a separate function.
 
 <a id="ord"></a>
@@ -1653,7 +1654,8 @@ Automatic Ord for user types by declaration order remains separate
    the 1 the program computes. An offset over an int is exact only inside that range,
    as the [exact-offset rule](#refinement-decider) states.
 2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
-   (truncating) work on int, Int32, UInt32 and BigInt. `/` is for float only. `&`, `|`, `^`, `<<`,
+   (truncating) work on int, Int32, UInt32 and BigInt. Among numeric types, `/` is for float only;
+   user types may implement Div. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
 3. `BigInt` is proposed as a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
    explicit conversion from int.
@@ -2439,20 +2441,52 @@ follow-up is tracked in prog; the restoration task remains open.
 
 ### Arithmetic operators are protocols, one for each operator
 
-The protocols are Add, Sub, Mul, Div and Neg, as in Rust. At a known type, a use
-resolves statically: int and float emit `a + b`, and a user type emits a direct call. The
-compiler specialises constrained functions for each type where it can, so numeric code
-does not pay for dictionary passing. A single Num class, as in Haskell, would force a
-type to implement every operator to get one.
+Core declares Add, Sub, Mul, Div, Neg and Append, following
+[Rust's operator traits](https://doc.rust-lang.org/std/ops/index.html).
+Each binary protocol has a method `(a, a) -> a`; Neg has `a -> a`.
+Operands have the same type. A user type implements each operator it needs;
+the checker does not derive these implementations. A missing implementation
+produces a diagnostic that names the protocol and type.
 
-`++` goes through Append, so strings, arrays and a program's own types join with one
-operator. At string it emits `a + b`. This is PureScript's
-[Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup),
-under the name of what it does.
+Add, Sub, Mul and Neg have int and float implementations. Div has a float
+implementation; `/` rejects int, and integer division remains the core function
+`div` ([int division and remainder](#int-division)). Append has string and Array
+implementations. At string, `++` emits `a + b`; at Array it copies both operands
+into `[...a, ...b]`, following PureScript's
+[Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup).
+Comparisons use core [`Ord`](#ord) at int, float and string.
 
-Comparisons (`<`, `<=`, `>`, `>=`) resolve through [`Ord`](#ord). That half is declared
-in core with int, float and string instances; the arithmetic protocols above remain the
-rest of this design.
+The emitter rewrites the checked program before JavaScript emission, making
+function copies for the primitive operator dictionaries selected by uses in that
+module. This keeps the checker's types and dictionary choices authoritative and
+reuses the scoped expression copier instead of checking each copy again.
+
+Specialisation is partial: each dictionary position either supplies a known
+primitive implementation or keeps its parameter. The copy substitutes the known
+dictionaries and operand types, removes their parameters and call arguments, and
+retains the other dictionary parameters in order. Arithmetic and comparisons then
+emit plain JavaScript, including integer checks in a checked-int build. User
+implementations remain dictionary calls. Copies pass their choices through calls
+to other module functions; recursive calls with the same choices use the same
+copy. Recursive typing groups finish their inferred constraints before the
+checker selects dictionaries for their internal references.
+
+One private copy replaces its generic function under the original name when all
+uses select the same choices. Other copies append the per-position choices to the
+name, such as `sum$int`, `sum$float`, or `mapThenFold$kept$kept$int`.
+A public function keeps its generic version. A private function also keeps its
+generic version when a use still needs it or when no module use selects a copy.
+Function values with known choices refer to the same copies as direct calls.
+Imported functions retain their generic calling convention because this pass
+works within one module. Such calls still need inline primitive dictionaries.
+
+The dictionary substitution and transitive copy selection follow
+[GHC's SPECIALISE pragma](https://downloads.haskell.org/ghc/9.14.1/docs/users_guide/exts/pragmas.html#specialize-pragma),
+which can retain some class constraints while fixing others. Collecting needed
+copies before emission also follows
+[Rust monomorphisation](https://rustc-dev-guide.rust-lang.org/backend/monomorph.html).
+Unlike Rust's copies for every concrete type, this pass substitutes only primitive
+operator dictionaries; it leaves user dictionaries as parameters.
 
 ---
 

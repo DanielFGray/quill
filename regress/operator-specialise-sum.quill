@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: operator-specialise-sum
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: operator-protocols
+-- role: must-compile
+-- note: One generic sum has plain primitive copies at int and float and retains its dictionary call at Vec2.
+type Vec2 = { x: int, y: int }
+implement Add<Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
+sum = (a, b) -> a + b
+atInt = sum(2, 3)
+atFloat = sum(1.5, 2.5)
+atVec2 = sum(Vec2 { x: 2, y: 3 }, Vec2 { x: 5, y: 7 })

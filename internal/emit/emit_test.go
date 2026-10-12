@@ -291,7 +291,10 @@ shouted = shout(greeting)
 	assertContains(t, src, `export const shouted = /* @__PURE__ */ shout(greeting);`)
 }
 
-// A parameter list emits one JavaScript function with the same parameter count.
+// A parameter list emits one JavaScript function. A constrained function's
+// dictionary parameters precede its source parameters, and a call supplies the
+// whole list; the emitter uses the declared arity and never reads
+// `Function.length` at run time.
 func TestFunctionsEmitAtDefinitionArity(t *testing.T) {
 	program := checkSource(t, "arity.quill", `
 add = (x, y) -> x + y
@@ -523,6 +526,10 @@ func TestOperators(t *testing.T) {
 	program := checkSource(t, "ops.quill", `
 type Shape = | Round { radius: float }
 sum = 1 + 2
+floatSum = 1.0 + 2.0
+floatDiv = 1.0 / 2.0
+floatNeg = -1.5
+arrayAppend = [1, 2] ++ [3, 4]
 name = "a" ++ "b"
 neg = -5
 eq = sum == 3
@@ -543,6 +550,10 @@ stringLess = "a" < "b"
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `export const sum = 1 + 2;`)
+	assertContains(t, src, `export const floatSum = 1.0 + 2.0;`)
+	assertContains(t, src, `export const floatDiv = 1.0 / 2.0;`)
+	assertContains(t, src, `export const floatNeg = (-1.5);`)
+	assertContains(t, src, `export const arrayAppend = [...[1, 2], ...[3, 4]];`)
 	assertContains(t, src, `export const name = "a" + "b";`)
 	assertContains(t, src, `export const neg = (-5);`)
 	assertContains(t, src, `export const eq = sum === 3;`)
@@ -558,8 +569,78 @@ stringLess = "a" < "b"
 	if strings.Contains(src, ".lt(") || strings.Contains(src, ".le(") {
 		t.Fatalf("primitive Ord comparisons must not call a dictionary:\n%s", src)
 	}
+	// Arithmetic at int and float is the plain operator, never a dictionary call.
+	if strings.Contains(src, ".add(") || strings.Contains(src, ".sub(") ||
+		strings.Contains(src, ".mul(") || strings.Contains(src, ".div(") ||
+		strings.Contains(src, ".neg(") || strings.Contains(src, ".append(") {
+		t.Fatalf("primitive arithmetic must not call a dictionary:\n%s", src)
+	}
 	if strings.Contains(src, "!round ===") {
 		t.Fatalf("a negated scalar equality must not parenthesise as !a === b:\n%s", src)
+	}
+}
+
+// A user implementation is an ordinary dictionary call: the checker selects the
+// dictionary and the emitter calls its method. This runs the selected
+// dictionaries, including the primitive ones a generic function is given
+// (design.md#operator-protocols).
+func TestOperatorProtocolsUnderNode(t *testing.T) {
+	program := checkSource(t, "operators.quill", `
+type Vec2 = { x: int, y: int }
+
+implement Add<Vec2> {
+  add = (left, right) -> Vec2 { x: left.x + right.x, y: left.y + right.y }
+}
+
+implement Sub<Vec2> {
+  sub = (left, right) -> Vec2 { x: left.x - right.x, y: left.y - right.y }
+}
+
+implement Neg<Vec2> {
+  neg = value -> Vec2 { x: -value.x, y: -value.y }
+}
+
+sum = (left, right) -> left + right
+
+type Out = | Result { summed: Vec2, negated: Vec2, arrayLength: int, joined: string, atInt: int }
+
+main = ok(Result {
+  summed: Vec2 { x: 1, y: 2 } + Vec2 { x: 3, y: 4 },
+  negated: -Vec2 { x: 5, y: 6 },
+  arrayLength: Array.length([1, 2] ++ [3, 4]),
+  joined: "a" ++ "b",
+  atInt: sum(2, 3)
+})
+`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('operator protocol program failed');
+process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "_tag")
+	want := map[string]any{
+		"summed":      map[string]any{"x": float64(4), "y": float64(6)},
+		"negated":     map[string]any{"x": float64(-5), "y": float64(-6)},
+		"arrayLength": float64(4),
+		"joined":      "ab",
+		"atInt":       float64(5),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

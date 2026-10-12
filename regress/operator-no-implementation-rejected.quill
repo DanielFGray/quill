@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: operator-no-implementation-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: no implementation for Add<Point>
+-- feature: operator-protocols
+-- role: must-reject
+-- note: design.md#operator-protocols. A type with no Add implementation is refused, and the error names the protocol and the type.
+type Point = { x: int, y: int }
+
+main = ok(Point { x: 0, y: 0 } + Point { x: 1, y: 1 })

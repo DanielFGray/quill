@@ -51,6 +51,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	// A requires clause names functions by their source names, so the table is
 	// read before reserved words are renamed.
 	sourceSignatures := signatures(program)
+	program = specialiseOperators(program)
 	program, renamedTop := renameReserved(program)
 	moduleName := ""
 	if origin != nil {
@@ -2108,6 +2109,9 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 			return e.serviceValue(n)
 		}
 		if n.Protocol != "" {
+			if primitive := primitiveMethodValue(n); primitive != nil {
+				return e.lambda(primitive)
+			}
 			if len(n.Info().Dictionaries) == 0 {
 				refuse("a checked protocol method has no selected dictionary: %s.%s", n.Protocol, n.Field)
 			}
@@ -2128,6 +2132,14 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		if e.checkInt && n.Operator == syntax.Minus && types.Equal(n.Info().Type, types.Int) {
 			e.intChecksUsed = true
 			return "$checkInt(\"unary -\", " + operand + ", 0)"
+		}
+		// Unary minus at int and float is the plain operator; any other type
+		// calls its Neg dictionary (design.md#operator-protocols).
+		if !types.Equal(n.Info().Type, types.Int) && !types.Equal(n.Info().Type, types.Float) {
+			if len(n.Info().Dictionaries) == 0 {
+				refuse("a checked Neg operator has no selected dictionary")
+			}
+			return e.dictionaryValue(n.Info().Dictionaries[0]) + ".neg(" + operand + ")"
 		}
 		return "(-" + e.parenthesize(operand) + ")"
 	case *checker.Binary:
@@ -2817,6 +2829,9 @@ func caseHead(arm checker.Arm) string {
 // binary emits an infix operation with the parentheses JS precedence demands
 // and no more. Comparisons at int, float and string are the plain JavaScript
 // operator; any other Ord use calls the dictionary (design.md#ord).
+// Arithmetic at int and float is the plain JavaScript operator; any other type
+// calls its dictionary (design.md#operator-protocols). `++` at string is `+`,
+// at Array a spread of both sides, and otherwise an Append dictionary call.
 func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 	left := e.jsWith(n.Left, stmts)
 	right := e.jsWith(n.Right, stmts)
@@ -2829,6 +2844,17 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 		if text, ok := e.ordComparison(n, left, right); ok {
 			return text
 		}
+	case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
+		if !types.Equal(n.Info().Type, types.Int) && !types.Equal(n.Info().Type, types.Float) {
+			return e.operatorDictionaryCall(n, left, right)
+		}
+	case syntax.Concat:
+		if _, isArray := types.ArrayElement(n.Info().Type); isArray {
+			return "[..." + left + ", ..." + right + "]"
+		}
+		if !types.Equal(n.Info().Type, types.String) {
+			return e.operatorDictionaryCall(n, left, right)
+		}
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
 	text := e.parenthesizeOperand(left, n.Left, prec, false) + " " + op + " " + e.parenthesizeOperand(right, n.Right, prec, true)
@@ -2838,6 +2864,32 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")"
 	}
 	return text
+}
+
+// operatorDictionaryCall emits a call to the dictionary of the protocol an
+// operator resolved through: Add.add, Sub.sub, Mul.mul, Div.div or Append.append.
+func (e *emitter) operatorDictionaryCall(n *checker.Binary, left, right string) string {
+	if len(n.Info().Dictionaries) == 0 {
+		refuse("a checked %s operator has no selected dictionary", operatorMethod(n.Operator))
+	}
+	return e.dictionaryValue(n.Info().Dictionaries[0]) + "." + operatorMethod(n.Operator) + "(" + left + ", " + right + ")"
+}
+
+// operatorMethod names the protocol method an operator's dictionary exposes.
+func operatorMethod(op syntax.Kind) string {
+	switch op {
+	case syntax.Plus:
+		return "add"
+	case syntax.Minus:
+		return "sub"
+	case syntax.Star:
+		return "mul"
+	case syntax.Slash:
+		return "div"
+	case syntax.Concat:
+		return "append"
+	}
+	return ""
 }
 
 // ordComparison emits a comparison that resolved through Ord. Primitives keep

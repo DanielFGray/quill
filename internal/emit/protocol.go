@@ -140,8 +140,14 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 		if text, ok := ordPrimitiveDictionary(source.Key); ok {
 			return text
 		}
+		if text, ok := operatorPrimitiveDictionary(source.Key); ok {
+			return text
+		}
 		return e.dictionaryReference(source.Module, source.Key)
 	case checker.AppliedImplementationDictionary:
+		if text, ok := operatorPrimitiveDictionary(source.Key); ok {
+			return text
+		}
 		name := e.dictionaryReference(source.Module, source.Key)
 		arguments := make([]string, len(source.Arguments))
 		for i, argument := range source.Arguments {
@@ -183,6 +189,46 @@ func ordPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 	switch key.Constructor.Name {
 	case "int", "float", "string":
 		return "({ lt: (a, b) => a < b, le: (a, b) => a <= b })", true
+	}
+	return "", false
+}
+
+// operatorPrimitiveDictionary is the inline dictionary for the core arithmetic
+// and Append instances. Those instances are not module bindings: a direct use
+// emits the plain operator, and a generic use that needs a dictionary gets this
+// object (design.md#operator-protocols).
+func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
+	if key.Constructor.Module != checker.CoreOrdDeclarationID.Module {
+		return "", false
+	}
+	switch key.Protocol {
+	case checker.CoreAddDeclarationID, checker.CoreSubDeclarationID, checker.CoreMulDeclarationID, checker.CoreNegDeclarationID:
+		if key.Constructor.Name != "int" && key.Constructor.Name != "float" {
+			return "", false
+		}
+	case checker.CoreDivDeclarationID:
+		if key.Constructor.Name != "float" {
+			return "", false
+		}
+	}
+	switch key.Protocol {
+	case checker.CoreAddDeclarationID:
+		return "({ add: (a, b) => a + b })", true
+	case checker.CoreSubDeclarationID:
+		return "({ sub: (a, b) => a - b })", true
+	case checker.CoreMulDeclarationID:
+		return "({ mul: (a, b) => a * b })", true
+	case checker.CoreDivDeclarationID:
+		return "({ div: (a, b) => a / b })", true
+	case checker.CoreNegDeclarationID:
+		return "({ neg: (a) => -a })", true
+	case checker.CoreAppendDeclarationID:
+		switch key.Constructor.Name {
+		case "string":
+			return "({ append: (a, b) => a + b })", true
+		case "Array":
+			return "({ append: (a, b) => [...a, ...b] })", true
+		}
 	}
 	return "", false
 }

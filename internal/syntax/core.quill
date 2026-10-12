@@ -95,3 +95,69 @@ implement Ord<string> {
   lt = (left, right) -> left < right,
   le = (left, right) -> left <= right
 }
+
+-- Arithmetic operators resolve through protocols, one per operator
+-- (design.md#operator-protocols), as in Rust's std::ops. At a primitive the use
+-- emits the plain JavaScript operator with no dictionary; at any other type it
+-- calls that type's dictionary, and a type with no implementation is refused.
+protocol Add<a> { add: (a, a) -> a }
+
+protocol Sub<a> { sub: (a, a) -> a }
+
+protocol Mul<a> { mul: (a, a) -> a }
+
+-- `/` is float-only; integer division is the core function `div`
+-- (design.md#int-division).
+protocol Div<a> { div: (a, a) -> a }
+
+protocol Neg<a> { neg: a -> a }
+
+-- `++` goes through Append, so strings, arrays and a program's own types join
+-- with one operator. At string it emits `a + b` (design.md#operator-protocols).
+protocol Append<a> { append: (a, a) -> a }
+
+implement Add<int> {
+  add = (left, right) -> left + right
+}
+
+implement Add<float> {
+  add = (left, right) -> left + right
+}
+
+implement Sub<int> {
+  sub = (left, right) -> left - right
+}
+
+implement Sub<float> {
+  sub = (left, right) -> left - right
+}
+
+implement Mul<int> {
+  mul = (left, right) -> left * right
+}
+
+implement Mul<float> {
+  mul = (left, right) -> left * right
+}
+
+implement Div<float> {
+  div = (left, right) -> left / right
+}
+
+implement Neg<int> {
+  neg = value -> -value
+}
+
+implement Neg<float> {
+  neg = value -> -value
+}
+
+implement Append<string> {
+  append = (left, right) -> left ++ right
+}
+
+-- Arrays join by copying both sides into one literal, which is the array
+-- spread the emitter already writes.
+implement Append<Array<a>> {
+  append = (left, right) -> [...left, ...right]
+}

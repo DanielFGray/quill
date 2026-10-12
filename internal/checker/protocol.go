@@ -583,6 +583,11 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if isCoreOrdPrimitive(registered.key) {
 			continue
 		}
+		// The same holds for the arithmetic and Append primitives
+		// (design.md#operator-protocols).
+		if isCoreOperatorPrimitive(registered.key) {
+			continue
+		}
 		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context, Methods: methods}
 		if implementation.DerivedFrom != nil {
 			checkedImplementation.Derived = c.derivedShape(implementation.DerivedFrom)
@@ -638,6 +643,25 @@ func isCoreOrdPrimitive(key ImplementationKey) bool {
 	switch key.Constructor.Name {
 	case "int", "float", "string":
 		return key.Constructor.Module == coreModule
+	}
+	return false
+}
+
+// isCoreOperatorPrimitive reports the core implementations of the arithmetic
+// and Append protocols whose uses emit as the plain JavaScript operator, so they
+// have no module dictionary (design.md#operator-protocols). The comparison half
+// is isCoreOrdPrimitive.
+func isCoreOperatorPrimitive(key ImplementationKey) bool {
+	if key.Constructor.Module != coreModule {
+		return false
+	}
+	switch key.Protocol {
+	case CoreAddDeclarationID, CoreSubDeclarationID, CoreMulDeclarationID, CoreNegDeclarationID:
+		return key.Constructor.Name == "int" || key.Constructor.Name == "float"
+	case CoreDivDeclarationID:
+		return key.Constructor.Name == "float"
+	case CoreAppendDeclarationID:
+		return key.Constructor.Name == "string" || key.Constructor.Name == "Array"
 	}
 	return false
 }

@@ -56,6 +56,10 @@ The semantic reference for the runtime ([concurrency](doc/design.md#concurrency)
 - **Tang et al., ["Soundly Handling Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383)** — linear types in effect systems.
 - **van Rooij and Krebbers, ["Affect" (POPL 2025)](https://robbertkrebbers.nl/research/articles/affect.pdf)** — closest relative to the scope-based approach of [no linear types](doc/design.md#no-linear-types).
 
+### Operators and specialisation
+- **Rust, [`std::ops`](https://doc.rust-lang.org/std/ops/index.html)** — one protocol per operator, so a type implements only the operators it has ([operator-protocols](doc/design.md#operator-protocols)).
+- **GHC, [`SPECIALISE`](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html#specialize-pragma)** and **Rust, [monomorphisation](https://doc.rust-lang.org/book/ch10-01-syntax.html#performance-of-code-using-generics)** — a constrained function used at a known type is copied for that type, so generic numeric code pays for no dictionary ([operator-protocols](doc/design.md#operator-protocols)).
+
 ### Scopes
 - **Lee, Xie, Kiselyov, Yallop, ["Handling Scope Checks" (POPL 2026)](https://arxiv.org/abs/2601.18793)** — scope safety.
 

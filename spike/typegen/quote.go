@@ -66,7 +66,7 @@ func declaration(t types.Type, next *int) (syntax.Decl, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &syntax.ValueDecl{Name: name, Type: types.Var{Name: "generated/value/" + name}, Body: body}, nil
+		return &syntax.ValueDecl{Name: name, Body: body}, nil
 	case "Main":
 		if err := arity(app, 1); err != nil {
 			return nil, err
@@ -98,7 +98,7 @@ func expression(t types.Type, next *int) (syntax.Expr, error) {
 		if app.Con.Name == "Name" {
 			return &syntax.Name{ExprInfo: info(next), Text: value, Kind: syntax.LowerName}, nil
 		}
-		return &syntax.Literal{ExprInfo: info(next), Kind: syntax.IntLit, Value: value}, nil
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Type: types.Int}, Kind: syntax.IntLit, Value: value}, nil
 	case "Lambda":
 		if err := arity(app, 2); err != nil {
 			return nil, err

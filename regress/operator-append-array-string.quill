@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: operator-append-array-string
+-- outcome: ACCEPTED
+-- feature: operator-protocols
+-- role: must-compile
+-- note: design.md#operator-protocols. `++` joins two strings as `a + b` and two arrays as a spread of both sides, both with no dictionary.
+joined : string = "a" ++ "b"
+
+combined : Array<int> = [1, 2] ++ [3, 4]
+
+main = ok(Array.length(combined) + String.length(joined))

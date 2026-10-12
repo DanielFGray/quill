@@ -2,8 +2,8 @@
 -- id: let-monomorphic
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: operator
+-- diagnostic: Append
 -- feature: local-let
 -- role: must-reject
--- note: Local let bindings are monomorphic and cannot instantiate at two types.
+-- note: Local let bindings are monomorphic and cannot instantiate at two types; the `++` then reads both operands as the one int type and finds no Append instance.
 result = let identity = x -> x in identity(1) ++ identity("x")

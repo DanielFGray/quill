@@ -68,18 +68,18 @@ func TestBinary64RefinementChecksPreserveGrouping(t *testing.T) {
 	program := checkSource(t, "refine-grouping.quill", `
 import "quill/prelude"
 type Zero = float where p -> p == 0.0
-type Mul = float where p -> p == 243194379878006752.0
+type Product = float where p -> p == 243194379878006752.0
 
 z : float
 z = 9007199254740992.0 + (-9007199254740992.0 + -1.0)
 m : float
 m = 9007199254740991.0 * (9.0 * 3.0)
 
-type Out = | Result { z: Option<Zero>, m: Option<Mul> }
+type Out = | Result { z: Option<Zero>, m: Option<Product> }
 
 main = ok(Result {
   z: Zero.check(z),
-  m: Mul.check(m)
+  m: Product.check(m)
 })
 `)
 	got := runEmittedResult(t, program)

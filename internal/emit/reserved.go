@@ -140,8 +140,9 @@ func renameKeys(set map[string]bool, top map[string]string) map[string]bool {
 // renameEnv maps a bound source name to the emitted name its references take,
 // one frame per scope, so a reference resolves to the nearest binder above it.
 type renameEnv struct {
-	parent *renameEnv
-	names  map[string]string
+	parent  *renameEnv
+	names   map[string]string
+	rewrite func(checker.Expr, *renameEnv) checker.Expr
 }
 
 func (r *renameEnv) lookup(name string) (string, bool) {
@@ -157,7 +158,7 @@ func (r *renameEnv) extend(bindings map[string]string) *renameEnv {
 	if len(bindings) == 0 {
 		return r
 	}
-	return &renameEnv{parent: r, names: bindings}
+	return &renameEnv{parent: r, names: bindings, rewrite: r.rewrite}
 }
 
 // renameBinding claims one binding name: a reserved name takes a fresh name,
@@ -177,6 +178,18 @@ func renameBinding(env *renameEnv, name string, reserved map[string]bool, fresh 
 // renames free references to the top-level bindings renameReserved renumbered,
 // through the env it is seeded with.
 func renameExpr(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh func(string) string) checker.Expr {
+	out := renameExprChildren(x, env, reserved, fresh)
+	if out == nil {
+		return nil
+	}
+	if env.rewrite != nil {
+		return env.rewrite(out, env)
+	}
+	return out
+}
+
+func renameExprChildren(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh func(string) string) checker.Expr {
+
 	if x == nil {
 		return nil
 	}
@@ -187,10 +200,14 @@ func renameExpr(x checker.Expr, env *renameEnv, reserved map[string]bool, fresh 
 			out.Text = text
 			return &out
 		}
-		return n
+		out := *n
+		return &out
+	case *checker.Literal:
+		out := *n
+		return &out
 	case *checker.Lambda:
 		inner, params := renameBindings(env, n.Parameters, reserved, fresh)
-		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: params, Body: renameExpr(n.Body, inner, reserved, fresh)}
+		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: params, Body: renameExpr(n.Body, inner, reserved, fresh), Requires: n.Requires}
 	case *checker.Call:
 		args := make([]checker.Expr, len(n.Arguments))
 		for i, arg := range n.Arguments {

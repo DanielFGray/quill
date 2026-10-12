@@ -100,6 +100,12 @@ var (
 	CoreStringDeclarationID = DeclarationID{Module: coreModule, Name: "String"}
 	CoreIntDeclarationID    = DeclarationID{Module: coreModule, Name: "Int"}
 	CoreOrdDeclarationID    = DeclarationID{Module: coreModule, Name: "Ord"}
+	CoreAddDeclarationID    = DeclarationID{Module: coreModule, Name: "Add"}
+	CoreSubDeclarationID    = DeclarationID{Module: coreModule, Name: "Sub"}
+	CoreMulDeclarationID    = DeclarationID{Module: coreModule, Name: "Mul"}
+	CoreDivDeclarationID    = DeclarationID{Module: coreModule, Name: "Div"}
+	CoreNegDeclarationID    = DeclarationID{Module: coreModule, Name: "Neg"}
+	CoreAppendDeclarationID = DeclarationID{Module: coreModule, Name: "Append"}
 	CoreTrueDeclarationID   = DeclarationID{Module: coreModule, Name: "true"}
 	CoreFalseDeclarationID  = DeclarationID{Module: coreModule, Name: "false"}
 	PreludeOptionDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
@@ -111,6 +117,43 @@ var (
 // operator with no Ord dictionary (design.md#ord).
 func isOrdPrimitive(t types.Type) bool {
 	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
+}
+
+// isArithmeticPrimitive reports the types whose arithmetic emits the plain
+// JavaScript operator with no dictionary (design.md#operator-protocols).
+func isArithmeticPrimitive(t types.Type) bool {
+	return types.Equal(t, types.Int) || types.Equal(t, types.Float)
+}
+
+// isAppendPrimitive reports the types whose `++` emits the plain JavaScript
+// operator with no dictionary: string joins with `+` and Array with a spread.
+func isAppendPrimitive(t types.Type) bool {
+	if types.Equal(t, types.String) {
+		return true
+	}
+	applied, ok := t.(types.Apply)
+	return ok && applied.Con.Name == types.Array.Name && applied.Con.Module == types.Array.Module
+}
+
+// arithmeticProtocol names the core protocol an arithmetic operator resolves
+// through (design.md#operator-protocols).
+func arithmeticProtocol(op syntax.Kind) DeclarationID {
+	switch op {
+	case syntax.Plus:
+		return CoreAddDeclarationID
+	case syntax.Minus:
+		return CoreSubDeclarationID
+	case syntax.Star:
+		return CoreMulDeclarationID
+	case syntax.Slash:
+		return CoreDivDeclarationID
+	}
+	return DeclarationID{}
+}
+
+// operatorPredicate is the constraint a use of an operator adds for one type.
+func operatorPredicate(protocol DeclarationID, argument types.Type) types.Predicate {
+	return types.Predicate{Module: protocol.Module, Protocol: protocol.Name, Args: []types.Type{argument}}
 }
 
 type Literal struct {
@@ -2770,6 +2813,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		for _, i := range group {
 			checked[i] = c.checkValue(file.Declarations[i])
 		}
+		c.finishRecursiveConstraints(group, file.Declarations, checked)
 		clear(c.open)
 	}
 	program.Bindings = nil
@@ -4862,36 +4906,77 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.flow(n.Span, "not", types.Bool, v.Info().Type, n.Operand)
 			return &Unary{ExprInfo: info(types.Bool), Operator: n.Operator, Operand: v}
 		}
+		// Unary minus resolves through Neg (design.md#operator-protocols). int and
+		// float emit the plain operator; any other type needs a Neg
+		// implementation, and a type with none is refused.
 		out := c.refinementBase(v.Info().Type)
-		if !types.Equal(out, types.Float) {
-			c.flow(n.Span, "unary", types.Int, v.Info().Type, n.Operand)
-			out = types.Int
+		var predicates []types.Predicate
+		if !types.Equal(out, types.Int) && !types.Equal(out, types.Float) {
+			predicate := types.Predicate{Module: CoreNegDeclarationID.Module, Protocol: CoreNegDeclarationID.Name, Args: []types.Type{out}}
+			predicates = []types.Predicate{predicate}
+			c.activePredicates = append(c.activePredicates, predicate)
 		}
-		return &Unary{ExprInfo: info(out), Operator: n.Operator, Operand: v}
+		return &Unary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Operand: v}
 	case *syntax.Binary:
 		l := c.infer(n.Left, local, nil)
 		r := c.inferRightOperand(n, local)
 		var out types.Type = c.freshType()
 		switch n.Operator {
 		case syntax.Plus, syntax.Minus, syntax.Star:
-			// A refined operand runs as its base, so the pair is read through
-			// the refinement before it is unified (design.md#refined-types-are-nominal).
+			// Arithmetic resolves through one protocol per operator
+			// (design.md#operator-protocols). A refined operand runs as its base,
+			// so the pair is read through the refinement before it is unified
+			// (design.md#refined-types-are-nominal). int and float emit the plain
+			// JavaScript operator with no dictionary; any other type needs an
+			// implementation.
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
 			c.unify(n.Span, "operator", lt, rt)
-			if types.Equal(c.u.Resolve(lt), types.Float) {
-				out = types.Float
-			} else {
-				c.unify(n.Span, "operator", lt, types.Int)
-				out = types.Int
+			left := c.u.Resolve(lt)
+			var predicates []types.Predicate
+			if !isArithmeticPrimitive(left) {
+				predicate := operatorPredicate(arithmeticProtocol(n.Operator), left)
+				predicates = []types.Predicate{predicate}
+				c.activePredicates = append(c.activePredicates, predicate)
 			}
+			out = left
+			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Slash:
-			c.flow(n.Span, "operator", types.Float, l.Info().Type, n.Left)
-			c.flow(n.Span, "operator", types.Float, r.Info().Type, n.Right)
-			out = types.Float
+			// `/` is float-only (design.md#int-division): int is refused, as
+			// before. float emits the plain operator, and any other type needs a
+			// Div implementation.
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			left := c.u.Resolve(lt)
+			var predicates []types.Predicate
+			switch {
+			case types.Equal(left, types.Float):
+				out = types.Float
+			case types.Equal(left, types.Int):
+				c.flow(n.Span, "operator", types.Float, l.Info().Type, n.Left)
+				c.flow(n.Span, "operator", types.Float, r.Info().Type, n.Right)
+				out = types.Float
+			default:
+				predicate := operatorPredicate(CoreDivDeclarationID, left)
+				predicates = []types.Predicate{predicate}
+				c.activePredicates = append(c.activePredicates, predicate)
+				out = left
+			}
+			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Concat:
-			c.flow(n.Span, "operator", types.String, l.Info().Type, n.Left)
-			c.flow(n.Span, "operator", types.String, r.Info().Type, n.Right)
-			out = types.String
+			// `++` resolves through Append (design.md#operator-protocols). string
+			// and array emit the plain JavaScript operator; any other type needs
+			// an Append implementation.
+			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
+			c.unify(n.Span, "operator", lt, rt)
+			left := c.u.Resolve(lt)
+			var predicates []types.Predicate
+			if !isAppendPrimitive(left) {
+				predicate := operatorPredicate(CoreAppendDeclarationID, left)
+				predicates = []types.Predicate{predicate}
+				c.activePredicates = append(c.activePredicates, predicate)
+			}
+			out = left
+			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Equal, syntax.NotEqual:
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
 			c.unify(n.Span, "operator", lt, rt)
