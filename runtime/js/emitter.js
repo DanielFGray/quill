@@ -30,6 +30,9 @@ const array = {
   get: (xs, i) => i < 0 || i >= xs.length
     ? { _tag: "None" }
     : { _tag: "Some", value: xs[i] },
+  head: (xs) => xs.length === 0
+    ? { _tag: "None" }
+    : { _tag: "Some", value: xs[0] },
   // at is unchecked: the static precondition on its index is discharged at the
   // call site (design.md#preconditions), so an alias such as `get = Array.at`
   // references this function and reads xs[i] directly.

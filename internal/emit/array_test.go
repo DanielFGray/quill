@@ -58,7 +58,7 @@ func TestArrayLiteralsPatternsAndFunctionsUnderNode(t *testing.T) {
 	program := checkSource(t, "array.quill", `
 import "quill/prelude"
 type Out = | Result { literal: int, empty: int, mapped: Array<int>, length: int,
-  first: Option<int>, past: Option<int>, negative: Option<int>,
+  first: Option<int>, past: Option<int>, negative: Option<int>, head: Option<int>, headEmpty: Option<int>,
   shape: string, fixed: string, nested: int, tail: Array<int> }
 shape = xs -> match xs { [] -> "empty", [x] -> "one", [x, y, ...rest] -> "many" }
 nested = xs -> match xs { [] -> 0, [[], ...rest] -> -1, [[a], ...rest] -> 1, [[a, b, ...more], ...rest] -> a + b }
@@ -73,6 +73,8 @@ main = do {
     first: Array.get(xs, 0),
     past: Array.get(xs, 3),
     negative: Array.get(xs, -1),
+    head: Array.head(xs),
+    headEmpty: Array.head([]),
     shape: shape(xs),
     fixed: shape([9]),
     nested: nested([[4, 5], []]),
@@ -107,8 +109,10 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		"past":   map[string]any{"_tag": "None"},
 		// A negative index is not an index, so it is absent rather than counted
 		// from the end.
-		"negative": map[string]any{"_tag": "None"},
-		"shape":    "many", "fixed": "one", "nested": float64(9),
+		"negative":  map[string]any{"_tag": "None"},
+		"head":      map[string]any{"_tag": "Some", "value": float64(1)},
+		"headEmpty": map[string]any{"_tag": "None"},
+		"shape":     "many", "fixed": "one", "nested": float64(9),
 		"tail": []any{float64(2), float64(3)},
 	}
 	if !reflect.DeepEqual(got, want) {

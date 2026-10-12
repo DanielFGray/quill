@@ -1705,7 +1705,7 @@ Jones, ["Wearing the hair shirt" (POPL 2003)](https://simon.peytonjones.org/wear
 
 ### Indexing has no syntax
 
-Use `Array.get(xs, i) : Option<a>`, plus [array patterns](#arrays).
+Use `Array.get(xs, i) : Option<a>` (`Array.head(xs)` is the first element), plus [array patterns](#arrays).
 `match Array.get(xs, i)` compiles to a bounds check and allocates no Some. Kernels read
 and write with the forms of [local do blocks](#kernels). A [proved
 index](#refinement-types) needs no Option. **Unsourced.** Measured 2026-10-10 and not
