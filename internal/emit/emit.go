@@ -1242,11 +1242,24 @@ func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string
 // The last arm takes the rest of the chain with no test: S1 has proved the arms
 // cover every value of the scrutinee's type, so whatever reaches the last arm
 // matches it whatever its shape says.
+//
+// A match with one arm is irrefutable (S1 guarantees coverage), so arrayMatch
+// emits that arm's bindings and body with no if / } else { wrapper.
 func (e *emitter) arrayMatch(n *checker.Match, target string, loop *tailContext, writeArm func(checker.Arm) []string) []string {
+	if len(n.Arms) == 1 {
+		body := writeArm(n.Arms[0])
+		out := make([]string, 0, len(body))
+		for _, stmt := range body {
+			out = append(out, "  "+stmt)
+		}
+		return out
+	}
+
 	offset, linear := arrayOffset{}, false
 	if loop != nil {
 		offset, linear = loop.matchOffsets[n]
 	}
+
 	out := make([]string, 0, 2*len(n.Arms)+1)
 	for i, arm := range n.Arms {
 		test := ""
