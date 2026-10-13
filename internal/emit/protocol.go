@@ -140,12 +140,12 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 		if text, ok := ordPrimitiveDictionary(source.Key); ok {
 			return text
 		}
-		if text, ok := operatorPrimitiveDictionary(source.Key); ok {
+		if text, ok := e.operatorDictionary(source.Key); ok {
 			return text
 		}
 		return e.dictionaryReference(source.Module, source.Key)
 	case checker.AppliedImplementationDictionary:
-		if text, ok := operatorPrimitiveDictionary(source.Key); ok {
+		if text, ok := e.operatorDictionary(source.Key); ok {
 			return text
 		}
 		name := e.dictionaryReference(source.Module, source.Key)
@@ -239,6 +239,40 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// operatorDictionary is the inline dictionary for a primitive operator, at the
+// settings of this build. A generic body calls the dictionary where the direct
+// path applies the operator, so under -check-int the int bodies route through
+// $checkInt and both paths keep the int contract (design.md#numbers-and-conditions).
+// The op string is the one the direct binary and unary paths pass to $checkInt,
+// so a generic call throws the message its specialised copy throws.
+func (e *emitter) operatorDictionary(key checker.ImplementationKey) (string, bool) {
+	text, ok := operatorPrimitiveDictionary(key)
+	if !ok {
+		return "", false
+	}
+	// operatorPrimitiveDictionary returned true, so the key names a constructor.
+	// Div is float-only and Append works on string and Array: neither can leave
+	// the int contract, and the direct path checks neither.
+	if !e.checkInt || key.Constructors()[0].Name != "int" {
+		return text, true
+	}
+	switch key.Protocol {
+	case checker.CoreAddDeclarationID:
+		e.intChecksUsed = true
+		return "({ add: (a, b) => $checkInt(\"+\", a, b) })", true
+	case checker.CoreSubDeclarationID:
+		e.intChecksUsed = true
+		return "({ sub: (a, b) => $checkInt(\"-\", a, b) })", true
+	case checker.CoreMulDeclarationID:
+		e.intChecksUsed = true
+		return "({ mul: (a, b) => $checkInt(\"*\", a, b) })", true
+	case checker.CoreNegDeclarationID:
+		e.intChecksUsed = true
+		return "({ neg: (a) => $checkInt(\"unary -\", a, 0) })", true
+	}
+	return text, true
 }
 
 // Export names encode both parts of a dictionary identity so the owning module

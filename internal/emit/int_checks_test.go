@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"quill/internal/checker"
+	"quill/internal/syntax"
 	"quill/internal/testutil"
 )
 
@@ -90,5 +92,54 @@ process.stdout.write(JSON.stringify(outcomes));`
 		if outcome.Success || !outcome.Defect || !strings.Contains(outcome.Cause, operation) {
 			t.Fatalf("intermediate overflow outcome = %+v, want defect naming %s", outcome, operation)
 		}
+	}
+}
+
+// A generic function reaches the primitive dictionary its caller builds, so
+// under -check-int that dictionary body must carry the integer check the
+// direct path applies to the same operator (design.md#numbers-and-conditions).
+func TestPrimitiveDictionaryIntCheck(t *testing.T) {
+	lib, errors := syntax.Parse("lib.quill", "pub sum = (a, b) -> a + b\n")
+	if len(errors) != 0 {
+		t.Fatal(errors)
+	}
+	app, errors := syntax.Parse("main.quill", `import "lib.quill" { sum }
+main = ok(sum(9007199254740991, 2))`)
+	if len(errors) != 0 {
+		t.Fatal(errors)
+	}
+	programs, diagnostics := checker.CheckAll([]*syntax.File{lib, app})
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+
+	dir := t.TempDir()
+	for _, name := range []string{"lib.quill", "main.quill"} {
+		js := EmitModule(programs[name], absRuntime(t), Origin{Name: name}, Options{CheckInt: true}).JS
+		if name == "main.quill" {
+			assertContains(t, js, `({ add: (a, b) => $checkInt("+", a, b) })`)
+		}
+		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(name, ".quill")+".js"), []byte(js), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`try {
+  await import('./main.js');
+  process.stdout.write('no throw');
+} catch (error) {
+  process.stdout.write('threw: ' + error.message);
+}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	if want := "threw: int + out of range: 9007199254740991 + 2"; string(output) != want {
+		t.Fatalf("generic sum outcome = %q, want %q", output, want)
 	}
 }
