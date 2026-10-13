@@ -752,6 +752,25 @@ func complement(x syntax.Expr, isInt func(syntax.Expr) bool) (syntax.Expr, bool)
 // The demand's subterms join the closure before it closes, so a term the demand
 // introduces still takes part in congruence.
 func entails(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
+	closed := closeFacts(facts, typing)
+	return entailsCases(demand, closed, bindings, typing)
+}
+
+// entailsCases preserves a disjunction in the assumptions and checks every
+// branch. The checker gives an or-pattern one fact, so each alternative must
+// imply the demand for the arm body to use it.
+func entailsCases(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, typing Typing) bool {
+	for i, fact := range facts {
+		branch, ok := fact.(*syntax.Binary)
+		if !ok || branch.Operator != syntax.Or {
+			continue
+		}
+		left := append([]syntax.Expr(nil), facts...)
+		left[i] = branch.Left
+		right := append([]syntax.Expr(nil), facts...)
+		right[i] = branch.Right
+		return entailsCases(demand, left, bindings, typing) && entailsCases(demand, right, bindings, typing)
+	}
 	context := NewContext(bindings, typing)
 	context.Assume(facts...)
 	return context.Entails(demand)
@@ -794,6 +813,11 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			return entailsClosed(binary.Left, facts, comparisons, cc, bindings) ||
 				entailsClosed(binary.Right, facts, comparisons, cc, bindings)
 		case syntax.Equal:
+			// A stated equality is a valid demand even when IEEE float equality
+			// cannot merge its operands into one identity class.
+			if statedEquality(binary, facts, bindings) {
+				return true
+			}
 			if !cc.equal(binary.Left, binary.Right) {
 				// Ints are totally ordered, so two bounds that meet are an equality.
 				return cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right) &&
@@ -802,7 +826,7 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			}
 			// Emitted `===` is false for NaN, so a term equals itself only when
 			// its type holds no float. A float equality needs the fact itself.
-			return (cc.noFloat(binary.Left) && cc.noFloat(binary.Right)) || statedEquality(binary, facts, bindings)
+			return cc.noFloat(binary.Left) && cc.noFloat(binary.Right)
 		case syntax.NotEqual:
 			return entailsDisequality(binary.Left, binary.Right, facts, comparisons, cc, bindings)
 		case syntax.LessEqual, syntax.GreaterEqual:

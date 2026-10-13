@@ -172,23 +172,6 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 	}
 }
 
-func patternFactsSupported(pattern syntax.Pattern) bool {
-	if pattern.Kind != syntax.ConstructorPattern && pattern.Kind != syntax.ArrayPattern {
-		return false
-	}
-	for _, field := range pattern.Fields {
-		if field.Pattern != nil {
-			return false
-		}
-	}
-	for _, element := range pattern.Elements {
-		if element.Kind != syntax.VariablePattern && element.Kind != syntax.RestPattern && element.Kind != syntax.ConstructorPattern {
-			return false
-		}
-	}
-	return true
-}
-
 // bindEffectMatchPattern removes only complete error tags from an Effect row.
 func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen map[string]bool, child map[string]localBinding) ([]string, bool, bool) {
 	if arm.Guard != nil {

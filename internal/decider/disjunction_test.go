@@ -84,3 +84,16 @@ func TestEntailsDisjunctionStaysUnproved(t *testing.T) {
 		}
 	}
 }
+
+// Each alternative of an assumed pattern disjunction must establish the goal.
+// Keeping the disjunction intact catches a regression that drops the facts when
+// the checker lowers an or-pattern for the decider.
+func TestEntailsFromAssumedDisjunction(t *testing.T) {
+	fact := val(t, "x == 1 or x == 2")
+	demand := val(t, "x >= 1")
+	bindings := Bindings{}
+	bindNames(t, bindings, 1, "x", fact, demand)
+	if !Entails(demand, []syntax.Expr{fact}, bindings, intTyping) {
+		t.Fatal("both alternatives of x == 1 or x == 2 must entail x >= 1")
+	}
+}

@@ -5754,10 +5754,10 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			patternsValid = valid && patternsValid
 		}
 		checked.ElementRepresentation = c.elementRepresentations(arm.Pattern)
-		if arm.Guard == nil && patternFactsSupported(arm.Pattern) {
+		if !isEffect {
 			if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
-				if equation, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
-					c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: equation})
+				if patternFact, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
+					c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: patternFact})
 				}
 			}
 		}
@@ -5769,6 +5769,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		if arm.Guard != nil {
 			guard := c.infer(arm.Guard, child, types.Bool)
 			c.unifyRule(arm.GuardSpan, "match guard", "S5", types.Bool, guard.Info().Type)
+			if c.pureTermCalls(arm.Guard) {
+				c.knownFacts = append(c.knownFacts, fact{atom: arm.Guard})
+			}
 		}
 		body = c.infer(arm.Body, child, expected)
 		c.branchFacts = priorBranches
@@ -5914,16 +5917,66 @@ func (c *Checker) patternBindingTerm(binding syntax.Binding, child map[string]lo
 }
 
 func (c *Checker) matchPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern, child map[string]localBinding) (syntax.Expr, bool) {
-	if pattern.Kind != syntax.ArrayPattern {
+	switch pattern.Kind {
+	case syntax.WildcardPattern:
+		return matchFactTrue(), true
+	case syntax.VariablePattern:
+		if pattern.Binding == nil {
+			return nil, false
+		}
+		term, ok := c.patternBindingTerm(*pattern.Binding, child)
+		if !ok {
+			return nil, false
+		}
+		return matchFactEqual(scrutinee, term, true), true
+	case syntax.LiteralPattern:
+		term := pattern.Value
+		return matchFactEqual(scrutinee, term, term.Kind != syntax.FloatLit), true
+	case syntax.OrPattern:
+		if len(pattern.Alternatives) == 0 {
+			return nil, false
+		}
+		var alternatives []syntax.Expr
+		for _, alternative := range pattern.Alternatives {
+			fact, ok := c.matchPatternFact(scrutinee, alternative, child)
+			if !ok {
+				return nil, false
+			}
+			alternatives = append(alternatives, fact)
+		}
+		fact := alternatives[0]
+		for _, alternative := range alternatives[1:] {
+			fact = &syntax.Binary{Operator: syntax.Or, Left: fact, Right: alternative}
+		}
+		return fact, true
+	case syntax.ArrayPattern:
+		return c.arrayPatternFact(scrutinee, pattern, child)
+	case syntax.ConstructorPattern:
 		term, ok := c.matchPatternTerm(pattern, child)
 		if !ok {
 			return nil, false
 		}
-		// A float literal in the pattern matches by IEEE equality, so the arm names
-		// the scrutinee's shape up to the sign of a zero.
-		return &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: term, Identity: !containsFloatLiteral(term)}, true
+		facts := []syntax.Expr{matchFactEqual(scrutinee, term, true)}
+		for _, field := range pattern.Fields {
+			fieldTerm := &syntax.Select{Value: scrutinee, Field: field.Name}
+			if field.Pattern == nil {
+				binding, found := c.patternBindingTerm(field.Binding, child)
+				if !found {
+					return nil, false
+				}
+				facts = append(facts, matchFactEqual(fieldTerm, binding, true))
+				continue
+			}
+			fact, found := c.matchPatternFact(fieldTerm, *field.Pattern, child)
+			if !found {
+				return nil, false
+			}
+			facts = append(facts, fact)
+		}
+		return matchFactAnd(facts), true
+	default:
+		return nil, false
 	}
-	return c.arrayPatternFact(scrutinee, pattern, child)
 }
 
 // arrayPatternFact states what an array pattern fixes about its scrutinee: the
@@ -5936,8 +5989,8 @@ func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 		return &syntax.Call{Function: &syntax.Select{Value: &syntax.Name{Text: types.Array.Name}, Field: "length"}, Arguments: []syntax.Expr{of}}
 	}
 	count := &syntax.Literal{Kind: syntax.IntLit, Value: strconv.Itoa(fixed)}
-	var elements []syntax.ArrayElement
-	complete := true
+	var facts []syntax.Expr
+	index := 0
 	var lengthFact syntax.Expr
 	if !hasRest {
 		lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: count, Identity: true}
@@ -5947,40 +6000,56 @@ func (c *Checker) arrayPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 		case syntax.RestPattern:
 			if element.Binding == nil {
 				lengthFact = &syntax.Binary{Operator: syntax.LessEqual, Left: count, Right: length(scrutinee)}
-				complete = false
 				continue
 			}
 			rest, bound := c.patternBindingTerm(*element.Binding, child)
 			if !bound {
-				complete = false
-				continue
+				return nil, false
 			}
 			lengthFact = &syntax.Binary{Operator: syntax.Equal, Left: length(scrutinee), Right: &syntax.Binary{Operator: syntax.Plus, Left: count, Right: length(rest)}, Identity: true}
-			elements = append(elements, syntax.ArrayElement{Value: rest, Spread: true})
-		case syntax.VariablePattern:
-			term, bound := c.patternBindingTerm(*element.Binding, child)
-			if !bound {
-				complete = false
-				continue
-			}
-			elements = append(elements, syntax.ArrayElement{Value: term})
 		default:
-			term, bound := c.matchPatternTerm(element, child)
-			if !bound {
-				complete = false
-				continue
+			elementTerm := &syntax.Select{Value: scrutinee, Field: strconv.Itoa(index)}
+			get := &syntax.Call{
+				Function:  &syntax.Select{Value: &syntax.Name{Text: types.Array.Name, Kind: syntax.UpperName}, Field: "get"},
+				Arguments: []syntax.Expr{scrutinee, &syntax.Literal{Kind: syntax.IntLit, Value: strconv.Itoa(index)}},
 			}
-			elements = append(elements, syntax.ArrayElement{Value: term})
+			present := &syntax.Construct{
+				Constructor: &syntax.Name{Text: "Some", Kind: syntax.UpperName},
+				Fields:      []syntax.PayloadField{{Name: "value", Value: elementTerm}},
+			}
+			facts = append(facts, matchFactEqual(get, present, true))
+			fact, ok := c.matchPatternFact(elementTerm, element, child)
+			if !ok {
+				return nil, false
+			}
+			facts = append(facts, fact)
+			index++
 		}
 	}
 	if lengthFact == nil {
 		return nil, false
 	}
-	if !complete {
-		return lengthFact, true
+	facts = append([]syntax.Expr{lengthFact}, facts...)
+	return matchFactAnd(facts), true
+}
+
+func matchFactTrue() syntax.Expr {
+	return &syntax.Literal{Kind: syntax.True, Value: "true"}
+}
+
+func matchFactEqual(left, right syntax.Expr, identity bool) syntax.Expr {
+	return &syntax.Binary{Operator: syntax.Equal, Left: left, Right: right, Identity: identity}
+}
+
+func matchFactAnd(facts []syntax.Expr) syntax.Expr {
+	if len(facts) == 0 {
+		return matchFactTrue()
 	}
-	elementFact := &syntax.Binary{Operator: syntax.Equal, Left: scrutinee, Right: &syntax.Array{Elements: elements}, Identity: true}
-	return &syntax.Binary{Operator: syntax.And, Left: lengthFact, Right: elementFact}, true
+	fact := facts[0]
+	for _, next := range facts[1:] {
+		fact = &syntax.Binary{Operator: syntax.And, Left: fact, Right: next}
+	}
+	return fact
 }
 
 // anyArrayPattern reports whether any arm is an array pattern, which is what
@@ -6212,12 +6281,4 @@ func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 		}
 		row = extend.Tail()
 	}
-}
-
-// containsFloatLiteral reports whether a float literal occurs in the term.
-func containsFloatLiteral(term syntax.Expr) bool {
-	return walkSyntaxUntil(term, func(node syntax.Expr) bool {
-		literal, ok := node.(*syntax.Literal)
-		return ok && literal.Kind == syntax.FloatLit
-	})
 }
