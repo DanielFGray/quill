@@ -94,7 +94,7 @@ the source construct, the closest expressible thing, and the cost. Placeholders 
 - **Cost:** Local calculations can be named without expanding them or adding top-level
   helpers. Stateful PRNG still needs state threaded explicitly and remains blocked by D6.
 
-## D11 — No modulo operator
+## D11 — No modulo operator (resolved by ts-0150ba: `rem(a, b)` is a core function)
 
 - **Source:** `tileSeed(address) % rule.oneIn === 0` (`WORLD_LANDMARK_RULE`).
 - **Closest:** `worldwideLandmark` always `false` (`seed.quill`).
@@ -129,7 +129,7 @@ the source construct, the closest expressible thing, and the cost. Placeholders 
 - **Closest:** `List[M4]` fold; `MaybeAddress` list.
 - **Cost:** Call sites allocate lists; optionality is an ADT, not a hole in an array.
 
-## D16 — `true` / `false` are not expression atoms
+## D16 — `true` / `false` are not expression atoms (resolved by ts-b753c2)
 
 - **Source:** `return false`, `matches ? true : false`, any bool literal in value position.
 - **Closest:** Comparisons (`0 == 0`, `0 == 1`, or the comparison the bool already is).
@@ -156,6 +156,6 @@ of 4×4 records.
 | `V4` / `M4` ADTs, `identity`, `minkowski`, `apply`, `mul`, `lorentzInverse`, `transpose`, `toKlein`, `cross4`, `translate` | Written, parse-clean |
 | `boost`, `boostTo`, `fromKlein`, `hdist`, `rotY`/`rotX`, `renormalizeLorentz` | Signatures + GAP placeholders |
 | `TileAddress`, `TileStep`, `CoxeterGenerator`, `TilingGeometry`, `moveCoxeterWord`, `compareWords`, `keyOf`, `{4,5}` constants | Written |
-| `childAddress` / `addressFromCoxeterWord` / `buildRegistry` / `frameOf` / `seedOf` | Blocked (D5–D8); stubs |
-| `tileSeed`, `describeTile` shape, landmark ADTs | Shape written; RNG/modulo blocked |
+| `childAddress` / `addressFromCoxeterWord` / `buildRegistry` / `frameOf` / `seedOf` | Blocked (D5, D6, D8); stubs |
+| `tileSeed`, `describeTile` shape, landmark ADTs | Shape written; RNG blocked |
 | Mesh / WebGL / buffers | Excluded (D9) |

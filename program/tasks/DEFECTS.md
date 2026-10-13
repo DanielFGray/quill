@@ -40,8 +40,7 @@ Find each task's state with `prog show <id>`.
   (design.md#int-parse). `Effect` is a keyword, so `Effect.map` does not
   parse. The built-in `Option` has `map`, `getOrElse` and `andThen`. `flatMap` is
   written because the Monad protocol names it (design.md#protocols).
-- **Tasks:** ts-1521c0 (the string and number utilities beyond `head` and
-  `parse`), ts-c061c7 (Functor, Monad and Foldable in Quill), ts-5f730b (dates and
+- **Tasks:** ts-c061c7 (Functor, Monad and Foldable in Quill), ts-5f730b (dates and
   zones).
 
 ### D2 — A refinement predicate that calls a function
@@ -74,27 +73,26 @@ Find each task's state with `prog show <id>`.
   dirname, tempDir, timeZone, printError, exit), with Bun and Node layers.
 - **Task:** ts-739180.
 
-### D6 — Tuples
+### D6 — Tuples (resolved by ts-9133fb)
 
 - **Written:** `match (head, word) { ... }` in `commands.quill`, `entry.quill`
   and `app.quill`, and tuple values in `stories.quill`.
-- **Now:** "no tuples; write f(x, y)".
-- **Task:** ts-9133fb.
+- **Now:** tuples of two or three elements parse, check and emit, so the
+  written `match (head, word)` arms build (design.md#tuples).
 
-### D7 — Puns in constructor payloads and field patterns
+### D7 — Puns in constructor payloads and field patterns (resolved by ts-00d075)
 
 - **Written:** `SaveFailed { cause }`, `Pressed { key, at } ->`,
   `Title { value } ->`, `ReadFailed { path, cause } ->`.
-- **Now:** a pun is allowed only in a record value (design.md#record-puns).
-- **Task:** ts-00d075.
+- **Now:** puns work in constructor payloads and field patterns
+  (design.md#record-puns).
 
-### D8 — A lambda of no parameters
+### D8 — A lambda of no parameters (resolved by ts-b10553)
 
 - **Written:** `load: () -> { ... }` for a service method of type
   `unit -> T`, and `Effect.map(() -> None)` over a unit result.
-- **Now:** a function of no parameters is called as `f()`
-  (design.md#one-call-form), but P31 cannot define one.
-- **Task:** ts-b10553.
+- **Now:** `() -> body` defines a function of no parameters, called `f()`
+  (design.md#one-call-form).
 
 ### D9 — Markup
 
@@ -130,13 +128,13 @@ Find each task's state with `prog show <id>`.
 - **Written:** `Effect<{ sqlite, os }, never, { store }>`.
 - **Task:** ts-93ae60. program/posts needs it too.
 
-### D14 — String ordering
+### D14 — String ordering (resolved by ts-0150ba, ts-cbf7e0)
 
 - **Written:** `day > today` on two IsoDates, `Array.sortUnique` over days, and
   `key.sequence >= " "`. Remainder is now `rem` (design.md#int-division).
 - **Now:** string implements `Ord` by UTF-16 code unit, so `<` / `<=` / `>` / `>=`
-  work on strings and emit the plain JavaScript operator (design.md#ord).
-- **Task:** ts-0150ba (string half via ts-cbf7e0).
+  work on strings and emit the plain JavaScript operator (design.md#ord);
+  `div` and `rem` are core functions (design.md#int-division).
 
 ### D15 — Annotated binds
 

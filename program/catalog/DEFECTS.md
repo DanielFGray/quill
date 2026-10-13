@@ -82,7 +82,7 @@ ordinary code, and the workaround is named.
   proves every `match` in the program exhaustive; the enum dispatch is the
   one dispatch it cannot see.
 
-## D7 — No string or number utilities
+## D7 — No string or number utilities (length and padding resolved by ts-1521c0; rendering, int-to-float and URL/date validation still blocked)
 
 - **Source:** Lengths, fixed-width padding, `int`/`float` rendering,
   `int`-to-`float`, URL and date validation.
@@ -101,7 +101,7 @@ ordinary code, and the workaround is named.
 - **Cost:** Linear lookup per product. Fine for a catalogue fixture; a real
   listing would want the hash table `Map` already is, with iteration.
 
-## D9 — No integer division, no string ordering
+## D9 — No integer division, no string ordering (resolved by ts-0150ba)
 
 - **Source:** Average prices/discounts as numbers; sorting brands by name.
 - **Closest:** `toFloat` plus float `/` for averages; insertion sort by
