@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"quill/internal/checker"
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -53,6 +54,10 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	sourceSignatures := signatures(program)
 	program = specialiseOperators(program)
 	program, renamedTop := renameReserved(program)
+	outputs, err := modulepath.OutputNames(program.ModulePaths)
+	if err != nil {
+		refuse("module output: %s", err)
+	}
 	moduleName := ""
 	if origin != nil {
 		moduleName = origin.Name
@@ -67,6 +72,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		dictionaryNames:   map[string]string{},
 		dictionaryImports: map[string]dictionaryImport{},
 		modulePath:        program.ModulePath,
+		moduleOutputs:     outputs,
 		w:                 newWriter(origin),
 		checked:           options.Checked,
 		checkInt:          options.CheckInt,
@@ -81,8 +87,9 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 }
 
 type emitter struct {
-	runtime    string
-	moduleName string
+	moduleOutputs map[string]string
+	runtime       string
+	moduleName    string
 	// Only names referenced by emitted code need a JavaScript import. Types and
 	// inline constructors leave no such reference.
 	valueReferences map[checker.DeclarationID]bool

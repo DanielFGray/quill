@@ -160,7 +160,7 @@ implement Functor<Tree> {
 	if use == nil || len(use.Info().Dictionaries) != 1 {
 		t.Fatalf("bare alias dictionary = %#v, want one resolved dictionary", use)
 	}
-	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != (ImplementationKey{Protocol: DeclarationID{Module: "protocol-instance-alias.quill", Name: "Functor"}, Constructor: DeclarationID{Module: "protocol-instance-alias.quill", Name: "Tree"}}) {
+	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != (NewImplementationKey(DeclarationID{Module: "protocol-instance-alias.quill", Name: "Functor"}, DeclarationID{Module: "protocol-instance-alias.quill", Name: "Tree"})) {
 		t.Fatalf("bare alias dictionary = %#v, want Functor/Tree implementation", use.Info().Dictionaries[0])
 	}
 }
@@ -316,7 +316,7 @@ result = Functor.map(id, MkBox{value: 1})`
 			if use == nil || len(use.Info().Dictionaries) != 1 {
 				t.Fatalf("concrete method elaboration = %#v", use)
 			}
-			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != (ImplementationKey{Protocol: DeclarationID{Module: "protocol-concrete.quill", Name: "Functor"}, Constructor: DeclarationID{Module: "protocol-concrete.quill", Name: "Box"}}) {
+			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != (NewImplementationKey(DeclarationID{Module: "protocol-concrete.quill", Name: "Functor"}, DeclarationID{Module: "protocol-concrete.quill", Name: "Box"})) {
 				t.Fatalf("concrete method dictionary = %#v", use.Info().Dictionaries[0])
 			}
 			return

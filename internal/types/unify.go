@@ -16,44 +16,51 @@ import (
 // unification of two whole Effects a single question with one answer, which is
 // the reason the row unifier has to work on two rows and a type at once.
 func (u *Unifier) Unify(left, right Type) error {
-	// Earlier public calls have committed. Their undo closures are not needed
-	// by this transaction and must not retain every past substitution.
+	return u.UnifyTypes([]Type{left}, []Type{right})
+}
+
+// UnifyTypes unifies a type tuple in one transaction. Each position may have
+// its own kind; protocol arguments need not be value types. A failed position
+// restores every earlier binding in the tuple.
+func (u *Unifier) UnifyTypes(left, right []Type) error {
+	if len(left) != len(right) {
+		return fmt.Errorf("type tuple arity mismatch")
+	}
 	u.trail = nil
 	defer func() { u.trail = nil }()
-	u.outer, u.outerRight = left, right
-	// Pair results belong to this transaction. Later bindings can change what
-	// the variables inside a previously visited pair mean.
 	u.seen = map[pairKey]bool{}
 	registered := map[any]uint8{}
-	if err := u.register(left, registered); err != nil {
-		u.rewind(0)
-		return err
+	for i := range left {
+		u.outer, u.outerRight = left[i], right[i]
+		if err := u.register(left[i], registered); err != nil {
+			u.rewind(0)
+			return err
+		}
+		if err := u.register(right[i], registered); err != nil {
+			u.rewind(0)
+			return err
+		}
 	}
-	if err := u.register(right, registered); err != nil {
-		u.rewind(0)
-		return err
-	}
-	leftKind, err := u.typeKind(left)
-	if err == nil {
-		var rightKind *kindTerm
-		rightKind, err = u.typeKind(right)
+	for i := range left {
+		u.outer, u.outerRight = left[i], right[i]
+		leftKind, err := u.typeKind(left[i])
 		if err == nil {
-			err = u.kinds.unify(leftKind, rightKind)
+			var rightKind *kindTerm
+			rightKind, err = u.typeKind(right[i])
+			if err == nil {
+				err = u.kinds.unify(leftKind, rightKind)
+			}
 		}
-	}
-	if err != nil {
-		u.rewind(0)
-		if m, ok := err.(*MismatchError); ok {
-			return &MismatchError{Left: left, Right: right, Path: m.Path, Reason: m.Reason}
+		if err == nil {
+			err = u.unify(left[i], right[i])
 		}
-		return err
-	}
-	if err := u.unify(left, right); err != nil {
-		u.rewind(0)
-		if m, ok := err.(*MismatchError); ok {
-			return &MismatchError{Left: left, Right: right, Path: m.Path, Reason: m.Reason}
+		if err != nil {
+			u.rewind(0)
+			if m, ok := err.(*MismatchError); ok {
+				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason}
+			}
+			return err
 		}
-		return err
 	}
 	return nil
 }

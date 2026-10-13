@@ -22,7 +22,7 @@ func TestOperatorSpecialisation(t *testing.T) {
 	}{
 		{"sum copies", `
 type Vec2 = { x: int, y: int }
-implement Add<Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
+implement Add<Vec2, Vec2, Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
 sum = (a, b) -> a + b
 type Out = | Result { atInt: int, atFloat: float, x: int }
 main = ok(Result { atInt: sum(2, 3), atFloat: sum(1.5, 2.5), x: sum(Vec2 { x: 2, y: 3 }, Vec2 { x: 5, y: 7 }).x })
@@ -57,7 +57,7 @@ pub sum = (a, b) -> a + b
 apply = (f, a, b) -> f(a, b)
 forward = (a, b) -> sum(a, b)
 type Vec2 = { x: int, y: int }
-implement Add<Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
+implement Add<Vec2, Vec2, Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
 type Out = | Result { total: int, vector: int }
 main = ok(Result { total: apply(sum, 2, 3), vector: forward(Vec2 { x: 1, y: 2 }, Vec2 { x: 3, y: 4 }).x })
 `, map[string]any{"total": float64(5), "vector": float64(4)}, []string{"export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);", "export const sum$int = (a, b) => a + b;", "apply(sum$int, 2, 3)", "sum($dictarg"}},
@@ -92,10 +92,10 @@ main = ok(Result { total: second(3, 5) })
 `, map[string]any{"total": float64(10)}, []string{"export const first = (n, seed)", "export const second = (n, seed)", "first(n - 1, seed)"}},
 		{"user dictionaries for every arithmetic operator", `
 type Number = { value: float }
-implement Add<Number> { add = (a, b) -> Number { value: a.value + b.value } }
-implement Sub<Number> { sub = (a, b) -> Number { value: a.value - b.value } }
-implement Mul<Number> { mul = (a, b) -> Number { value: a.value * b.value } }
-implement Div<Number> { div = (a, b) -> Number { value: a.value / b.value } }
+implement Add<Number, Number, Number> { add = (a, b) -> Number { value: a.value + b.value } }
+implement Sub<Number, Number, Number> { sub = (a, b) -> Number { value: a.value - b.value } }
+implement Mul<Number, Number, Number> { mul = (a, b) -> Number { value: a.value * b.value } }
+implement Div<Number, Number, Number> { div = (a, b) -> Number { value: a.value / b.value } }
 implement Neg<Number> { neg = a -> Number { value: -a.value } }
 implement Append<Number> { append = (a, b) -> Number { value: a.value + b.value } }
 calculate = (a, b) -> { add: a + b, sub: a - b, mul: a * b, div: a / b, neg: -a, append: a ++ b }

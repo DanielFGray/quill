@@ -12,8 +12,8 @@ const crashMessage =
 
 const crashed = {
   files: [
-    { name: "lib.quill", bindings: [] },
-    { name: "app.quill", bindings: [] },
+    { name: "lib.quill", module: "", bindings: [] },
+    { name: "app.quill", module: "", bindings: [] },
   ],
   diagnostics: [
     {

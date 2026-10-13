@@ -35,6 +35,7 @@ describe("mapTraceEvent", () => {
     };
     const file: FileResult = {
       name: "main.quill",
+      module: "main.js",
       bindings: [],
       sourceMap: JSON.stringify({
         version: 3,

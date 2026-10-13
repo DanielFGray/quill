@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: operator-mixed-user-type
+-- outcome: ACCEPTED
+-- feature: multi-parameter-protocols
+-- role: must-compile
+-- note: A user type supplies different operand types and a determined output.
+type Vec2 = { x: float, y: float }
+implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
+main = ok(Vec2 { x: 1.5, y: 2.0 } * 2.0)

@@ -109,8 +109,17 @@ type ProtocolDecl struct {
 	// across methods; the checker generalizes each method scheme separately and
 	// instantiation renames them independently.
 	Params   []types.Var
+	Fundeps  []FunctionalDependency
 	Requires []ProtocolConstraint
 	Methods  []ProtocolMethod
+}
+
+// FunctionalDependency names the parameters whose types determine the others.
+// Names remain syntax: the checker verifies that they are protocol parameters.
+type FunctionalDependency struct {
+	Span        Span
+	Determining []string
+	Determined  []string
 }
 
 type ProtocolMethod struct {

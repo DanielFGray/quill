@@ -2,7 +2,6 @@ import { javascript } from "@codemirror/lang-javascript";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Diagnostic, Result } from "@quill/runner-core/contract";
 import { Editor } from "./Editor";
-import { moduleName } from "./run";
 
 export function Emitted(props: { result: Result }) {
   const modules = createMemo(() => props.result.files.filter((f) => f.emitted !== undefined));
@@ -22,7 +21,7 @@ export function Emitted(props: { result: Result }) {
                   class={["tab", { active: m.name === file().name }]}
                   onClick={() => setChosen(m.name)}
                 >
-                  {moduleName(m.name)}
+                  {m.module}
                 </button>
               )}
             </For>

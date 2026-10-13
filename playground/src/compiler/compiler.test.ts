@@ -50,7 +50,6 @@ describe("contract", () => {
     for (const file of sources(dir)) {
       it(`decodes the compile result of ${dir}/${file.name}`, async () => {
         const result = await compile([file]);
-        expect(result.files).toHaveLength(1);
         expect(result.files[0]?.name).toBe(file.name);
       });
     }

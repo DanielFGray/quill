@@ -164,7 +164,8 @@ optionTryFold = tryFold((acc, value) -> Some { value: acc + value }, 0, Some { v
 arrayTryFold = tryFold((acc, value) -> Some { value: acc + value }, 0, [1, 2, 3])
 arrayTryFoldNone = tryFold((acc, value) -> if value == 2 then None else Some { value: acc + value }, 0, [1, 2, 3])
 resultTryFold = tryFold((acc, value) -> Success { value: acc + value }, 0, [1, 2, 3])
-arrayTryFoldEmpty = tryFold((acc, value) -> Some { value: acc + value }, 0, [])
+emptyInts : Array<int> = []
+arrayTryFoldEmpty = tryFold((acc, value) -> Some { value: acc + value }, 0, emptyInts)
 
 optionPair = sequencePair(Some { value: "left" }, Some { value: 29 })
 resultPair = sequencePair(Success { value: "right" }, Success { value: 31 })

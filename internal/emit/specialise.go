@@ -182,7 +182,7 @@ func (s *operatorSpecialiser) require(f *specialisedFunction, sources []checker.
 		if i < len(sources) {
 			if key, ok := primitiveOperatorKey(sources[i]); ok {
 				choices[i] = sources[i]
-				parts[i] = strings.ToLower(key.Constructor.Name)
+				parts[i] = strings.ToLower(key.Constructors()[0].Name)
 				count++
 			}
 		}
@@ -286,22 +286,24 @@ func operatorTypeSubstitutions(predicates []types.Predicate, choices []checker.D
 	out := map[string]types.Type{}
 	for i, choice := range choices {
 		key, ok := primitiveOperatorKey(choice)
-		if !ok || i >= len(predicates) || len(predicates[i].Args) != 1 {
+		if !ok || i >= len(predicates) {
 			continue
 		}
-		v, ok := predicates[i].Args[0].(types.Var)
-		if !ok {
-			continue
-		}
-		switch key.Constructor.Name {
-		case "int":
-			out[v.Name] = types.Int
-		case "float":
-			out[v.Name] = types.Float
-		case "string":
-			out[v.Name] = types.String
-		case "Array":
-			out[v.Name] = types.ArrayOf(types.Var{Name: v.Name + ".element"})
+		for _, argument := range predicates[i].Args {
+			v, ok := argument.(types.Var)
+			if !ok {
+				continue
+			}
+			switch key.Constructors()[0].Name {
+			case "int":
+				out[v.Name] = types.Int
+			case "float":
+				out[v.Name] = types.Float
+			case "string":
+				out[v.Name] = types.String
+			case "Array":
+				out[v.Name] = types.ArrayOf(types.Var{Name: v.Name + ".element"})
+			}
 		}
 	}
 	return out

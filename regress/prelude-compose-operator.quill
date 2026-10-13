@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: prelude-compose-operator
+-- outcome: ACCEPTED
+-- feature: multi-parameter-protocols
+-- role: must-compile
+-- note: Composition shares the intermediate type and determines a function result.
+import "quill/prelude"
+f : int -> string = x -> if x == 6 then "six" else "other"
+g : int -> int = x -> x * 2
+main = ok((f * g)(3))

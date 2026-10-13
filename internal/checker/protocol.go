@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -44,6 +45,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			continue
 		}
 		methodNames := map[string]bool{}
+		c.validateFundeps(protocol)
 		for _, method := range protocol.Methods {
 			if methodNames[method.Name] {
 				c.report(method.Span, method.Name, "protocol: duplicate method", nil, nil)
@@ -88,7 +90,6 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			continue
 		}
 		registeredInfo, valid := c.implementationInfo(implementation)
-		constructor := registeredInfo.key.Constructor
 		if !valid {
 			_, record := implementation.Args[0].(types.RecordType)
 			if len(implementation.Args) == 1 && (types.IsRow(implementation.Args[0]) || record) {
@@ -100,6 +101,9 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		}
 		if len(implementation.Args) != len(protocol.declaration.Params) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: implementation argument count mismatch", nil, nil)
+			continue
+		}
+		if !c.validateFundepCoverage(protocol.declaration, implementation) {
 			continue
 		}
 		validHead := true
@@ -146,11 +150,11 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		}
 		key := registeredInfo.key
 		if prior, duplicate := c.implementations[key]; duplicate {
-			c.report(implementation.Span, implementation.Protocol, "protocol: duplicate implementation for "+prior.head, nil, nil)
+			c.report(implementation.Span, implementation.Protocol, implementationConflict(protocol.declaration, prior, registeredInfo), nil, nil)
 			continue
 		}
 		c.implementations[key] = registeredInfo
-		if !c.implementationIsLocal(protocol, constructor) {
+		if registeredInfo.owner != coreModule && !c.implementationIsLocal(protocol, registeredInfo.key) {
 			c.report(implementation.Span, implementation.Protocol, "protocol: orphan implementation", nil, nil)
 		}
 		provided := map[string]bool{}
@@ -318,16 +322,32 @@ func (c *Checker) validateSuperclassImplementations(declarations []syntax.Decl) 
 }
 
 func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Span) []types.Predicate {
-	var unresolved []types.Predicate
-	for _, predicate := range normalizePredicates(c.u, predicates) {
-		reduced, failed := c.reducePredicate(predicate)
-		if failed != nil {
-			c.report(span, failed.Protocol, "protocol: no implementation for "+constraintKey(*failed), nil, nil)
-		} else {
-			unresolved = append(unresolved, reduced...)
+	for {
+		c.improvePredicates(predicates, span)
+		predicates = normalizePredicates(c.u, predicates)
+		before := make([]string, len(predicates))
+		for i, predicate := range predicates {
+			before[i] = predicate.Module + constraintKey(predicate)
 		}
+		var unresolved []types.Predicate
+		for _, predicate := range predicates {
+			reduced, failed := c.reducePredicate(predicate)
+			if failed != nil {
+				c.report(span, failed.Protocol, "protocol: no implementation for "+constraintKey(*failed), nil, nil)
+			} else {
+				unresolved = append(unresolved, reduced...)
+			}
+		}
+		unresolved = normalizePredicates(c.u, unresolved)
+		after := make([]string, len(unresolved))
+		for i, predicate := range unresolved {
+			after[i] = predicate.Module + constraintKey(predicate)
+		}
+		if strings.Join(before, "\n") == strings.Join(after, "\n") {
+			return unresolved
+		}
+		predicates = unresolved
 	}
-	return normalizePredicates(c.u, unresolved)
 }
 
 func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Predicate) DictionaryArgument {
@@ -499,10 +519,50 @@ func resolvePredicate(unifier *types.Unifier, predicate types.Predicate) types.P
 	return types.Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 }
 
-func (c *Checker) predicateHasAmbiguousVariable(predicate types.Predicate, typ types.Type) bool {
+func (c *Checker) predicateHasAmbiguousVariable(predicate types.Predicate, typ types.Type, context []types.Predicate) bool {
+	known := map[string]bool{}
+	for _, name := range typeVariableNames(c.u.Resolve(typ)) {
+		known[name] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, relation := range context {
+			protocol := c.protocols[predicateID(relation)].declaration
+			if protocol == nil || len(protocol.Params) != len(relation.Args) {
+				continue
+			}
+			for _, dependency := range protocol.Fundeps {
+				ready := true
+				for i, parameter := range protocol.Params {
+					for _, name := range dependency.Determining {
+						if parameter.Name == name {
+							for _, variable := range typeVariableNames(c.u.Resolve(relation.Args[i])) {
+								ready = ready && known[variable]
+							}
+						}
+					}
+				}
+				if !ready {
+					continue
+				}
+				for i, parameter := range protocol.Params {
+					for _, name := range dependency.Determined {
+						if parameter.Name == name {
+							for _, variable := range typeVariableNames(c.u.Resolve(relation.Args[i])) {
+								if !known[variable] {
+									known[variable] = true
+									changed = true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, argument := range predicate.Args {
 		for _, name := range typeVariableNames(c.u.Resolve(argument)) {
-			if !typeMentionsVar(c.u.Resolve(typ), name) {
+			if !known[name] {
 				return true
 			}
 		}
@@ -552,13 +612,18 @@ func typeVariableNames(t types.Type) []string {
 	return names
 }
 
-func (c *Checker) implementationIsLocal(protocol protocolInfo, constructor DeclarationID) bool {
-	// A core protocol is ambient: any module may implement it for a type it owns,
-	// and core itself may implement it for the primitives (design.md#ord).
-	if protocol.owner == c.file || protocol.owner == coreModule {
+func (c *Checker) implementationIsLocal(protocol protocolInfo, key ImplementationKey) bool {
+	// The prelude owns opt-in instances for language types. Other modules own
+	// an instance only through its protocol or a determining operand type.
+	if protocol.owner == c.file || c.file == coreModule || c.file == syntax.PreludePath {
 		return true
 	}
-	return c.typeOwners[constructor] == c.file
+	for _, constructor := range key.Constructors() {
+		if c.typeOwners[constructor] == c.file {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []CheckedImplementation {
@@ -637,12 +702,12 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 // isCoreOrdPrimitive reports the Ord implementations whose comparisons emit as
 // the plain JavaScript operator, so they have no module dictionary.
 func isCoreOrdPrimitive(key ImplementationKey) bool {
-	if key.Protocol != CoreOrdDeclarationID {
+	if key.Protocol != CoreOrdDeclarationID || len(key.Constructors()) != 1 {
 		return false
 	}
-	switch key.Constructor.Name {
+	switch key.Constructors()[0].Name {
 	case "int", "float", "string":
-		return key.Constructor.Module == coreModule
+		return key.Constructors()[0].Module == coreModule
 	}
 	return false
 }
@@ -652,16 +717,24 @@ func isCoreOrdPrimitive(key ImplementationKey) bool {
 // have no module dictionary (design.md#operator-protocols). The comparison half
 // is isCoreOrdPrimitive.
 func isCoreOperatorPrimitive(key ImplementationKey) bool {
-	if key.Constructor.Module != coreModule {
+	constructors := key.Constructors()
+	if len(constructors) == 0 || constructors[0].Module != coreModule {
+		return false
+	}
+	if key.Protocol == CoreAddDeclarationID || key.Protocol == CoreSubDeclarationID || key.Protocol == CoreMulDeclarationID || key.Protocol == CoreDivDeclarationID {
+		if len(constructors) != 2 || constructors[0] != constructors[1] {
+			return false
+		}
+	} else if len(constructors) != 1 {
 		return false
 	}
 	switch key.Protocol {
 	case CoreAddDeclarationID, CoreSubDeclarationID, CoreMulDeclarationID, CoreNegDeclarationID:
-		return key.Constructor.Name == "int" || key.Constructor.Name == "float"
+		return key.Constructors()[0].Name == "int" || key.Constructors()[0].Name == "float"
 	case CoreDivDeclarationID:
-		return key.Constructor.Name == "float"
+		return key.Constructors()[0].Name == "float"
 	case CoreAppendDeclarationID:
-		return key.Constructor.Name == "string" || key.Constructor.Name == "Array"
+		return key.Constructors()[0].Name == "string" || key.Constructors()[0].Name == "Array"
 	}
 	return false
 }

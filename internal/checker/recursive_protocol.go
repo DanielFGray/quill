@@ -51,15 +51,15 @@ func (c *Checker) finishRecursiveConstraints(group []int, declarations []syntax.
 			if c.signatures[bind.Name] != nil || hasExplicitBindingType(declarations[index]) || len(declared) > 0 {
 				for _, predicate := range wanted {
 					if !c.predicateEntailed(bind.Dictionaries, predicate) {
-						c.report(bind.Value.Info().Span, bind.Name, "protocol: missing constraint "+constraintKey(predicate), nil, nil)
+						c.report(bind.Value.Info().Span, bind.Name, c.constraintDiagnostic("missing constraint", predicate), nil, nil)
 					}
 				}
 				continue
 			}
 			if !slices.EqualFunc(wanted, bind.Dictionaries, func(a, b types.Predicate) bool { return predicateEqual(c.u, a, b) }) {
 				for _, predicate := range wanted {
-					if !c.predicateEntailed(bind.Dictionaries, predicate) && c.predicateHasAmbiguousVariable(predicate, bind.Type) {
-						c.report(bind.Value.Info().Span, bind.Name, "protocol: ambiguous constraint "+constraintKey(predicate), nil, nil)
+					if !c.predicateEntailed(bind.Dictionaries, predicate) && c.predicateHasAmbiguousVariable(predicate, bind.Type, wanted) {
+						c.report(bind.Value.Info().Span, bind.Name, c.constraintDiagnostic("ambiguous constraint", predicate), nil, nil)
 					}
 				}
 				bind.Dictionaries = wanted

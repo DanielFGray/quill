@@ -61,6 +61,10 @@ func loadModules(held []*syntax.File, entries ...string) ([]Module, error) {
 			return nil
 		}
 		seen[canonical(name)] = true
+		if file, embedded := syntax.EmbeddedModule(name); embedded {
+			loaded = append(loaded, Module{Name: name, Source: file.Source, File: file})
+			return follow(file, visit)
+		}
 		source, err := os.ReadFile(name)
 		if err != nil {
 			return err
@@ -89,6 +93,28 @@ func loadModules(held []*syntax.File, entries ...string) ([]Module, error) {
 		}
 	}
 	return loaded, nil
+}
+
+// WithEmbedded completes an in-memory module set with its embedded imports.
+// File loading and tools supplying virtual sources use the same source registry.
+func WithEmbedded(files []*syntax.File) []*syntax.File {
+	result := append([]*syntax.File(nil), files...)
+	seen := map[string]bool{}
+	for _, file := range files {
+		seen[file.Name] = true
+	}
+	for i := 0; i < len(result); i++ {
+		for _, name := range Imports(result[i]) {
+			if seen[name] {
+				continue
+			}
+			if file, embedded := syntax.EmbeddedModule(name); embedded {
+				seen[name] = true
+				result = append(result, file)
+			}
+		}
+	}
+	return result
 }
 
 // follow visits each module file imports, in declaration order.

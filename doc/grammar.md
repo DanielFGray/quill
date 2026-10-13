@@ -268,7 +268,10 @@ P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14j DeriveClause  ::= "derive"~ "(" UpperName { "," UpperName } [ "," ] ")"
 P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
+                    [ Fundeps ]
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ] ProtocolMethods
+P14k Fundeps       ::= "|" Fundep { "|" Fundep }
+P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
 P14c ImplementDecl ::= "implement" [ ProtocolConstraint { "," ProtocolConstraint } "=>" ]
                     ProtocolConstraint "{" [ ImplementMethod
                     { "," ImplementMethod } [ "," ] ] "}"

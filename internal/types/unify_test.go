@@ -9,6 +9,20 @@ import (
 	"time"
 )
 
+func TestUnifyTypesRollsBackEarlierPositions(t *testing.T) {
+	u := New()
+	x := Var{Name: "tuple-output"}
+	if err := u.UnifyTypes([]Type{x, String}, []Type{Int, Float}); err == nil {
+		t.Fatal("mismatched tuple accepted")
+	}
+	if err := u.Unify(x, String); err != nil {
+		t.Fatalf("failed tuple retained its first binding: %v", err)
+	}
+	if !Equal(u.Resolve(x), String) {
+		t.Fatal("rollback lost the later successful binding")
+	}
+}
+
 // box is a one-argument constructor, used where the language's own Array type is
 // not built yet.
 var box = NewCon("Box", Param{Name: "T"})

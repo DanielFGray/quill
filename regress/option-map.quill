@@ -8,4 +8,5 @@
 import "quill/prelude"
 
 doubled : Option<int> = Option.map(Some { value: 3 }, x -> x + x)
-empty : Option<int> = Option.map(None, x -> x + x)
+double : int -> int = x -> x + x
+empty : Option<int> = Option.map(None, double)

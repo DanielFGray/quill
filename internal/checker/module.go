@@ -103,29 +103,9 @@ type checkSettings struct {
 	core   []syntax.Decl
 }
 
-// withPreludeModule adds the prelude to files when a file imports it. The prelude
-// has no file on disk, so the import would otherwise find no module.
-func withPreludeModule(files []*syntax.File) []*syntax.File {
-	imported := false
-	for _, file := range files {
-		if file.Name == syntax.PreludePath {
-			return files
-		}
-		for _, d := range file.Declarations {
-			if imp, ok := d.(*syntax.ImportDecl); ok && modulepath.Resolve(file.Name, imp.Path) == syntax.PreludePath {
-				imported = true
-			}
-		}
-	}
-	if !imported {
-		return files
-	}
-	return append(slices.Clone(files), syntax.PreludeModule())
-}
-
 func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
 	cfg := settings.config
-	files = withPreludeModule(files)
+	files = modulepath.WithEmbedded(files)
 	byPath := map[string]*syntax.File{}
 	for _, f := range files {
 		byPath[normalizePath(f.Name)] = f
@@ -200,7 +180,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			}
 		}
 		c := newConfiguredChecker(path, cfg, settings.core)
-		c.externalImplementations = globalImplementations
+		c.externalImplementations = visibleImplementations(path, byPath, globalImplementations)
 		c.protocols = maps.Clone(globalProtocols)
 		var importedRows []types.Type
 		var importRefs []ImportRef
@@ -371,6 +351,12 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		}
 		program.Tests = append(program.Tests, forms...)
 		sortTestsBySource(program.Tests)
+	}
+	for _, program := range programs {
+		program.ModulePaths = make([]string, len(files))
+		for i, file := range files {
+			program.ModulePaths[i] = file.Name
+		}
 	}
 	return programs, diagnostics
 }

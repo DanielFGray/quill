@@ -100,15 +100,15 @@ implement Ord<string> {
 -- (design.md#operator-protocols), as in Rust's std::ops. At a primitive the use
 -- emits the plain JavaScript operator with no dictionary; at any other type it
 -- calls that type's dictionary, and a type with no implementation is refused.
-protocol Add<a> { add: (a, a) -> a }
+protocol Add<a, b, out> | a, b -> out { add: (a, b) -> out }
 
-protocol Sub<a> { sub: (a, a) -> a }
+protocol Sub<a, b, out> | a, b -> out { sub: (a, b) -> out }
 
-protocol Mul<a> { mul: (a, a) -> a }
+protocol Mul<a, b, out> | a, b -> out { mul: (a, b) -> out }
 
 -- `/` is float-only; integer division is the core function `div`
 -- (design.md#int-division).
-protocol Div<a> { div: (a, a) -> a }
+protocol Div<a, b, out> | a, b -> out { div: (a, b) -> out }
 
 protocol Neg<a> { neg: a -> a }
 
@@ -116,31 +116,31 @@ protocol Neg<a> { neg: a -> a }
 -- with one operator. At string it emits `a + b` (design.md#operator-protocols).
 protocol Append<a> { append: (a, a) -> a }
 
-implement Add<int> {
+implement Add<int, int, int> {
   add = (left, right) -> left + right
 }
 
-implement Add<float> {
+implement Add<float, float, float> {
   add = (left, right) -> left + right
 }
 
-implement Sub<int> {
+implement Sub<int, int, int> {
   sub = (left, right) -> left - right
 }
 
-implement Sub<float> {
+implement Sub<float, float, float> {
   sub = (left, right) -> left - right
 }
 
-implement Mul<int> {
+implement Mul<int, int, int> {
   mul = (left, right) -> left * right
 }
 
-implement Mul<float> {
+implement Mul<float, float, float> {
   mul = (left, right) -> left * right
 }
 
-implement Div<float> {
+implement Div<float, float, float> {
   div = (left, right) -> left / right
 }
 

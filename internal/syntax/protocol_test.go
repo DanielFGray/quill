@@ -1,11 +1,27 @@
 package syntax_test
 
 import (
+	"reflect"
 	"testing"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
+
+func TestFunctionalDependencyHeader(t *testing.T) {
+	file, diagnostics := syntax.Parse("fundep.quill", `protocol Relation<a, b, c, d, e> | a -> b | c, d -> e requires Witness<a> { relate: (a, b, c, d) -> e }`)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	protocol := file.Declarations[0].(*syntax.ProtocolDecl)
+	if len(protocol.Fundeps) != 2 || !reflect.DeepEqual(protocol.Fundeps[0].Determining, []string{protocol.Params[0].Name}) || !reflect.DeepEqual(protocol.Fundeps[0].Determined, []string{protocol.Params[1].Name}) || !reflect.DeepEqual(protocol.Fundeps[1].Determining, []string{protocol.Params[2].Name, protocol.Params[3].Name}) || !reflect.DeepEqual(protocol.Fundeps[1].Determined, []string{protocol.Params[4].Name}) || len(protocol.Requires) != 1 {
+		t.Fatalf("dependency header lost its boundaries: %#v", protocol)
+	}
+	// Parameter membership belongs to the checker.
+	if _, diagnostics := syntax.Parse("unknown-fundep.quill", `protocol P<a> | missing -> a { p: a -> a }`); len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+}
 
 func TestProtocolSyntaxRetainsDeclarationsAndConstraints(t *testing.T) {
 	source := `protocol Functor<f> requires Witness<f> { map: (a -> b) -> f<a> -> f<b>, fold: (a -> b) -> f<a> -> b }

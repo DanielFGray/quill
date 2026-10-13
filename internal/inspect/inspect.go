@@ -13,7 +13,9 @@
 //
 // A Result holds:
 //
-//   - files: one FileResult per input file, in input order. Each has
+//   - files: input files in input order, followed by embedded imports that were
+//     not supplied by the caller. Each has a source name and an output module name,
+//     followed by
 //     parse: the syntax tree as Nodes. An expression Node carries the type the
 //     parser gave it, so a hole prints as a type variable.
 //     checked: the checker's tree. Each top-level binding is a Node whose Type
@@ -61,6 +63,7 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/emit"
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 )
 
@@ -95,7 +98,10 @@ type Result struct {
 
 // FileResult is everything known about one module.
 type FileResult struct {
-	Name         string         `json:"name"`
+	Name string `json:"name"`
+	// Module is the JavaScript path relative to the output root. Source identities
+	// stay in Name, including absolute file names and embedded import names.
+	Module       string         `json:"module"`
 	Parse        *Node          `json:"parse,omitempty"`
 	Checked      *Node          `json:"checked,omitempty"`
 	Bindings     []Binding      `json:"bindings"`
@@ -182,6 +188,20 @@ func compile(in Input) Result {
 	if parseFailed {
 		return result
 	}
+	parsed = modulepath.WithEmbedded(parsed)
+	for len(result.Files) < len(parsed) {
+		file := parsed[len(result.Files)]
+		result.Files = append(result.Files, FileResult{Name: file.Name, Parse: parseTree(file), Bindings: []Binding{}})
+	}
+	names := make([]string, len(parsed))
+	for i, file := range parsed {
+		names[i] = file.Name
+	}
+	outputs, err := modulepath.OutputNames(names)
+	if err != nil {
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Phase: PhaseCheck, Message: err.Error()})
+		return result
+	}
 
 	programs, diags := in.CheckerConfig.CheckAll(parsed)
 	for _, d := range diags {
@@ -193,13 +213,14 @@ func compile(in Input) Result {
 			continue
 		}
 		fr := &result.Files[i]
+		fr.Module = modulepath.Stem(outputs[file.Name]) + ".js"
 		spans := declarationSpans(file)
 		fr.Checked = checkedTree(file, program, spans)
 		fr.Bindings = bindingsOf(program, spans)
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {
-			origin := emit.Origin{Name: file.Name, Source: in.Files[i].Source, Declarations: spans}
+			origin := emit.Origin{Name: file.Name, Source: file.Source, Declarations: spans}
 			module := emit.EmitModule(program, in.Runtime, origin, emit.Options{
 				Tests: in.Tests, Checked: in.Checked, CheckInt: in.CheckInt,
 			})

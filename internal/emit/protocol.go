@@ -183,10 +183,10 @@ func dictionaryIdentity(module string, key checker.ImplementationKey) string {
 // operator, and a generic use that needs a dictionary gets this object
 // (design.md#ord).
 func ordPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
-	if key.Protocol != checker.CoreOrdDeclarationID || key.Constructor.Module != checker.CoreOrdDeclarationID.Module {
+	if key.Protocol != checker.CoreOrdDeclarationID || len(key.Constructors()) != 1 || key.Constructors()[0].Module != checker.CoreOrdDeclarationID.Module {
 		return "", false
 	}
-	switch key.Constructor.Name {
+	switch key.Constructors()[0].Name {
 	case "int", "float", "string":
 		return "({ lt: (a, b) => a < b, le: (a, b) => a <= b })", true
 	}
@@ -198,16 +198,24 @@ func ordPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 // emits the plain operator, and a generic use that needs a dictionary gets this
 // object (design.md#operator-protocols).
 func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
-	if key.Constructor.Module != checker.CoreOrdDeclarationID.Module {
+	constructors := key.Constructors()
+	if len(constructors) == 0 || constructors[0].Module != checker.CoreOrdDeclarationID.Module {
+		return "", false
+	}
+	if key.Protocol == checker.CoreAddDeclarationID || key.Protocol == checker.CoreSubDeclarationID || key.Protocol == checker.CoreMulDeclarationID || key.Protocol == checker.CoreDivDeclarationID {
+		if len(constructors) != 2 || constructors[0] != constructors[1] {
+			return "", false
+		}
+	} else if len(constructors) != 1 {
 		return "", false
 	}
 	switch key.Protocol {
 	case checker.CoreAddDeclarationID, checker.CoreSubDeclarationID, checker.CoreMulDeclarationID, checker.CoreNegDeclarationID:
-		if key.Constructor.Name != "int" && key.Constructor.Name != "float" {
+		if key.Constructors()[0].Name != "int" && key.Constructors()[0].Name != "float" {
 			return "", false
 		}
 	case checker.CoreDivDeclarationID:
-		if key.Constructor.Name != "float" {
+		if key.Constructors()[0].Name != "float" {
 			return "", false
 		}
 	}
@@ -223,7 +231,7 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 	case checker.CoreNegDeclarationID:
 		return "({ neg: (a) => -a })", true
 	case checker.CoreAppendDeclarationID:
-		switch key.Constructor.Name {
+		switch key.Constructors()[0].Name {
 		case "string":
 			return "({ append: (a, b) => a + b })", true
 		case "Array":
@@ -277,7 +285,14 @@ func (e *emitter) emitDictionaryImports() {
 }
 
 func (e *emitter) moduleSpecifier(module string) string {
-	relative, err := modulepath.Specifier(e.modulePath, module)
+	importer, target := e.modulePath, module
+	if path, found := e.moduleOutputs[importer]; found {
+		importer = path
+	}
+	if path, found := e.moduleOutputs[target]; found {
+		target = path
+	}
+	relative, err := modulepath.Specifier(importer, target)
 	if err != nil {
 		refuse("module import: %s", err)
 	}

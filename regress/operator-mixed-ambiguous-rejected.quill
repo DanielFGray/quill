@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: operator-mixed-ambiguous-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: annotate operand types
+-- feature: multi-parameter-protocols
+-- role: must-reject
+-- note: The result alone cannot select int operands or a user type with the same result.
+import "quill/prelude"
+type Count = { value: int }
+implement Add<Count, Count, int> { add = (a, b) -> a.value + b.value }
+empty : Option<int> = Option.map(None, x -> x + x)

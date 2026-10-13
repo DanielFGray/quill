@@ -35,8 +35,8 @@ const mapTraceEvent = (
   decoded: ReadonlyMap<string, TraceMap>,
 ): MappedTrace => {
   if (event.site === undefined) return { event };
-  const moduleName = event.site.module.replace(/\.js$/, ".quill");
-  const file = files.find((candidate) => candidate.name === moduleName);
+  const moduleName = event.site.module;
+  const file = files.find((candidate) => candidate.module === moduleName);
   if (file?.sourceMap === undefined || file.checked === undefined) return { event };
 
   const traceMap = decoded.get(file.name);

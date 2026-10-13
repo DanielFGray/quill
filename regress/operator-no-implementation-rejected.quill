@@ -2,7 +2,7 @@
 -- id: operator-no-implementation-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: no implementation for Add<Point>
+-- diagnostic: no implementation for Add<Point, Point, out>
 -- feature: operator-protocols
 -- role: must-reject
 -- note: design.md#operator-protocols. A type with no Add implementation is refused, and the error names the protocol and the type.

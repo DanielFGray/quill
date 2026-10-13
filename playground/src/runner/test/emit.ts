@@ -14,7 +14,11 @@ export interface QuillSource {
 const Compiled = Schema.Struct({
   files: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ name: Schema.String, emitted: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        name: Schema.String,
+        module: Schema.String,
+        emitted: Schema.optionalKey(Schema.String),
+      }),
     ),
   ),
   diagnostics: Schema.optionalKey(Schema.Array(Schema.Struct({ message: Schema.String }))),
@@ -52,7 +56,7 @@ export const emit = async (runtime: string, files: ReadonlyArray<QuillSource>) =
   const problems = result.diagnostics ?? [];
   if (problems.length > 0) throw new Error(problems.map((p) => p.message).join("\n"));
   return (result.files ?? []).map((file) => ({
-    name: file.name.replace(/\.quill$/, ".js"),
+    name: file.module,
     js: file.emitted ?? "",
   }));
 };

@@ -19,7 +19,7 @@ import foreign js global { range : int -> Array<int> }
 type Out = | Result { sum: int, joined: string, count: int, empty: int, mapped: int, long: int }
 small = [1, 2, 3]
 long = range(200000)
-add = (a, x) -> a + x
+add : (int, int) -> int = (a, x) -> a + x
 main = ok(Result {
   sum: Array.fold(small, 0, add),
   joined: Array.fold(small, "", (a, x) -> a ++ "-"),

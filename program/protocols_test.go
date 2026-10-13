@@ -461,10 +461,7 @@ func protocolFixtureKey(protocol, constructor string) checker.ImplementationKey 
 	case "Array", "int", "string":
 		module = "<core>"
 	}
-	return checker.ImplementationKey{
-		Protocol:    checker.DeclarationID{Module: "protocols/core.quill", Name: protocol},
-		Constructor: checker.DeclarationID{Module: module, Name: constructor},
-	}
+	return checker.NewImplementationKey(checker.DeclarationID{Module: "protocols/core.quill", Name: protocol}, checker.DeclarationID{Module: module, Name: constructor})
 }
 
 func findProtocolDictionary(expression checker.Expr, protocol string) checker.ImplementationKey {

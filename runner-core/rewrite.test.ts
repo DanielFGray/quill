@@ -6,7 +6,7 @@ import { resolveSpecifier, rewriteImports } from "./rewrite";
 const runId = "abc";
 
 const rewritten = (source: string, kind: "runtime" | "run" = "run"): string => {
-  const out = rewriteImports(source, runId, kind);
+  const out = rewriteImports(source, runId, kind, "main.js");
   if (Result.isFailure(out)) throw new Error(out.failure.message);
   return out.success;
 };
@@ -61,7 +61,7 @@ describe("rewriteImports", () => {
     expect(out).toContain(`} from "https://quill.invalid/quill-run/abc/b.js";`);
   });
   it("fails a source no module system can load", () => {
-    const out = rewriteImports(`import { a from "./a.js";`, runId, "run");
+    const out = rewriteImports(`import { a from "./a.js";`, runId, "run", "main.js");
     expect(Result.isFailure(out)).toBe(true);
     if (Result.isFailure(out)) expect(out.failure.reason).toBe("syntax");
   });
@@ -83,18 +83,23 @@ describe("rewriteImports", () => {
 });
 
 describe("resolveSpecifier", () => {
-  it("maps runtime and sibling shapes, and nothing else", () => {
-    expect(resolveSpecifier(runId, "run", "/quill-runtime/index.js")).toEqual(
+  it("maps relative module paths within their namespace", () => {
+    expect(resolveSpecifier(runId, "run", "main.js", "/quill-runtime/index.js")).toEqual(
       Option.some("https://quill.invalid/quill-runtime/index.js"),
     );
-    expect(resolveSpecifier(runId, "run", "./lib.js")).toEqual(
+    expect(resolveSpecifier(runId, "run", "main.js", "./lib.js")).toEqual(
       Option.some("https://quill.invalid/quill-run/abc/lib.js"),
     );
-    expect(resolveSpecifier(runId, "runtime", "./ref.js")).toEqual(
+    expect(resolveSpecifier(runId, "runtime", "index.js", "./ref.js")).toEqual(
       Option.some("https://quill.invalid/quill-runtime/ref.js"),
     );
-    expect(Option.isNone(resolveSpecifier(runId, "run", "../lib.js"))).toBe(true);
-    expect(Option.isNone(resolveSpecifier(runId, "run", "host-kit"))).toBe(true);
-    expect(Option.isNone(resolveSpecifier(runId, "run", "./nested/lib.js"))).toBe(true);
+    expect(Option.isNone(resolveSpecifier(runId, "run", "main.js", "../lib.js"))).toBe(true);
+    expect(Option.isNone(resolveSpecifier(runId, "run", "main.js", "host-kit"))).toBe(true);
+    expect(resolveSpecifier(runId, "run", "main.js", "./nested/lib.js")).toEqual(
+      Option.some("https://quill.invalid/quill-run/abc/nested/lib.js"),
+    );
+    expect(resolveSpecifier(runId, "run", "nested/main.js", "../quill/prelude.js")).toEqual(
+      Option.some("https://quill.invalid/quill-run/abc/quill/prelude.js"),
+    );
   });
 });

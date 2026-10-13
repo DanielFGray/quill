@@ -89,10 +89,6 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 	if err != nil {
 		return err
 	}
-	outputNames, err := moduleOutputNames(files)
-	if err != nil {
-		return err
-	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked, CheckInt: checkInt})
 	if len(result.Diagnostics) > 0 {
 		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
@@ -101,7 +97,7 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 		return err
 	}
 	for _, f := range result.Files {
-		base := filepath.Join(out, modulepath.Stem(outputNames[f.Name])+".js")
+		base := filepath.Join(out, f.Module)
 		if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil {
 			return err
 		}

@@ -415,8 +415,10 @@ in either form.
 - A type constructor applied to fewer arguments than it takes leaves only its trailing
   parameters open, as in Haskell, so unification stays first-order. This is partial
   application at the type level only; [values are not curried](#parameter-lists).
-- Coherence: one implementation for each pair of protocol and type. The orphan rule
-  keeps the implementation with the protocol or with the type, as in Rust. [No
+- Coherence: one implementation for each protocol and tuple of determining type
+  constructors, where the determining parameters are those no dependency assigns
+  to an output. The orphan rule keeps the implementation with the protocol or a
+  determining type. The prelude supplies opt-in instances for core types. [No
   implementation abstracts over a capability](#no-capability-abstraction).
 - A function binding generalises with its constraints. A value binding with a
   constraint does not, as in Haskell's monomorphism restriction.
@@ -480,7 +482,7 @@ Modal Effects" (POPL 2026).
 - <a id="distinct-record-types"></a>**Distinct.** `type V4 = { x: float, y: float, z:
   float, w: float }` declares a new type. `V4 { x: ..., ... }` builds a value, and a dot
   reads a field. The declaration is a union with one constructor that takes the type's
-  name. Protocols attach to it: `implement Add<V4>` gives `v + w`. A record with the
+  name. Protocols attach to it: `implement Add<V4, V4, V4>` gives `v + w`. A record with the
   same fields is not a V4.
 - <a id="field-access"></a>**Field access on an inferred parameter.** A dot on a value
   whose type the checker does not yet know gives the value the constraint "has field x
@@ -522,8 +524,8 @@ A capability record holds functions that perform, and the world has one of each.
 capability is known by its label in R, not by its type, and [R holds each label
 once](#r-lacks-set). An implementation generic over the shape of a capability and
 instantiated twice would give one label two handles, which no row can hold.
-[Coherence](#protocols) allows one implementation for each pair of protocol and type,
-and it cannot pick between two handles that share a label. So higher-kinded abstraction
+[Coherence](#protocols) allows one implementation for each protocol and determining
+type-constructor tuple, and it cannot pick between two handles that share a label. So higher-kinded abstraction
 over protocols is over data types only. Code that is generic over the surface of a
 capability at one instantiation is ordinary parametricity, and it is allowed.
 
@@ -1802,9 +1804,10 @@ than `not`, so `0..n+1` is `0..(n+1)`.
 4. <a id="prelude-module"></a>**The prelude is an ordinary module.** `quill/prelude`
    holds Option, Result, `Array.get` (written over `at`, with the bound proved),
    `Array.map`, Ref, Map, Foldable and the generic operations. A file imports it as it
-   imports any module: `import "quill/prelude"`. A file that imports another module
-   instead has replaced the prelude, and a file that imports neither has none. The core
-   uses nothing from the prelude.
+   imports any module: `import "quill/prelude"`. Its embedded Quill source joins
+   the common module set for loading, checking, inspection and emission. Instances
+   are available through a module's import closure, not through unrelated roots
+   checked in the same call. The core uses nothing from the prelude.
 5. <a id="import-all"></a>**An import without braces brings every public name.** A local
    declaration, or an import that names the item, wins over it. When two imports without
    braces bring one name, a use of that name is an error and the imports are not, as in
@@ -1983,15 +1986,18 @@ import resolves from its importer's directory. Absolute and relative spellings o
 same path load one module. This is a lexical path rule; it does not resolve symbolic
 links. Virtual modules can use relative names in the same directory tree.
 
-The loaded modules' common directory is the source root. Each output path is the
+The loaded disk modules' common directory is the source root. Each output path is the
 source path relative to that root, with `.quill` or `.quill.md` replaced by `.js`.
 Source maps sit beside their JavaScript files. Builds reject sources that would write
 the same output path. Every output stays under the selected output directory. The
 entry can sit in a subdirectory: `source/app/main.quill` importing
 `../lib/value.quill` produces `output/app/main.js` and `output/lib/value.js`.
+Embedded modules keep their import names under that output root: the prelude
+writes `output/quill/prelude.js`. They do not move the disk source root.
 
-The same mapping serves the build command, the test command, and the compiler's Node
-test drivers. Ordinary imports and protocol dictionary imports use the JavaScript
+The same mapping serves the build command, the test command, the compiler's Node
+test drivers and the playground. Inspection returns each source identity in `name`
+and its output JavaScript path in `module`. Ordinary imports and protocol dictionary imports use the JavaScript
 target relative to the importer. Removing one common prefix from every source path
 preserves these distances, including imports above the entry directory. The runtime
 import uses the supplied specifier.
@@ -2448,18 +2454,20 @@ follow-up is tracked in prog; the restoration task remains open.
 
 Core declares Add, Sub, Mul, Div, Neg and Append, following
 [Rust's operator traits](https://doc.rust-lang.org/std/ops/index.html).
-Each binary protocol has a method `(a, a) -> a`; Neg has `a -> a`.
-Operands have the same type. A user type implements each operator it needs;
-the checker does not derive these implementations. A missing implementation
-produces a diagnostic that names the protocol and type.
+Add, Sub, Mul and Div have a method `(a, b) -> out` and a functional dependency
+`| a, b -> out`: the operand types determine the result type. Neg keeps
+`a -> a`, and Append keeps `(a, a) -> a`. A user type implements each operator
+it needs; the checker does not derive these implementations. A missing
+implementation names the protocol and operand types.
 
 Add, Sub, Mul and Neg have int and float implementations. Div has a float
-implementation; `/` rejects int, and integer division remains the core function
+implementation; `/` has no core int instance, and integer division remains the core function
 `div` ([int division and remainder](#int-division)). Append has string and Array
 implementations. At string, `++` emits `a + b`; at Array it copies both operands
 into `[...a, ...b]`, following PureScript's
 [Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup).
-Comparisons use core [`Ord`](#ord) at int, float and string.
+The opt-in prelude supplies string division as split and function multiplication
+as composition. Comparisons use core [`Ord`](#ord) at int, float and string.
 
 The emitter rewrites the checked program before JavaScript emission, making
 function copies for the primitive operator dictionaries selected by uses in that
@@ -2518,7 +2526,7 @@ one `out`:
 implement Mul<int, int, int> { mul = (a, b) -> a * b }
 implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
 implement Mul<b -> c, a -> b, a -> c> { mul = (f, g) -> x -> f(g(x)) }
-implement Div<string, string, Array<string>> { div = (s, sep) -> /* split */ }
+implement Div<string, string, Array<string>> { div = (s, sep) -> String.split(s, sep) }
 ```
 
 **Why this spelling.** Quill protocols are [record-shaped dictionaries of
@@ -2535,7 +2543,7 @@ P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
                     [ Fundeps ]
                     [ "requires" ProtocolConstraint { "," ProtocolConstraint } ]
                     ProtocolMethods
-P14k Fundeps       ::= "|" Fundep { "," Fundep }
+P14k Fundeps       ::= "|" Fundep { "|" Fundep }
 P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
 ```
 
@@ -2544,45 +2552,57 @@ P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
 
 **Coherence and the orphan rule.** An implementation is keyed by the protocol
 and the constructor of each *determining* argument (the left-hand side of every
-fundep), not by the determined output. `ImplementationKey` becomes that tuple.
-Two instances that agree on the determining constructors and disagree on `out`
-are a coherence error, because they break the dependency. The orphan rule keeps
-the implementation with the protocol or with at least one of the types in that
-determining tuple, as PureScript does for multi-parameter classes and as Rust
-does when `Self` or `Rhs` is local. Same-type primitive instances in core remain
-one entry each: `Mul<int, int, int>`, `Mul<float, float, float>`.
+fundep), not by the determined output. `ImplementationKey` holds that tuple.
+Two instances whose determining arguments unify but whose determined arguments
+differ are a coherence error, because they break the dependency. The orphan rule
+keeps the implementation with the protocol or with at least one of the types in
+that determining tuple, as [PureScript does for multi-parameter
+classes](https://book.purescript.org/chapter6.html#functional-dependencies).
+Same-type primitive instances in core remain one entry each: `Mul<int, int, int>`,
+`Mul<float, float, float>`.
 
-**Inference.** A use of `*` no longer unifies the operands. It introduces
-`Mul<a, b, out>` with a fresh `out`, improves `out` from the fundep once an
-instance matches, and types the result as `out`. An unresolved operand still
-generalises: today's `Add<a>` becomes `Mul<a, b, out>` (or `Add<a, b, out>` when
-Add takes the same form), and the binding carries that constraint. When several
-instances remain after improvement, the diagnostic names the protocol and the
-operand types that failed to pick one instance, for example `no unique
-implementation of Mul for Vec2 and float`. When none match, it names the
-protocol and those types the same way today's missing same-type implementation
-names the protocol and one type.
+**Inference.** A use of `*` introduces `Mul<a, b, out>` with independent operand
+types and a fresh result type. An instance determines `out` once the operand
+constructors are known. Equal determining arguments also imply equal outputs
+before instance selection, so repeated uses share one constraint. A function
+with unresolved operands generalises with that constraint. A determined output
+may be absent from the function's result without making its constraint ambiguous.
+When unknown operands leave several possible instances in a rejected binding,
+the diagnostic lists their heads and says `annotate operand types`. A concrete
+missing pair reports, for example, `no implementation for Mul<int, Vec2, out>`.
+Instance search does not infer operands from a known result or default them.
+
+**Cost.** An operand type that only the result type fixes must be written.
+For example, mapping over `None` needs a callback with an explicit `int -> int`
+signature when its body is `x -> x + x`. The result annotation `Option<int>`
+does not determine the input type of `Option.map`.
 
 Quill's integer and float literals are already concrete (`2` is int, `2.0` is
 float), so they do not carry a Haskell-style `Num a => a` obligation. `2 * x`
-with `x: Vec2` searches for `Mul<int, Vec2, out>`. Open: whether an int literal
-beside a float-carrying operand should widen to float, or whether the program
-must write `2.0` or supply `Mul<int, Vec2, …>`.
+with `x: Vec2` searches for `Mul<int, Vec2, out>`, finds no instance, and reports
+`no implementation for Mul<int, Vec2, out>`.
+
+**Open: int literal beside a float operand.** The build does not widen an int
+literal to float. Open: keep that rule, or widen a literal to float when exactly
+one numeric instance matches. Under the rule kept, the program writes `2.0` or
+implements `Mul<int, Vec2, Vec2>`.
 
 **Instance heads with shared variables.** Variables may appear in more than one
 argument of the head, including the determined output, so long as every variable
-in a determined position also appears among the determining arguments (Jones's
-coverage condition). Function composition is the test:
+in a determined position also appears among the determining arguments (the
+[coverage condition](https://doi.org/10.1007/3-540-46425-5_15)). Function composition is the test:
 `implement Mul<b -> c, a -> b, a -> c>`; string split is
 `implement Div<string, string, Array<string>>`.
 
 **Specialiser.** The specialiser's primitive key is the protocol plus the
 constructor of each determining operand. `int * int` and `float * float` still
-select the core same-type instances and emit the plain JavaScript operator, as
-[operator specialisation](#operator-protocols) does today. A mixed pair such as
-`Vec2 * float` keeps a dictionary call (or a specialised copy that inlines that
-dictionary) because the instance is not a core primitive. Copy names append each
-determining choice in order, for example `scale$Vec2$float`.
+select the core same-type instances and emit the plain JavaScript operator.
+A mixed pair such as `Vec2 * float` keeps a dictionary call. Only primitive
+operator choices produce specialised copies. Their names remain `product$int`
+and `product$float`. A dictionary's export name is `__quill_dictionary_` followed
+by the hex encoding of the protocol's module and name and of each determining
+constructor in parameter order, so one operand pair has one name. See
+[operator specialisation](#operator-protocols).
 
 **Where instances live.** Decided: core keeps only the same-type primitive
 instances (`int`/`float` for arithmetic, `string`/`Array` for Append as today).
@@ -2595,12 +2615,54 @@ in the module that owns the type (or the protocol), under the orphan rule above.
 parameter beyond the pair) and `Index<container, key, value>` with
 `| container, key -> value`, without a second protocol mechanism.
 
-**Measurement.** The first program that must prove the feature is
-`program/geometry`: scale a `Vec2` by a float with `v * s`. Beside it, a compose
-regress (`f * g` under prelude import) and a string-split regress
-(`"a,b" / ","` under prelude import) exercise the shared-variable and
-determined-Array cases. Until those programs run, the design is provisional
-(AGENTS.md, "A feature needs a program that uses it").
+**Measurement.** `program/geometry/point-reflection.quill` reflects a point
+through a centre with `centre * 2.0 - point`. It is the only Vec2 scale site:
+the geometry ports use V3 and V4. Scaling selects `Mul<Vec2, float, Vec2>` and
+subtraction selects `Sub<Vec2, Vec2, Vec2>`. Both calls go through dictionaries
+(`$dict0.mul(centre, 2.0)`, `$dict1.sub(…, point)`). Run under Node, `reflect` on
+point `{ x: 1, y: 2 }` and centre `{ x: 4, y: 6 }` returns `{ x: 7, y: 10 }`.
+The compose and split regress programs exercise shared function variables and
+an Array output. A program that imports `quill/prelude` builds one shared
+`quill/prelude.js` for all its importers. A program without that import builds
+no prelude module, and its emitted JavaScript is unchanged.
+
+**Decided.** Add, Sub, Mul and Div take the pair-and-output form. Neg and Append
+stay single-parameter. Neg has one operand. A heterogeneous Append would overlap
+itself at `Array<Array<a>>` (join or push), so its instance would be ambiguous.
+Push stays a named function.
+
+**Prior art.** Each source is a link, followed by the lesson it taught and the
+cost it paid.
+
+- [Rust `std::ops::Mul`](https://doc.rust-lang.org/std/ops/trait.Mul.html): the
+  instance picks the result type through `Output`. Lesson: the operand pair
+  determines the result. Cost: `Output` is an associated type, which needs a type
+  projection that Quill does not have.
+- [Jones, Type Classes with Functional Dependencies (ESOP
+  2000)](https://doi.org/10.1007/3-540-46425-5_15): a dependency names the
+  parameters that determine the others, and the coverage condition keeps an
+  instance head decidable. Cost: a dependency only fires from an instance head,
+  so an operand the program does not write stays unresolved.
+- [GHC functional
+  dependencies](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/functional_dependencies.html):
+  the `| a, b -> out` spelling and improvement, where a matched instance fixes
+  the output. Cost: improvement needs the determining types known, which is the
+  source of the ambiguity errors above.
+- [GHC type
+  families](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_families.html):
+  an output as a type-level function, with no dependency header. Cost: a second
+  definition form beside protocols, so Quill did not take it.
+- [PureScript multi-parameter
+  classes](https://book.purescript.org/chapter6.html#functional-dependencies):
+  instance search commits from the determining side. Lesson: the orphan rule
+  must look at every type in an instance head. Cost: a pair of core types needs
+  a module outside core, which is why the prelude holds the split and the
+  composition.
+- [Haskell numeric
+  defaulting](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/type_defaulting.html):
+  literals overloaded through `Num` need defaulting rules. Lesson: a literal's
+  type is a guess the compiler makes. Cost: defaulting and its ambiguity errors,
+  which Quill avoids by keeping literals concrete (see the open item above).
 
 **Prior art.**
 
@@ -2632,10 +2694,10 @@ determined-Array cases. Until those programs run, the design is provisional
   avoids today by keeping literals concrete; the open literal-widen question
   above is the remaining edge.
 
-Open: whether unary `Neg` and same-type `Append` stay single-parameter (their
-methods have one type); whether Add and Sub take the multi-parameter form in
-the same change as Mul and Div; whether an int literal beside a float-carrying
-operand widens.
+Neg and Append stay single-parameter. Heterogeneous Append would overlap
+join and push at `Array<Array<a>>`; push remains a named function. Add and Sub
+use the same multi-parameter form as Mul and Div. Int-literal widening remains
+open; the built rule keeps `2` as int and requires `2.0` for a float operand.
 
 ---
 

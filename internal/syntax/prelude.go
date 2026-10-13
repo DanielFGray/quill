@@ -20,6 +20,14 @@ pub type DecodeError = | DecodeFailed { failures: Array<DecodeFailure> }
 
 pub protocol Decode<a> { decode: Unknown -> Result<DecodeError, a> }
 pub protocol Encode<a> { encode: a -> Unknown }
+
+implement Div<string, string, Array<string>> {
+  div = (s, separator) -> String.split(s, separator)
+}
+
+implement Mul<b -> c, a -> b, a -> c> {
+  mul = (f, g) -> x -> f(g(x))
+}
 `
 
 // PreludePath is the import path of the prelude module. No file has this name:
@@ -30,7 +38,7 @@ const PreludePath = types.PreludeModule
 // The embedded sources are parsed under these names, so a span names its file.
 const (
 	coreFileName    = "core.quill"
-	preludeFileName = "prelude.quill"
+	preludeFileName = PreludePath
 )
 
 // CoreFileName is the file name every core span carries, embedded or parsed
@@ -46,7 +54,7 @@ func BuiltinFile(name string) bool {
 func Core() []Decl { return core().Declarations }
 
 // BuiltinSource returns the embedded source of a builtin file by the name its
-// spans carry ("core.quill" or "prelude.quill"). A diagnostic in a builtin
+// spans carry ("core.quill" or "quill/prelude"). A diagnostic in a builtin
 // file is quoted from here, never from a user file at the same line.
 func BuiltinSource(name string) (string, bool) {
 	switch name {
@@ -84,6 +92,14 @@ func PreludeModule() *File {
 	module := *prelude()
 	module.Name = PreludePath
 	return &module
+}
+
+// EmbeddedModule returns language modules by their canonical import name.
+func EmbeddedModule(name string) (*File, bool) {
+	if name == PreludePath {
+		return PreludeModule(), true
+	}
+	return nil, false
 }
 
 var core = sync.OnceValue(func() *File {

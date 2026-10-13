@@ -1,13 +1,5 @@
-// Import specifiers rewritten for the frame. The frame mints one blob: URL per
-// published file, but a rewritten module must name its siblings' final URLs
-// before any blob exists, so specifiers are rewritten to synthetic absolute
-// URLs under https://quill.invalid/ (never fetched: the frame's exact-match
-// import map holds each one) instead of to blob: URLs. Emitted code only ever
-// spells three shapes (internal/emit/emit.go jsModulePath, emitterModulePath):
-// /quill-runtime/<file>, ./<file>, and foreign passthrough. Anything else is
-// left as written, so it fails at import exactly as it does in the Worker:
-// "../" already 404s against the service worker's flat directory, and a bare
-// specifier has no import map in either runner.
+// The frame maps each published module to a synthetic URL before blob URLs
+// exist. Relative imports resolve from the importing module's published path.
 import { parse } from "acorn";
 import { Option, Predicate, Result, Schema } from "effect";
 
@@ -31,16 +23,17 @@ export const runFile = (runId: string, name: string): string =>
 export const resolveSpecifier = (
   runId: string,
   kind: "runtime" | "run",
+  importer: string,
   specifier: string,
 ): Option.Option<string> => {
   if (specifier.startsWith("/quill-runtime/")) {
     const name = specifier.slice("/quill-runtime/".length);
     return name === "" || name.includes("/") ? Option.none() : Option.some(runtimeFile(name));
   }
-  if (specifier.startsWith("./")) {
-    const name = specifier.slice("./".length);
-    if (name === "" || name.includes("/")) return Option.none();
-    return Option.some(kind === "runtime" ? runtimeFile(name) : runFile(runId, name));
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const root = kind === "runtime" ? runtimeFile("") : runFile(runId, "");
+    const resolved = new URL(specifier, new URL(importer, root));
+    return resolved.href.startsWith(root) ? Option.some(resolved.href) : Option.none();
   }
   return Option.none();
 };
@@ -54,6 +47,7 @@ export const rewriteImports = (
   source: string,
   runId: string,
   kind: "runtime" | "run",
+  importer: string,
 ): Result.Result<string, RewriteError> =>
   Result.flatMap(
     Result.try({
@@ -66,7 +60,7 @@ export const rewriteImports = (
     }),
     (program) => {
       const edits: Array<{ at: number; end: number; text: string }> = [];
-      visit(program, edits, runId, kind);
+      visit(program, edits, runId, kind, importer);
       // Last position first, so an edit does not move the ones before it.
       return Result.succeed(
         edits
@@ -86,9 +80,10 @@ const visit = (
   edits: Array<{ at: number; end: number; text: string }>,
   runId: string,
   kind: "runtime" | "run",
+  importer: string,
 ): void => {
   if (Array.isArray(value)) {
-    for (const item of value) visit(item, edits, runId, kind);
+    for (const item of value) visit(item, edits, runId, kind, importer);
     return;
   }
   if (!Predicate.isObject(value)) return;
@@ -98,18 +93,19 @@ const visit = (
       value.type === "ExportAllDeclaration" ||
       value.type === "ImportExpression"
     ) {
-      if (Predicate.hasProperty(value, "source")) literalOf(value.source, edits, runId, kind);
+      if (Predicate.hasProperty(value, "source"))
+        literalOf(value.source, edits, runId, kind, importer);
     } else if (value.type === "ExportNamedDeclaration") {
       if (
         Predicate.hasProperty(value, "source") &&
         value.source !== null &&
         value.source !== undefined
       ) {
-        literalOf(value.source, edits, runId, kind);
+        literalOf(value.source, edits, runId, kind, importer);
       }
     }
   }
-  for (const child of Object.values(value)) visit(child, edits, runId, kind);
+  for (const child of Object.values(value)) visit(child, edits, runId, kind, importer);
 };
 
 // A module source the frame can import: a string literal naming a published
@@ -119,13 +115,14 @@ const literalOf = (
   edits: Array<{ at: number; end: number; text: string }>,
   runId: string,
   kind: "runtime" | "run",
+  importer: string,
 ): void => {
   if (!Predicate.isObject(source) || !Predicate.hasProperty(source, "type")) return;
   if (source.type !== "Literal") return;
   if (!Predicate.hasProperty(source, "value") || !Predicate.isString(source.value)) return;
   if (!Predicate.hasProperty(source, "start") || !Predicate.isNumber(source.start)) return;
   if (!Predicate.hasProperty(source, "end") || !Predicate.isNumber(source.end)) return;
-  const resolved = resolveSpecifier(runId, kind, source.value);
+  const resolved = resolveSpecifier(runId, kind, importer, source.value);
   if (Option.isNone(resolved)) return;
   edits.push({ at: source.start, end: source.end, text: JSON.stringify(resolved.value) });
 };

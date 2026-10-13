@@ -5,7 +5,7 @@
 -- feature: eager-value-cycle
 -- role: must-compile
 -- note: a let-bound local function shadows a module function that reads a later binding; calling the local adds no initializer dependency on the module function's body.
-f = x -> b + x
+f : int -> int = x -> b + x
 a = let f = (x -> x + 1) in f(0)
 b = a + 1
 service out : { printLine: string -> unit }

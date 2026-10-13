@@ -203,6 +203,8 @@ var productionCases = []productionCase{
 	{"P14", "type Shape=|Circle", "adt Shape=Circle{}"},
 	{"P14a", "type Pair<x,y>=|Both", "adt Pair<x,y>=Both{}"},
 	{"P14b", "protocol Functor<f>{map:int}", "protocol Functor<f>{map:int}"},
+	{"P14k", "protocol P<a,b,c,d>|a->b|c->d{p:int}", "protocol P<a,b,c,d>|a->b|c->d{p:int}"},
+	{"P14l", "protocol P<a,b,c,d>|a,b->c,d{p:int}", "protocol P<a,b,c,d>|a,b->c,d{p:int}"},
 	{"P14c", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14d", "x:Foldable<f> => int", "signature x=[Foldable<var(f)>]=>int"},
 	{"P14e", "x:(Functor<f>,Foldable<f>) => int", "signature x=[Functor<var(f)>,Foldable<var(f)>]=>int"},
@@ -308,8 +310,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 118 {
-		t.Fatalf("have %d cases, want 118", len(productionCases))
+	if len(productionCases) != 120 {
+		t.Fatalf("have %d cases, want 120", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1372,7 +1374,18 @@ func describeFile(file *syntax.File) string {
 			for _, method := range d.Methods {
 				methods = append(methods, method.Name+":"+describeConstraintPrefix(method.Constraints, file)+describeType(method.Type, file))
 			}
-			parts = append(parts, prefix+d.Name+"<"+strings.Join(params, ",")+">{"+strings.Join(methods, ",")+"}")
+			var dependencies []string
+			for _, dependency := range d.Fundeps {
+				var left, right []string
+				for _, name := range dependency.Determining {
+					left = append(left, name[strings.LastIndexByte(name, '/')+1:])
+				}
+				for _, name := range dependency.Determined {
+					right = append(right, name[strings.LastIndexByte(name, '/')+1:])
+				}
+				dependencies = append(dependencies, "|"+strings.Join(left, ",")+"->"+strings.Join(right, ","))
+			}
+			parts = append(parts, prefix+d.Name+"<"+strings.Join(params, ",")+">"+strings.Join(dependencies, "")+"{"+strings.Join(methods, ",")+"}")
 		case *syntax.ImplementDecl:
 			var methods []string
 			for _, method := range d.Methods {

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: prelude-split-without-import-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: no implementation for Div<string, string, out>
+-- feature: multi-parameter-protocols
+-- role: must-reject
+-- note: Another checked module's prelude import does not supply this module's instances.
+main = ok("str" / "")

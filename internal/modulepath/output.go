@@ -3,6 +3,7 @@ package modulepath
 import (
 	"fmt"
 	"path/filepath"
+	"quill/internal/syntax"
 	"strings"
 )
 
@@ -13,10 +14,11 @@ func OutputNames(names []string) (map[string]string, error) {
 	paths := make(map[string]string, len(names))
 	root := ""
 	for _, name := range names {
-		path, err := filepath.Abs(name)
-		if err != nil {
-			return nil, err
+		if _, embedded := syntax.EmbeddedModule(name); embedded {
+			paths[name] = name
+			continue
 		}
+		path := rooted(name)
 		paths[name] = path
 		if root == "" {
 			root = filepath.Dir(path)
@@ -34,9 +36,13 @@ func OutputNames(names []string) (map[string]string, error) {
 	}
 	namesByOutput := map[string]string{}
 	for name, path := range paths {
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil, err
+		relative := path
+		if _, embedded := syntax.EmbeddedModule(name); !embedded {
+			var err error
+			relative, err = filepath.Rel(root, path)
+			if err != nil {
+				return nil, err
+			}
 		}
 		stem := Stem(relative)
 		if previous, exists := namesByOutput[stem]; exists && previous != name {
@@ -51,14 +57,8 @@ func OutputNames(names []string) (map[string]string, error) {
 // Specifier is the JavaScript target relative to its importer. The common-root
 // output mapping preserves this distance for absolute and relative source names.
 func Specifier(importer, target string) (string, error) {
-	directory, err := filepath.Abs(filepath.Dir(importer))
-	if err != nil {
-		return "", err
-	}
-	path, err := filepath.Abs(Stem(target) + ".js")
-	if err != nil {
-		return "", err
-	}
+	directory := filepath.Dir(rooted(importer))
+	path := rooted(Stem(target) + ".js")
 	relative, err := filepath.Rel(directory, path)
 	if err != nil {
 		return "", err
@@ -68,4 +68,14 @@ func Specifier(importer, target string) (string, error) {
 		return relative, nil
 	}
 	return "./" + relative, nil
+}
+
+// Virtual sources have no process working directory, especially under browser
+// WASM. A lexical root makes their relative paths comparable. Disk module names
+// already carry their absolute paths from the loader.
+func rooted(name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(string(filepath.Separator), name)
 }

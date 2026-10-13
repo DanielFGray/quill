@@ -35,6 +35,6 @@ implement BareAliasFoldable<Tree> {
 }
 
 total = fold((sum, n) -> sum + n, 0, map(n -> n * 10, Fork { left: Tip { value: 1 }, right: Tip { value: 2 } }))
-shifted = n -> total + n
+shifted : int -> int = n -> total + n
 service out : { printLine: string -> unit }
 main = out.printLine(if total == 30 then "ok" else "fail")

@@ -99,6 +99,8 @@ export type Binding = typeof Binding.Type;
 
 export const FileResult = Schema.Struct({
   name: Schema.String,
+  // The emitted JavaScript module name, relative to the build's output root.
+  module: Schema.String,
   parse: Schema.optionalKey(Node),
   checked: Schema.optionalKey(Node),
   bindings: Schema.Array(Binding),

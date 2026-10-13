@@ -537,6 +537,22 @@ func (p *parser) readProtocolDecl(public bool, pubTok Token) (Decl, *Diagnostic)
 	if err != nil {
 		return nil, err
 	}
+	var fundeps []FunctionalDependency
+	for p.match(Pipe) {
+		start := p.token()
+		left, err := p.readFundepParameters()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(Arrow, "P14l Fundep"); err != nil {
+			return nil, err
+		}
+		right, err := p.readFundepParameters()
+		if err != nil {
+			return nil, err
+		}
+		fundeps = append(fundeps, FunctionalDependency{Span: p.span(start), Determining: left, Determined: right})
+	}
 	var requires []ProtocolConstraint
 	if p.match(Requires) {
 		for {
@@ -562,7 +578,21 @@ func (p *parser) readProtocolDecl(public bool, pubTok Token) (Decl, *Diagnostic)
 	for i, param := range params {
 		paramVars[i] = p.annotationVar(param.Name)
 	}
-	return &ProtocolDecl{Span: span, Public: public, Name: name.Text, Params: paramVars, Requires: requires, Methods: methods}, nil
+	return &ProtocolDecl{Span: span, Public: public, Name: name.Text, Params: paramVars, Fundeps: fundeps, Requires: requires, Methods: methods}, nil
+}
+
+func (p *parser) readFundepParameters() ([]string, *Diagnostic) {
+	var names []string
+	for {
+		name, err := p.expect(LowerName, "P14l Fundep")
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, p.annotationVar(name.Text).Name)
+		if !p.match(Comma) {
+			return names, nil
+		}
+	}
 }
 
 func (p *parser) readProtocolMethods() ([]ProtocolMethod, *Diagnostic) {

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: operator-mixed-no-pair-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: no implementation for Mul<int, Vec2, out>
+-- feature: multi-parameter-protocols
+-- role: must-reject
+-- note: An int literal keeps its type; it does not select the float scale instance.
+type Vec2 = { x: float, y: float }
+implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
+implement Mul<float, Vec2, Vec2> { mul = (s, v) -> Vec2 { x: s * v.x, y: s * v.y } }
+scale : Vec2 -> Vec2 = v -> 2 * v

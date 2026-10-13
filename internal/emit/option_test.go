@@ -23,12 +23,13 @@ type Out = | Result {
   andThenSome: int,
   andThenNone: int
 }
+double : int -> int = x -> x + x
 halve = n -> match n == 0 { true -> None, false -> Some { value: n } }
 main = ok(Result {
   noneFallback: Option.getOrElse(None, 0),
   someValue: Option.getOrElse(Some { value: 7 }, 0),
   mappedSome: Option.getOrElse(Option.map(Some { value: 3 }, x -> x + x), -1),
-  mappedNone: Option.getOrElse(Option.map(None, x -> x + x), -1),
+  mappedNone: Option.getOrElse(Option.map(None, double), -1),
   andThenSome: Option.getOrElse(Option.andThen(Some { value: 4 }, halve), -1),
   andThenNone: Option.getOrElse(Option.andThen(None, halve), -1)
 })

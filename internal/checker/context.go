@@ -35,59 +35,53 @@ func implementationContextVariablesValid(implementation *syntax.ImplementDecl) b
 }
 
 func (c *Checker) implementationFor(predicate types.Predicate) (implementationInfo, []types.Predicate, bool) {
-	if len(predicate.Args) != 1 {
+	protocol := c.protocols[predicateID(predicate)].declaration
+	if protocol == nil || len(predicate.Args) != len(protocol.Params) {
 		return implementationInfo{}, nil, false
 	}
-	head, concrete := typeConstructorID(predicate.Args[0])
-	if !concrete {
-		return implementationInfo{}, nil, false
+	var constructors []DeclarationID
+	for _, index := range determiningParameters(protocol) {
+		constructor, concrete := typeConstructorID(c.u.Resolve(predicate.Args[index]))
+		if !concrete {
+			return implementationInfo{}, nil, false
+		}
+		constructors = append(constructors, constructor)
 	}
-	key := ImplementationKey{Protocol: predicateID(predicate), Constructor: head}
+	key := NewImplementationKey(predicateID(predicate), constructors...)
 	implementation, found := c.implementations[key]
 	if !found {
 		implementation, found = c.externalImplementations[key]
 	}
-	if !found || len(implementation.args) != 1 {
+	if !found {
 		return implementationInfo{}, nil, false
 	}
-	replacements := map[string]types.Type{}
-	if !matchImplementationType(implementation.args[0], predicate.Args[0], replacements) {
+	// One tuple unification shares instance variables across every operand and
+	// output. A mismatch rolls back the whole match, including output improvement.
+	scheme := c.u.InstantiateQualified(types.Qualified{Type: types.Function(implementation.args, types.Unit), Predicates: implementation.context})
+	if err := c.u.UnifyTypes(scheme.Type.(types.Func).Parameters(), predicate.Args); err != nil {
 		return implementationInfo{}, nil, false
 	}
-	context := make([]types.Predicate, len(implementation.context))
-	for i, requirement := range implementation.context {
-		arguments := make([]types.Type, len(requirement.Args))
-		for j, argument := range requirement.Args {
-			arguments[j] = types.Substitute(argument, replacements)
-		}
-		context[i] = types.Predicate{Module: requirement.Module, Protocol: requirement.Protocol, Args: arguments}
-	}
-	return implementation, context, true
+	return implementation, scheme.Predicates, true
 }
 
-// Implementation heads contain only distinct variables, so matching does not
-// bind inference variables or mutate the unifier.
-func matchImplementationType(pattern, wanted types.Type, replacements map[string]types.Type) bool {
-	switch pattern := pattern.(type) {
-	case types.Var:
-		replacements[pattern.Name] = wanted
-		return true
-	case types.RowVar:
-		replacements[pattern.Name] = wanted
-		return true
-	case types.Apply:
-		actual, ok := wanted.(types.Apply)
-		if !ok || constructorID(pattern.Con) != constructorID(actual.Con) || len(pattern.Args) != len(actual.Args) {
-			return false
+// Call inference needs determined results before field access. Failed searches
+// remain constraints and receive their diagnostic when the binding finishes.
+func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
+	for {
+		before := make([]string, len(predicates))
+		for i, predicate := range predicates {
+			before[i] = constraintKey(resolvePredicate(c.u, predicate))
 		}
-		for i, argument := range pattern.Args {
-			if !matchImplementationType(argument, actual.Args[i], replacements) {
-				return false
-			}
+		for _, predicate := range predicates {
+			c.reducePredicate(predicate)
 		}
-		return true
-	default:
-		return types.Equal(pattern, wanted)
+		changed := false
+		for i, predicate := range predicates {
+			changed = changed || before[i] != constraintKey(resolvePredicate(c.u, predicate))
+		}
+		if !changed {
+			return
+		}
 	}
 }
 
@@ -98,8 +92,17 @@ func (c *Checker) reducePredicate(predicate types.Predicate) ([]types.Predicate,
 	if len(predicate.Args) == 0 {
 		return nil, &predicate
 	}
-	if _, concrete := typeConstructorID(predicate.Args[0]); !concrete {
-		return []types.Predicate{predicate}, nil
+	protocol := c.protocols[predicateID(predicate)].declaration
+	if protocol == nil || len(predicate.Args) != len(protocol.Params) {
+		return nil, &predicate
+	}
+	for _, index := range determiningParameters(protocol) {
+		if _, concrete := typeConstructorID(predicate.Args[index]); !concrete {
+			if c.improveDependencyInstances(predicate, protocol) {
+				return c.reducePredicate(predicate)
+			}
+			return []types.Predicate{predicate}, nil
+		}
 	}
 	_, context, found := c.implementationFor(predicate)
 	if !found {

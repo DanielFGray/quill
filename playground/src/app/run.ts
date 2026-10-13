@@ -1,11 +1,10 @@
 // Running a program from the page: which bindings can run, the request a run sends, and the
 // state of the latest run. The runner (src/runner) does the work; this is the page's side.
-import { Effect, Option } from "effect";
+import { Array as EffectArray, Effect, Option } from "effect";
 import { createMemo, createSignal } from "solid-js";
 import type { Binding, FileResult, Result } from "@quill/runner-core/contract";
 import { run, runFrame, type RunRequest } from "../runner/client";
 import type { RunReport, RunnerError, RunnerHandle } from "../runner/protocol";
-import { moduleStem } from "./module-path";
 import type { AppRuntime, Workspace } from "./workspace";
 
 /** A run that reaches the Worker is cut off after this long, and its report says so. */
@@ -33,21 +32,20 @@ export const runRequest = (
 ): Option.Option<RunRequest> =>
   result.diagnostics.length > 0
     ? Option.none()
-    : Option.some({
-        modules: [
-          ...result.files.flatMap((f) =>
-            f.emitted === undefined ? [] : [{ name: moduleName(f.name), js: f.emitted }],
-          ),
-          ...modules,
-        ],
-        entry: moduleName(entry),
-        binding,
-        hostSource,
-        timeoutMs,
-      });
-
-/** The published name of a module: how the emitter's imports spell it. */
-export const moduleName = (file: string): string => `${moduleStem(file)}.js`;
+    : EffectArray.findFirst(result.files, (file) => file.name === entry).pipe(
+        Option.map((entryFile) => ({
+          modules: [
+            ...result.files.flatMap((f) =>
+              f.emitted === undefined ? [] : [{ name: f.module, js: f.emitted }],
+            ),
+            ...modules,
+          ],
+          entry: entryFile.module,
+          binding,
+          hostSource,
+          timeoutMs,
+        })),
+      );
 
 export type RunState =
   | { readonly _tag: "Idle" }

@@ -15,11 +15,11 @@ func TestReservedExportNamesAcrossModules(t *testing.T) {
 	cases := []struct {
 		name, declaration, call, argument string
 	}{
-		{"public", "pub public = n -> n + 1", "public(41)", "41"},
-		{"static", "pub static = n -> n + 1", "static(41)", "41"},
-		{"yield", "pub yield = n -> n + 1", "yield(41)", "41"},
-		{"await", "pub await = n -> n + 1", "await(41)", "41"},
-		{"private", "pub let rec private = xs -> match xs { [] -> 0, [h, ...t] -> h + private(t) }", "private([1, 2, 39])", "[1, 2, 39]"},
+		{"public", "pub public : int -> int = n -> n + 1", "public(41)", "41"},
+		{"static", "pub static : int -> int = n -> n + 1", "static(41)", "41"},
+		{"yield", "pub yield : int -> int = n -> n + 1", "yield(41)", "41"},
+		{"await", "pub await : int -> int = n -> n + 1", "await(41)", "41"},
+		{"private", "pub let rec private : Array<int> -> int = xs -> match xs { [] -> 0, [h, ...t] -> h + private(t) }", "private([1, 2, 39])", "[1, 2, 39]"},
 		{"enum", "pub let bounded enum = n -> if n == 0 then 42 else partner(n - 1)\nlet bounded partner = n -> if n == 0 then 42 else enum(n - 1)", "enum(10000)", "10000"},
 	}
 	for _, c := range cases {

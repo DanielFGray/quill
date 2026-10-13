@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: operator-mixed-unresolved-generalises
+-- outcome: ACCEPTED
+-- feature: multi-parameter-protocols
+-- role: must-compile
+-- note: One inferred function carries Mul<a, b, out> at int, float and mixed operands.
+type Vec2 = { x: float, y: float }
+implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
+product = (a, b) -> a * b
+type Products = { integer: int, floating: float, vector: Vec2 }
+main = ok(Products { integer: product(2, 3), floating: product(1.5, 2.0), vector: product(Vec2 { x: 1.5, y: 2.0 }, 2.0) })

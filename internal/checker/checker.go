@@ -119,14 +119,6 @@ func isOrdPrimitive(t types.Type) bool {
 	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
 }
 
-// isArithmeticPrimitive reports the types whose arithmetic emits the plain
-// JavaScript operator with no dictionary (design.md#operator-protocols).
-func isArithmeticPrimitive(t types.Type) bool {
-	return types.Equal(t, types.Int) || types.Equal(t, types.Float)
-}
-
-// isAppendPrimitive reports the types whose `++` emits the plain JavaScript
-// operator with no dictionary: string joins with `+` and Array with a spread.
 func isAppendPrimitive(t types.Type) bool {
 	if types.Equal(t, types.String) {
 		return true
@@ -326,7 +318,10 @@ type ImportRef struct {
 }
 
 type Program struct {
-	ModulePath      string
+	ModulePath string
+	// ModulePaths is the shared source set, including embedded imports, needed
+	// to derive the same output paths in every emitted module.
+	ModulePaths     []string
 	Bindings        []Binding
 	Implementations []CheckedImplementation
 	Main            *Binding
@@ -3031,12 +3026,12 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if hasSignature {
 		for _, predicate := range resolved {
 			if !c.predicateEntailed(declared, predicate) {
-				c.report(span, name, "protocol: missing constraint "+constraintKey(predicate), nil, nil)
+				c.report(span, name, c.constraintDiagnostic("missing constraint", predicate), nil, nil)
 			}
 		}
 		for _, predicate := range declared {
-			if c.predicateHasAmbiguousVariable(predicate, t) {
-				c.report(span, name, "protocol: ambiguous constraint "+constraintKey(predicate), nil, nil)
+			if c.predicateHasAmbiguousVariable(predicate, t, declared) {
+				c.report(span, name, c.constraintDiagnostic("ambiguous constraint", predicate), nil, nil)
 			}
 		}
 		constraints = declared
@@ -3045,8 +3040,8 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			c.report(span, name, "protocol: value binding has unresolved constraint "+constraintKey(resolved[0])+"; add a signature or parameter", nil, nil)
 		}
 		for _, predicate := range resolved {
-			if c.predicateHasAmbiguousVariable(predicate, t) {
-				c.report(span, name, "protocol: ambiguous constraint "+constraintKey(predicate), nil, nil)
+			if c.predicateHasAmbiguousVariable(predicate, t, resolved) {
+				c.report(span, name, c.constraintDiagnostic("ambiguous constraint", predicate), nil, nil)
 			}
 		}
 	}
@@ -4689,6 +4684,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if precondition := function.Precondition(); precondition != nil {
 			c.deferDemand(n, precondition, local)
 		}
+		// Arguments determine protocol outputs before a caller reads fields or
+		// applies another operator to this result.
+		c.improveKnownInstances(c.activePredicates)
 		return &Call{ExprInfo: info(c.applyCallResult(function, n.Arguments, local)), Function: fn, Arguments: args}
 	case *syntax.Construct:
 		name, ok := n.Constructor.(*syntax.Name)
@@ -4919,44 +4917,21 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		r := c.inferRightOperand(n, local)
 		var out types.Type = c.freshType()
 		switch n.Operator {
-		case syntax.Plus, syntax.Minus, syntax.Star:
-			// Arithmetic resolves through one protocol per operator
-			// (design.md#operator-protocols). A refined operand runs as its base,
-			// so the pair is read through the refinement before it is unified
-			// (design.md#refined-types-are-nominal). int and float emit the plain
-			// JavaScript operator with no dictionary; any other type needs an
-			// implementation.
+		case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
-			c.unify(n.Span, "operator", lt, rt)
-			left := c.u.Resolve(lt)
+			left, right := c.u.Resolve(lt), c.u.Resolve(rt)
 			var predicates []types.Predicate
-			if !isArithmeticPrimitive(left) {
-				predicate := operatorPredicate(arithmeticProtocol(n.Operator), left)
-				predicates = []types.Predicate{predicate}
-				c.activePredicates = append(c.activePredicates, predicate)
-			}
-			out = left
-			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
-		case syntax.Slash:
-			// `/` is float-only (design.md#int-division): int is refused, as
-			// before. float emits the plain operator, and any other type needs a
-			// Div implementation.
-			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
-			c.unify(n.Span, "operator", lt, rt)
-			left := c.u.Resolve(lt)
-			var predicates []types.Predicate
-			switch {
-			case types.Equal(left, types.Float):
-				out = types.Float
-			case types.Equal(left, types.Int):
-				c.flow(n.Span, "operator", types.Float, l.Info().Type, n.Left)
-				c.flow(n.Span, "operator", types.Float, r.Info().Type, n.Right)
-				out = types.Float
-			default:
-				predicate := operatorPredicate(CoreDivDeclarationID, left)
-				predicates = []types.Predicate{predicate}
-				c.activePredicates = append(c.activePredicates, predicate)
+			if types.Equal(left, right) && (types.Equal(left, types.Float) || (types.Equal(left, types.Int) && n.Operator != syntax.Slash)) {
 				out = left
+			} else {
+				predicate := types.Predicate{Module: coreModule, Protocol: arithmeticProtocol(n.Operator).Name, Args: []types.Type{left, right, out}}
+				reduced, failed := c.reducePredicate(predicate)
+				if failed != nil {
+					c.report(n.Span, "operator", "protocol: no implementation for "+c.operatorConstraintKey(*failed), nil, nil)
+				}
+				c.activePredicates = append(c.activePredicates, reduced...)
+				predicates = []types.Predicate{predicate}
+				out = c.u.Resolve(out)
 			}
 			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Concat:

@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: prelude-split-operator
+-- outcome: ACCEPTED
+-- feature: multi-parameter-protocols
+-- role: must-compile
+-- note: The prelude's string division determines an Array<string> result.
+import "quill/prelude"
+main = ok("str" / "")

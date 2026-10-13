@@ -176,7 +176,7 @@ total = add(1, 2)
 func TestLetLiftsToConstsInTheEnclosingBody(t *testing.T) {
 	program := checkSource(t, "let-lift.quill", `
 identity = x -> x
-functionBody = x -> let y = x + 1 in y * 2
+functionBody : int -> int = x -> let y = x + 1 in y * 2
 nestedArg = identity (let first = 4, second = first + 1 in second)
 inBranch = c -> if c then let a = 1 in a + 1 else 0
 `)
@@ -588,11 +588,11 @@ func TestOperatorProtocolsUnderNode(t *testing.T) {
 	program := checkSource(t, "operators.quill", `
 type Vec2 = { x: int, y: int }
 
-implement Add<Vec2> {
+implement Add<Vec2, Vec2, Vec2> {
   add = (left, right) -> Vec2 { x: left.x + right.x, y: left.y + right.y }
 }
 
-implement Sub<Vec2> {
+implement Sub<Vec2, Vec2, Vec2> {
   sub = (left, right) -> Vec2 { x: left.x - right.x, y: left.y - right.y }
 }
 
@@ -651,12 +651,13 @@ func TestPreludeNamespaceCallsAreKnownDefinitions(t *testing.T) {
 	program := checkSource(t, "prelude-arity.quill", `
 import "quill/prelude"
 doubled = Option.map(Some { value: 3 }, x -> x + x)
-total = Array.fold([], 0, (a, x) -> a + x)
+emptyInts : Array<int> = []
+total = Array.fold(emptyInts, 0, (a, x) -> a + x)
 got = Map.get(Map.new(()), 0, "x")
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `Option.map({ _tag: "Some", value: 3 }, (x) => x + x)`)
-	assertContains(t, src, `Array.fold([], 0, (a, x) => a + x)`)
+	assertContains(t, src, `Array.fold(emptyInts, 0, (a, x) => a + x)`)
 	assertContains(t, src, `MapGet(MapNew(), 0, "x")`)
 }
 

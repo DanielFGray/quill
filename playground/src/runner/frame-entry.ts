@@ -42,7 +42,7 @@ const runEnvelope = async (envelope: FrameEnvelope): Promise<void> => {
 const loadAndExecute = async (envelope: FrameEnvelope): Promise<void> => {
   const imports: Record<string, string> = {};
   for (const file of envelope.files) {
-    const rewritten = rewriteImports(file.js, envelope.runId, file.kind);
+    const rewritten = rewriteImports(file.js, envelope.runId, file.kind, file.name);
     if (Result.isFailure(rewritten)) {
       toParent({ _tag: "NotLoaded", what: "module", message: rewritten.failure.message });
       return;

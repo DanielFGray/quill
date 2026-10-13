@@ -93,7 +93,7 @@ func derivedConstructors[R any](all []types.Constructor, cases Cases[R]) []Const
 func refuseGenericDerivation(implementation checker.CheckedImplementation) {
 	if len(implementation.Context) > 0 {
 		refuse("derive: %s for %s takes a type parameter; its dictionary is not emitted yet",
-			implementation.Key.Protocol.Name, implementation.Key.Constructor.Name)
+			implementation.Key.Protocol.Name, implementation.Key.Constructors()[0].Name)
 	}
 }
 
@@ -116,10 +116,7 @@ func derivedDictionaryKey(protocol checker.DeclarationID, t types.Type) (string,
 	if !ok || len(app.Args) != 0 {
 		return "", checker.ImplementationKey{}, false
 	}
-	key := checker.ImplementationKey{
-		Protocol:    protocol,
-		Constructor: checker.DeclarationID{Module: app.Con.Module, Name: app.Con.Name},
-	}
+	key := checker.NewImplementationKey(protocol, checker.DeclarationID{Module: app.Con.Module, Name: app.Con.Name})
 	return app.Con.Module, key, true
 }
 

@@ -1,44 +1,45 @@
 {
+  "diagnostics": [
+    {
+      "file": "failing.quill",
+      "message": "expected P44 Atom: use a name, literal, unit or parenthesised expression",
+      "phase": "parse",
+      "span": {
+        "end": {
+          "col": 6,
+          "line": 4,
+          "offset": 159
+        },
+        "start": {
+          "col": 5,
+          "line": 4,
+          "offset": 158
+        }
+      },
+      "text": "failing.quill:4:5: expected P44 Atom: use a name, literal, unit or parenthesised expression\nx = = 1\n    ^"
+    }
+  ],
   "files": [
     {
+      "bindings": [],
+      "module": "",
       "name": "failing.quill",
       "parse": {
         "kind": "file",
         "span": {
-          "start": {
-            "line": 0,
+          "end": {
             "col": 0,
+            "line": 0,
             "offset": 0
           },
-          "end": {
-            "line": 0,
+          "start": {
             "col": 0,
+            "line": 0,
             "offset": 0
           }
         },
         "text": "failing.quill"
-      },
-      "bindings": []
-    }
-  ],
-  "diagnostics": [
-    {
-      "phase": "parse",
-      "file": "failing.quill",
-      "span": {
-        "start": {
-          "line": 4,
-          "col": 5,
-          "offset": 158
-        },
-        "end": {
-          "line": 4,
-          "col": 6,
-          "offset": 159
-        }
-      },
-      "message": "expected P44 Atom: use a name, literal, unit or parenthesised expression",
-      "text": "failing.quill:4:5: expected P44 Atom: use a name, literal, unit or parenthesised expression\nx = = 1\n    ^"
+      }
     }
   ]
 }

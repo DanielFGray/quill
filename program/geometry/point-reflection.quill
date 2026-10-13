@@ -1,0 +1,17 @@
+-- Reflect a point across a centre: the centre is the midpoint of the input
+-- and its reflection. Scaling takes a vector and a float; subtraction takes
+-- two vectors. Each operand pair determines its vector result.
+type Vec2 = { x: float, y: float }
+
+implement Mul<Vec2, float, Vec2> {
+  mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s }
+}
+
+implement Sub<Vec2, Vec2, Vec2> {
+  sub = (a, b) -> Vec2 { x: a.x - b.x, y: a.y - b.y }
+}
+
+reflect : (Vec2, Vec2) -> Vec2
+reflect = (point, centre) -> centre * 2.0 - point
+
+main = ok(reflect(Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 4.0, y: 6.0 }))
