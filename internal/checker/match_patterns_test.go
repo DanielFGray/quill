@@ -97,6 +97,30 @@ use = x -> match x { value if value > 0 -> needsPositive(value), _ -> () }`},
 	}
 }
 
+func TestMatchArmFactsDoNotOverPromise(t *testing.T) {
+	tests := []struct {
+		name, source, want string
+	}{
+		{"fact is scoped to its arm", `needsOne : (x: int) -> unit requires x == 1
+needsOne = x -> ()
+use = x -> match x { 1 -> needsOne(x), _ -> needsOne(x) }`, "requires x == 1"},
+		{"or-pattern is a disjunction, not a conjunction", `needsOne : (x: int) -> unit requires x == 1
+needsOne = x -> ()
+use = x -> match x { 1 | 2 -> needsOne(x), _ -> () }`, "requires x == 1"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, test.source)
+			if len(diagnostics) == 0 {
+				t.Fatalf("the arm's facts must not discharge the demand here")
+			}
+			if !checkDiagHas(diagnostics, test.want) {
+				t.Fatalf("want the unknown-fact diagnostic, got %v", diagnostics)
+			}
+		})
+	}
+}
+
 func TestEffectMatchCatchAllAndPartialTagRules(t *testing.T) {
 	_, diagnostics := checkSource(t, `error Stop {message: string}
 work : Effect<{}, (Stop), int> = err(Stop {message: "stop"})
