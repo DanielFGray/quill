@@ -93,6 +93,9 @@ bad : int = match pair {
 	if !hasDiagnostic(diagnostics, "tuple pattern", "S5") {
 		t.Fatalf("a pattern with more elements than the tuple type was accepted: %v", diagnostics)
 	}
+	if len(diagnostics) != 1 {
+		t.Fatalf("an arity mismatch cascaded into other errors: %v", diagnostics)
+	}
 
 	_, diagnostics = checkSource(t, `
 triple : (int, int, int) = (1, 2, 3)
@@ -102,6 +105,9 @@ bad : int = match triple {
 `)
 	if !hasDiagnostic(diagnostics, "tuple pattern", "S5") {
 		t.Fatalf("a pattern with fewer elements than the tuple type was accepted: %v", diagnostics)
+	}
+	if len(diagnostics) != 1 {
+		t.Fatalf("an arity mismatch cascaded into other errors: %v", diagnostics)
 	}
 }
 

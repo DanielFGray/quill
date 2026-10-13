@@ -112,6 +112,15 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 			c.report(pattern.Span, "tuple pattern",
 				"S5: a tuple pattern needs "+strconv.Itoa(len(elements))+" elements and this one has "+strconv.Itoa(len(pattern.Elements)),
 				nil, expected)
+			// Bind the positions both lengths share so the arm body's names
+			// still resolve and the arity error is the only diagnostic.
+			common := len(elements)
+			if len(pattern.Elements) < common {
+				common = len(pattern.Elements)
+			}
+			for i := 0; i < common; i++ {
+				c.bindMatchPattern(pattern.Elements[i], elements[i], child, bound)
+			}
 			return false
 		}
 		for i, part := range pattern.Elements {
