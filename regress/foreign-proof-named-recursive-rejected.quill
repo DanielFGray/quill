@@ -7,6 +7,6 @@
 -- diagnostic: a foreign function cannot produce a fact
 -- note: design.md#no-forged-facts. A recursive named result must expose a Proof field reached through its recursive case.
 
-type Link = | End | Next { rest: Link } | Evidence { p: Proof<0 <= 0>, rest: Link }
+type Link = End | Next { rest: Link } | Evidence { p: Proof<0 <= 0>, rest: Link }
 import foreign js global { makeLink : unit -> Link as "makeLink" }
 main = ok(())

@@ -12,7 +12,7 @@ func TestRefinedRecordCheckUnderNode(t *testing.T) {
 import "quill/prelude"
 type Range = { start: int, end: int } where r -> r.start < r.end
 
-type Out = | Result { ok: Option<Range>, bad: Option<Range> }
+type Out = Result { ok: Option<Range>, bad: Option<Range> }
 
 main = ok(Result {
   ok: Range.check({ start: 1, end: 4 }),
@@ -42,7 +42,7 @@ func TestRefinedCheckUnderNode(t *testing.T) {
 import "quill/prelude"
 type Port = int where p -> p >= 0 and p < 65536
 
-type Out = | Result { low: Option<Port>, high: Option<Port> }
+type Out = Result { low: Option<Port>, high: Option<Port> }
 
 main = ok(Result {
   low: Port.check(80),
@@ -73,7 +73,7 @@ x = (9007199254740991.0 + 2.0) - 9007199254740991.0
 b : float
 b = 9223372036854775807.0 + 1.0
 
-type Out = | Result { one: Option<One>, big: Option<Positive> }
+type Out = Result { one: Option<One>, big: Option<Positive> }
 
 main = ok(Result {
   one: One.check(x),
@@ -105,7 +105,7 @@ z = 9007199254740992.0 + (-9007199254740992.0 + -1.0)
 m : float
 m = 9007199254740991.0 * (9.0 * 3.0)
 
-type Out = | Result { z: Option<Zero>, m: Option<Product> }
+type Out = Result { z: Option<Zero>, m: Option<Product> }
 
 main = ok(Result {
   z: Zero.check(z),

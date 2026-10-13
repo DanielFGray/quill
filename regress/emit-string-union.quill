@@ -4,11 +4,11 @@
 -- feature: adt
 -- role: must-compile
 -- note: a type whose constructors are all nullary is a string-literal union (design.md#string-literal-unions); internal/emit TestDataProgramsRunUnderNode runs this file under node and reads the result as a JS consumer would.
-type Color = | Red | Green | Blue
+type Color = Red | Green | Blue
 
-type Paint = | Painted { color: Color, coats: int }
+type Paint = Painted { color: Color, coats: int }
 
-type Report = | Answers { named: string, after: Color, same: bool, different: bool, paint: Paint }
+type Report = Answers { named: string, after: Color, same: bool, different: bool, paint: Paint }
 
 name = c -> match c {
   Red -> "red",

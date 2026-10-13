@@ -10,10 +10,10 @@ import (
 // imports one nullary constructor of a mixed type still sees the tagged object.
 func TestConstructorNodesCarryTheirTypesRepresentation(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-pub type Color = | Red | Green
-pub type Maybe = | Nothing | Just { value: int }
+pub type Color = Red | Green
+pub type Maybe = Nothing | Just { value: int }
 pub error Clash { why: string, code: int }
-pub type Pairing = | Pair { second: int, first: int }
+pub type Pairing = Pair { second: int, first: int }
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { Red, Nothing, Just, Clash, Pair }
@@ -22,7 +22,7 @@ nothing = Nothing
 just = Just { value: 1 }
 clash = Clash { code: 2, why: "w" }
 pair = Pair { first: 1, second: 2 }
-type Tone = | Dim | Lit
+type Tone = Dim | Lit
 pick : Tone -> int
 pick = c -> match c { Dim -> 0, Lit -> 1 }
 `)

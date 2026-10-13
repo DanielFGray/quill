@@ -6,6 +6,6 @@
 -- role: must-reject
 -- diagnostic: unreachable arm
 
-type MatchToken = | TokenValue {value: bool}
-type MatchWrapper = | WrapItem {item: MatchToken}
+type MatchToken = TokenValue {value: bool}
+type MatchWrapper = WrapItem {item: MatchToken}
 value = match WrapItem {item: TokenValue {value: true}} { WrapItem {item: TokenValue {value: _}} -> 1, WrapItem {item: TokenValue {value: true}} -> 2 }

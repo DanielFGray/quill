@@ -3,7 +3,7 @@ pub type OrderedMap<a> =
   | MapEmpty
   | MapNode { left: OrderedMap<a>, key: int, value: a, right: OrderedMap<a>, height: int }
 
-pub type MapLookup<a> = | Missing | Found { value: a }
+pub type MapLookup<a> = Missing | Found { value: a }
 
 pub let rec lookup = (map, query) -> match map {
   MapEmpty -> Missing,
@@ -105,7 +105,7 @@ pub removeRoot = (left, right) -> match right {
   }
 }
 
-pub type MapMinimum<a> = | Minimum { key: int, value: a, rest: OrderedMap<a> }
+pub type MapMinimum<a> = Minimum { key: int, value: a, rest: OrderedMap<a> }
 
 -- The four arguments describe an existing root, so extraction has no missing case.
 pub let rec takeMinimum = (left, key, value, right) -> match left {

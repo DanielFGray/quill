@@ -4,7 +4,7 @@
 -- feature: modules
 -- role: must-compile
 -- note: Support module for the import-all-* cases. Its public names are the ones a brace-less import brings.
-pub type Color = | Red | Green
+pub type Color = Red | Green
 pub answer = 42
 pub name : Color -> string
 name = color -> match color {

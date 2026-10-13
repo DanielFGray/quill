@@ -10,7 +10,7 @@
 import "quill/prelude"
 
 type Port = int where p -> p >= 1 and p < 65536
-type Severity = | Debug | Info | Warn | Error
+type Severity = Debug | Info | Warn | Error
 
 error Denied { path: string }
 

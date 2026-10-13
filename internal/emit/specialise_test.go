@@ -24,7 +24,7 @@ func TestOperatorSpecialisation(t *testing.T) {
 type Vec2 = { x: int, y: int }
 implement Add<Vec2, Vec2, Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
 sum = (a, b) -> a + b
-type Out = | Result { atInt: int, atFloat: float, x: int }
+type Out = Result { atInt: int, atFloat: float, x: int }
 main = ok(Result { atInt: sum(2, 3), atFloat: sum(1.5, 2.5), x: sum(Vec2 { x: 2, y: 3 }, Vec2 { x: 5, y: 7 }).x })
 `, map[string]any{"atInt": float64(5), "atFloat": float64(4), "x": float64(7)}, []string{
 			"export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);",
@@ -39,7 +39,7 @@ implement Read<Box> { read = box -> box.value }
 add = (a, b) -> a + b
 inner = (a, b, box) -> let total = add(a, b) in { total, read: Read.read(box) }
 outer = (a, b, box) -> inner(a, b, box)
-type Out = | Result { total: int, read: int }
+type Out = Result { total: int, read: int }
 main = let answer = outer(2, 3, Box { value: 7 }) in ok(Result { total: answer.total, read: answer.read })
 `, map[string]any{"total": float64(5), "read": float64(7)}, []string{"export const add = (a, b) => a + b;", "outer($dict0, 2, 3,", ".read(box)"}},
 		{"recursive and comparisons", `
@@ -49,7 +49,7 @@ less = (a, b) -> a < b
 le = (a, b) -> a <= b
 greater = (a, b) -> a > b
 ge = (a, b) -> a >= b
-type Out = | Result { total: int, less: bool, le: bool, greater: bool, ge: bool }
+type Out = Result { total: int, less: bool, le: bool, greater: bool, ge: bool }
 main = ok(Result { total: repeat(4, 1), less: less(1, 2), le: le("a", "a"), greater: greater(2.5, 1.5), ge: ge(2, 2) })
 `, map[string]any{"total": float64(16), "less": true, "le": true, "greater": true, "ge": true}, []string{"export const repeat = (n, seed)", "export const less = (a, b) => a < b;", "export const le = (a, b) => a <= b;", "export const greater = (a, b) => a > b;", "export const ge = (a, b) => a >= b;"}},
 		{"public and escaping", `
@@ -58,7 +58,7 @@ apply = (f, a, b) -> f(a, b)
 forward = (a, b) -> sum(a, b)
 type Vec2 = { x: int, y: int }
 implement Add<Vec2, Vec2, Vec2> { add = (a, b) -> Vec2 { x: a.x + b.x, y: a.y + b.y } }
-type Out = | Result { total: int, vector: int }
+type Out = Result { total: int, vector: int }
 main = ok(Result { total: apply(sum, 2, 3), vector: forward(Vec2 { x: 1, y: 2 }, Vec2 { x: 3, y: 4 }).x })
 `, map[string]any{"total": float64(5), "vector": float64(4)}, []string{"export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);", "export const sum$int = (a, b) => a + b;", "apply(sum$int, 2, 3)", "sum($dictarg"}},
 		{"two substitutions before a kept dictionary", `
@@ -66,7 +66,7 @@ protocol Read<a> { read: a -> int }
 type Box = { value: int }
 implement Read<Box> { read = box -> box.value }
 calc = (a, b, box) -> { sum: a + b, product: a * b, read: Read.read(box) }
-type Out = | Result { sum: int, product: int, read: int }
+type Out = Result { sum: int, product: int, read: int }
 main = let value = calc(2, 3, Box { value: 7 }) in ok(Result { sum: value.sum, product: value.product, read: value.read })
 `, map[string]any{"sum": float64(5), "product": float64(6), "read": float64(7)}, []string{"calc($dict0, 2, 3,", ".read(box)"}},
 		{"explicit methods and method values", `
@@ -74,20 +74,20 @@ sum = (a, b) -> Add.add(a, b)
 less = (a, b) -> Ord.lt(a, b)
 append : Append<a> => (a, a) -> a = Append.append
 apply = (f, a, b) -> f(a, b)
-type Out = | Result { sum: int, less: bool, joined: string, length: int }
+type Out = Result { sum: int, less: bool, joined: string, length: int }
 main = ok(Result { sum: sum(2, 3), less: less(1, 2), joined: apply(append, "a", "b"), length: Array.length(append([1], [2])) })
 `, map[string]any{"sum": float64(5), "less": true, "joined": "ab", "length": float64(2)}, []string{"export const sum = (a, b) => a + b;", "export const less = (a, b) => a < b;", "=> [...$left, ...$right]"}},
 		{"shadowing and constrained escape", `
 sum = (a, b) -> a + b
 forward = (a, b) -> let f = sum in f(a, b)
 shadow = sum -> sum(2, 3)
-type Out = | Result { total: int, shadow: int }
+type Out = Result { total: int, shadow: int }
 main = ok(Result { total: forward(2, 3), shadow: shadow((a, b) -> a * b) })
 `, map[string]any{"total": float64(5), "shadow": float64(6)}, []string{"export const sum = (a, b) => a + b;", "export const shadow = (sum) => sum(2, 3);"}},
 		{"mutual recursion", `
 first = (n, seed) -> if n == 0 then seed + seed else second(n - 1, seed)
 second = (n, seed) -> if n == 0 then seed else first(n - 1, seed)
-type Out = | Result { total: int }
+type Out = Result { total: int }
 main = ok(Result { total: second(3, 5) })
 `, map[string]any{"total": float64(10)}, []string{"export const first = (n, seed)", "export const second = (n, seed)", "first(n - 1, seed)"}},
 		{"user dictionaries for every arithmetic operator", `
@@ -99,7 +99,7 @@ implement Div<Number, Number, Number> { div = (a, b) -> Number { value: a.value 
 implement Neg<Number> { neg = a -> Number { value: -a.value } }
 implement Append<Number> { append = (a, b) -> Number { value: a.value + b.value } }
 calculate = (a, b) -> { add: a + b, sub: a - b, mul: a * b, div: a / b, neg: -a, append: a ++ b }
-type Out = | Result { add: float, sub: float, mul: float, div: float, neg: float, append: float }
+type Out = Result { add: float, sub: float, mul: float, div: float, neg: float, append: float }
 main = let x = calculate(Number { value: 6.0 }, Number { value: 2.0 }) in ok(Result { add: x.add.value, sub: x.sub.value, mul: x.mul.value, div: x.div.value, neg: x.neg.value, append: x.append.value })
 `, map[string]any{"add": float64(8), "sub": float64(4), "mul": float64(12), "div": float64(3), "neg": float64(-6), "append": float64(8)}, []string{".add(a, b)", ".sub(a, b)", ".mul(a, b)", ".div(a, b)", ".neg(a)", ".append(a, b)"}},
 		{"all operators and arrays", `
@@ -108,7 +108,7 @@ mul = (a, b) -> a * b
 divide = (a, b) -> a / b
 negate = a -> -a
 append = (a, b) -> a ++ b
-type Out = | Result { sub: int, mul: float, divided: float, negated: int, joined: string, length: int }
+type Out = Result { sub: int, mul: float, divided: float, negated: int, joined: string, length: int }
 main = ok(Result { sub: sub(7, 2), mul: mul(1.5, 2.0), divided: divide(7.0, 2.0), negated: negate(3), joined: append("a", "b"), length: Array.length(append([1, 2], [3])) })
 `, map[string]any{"sub": float64(5), "mul": float64(3), "divided": float64(3.5), "negated": float64(-3), "joined": "ab", "length": float64(3)}, []string{"export const sub = (a, b) => a - b;", "export const mul = (a, b) => a * b;", "export const divide = (a, b) => a / b;", "export const negate = (a) => (-a);", "export const append$array = (a, b) => [...a, ...b];", "export const append$string = (a, b) => a + b;"}},
 	}
@@ -149,7 +149,7 @@ func TestImportedOperatorFunctionKeepsGenericDictionary(t *testing.T) {
 		t.Fatal(errors)
 	}
 	app, errors := syntax.Parse("app.quill", `import "lib.quill" { sum }
-type Out = | Result { total: int }
+type Out = Result { total: int }
 main = ok(Result { total: sum(2, 3) })`)
 	if len(errors) != 0 {
 		t.Fatal(errors)

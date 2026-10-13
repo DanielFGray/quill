@@ -16,8 +16,8 @@ import (
 // under node, so a leak is a SyntaxError and a wrong rename is a wrong value.
 func TestReservedWordBindingsEmitValidIdentifiers(t *testing.T) {
 	program := checkSource(t, "reserved.quill", `
-type Out = | Result { got: int }
-type Shape = | Circle { static: int } | Square { yield: int }
+type Out = Result { got: int }
+type Shape = Circle { static: int } | Square { yield: int }
 
 -- a function name and a parameter
 public = arguments -> arguments + 1

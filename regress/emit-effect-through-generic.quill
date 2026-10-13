@@ -5,7 +5,7 @@
 -- feature: emitter
 -- role: must-compile
 -- note: An unannotated generic carries an Effect description through unchanged under design.md#type-directed-emission's type-directed lowering. Before, the emitter's pure convention lifted the result and ran it one level early, so a description reached a do step already run.
-type CarriedBox = | Carried { got: int }
+type CarriedBox = Carried { got: int }
 service console : { log: string -> unit }
 service reader : { read: unit -> int }
 passThrough = value -> value

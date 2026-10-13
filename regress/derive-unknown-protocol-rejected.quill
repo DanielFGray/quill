@@ -8,4 +8,4 @@
 -- note: Only the prelude's Decode and Encode derive. Show is named but not derivable, so the clause is refused before the name is looked up.
 import "quill/prelude"
 
-type Flag = | On | Off derive (Show)
+type Flag = On | Off derive (Show)

@@ -400,7 +400,7 @@ func pathologicalBody(t *testing.T, size int) string {
 // pathological oracle, with returned states named at each operation.
 func purePathologicalBody(size int) string {
 	return fmt.Sprintf(`
-type FamilyResult = | FamilyValue { state: PUnifier, pass: bool }
+type FamilyResult = FamilyValue { state: PUnifier, pass: bool }
 let rec familyBranches = (depth, state, pass) ->
  if depth == 0 then
   let result = pUnifyAll(state, v("v"), sharedChain(60, tyInt)) in
@@ -511,9 +511,9 @@ func TestOrderedMapOperations(t *testing.T) {
 	}
 	source := string(library) + `
 type Entry = { key: int, value: int }
-type Operation = | Put { key: int, value: int } | Drop { key: int }
+type Operation = Put { key: int, value: int } | Drop { key: int }
 type Command = { operation: Operation, expected: Array<Entry> }
-type Bounds = | NoBound | Bound { value: int }
+type Bounds = NoBound | Bound { value: int }
 type Check = { valid: bool, height: int, count: int }
 type MapTestResult = { pass: bool, commands: int }
 nonnegative : (n: int) -> unit requires n >= 0

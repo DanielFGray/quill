@@ -9,7 +9,7 @@ import "quill/prelude"
 type Port = int where p -> p >= 0 and p < 65536
 type Name = string where s -> s != ""
 type Listener = { port: Port, name: Name } derive (Decode)
-type Hop = | End | Next { port: Port, rest: Hop } derive (Decode)
+type Hop = End | Next { port: Port, rest: Hop } derive (Decode)
 
 readListener : Unknown -> Result<DecodeError, Listener>
 readListener = u -> Decode.decode(u)

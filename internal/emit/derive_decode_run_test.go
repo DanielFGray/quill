@@ -9,15 +9,15 @@ import "testing"
 func TestDerivedDecodeRunsInNode(t *testing.T) {
 	js := emitSource(t, `import "quill/prelude"
 type Inner = { n: int, label: Option<string> } derive (Decode, Encode)
-type Shape = | Circle { radius: int } | Empty derive (Decode, Encode)
+type Shape = Circle { radius: int } | Empty derive (Decode, Encode)
 type Outer = { inner: Inner, tags: Array<Inner>, shape: Shape } derive (Decode, Encode)
-type List = | Nil | Cons { head: int, tail: List } derive (Decode, Encode)
-type Flag = | On | Off derive (Decode, Encode)
-type Stamp = | Fixed | Other
+type List = Nil | Cons { head: int, tail: List } derive (Decode, Encode)
+type Flag = On | Off derive (Decode, Encode)
+type Stamp = Fixed | Other
 implement Decode<Stamp> {
   decode = u -> Ok { value: Fixed }
 }
-type Refused = | Nope
+type Refused = Nope
 implement Decode<Refused> {
   decode = u -> Err { cause: DecodeFailed { failures: [FailedAt { path: "$", expected: "Refused", found: "other" }] } }
 }
@@ -154,7 +154,7 @@ func TestDerivedDecodeChecksANamedRefinementInNode(t *testing.T) {
 type Port = int where p -> p >= 0 and p < 65536
 type Name = string where s -> s != ""
 type Listener = { port: Port, name: Name } derive (Decode)
-type Hop = | End | Next { port: Port, rest: Hop } derive (Decode)
+type Hop = End | Next { port: Port, rest: Hop } derive (Decode)
 pub readListener : Unknown -> Result<DecodeError, Listener>
 readListener = u -> Decode.decode(u)
 pub readHop : Unknown -> Result<DecodeError, Hop>

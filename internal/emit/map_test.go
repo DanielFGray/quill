@@ -11,9 +11,9 @@ import (
 
 func TestMapDataEqualityUnderNode(t *testing.T) {
 	program := checkSource(t, "map.quill", `
-type Key = | KeyValue { label: string, cell: Ref<int> }
-type Names = | DataEqual | MapNew | MapOps
-type Out = | Result { before: int, after: int, absent: int, equal: bool, distinct: bool, present: bool, missing: bool, different: bool, ctorEqual: bool }
+type Key = KeyValue { label: string, cell: Ref<int> }
+type Names = DataEqual | MapNew | MapOps
+type Out = Result { before: int, after: int, absent: int, equal: bool, distinct: bool, present: bool, missing: bool, different: bool, ctorEqual: bool }
 cell = Ref.new(1)
 left = KeyValue { label: "a", cell: cell }
 equal = KeyValue { cell: cell, label: "a" }

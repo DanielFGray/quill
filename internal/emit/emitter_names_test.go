@@ -22,7 +22,7 @@ func TestEmitterChosenNamesCannotCollideWithMatchBindings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			program := checkSource(t, "emitter-name.quill", `
 import "quill/prelude"
-type Out = | Result { got: int }
+type Out = Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: `+name+` } -> `+name+` }
 main = ok(Result { got: unwrap(Some { value: 7 }) })
 `)
@@ -36,7 +36,7 @@ main = ok(Result { got: unwrap(Some { value: 7 }) })
 	t.Run("Some { value: v } returns ok:true with got:7", func(t *testing.T) {
 		program := checkSource(t, "emitter-v-reproduction.quill", `
 import "quill/prelude"
-type Out = | Result { got: int }
+type Out = Result { got: int }
 unwrap = opt -> match opt { None -> -1, Some { value: v } -> v }
 main = ok(Result { got: unwrap(Some { value: 7 }) })
 `)
@@ -51,7 +51,7 @@ main = ok(Result { got: unwrap(Some { value: 7 }) })
 error Oops { value: int }
 work : Effect<{}, (Oops), int>
 work = err(Oops { value: 7 })
-type Out = | Result { got: int }
+type Out = Result { got: int }
 main = match work {
   Oops { value: err } -> ok(Result { got: err })
 }
@@ -68,8 +68,8 @@ main = match work {
 // use the same source name.
 func TestNestedMatchScrutineeKeepsOuterPatternBinding(t *testing.T) {
 	program := checkSource(t, "nested-match-shadow.quill", `
-type Probe = | ProbeValue { value: int }
-type Result = | ResultValue { got: int }
+type Probe = ProbeValue { value: int }
+type Result = ResultValue { got: int }
 first = ProbeValue { value: 7 }
 same = value -> ProbeValue { value: value }
 main = ok(ResultValue { got: match first {
@@ -94,7 +94,7 @@ main = ok(ResultValue { got: match first {
 // inventing a name in a scope the source did not choose.
 func TestHoistedLetBindingsCannotCollideWithTopLevelBindings(t *testing.T) {
 	program := checkSource(t, "hoist-collision.quill", `
-type Out = | Result { got: int }
+type Out = Result { got: int }
 double = n -> n + n
 first : int = double(let shared = 4 in shared)
 shared : int = 99

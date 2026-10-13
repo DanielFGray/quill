@@ -6,6 +6,6 @@
 -- feature: protocols
 -- role: must-reject
 protocol P<a> { get: a -> int }
-type Box<a> = | MkBox { value: a }
+type Box<a> = MkBox { value: a }
 implement P<Box<a>> { get = x -> 1 }
 implement P<Box<a>> { get = x -> 2 }

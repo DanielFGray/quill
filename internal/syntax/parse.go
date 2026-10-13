@@ -859,7 +859,7 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		}
 		return declared, nil
 	}
-	if p.token().Kind != Pipe && !(p.token().Kind == UpperName && p.peek(1).Kind == LBrace) {
+	if p.token().Kind != Pipe && !(p.token().Kind == UpperName && p.peek(1).Kind != Where && p.peek(1).Kind != Less) {
 		// A refined type declaration: `type Port = int where p -> p >= 0`. The
 		// base is a simple type read here, and the binder and predicate follow
 		// the `where`; this is the only place `where` stands (P14, P23a). A bare
@@ -893,9 +893,11 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 		}
 		return nil, p.fail("P14 TypeDecl", "a type declaration is a record, a constructor list, or a refined type")
 	}
-	// A constructor list may omit its first pipe only when that constructor has
-	// named fields. An application uses `<`, while an inline record starts with
-	// `{`, so `UpperName {` needs one token of lookahead to distinguish it.
+	// A constructor list may omit its first pipe whether that constructor is
+	// fieldless or has named fields. An UpperName followed by `where` or `<` is a
+	// refined type's nominal base (`type Port = int where ...`, `type W = Box<a>
+	// where ...`); a constructor never takes type arguments and never follows
+	// `where`, so those two lookahead tokens keep the refined base out.
 	omittedPipe := p.token().Kind != Pipe
 	if !omittedPipe {
 		p.pos++

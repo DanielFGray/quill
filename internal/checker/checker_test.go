@@ -87,27 +87,27 @@ func TestStaticRules(t *testing.T) {
 		name, source, rule string
 		wantError          bool
 	}{
-		{"S3 accepts ADT match", "type T = | A\nx = match A { A -> 1 }", "S3", false},
+		{"S3 accepts ADT match", "type T = A\nx = match A { A -> 1 }", "S3", false},
 		{"S5 rejects a constructor pattern on int", "x : int = 1\ny = match x { A -> 1 }", "S5", true},
-		{"S5 accepts matching constructor", "type T = | A | B\nx : T = A\ny = match x { A -> 1, B -> 2 }", "S5", false},
-		{"S5 rejects unrelated constructor", "type T = | A\ntype U = | B\nx : T = A\ny = match x { B -> 1 }", "S5", true},
-		{"S7 accepts distinct declarations", "type T = | A\nx = A", "S7", false},
-		{"S7 rejects duplicate constructor", "type T = | A\ntype U = | A", "S7", true},
-		{"S8 accepts single constructor field", "type BoxType = | Box { value: int }\nbox = Box { value: 3 }\nvalue = box.value", "S8", false},
+		{"S5 accepts matching constructor", "type T = A | B\nx : T = A\ny = match x { A -> 1, B -> 2 }", "S5", false},
+		{"S5 rejects unrelated constructor", "type T = A\ntype U = | B\nx : T = A\ny = match x { B -> 1 }", "S5", true},
+		{"S7 accepts distinct declarations", "type T = A\nx = A", "S7", false},
+		{"S7 rejects duplicate constructor", "type T = A\ntype U = | A", "S7", true},
+		{"S8 accepts single constructor field", "type BoxType = Box { value: int }\nbox = Box { value: 3 }\nvalue = box.value", "S8", false},
 		{"S8 accepts record argument field", "get : { value: int } -> int\nget = record -> record.value", "S8", false},
-		{"S8 rejects multi constructor field", "type T = | A { value: int } | B\nget : T -> int = t -> t.value", "S8", true},
+		{"S8 rejects multi constructor field", "type T = A { value: int } | B\nget : T -> int = t -> t.value", "S8", true},
 		{"S9 accepts one service", "service network : { send: string -> int }", "S9", false},
 		{"S9 accepts multiple methods in a surface", "service network : { send: string -> int, receive: bytes -> int }", "S9", false},
 		{"S7 rejects duplicate service names", "service network : { send: string -> int }\nservice network : { receive: bytes -> int }", "S7", true},
 		{"S7 rejects a value with a service name", "service network : { send: string -> int }\nnetwork = 1", "S7", true},
-		{"S11 accepts declared application", "type Box<a> = | Wrap { value: a }\nx : Box<int> = Wrap { value: 1 }", "S11", false},
+		{"S11 accepts declared application", "type Box<a> = Wrap { value: a }\nx : Box<int> = Wrap { value: 1 }", "S11", false},
 		{"S11 rejects undeclared application", "x : Missing<int> = 1", "S11", true},
-		{"S11 rejects wrong arity", "type Box<a> = | Wrap { value: a }\nx : Box<int,string> = Wrap { value: 1 }", "S11", true},
-		{"S12 accepts distinct labels", "type T = | Pair { left: int, right: string }", "S12", false},
+		{"S11 rejects wrong arity", "type Box<a> = Wrap { value: a }\nx : Box<int,string> = Wrap { value: 1 }", "S11", true},
+		{"S12 accepts distinct labels", "type T = Pair { left: int, right: string }", "S12", false},
 		{"S12 rejects duplicate labels", "x : { value: int, value: string } = 1", "S12", true},
 		{"S12 rejects duplicate union labels", "error A {}\nerror B {}\nx : (A | A) -> int", "S12", true},
-		{"S12 accepts distinct parameters", "type Pair<a,b> = | MkPair { left: a, right: b }", "S12", false},
-		{"S12 rejects duplicate parameters", "type Pair<a,a> = | MkPair { left: a }", "S12", true},
+		{"S12 accepts distinct parameters", "type Pair<a,b> = MkPair { left: a, right: b }", "S12", false},
+		{"S12 rejects duplicate parameters", "type Pair<a,a> = MkPair { left: a }", "S12", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,7 +191,7 @@ let rec isOdd = n -> if n == 0 then 0 else isEven(n - 1)
 }
 
 func TestGenericConstructorSubstitution(t *testing.T) {
-	source := "type Chain<a> = | End | Link { head: a, tail: Chain<a> }\nfirst : Chain<int> -> int\nfirst = xs -> match xs { End -> 0, Link { head: h } -> h }\nvalue : Chain<int> = Link { head: 7, tail: End }"
+	source := "type Chain<a> = End | Link { head: a, tail: Chain<a> }\nfirst : Chain<int> -> int\nfirst = xs -> match xs { End -> 0, Link { head: h } -> h }\nvalue : Chain<int> = Link { head: 7, tail: End }"
 	_, diagnostics := checkSource(t, source)
 	if len(diagnostics) > 0 {
 		t.Fatalf("generic constructor parameters were not specialized: %v", diagnostics)
@@ -630,11 +630,11 @@ func TestCoreNameShadowingMatchesHead(t *testing.T) {
 		{"err", "err = x -> x\nvalue = ok(1)", "value = let err = x -> x in ok(1)", "", ""},
 		{"proof", "proof = x -> x\nvalue = ok(1)", "value = let proof = x -> x in ok(1)", "S7: duplicate declaration", ""},
 		{"acquireRelease", "acquireRelease = x -> x\nvalue = err(1)", "value = let acquireRelease = x -> x in ok(1)", "", ""},
-		{"Array", "type Array = | ArrayValue\nvalue = ok(1)", "value = let array = x -> x in ok(1)", "S7: duplicate declaration", ""},
-		{"Map", "type Map = | MapValue\nvalue = ok(1)", "value = let map = x -> x in ok(1)", "S7: duplicate declaration", ""},
-		{"Ref", "type Ref = | RefValue\nvalue = ok(1)", "value = let ref = x -> x in ok(1)", "S7: duplicate declaration", ""},
-		{"Seq", "type Seq = | SeqValue\nvalue = ok(1)", "value = let seq = x -> x in ok(1)", "S7: duplicate declaration", ""},
-		{"Exit", "type Exit = | ExitValue\nvalue = ok(1)", "value = let exit = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Array", "type Array = ArrayValue\nvalue = ok(1)", "value = let array = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Map", "type Map = MapValue\nvalue = ok(1)", "value = let map = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Ref", "type Ref = RefValue\nvalue = ok(1)", "value = let ref = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Seq", "type Seq = SeqValue\nvalue = ok(1)", "value = let seq = x -> x in ok(1)", "S7: duplicate declaration", ""},
+		{"Exit", "type Exit = ExitValue\nvalue = ok(1)", "value = let exit = x -> x in ok(1)", "S7: duplicate declaration", ""},
 		{"true", "true = 1\nvalue = ok(1)", "value = let truth = x -> x in ok(1)", "P12", ""},
 		{"false", "false = 1\nvalue = ok(1)", "value = let falsity = x -> x in ok(1)", "P12", ""},
 	}
@@ -711,21 +711,21 @@ func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
 	}{
 		{
 			name: "nested declared type",
-			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
-				"type Wrapper<e> = | W { handler: Handler<e> }\n" +
+			source: "type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
+				"type Wrapper<e> = W { handler: Handler<e> }\n" +
 				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
 				"main = ok(())",
 		},
 		{
 			name: "declaration order",
-			source: "type Wrapper<e> = | W { handler: Handler<e> }\n" +
-				"type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
+			source: "type Wrapper<e> = W { handler: Handler<e> }\n" +
+				"type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
 				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
 				"main = ok(())",
 		},
 		{
 			name: "value type for row parameter",
-			source: "type Handler<e> = | H { run: Effect<{}, e, unit> }\n" +
+			source: "type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
 				"wrong : Handler<int> = H { run: ok(()) }\n" +
 				"main = ok(())",
 			wantErr: "kind mismatch",

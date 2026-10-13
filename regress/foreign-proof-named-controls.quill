@@ -6,7 +6,7 @@
 -- role: must-compile
 -- note: Ordinary recursive results and Proof-bearing inputs are valid; the foreign member does not produce the input.
 
-type Link = | End | Next { rest: Link }
+type Link = End | Next { rest: Link }
 import foreign js global {
   makeLink : unit -> Link as "makeLink",
   consumeProof : Proof<0 <= 0> -> unit as "consumeProof"

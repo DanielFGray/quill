@@ -387,7 +387,7 @@ main = ok(())
 `); len(diagnostics) != 0 {
 		t.Fatalf("a member signature naming Unknown was rejected: %v", diagnostics)
 	}
-	_, diagnostics := checkSource(t, "type Unknown = | A | B\nmain = ok(A)")
+	_, diagnostics := checkSource(t, "type Unknown = A | B\nmain = ok(A)")
 	if !hasDiagnostic(diagnostics, "Unknown", "S7") {
 		t.Fatalf("declaring Unknown was not a duplicate: %v", diagnostics)
 	}

@@ -171,7 +171,7 @@ pub say : Array<int> -> string = xs -> match xs {
 // is read as covering nothing.
 func TestMatchOnAnImportedADTReadsItsCasesFromTheExport(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-pub type Maybe<a> = | Nothing | Just { value: a }
+pub type Maybe<a> = Nothing | Just { value: a }
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { Maybe, Nothing, Just }
@@ -205,7 +205,7 @@ func TestFileWithoutImportsStillChecks(t *testing.T) {
 func TestPublicProtocolAndImplementationCrossModule(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
 pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-pub type Box<a> = | MkBox{ value: a }
+pub type Box<a> = MkBox{ value: a }
 implement Functor<Box> { map = (f, xs) -> xs }
 `)
 	app := parseModule(t, "app.quill", `
@@ -233,7 +233,7 @@ func TestProtocolImplementationOrphanAndGlobalCoherence(t *testing.T) {
 pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 `)
 	typesModule := parseModule(t, "types.quill", `
-pub type Box<a> = | MkBox{ value: a }
+pub type Box<a> = MkBox{ value: a }
 `)
 	instance := func(path string) *syntax.File {
 		return parseModule(t, path, `

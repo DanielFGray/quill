@@ -14,7 +14,7 @@ import "./entry.quill" { Entry, IsoDate, Path, Property, within, state, locate, 
 import "./commands.quill" { agenda }
 
 -- Which list is up.
-pub type Mode = | List | Agenda
+pub type Mode = List | Agenda
 
 -- One row of a list screen over tree t: the entry it points at, and its text without the
 -- selection marker. Every row points at an entry; there are no headers.

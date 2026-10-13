@@ -41,7 +41,7 @@ wrapped = (x, y) -> Eq.eq(Some { value: x }, Some { value: y })`)
 
 func TestImplementationContextIsMethodDictionaryParameter(t *testing.T) {
 	file := parseModule(t, "body-context.quill", `protocol Eq<a> { eq: (a, a) -> bool }
-type Box<a> = | MkBox { value: a }
+type Box<a> = MkBox { value: a }
 implement Eq<a> => Eq<Box<a>> { eq = (x, y) -> Eq.eq(x.value, y.value) }`)
 	program, diagnostics := Check(file)
 	if len(diagnostics) != 0 {

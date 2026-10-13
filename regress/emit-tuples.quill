@@ -5,8 +5,8 @@
 -- role: must-compile
 -- note: A tuple value emits as an array literal and a match on a pair reads by index.
 
-type Cell = | Empty | Filled
-type Move = | Press | Release
+type Cell = Empty | Filled
+type Move = Press | Release
 
 step : (Cell, Move) -> Cell
 step = (cell, move) -> match (cell, move) {

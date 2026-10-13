@@ -6,7 +6,7 @@
 -- note: Value positions keep Effect descriptions; selecting and reusing them runs each time.
 service left : { find: unit -> int }
 service observer : { snapshot: string -> unit }
-type JobBox = | Job { job: Effect<{ left: { find: unit -> int } }, never, int> }
+type JobBox = Job { job: Effect<{ left: { find: unit -> int } }, never, int> }
 extract = wrapper -> match wrapper { Job { job: task } -> task }
 identity : Effect<r, e, a> -> Effect<r, e, a>
 identity = value -> value

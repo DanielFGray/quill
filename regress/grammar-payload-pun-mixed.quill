@@ -4,7 +4,7 @@
 -- feature: adt-construction
 -- role: must-compile
 -- note: a pun and a spelled-out field may share one payload and one pattern
-type Shape = | Rect { width: float, height: float }
+type Shape = Rect { width: float, height: float }
 tall : (width: float) -> Shape
 tall = width -> Rect { width, height: width * 2.0 }
 height : (shape: Shape) -> float

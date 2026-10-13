@@ -7,6 +7,6 @@
 -- diagnostic: non-exhaustive match
 -- note: Nested constructor patterns leave the other token and wrapper cases uncovered.
 
-type MatchToken = | TokenValue {value: bool} | OtherToken
-type MatchWrapper = | WrapItem {item: MatchToken} | EmptyWrapper
+type MatchToken = TokenValue {value: bool} | OtherToken
+type MatchWrapper = WrapItem {item: MatchToken} | EmptyWrapper
 value = match WrapItem {item: TokenValue {value: true}} { WrapItem {item: TokenValue {value: true}} -> 1 }

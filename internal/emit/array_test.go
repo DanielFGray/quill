@@ -12,7 +12,7 @@ import (
 
 func TestArraySpreadUnderNode(t *testing.T) {
 	program := checkSource(t, "array-spread.quill", `
-type Out = | SpreadResult { copy: Array<int>, prepend: Array<int>, append: Array<int>, concat: Array<int> }
+type Out = SpreadResult { copy: Array<int>, prepend: Array<int>, append: Array<int>, concat: Array<int> }
 main = ok(SpreadResult {
   copy: [...[2, 3]],
   prepend: [1, ...[2, 3]],
@@ -57,7 +57,7 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 func TestArrayLiteralsPatternsAndFunctionsUnderNode(t *testing.T) {
 	program := checkSource(t, "array.quill", `
 import "quill/prelude"
-type Out = | Result { literal: int, empty: int, mapped: Array<int>, length: int,
+type Out = Result { literal: int, empty: int, mapped: Array<int>, length: int,
   first: Option<int>, past: Option<int>, negative: Option<int>, head: Option<int>, headEmpty: Option<int>,
   shape: string, fixed: string, nested: int, tail: Array<int> }
 shape = xs -> match xs { [] -> "empty", [x] -> "one", [x, y, ...rest] -> "many" }
@@ -128,7 +128,7 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 func TestArrayFoldUnderNode(t *testing.T) {
 	program := checkSource(t, "array-fold.quill", `
 import foreign js global { range : int -> Array<int> }
-type Out = | Result { count: int, sum: int, joined: string, mapped: int }
+type Out = Result { count: int, sum: int, joined: string, mapped: int }
 count : int -> int = n -> Array.fold(range(n), 0, (a, x) -> a + 1)
 sum : int -> int = n -> Array.fold(range(n), 0, (a, x) -> a + x)
 joined : int -> string = n -> Array.fold(range(n), "", (a, x) -> a ++ "x")
@@ -187,8 +187,8 @@ func repeatX(n int) string {
 func TestArrayElementArmsAreSkippedWhenTheTagDiffers(t *testing.T) {
 	program := checkSource(t, "array-elements.quill", `
 import "quill/prelude"
-type Colour = | Red | Green
-type Out = | Result { some: int, none: int, two: int, empty: int, flag: int, inner: int, colour: string, red: string }
+type Colour = Red | Green
+type Out = Result { some: int, none: int, two: int, empty: int, flag: int, inner: int, colour: string, red: string }
 pick : Array<Option<int>> -> int = xs -> match xs {
   [] -> 0,
   [None] -> 1,

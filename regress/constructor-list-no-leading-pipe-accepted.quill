@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: algebraic-data-types
 -- role: must-compile
--- note: A constructor list may omit the first pipe when its first constructor has fields.
+-- note: A constructor list may omit the first pipe, whether its first constructor is fieldless or has named fields.
 
 type Out = Result { low: int, high: int } | Empty | Missing
 

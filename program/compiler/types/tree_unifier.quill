@@ -1,24 +1,24 @@
 -- Tree-backed experimental unifier. All variable state is a returned immutable value.
 -- Type inputs retain the shipped graph representation for identical fixtures.
 -- No input graph cell is changed by this module.
-type PCell = | PCellValue {
+type PCell = PCellValue {
   id: int, name: string, row: bool, level: int, lacks: Array<string>, bound: OptionType
 }
-type PNames = | PNoNames | PName { name: string, id: int, rest: PNames }
-type PCells = | PCellIndex { entries: OrderedMap<PCell>, names: PNames }
-type PUnifier = | PState { cells: PCells, links: OrderedMap<int>, count: int, supply: int }
-type PResult = | PDone { state: PUnifier, failure: UnifyErr }
-type PTransaction = | PTransactionValue { state: PUnifier, failure: UnifyErr, left: Type, right: Type }
-type PFound = | PMissing | PPresent { cell: PCell }
-type PKeys = | PNoKeys | PKey { key: NodeKey, rest: PKeys }
-type PPairs = | PNoPairs | PPair { left: NodeKey, right: NodeKey, rest: PPairs }
-type PWalk = | PWalkDone { state: PUnifier, failure: UnifyErr, keys: PKeys }
-type PUnifyStep = | PUnified { state: PUnifier, failure: UnifyErr, pairs: PPairs }
-type PResolved = | PResolvedValue { typ: Type, memo: PMemo }
-type PMemo = | PNoMemo | PMemoEntry { key: NodeKey, typ: Type, rest: PMemo }
-type PResolvedArgs = | PArgsValue { args: Array<Type>, memo: PMemo }
-type PFresh = | PFreshValue { state: PUnifier, typ: Type }
-type PRowMerge = | PRowMerged { state: PUnifier, failure: UnifyErr, left: Array<Entry>, right: Array<Entry>, pairs: PPairs }
+type PNames = PNoNames | PName { name: string, id: int, rest: PNames }
+type PCells = PCellIndex { entries: OrderedMap<PCell>, names: PNames }
+type PUnifier = PState { cells: PCells, links: OrderedMap<int>, count: int, supply: int }
+type PResult = PDone { state: PUnifier, failure: UnifyErr }
+type PTransaction = PTransactionValue { state: PUnifier, failure: UnifyErr, left: Type, right: Type }
+type PFound = PMissing | PPresent { cell: PCell }
+type PKeys = PNoKeys | PKey { key: NodeKey, rest: PKeys }
+type PPairs = PNoPairs | PPair { left: NodeKey, right: NodeKey, rest: PPairs }
+type PWalk = PWalkDone { state: PUnifier, failure: UnifyErr, keys: PKeys }
+type PUnifyStep = PUnified { state: PUnifier, failure: UnifyErr, pairs: PPairs }
+type PResolved = PResolvedValue { typ: Type, memo: PMemo }
+type PMemo = PNoMemo | PMemoEntry { key: NodeKey, typ: Type, rest: PMemo }
+type PResolvedArgs = PArgsValue { args: Array<Type>, memo: PMemo }
+type PFresh = PFreshValue { state: PUnifier, typ: Type }
+type PRowMerge = PRowMerged { state: PUnifier, failure: UnifyErr, left: Array<Entry>, right: Array<Entry>, pairs: PPairs }
 
 pMake = ignored -> PState { cells: PCellIndex { entries: MapEmpty, names: PNoNames }, links: MapEmpty, count: 0, supply: 0 }
 pError = (state, reason) -> PDone { state, failure: mismatch(reason) }
@@ -58,7 +58,7 @@ pByName = (cells, name) -> match cells {
   PIdFound { id } -> pById(cells, id)
  }
 }
-type PIdLookup = | PIdMissing | PIdFound { id: int }
+type PIdLookup = PIdMissing | PIdFound { id: int }
 let rec pNameId = (names, name) -> match names {
  PNoNames -> PIdMissing,
  PName { name: n, id, rest } -> if n == name then PIdFound { id } else pNameId(rest, name)
@@ -450,7 +450,7 @@ pGrowSecond = (state, leftTail, rightTail, entries, notation, pairs) -> match pG
   Mismatch { reason, path } -> PUnified { state: next, failure, pairs: completed }
  }
 }
-type PGrowResult = | PGrowth { state: PUnifier, tail: Type, failure: UnifyErr, pairs: PPairs }
+type PGrowResult = PGrowth { state: PUnifier, tail: Type, failure: UnifyErr, pairs: PPairs }
 pGrow = (state, tail, entries, notation, pairs) -> if arrayLen(entries) == 0 then PGrowth { state, tail, failure: Ok, pairs }
  else match pFreshRow(state, unionLabels(tailLacks(tail), labelsOf(entries))) {
   PFreshValue { state: next, typ: fresh } -> match pUnify(next, tail, joinRow(notation, entries, fresh), pairs) {

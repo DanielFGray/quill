@@ -6,4 +6,4 @@
 -- feature: integer-literals
 -- role: must-reject
 
-type Box = | Carried { proof: Proof<0 <= 9007199254740992> }
+type Box = Carried { proof: Proof<0 <= 9007199254740992> }

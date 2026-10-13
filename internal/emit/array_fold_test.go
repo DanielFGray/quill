@@ -16,7 +16,7 @@ import (
 func TestArrayFoldAcrossAccumulatorsUnderNode(t *testing.T) {
 	program := checkSource(t, "array-fold.quill", `
 import foreign js global { range : int -> Array<int> }
-type Out = | Result { sum: int, joined: string, count: int, empty: int, mapped: int, long: int }
+type Out = Result { sum: int, joined: string, count: int, empty: int, mapped: int, long: int }
 small = [1, 2, 3]
 long = range(200000)
 add : (int, int) -> int = (a, x) -> a + x

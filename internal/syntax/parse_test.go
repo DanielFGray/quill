@@ -767,7 +767,7 @@ func TestBindingFormsAreDistinguishedByFormNotByReference(t *testing.T) {
 // The blocker design.md#type-parameters removes: a type declaration that takes a parameter, and an
 // application of it. A typed wrapper is the smallest source shape that needs it.
 func TestParametricTypeDeclaration(t *testing.T) {
-	source := `type Box<a> = | Box { value: a }
+	source := `type Box<a> = Box { value: a }
 first : Box<int> = Box { value: 1 }`
 	file, diagnostics := syntax.Parse("box.quill", source)
 	if len(diagnostics) != 0 {
@@ -836,8 +836,8 @@ func TestConstructorListMayOmitLeadingPipe(t *testing.T) {
 	if got, want := describeFile(withoutPipe), describeFile(withPipe); got != want {
 		t.Fatalf("declarations differ:\nwithout pipe: %s\nwith pipe:    %s", got, want)
 	}
-	if _, diagnostics := syntax.Parse("fieldless.quill", "type X = A"); len(diagnostics) == 0 {
-		t.Fatal("a fieldless first constructor without a leading pipe was accepted")
+	if _, diagnostics := syntax.Parse("fieldless.quill", "type X = A"); len(diagnostics) != 0 {
+		t.Fatalf("a fieldless first constructor without a leading pipe failed to parse: %v", diagnostics)
 	}
 	if _, diagnostics := syntax.Parse("fieldless.quill", "type X = | A"); len(diagnostics) != 0 {
 		t.Fatalf("a fieldless constructor with a leading pipe failed to parse: %v", diagnostics)
@@ -880,7 +880,7 @@ func TestConstructorFieldsCannotHaveRefinementClause(t *testing.T) {
 // checker error. These assertions are the regression guard for that.
 func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 	file, diagnostics := syntax.Parse("apply.quill",
-		"type Box<a> = | Box { value: a }\ntype Pair<x, y> = | Both\nbox : Box<int>\npair : Pair<int, string>")
+		"type Box<a> = Box { value: a }\ntype Pair<x, y> = | Both\nbox : Box<int>\npair : Pair<int, string>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -914,7 +914,7 @@ func TestAppliedTypeCarriesItsDeclaredConstructor(t *testing.T) {
 
 	// A DECLARED nullary type keeps its declared arity, so applying it to an
 	// argument is a real arity error rather than a synthesised constructor.
-	colour, diagnostics := syntax.Parse("nullary.quill", "type Color = | Red\nc : Color<int>")
+	colour, diagnostics := syntax.Parse("nullary.quill", "type Color = Red\nc : Color<int>")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -1174,7 +1174,7 @@ func TestNestingTypes(t *testing.T) {
 // depth guard. A type APPLICATION nests, through P24 into P20, and that is the
 // case worth covering: `Array<Array<Array<a>>>` is a type a user can write.
 func TestNestingApplications(t *testing.T) {
-	deep := "type L<a> = | Leaf\nx: L" + strings.Repeat("<L", 5000) + "<a>" + strings.Repeat(">", 5000)
+	deep := "type L<a> = Leaf\nx: L" + strings.Repeat("<L", 5000) + "<a>" + strings.Repeat(">", 5000)
 	file, diagnostics := syntax.Parse("nest.quill", deep)
 	if len(diagnostics) != 0 {
 		t.Fatalf("5000 nested applications: %v", diagnostics)
@@ -1195,7 +1195,7 @@ func TestNestingApplications(t *testing.T) {
 	if depth != 5000 {
 		t.Fatalf("walked %d nested applications, want 5000", depth)
 	}
-	excess := "type L<a> = | Leaf\nx: L" + strings.Repeat("<L", 10000) + "<a>" + strings.Repeat(">", 10000)
+	excess := "type L<a> = Leaf\nx: L" + strings.Repeat("<L", 10000) + "<a>" + strings.Repeat(">", 10000)
 	_, diagnostics = syntax.Parse("excess.quill", excess)
 	if len(diagnostics) != 1 || diagnostics[0].Production != "P20 Type" {
 		t.Fatalf("excess application nesting did not report a normal diagnostic: count=%d", len(diagnostics))
@@ -1207,7 +1207,7 @@ func TestNestingApplications(t *testing.T) {
 	for i := range names {
 		names[i] = "p" + strconv.Itoa(i)
 	}
-	wide := "type Wide<" + strings.Join(names, ",") + "> = | Leaf\nx: Wide<" + strings.Join(names, ",") + ">"
+	wide := "type Wide<" + strings.Join(names, ",") + "> = Leaf\nx: Wide<" + strings.Join(names, ",") + ">"
 	file, diagnostics = syntax.Parse("wide.quill", wide)
 	if len(diagnostics) != 0 {
 		t.Fatalf("2000 declared parameters: %v", diagnostics)

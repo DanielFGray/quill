@@ -6,6 +6,6 @@
 -- role: must-reject
 -- diagnostic: kind mismatch
 -- note: Constructor arity and declared row kinds are enforced through kind unification.
-type Stack<a> = | Empty | Push { top: a, below: Stack<a> }
+type Stack<a> = Empty | Push { top: a, below: Stack<a> }
 tooMany : Stack<int, int>
 wrongRow : Effect<int, never, int>

@@ -6,7 +6,7 @@
 -- note: Result, DecodeError, Decode and Encode are prelude declarations (design.md#prelude-module); an implementation can be written by hand before the derive clause exists
 import "quill/prelude"
 
-type Flag = | On | Off
+type Flag = On | Off
 implement Decode<Flag> {
   decode = u -> Err { cause: DecodeFailed { failures: [FailedAt { path: "$", expected: "Flag", found: "other" }] } }
 }

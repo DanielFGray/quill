@@ -4,4 +4,4 @@
 -- feature: modules
 -- role: must-compile
 -- note: Support module for modules-import-type-by-name.
-pub type Color = | Red | Green
+pub type Color = Red | Green

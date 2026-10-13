@@ -65,7 +65,7 @@ implement P<{ read: int }> { use = x -> x }`,
 			name: "missing superclass implementation",
 			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
 protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
-type Box<a> = | MkBox{ value: a }
+type Box<a> = MkBox{ value: a }
 implement Monad<Box> { flatMap = (f, xs) -> xs }`,
 			diagnostic: "missing superclass implementation Functor",
 		},
@@ -138,7 +138,7 @@ forwarded = xs -> mapped(xs)`
 func TestImplementationMethodGetsDictionaryForConstrainedAlias(t *testing.T) {
 	source := `protocol Functor<f> { map: (a -> b, f<a>) -> f<b> }
 map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
-type Tree<a> = | Tip { value: a } | Fork { left: Tree<a>, right: Tree<a> }
+type Tree<a> = Tip { value: a } | Fork { left: Tree<a>, right: Tree<a> }
 implement Functor<Tree> {
   map = (f, tree) -> match tree {
     Tip { value: value } -> Tip { value: f(value) },
@@ -295,7 +295,7 @@ mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 
 func TestConcreteQualifiedUseResolvesItsImplementation(t *testing.T) {
 	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-type Box<a> = | MkBox{ value: a }
+type Box<a> = MkBox{ value: a }
 implement Functor<Box> { map = (f, xs) -> xs }
 id = x -> x
 result = Functor.map(id, MkBox{value: 1})`

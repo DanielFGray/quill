@@ -385,7 +385,7 @@ tail and `f` is one more case.
 
 ### Type declarations take type parameters
 
-`type Stack<a> = | Empty | Push {...}`. Parameters are rigid in constructor field types.
+`type Stack<a> = Empty | Push {...}`. Parameters are rigid in constructor field types.
 Quill has both declared type parameters and inferred let-polymorphism, as Standard ML
 and Haskell do. A reserved
 applied type carries its declared arity to the parser.
@@ -395,13 +395,12 @@ applied type carries its declared arity to the parser.
 ### A constructor list may omit its first pipe
 
 `type X = A { a: int } | B | C` declares the same constructor list as
-`type X = | A { a: int } | B | C`. The first pipe is optional when the first
-constructor has named fields. Later constructors still need `|` separators.
-A fieldless first constructor still needs `|`, and positional payloads remain
-unsupported. `UpperName {` cannot start a type expression: applications use
-`<`, and inline record types start with `{`. The parser uses one token of
-lookahead to identify the constructor. Empty named fields, as in `A {}`, parse
-in either form.
+`type X = | A { a: int } | B | C`. The first pipe is optional whether the first
+constructor is fieldless or has named fields. Later constructors still need `|`
+separators. Positional payloads remain unsupported. `UpperName where` and
+`UpperName <` are a refined type's nominal base, not a constructor. The parser
+uses one token of lookahead to identify the constructor. Empty named fields, as
+in `A {}`, parse in either form.
 
 <a id="protocols"></a>
 
@@ -1215,7 +1214,7 @@ Effect by name, not by line number.
    over a row, so the checker types `all` over a closed record, as it types `provide`.
    The array form is an ordinary function.
 3. <a id="concurrency-argument"></a>**Concurrency is an argument:**
-   `type Concurrency = | Sequential | Bounded { limit: int } | Unbounded | Inherit`.
+   `type Concurrency = Sequential | Bounded { limit: int } | Unbounded | Inherit`.
    Inherit reads the fiber-scoped default that `withConcurrency` sets. It is a field of
    an options record whose [default](#field-defaults) is Sequential, as in Effect.
 4. <a id="race"></a>**Race takes one value type:** `race : (Effect<r, e, a>,
@@ -1768,7 +1767,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   override it, for example to keep an opaque type's invariant. The emitter emits an
   instance only where it is used.
 - Decode and Encode have choices, so a type derives them with a trailing clause:
-  `type T = | ... derive (Decode, Encode)`. There is no standalone derive form. The
+  `type T = ... derive (Decode, Encode)`. There is no standalone derive form. The
   parser lowers each name to an implementation with no methods, and the checker
   registers it as it registers a written implementation. A field is accepted when it
   is a primitive, a record, an array, an Option that does not nest another, a
@@ -2202,7 +2201,7 @@ Classes are allowed where a change states a reason, such as an error that should
 a stack.
 
 - <a id="string-literal-unions"></a>A type whose constructors are all nullary is a
-  union of string literals: `type Stage = | Load | Call` is `"Load" | "Call"`, and a
+  union of string literals: `type Stage = Load | Call` is `"Load" | "Call"`, and a
   match on it is `switch (x)`. A type that mixes nullary constructors and constructors
   with fields keeps `_tag` objects, so Option is exactly Effect's Option. TypeScript and
   JavaScript APIs use unions of string literals everywhere, so these values cross the

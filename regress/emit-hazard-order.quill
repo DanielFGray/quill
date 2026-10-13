@@ -5,7 +5,7 @@
 -- feature: emitter
 -- role: must-compile
 -- note: The value hazard graph orders delayed reads as w, g, v without an initializer IIFE.
-type Cell = | CellNode { h: int -> Cell }
+type Cell = CellNode { h: int -> Cell }
 
 v : Cell
 v = g(1)

@@ -95,8 +95,8 @@ const $dict0 = { encode: $encode1 };`)
 
 func TestDerivedEncodeKeepsTheTagOfAUnion(t *testing.T) {
 	assertEncoders(t, `import "quill/prelude"
-type Shape = | Circle { radius: int } | Empty derive (Encode)
-type Flag = | On | Off derive (Encode)
+type Shape = Circle { radius: int } | Empty derive (Encode)
+type Flag = On | Off derive (Encode)
 pub writeShape : Shape -> Unknown
 writeShape = s -> Encode.encode(s)
 pub writeFlag : Flag -> Unknown
@@ -109,7 +109,7 @@ const $dict1 = { encode: $encode4 };`)
 
 func TestDerivedEncodeCallsItselfForARecursiveType(t *testing.T) {
 	assertEncoders(t, `import "quill/prelude"
-type List = | Nil | Cons { head: int, tail: List } derive (Encode)
+type List = Nil | Cons { head: int, tail: List } derive (Encode)
 pub writeList : List -> Unknown
 writeList = l -> Encode.encode(l)
 `, `const $encode1 = ($value2) => ($value2._tag === "Nil" ? { _tag: "Nil" } : { _tag: "Cons", head: $value2.head, tail: $dict0.encode($value2.tail) });

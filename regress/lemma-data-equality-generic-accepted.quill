@@ -5,8 +5,8 @@
 -- role: must-compile
 -- note: design.md#refinement-decider. A union or record equals itself under DataEqual, which holds a NaN equal to itself, so a generic result and a float field are self-equal. Only a float scalar (=== ) is not.
 
-type Res<a> = | Missing | Found { value: a }
-type Box = | Boxed { x: float }
+type Res<a> = Missing | Found { value: a }
+type Box = Boxed { x: float }
 
 genericSelf : (value: v) -> Proof<Found(value) == Found(value)>
 genericSelf = value -> proof

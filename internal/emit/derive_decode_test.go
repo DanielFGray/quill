@@ -59,8 +59,8 @@ const $dict0 = { decode: $decode10, check: $check1, build: $build4, collect: $co
 
 func TestDerivedDecodeChecksTheTagOfAUnion(t *testing.T) {
 	assertDecoders(t, `import "quill/prelude"
-type Shape = | Circle { radius: int } | Empty derive (Decode)
-type Flag = | On | Off derive (Decode)
+type Shape = Circle { radius: int } | Empty derive (Decode)
+type Flag = On | Off derive (Decode)
 pub readShape : Unknown -> Result<DecodeError, Shape>
 readShape = u -> Decode.decode(u)
 pub readFlag : Unknown -> Result<DecodeError, Flag>
@@ -79,7 +79,7 @@ const $dict1 = { decode: $decode14, check: $check9, build: $build11, collect: $c
 
 func TestDerivedDecodeCallsItselfForARecursiveType(t *testing.T) {
 	assertDecoders(t, `import "quill/prelude"
-type List = | Nil | Cons { head: int, tail: List } derive (Decode)
+type List = Nil | Cons { head: int, tail: List } derive (Decode)
 pub readList : Unknown -> Result<DecodeError, List>
 readList = u -> Decode.decode(u)
 `, `const $check1 = ($value2) => ((typeof $value2 === "object" && $value2 !== null && ($value2._tag === "Nil" ? true : $value2._tag === "Cons" ? (Number.isSafeInteger($value2.head) && $dict0.check($value2.tail)) : false)));

@@ -6,7 +6,7 @@
 -- role: must-compile
 -- note: design.md#let-equations. A recursive call returns the proof declared by the recursive function.
 
-type Nat = | Zero | Succ { previous: Nat }
+type Nat = Zero | Succ { previous: Nat }
 
 base : (n: Nat) -> Proof<0 <= 0> requires 0 <= 0
 base = n -> proof

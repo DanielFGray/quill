@@ -630,7 +630,7 @@ func TestCompilerTypesPairReadersMapperAndPrinterAreTotal(t *testing.T) {
 					node = "TyRowCase { label: \"X\", variance: Invariant, parts: parts }"
 				}
 				source := library + `
-type PairCheckResult = | PairCheck { pass: bool, message: string }
+type PairCheckResult = PairCheck { pass: bool, message: string }
 parts = Ref.new(` + shape.pair + `)
 node = ` + node + `
 readerText = printType(rowValue(parts)) ++ "|" ++ printType(rowTail(parts)) ++ "|" ++ printType(funcDomain(parts)) ++ "|" ++ printType(funcCodomain(parts))
@@ -655,8 +655,8 @@ main = ok(PairCheck { pass: both(readerText == readerExpected, both(mappedText =
 }
 
 const unifierCasePrelude = `
-type CaseResult = | TestResult { pass: bool, message: string }
-type CasePair = | PairTest { left: Type, right: Type, expected: bool }
+type CaseResult = TestResult { pass: bool, message: string }
+type CasePair = PairTest { left: Type, right: Type, expected: bool }
 one = a -> [a]
 two = (a, b) -> [a, ...one(b)]
 three = (a, b, c) -> [a, ...two(b, c)]

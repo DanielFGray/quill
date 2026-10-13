@@ -5,4 +5,4 @@
 -- role: must-compile
 -- note: Support module for the import-all-* cases. It declares answer and Color, which import-all-lib also declares.
 pub answer = 1
-pub type Color = | Blue
+pub type Color = Blue

@@ -11,7 +11,7 @@ type Shape =
 error Clash { tag: string, fields: string }
 error Other { why: string }
 
-type Report = | Answers { discriminated: string, caught: string, same: bool, different: bool, keyed: int }
+type Report = Answers { discriminated: string, caught: string, same: bool, different: bool, keyed: int }
 
 -- Both constructors carry tag "Flat": only the constructor identifies the value.
 round = Round { tag: "Flat", fields: "Flat" }

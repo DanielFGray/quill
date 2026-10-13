@@ -7,7 +7,7 @@
 -- diagnostic: a foreign function cannot produce a fact
 -- note: design.md#no-forged-facts. A named result must not hide Proof evidence in a constructor field.
 
-type Holder = | Holds { p: Proof<0 <= 0> }
+type Holder = Holds { p: Proof<0 <= 0> }
 alias Evidence = Holder
 import foreign js global { makeEvidence : unit -> Evidence as "makeEvidence" }
 main = ok(())

@@ -8,7 +8,7 @@ import "quill/prelude"
 
 type Outer = { inner: Inner, tags: Array<Inner> } derive (Decode, Encode)
 type Inner = { n: int, label: Option<string> } derive (Decode, Encode)
-type Shape = | Circle { radius: int } | Empty derive (Decode, Encode)
+type Shape = Circle { radius: int } | Empty derive (Decode, Encode)
 
 readOuter : Unknown -> Result<DecodeError, Outer>
 readOuter = u -> Decode.decode(u)

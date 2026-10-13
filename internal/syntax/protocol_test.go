@@ -132,7 +132,7 @@ qualified = Functor.map(f, xs)`
 			t.Errorf("annotation did not retain constraints for %q: %v", sample.source, diagnostics)
 		}
 	}
-	if _, diagnostics := syntax.Parse("field.quill", `type Box = | Box{value: Foldable<f> => int}`); len(diagnostics) == 0 {
+	if _, diagnostics := syntax.Parse("field.quill", `type Box = Box{value: Foldable<f> => int}`); len(diagnostics) == 0 {
 		t.Fatal("record field parsed a signature-only constraint prefix")
 	}
 }

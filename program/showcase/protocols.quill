@@ -7,7 +7,7 @@ protocol Functor<f> {
 
 map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
 
-type Box<a> = | MkBox { value: a }
+type Box<a> = MkBox { value: a }
 
 implement Functor<Box> {
   map = (f, box) -> match box {

@@ -57,7 +57,7 @@ main = ok(counted(String.replace(String.toUpper("ab"), "A", "a")))
 // would.
 func TestCoreKernelsUnderNode(t *testing.T) {
 	program := checkSource(t, "kernels-run.quill", `
-type Out = | Report {
+type Out = Report {
   length: int, emptyLength: int, astralLength: int,
   contains: bool, absent: bool, caseSensitive: bool,
   startsWith: bool, notStartsWith: bool, startsWithEmpty: bool,

@@ -629,7 +629,7 @@ func TestConstructorFieldRefusedWithoutCheck(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 type Port = int where p -> p >= 0 and p < 65536
 
-type Conf = | MkConf { port: Port }
+type Conf = MkConf { port: Port }
 
 bad : Conf = MkConf { port: 70000 }
 `)

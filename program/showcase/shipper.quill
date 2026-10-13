@@ -12,7 +12,7 @@ import "quill/prelude"
 type Port = int where p -> p >= 1 and p < 65536
 type Percent = int where n -> n >= 0 and n <= 100
 
-type Severity = | Debug | Info | Warn | Error
+type Severity = Debug | Info | Warn | Error
 
 error Denied { path: string }
 error Unreachable { port: int }

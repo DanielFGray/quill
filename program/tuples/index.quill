@@ -2,8 +2,8 @@
 -- equality. A door lock reads (state, key) pairs, matched by position, the form
 -- design.md#tuples adds so `match (a, b)` is an ordinary match.
 
-type Door = | Closed | Open
-type Key = | Turn | Push
+type Door = Closed | Open
+type Key = Turn | Push
 
 next : (Door, Key) -> Door
 next = (door, key) -> match (door, key) {

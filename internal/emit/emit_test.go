@@ -102,7 +102,7 @@ described = ok(literal)
 func TestEffectIntrinsicsFollowCheckedScope(t *testing.T) {
 	t.Run("top-level err", func(t *testing.T) {
 		program := checkSource(t, "shadow-err.quill", `
-type Output = | GotOutput { got: int }
+type Output = GotOutput { got: int }
 err = x -> ok(GotOutput { got: x })
 main = err(1)
 `)
@@ -524,7 +524,7 @@ process.stdout.write(JSON.stringify(value[0]));
 // Ord comparisons at int, float and string are the plain operator with no dictionary.
 func TestOperators(t *testing.T) {
 	program := checkSource(t, "ops.quill", `
-type Shape = | Round { radius: float }
+type Shape = Round { radius: float }
 sum = 1 + 2
 floatSum = 1.0 + 2.0
 floatDiv = 1.0 / 2.0
@@ -602,7 +602,7 @@ implement Neg<Vec2> {
 
 sum = (left, right) -> left + right
 
-type Out = | Result { summed: Vec2, negated: Vec2, arrayLength: int, joined: string, atInt: int }
+type Out = Result { summed: Vec2, negated: Vec2, arrayLength: int, joined: string, atInt: int }
 
 main = ok(Result {
   summed: Vec2 { x: 1, y: 2 } + Vec2 { x: 3, y: 4 },
@@ -936,7 +936,7 @@ process.stdout.write(String(value));
 
 func TestRefOperationsEmitAndRunUnderNode(t *testing.T) {
 	program := checkSource(t, "ref.quill", `
-type Checks = | Checked { after: int, same: bool, distinct: bool }
+type Checks = Checked { after: int, same: bool, distinct: bool }
 cell = Ref.new(1)
 setResult = Ref.set(cell, 2)
 other = Ref.new(2)
@@ -1060,7 +1060,7 @@ main = ok(fetch(()))
 
 func TestEvaluationOrderIncludesSignedReferences(t *testing.T) {
 	program := checkSource(t, "ordered.quill", `
-type Out = | Result { got: int }
+type Out = Result { got: int }
 total = later(())
 later : unit -> int
 later = u -> 42
@@ -1074,7 +1074,7 @@ main = ok(Result { got: total })
 
 func TestRecursiveGroupPreservesMutualCalls(t *testing.T) {
 	program := checkSource(t, "mutual.quill", `
-type Out = | Result { got: int }
+type Out = Result { got: int }
 let rec even = n -> match n == 0 { true -> 1, false -> odd(n - 1) }
 let rec odd = n -> match n == 0 { true -> 0, false -> even(n - 1) }
 main = ok(Result { got: even(20) })
@@ -1236,7 +1236,7 @@ main = do {
 // Quill identifier, so the temp can never meet a source name.
 func TestCollidingHoistedLetEmitsATempConstNotAnIIFE(t *testing.T) {
 	program := checkSource(t, "hoist-collision.quill", `
-type Out = | Result { got: int }
+type Out = Result { got: int }
 double = n -> n + n
 first : int = double(let shared = 4 in shared)
 shared : int = 99
@@ -1256,7 +1256,7 @@ main = ok(Result { got: first + shared })
 // duplicate declaration in one buffer, which is a JavaScript syntax error.
 func TestSiblingHoistedLetsTakeDistinctNamesAndRun(t *testing.T) {
 	program := checkSource(t, "sibling-hoist.quill", `
-type Out = | Result { got: int }
+type Out = Result { got: int }
 add = (a, b) -> a + b
 first : int = add(let x = 1 in x, let x = 2 in x)
 main = ok(Result { got: first })

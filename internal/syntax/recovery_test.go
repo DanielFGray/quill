@@ -11,7 +11,7 @@ import (
 // with the match, so the arm pattern `N { v: v }` looks like a declaration head
 // to a recovery that ignores brackets. The file has one error, at the swap.
 func TestRecoverySkipsTheBlockAnErrorLeftOpen(t *testing.T) {
-	source := `type T = | E | N { v: int }
+	source := `type T = E | N { v: int }
 get : (t: T) -> int
 get = t -> match t { E -> 0, N { v: v } -> v }
 getIsOther : (t: T) -> int

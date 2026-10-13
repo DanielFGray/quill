@@ -8,10 +8,10 @@ import "testing"
 func TestDerivedEncodeRunsInNode(t *testing.T) {
 	js := emitSource(t, `import "quill/prelude"
 type Inner = { n: int, label: Option<string> } derive (Encode)
-type Shape = | Circle { radius: int } | Empty derive (Encode)
+type Shape = Circle { radius: int } | Empty derive (Encode)
 type Outer = { inner: Inner, tags: Array<Inner>, shape: Shape } derive (Encode)
-type List = | Nil | Cons { head: int, tail: List } derive (Encode)
-type Flag = | On | Off derive (Encode)
+type List = Nil | Cons { head: int, tail: List } derive (Encode)
+type Flag = On | Off derive (Encode)
 pub writeOuter : Outer -> Unknown
 writeOuter = o -> Encode.encode(o)
 pub writeList : List -> Unknown

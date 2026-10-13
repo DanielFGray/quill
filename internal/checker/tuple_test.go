@@ -45,7 +45,7 @@ x : int = (1, "one")
 // match leaves open.
 func TestTupleMatchIsExhaustive(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-type Color = | Red | Green
+type Color = Red | Green
 pick = (pair) -> match pair {
   (Red, Red) -> 1,
   (Green, Green) -> 2
@@ -151,7 +151,7 @@ func TestTupleCaseRefusesAnotherArity(t *testing.T) {
 // and a redundant arm is caught (design.md#tuples).
 func TestTupleInArrayElementGetsACoverageColumn(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-type Color = | Red | Green
+type Color = Red | Green
 xs : Array<(Color, Color)> = [(Red, Red)]
 total : int = match xs {
   [(Red, Red)] -> 1
@@ -162,7 +162,7 @@ total : int = match xs {
 	}
 
 	_, diagnostics = checkSource(t, `
-type Color = | Red | Green
+type Color = Red | Green
 xs : Array<(Color, Color)> = [(Red, Red)]
 total : int = match xs {
   [(a, b)] -> 1,
@@ -193,11 +193,11 @@ sumPair = (pair) -> match pair {
 // constructors, so a user type of either name is a duplicate declaration, as
 // Array is (design.md#tuples).
 func TestTupleNamesAreReserved(t *testing.T) {
-	_, diagnostics := checkSource(t, `type Tuple2<a, b> = | Empty`)
+	_, diagnostics := checkSource(t, `type Tuple2<a, b> = Empty`)
 	if !hasDiagnostic(diagnostics, "Tuple2", "S7") {
 		t.Fatalf("declaring Tuple2 was not a duplicate: %v", diagnostics)
 	}
-	_, diagnostics = checkSource(t, `type Tuple3<a, b, c> = | Empty`)
+	_, diagnostics = checkSource(t, `type Tuple3<a, b, c> = Empty`)
 	if !hasDiagnostic(diagnostics, "Tuple3", "S7") {
 		t.Fatalf("declaring Tuple3 was not a duplicate: %v", diagnostics)
 	}

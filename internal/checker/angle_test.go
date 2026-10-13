@@ -143,7 +143,7 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 }
 
 func TestEmptyConstructorNameIsAvailable(t *testing.T) {
-	_, diagnostics := checkSource(t, "type Mine = | Empty")
+	_, diagnostics := checkSource(t, "type Mine = Empty")
 	if len(diagnostics) != 0 {
 		t.Fatalf("a former prelude constructor name was reserved: %v", diagnostics)
 	}
@@ -151,7 +151,7 @@ func TestEmptyConstructorNameIsAvailable(t *testing.T) {
 
 // A file without the prelude import has no Option, so it may declare its own.
 func TestOptionDeclaredWithoutPreludeImport(t *testing.T) {
-	_, diagnostics := checkSource(t, "type Option<a> = | Missing\ntype Mine = | None")
+	_, diagnostics := checkSource(t, "type Option<a> = Missing\ntype Mine = | None")
 	if len(diagnostics) != 0 {
 		t.Fatalf("declaring Option and None without the prelude was rejected: %v", diagnostics)
 	}
@@ -159,7 +159,7 @@ func TestOptionDeclaredWithoutPreludeImport(t *testing.T) {
 
 // A local declaration wins over the brace-less prelude import (design.md#import-all).
 func TestOptionDeclaredBesidePreludeImport(t *testing.T) {
-	_, diagnostics := checkSource(t, "import \"quill/prelude\"\ntype Option<a> = | Missing")
+	_, diagnostics := checkSource(t, "import \"quill/prelude\"\ntype Option<a> = Missing")
 	if len(diagnostics) != 0 {
 		t.Fatalf("declaring Option beside the prelude import was rejected: %v", diagnostics)
 	}

@@ -4,6 +4,6 @@
 -- feature: error-rows
 -- role: must-compile
 -- note: A top-level err binding takes the name before emission. The user function returns an Effect through ok, and the emitter must call that function instead of the Fail intrinsic.
-type Output = | GotOutput { got: int }
+type Output = GotOutput { got: int }
 err = x -> ok(GotOutput { got: x })
 main = err(1)

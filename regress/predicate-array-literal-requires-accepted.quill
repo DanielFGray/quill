@@ -5,7 +5,7 @@
 -- role: must-compile
 -- note: design.md#predicate-terms. An empty array can be stated directly in a demand.
 
-type Wrapper = | Wrap { value: int }
+type Wrapper = Wrap { value: int }
 
 accept : (wrapped: Wrapper, xs: Array<int>) -> unit
   requires wrapped == Wrap { value: 0 } and xs == []

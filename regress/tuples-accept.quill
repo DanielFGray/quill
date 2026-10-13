@@ -12,8 +12,8 @@ pair = (1, "one")
 triple : (int, int, int)
 triple = (1, 2, 3)
 
-type Stage = | Load | Run | Done
-type Event = | Kick | Finish
+type Stage = Load | Run | Done
+type Event = Kick | Finish
 
 advance : (Stage, Event) -> Stage
 advance = (stage, event) -> match (stage, event) {

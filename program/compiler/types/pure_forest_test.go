@@ -28,7 +28,7 @@ func TestPureForestPersistence(t *testing.T) {
 	}
 	source := append(append(library, '\n'), prototype...)
 	source = append(source, []byte(`
-type ForestResult = | ForestResultValue {
+type ForestResult = ForestResultValue {
   saved: int, left: int, right: int, untouched: int, overwritten: int, deep: int
 }
 let rec chain = (remaining, links) ->

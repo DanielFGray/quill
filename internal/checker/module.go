@@ -378,7 +378,7 @@ type export struct {
 	refinement *refinementInfo
 	owner      string
 	// typeHead says the export names a nominal type itself, as opposed to only a
-	// constructor, a value, or an alias. `pub type Color = | Red | Green` exports
+	// constructor, a value, or an alias. `pub type Color = Red | Green` exports
 	// `Color` as a type head with constructors Red and Green; `pub type V4 = { x:
 	// int }` exports `V4` as both a constructor and a type head, because the
 	// record's type and constructor share the name (design.md#type-and-

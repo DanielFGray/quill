@@ -6,6 +6,6 @@
 -- feature: eager-value-cycle
 -- role: must-reject
 -- note: conservative hazard analysis rejects a closure stored in a constructed value even though this is safe when the closure is never called during initialization.
-type Holder = | Holder { h: int -> Holder }
+type Holder = Holder { h: int -> Holder }
 a = Holder { h: f }
 f = x -> a

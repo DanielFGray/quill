@@ -127,7 +127,7 @@ Yes, for any faithful typing of this core:
 - `Schedule`-style / ECS code elsewhere also needs lists; the geometry core alone
   already forces parametric lists.
 
-Quill now has `type List[a] = | Nil | Cons { head: a, tail: List[a] }` (grammar /
+Quill now has `type List[a] = Nil | Cons { head: a, tail: List[a] }` (grammar /
 parser tests). Without that, `TileAddress` has no expressible type.
 
 ## Quill signatures (not implementations)
@@ -195,7 +195,7 @@ type Space = {
   frameFromPoint: V4 -> M4,
 }
 
-type SpaceKind = | KindFlat {} | KindHyperbolic {}
+type SpaceKind = KindFlat {} | KindHyperbolic {}
 
 spaceFrom : SpaceSpec -> Space
 
@@ -244,7 +244,7 @@ type Cell = {
 prefer:
 
 ```quill
-type PortalLink = | Linked { link: Link } | Unlinked {}
+type PortalLink = Linked { link: Link } | Unlinked {}
 ```
 
 ### Does not fit the current grammar (stated plainly)

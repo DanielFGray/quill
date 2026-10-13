@@ -6,7 +6,7 @@
 -- feature: protocols
 -- role: must-reject
 protocol BareAliasUnboundFunctor<f> { map: (a -> b, f<a>) -> f<b> }
-type Tree<a> = | Tip { value: a }
+type Tree<a> = Tip { value: a }
 implement BareAliasUnboundFunctor<Tree> {
   map = (f, tree) -> map(f, tree)
 }

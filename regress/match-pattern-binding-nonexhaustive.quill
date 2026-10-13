@@ -6,5 +6,5 @@
 -- role: must-reject
 -- diagnostic: non-exhaustive match
 
-type MatchChoice = | WrapItem {value: bool} | EmptyChoice
+type MatchChoice = WrapItem {value: bool} | EmptyChoice
 value = match WrapItem {value: true} { WrapItem {value: item} -> 1 }

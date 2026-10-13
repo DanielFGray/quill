@@ -57,9 +57,9 @@ pub type Message =
   | Resized { height: int }
   | SaveFailed { cause: string }
 
-pub type Command = | Save { tree: Array<Entry> } | Exit
+pub type Command = Save { tree: Array<Entry> } | Exit
 
-pub type Screen = | ListScreen | AgendaScreen | DetailScreen | BodyScreen
+pub type Screen = ListScreen | AgendaScreen | DetailScreen | BodyScreen
 
 -- What a prompt writes when Enter commits it.
 type PromptKind =

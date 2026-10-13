@@ -19,7 +19,7 @@ import (
 func TestHeadAndParseUnderNode(t *testing.T) {
 	program := checkSource(t, "head-parse-run.quill", `
 import "quill/prelude"
-type Out = | Report {
+type Out = Report {
   head: Option<string>, empty: Option<string>,
   num: Option<int>, neg: Option<int>, zero: Option<int>, leading: Option<int>,
   frac: Option<int>, word: Option<int>, emptyNum: Option<int>, huge: Option<int>

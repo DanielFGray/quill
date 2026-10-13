@@ -104,7 +104,7 @@ the source construct, the closest expressible thing, and the cost. Placeholders 
 
 - **Source:** `interface TileAddress { … }`, tuple returns (`toKlein`),
   `TileArmillary | null`.
-- **Closest:** `type T = | T { … }` single-constructor ADTs; `V3` instead of
+- **Closest:** `type T = T { … }` single-constructor ADTs; `V3` instead of
   `[number,number,number]`; `Armillary` ADT instead of `null`.
 - **Cost:** Extra tags at every construction site; record *types* in annotations
   without constructors are not inhabitible (`o = { x: 1.0 }` does not parse).

@@ -49,7 +49,7 @@ func TestBoundedRejectsPostWorkRecursion(t *testing.T) {
 // accepting it would promise constant stack for a group that still calls.
 func TestBoundedAcceptsTailModuloNothingYet(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-type Chain = | End | Link { next: Chain }
+type Chain = End | Link { next: Chain }
 let bounded repeat = n -> if n == 0 then End else Link { next: repeat(n - 1) }
 `)
 	if !hasDiagnostic(diagnostics, "bounded", "must be a direct tail call") {

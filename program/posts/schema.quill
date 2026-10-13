@@ -26,14 +26,14 @@ import "quill/sql" { Where, SqlError, column, matches }
 
 -- Ids. One constructor each, so a PostId is never passed where a UserId is
 -- wanted. Tests build them, so they are not opaque.
-type UserId = | UserId { value: string }
-type PostId = | PostId { value: int }
-type OrgId = | OrgId { value: string }
+type UserId = UserId { value: string }
+type PostId = PostId { value: int }
+type OrgId = OrgId { value: string }
 
 -- users.role: check (role in ('user', 'admin'))
-type Role = | Member | Admin
+type Role = Member | Admin
 -- enum app_public.privacy
-type Privacy = | Private | Secret | Public
+type Privacy = Private | Secret | Public
 -- posts.body: check (length(body) between 1 and 1500)
 type Body = string where s -> length(s) >= 1 and length(s) <= 1500
 

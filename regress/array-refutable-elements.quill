@@ -7,7 +7,7 @@
 -- note: an element pattern can be a constructor, so an array match can split one length by what the element is. `pick` covers length one with both constructors, and length two or more with a rest, which is what makes it exhaustive; a length test alone would not be.
 import "quill/prelude"
 
-type Stack<a> = | Empty | Push { top: a, below: Stack<a> }
+type Stack<a> = Empty | Push { top: a, below: Stack<a> }
 pick : Array<Option<int>> -> int = xs -> match xs {
   [] -> 0,
   [None] -> 1,

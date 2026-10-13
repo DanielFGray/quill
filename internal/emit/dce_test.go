@@ -61,7 +61,7 @@ let rec unusedB = n -> unusedA(n)
 func TestBundleDropsUnusedProtocolImplementation(t *testing.T) {
 	program := checkSource(t, "protocol-dce.quill", `
 protocol Render<a> { render: a -> string }
-type Unused = | MkUnused
+type Unused = MkUnused
 implement Render<string> { render = value -> "used:" ++ value }
 implement Render<Unused> { render = ignored -> "UNUSED_IMPLEMENTATION_SENTINEL" }
 pub result = Render.render("yes")

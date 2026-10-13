@@ -7,7 +7,7 @@
 -- note: A file declares its own Option and its own Ok and Err beside the prelude. The prelude is imported with braces naming only Some, so the file's Option is its own type and Ok and Err are not prelude names.
 import "quill/prelude" { Some }
 
-type Option<a> = | Missing | Present { value: a }
-type Result<a, e> = | Ok { value: a } | Err { reason: e }
+type Option<a> = Missing | Present { value: a }
+type Result<a, e> = Ok { value: a } | Err { reason: e }
 
 local : Option<int> = Present { value: 1 }

@@ -15,7 +15,7 @@ import (
 func TestOptionMethodsUnderNode(t *testing.T) {
 	program := checkSource(t, "option.quill", `
 import "quill/prelude"
-type Out = | Result {
+type Out = Result {
   noneFallback: int,
   someValue: int,
   mappedSome: int,

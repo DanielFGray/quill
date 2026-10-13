@@ -5,7 +5,7 @@
 -- feature: modules
 -- role: must-compile
 
-pub type ImportedHolder = | Imported { p: Proof<0 <= 0> }
+pub type ImportedHolder = Imported { p: Proof<0 <= 0> }
 
-type PrivateEvidence = | Evidence { p: Proof<0 <= 0> }
-pub type PublicEnvelope = | Envelope { inner: PrivateEvidence }
+type PrivateEvidence = Evidence { p: Proof<0 <= 0> }
+pub type PublicEnvelope = Envelope { inner: PrivateEvidence }

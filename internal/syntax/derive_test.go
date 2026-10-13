@@ -11,7 +11,7 @@ import (
 // A derive clause lowers to one implementation per protocol, placed right after
 // its declaration, with the declaration's own head and a context for each parameter.
 func TestDeriveClauseLowersToImplementationPerProtocol(t *testing.T) {
-	file, diagnostics := syntax.Parse("box.quill", "type Box<a> = | Box { value: a } derive (Decode, Encode)")
+	file, diagnostics := syntax.Parse("box.quill", "type Box<a> = Box { value: a } derive (Decode, Encode)")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -55,7 +55,7 @@ func TestDeriveClauseFollowsRecordAndAllowsTrailingComma(t *testing.T) {
 // `derive` is a LowerName everywhere but this clause, so a declaration that
 // begins with the word is still a declaration.
 func TestDeriveWordIsAValueNameWithoutParenthesis(t *testing.T) {
-	file, diagnostics := syntax.Parse("value.quill", "type Flag = | On | Off\nderive = 1")
+	file, diagnostics := syntax.Parse("value.quill", "type Flag = On | Off\nderive = 1")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -68,7 +68,7 @@ func TestDeriveWordIsAValueNameWithoutParenthesis(t *testing.T) {
 }
 
 func TestDeriveClauseRejectsEmptyList(t *testing.T) {
-	_, diagnostics := syntax.Parse("empty.quill", "type Flag = | On derive ()")
+	_, diagnostics := syntax.Parse("empty.quill", "type Flag = On derive ()")
 	if len(diagnostics) == 0 {
 		t.Fatal("an empty derive list parsed")
 	}

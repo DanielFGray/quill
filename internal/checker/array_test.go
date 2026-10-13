@@ -64,7 +64,7 @@ one = [1]
 }
 
 func TestArrayIsReserved(t *testing.T) {
-	_, diagnostics := checkSource(t, `type Array<a> = | Empty`)
+	_, diagnostics := checkSource(t, `type Array<a> = Empty`)
 	if !hasDiagnostic(diagnostics, "Array", "S7") {
 		t.Fatalf("declaring Array was not a duplicate: %v", diagnostics)
 	}
@@ -401,7 +401,7 @@ bad : Array<int> -> int = xs -> match xs { [] -> 0, None -> 1, [x, ...rest] -> x
 		t.Fatalf("a constructor arm over an Array was accepted: %v", diagnostics)
 	}
 	if _, diagnostics := checkSource(t, `
-type Colour = | Red | Green
+type Colour = Red | Green
 bad : Colour -> int = xs -> match xs { Red -> 0, Green -> 1, [] -> 2, [x, ...rest] -> 3 }
 `); !hasDiagnostic(diagnostics, "Array", "an array pattern needs an Array") {
 		t.Fatalf("an array pattern over an ADT was accepted: %v", diagnostics)

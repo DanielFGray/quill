@@ -478,14 +478,14 @@ declaration is a name plus its fields. Both take named fields (P18, P19): a
 constructor has named fields, never a positional payload. One payload syntax
 serves ADTs, errors, records, and construction.
 
-The first constructor may omit its leading `|` when it has named fields. Later
-constructors still need `|` separators. The explicit leading `|` remains valid
-and means the same thing. A fieldless first constructor, such as `Unit`, still
-needs `|`. Positional payloads remain unsupported. An `UpperName` followed by
-`{` cannot start a type expression: a type application uses `<`, and an inline
-record type starts with `{`. The parser distinguishes the forms with one token
-of lookahead. Empty named fields are accepted in either form, as in
-`type X = A {}` and `type X = | A {}`.
+The first constructor may omit its leading `|`, whether it is fieldless or has
+named fields. Later constructors still need `|` separators. The explicit leading
+`|` remains valid and means the same thing. Positional payloads remain
+unsupported. An `UpperName` followed by `where` or `<` is a refined type's
+nominal base, not a constructor: `type W = Box<a> where ...` refines `Box<a>`,
+while `type T = A | B` declares a fieldless constructor `A`. The parser tells the
+forms apart with one token of lookahead. Empty named fields are accepted in
+either form, as in `type X = A {}` and `type X = | A {}`.
 
 ```
 type Shape =
@@ -523,8 +523,8 @@ the checker only and emit nothing.
 ### A type declaration may take type parameters
 
 ```
-type Chain<a> = | Empty | Link { head: a, tail: Chain<a> }
-type Pair<a, b> = | Both { left: a, right: b }
+type Chain<a> = Empty | Link { head: a, tail: Chain<a> }
+type Pair<a, b> = Both { left: a, right: b }
 ```
 
 `type Chain<a> = ...` IS THE FORM. Before this, a type declaration named a bare
@@ -1579,7 +1579,7 @@ The two nodes say so, and the checker decides what a self-reference means.
 ### Type parameters
 
 **The blocker is confirmed, and it fails at one token.** Checked against the
-shipped parser before the amendment: `type Box<a> = | Box { value: a }` was
+shipped parser before the amendment: `type Box<a> = Box { value: a }` was
 rejected at the parameter bracket. The same rejection applied to two parameters,
 an empty parameter list, a trailing comma, an UpperName in the parameter list,
 and a parameter used in a field. That is what a missing optional production looks
@@ -1603,8 +1603,8 @@ application carries its declaration's parameters, resolved from the token stream
 before the first declaration is parsed.
 
 **Resolution over tokens is safe from the two things that imitate a declaration.**
-Checked by lexing: `-- type Ghost<a> = | Empty` produces NO tokens, and
-`x: "type Ghost<b> = | Empty"` produces `LowerName Colon StringLit`. Neither can be
+Checked by lexing: `-- type Ghost<a> = Empty` produces NO tokens, and
+`x: "type Ghost<b> = Empty"` produces `LowerName Colon StringLit`. Neither can be
 a `type` keyword to a pass over tokens. P11 imposes no order on declarations, so
 the resolution must not depend on which declaration comes first, and a use before
 its declaration parses.
