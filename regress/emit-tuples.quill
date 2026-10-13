@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: emit-tuples
+-- outcome: ACCEPTED
+-- feature: tuples
+-- role: must-compile
+-- note: A tuple value emits as an array literal and a match on a pair reads by index.
+
+type Cell = | Empty | Filled
+type Move = | Press | Release
+
+step : (Cell, Move) -> Cell
+step = (cell, move) -> match (cell, move) {
+  (Empty, Press) -> Filled,
+  (Filled, Release) -> Empty,
+  (cell, _) -> cell
+}
+
+pair : (int, int)
+pair = (1, 2)
+
+main = ok({ cell: step(Empty, Press), pair: pair })

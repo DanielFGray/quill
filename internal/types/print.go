@@ -178,6 +178,15 @@ func (p *printer) typeString(t Type, need int) string {
 
 // applyString renders a constructor applied to arguments.
 func (p *printer) applyString(a Apply, need int) string {
+	if elements, isTuple := TupleElements(a); isTuple {
+		// A tuple prints by position, `(a, b)` or `(a, b, c)`, not as a named
+		// application. Its own parentheses give it atomic precedence.
+		parts := make([]string, len(elements))
+		for i, element := range elements {
+			parts[i] = p.typeString(element, precApply)
+		}
+		return parenthesise("("+strings.Join(parts, ", ")+")", precAtomic, need)
+	}
 	if len(a.Args) == 0 {
 		// A constructor that takes no arguments is a named type, so it needs no
 		// brackets of its own.

@@ -90,6 +90,30 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 			c.bindMatchPattern(part, element, child, bound)
 		}
 		return true
+	case syntax.TuplePattern:
+		resolved := c.u.Resolve(expected)
+		elements, isTuple := types.TupleElements(resolved)
+		if !isTuple {
+			if _, unknown := resolved.(types.Var); unknown {
+				// The scrutinee's shape is not fixed yet: the pattern says it is a
+				// tuple of this arity, so bind it to a tuple of fresh elements.
+				fresh := make([]types.Type, len(pattern.Elements))
+				for i := range fresh {
+					fresh[i] = c.freshType()
+				}
+				c.unifyRule(pattern.Span, "tuple pattern", "S5", expected, types.TupleOf(fresh...))
+				elements, isTuple = fresh, true
+			} else {
+				c.report(pattern.Span, "tuple", "S5: a tuple pattern needs a tuple type", nil, expected)
+				return false
+			}
+		}
+		for i, part := range pattern.Elements {
+			if i < len(elements) {
+				c.bindMatchPattern(part, elements[i], child, bound)
+			}
+		}
+		return true
 	case syntax.ConstructorPattern:
 		if pattern.Name == "true" || pattern.Name == "false" {
 			c.unifyRule(pattern.Span, pattern.Name, "S5", expected, types.Bool)

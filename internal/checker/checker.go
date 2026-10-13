@@ -277,6 +277,10 @@ type ArrayElement struct {
 	Value  Expr
 	Spread bool
 }
+type Tuple struct {
+	ExprInfo
+	Elements []Expr
+}
 type Step struct {
 	Name  string
 	Value Expr
@@ -1280,6 +1284,12 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 			elements[i] = syntax.ArrayElement{Value: c.constructorTerms(element.Value)}
 		}
 		return &syntax.Array{ExprInfo: n.ExprInfo, Elements: elements}
+	case *syntax.Tuple:
+		elements := make([]syntax.Expr, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = c.constructorTerms(element)
+		}
+		return &syntax.Tuple{ExprInfo: n.ExprInfo, Elements: elements}
 	case *syntax.Call:
 		name, namedFunction := n.Function.(*syntax.Name)
 		if namedFunction {
@@ -2312,11 +2322,13 @@ func (c *Checker) seqType(element types.Type) types.Type {
 	return types.Apply{Con: c.namedConstructor("Seq"), Args: []types.Type{element}}
 }
 func (c *Checker) installPreludeBuiltins() {
-	for _, name := range []string{"Ref", "Map", "bytes", "true", "false"} {
+	for _, name := range []string{"Ref", "Map", "bytes", "true", "false", "Tuple2", "Tuple3"} {
 		id := DeclarationID{Module: coreModule, Name: name}
 		c.identities[name] = id
 	}
 	c.typeParams[DeclarationID{Module: coreModule, Name: "bytes"}] = nil
+	c.typeParams[DeclarationID{Module: coreModule, Name: "Tuple2"}] = types.Tuple2.Params
+	c.typeParams[DeclarationID{Module: coreModule, Name: "Tuple3"}] = types.Tuple3.Params
 	for _, name := range []string{"ok", "err", "acquireRelease", "expect"} {
 		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}
@@ -3451,6 +3463,10 @@ func walkExpr(x Expr, parent Expr, visit func(Expr, Expr)) {
 		for _, e := range n.Elements {
 			walkExpr(e.Value, x, visit)
 		}
+	case *Tuple:
+		for _, e := range n.Elements {
+			walkExpr(e, x, visit)
+		}
 	}
 }
 
@@ -3530,6 +3546,10 @@ func (c *Checker) resolveTypes(x Expr) {
 	case *Array:
 		for _, element := range n.Elements {
 			c.resolveTypes(element.Value)
+		}
+	case *Tuple:
+		for _, element := range n.Elements {
+			c.resolveTypes(element)
 		}
 	case *Match:
 		c.resolveTypes(n.Value)
@@ -4131,6 +4151,9 @@ func findCase(row types.Type, label string) (types.Type, bool) {
 
 func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	if types.Equal(t, types.Bool) || primitiveMatchType(t) {
+		return true
+	}
+	if _, isTuple := types.TupleElements(t); isTuple {
 		return true
 	}
 	app, ok := t.(types.Apply)
@@ -5005,6 +5028,15 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
+	case *syntax.Tuple:
+		elements := make([]Expr, len(n.Elements))
+		elementTypes := make([]types.Type, len(n.Elements))
+		for i, item := range n.Elements {
+			value := c.infer(item, local, nil)
+			elements[i] = value
+			elementTypes[i] = value.Info().Type
+		}
+		return &Tuple{ExprInfo: info(types.TupleOf(elementTypes...)), Elements: elements}
 	case *syntax.MatchExpr:
 		return c.inferMatch(n, local, proofExpected(expected))
 	}
@@ -5703,7 +5735,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	if !isEffect {
 		resolvedScrutinee := c.u.Resolve(a)
 		if !c.validMatchScrutinee(resolvedScrutinee) {
-			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, or Array", nil, resolvedScrutinee)
+			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, Array, or tuple", nil, resolvedScrutinee)
 		}
 		if patternsValid {
 			c.checkMatchCoverage(n.Span, resolvedScrutinee, n.Arms)
@@ -6026,7 +6058,7 @@ func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Typ
 // cannot work it out, because a representation is read from a type declaration and
 // the emitter reads no declarations (design.md#string-literal-unions).
 func (c *Checker) elementRepresentations(pattern syntax.Pattern) map[*syntax.Pattern]Representation {
-	if pattern.Kind != syntax.ArrayPattern {
+	if pattern.Kind != syntax.ArrayPattern && pattern.Kind != syntax.TuplePattern {
 		return nil
 	}
 	var found map[*syntax.Pattern]Representation
@@ -6045,7 +6077,7 @@ func (c *Checker) elementRepresentations(pattern syntax.Pattern) map[*syntax.Pat
 				found = map[*syntax.Pattern]Representation{}
 			}
 			found[element] = constructor.repr
-		case syntax.ArrayPattern:
+		case syntax.ArrayPattern, syntax.TuplePattern:
 			for nested, representation := range c.elementRepresentations(*element) {
 				if found == nil {
 					found = map[*syntax.Pattern]Representation{}

@@ -206,6 +206,10 @@ func (c *Checker) boundedIn(x syntax.Expr, member string, members map[string]boo
 		for _, element := range n.Elements {
 			c.boundedIn(element.Value, member, members, arities, false, scope)
 		}
+	case *syntax.Tuple:
+		for _, element := range n.Elements {
+			c.boundedIn(element, member, members, arities, false, scope)
+		}
 	}
 }
 

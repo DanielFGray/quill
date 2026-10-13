@@ -622,6 +622,46 @@ func ArrayElement(t Type) (Type, bool) {
 	return app.Args[0], true
 }
 
+// Tuple2 and Tuple3 are the language's built-in tuple constructors, declared by
+// the compiler as Array is (design.md#tuples). A tuple holds two or three values
+// by position, so each constructor declares one plain parameter per element and
+// a tuple of four or more is refused by the parser. The element parameters are
+// invariant, as an array's is: a tuple is a fixed-size product whose parts are
+// read by position, not grown or narrowed.
+var (
+	Tuple2 = Con{
+		Module: "<core>",
+		Name:   "Tuple2",
+		Params: []Param{{Name: "a"}, {Name: "b"}},
+	}
+	Tuple3 = Con{
+		Module: "<core>",
+		Name:   "Tuple3",
+		Params: []Param{{Name: "a"}, {Name: "b"}, {Name: "c"}},
+	}
+)
+
+// TupleOf builds the tuple type whose elements are the given types. A caller
+// passes two or three; the parser is what keeps the count within that range.
+func TupleOf(elements ...Type) Type {
+	if len(elements) == 2 {
+		return Apply{Con: Tuple2, Args: elements}
+	}
+	return Apply{Con: Tuple3, Args: elements}
+}
+
+// TupleElements returns the element types of a tuple and whether t is one. Every
+// question the compiler asks of a type being a tuple goes through here, as
+// ArrayElement does for an array: a tuple literal's type, a tuple match's
+// scrutinee, and a tuple pattern's elements.
+func TupleElements(t Type) ([]Type, bool) {
+	app, ok := t.(Apply)
+	if !ok || !sameCon(app.Con, Tuple2) && !sameCon(app.Con, Tuple3) {
+		return nil, false
+	}
+	return app.Args, true
+}
+
 // ContainsConstructor reports whether t contains an application of one of the
 // declarations, including inside function and row types.
 func ContainsConstructor(t Type, constructors ...Con) bool {

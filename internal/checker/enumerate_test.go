@@ -227,6 +227,10 @@ func enumerateCallSites(file *syntax.File, callIDs map[string]DeclarationID, fil
 			for _, element := range e.Elements {
 				walk(element.Value)
 			}
+		case *syntax.Tuple:
+			for _, element := range e.Elements {
+				walk(element)
+			}
 		}
 	}
 	for _, declaration := range file.Declarations {
@@ -511,6 +515,10 @@ func enumerateCallDeclarations(program *Program) map[string]DeclarationID {
 		case *Array:
 			for _, element := range e.Elements {
 				walk(element.Value)
+			}
+		case *Tuple:
+			for _, element := range e.Elements {
+				walk(element)
 			}
 		case *Lambda:
 			walk(e.Body)

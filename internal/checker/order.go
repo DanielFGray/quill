@@ -327,6 +327,12 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 			out = append(out, referencesAt(element.Value, bound, deferred)...)
 		}
 		return out
+	case *syntax.Tuple:
+		var out []reference
+		for _, element := range n.Elements {
+			out = append(out, referencesAt(element, bound, deferred)...)
+		}
+		return out
 	}
 	return nil
 }

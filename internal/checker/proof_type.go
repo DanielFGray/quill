@@ -90,6 +90,12 @@ func (c *Checker) pureTermCalls(expression syntax.Expr) bool {
 				return false
 			}
 		}
+	case *syntax.Tuple:
+		for _, item := range e.Elements {
+			if !c.pureTermCalls(item) {
+				return false
+			}
+		}
 	case *syntax.Select:
 		return c.pureTermCalls(e.Value)
 	case *syntax.Unary:

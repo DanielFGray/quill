@@ -242,6 +242,8 @@ var productionCases = []productionCase{
 	{"P23", "x:string", "signature x=string"},
 	{"P23a", "type Port = int where p -> p >= 0", "refined Port=int where p -> >=(name(p),int(0))"},
 	{"P23a", "type Range = { start: int, end: int } where r -> r.start < r.end", "refined Range={start:int|{end:int|never}} where r -> <(select(name(r),start),select(name(r),end))"},
+	{"P23b", "x:(int, string)", "signature x=(int, string)"},
+	{"P23b", "x:(int, string, bool)", "signature x=(int, string, bool)"},
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
@@ -287,6 +289,8 @@ var productionCases = []productionCase{
 	{"P44a", "x={a:1,b}", "value x=record(a:int(1),b:name(b))"},
 	{"P44b", "x={a}", "value x=record(a:name(a))"},
 	{"P45", "x=-(sum-4)", "value x=-(-(name(sum),int(4)))"},
+	{"P45a", "x=(a, b)", "value x=tuple(name(a),name(b))"},
+	{"P45a", "x=(a, b, c)", "value x=tuple(name(a),name(b),name(c))"},
 	{"P46", "x=match a{Circle->b}", "value x=match(name(a),Circle{}:name(b))"},
 	{"P47", "x=match a{1|2->b}", "value x=match(name(a),int(1)|int(2):name(b))"},
 	{"P48", "x=match a{_->b}", "value x=match(name(a),_:name(b))"},
@@ -307,11 +311,13 @@ var productionCases = []productionCase{
 	{"P56", "x=match a{Circle{}->b}", "value x=match(name(a),Circle{}:name(b))"},
 	{"P57", "x=match a{Circle{x:1}->b}", "value x=match(name(a),Circle{x:int(1)}:name(b))"},
 	{"P58", "x=match a{-1|-2.0|\"s\"->b}", "value x=match(name(a),int(-1)|float(-2.0)|string(\"s\"):name(b))"},
+	{"P59", "x=match a{(p, q)->p}", "value x=match(name(a),(p,q):name(p))"},
+	{"P59", "x=match a{(p, q, r)->p}", "value x=match(name(a),(p,q,r):name(p))"},
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 120 {
-		t.Fatalf("have %d cases, want 120", len(productionCases))
+	if len(productionCases) != 126 {
+		t.Fatalf("have %d cases, want 126", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1501,6 +1507,13 @@ func describeType(typ types.Type, file *syntax.File) string {
 	case types.RowExtend:
 		return "{" + node.Label + ":" + describeType(node.Value(), file) + "|" + describeType(node.Tail(), file) + "}"
 	case types.Apply:
+		if elements, isTuple := types.TupleElements(node); isTuple {
+			parts := make([]string, len(elements))
+			for i, element := range elements {
+				parts[i] = describeType(element, file)
+			}
+			return "(" + strings.Join(parts, ", ") + ")"
+		}
 		if len(node.Args) == 0 {
 			return node.Con.Name
 		}
@@ -1610,6 +1623,12 @@ func describeExpr(expr syntax.Expr) string {
 			}
 		}
 		return "array(" + strings.Join(parts, ",") + ")"
+	case *syntax.Tuple:
+		parts := make([]string, len(e.Elements))
+		for i, element := range e.Elements {
+			parts[i] = describeExpr(element)
+		}
+		return "tuple(" + strings.Join(parts, ",") + ")"
 	case *syntax.MatchExpr:
 		var parts []string
 		for _, arm := range e.Arms {
@@ -1651,6 +1670,12 @@ func describePattern(p syntax.Pattern) string {
 			parts[i] = describePattern(element)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
+	case syntax.TuplePattern:
+		parts := make([]string, len(p.Elements))
+		for i, element := range p.Elements {
+			parts[i] = describePattern(element)
+		}
+		return "(" + strings.Join(parts, ",") + ")"
 	}
 	var fields []string
 	for _, field := range p.Fields {

@@ -95,8 +95,9 @@ P20  Type        ::= LabelType | ArrowType | SimpleType
 P21  LabelType   ::= LowerName ":" Type
 P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ]
 P22a Param       ::= Type | LowerName ":" Type
-P23  SimpleType  ::= AppType | BracedType | UnionType | VarName | TypeName
+P23  SimpleType  ::= AppType | BracedType | UnionType | TupleType | VarName | TypeName
 P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
+P23b TupleType    ::= "(" Type "," Type [ "," Type ] ")"
 P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
                              [ "|" VarName ] "}"
@@ -714,8 +715,9 @@ P41a Arg           ::= Expr | "_"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." LowerName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
-                      | UnitLit | Paren | Record | Block | Array
+                      | UnitLit | Paren | Tuple | Record | Block | Array
 P45  Paren         ::= "(" Expr ")"
+P45a Tuple         ::= "(" Expr "," Expr [ "," Expr ] ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
 P44b RecordField   ::= LowerName ":" Expr | LowerName
@@ -724,7 +726,7 @@ P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
 P52a Element       ::= Expr | "..." Expr
 P46  Pattern       ::= OrPattern
 P47  OrPattern     ::= PatternAtom { "|" PatternAtom }
-P48  PatternAtom   ::= CtorPattern | LiteralPattern | "_" | LowerName | ArrayPattern
+P48  PatternAtom   ::= CtorPattern | LiteralPattern | "_" | LowerName | ArrayPattern | TuplePattern
 P49  CtorPattern   ::= PatternName [ BracedPattern ]
 P50  PatternName   ::= UpperName | "true" | "false"
 P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
@@ -733,6 +735,7 @@ P55  RestPattern   ::= "..." ( LowerName | "_" )
 P56  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
 P57  FieldPattern  ::= LowerName [ ":" Pattern ]
 P58  LiteralPattern ::= IntLit | FloatLit | StringLit | "-" IntLit | "-" FloatLit
+P59  TuplePattern  ::= "(" Pattern "," Pattern [ "," Pattern ] ")"
 ```
 
 Expression precedence, tightest first:
@@ -844,6 +847,17 @@ An array literal (P52) is a plain JavaScript array: `[1, 2, 3]` is `[1, 2, 3]` a
 element type the literal could build and the file does not compile. The type is
 `Array<a>`, an ordinary applied type, so `xs : Array<int> = [1, 2]` states it and
 an empty literal takes the element type from its annotation.
+
+A tuple (P45a) holds two or three values by position: `(1, "one")` is a value,
+`(int, string)` its type (P23b), and `(p, q)` a match pattern (P59). A tuple of
+four or more is refused with a message that says to use a record (design.md#tuples). A
+tuple emits as a JavaScript array and compares structurally. The comma is what
+sets a tuple apart from the forms its parentheses already held: `(x)` stays a
+parenthesised expression and `()` stays unit, and `(x, y) -> e` is a lambda of
+two parameters because the parser reads past the closing parenthesis for the
+`->`. The same lookahead holds in a type: `(int, string) -> T` is a function of
+two parameters, `((int, string)) -> T` a function of one tuple parameter, and
+`(int, string)` alone a tuple type.
 
 Array literals are expressions in argument lists: `f([1, 2])`. `xs[0]` is not
 an application and not an index (design.md#no-index-syntax).

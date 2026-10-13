@@ -206,6 +206,10 @@ func assertExpressionDictionaries(t *testing.T, expression Expr) {
 		for _, element := range expression.Elements {
 			assertExpressionDictionaries(t, element.Value)
 		}
+	case *Tuple:
+		for _, element := range expression.Elements {
+			assertExpressionDictionaries(t, element)
+		}
 	default:
 		t.Fatalf("unhandled checked expression %T", expression)
 	}

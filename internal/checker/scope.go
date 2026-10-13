@@ -165,6 +165,10 @@ func scopeWalk(x Expr, scope *Scope, members map[string]bool, visit func(Expr, *
 		for _, e := range n.Elements {
 			scopeWalk(e.Value, scope, members, visit)
 		}
+	case *Tuple:
+		for _, e := range n.Elements {
+			scopeWalk(e, scope, members, visit)
+		}
 	}
 }
 
@@ -403,6 +407,12 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 			elements[i] = ArrayElement{Value: uniquify(element.Value, env, protected, fresh), Spread: element.Spread}
 		}
 		return &Array{ExprInfo: n.ExprInfo, Elements: elements}
+	case *Tuple:
+		elements := make([]Expr, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = uniquify(element, env, protected, fresh)
+		}
+		return &Tuple{ExprInfo: n.ExprInfo, Elements: elements}
 	}
 	return x
 }
@@ -606,6 +616,12 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 			elements[i] = ArrayElement{Value: resolveAliases(element.Value, scope, members), Spread: element.Spread}
 		}
 		return &Array{ExprInfo: n.ExprInfo, Elements: elements}
+	case *Tuple:
+		elements := make([]Expr, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = resolveAliases(element, scope, members)
+		}
+		return &Tuple{ExprInfo: n.ExprInfo, Elements: elements}
 	}
 	return x
 }

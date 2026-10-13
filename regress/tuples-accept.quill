@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: tuples-accept
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: tuples
+-- role: must-compile
+-- note: A tuple value, a tuple type, a tuple pattern, and structural equality all check.
+
+pair : (int, string)
+pair = (1, "one")
+
+triple : (int, int, int)
+triple = (1, 2, 3)
+
+type Stage = | Load | Run | Done
+type Event = | Kick | Finish
+
+advance : (Stage, Event) -> Stage
+advance = (stage, event) -> match (stage, event) {
+  (Load, Kick) -> Run,
+  (Run, Finish) -> Done,
+  (stage, _) -> stage
+}
+
+equal : bool
+equal = pair == (1, "one")

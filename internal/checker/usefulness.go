@@ -53,6 +53,7 @@ type matchRow []*syntax.Pattern
 type matchColumn struct {
 	typ   types.Type
 	slice bool
+	tuple bool
 }
 
 // matchCase is one case of a column: a constructor of a closed ADT or of bool, or a
@@ -68,6 +69,7 @@ type matchCase struct {
 	fields       []matchColumn
 	names        []string
 	other        bool
+	tuple        bool
 }
 
 // useful reports whether q matches a value that no row matches, and returns that
@@ -123,7 +125,10 @@ func refuted(head matchColumn, rows []matchRow, cases []matchCase) bool {
 		if head.slice && pattern.Kind == syntax.ArrayPattern {
 			return true
 		}
-		if !head.slice && (pattern.Kind == syntax.ConstructorPattern || pattern.Kind == syntax.LiteralPattern) {
+		if head.tuple && pattern.Kind == syntax.TuplePattern {
+			return true
+		}
+		if !head.slice && !head.tuple && (pattern.Kind == syntax.ConstructorPattern || pattern.Kind == syntax.LiteralPattern) {
 			return true
 		}
 	}
@@ -169,7 +174,7 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 	// A position of a length case holds an element of the column's own type, so an
 	// array of arrays puts a sequence column below and an array of ints a column with
 	// no cases.
-	if k.name != "" {
+	if k.name != "" || k.tuple {
 		columns := append(append([]matchColumn(nil), k.fields...), cols[1:]...)
 		return matched, append(k.positions(q[0], len(k.fields)), q[1:]...), columns
 	}
@@ -197,6 +202,9 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 	if pattern.Kind == syntax.LiteralPattern {
 		return (!k.other && k.literal != "" && literalPatternKey(pattern) == k.literal) || (k.other && literalPatternKey(pattern) == "")
 	}
+	if k.tuple {
+		return pattern.Kind == syntax.TuplePattern
+	}
 	fixed, rest := pattern.Shape()
 	if rest {
 		return fixed <= k.length
@@ -223,6 +231,14 @@ func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Patte
 		}
 		return out
 	}
+	if k.tuple && pattern.Kind == syntax.TuplePattern {
+		for i := range out {
+			if i < len(pattern.Elements) {
+				out[i] = &pattern.Elements[i]
+			}
+		}
+		return out
+	}
 	if pattern.Kind != syntax.ArrayPattern {
 		return out
 	}
@@ -241,7 +257,7 @@ func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Patte
 // case above the split, which stands for the shortest array in that region. A
 // column of constructors states none, because a constructor's fields bind names.
 func (k matchCase) width() int {
-	if k.name != "" {
+	if k.name != "" || k.tuple {
 		return len(k.fields)
 	}
 	if k.literal != "" || k.other {
@@ -267,7 +283,25 @@ func (k matchCase) pattern(elements []syntax.Pattern) syntax.Pattern {
 	if k.other {
 		return anyValue()
 	}
+	if k.tuple {
+		return tupleShape(elements)
+	}
 	return arrayShape(k.width(), elements)
+}
+
+// tupleShape is a tuple pattern of the given elements, with a wildcard for the
+// positions the columns below returned nothing for. A tuple has a fixed arity,
+// so the shape holds exactly len(elements) sub-patterns.
+func tupleShape(elements []syntax.Pattern) syntax.Pattern {
+	shape := make([]syntax.Pattern, len(elements))
+	for i := range shape {
+		if i < len(elements) {
+			shape[i] = elements[i]
+		} else {
+			shape[i] = anyValue()
+		}
+	}
+	return syntax.Pattern{Kind: syntax.TuplePattern, Elements: shape}
 }
 
 func (k matchCase) fieldNames() []string { return k.names }
@@ -279,6 +313,9 @@ func (k matchCase) fieldNames() []string { return k.names }
 func (c *Checker) columnCases(head matchColumn, rows []matchRow, query *syntax.Pattern) []matchCase {
 	if head.slice {
 		return sliceCases(rows, query)
+	}
+	if head.tuple {
+		return tupleCases(head)
 	}
 	if primitiveMatchType(head.typ) {
 		seen := map[string]bool{}
@@ -300,6 +337,21 @@ func (c *Checker) columnCases(head matchColumn, rows []matchRow, query *syntax.P
 
 func primitiveMatchType(t types.Type) bool {
 	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
+}
+
+// tupleCases are the single case a tuple column splits into: the tuple itself,
+// stating one element column per position. A tuple has a fixed arity, so there
+// is exactly one case and it brings as many element columns as the type has
+// elements, each of its own type (design.md#tuples).
+func tupleCases(head matchColumn) []matchCase {
+	elements, _ := types.TupleElements(head.typ)
+	fields := make([]matchColumn, len(elements))
+	for i, element := range elements {
+		_, isArray := types.ArrayElement(element)
+		_, isTuple := types.TupleElements(element)
+		fields[i] = matchColumn{typ: element, slice: isArray, tuple: isTuple}
+	}
+	return []matchCase{{tuple: true, fields: fields}}
 }
 
 // sliceCases splits a sequence column the way rustc's pattern analysis splits a
@@ -509,6 +561,12 @@ func patternText(pattern syntax.Pattern) string {
 			elements[i] = patternText(element)
 		}
 		return "[" + strings.Join(elements, ", ") + "]"
+	case syntax.TuplePattern:
+		elements := make([]string, len(pattern.Elements))
+		for i, element := range pattern.Elements {
+			elements[i] = patternText(element)
+		}
+		return "(" + strings.Join(elements, ", ") + ")"
 	case syntax.LiteralPattern:
 		if pattern.Value == nil {
 			return "<literal>"
@@ -531,7 +589,8 @@ func (c *Checker) checkMatchCoverage(span syntax.Span, scrutinee types.Type, arm
 		return
 	}
 	_, isArray := types.ArrayElement(scrutinee)
-	cols := []matchColumn{{typ: scrutinee, slice: isArray}}
+	_, isTuple := types.TupleElements(scrutinee)
+	cols := []matchColumn{{typ: scrutinee, slice: isArray, tuple: isTuple}}
 	var rows []matchRow
 	armRows := make([][]matchRow, len(arms))
 	for i := range arms {
@@ -575,7 +634,7 @@ func expandPatternRows(pattern syntax.Pattern) []matchRow {
 		return rows
 	}
 	partials := []syntax.Pattern{pattern}
-	if pattern.Kind == syntax.ArrayPattern {
+	if pattern.Kind == syntax.ArrayPattern || pattern.Kind == syntax.TuplePattern {
 		for i, element := range pattern.Elements {
 			if element.Kind == syntax.RestPattern {
 				continue

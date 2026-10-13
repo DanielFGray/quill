@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: tuple-arity-four-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: tuples have at most three elements
+-- feature: tuples
+-- role: must-reject
+-- note: A tuple of four is refused with a message that says to use a record.
+
+value = (1, 2, 3, 4)

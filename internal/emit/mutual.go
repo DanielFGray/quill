@@ -276,6 +276,12 @@ func tailCallsOnly(x checker.Expr, members map[string]bool, params map[string][]
 				return false
 			}
 		}
+	case *checker.Tuple:
+		for _, element := range n.Elements {
+			if !tailCallsOnly(element, members, params, false, scope) {
+				return false
+			}
+		}
 	}
 	return true
 }

@@ -66,6 +66,10 @@ func syntaxChildren(expression syntax.Expr) []syntax.Expr {
 		for _, element := range n.Elements {
 			add(element.Value)
 		}
+	case *syntax.Tuple:
+		for _, element := range n.Elements {
+			add(element)
+		}
 	case *syntax.IfExpr:
 		add(n.Condition)
 		add(n.Then)
@@ -164,6 +168,12 @@ func writeExprKey(key *strings.Builder, expression syntax.Expr, bindings decider
 		for _, element := range n.Elements {
 			key.WriteString(strconv.FormatBool(element.Spread))
 			writeExprKey(key, element.Value, bindings)
+		}
+		key.WriteByte(';')
+	case *syntax.Tuple:
+		key.WriteByte('T')
+		for _, element := range n.Elements {
+			writeExprKey(key, element, bindings)
 		}
 		key.WriteByte(';')
 	case *syntax.IfExpr:

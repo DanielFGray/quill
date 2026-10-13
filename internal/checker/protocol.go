@@ -447,6 +447,10 @@ func (c *Checker) elaborateDictionaries(expression Expr, assumptions []types.Pre
 		for _, element := range expression.Elements {
 			c.elaborateDictionaries(element.Value, assumptions)
 		}
+	case *Tuple:
+		for _, element := range expression.Elements {
+			c.elaborateDictionaries(element, assumptions)
+		}
 	case *Update:
 		c.elaborateDictionaries(expression.Base, assumptions)
 		for _, field := range expression.Fields {

@@ -442,6 +442,16 @@ type ArrayElement struct {
 	Value  Expr
 	Spread bool
 }
+
+// Tuple is a value of two or three elements, `(a, b)` or `(a, b, c)` (design.md#tuples).
+// A tuple holds values by position, so its elements are a fixed list and the
+// checker gives it a Tuple2 or Tuple3 type; the emitter writes a JavaScript
+// array. `(a, b) -> e` is a lambda, not a tuple, and the parser reads past the
+// closing parenthesis to tell them apart.
+type Tuple struct {
+	ExprInfo
+	Elements []Expr
+}
 type Binding struct {
 	Span Span
 	Name string
@@ -486,6 +496,10 @@ const (
 	WildcardPattern
 	// OrPattern matches any one of its alternatives.
 	OrPattern
+	// TuplePattern matches a tuple of two or three elements by position, `(p, q)`.
+	// It states one sub-pattern per element, no more, so a tuple is a fixed
+	// product rather than a length the way an array pattern is (design.md#tuples).
+	TuplePattern
 )
 
 // Pattern is one match pattern. Array elements and constructor fields can hold
@@ -560,6 +574,10 @@ func (p Pattern) BoundNames() []string {
 		for _, element := range p.Elements {
 			names = append(names, element.BoundNames()...)
 		}
+	case TuplePattern:
+		for _, element := range p.Elements {
+			names = append(names, element.BoundNames()...)
+		}
 	case OrPattern:
 		if len(p.Alternatives) != 0 {
 			names = append(names, p.Alternatives[0].BoundNames()...)
@@ -602,3 +620,4 @@ func (*ProvideExpr) expression() {}
 func (*LetExpr) expression()     {}
 func (*IfExpr) expression()      {}
 func (*Array) expression()       {}
+func (*Tuple) expression()       {}

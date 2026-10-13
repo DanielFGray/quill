@@ -287,6 +287,12 @@ func renameExprChildren(x checker.Expr, env *renameEnv, reserved map[string]bool
 			elements[i] = checker.ArrayElement{Value: renameExpr(element.Value, env, reserved, fresh), Spread: element.Spread}
 		}
 		return &checker.Array{ExprInfo: n.ExprInfo, Elements: elements}
+	case *checker.Tuple:
+		elements := make([]checker.Expr, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = renameExpr(element, env, reserved, fresh)
+		}
+		return &checker.Tuple{ExprInfo: n.ExprInfo, Elements: elements}
 	}
 	return x
 }

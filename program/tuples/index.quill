@@ -1,0 +1,21 @@
+-- Tuples end to end: a tuple value and type, a match on a pair, and structural
+-- equality. A door lock reads (state, key) pairs, matched by position, the form
+-- design.md#tuples adds so `match (a, b)` is an ordinary match.
+
+type Door = | Closed | Open
+type Key = | Turn | Push
+
+next : (Door, Key) -> Door
+next = (door, key) -> match (door, key) {
+  (Closed, Turn) -> Open,
+  (Open, Push) -> Closed,
+  (door, _) -> door
+}
+
+swap : (int, string) -> (string, int)
+swap = (n, s) -> (s, n)
+
+pair : (int, string)
+pair = (1, "one")
+
+main = ok({ locked: next(Closed, Push), unlocked: next(Closed, Turn), swapped: swap(2, "two"), same: pair == (1, "one") })

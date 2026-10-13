@@ -1021,6 +1021,9 @@ func (p *parser) readPredicateAliasDecl(public bool, pubTok, start Token) (Decl,
 	}
 	predicate, ok := PredicateFromExpr(body)
 	if !ok {
+		if operator, found := p.tokenInSpan(DotDot, body.Info().Span); found {
+			return nil, p.failAt(operator, "P14i PredicateAlias", "an alias body must be a predicate")
+		}
 		return nil, p.fail("P14i PredicateAlias", "an alias body must be a predicate")
 	}
 	span := p.span(start)
@@ -1396,7 +1399,7 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 	case LBrace:
 		return p.readRecordType()
 	case LParen:
-		return p.readUnionType(row)
+		return p.readParenType(row)
 	case LowerName:
 		p.pos++
 		v := p.annotationVar(token.Text)
@@ -1577,6 +1580,41 @@ func (p *parser) readRowTail(entries []types.Entry) (types.Type, *Diagnostic) {
 	slices.Sort(labels)
 	labels = slices.Compact(labels)
 	return types.RowVar{Name: p.name + "/annotation/" + strconv.Itoa(p.scope) + "/" + name.Text, Level: 1, Lacks: labels}, nil
+}
+
+// readParenType reads a parenthesised type in a type slot: a tuple of two or
+// three elements, `(int, string)`, or, when no comma follows the first element,
+// the union or grouping that P26 reads. A function type's parenthesised
+// parameters, `(int, string) -> T`, are read earlier by readFunctionTypeParams,
+// so by the time this runs a comma after the first type can only start a tuple
+// (design.md#tuples).
+func (p *parser) readParenType(row bool) (types.Type, *Diagnostic) {
+	mark := p.mark()
+	open := p.take()
+	first, err := p.readType(false)
+	if err != nil {
+		p.restore(mark)
+		return nil, err
+	}
+	if p.token().Kind != Comma {
+		p.restore(mark)
+		return p.readUnionType(row)
+	}
+	elements := []types.Type{first}
+	for p.match(Comma) {
+		element, err := p.readType(false)
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, element)
+		if len(elements) > 3 {
+			return nil, p.failAt(open, "P23b TupleType", "tuples have at most three elements; use a record")
+		}
+	}
+	if _, err := p.expect(RParen, "P23b TupleType"); err != nil {
+		return nil, err
+	}
+	return types.TupleOf(elements...), nil
 }
 
 // A singleton P26 in a type slot is grouping. A row slot, and every P26 with
@@ -2135,7 +2173,7 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			return nil, err
 		}
 		if p.token().Kind == Comma {
-			return nil, p.fail("P45 Paren", "no tuples; write f(x, y)")
+			return p.readTuple(token, value)
 		}
 		if _, err := p.expect(RParen, "P45 Paren"); err != nil {
 			return nil, p.failAt(token, "P45 Paren", "the parenthesized expression opened here is missing )")
@@ -2169,6 +2207,28 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 		return nil, p.fail("P44 Atom", "`_` is a capture only as a call argument, like f(a, _)")
 	}
 	return nil, p.fail("P44 Atom", "use a name, literal, unit or parenthesised expression")
+}
+
+// readTuple reads the rest of a tuple value after its first element. `open` is
+// the opening parenthesis and `first` the element already read. A tuple holds
+// two or three elements; a fourth is refused with a message that says to use a
+// record, as Elm 0.19 does (design.md#tuples).
+func (p *parser) readTuple(open Token, first Expr) (Expr, *Diagnostic) {
+	elements := []Expr{first}
+	for p.match(Comma) {
+		element, err := p.readExpr()
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, element)
+		if len(elements) > 3 {
+			return nil, p.fail("P45a Tuple", "tuples have at most three elements; use a record")
+		}
+	}
+	if _, err := p.expect(RParen, "P45a Tuple"); err != nil {
+		return nil, p.failAt(open, "P45a Tuple", "the tuple opened here is missing )")
+	}
+	return &Tuple{ExprInfo: p.info(open.Span.Start, p.previous().Span.End), Elements: elements}, nil
 }
 
 // hasBlockSeparator selects a block only when a semicolon occurs at this brace
@@ -2467,6 +2527,8 @@ func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
 	switch token.Kind {
 	case LBracket:
 		return p.readArrayPattern()
+	case LParen:
+		return p.readTuplePattern()
 	case LowerName:
 		p.pos++
 		binding := p.binding(token)
@@ -2491,6 +2553,36 @@ func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
 	default:
 		return Pattern{}, p.fail("P48 PatternAtom", "expected a constructor, literal, wildcard, binding name, or array pattern")
 	}
+}
+
+// P59. A parenthesised pattern is a tuple of two or three sub-patterns,
+// `(p, q)`. A single sub-pattern between parentheses is not a pattern of its
+// own: there is no grouping form, so the parser asks for a second element and a
+// fourth is refused with a message that says to use a record (design.md#tuples).
+func (p *parser) readTuplePattern() (Pattern, *Diagnostic) {
+	start := p.take() // (
+	first, err := p.readPattern()
+	if err != nil {
+		return Pattern{}, err
+	}
+	if p.token().Kind != Comma {
+		return Pattern{}, p.fail("P59 TuplePattern", "a tuple pattern needs two or three elements")
+	}
+	elements := []Pattern{first}
+	for p.match(Comma) {
+		element, err := p.readPattern()
+		if err != nil {
+			return Pattern{}, err
+		}
+		elements = append(elements, element)
+		if len(elements) > 3 {
+			return Pattern{}, p.fail("P59 TuplePattern", "tuples have at most three elements; use a record")
+		}
+	}
+	if _, err := p.expect(RParen, "P59 TuplePattern"); err != nil {
+		return Pattern{}, err
+	}
+	return Pattern{Span: Span{start.Span.Start, p.previous().Span.End}, Kind: TuplePattern, Elements: elements}, nil
 }
 
 func (p *parser) readLiteralPattern() (Pattern, *Diagnostic) {
@@ -2787,6 +2879,15 @@ func (p *parser) fail(production, message string) *Diagnostic {
 }
 func (p *parser) failAt(token Token, production, message string) *Diagnostic {
 	return located(p.name, p.source, token, production, message)
+}
+
+func (p *parser) tokenInSpan(kind Kind, span Span) (Token, bool) {
+	for _, token := range p.tokens {
+		if token.Kind == kind && token.Span.Start.Offset >= span.Start.Offset && token.Span.End.Offset <= span.End.Offset {
+			return token, true
+		}
+	}
+	return Token{}, false
 }
 func (p *parser) enter(production string) *Diagnostic {
 	if p.depth >= maxNesting {

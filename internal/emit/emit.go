@@ -455,6 +455,10 @@ func walk(x checker.Expr, fn func(checker.Expr) bool) {
 		for _, element := range n.Elements {
 			walk(element.Value, fn)
 		}
+	case *checker.Tuple:
+		for _, element := range n.Elements {
+			walk(element, fn)
+		}
 	}
 }
 
@@ -1292,6 +1296,12 @@ func (e *emitter) patternBindings(pattern syntax.Pattern, target string, body ch
 			out = append(out, e.patternBindings(element, target+"["+strconv.Itoa(i)+"]", body)...)
 		}
 		return out
+	case syntax.TuplePattern:
+		var out []string
+		for i, element := range pattern.Elements {
+			out = append(out, e.patternBindings(element, target+"["+strconv.Itoa(i)+"]", body)...)
+		}
+		return out
 	}
 	return nil
 }
@@ -1468,6 +1478,15 @@ func (e *emitter) patternTest(pattern *syntax.Pattern, target string, representa
 			if element.Kind == syntax.RestPattern {
 				continue
 			}
+			if test := e.patternTest(element, target+"["+strconv.Itoa(i)+"]", representations); test != "" {
+				tests = append(tests, test)
+			}
+		}
+		return strings.Join(tests, " && ")
+	case syntax.TuplePattern:
+		var tests []string
+		for i := range pattern.Elements {
+			element := &pattern.Elements[i]
 			if test := e.patternTest(element, target+"["+strconv.Itoa(i)+"]", representations); test != "" {
 				tests = append(tests, test)
 			}
@@ -1708,6 +1727,12 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 			out.Elements[i] = checker.ArrayElement{Value: rewriteAt(element.Value, shadowed, at), Spread: element.Spread}
 		}
 		return out
+	case *checker.Tuple:
+		out := &checker.Tuple{ExprInfo: n.ExprInfo, Elements: make([]checker.Expr, len(n.Elements))}
+		for i, element := range n.Elements {
+			out.Elements[i] = rewriteAt(element, shadowed, at)
+		}
+		return out
 	}
 	return x
 }
@@ -1819,6 +1844,9 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 			}
 			if isArrayMatch(n) {
 				return e.arrayMatchStmts(n, loop)
+			}
+			if isTupleMatch(n) {
+				return e.arrayMatchStmts(n, nil)
 			}
 			return e.switchStmts(n, loop)
 		}
@@ -2162,6 +2190,8 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		return condition + " ? " + then + " : " + otherwise
 	case *checker.Array:
 		return e.array(n, stmts)
+	case *checker.Tuple:
+		return e.tuple(n, stmts)
 	case *checker.Do:
 		return e.doBlock(n, stmts)
 	case *checker.Provide:
@@ -2727,7 +2757,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 	scrutinee := e.jsWith(n.Value, stmts)
 	var b strings.Builder
 	b.WriteString("(() => {\n")
-	if isArrayMatch(n) {
+	if isArrayMatch(n) || isTupleMatch(n) {
 		b.WriteString(e.arrayMatchBody(n, scrutinee))
 	} else {
 		b.WriteString(e.switchBody(n, scrutinee, "return "))
@@ -2741,6 +2771,15 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 // the checker asked when it checked the arms.
 func isArrayMatch(n *checker.Match) bool {
 	_, ok := types.ArrayElement(n.Value.Info().Type)
+	return ok
+}
+
+// isTupleMatch reports whether a match dispatches on a tuple's elements by
+// position. The scrutinee's type is the answer, as isArrayMatch's is; a tuple
+// match and an array match share the chain-of-tests emission, differing only in
+// that a tuple pattern states no length (design.md#tuples).
+func isTupleMatch(n *checker.Match) bool {
+	_, ok := types.TupleElements(n.Value.Info().Type)
 	return ok
 }
 
@@ -3048,6 +3087,17 @@ func (e *emitter) array(n *checker.Array, stmts *[]string) string {
 		if element.Spread {
 			elements[i] = "..." + elements[i]
 		}
+	}
+	return "[" + strings.Join(elements, ", ") + "]"
+}
+
+// tuple emits a tuple value as a JavaScript array literal, the same shape an
+// array takes but with a fixed two or three elements (design.md#tuples). A tuple has
+// no spread, so each element is written in position order.
+func (e *emitter) tuple(n *checker.Tuple, stmts *[]string) string {
+	elements := make([]string, len(n.Elements))
+	for i, element := range n.Elements {
+		elements[i] = e.jsWith(element, stmts)
 	}
 	return "[" + strings.Join(elements, ", ") + "]"
 }
@@ -3508,6 +3558,12 @@ func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
 				if element.Kind == syntax.WildcardPattern || element.Kind == syntax.VariablePattern || element.Kind == syntax.RestPattern {
 					continue
 				}
+				if reason := unsupported(element, false); reason != "" {
+					return reason
+				}
+			}
+		case syntax.TuplePattern:
+			for _, element := range pattern.Elements {
 				if reason := unsupported(element, false); reason != "" {
 					return reason
 				}
