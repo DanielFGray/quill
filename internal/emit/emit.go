@@ -2904,8 +2904,15 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 			return text
 		}
 	case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
-		if !types.Equal(n.Info().Type, types.Int) && !types.Equal(n.Info().Type, types.Float) {
-			return e.operatorDictionaryCall(n, left, right)
+		// The result type does not pick the lowering: an implementation whose
+		// result is int still has to be called, or Box{value:7} + 2 evaluates as
+		// object + 2 (design.md#operator-protocols). The checker attaches no
+		// dictionary only to primitive int/float operands, so an empty list is
+		// the plain operator; any selected dictionary must be the primitive one.
+		if len(n.Info().Dictionaries) > 0 {
+			if _, ok := primitiveOperatorKey(n.Info().Dictionaries[0]); !ok {
+				return e.operatorDictionaryCall(n, left, right)
+			}
 		}
 	case syntax.Concat:
 		if _, isArray := types.ArrayElement(n.Info().Type); isArray {
