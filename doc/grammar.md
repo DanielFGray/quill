@@ -1424,7 +1424,6 @@ one; a parser must not expect one.
   short-circuiting: they evaluate both sides and take `bool` operands only.
 - **No positional payloads.** A constructor has named fields (P18, P19). One
   payload syntax serves ADTs, errors, records, and construction.
-- **No tuple types.** Two values travel as a record.
 - **No type constructors beyond a plain parameterised one.** A `type` declaration
   takes a list of type parameters and its constructors take named fields, and that
   is the whole of what a user can declare about a type. There is no user

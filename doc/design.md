@@ -475,6 +475,26 @@ of the record that [`provide`](#provide-over-records) supplies, so capability ro
 record values are one concept. Source: Tang and Lindley, "Rows and Capabilities as
 Modal Effects" (POPL 2026).
 
+<a id="tuples"></a>
+
+### Tuples hold two or three values by position
+
+`(a, b)` and `(a, b, c)` are values, `(int, string)` is their type, and `(p, q)` is a
+`match` pattern. A tuple is a built-in type constructor of fixed arity (`Tuple2`,
+`Tuple3`, declared by the compiler as `Array` is), so unification, generics and `==`
+work as for any other constructor. A tuple is emitted as a JavaScript array, and a
+pattern reads `value[0]`, `value[1]`. A tuple of four or more is refused with a message
+that says to use a record, as Elm 0.19 does
+([upgrade notes](https://github.com/elm/compiler/blob/master/docs/upgrade-instructions/0.19.0.md));
+Gleam keeps tuples beside records ([tour](https://tour.gleam.run/data-types/tuples/)).
+Constructor fields stay named. A tuple has
+no field access: a name for a part comes from a pattern, so a part that needs a name in
+more than one place is a record.
+
+Cost: `(x, y) -> e` is a lambda and `(x, y)` a tuple, so the parser reads past the
+closing parenthesis for `->`. The lookahead is bounded. The same holds in a type, where
+`(int, string) -> T` is a function type and `(int, string)` a tuple type.
+
 <a id="record-types"></a>
 
 ### Record types are either distinct or aliases
@@ -1193,7 +1213,7 @@ Effect by name, not by line number.
    checker rule types it: `all({ user: fetchUser(id), posts: fetchPosts(id) })` has the
    type `Effect<R1 ∪ R2, E1 ∪ E2, { user: User, posts: Array<Post> }>`. Quill cannot map
    over a row, so the checker types `all` over a closed record, as it types `provide`.
-   The array form is an ordinary function. Quill has no tuples.
+   The array form is an ordinary function.
 3. <a id="concurrency-argument"></a>**Concurrency is an argument:**
    `type Concurrency = | Sequential | Bounded { limit: int } | Unbounded | Inherit`.
    Inherit reads the fiber-scoped default that `withConcurrency` sets. It is a field of
