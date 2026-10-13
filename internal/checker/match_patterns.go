@@ -108,10 +108,14 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 				return false
 			}
 		}
+		if len(pattern.Elements) != len(elements) {
+			c.report(pattern.Span, "tuple pattern",
+				"S5: a tuple pattern needs "+strconv.Itoa(len(elements))+" elements and this one has "+strconv.Itoa(len(pattern.Elements)),
+				nil, expected)
+			return false
+		}
 		for i, part := range pattern.Elements {
-			if i < len(elements) {
-				c.bindMatchPattern(part, elements[i], child, bound)
-			}
+			c.bindMatchPattern(part, elements[i], child, bound)
 		}
 		return true
 	case syntax.ConstructorPattern:

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"quill/internal/syntax"
 	"quill/internal/types"
 )
 
@@ -76,6 +77,65 @@ total : int = match pair {
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("a tuple pattern was refused: %v", diagnostics)
+	}
+}
+
+// TestTuplePatternArityMismatch refuses a pattern whose element count differs
+// from the scrutinee tuple type. A tuple has a fixed arity
+// (design.md#tuples), so a pattern of another count matches no value of it.
+func TestTuplePatternArityMismatch(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+pair : (int, int) = (1, 2)
+bad : int = match pair {
+  (a, b, true) -> a + b
+}
+`)
+	if !hasDiagnostic(diagnostics, "tuple pattern", "S5") {
+		t.Fatalf("a pattern with more elements than the tuple type was accepted: %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `
+triple : (int, int, int) = (1, 2, 3)
+bad : int = match triple {
+  (a, b) -> a + b
+}
+`)
+	if !hasDiagnostic(diagnostics, "tuple pattern", "S5") {
+		t.Fatalf("a pattern with fewer elements than the tuple type was accepted: %v", diagnostics)
+	}
+}
+
+// TestTupleCaseRefusesAnotherArity pins the coverage half of the rule. Checking
+// refuses a pattern of another element count before the walk over the arms, so
+// this guards the walk itself: a tuple column's one case must not accept a
+// pattern whose count differs, or that case reads as covering the tuple.
+func TestTupleCaseRefusesAnotherArity(t *testing.T) {
+	ints := func(arity int) types.Type {
+		elements := make([]types.Type, arity)
+		for i := range elements {
+			elements[i] = types.Int
+		}
+		return types.TupleOf(elements...)
+	}
+	pattern := func(arity int) syntax.Pattern {
+		elements := make([]syntax.Pattern, arity)
+		for i := range elements {
+			elements[i] = syntax.Pattern{Kind: syntax.VariablePattern}
+		}
+		return syntax.Pattern{Kind: syntax.TuplePattern, Elements: elements}
+	}
+	caseOf := func(arity int) matchCase {
+		return tupleCases(matchColumn{typ: ints(arity), tuple: true})[0]
+	}
+	pair, triple := pattern(2), pattern(3)
+	if caseOf(2).accepts(&triple) {
+		t.Fatal("the case of a 2-tuple accepted a pattern of three elements")
+	}
+	if caseOf(3).accepts(&pair) {
+		t.Fatal("the case of a 3-tuple accepted a pattern of two elements")
+	}
+	if !caseOf(3).accepts(&triple) {
+		t.Fatal("the case of a 3-tuple refused a pattern of three elements")
 	}
 }
 

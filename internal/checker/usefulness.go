@@ -203,7 +203,11 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 		return (!k.other && k.literal != "" && literalPatternKey(pattern) == k.literal) || (k.other && literalPatternKey(pattern) == "")
 	}
 	if k.tuple {
-		return pattern.Kind == syntax.TuplePattern
+		// A tuple has a fixed arity, so a tuple column's one case states one
+		// element column per position of its type. A pattern of another length
+		// matches no value of it, and counting it as matching this case would
+		// read as coverage of a value the pattern cannot hold.
+		return pattern.Kind == syntax.TuplePattern && len(pattern.Elements) == len(k.fields)
 	}
 	fixed, rest := pattern.Shape()
 	if rest {
@@ -233,9 +237,7 @@ func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Patte
 	}
 	if k.tuple && pattern.Kind == syntax.TuplePattern {
 		for i := range out {
-			if i < len(pattern.Elements) {
-				out[i] = &pattern.Elements[i]
-			}
+			out[i] = &pattern.Elements[i]
 		}
 		return out
 	}
