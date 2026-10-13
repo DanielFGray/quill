@@ -28,10 +28,6 @@ export function asArray(v) {
   return v instanceof Array ? v : null;
 }
 
-export function strLen(s) {
-  return s.length;
-}
-
 export function showInt(n) {
   return String(n);
 }

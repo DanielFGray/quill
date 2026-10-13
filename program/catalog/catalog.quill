@@ -17,12 +17,9 @@ import foreign js "./decode.mjs" {
   asInt : Unknown -> Option<int>,
   asFloat : Unknown -> Option<float>,
   asArray : Unknown -> Option<Array<Unknown>>,
-  strLen : string -> int,
   showInt : int -> string,
   showFloat : float -> string,
   toFloat : int -> float,
-  method padEnd : (string, int) -> string,
-  method padStart : (string, int) -> string,
   isDateString : string -> bool,
   isUrl : string -> bool
 }
@@ -95,9 +92,9 @@ reqString = (u, path, key) -> match reqField(u, path, key) {
 reqText : (Unknown, string, string, int, int) -> DecodeResult<string>
 reqText = (u, path, key, lo, hi) -> match reqString(u, path, key) {
   Decoded { value: s } ->
-    if strLen(s) < lo
+    if String.length(s) < lo
     then DecodeFailed { path: path ++ "." ++ key, message: "too short" }
-    else if strLen(s) > hi
+    else if String.length(s) > hi
     then DecodeFailed { path: path ++ "." ++ key, message: "too long" }
     else Decoded { value: s },
   DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
@@ -290,9 +287,9 @@ let rec decodeTags : (Array<Unknown>, string, int) -> DecodeResult<Array<string>
       let here = path ++ "[" ++ showInt(i) ++ "]" in
       match asString(h) {
         Some { value: s } ->
-          if strLen(s) < 1
+          if String.length(s) < 1
           then DecodeFailed { path: here, message: "too short" }
-          else if strLen(s) > 30
+          else if String.length(s) > 30
           then DecodeFailed { path: here, message: "too long" }
           else match decodeTags(t, path, i + 1) {
             Decoded { value: rest } -> Decoded { value: [s, ...rest] },
@@ -462,14 +459,14 @@ avgOrZero = (total, count) ->
 
 renderGroup : BrandGroup -> string
 renderGroup = g ->
-  padEnd(g.brand, 16) ++ " " ++
-  padStart(showInt(g.count), 5) ++ " " ++
-  padStart(showInt(g.total), 8) ++ " " ++
-  padStart(showFloat(toFloat(g.total) / toFloat(g.count)), 8) ++ " " ++
-  padStart(showFloat(avgOrZero(g.discTotal, g.discCount)), 8)
+  String.padEnd(g.brand, 16, " ") ++ " " ++
+  String.padStart(showInt(g.count), 5, " ") ++ " " ++
+  String.padStart(showInt(g.total), 8, " ") ++ " " ++
+  String.padStart(showFloat(toFloat(g.total) / toFloat(g.count)), 8, " ") ++ " " ++
+  String.padStart(showFloat(avgOrZero(g.discTotal, g.discCount)), 8, " ")
 
 renderHeader : string
-renderHeader = padEnd("BRAND", 16) ++ " " ++ padStart("COUNT", 5) ++ " " ++ padStart("TOTAL", 8) ++ " " ++ padStart("AVG-EFF", 8) ++ " " ++ padStart("AVG-DISC", 8)
+renderHeader = String.padEnd("BRAND", 16, " ") ++ " " ++ String.padStart("COUNT", 5, " ") ++ " " ++ String.padStart("TOTAL", 8, " ") ++ " " ++ String.padStart("AVG-EFF", 8, " ") ++ " " ++ String.padStart("AVG-DISC", 8, " ")
 
 renderReport : Array<BrandGroup> -> string
 renderReport = groups -> Array.fold(groups, renderHeader, (acc, g) -> acc ++ "\n" ++ renderGroup(g))
