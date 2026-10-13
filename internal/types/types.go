@@ -554,10 +554,13 @@ func (Apply) isType() {}
 // refined type is its base at run time, and the only run-time check is inside
 // the refined type's check function, so the type itself carries only the name
 // and the base. The name is the nominal identity: unifying `Port` with `int`
-// fails, and a refinement inside a type argument is invariant.
+// fails, and a refinement inside a type argument is invariant. Module is the
+// declaring module of the refinement, so `implement Ord<Port>` keys and resolves
+// like any nominal type.
 type Refined struct {
-	Name string
-	Base Type
+	Name   string
+	Base   Type
+	Module string
 }
 
 func (Refined) isType() {}

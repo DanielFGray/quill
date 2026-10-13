@@ -609,8 +609,9 @@ type refinementInfo struct {
 	checked   Expr // predicate checked with the binder bound to the base
 	// text is the predicate as written. An importing module reads it here, since
 	// the predicate's span is offsets into the declaring module's source.
-	text string
-	span syntax.Span
+	text   string
+	span   syntax.Span
+	module string
 }
 
 // Check checks a parsed file with the zero Config. Files that import other
@@ -978,6 +979,49 @@ func (c *Checker) widenedOperands(left, right types.Type) (types.Type, types.Typ
 		right = c.refinementBase(right)
 	}
 	return left, right
+}
+
+// ordResolutionType returns the type on which Ord should be resolved for a
+// comparison operand: the operand as written, walking a named refinement to its
+// base only when no Ord implementation exists for it. A refined scalar honors
+// its own Ord when one is declared, and falls back to its base's comparison
+// only when none is (design.md#ord).
+func (c *Checker) ordResolutionType(operand types.Type) types.Type {
+	resolved := c.u.Resolve(operand)
+	switch r := resolved.(type) {
+	case types.Refined:
+		if r.Module != "" {
+			pred := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{resolved}}
+			if c.hasImplementation(pred) {
+				return resolved
+			}
+		}
+		return c.ordResolutionType(r.Base)
+	case types.Inline:
+		// Inline refinements are structural and always widen to their base.
+		return c.ordResolutionType(r.Base)
+	}
+	return resolved
+}
+
+// hasImplementation reports whether an implementation exists for the predicate.
+func (c *Checker) hasImplementation(pred types.Predicate) bool {
+	key := NewImplementationKey(DeclarationID{Module: pred.Module, Name: pred.Protocol}, typeConstructorIDs(pred.Args)...)
+	_, ok := c.externalImplementations[key]
+	return ok
+}
+
+func typeConstructorIDs(args []types.Type) []DeclarationID {
+	var ids []DeclarationID
+	for _, arg := range args {
+		id, concrete := typeConstructorID(arg)
+		if concrete {
+			ids = append(ids, id)
+		} else {
+			ids = append(ids, DeclarationID{})
+		}
+	}
+	return ids
 }
 
 func (c *Checker) isRefinement(t types.Type) bool {
@@ -2492,7 +2536,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	for _, declaration := range file.Declarations {
 		if d, ok := declaration.(*syntax.RefinedDecl); ok {
-			c.refinements[d.Name] = refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span}
+			c.refinements[d.Name] = refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span, module: c.file}
 		}
 	}
 	// Elaborate written types after all declaration identities are in scope.
@@ -2549,8 +2593,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 			base := c.expandAliases(d.Base)
-			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span}
-			c.env[d.Name] = refinedNamespace(d.Name, base)
+			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span, module: c.file}
+			c.env[d.Name] = refinedNamespace(c.file, d.Name, base)
 		case *syntax.ValueDecl:
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
@@ -3819,7 +3863,7 @@ func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Typ
 	case types.RowCase:
 		return types.Case(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
 	case types.Refined:
-		return types.Refined{Name: x.Name, Base: replaceTypeVars(x.Base, replacements)}
+		return types.Refined{Name: x.Name, Base: replaceTypeVars(x.Base, replacements), Module: x.Module}
 	case types.Inline:
 		return types.Inline{Base: replaceTypeVars(x.Base, replacements), Binder: x.Binder, Predicate: x.Predicate}
 	}
@@ -3858,7 +3902,7 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 	case types.RowCase:
 		return types.Case(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
 	case types.Refined:
-		return types.Refined{Name: x.Name, Base: c.rigid(x.Base, owner, params)}
+		return types.Refined{Name: x.Name, Base: c.rigid(x.Base, owner, params), Module: x.Module}
 	case types.Inline:
 		return types.Inline{Base: c.rigid(x.Base, owner, params), Binder: x.Binder, Predicate: x.Predicate}
 	}
@@ -4980,13 +5024,17 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			// Comparisons resolve through Ord (design.md#ord). A known primitive
 			// emits the plain operator with no dictionary; any other type needs
 			// an Ord implementation. gt and ge swap arguments at the use.
+			// Use widened operands for unification (so Port < int still typechecks),
+			// but resolve Ord on the operand as written, falling back to the base
+			// only when no Ord implementation exists for the refined type.
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
 			c.unify(n.Span, "operator", lt, rt)
 			out = types.Bool
-			left := c.u.Resolve(lt)
+			leftType := l.Info().Type
+			ordType := c.ordResolutionType(leftType)
 			var predicates []types.Predicate
-			if !isOrdPrimitive(left) {
-				predicate := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{left}}
+			if !isOrdPrimitive(ordType) {
+				predicate := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{ordType}}
 				predicates = []types.Predicate{predicate}
 				c.activePredicates = append(c.activePredicates, predicate)
 			}

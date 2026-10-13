@@ -179,6 +179,9 @@ func implementationArgumentValid(argument types.Type) bool {
 			}
 		}
 		return true
+	case types.Refined:
+		// A named refined type is a valid implementation argument.
+		return implementationArgumentValid(argument.Base)
 	case types.Func:
 		for _, child := range argument.Parameters() {
 			if !implementationArgumentValid(child) {

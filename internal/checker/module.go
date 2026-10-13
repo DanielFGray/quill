@@ -488,7 +488,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			continue
 		}
 		info := c.refinements[refined.Name]
-		out[refined.Name] = export{typ: refinedNamespace(refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
+		out[refined.Name] = export{typ: refinedNamespace(info.module, refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
 	}
 	for name, id := range c.identities {
 		params, isType := c.typeParams[id]
@@ -564,8 +564,8 @@ func (c *Checker) exportTypeShapes(declaration export) []*namedTypeShape {
 // refinedNamespace is the type of a refined type's name used as a value: a record
 // whose `check` maps the base to Option of the refined type. The declaring module
 // and each module that imports the type build it here, so both read the type alike.
-func refinedNamespace(name string, base types.Type) types.Type {
-	refined := types.Refined{Name: name, Base: base}
+func refinedNamespace(module, name string, base types.Type) types.Type {
+	refined := types.Refined{Name: name, Base: base, Module: module}
 	return types.Record(types.Row(
 		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}, Args: []types.Type{refined}})},
 	))

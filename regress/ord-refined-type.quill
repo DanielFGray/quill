@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: ord-refined-type
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: a refined scalar with its own Ord implementation uses the dictionary, not the base operator
+import "quill/prelude"
+
+type Port = int where p -> p >= 0 and p < 65536
+
+implement Ord<Port> {
+  lt = (a, b) -> a > b,
+  le = (a, b) -> a >= b
+}
+
+-- The decider proves these literals are in range, so they flow into Port directly.
+p10 : Port
+p10 = 10
+
+p20 : Port
+p20 = 20
+
+main = ok(p10 < p20)

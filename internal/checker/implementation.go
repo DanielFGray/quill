@@ -65,6 +65,11 @@ func typeConstructorID(t types.Type) (DeclarationID, bool) {
 		return DeclarationID{Module: coreModule, Name: types.Print(t)}, true
 	case types.Func:
 		return DeclarationID{Module: coreModule, Name: "Function"}, true
+	case types.Refined:
+		if t.Module != "" {
+			return DeclarationID{Module: t.Module, Name: t.Name}, true
+		}
+		return DeclarationID{}, false
 	default:
 		return DeclarationID{}, false
 	}
@@ -86,7 +91,7 @@ func (c *Checker) prepareProtocol(declaration *syntax.ProtocolDecl) protocolInfo
 func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (implementationInfo, bool) {
 	args := make([]types.Type, len(declaration.Args))
 	for i, argument := range declaration.Args {
-		args[i] = c.completeTypeConstructors(argument)
+		args[i] = c.completeTypeConstructors(c.expandAliases(argument))
 	}
 	protocol := c.protocols[c.identities[declaration.Protocol]].declaration
 	indices := determiningParameters(protocol)
@@ -236,7 +241,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 				c.collectAlias(alias)
 			}
 			if refinement, ok := declaration.(*syntax.RefinedDecl); ok {
-				c.refinements[refinement.Name] = refinementInfo{base: refinement.Base, binder: refinement.Binder, predicate: refinement.Predicate, span: refinement.Span}
+				c.refinements[refinement.Name] = refinementInfo{base: refinement.Base, binder: refinement.Binder, predicate: refinement.Predicate, text: c.sourceSlice(refinement.Predicate.Info().Span), span: refinement.Span, module: c.file}
 			}
 		}
 		for _, declaration := range declarations {

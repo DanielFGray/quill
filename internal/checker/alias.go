@@ -160,7 +160,7 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 		return rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
 	if ref, isRefined := c.refinements[x.Con.Name]; isRefined {
-		return types.Refined{Name: x.Con.Name, Base: c.expand(ref.base, expanding)}
+		return types.Refined{Name: x.Con.Name, Base: c.expand(ref.base, expanding), Module: ref.module}
 	}
 	info, isAlias := c.aliases[x.Con.Name]
 	if !isAlias || len(x.Args) != len(info.params) {
@@ -279,7 +279,7 @@ func rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
 	case types.RowCase:
 		return types.Case(x.Label, with(x.Value()), with(x.Tail()))
 	case types.Refined:
-		return types.Refined{Name: x.Name, Base: with(x.Base)}
+		return types.Refined{Name: x.Name, Base: with(x.Base), Module: x.Module}
 	case types.Inline:
 		return types.Inline{Base: with(x.Base), Binder: x.Binder, Predicate: x.Predicate}
 	}

@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: ord-refined-type-fallback
+-- outcome: ACCEPTED
+-- feature: ord
+-- role: must-compile
+-- note: a refined scalar without its own Ord compares via its base
+import "quill/prelude"
+
+type Port = int where p -> p >= 0 and p < 65536
+
+-- No Ord<Port> implementation
+
+p10 : Port
+p10 = 10
+
+p20 : Port
+p20 = 20
+
+main = ok(p10 < p20)

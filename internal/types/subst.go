@@ -396,7 +396,7 @@ func (m *typeMapper) mapType(t Type) Type {
 		node.parts = make([]Type, len(source))
 		parts, result = node.parts, node
 	case Refined:
-		return Refined{Name: node.Name, Base: m.mapType(node.Base)}
+		return Refined{Name: node.Name, Base: m.mapType(node.Base), Module: node.Module}
 	case Inline:
 		if m.inline != nil {
 			node = m.inline(node, m.bound)

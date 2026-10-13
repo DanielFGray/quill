@@ -2961,26 +2961,36 @@ func operatorMethod(op syntax.Kind) string {
 // ordComparison emits a comparison that resolved through Ord. Primitives keep
 // the plain operator; every other type calls lt or le, swapping for gt and ge.
 func (e *emitter) ordComparison(n *checker.Binary, left, right string) (string, bool) {
+	// A selected dictionary is called unless it is the primitive int/float/string
+	// Ord, which a direct comparison emits as the plain operator. A refined scalar
+	// carries its own Ord dictionary, so the selected dictionary decides before
+	// the operand's base does (design.md#ord).
+	if len(n.Info().Dictionaries) > 0 {
+		if _, ok := primitiveOperatorKey(n.Info().Dictionaries[0]); !ok {
+			dict := e.dictionaryValue(n.Info().Dictionaries[0])
+			method := "lt"
+			first, second := left, right
+			switch n.Operator {
+			case syntax.LessEqual:
+				method = "le"
+			case syntax.Greater:
+				first, second = right, left
+			case syntax.GreaterEqual:
+				method = "le"
+				first, second = right, left
+			}
+			return dict + "." + method + "(" + first + ", " + second + ")", true
+		}
+		return "", false
+	}
+	// No dictionary selected: fall back to the plain operator for primitives.
 	operand := ordOperandBase(n.Left.Info().Type)
 	if types.Equal(operand, types.Int) || types.Equal(operand, types.Float) || types.Equal(operand, types.String) {
 		return "", false
 	}
-	if len(n.Info().Dictionaries) == 0 {
-		refuse("a checked Ord comparison has no selected dictionary")
-	}
-	dict := e.dictionaryValue(n.Info().Dictionaries[0])
-	method := "lt"
-	first, second := left, right
-	switch n.Operator {
-	case syntax.LessEqual:
-		method = "le"
-	case syntax.Greater:
-		first, second = right, left
-	case syntax.GreaterEqual:
-		method = "le"
-		first, second = right, left
-	}
-	return dict + "." + method + "(" + first + ", " + second + ")", true
+	// Non-primitive without a dictionary is a checker bug.
+	refuse("a checked Ord comparison has no selected dictionary")
+	return "", false
 }
 
 // ordOperandBase reads through a refinement to the type Ord decided on: a refined
