@@ -171,16 +171,17 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 		// fields bind names (P50). Specialising on it drops the column.
 		return matched, q[1:], cols[1:]
 	}
-	// A position of a length case holds an element of the column's own type, so an
-	// array of arrays puts a sequence column below and an array of ints a column with
-	// no cases.
+	// A position of a length case holds an element of the column's own type, so
+	// an array of arrays puts a sequence column below, an array of tuples a tuple
+	// column, and an array of ints a column with no cases.
 	if k.name != "" || k.tuple {
 		columns := append(append([]matchColumn(nil), k.fields...), cols[1:]...)
 		return matched, append(k.positions(q[0], len(k.fields)), q[1:]...), columns
 	}
 	element, _ := types.ArrayElement(cols[0].typ)
 	_, elementIsArray := types.ArrayElement(element)
-	position := matchColumn{typ: element, slice: elementIsArray}
+	_, elementIsTuple := types.TupleElements(element)
+	position := matchColumn{typ: element, slice: elementIsArray, tuple: elementIsTuple}
 	columns := make([]matchColumn, 0, k.width()+len(cols)-1)
 	for range k.width() {
 		columns = append(columns, position)

@@ -139,6 +139,35 @@ func TestTupleCaseRefusesAnotherArity(t *testing.T) {
 	}
 }
 
+// TestTupleInArrayElementGetsACoverageColumn pins that a tuple nested in an
+// array element position gets its own tuple column in the coverage walk: the
+// witness names the missing tuple combination rather than a wildcard element,
+// and a redundant arm is caught (design.md#tuples).
+func TestTupleInArrayElementGetsACoverageColumn(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+type Color = | Red | Green
+xs : Array<(Color, Color)> = [(Red, Red)]
+total : int = match xs {
+  [(Red, Red)] -> 1
+}
+`)
+	if !hasDiagnosticContaining(diagnostics, "(Red, Green)") {
+		t.Fatalf("a tuple inside an array pattern lost its tuple column: %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `
+type Color = | Red | Green
+xs : Array<(Color, Color)> = [(Red, Red)]
+total : int = match xs {
+  [(a, b)] -> 1,
+  [(Red, Red)] -> 2
+}
+`)
+	if !hasDiagnosticContaining(diagnostics, "unreachable arm") {
+		t.Fatalf("a redundant tuple arm inside an array was not caught: %v", diagnostics)
+	}
+}
+
 // TestTupleParameterFunction pins the parenthesised spelling of a function that
 // takes a tuple as its one argument: `((int, int)) -> int` is one tuple
 // parameter, where `(int, int) -> int` is two (design.md#tuples).
