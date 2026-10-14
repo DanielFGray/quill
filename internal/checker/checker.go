@@ -2689,7 +2689,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if len(d.Fields) > 0 {
 				entries := []types.Entry{}
 				for _, f := range d.Fields {
-					entries = append(entries, types.Entry{Label: f.Name, Type: f.Type})
+					entries = append(entries, types.Entry{Label: f.Name, Type: fields[f.Name]})
 				}
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}

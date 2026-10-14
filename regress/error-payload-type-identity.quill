@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: error-payload-type-identity
+-- outcome: ACCEPTED
+-- feature: effects
+-- role: must-compile
+-- note: An error payload uses resolved constructor identities, including core Array and imported DecodeFailure, when a typed failure list is forwarded.
+import "quill/prelude"
+error Bad { failures: Array<DecodeFailure> }
+wrap : Array<DecodeFailure> -> Bad
+wrap = failures -> Bad { failures }
