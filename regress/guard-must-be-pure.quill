@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: guard-must-be-pure
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a match guard must be pure
+-- feature: algebraic-data-types
+-- role: must-reject
+-- note: A guard's condition becomes a fact in the arm body, and a fact is a pure equation. A guard that compares an Effect-producing call has no pure fact, so it is rejected.
+
+import foreign js global { io : unit -> Effect<{}, never, unit> as "io" }
+use = x -> match x { value if io() == ok(()) -> 1, _ -> 0 }

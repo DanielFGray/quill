@@ -61,6 +61,15 @@ func TestMatchGuardSeesPatternBindingsAndMustBeBool(t *testing.T) {
 	}
 }
 
+func TestMatchGuardMustBePure(t *testing.T) {
+	_, diagnostics := checkSource(t, `import foreign js global { io : unit -> Effect<{}, never, unit> as "io" }
+use : int -> int
+use = x -> match x { value if io() == ok(()) -> 1, _ -> 0 }`)
+	if !checkDiagHas(diagnostics, "a match guard must be pure") {
+		t.Fatalf("want the impure-guard diagnostic, got %v", diagnostics)
+	}
+}
+
 func TestMatchArmFactsDischargePatternDemands(t *testing.T) {
 	tests := []struct {
 		name, source string

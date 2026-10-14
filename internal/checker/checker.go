@@ -5769,7 +5769,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		if arm.Guard != nil {
 			guard := c.infer(arm.Guard, child, types.Bool)
 			c.unifyRule(arm.GuardSpan, "match guard", "S5", types.Bool, guard.Info().Type)
-			if c.pureTermCalls(arm.Guard) {
+			if !c.pureTermCalls(arm.Guard) {
+				c.report(arm.GuardSpan, "match guard", "S5: a match guard must be pure", nil, nil)
+			} else {
 				c.knownFacts = append(c.knownFacts, fact{atom: arm.Guard})
 			}
 		}
