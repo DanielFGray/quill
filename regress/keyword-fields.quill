@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: keyword-fields
+-- outcome: ACCEPTED
+-- feature: records
+-- role: must-compile
+-- note: Reserved lower-case words are field labels, not bindings. They work in record types, literals, updates, constructor payloads, patterns and field access, including a pipe callee.
+import "quill/prelude"
+
+type Words = { type: int, if: int, true: bool } derive (Decode, Encode)
+type Wrapped = Wrap { type: Words }
+
+pub calculate : Words -> int
+calculate = words -> match Wrap { type: words } {
+  Wrap { type: value } -> if value.true then value.type + value.if else 0
+}
+
+pub literal = Words { type: 3, if: 4, true: true }
+pub plain = { type: 5, if: 6, true: false }
+pub updated = { ...plain, if: 7 }
+pub piped = 3 |> { default: n -> n + 1 }.default()
+
+pub readWords : Unknown -> Result<DecodeError, Words>
+readWords = u -> Decode.decode(u)
+pub writeWords : Words -> Unknown
+writeWords = w -> Encode.encode(w)

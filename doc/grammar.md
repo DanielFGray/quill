@@ -48,9 +48,10 @@ P9   Op             ::= "->" | "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<"
 P10  Escape         ::= "\\" ( "n" | "t" | "r" | '"' | "\\" )
 ```
 
-Reserved words. None may be rebound, and none may be used as a name in any
-position. The only exception is `main` as the head of P17b `MainDecl`.
-This exception does not permit `main` in an expression, a type, or a field.
+Reserved words cannot name value bindings or be rebound. `main` is the head
+of P17b `MainDecl`, not a value that an expression can reference. Lower-case
+reserved words can name fields through P19k; a field label does not bind a value.
+Reserved type words retain their type meanings.
 
 ```
 do        provide   match     true      false
@@ -59,9 +60,15 @@ let       rec       bounded   import    pub       where    and      or       not
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
+Field labels use P19k, which also accepts lower-case reserved words. Labels
+name properties, not bindings. A keyword label requires an explicit value or
+pattern after `:`; a pun still requires a LowerName. Declarations, lambda
+parameters and local bindings keep their existing name rules.
+
 `where` is a reserved word and the refinement operator (P23a). `and`, `or` and
 `not` are reserved words and the boolean operators (P37a, P38). `bounded` is a
-reserved word read only by P17d, the way `rec` is read only by P17c.
+reserved word whose binding marker is read by P17d, the way `rec` marks P17c.
+Both may also name fields through P19k.
 
 `foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
 reserved words. Each is a LowerName token that one production reads by its
@@ -92,7 +99,7 @@ Lexer rules a parser needs:
 
 ```
 P20  Type        ::= LabelType | ArrowType | SimpleType
-P21  LabelType   ::= LowerName ":" Type
+P21  LabelType   ::= FieldName ":" Type
 P22  ArrowType   ::= ( "(" Param { "," Param } [ "," ] ")" | SimpleType ) "->" Type [ "requires" Expr ]
 P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | TupleType | VarName | TypeName
@@ -293,8 +300,14 @@ P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Ex
 P17e TestDecl      ::= "test"~ StringLit "=" Expr
 P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
-P19  Field         ::= LowerName ":" Type
-P19a PayloadField  ::= LowerName [ ":" Expr ]
+P19  Field         ::= FieldName ":" Type
+P19a PayloadField  ::= FieldName ":" Expr | LowerName
+P19k FieldName     ::= LowerName | "service" | "default" | "type" | "alias"
+                    | "error" | "main" | "let" | "rec" | "bounded" | "in"
+                    | "if" | "then" | "else" | "import" | "pub" | "protocol"
+                    | "implement" | "requires" | "do" | "provide" | "match"
+                    | "where" | "and" | "or" | "not" | "true" | "false"
+                    | "never" | "int" | "string" | "bool" | "float" | "unit" | "bytes"
 P19b ImportDecl    ::= "import" StringLit
                     [ "{" [ ImportName { "," ImportName } [ "," ] ] "}" ]
 P19c ImportName    ::= LowerName | UpperName
@@ -713,14 +726,14 @@ P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Arg { "," Arg } [ "," ] ] ")"
 P41a Arg           ::= Expr | "_"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
-P43  FieldAccess   ::= "." LowerName
+P43  FieldAccess   ::= "." FieldName
 P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
                       | UnitLit | Paren | Tuple | Record | Block | Array
 P45  Paren         ::= "(" Expr ")"
 P45a Tuple         ::= "(" Expr "," Expr [ "," Expr ] ")"
 P44a Record        ::= "{" ( [ RecordField { "," RecordField } [ "," ] ]
                              | "..." Expr "," RecordField { "," RecordField } [ "," ] ) "}"
-P44b RecordField   ::= LowerName ":" Expr | LowerName
+P44b RecordField   ::= FieldName ":" Expr | LowerName
 P44c BoolLit       ::= "true" | "false"
 P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
 P52a Element       ::= Expr | "..." Expr
@@ -733,7 +746,7 @@ P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
 P54  ElementPattern ::= Pattern | RestPattern
 P55  RestPattern   ::= "..." ( LowerName | "_" )
 P56  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
-P57  FieldPattern  ::= LowerName [ ":" Pattern ]
+P57  FieldPattern  ::= FieldName ":" Pattern | LowerName
 P58  LiteralPattern ::= IntLit | FloatLit | StringLit | "-" IntLit | "-" FloatLit
 P59  TuplePattern  ::= "(" Pattern "," Pattern [ "," Pattern ] ")"
 ```
@@ -1924,3 +1937,52 @@ its non-refined alternatives, and P12 gains no alternative. No witness that
 reaches P14 without the word `derive` changes its derivation. The oracle in
 `internal/syntax/grammar_oracle_test.go` finds no new ambiguity with P17, P17a or
 P17c.
+
+## 22. Derivation record: keyword field labels
+
+This derivation was recorded and checked during review, after the parser
+amendment. It does not establish that the required check preceded implementation.
+The amendment replaces LowerName with FieldName in explicit field positions:
+P19, P19a, P21, P43, P44b and P57. P19k is LowerName plus the lower-case reserved
+words. The lexical distinction between a reserved word and LowerName remains.
+
+### Explicit labels and bindings are separate
+
+`type Image = { type: string }` follows P14, P18 and P19. Its label follows
+P19k's `type` alternative; its field type follows P20, P23, P28 and P29.
+Before the amendment, P19 required LowerName, so this witness did not derive.
+Likewise, `{ type: 1 }` follows P44a and P44b, `Image { type: "jpg" }` follows
+P42 and P19a, and `image.type` follows P43.
+
+A pattern `Image { type: kind }` follows P49, P56 and P57. The label follows
+FieldName, while `kind` follows Pattern's existing LowerName binder. No reserved
+word becomes a binding. P17, P17a, P17c, lambda parameters and named function
+parameters retain their LowerName requirement.
+
+P19a and P44b retain a separate LowerName alternative for value puns. P57 does
+the same for pattern puns. Thus `{ type }`, `Image { type }` and a pattern
+`Image { type }` do not derive: a keyword requires `:` and a value or pattern.
+`{ title }` and `Image { title }` retain their original pun derivations.
+
+### Braces still have their enclosing role
+
+In `match Wrap { type: image } { Wrap { type: value } -> value.type }`, the
+first brace follows P42's payload. The second opens P33's arms. A keyword in a
+payload is followed by `:`, while a constructor arm is followed by its pattern
+payload or `->`. The parser's payload lookahead uses that colon distinction.
+`match true { true -> 1, false -> 0 }` keeps its literal-pattern derivation:
+neither arm begins with a keyword label followed by a colon.
+
+A field named `if` in `{ if: 1 }` follows P44b, while `if c then a else b`
+keeps P30c. The enclosing record brace selects the field production. Dot access
+likewise selects a label, so `value.if` cannot start an if expression. P25's
+braces select labelled types; the same FieldName alternative applies there.
+
+### Verification and preserved forms
+
+`regress/keyword-fields.quill` exercises explicit labels in the named type,
+values, updates, payloads, patterns, dot access and a pipe callee. The rejected
+pun fixture checks the LowerName restriction. P19k has a production-table case;
+the grammar reader and rejected-mutant checks use the amended grammar. Existing
+LowerName fields keep every previous derivation because P19k includes LowerName.
+The amendment adds no declaration or standalone expression alternative.

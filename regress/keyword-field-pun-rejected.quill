@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: keyword-field-pun-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: write a record field as name: value
+-- feature: records
+-- role: must-reject
+-- note: A keyword field requires an explicit value; it cannot be a pun for a reserved binding.
+x = { type }

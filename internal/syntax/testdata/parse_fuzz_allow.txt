@@ -23,6 +23,4 @@
 # waiting), so the first token that cannot continue it is several lines away.
 # Only a recovery that guesses where the construct should have ended would move
 # these, and that guess belongs in the parser.
-../../program/catalog/catalog.quill delete "}" -> (P33 Match) #0
-../../program/catalog/catalog.quill insert "{" -> (P33 Match) #0
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0

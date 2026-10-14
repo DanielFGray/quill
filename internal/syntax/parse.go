@@ -1110,8 +1110,25 @@ func recordTypeFromFields(fields []TypeField) types.Type {
 	return types.Record(tail)
 }
 
+// A field label is not a binding. Reserved lower-case words can name fields,
+// while puns still require a LowerName that can be bound or referenced.
+func (p *parser) readFieldName(production string) (Token, *Diagnostic) {
+	if isFieldName(p.token()) {
+		return p.take(), nil
+	}
+	return Token{}, p.fail(production, "use a lower-case field name here")
+}
+
+func isFieldName(token Token) bool {
+	if token.Kind == LowerName {
+		return true
+	}
+	kind, reserved := vocabulary[token.Text]
+	return reserved && kind == token.Kind && token.Text[0] >= 'a' && token.Text[0] <= 'z'
+}
+
 func (p *parser) readTypeField() (TypeField, *Diagnostic) {
-	name, err := p.expect(LowerName, "P19 Field")
+	name, err := p.readFieldName("P19 Field")
 	if err != nil {
 		return TypeField{}, err
 	}
@@ -1138,7 +1155,7 @@ func (p *parser) readTypeClause(row, demand bool) (types.Type, *Diagnostic) {
 		return nil, err
 	}
 	defer p.leave()
-	if p.token().Kind == LowerName && p.peek(1).Kind == Colon {
+	if isFieldName(p.token()) && p.peek(1).Kind == Colon {
 		label := p.take()
 		p.pos++
 		value, err := p.readType(false)
@@ -1536,7 +1553,7 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 		return types.Record(tail), nil
 	}
 	for p.token().Kind != Pipe {
-		label, err := p.expect(LowerName, "P21 LabelType")
+		label, err := p.readFieldName("P21 LabelType")
 		if err != nil {
 			return nil, err
 		}
@@ -1960,7 +1977,7 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 			value = &Construct{ExprInfo: p.info(value.Info().Span.Start, p.previous().Span.End), Constructor: value, Fields: fields}
 		case Dot:
 			p.pos++
-			field, err := p.expect(LowerName, "P43 FieldAccess")
+			field, err := p.readFieldName("P43 FieldAccess")
 			if err != nil {
 				return nil, err
 			}
@@ -2022,7 +2039,7 @@ func (p *parser) readPipeCallee() (Expr, *Diagnostic) {
 	}
 	for p.token().Kind == Dot {
 		p.pos++
-		field, err := p.expect(LowerName, "P43 FieldAccess")
+		field, err := p.readFieldName("P43 FieldAccess")
 		if err != nil {
 			return nil, err
 		}
@@ -2082,11 +2099,11 @@ func (p *parser) readPayload() ([]PayloadField, *Diagnostic) {
 }
 
 func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
-	name, err := p.expect(LowerName, "P19a PayloadField")
+	name, err := p.readFieldName("P19a PayloadField")
 	if err != nil {
 		return PayloadField{}, err
 	}
-	if p.token().Kind == Comma || p.token().Kind == RBrace {
+	if name.Kind == LowerName && (p.token().Kind == Comma || p.token().Kind == RBrace) {
 		value := &Name{ExprInfo: p.info(name.Span.Start, name.Span.End), Text: name.Text, Kind: LowerName}
 		return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
 	}
@@ -2101,7 +2118,7 @@ func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
 }
 
 func (p *parser) readRecordField() (PayloadField, *Diagnostic) {
-	name, err := p.expect(LowerName, "P45b RecordField")
+	name, err := p.readFieldName("P45b RecordField")
 	if err != nil {
 		return PayloadField{}, err
 	}
@@ -2112,7 +2129,7 @@ func (p *parser) readRecordField() (PayloadField, *Diagnostic) {
 		}
 		return PayloadField{Span: p.span(name), Name: name.Text, Value: value}, nil
 	}
-	if p.token().Kind != Comma && p.token().Kind != RBrace {
+	if name.Kind != LowerName || (p.token().Kind != Comma && p.token().Kind != RBrace) {
 		return PayloadField{}, p.fail("P19a PayloadField", "write a record field as name: value or a pun as name")
 	}
 	value := &Name{ExprInfo: p.info(name.Span.Start, name.Span.End), Text: name.Text, Kind: LowerName}
@@ -2409,11 +2426,8 @@ func (p *parser) retryScrutinee(start Token, mark checkpoint, limit int, best *D
 // as a delimiter by the production that owns it, never as a payload, so marking
 // it as a stop cannot change how far a scrutinee reads.
 func payloadBrace(tokens []Token, i int) bool {
-	switch tokens[i+1].Kind {
-	case LowerName, RBrace:
-		return true
-	}
-	return false
+	next := tokens[i+1]
+	return next.Kind == LowerName || next.Kind == RBrace || (isFieldName(next) && tokens[i+2].Kind == Colon)
 }
 
 // matchBody reads the scrutinee, the arm block opener and the arms. opened
@@ -2675,11 +2689,11 @@ func (p *parser) readRestPattern() (Pattern, *Diagnostic) {
 }
 
 func (p *parser) readPatternField() (PatternField, *Diagnostic) {
-	field, err := p.expect(LowerName, "P57 FieldPattern")
+	field, err := p.readFieldName("P57 FieldPattern")
 	if err != nil {
 		return PatternField{}, err
 	}
-	if p.token().Kind == Comma || p.token().Kind == RBrace {
+	if field.Kind == LowerName && (p.token().Kind == Comma || p.token().Kind == RBrace) {
 		return PatternField{Span: p.span(field), Name: field.Text, Binding: p.binding(field)}, nil
 	}
 	if _, err = p.expect(Colon, "P57 FieldPattern"); err != nil {

@@ -226,6 +226,7 @@ var productionCases = []productionCase{
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
 	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
+	{"P19k", "error Stop{type:string}", "error Stop{type:string}"},
 	{"P19b", `import "lib.quill" { load }`, `import "lib.quill"{load}`},
 	{"P19c", `import "lib.quill" { Point }`, `import "lib.quill"{Point}`},
 	{"P19d", `import foreign js "date-fns" { format : Date -> string }`, `foreign js "date-fns"{format:(Date -> string)}`},
@@ -316,8 +317,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 126 {
-		t.Fatalf("have %d cases, want 126", len(productionCases))
+	if len(productionCases) != 127 {
+		t.Fatalf("have %d cases, want 127", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
