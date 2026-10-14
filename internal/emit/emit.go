@@ -2746,7 +2746,7 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 }
 
 // matchExpr emits a match in expression position. Bool matches remain ternaries,
-// constructor matches use the constructor decision tree, and array or tuple
+// constructor and literal matches use the decision tree, and array or tuple
 // matches use the existing IIFE over length tests.
 //
 // effect says the arms hold Effect values. They are parenthesised in the ternary,
@@ -2784,6 +2784,9 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 		b.WriteString(e.arrayMatchBody(n, scrutinee))
 		b.WriteString("\n})()")
 		return b.String()
+	}
+	if isLiteralValueMatch(n) {
+		return e.constructorMatchExpr(n, stmts, effect)
 	}
 	if isConstructorValueMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)

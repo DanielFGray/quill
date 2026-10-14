@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"quill/internal/testutil"
+	"reflect"
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/testutil"
 )
 
 // Each candidate is a real match binding run through the generated module. The
@@ -100,6 +101,42 @@ main = ok(ResultValue { got: match box {
 	got := runEmittedResult(t, program)
 	if got["got"] != float64(7) {
 		t.Fatalf("nested constructor match returned %v, want 7", got["got"])
+	}
+}
+
+func TestLiteralPatternMatchesUseIEEEEqualityAndCatchAllBindings(t *testing.T) {
+	program := checkSource(t, "literal-pattern-match.quill", `
+import foreign js global { nan : float as "Number.NaN" }
+type Result = ResultValue { jpg: int, png: int, matched: int, fallback: int, zero: int, notANumber: int }
+imageType = value -> match value {
+  "jpg" -> 1,
+  "png" -> 2,
+  _ -> 3
+}
+integer = value -> match value {
+  7 -> 70,
+  other -> other
+}
+floatZero = value -> match value {
+  -0.0 -> 1,
+  _ -> 2
+}
+main = ok(ResultValue {
+  jpg: imageType("jpg"),
+  png: imageType("png"),
+  matched: integer(7),
+  fallback: integer(9),
+  zero: floatZero(0.0),
+  notANumber: floatZero(nan)
+})
+`)
+	got := runEmittedResult(t, program)
+	want := map[string]any{
+		"jpg": float64(1), "png": float64(2), "matched": float64(70), "fallback": float64(9),
+		"zero": float64(1), "notANumber": float64(2),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("literal match returned %#v, want %#v", got, want)
 	}
 }
 

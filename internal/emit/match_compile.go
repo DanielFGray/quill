@@ -41,6 +41,20 @@ type constructorSwitch struct {
 
 func (constructorSwitch) isConstructorNode() {}
 
+type literalCase struct {
+	kind  syntax.Kind
+	value string
+	body  constructorNode
+}
+
+type literalSwitch struct {
+	column constructorColumn
+	cases  []literalCase
+	other  constructorNode
+}
+
+func (literalSwitch) isConstructorNode() {}
+
 type constructorLeaf struct {
 	row constructorRow
 }
@@ -108,7 +122,7 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	columnIndex := -1
 	for i := range columns {
 		for _, row := range rows {
-			if i < len(row.patterns) && isConstructorPattern(row.patterns[i]) {
+			if i < len(row.patterns) && (isConstructorPattern(row.patterns[i]) || isLiteralPattern(row.patterns[i])) {
 				columnIndex = i
 				break
 			}
@@ -119,6 +133,9 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	}
 	if columnIndex < 0 {
 		return constructorLeaf{row: rows[0]}
+	}
+	if hasLiteralPattern(rows, columnIndex) {
+		return buildLiteralMatrix(rows, columns, columnIndex)
 	}
 
 	cases := constructorCases(rows, columnIndex)
@@ -156,6 +173,80 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 		other = buildConstructorMatrix(otherRows, otherColumns)
 	}
 	return constructorSwitch{column: columns[columnIndex], cases: cases, other: other, plain: plain}
+}
+
+func buildLiteralMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+	type key struct {
+		kind  syntax.Kind
+		value string
+	}
+	positions := make(map[key]int)
+	var cases []literalCase
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if !isLiteralPattern(pattern) {
+			continue
+		}
+		patternKey := key{kind: pattern.Value.Kind, value: pattern.Value.Value}
+		if _, exists := positions[patternKey]; exists {
+			continue
+		}
+		positions[patternKey] = len(cases)
+		cases = append(cases, literalCase{kind: pattern.Value.Kind, value: pattern.Value.Value})
+	}
+	for i := range cases {
+		caseRows := specializeLiteralRows(rows, columnIndex, cases[i].kind, cases[i].value)
+		caseColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
+		cases[i].body = buildConstructorMatrix(caseRows, caseColumns)
+	}
+	var otherRows []constructorRow
+	for _, row := range rows {
+		if !constructorPatternIrrefutable(row.patterns[columnIndex]) {
+			continue
+		}
+		otherRows = append(otherRows, withoutPatternColumn(row, columnIndex))
+	}
+	var other constructorNode
+	if len(otherRows) > 0 {
+		otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
+		other = buildConstructorMatrix(otherRows, otherColumns)
+	}
+	return literalSwitch{column: columns[columnIndex], cases: cases, other: other}
+}
+
+func hasLiteralPattern(rows []constructorRow, columnIndex int) bool {
+	for _, row := range rows {
+		if isLiteralPattern(row.patterns[columnIndex]) {
+			return true
+		}
+	}
+	return false
+}
+
+func specializeLiteralRows(rows []constructorRow, columnIndex int, kind syntax.Kind, value string) []constructorRow {
+	var specialized []constructorRow
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if isLiteralPattern(pattern) && (pattern.Value.Kind != kind || pattern.Value.Value != value) {
+			continue
+		}
+		if !isLiteralPattern(pattern) && !constructorPatternIrrefutable(pattern) {
+			continue
+		}
+		specialized = append(specialized, withoutPatternColumn(row, columnIndex))
+	}
+	return specialized
+}
+
+func withoutPatternColumn(row constructorRow, columnIndex int) constructorRow {
+	patterns := make([]*syntax.Pattern, 0, len(row.patterns)-1)
+	patterns = append(patterns, row.patterns[:columnIndex]...)
+	patterns = append(patterns, row.patterns[columnIndex+1:]...)
+	return constructorRow{patterns: patterns, arm: row.arm, target: row.target, scrutineeIsName: row.scrutineeIsName}
+}
+
+func isLiteralPattern(pattern *syntax.Pattern) bool {
+	return pattern != nil && pattern.Kind == syntax.LiteralPattern && pattern.Value != nil
 }
 
 func constructorCases(rows []constructorRow, columnIndex int) []constructorCase {
@@ -314,6 +405,36 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 		}
 		out = append(out, indent+"}")
 		return out, converted
+	case literalSwitch:
+		out := make([]string, 0, len(current.cases)*4+2)
+		converted := false
+		for i, c := range current.cases {
+			keyword := "if"
+			if i > 0 {
+				keyword = "else if"
+			}
+			out = append(out, indent+keyword+" ("+current.column.target+" === "+literalPatternValue(c.kind, c.value)+") {")
+			body, didConvert := e.emitConstructorTreeStmts(c.body, loop, depth+1)
+			converted = converted || didConvert
+			out = append(out, body...)
+			out = append(out, indent+"}")
+		}
+		if current.other != nil {
+			if len(current.cases) == 0 {
+				body, didConvert := e.emitConstructorTreeStmts(current.other, loop, depth)
+				return body, didConvert
+			}
+			out[len(out)-1] += " else {"
+			body, didConvert := e.emitConstructorTreeStmts(current.other, loop, depth+1)
+			converted = converted || didConvert
+			out = append(out, body...)
+			out = append(out, indent+"}")
+		} else if len(current.cases) > 0 {
+			out[len(out)-1] += " else {"
+			out = append(out, strings.Repeat("  ", depth+1)+`throw new Error("non-exhaustive match");`)
+			out = append(out, indent+"}")
+		}
+		return out, converted
 	default:
 		panic(fmt.Sprintf("emit: unknown constructor decision node %T", node))
 	}
@@ -377,9 +498,26 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) str
 			fallback = "(" + target + " === " + literal + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
 		}
 		return fallback
+	case literalSwitch:
+		fallback := `(()=>{ throw new Error("non-exhaustive match"); })()`
+		if current.other != nil {
+			fallback = e.emitConstructorTreeExpr(current.other, effect)
+		}
+		for i := len(current.cases) - 1; i >= 0; i-- {
+			c := current.cases[i]
+			fallback = "(" + current.column.target + " === " + literalPatternValue(c.kind, c.value) + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
+		}
+		return fallback
 	default:
 		panic(fmt.Sprintf("emit: unknown constructor decision node %T", node))
 	}
+}
+
+func literalPatternValue(kind syntax.Kind, value string) string {
+	if kind == syntax.StringLit {
+		return strconv.Quote(value)
+	}
+	return value
 }
 
 func (e *emitter) readsNestedFieldsDirectly(arm checker.Arm) bool {
@@ -395,6 +533,7 @@ func (e *emitter) readsNestedFieldsDirectly(arm checker.Arm) bool {
 }
 
 func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
+	literalRoot := isLiteralValueMatch(match)
 	var check func(*syntax.Pattern, bool)
 	check = func(pattern *syntax.Pattern, root bool) {
 		if pattern == nil {
@@ -411,8 +550,13 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			}
 		case syntax.OrPattern:
 			e.refuseMatchAt(pattern.Span, "or-patterns")
-		case syntax.ArrayPattern, syntax.TuplePattern, syntax.LiteralPattern:
-			e.refuseMatchAt(pattern.Span, "array, tuple, and literal subpatterns")
+		case syntax.LiteralPattern:
+			if !literalRoot && !root {
+				return
+			}
+			e.refuseMatchAt(pattern.Span, "literal match patterns")
+		case syntax.ArrayPattern, syntax.TuplePattern:
+			e.refuseMatchAt(pattern.Span, "array and tuple subpatterns")
 		case syntax.RestPattern:
 			e.refuseMatchAt(pattern.Span, "rest subpatterns")
 		default:
@@ -424,11 +568,36 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 		if arm.Guarded {
 			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
 		}
+		if literalRoot {
+			switch arm.Pattern.Kind {
+			case syntax.LiteralPattern, syntax.WildcardPattern, syntax.VariablePattern:
+				continue
+			default:
+				e.refuseMatchAt(arm.Pattern.Span, "literal, wildcard, and binding patterns")
+			}
+		}
 		if arm.Pattern.Kind != syntax.ConstructorPattern {
 			e.refuseMatchAt(arm.Pattern.Span, "constructor patterns")
 		}
 		check(&arm.Pattern, true)
 	}
+}
+
+func isLiteralValueMatch(match *checker.Match) bool {
+	if match == nil || len(match.Arms) == 0 || isBoolMatch(match.Arms) || isArrayMatch(match) || isTupleMatch(match) {
+		return false
+	}
+	sawLiteral := false
+	for _, arm := range match.Arms {
+		switch arm.Pattern.Kind {
+		case syntax.LiteralPattern:
+			sawLiteral = true
+		case syntax.WildcardPattern, syntax.VariablePattern:
+		default:
+			return false
+		}
+	}
+	return sawLiteral
 }
 
 func isConstructorPattern(pattern *syntax.Pattern) bool {

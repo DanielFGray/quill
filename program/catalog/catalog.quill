@@ -175,12 +175,11 @@ type TypeResult =
   | BadType
 
 parseImageType : string -> TypeResult
-parseImageType = s ->
-  if s == "jpg"
-  then GotType { value: Jpg }
-  else if s == "png"
-  then GotType { value: Png }
-  else BadType
+parseImageType = s -> match s {
+  "jpg" -> GotType { value: Jpg },
+  "png" -> GotType { value: Png },
+  _ -> BadType
+}
 
 decodeImage : (Unknown, string) -> DecodeResult<Image>
 decodeImage = (u, path) -> match reqInt(u, path, "id") {
