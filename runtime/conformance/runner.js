@@ -17,7 +17,7 @@ import { concurrency, renderReasons, withRestore } from './concurrency.js';
 // Map here is the language's, and the runtime's combinator of the same name is
 // rt.Map, so a reader is never left wondering which one a line means.
 import * as rt from '../js/index.js';
-import { gen } from '../js/emitter.js';
+import { array, gen } from '../js/emitter.js';
 import { dataMapResult } from './data_map.js';
 
 // The corpus's value shapes. A value is null, a whole number, text, or one of
@@ -59,6 +59,7 @@ function buildValue(raw) {
   if (typeof raw !== 'object') {
     throw new Error(`a corpus value of ${typeof raw} is not one the corpus has`);
   }
+  if (Array.isArray(raw)) return raw.map(buildValue);
   switch (raw.tag) {
     case 'Clock':
       return new Clock(raw.hour);
@@ -160,6 +161,8 @@ function build(ctx, node, arg) {
         return result;
       });
     }
+    case 'effect': return namedEffect(ctx, node.name);
+    case 'defer': return deferredEffect(ctx, node, arg);
     case 'dataMap': return rt.Succeed(dataMapResult(node.name, node.depth));
     case 'ref': {
       const cell = rt.RefNew(node.value);
@@ -268,6 +271,10 @@ function build(ctx, node, arg) {
       return nest(ctx, node.depth, leafOf(node.ending));
     case 'deepChain':
       return deepChain(node.links);
+    case 'literal':
+    case 'array':
+    case 'arrayFlatMap':
+    case 'same':
     case 'arg':
     case 'field':
     case 'add':
@@ -277,6 +284,20 @@ function build(ctx, node, arg) {
       return rt.Succeed(readValue(ctx, node, arg));
   }
   throw new Error(`the corpus has no program tagged ${JSON.stringify(node.tag)}`);
+}
+
+function namedEffect(ctx, name) {
+  const effect = ctx.effects.get(name);
+  if (!effect) throw new Error(`unknown named effect ${JSON.stringify(name)}`);
+  return effect;
+}
+
+function deferredEffect(ctx, node, arg) {
+  const restore = ctx.restore;
+  return rt.FlatMap(rt.Succeed(null), () => withRestore(ctx, restore, () => {
+    if (node.note !== undefined) ctx.log.note(node.note);
+    return build(ctx, node.of, arg);
+  }));
 }
 
 // hostAnswer is the answer a host gives the boundary: a value already in hand, or a
@@ -338,6 +359,15 @@ function recorded(ctx, name, effect) {
 // reads nothing.
 function readValue(ctx, node, arg) {
   switch (node.tag) {
+    case 'literal':
+      return buildValue(node.value);
+    case 'array':
+      return node.items.map((item) => readValue(ctx, item, arg));
+    case 'arrayFlatMap':
+      return array.flatMap(readValue(ctx, node.of, arg), (value, index) =>
+        readValue(ctx, node.with, { value, index }));
+    case 'same':
+      return readValue(ctx, node.left, arg) === readValue(ctx, node.right, arg);
     case 'arg':
       return arg;
     case 'field':
@@ -534,12 +564,26 @@ function render(spec, log, exit, snapshots) {
     }
   }
   if (want.order) {
-    out.order = log.order();
+    out.order = orderGroups(log.order(), want.order, spec.name);
   }
   if (spec.observed) {
     out.events = log.heard;
   }
   return out;
+}
+
+// A group constrains phase membership without fixing the order of siblings.
+// Every event must belong to a phase, so extra events cannot disappear.
+function orderGroups(events, pattern, name) {
+  let offset = 0;
+  const groups = pattern.map((part) => {
+    const size = Array.isArray(part) ? part.length : 1;
+    const phase = events.slice(offset, offset + size);
+    offset += size;
+    return Array.isArray(part) ? phase.sort() : phase[0];
+  });
+  assert.equal(offset, events.length, `case ${JSON.stringify(name)}: order pattern must cover ${JSON.stringify(events)}`);
+  return groups;
 }
 
 function expectedReport(spec) {
@@ -555,7 +599,10 @@ function expectedReport(spec) {
     want.reasons = expected.reasons;
   }
   for (const key of ['releases', 'releasesAfterEachRun', 'order', 'dispatched']) {
-    if (expected[key] !== undefined) want[key] = expected[key];
+    if (expected[key] === undefined) continue;
+    want[key] = key === 'order'
+      ? expected.order.map((part) => Array.isArray(part) ? [...part].sort() : part)
+      : expected[key];
   }
   if (spec.observed) {
     want.events = expected.events;
@@ -629,18 +676,15 @@ async function runCase(spec) {
 }
 
 async function runObserved(spec, ctx) {
+  ctx.effects = new Map();
+  for (const [name, definition] of Object.entries(spec.effects || {})) {
+    ctx.effects.set(name, build(ctx, definition, null));
+  }
   const program = build(ctx, spec.program, null);
   const host = new Map((spec.services || []).map((entry) => [entry.key, buildValue(entry.value)]));
-  const defaultLayers = new Map();
-  const defaults = new Map((spec.defaults || []).map((entry) => {
-    if (!entry.layer) return [entry.key, { build: build(ctx, entry.program, null), pick: null }];
-    let layer = defaultLayers.get(entry.layer);
-    if (layer === undefined) {
-      layer = build(ctx, entry.program, null);
-      defaultLayers.set(entry.layer, layer);
-    }
-    return [entry.key, { build: layer, pick: entry.key }];
-  }));
+  const defaults = new Map((spec.defaults || []).map((entry) => [
+    entry.key, { build: build(ctx, entry.program, null), pick: entry.pick ?? null },
+  ]));
   const script = spec.script || [];
   if (script.length === 0) {
     return render(spec, ctx.log, await rt.Run(program, host, defaults), []);

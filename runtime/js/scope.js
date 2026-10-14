@@ -36,23 +36,16 @@ function AcquireRelease(acquire, release) {
     }, null), null);
   })));
 }
-// Scoped installs a fresh Scope and restores preceding services before closing
-// it on either outcome. Finalizers capture their own services, following Effect 4.0.0 packages/effect/src/internal/effect.ts scoped.
+// Scoped allocates a fresh Scope on each execution. Capturing one in the reusable
+// description would release later resources before their use. Finalizers capture
+// their own services, following Effect 4.0.0 packages/effect/src/internal/effect.ts scoped.
 function Scoped(self) {
-  return withScope(self, NewScope());
+  return fromProgram(stepProgram((fiber) => enterScope(fiber, self, NewScope())));
 }
 function withScope(self, scope) {
-  return fromProgram(stepProgram((fiber) => {
-    const previous = fiber.provided;
-    fiber.provided = [...previous, { key: ScopeKey, value: scope }];
-    fiber.onLeave((outcome) => {
-      fiber.provided = previous;
-      const exit = outcome.tag === 'failure' ? Failed(outcome.cause) : Succeeded(outcome.value);
-      return releaseThen(() => scope.closeProgram(exit), outcome);
-    });
-    return self.program;
-  }));
+  return fromProgram(stepProgram((fiber) => enterScope(fiber, self, scope)));
 }
+
 
 // AddFinalizer captures current services and registers cleanup for every exit.
 // Late registration runs immediately and masked, following Effect 4.0.0 packages/effect/src/internal/effect.ts addFinalizer and scopeAddFinalizerExit.
@@ -185,6 +178,19 @@ function readDefault(fiber, key) {
     return FlatMap(ForkIn(build, fiber.scheduler.rootScope), () => FlatMap(deferred.await(), picked)).program;
   }
   return FlatMap(deferred.await(), (record) => picked(record)).program;
+}
+
+// Install restoration and cleanup before entering the body, including bodies
+// whose program access fails. The caller owns whether the scope is fresh or shared.
+function enterScope(fiber, self, scope) {
+  const previous = fiber.provided;
+  fiber.provided = [...previous, { key: ScopeKey, value: scope }];
+  fiber.onLeave((outcome) => {
+    fiber.provided = previous;
+    const exit = outcome.tag === 'failure' ? Failed(outcome.cause) : Succeeded(outcome.value);
+    return releaseThen(() => scope.closeProgram(exit), outcome);
+  });
+  return self.program;
 }
 
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, readDefault, withScope };

@@ -1,6 +1,351 @@
 {
-  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, an optional scheduler script, and a literal expected exit. Service entries use key and value. Default entries use key and a program; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes are succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. Values are null, numbers, strings, booleans, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop.",
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, optional named effect definitions, an optional scheduler script, and a literal expected exit. Named effects are constructed once in definition order before the program; an effect node references that same description. Source metadata identifies upstream tests and labels each relationship as translation, inspired-by or control. Only translations establish coverage of that upstream contract. Service entries use key and value. Default entries use key, a program and an optional pick field for a service record; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes include effect name and defer of with an optional thunk-evaluation note; defer constructs its effect inside an ordinary FlatMap continuation, followed by succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all/allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are literal value, array items, arrayFlatMap of with, same left right for reference identity, arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. arrayFlatMap calls the runtime prelude helper; its mapper reads an argument record containing value and index. Values are null, numbers, strings, booleans, arrays, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. Nested groups in an expected order constrain phase membership without constraining sibling order; the groups must cover the complete trace. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop.",
+  "upstream": {
+    "effect-layer": {
+      "project": "Effect",
+      "version": "4.0.2",
+      "revision": "f9f7a5a16e1f7685b6653a71cd0265ad027c69df",
+      "file": "packages/effect/test/Layer.test.ts",
+      "url": "https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts",
+      "license": "MIT"
+    }
+  },
   "cases": [
+    {
+      "name": "independent default acquisition progresses past a stalled build before root cancellation",
+      "why": "The second resource is acquired before cancellation even though the first service never answers; cancellation then releases it once.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["layers can be acquired in parallel", "interruption with merge"], "difference": "Cancellation closes the run root, not a borrower fiber while its parent remains alive." },
+      "defaults": [
+        { "key": "blocked", "program": { "tag": "callback", "name": "blocked" } },
+        { "key": "ready", "program": {
+          "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+          "release": { "tag": "note", "name": "release2" }
+        } }
+      ],
+      "program": { "tag": "all", "concurrency": "unbounded", "effects": [
+        { "tag": "service", "key": "blocked" }, { "tag": "service", "key": "ready" }
+      ] },
+      "script": [{ "cancel": true }],
+      "expected": {
+        "kind": "interruption", "by": 1,
+        "order": ["acquire2", "release2"],
+        "releases": { "acquire2": 1, "release2": 1 },
+        "releasesAfterEachRun": { "acquire2": [1, 1], "release2": [0, 1] }
+      }
+    },
+    {
+      "name": "Effect Layer: a suspended builder is lazy and reevaluated for each scoped build",
+      "why": "The same description is constructed before the first note; evaluation occurs once after construction and once after the first scope has closed.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["suspend is lazy"] },
+      "effects": { "builder": { "tag": "defer", "note": "evaluated", "of": { "tag": "succeed", "value": 1 } } },
+      "program": { "tag": "all", "concurrency": "sequential", "effects": [
+        { "tag": "note", "name": "constructed" },
+        { "tag": "scoped", "of": { "tag": "effect", "name": "builder" } },
+        { "tag": "note", "name": "first build complete" },
+        { "tag": "scoped", "of": { "tag": "effect", "name": "builder" } }
+      ] },
+      "expected": {
+        "kind": "success", "value": [null, 1, null, 1],
+        "order": ["constructed", "evaluated", "first build complete", "evaluated"],
+        "releases": { "evaluated": 2 }
+      }
+    },
+    {
+      "name": "Effect Layer: failed construction releases before its fallback starts",
+      "why": "Recovery must close the failed construction scope before acquiring the replacement; the replacement stays in the outer scope.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["catch - uses an alternative layer"] },
+      "program": { "tag": "scoped", "of": {
+        "tag": "catch",
+        "of": { "tag": "scoped", "of": {
+          "tag": "flatMap",
+          "of": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+            "release": { "tag": "note", "name": "release1" }
+          },
+          "then": { "return": { "tag": "fail", "error": { "tag": "Invalid", "why": "construction" } } }
+        } },
+        "then": { "return": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+          "release": { "tag": "note", "name": "release2" }
+        } }
+      } },
+      "expected": { "kind": "success", "value": 2,
+        "order": ["acquire1", "release1", "acquire2", "release2"],
+        "releases": { "release1": 1, "release2": 1 }
+      }
+    },
+    {
+      "name": "Effect Layer: tagged construction recovery releases before replacement",
+      "why": "The selected tag recovers only after the failed builder's resource has closed.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["catchTag - uses an alternative layer"] },
+      "program": { "tag": "scoped", "of": {
+        "tag": "catchTag", "on": "Invalid",
+        "of": { "tag": "scoped", "of": {
+          "tag": "flatMap",
+          "of": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+            "release": { "tag": "note", "name": "release1" }
+          },
+          "then": { "return": { "tag": "fail", "error": { "tag": "Invalid", "why": "construction" } } }
+        } },
+        "then": { "return": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+          "release": { "tag": "note", "name": "release2" }
+        } }
+      } },
+      "expected": { "kind": "success", "value": 2,
+        "order": ["acquire1", "release1", "acquire2", "release2"],
+        "releases": { "release1": 1, "release2": 1 }
+      }
+    },
+    {
+      "name": "deferred construction retains its mask restore binding",
+      "why": "Deferred construction inside a mask must retain the same restore binding as ordinary continuations. Pending cancellation prevents the restored body from running.",
+      "program": { "tag": "mask", "of": {
+        "tag": "flatMap", "of": { "tag": "callback", "name": "operation" },
+        "then": { "return": { "tag": "defer", "of": {
+          "tag": "restore", "of": { "tag": "note", "name": "restored body" }
+        } } }
+      } },
+      "script": [{ "cancel": true }, { "wake": { "name": "operation", "value": null } }],
+      "expected": { "kind": "interruption", "by": 1, "releases": { "restored body": 0 } }
+    },
+    {
+      "name": "Effect Layer: service dependencies acquire forward and release in reverse",
+      "why": "A three-stage default graph must build its providers before their consumers and keep them alive until consumers release.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["finalizers with provide", "finalizers with multiple layers with provideTo"] },
+      "defaults": [
+        { "key": "one", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release1" }
+        } },
+        { "key": "two", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "one" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+            "release": { "tag": "note", "name": "release2" }
+          } }
+        } },
+        { "key": "three", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "two" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire3", "then": { "tag": "succeed", "value": 3 } },
+            "release": { "tag": "note", "name": "release3" }
+          } }
+        } }
+      ],
+      "program": { "tag": "service", "key": "three" },
+      "expected": { "kind": "success", "value": 3,
+        "order": ["acquire1", "acquire2", "acquire3", "release3", "release2", "release1"],
+        "releases": { "release1": 1, "release2": 1, "release3": 1 }
+      }
+    },
+    {
+      "name": "OrDie on a service lookup preserves its shared default build",
+      "why": "Two dependents, one using OrDie, must share the provider and release it after both dependents without fixing sibling order.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["orDie does not interfere with sharing"], "difference": "The wrapper is on a service lookup, not a builder presented to the build cache." },
+      "defaults": [
+        { "key": "one", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release1" }
+        } },
+        { "key": "two", "program": { "tag": "flatMap", "of": { "tag": "orDie", "of": { "tag": "service", "key": "one" } },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+            "release": { "tag": "note", "name": "release2" }
+          } }
+        } },
+        { "key": "three", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "one" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire3", "then": { "tag": "succeed", "value": 3 } },
+            "release": { "tag": "note", "name": "release3" }
+          } }
+        } }
+      ],
+      "program": { "tag": "all", "concurrency": "unbounded", "effects": [
+        { "tag": "service", "key": "two" }, { "tag": "service", "key": "three" }
+      ] },
+      "expected": { "kind": "success", "value": [2, 3],
+        "order": ["acquire1", ["acquire2", "acquire3"], ["release2", "release3"], "release1"],
+        "releases": { "acquire1": 1, "acquire2": 1, "acquire3": 1, "release1": 1, "release2": 1, "release3": 1 }
+      }
+    },
+    {
+      "name": "Effect Layer: independent resources close after both acquisitions",
+      "why": "Independent acquisitions and releases may reorder, but acquisition is complete before either resource is released.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["finalizers"] },
+      "defaults": [
+        { "key": "one", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release1" }
+        } },
+        { "key": "two", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+          "release": { "tag": "note", "name": "release2" }
+        } }
+      ],
+      "program": { "tag": "all", "concurrency": "unbounded", "effects": [
+        { "tag": "service", "key": "one" }, { "tag": "service", "key": "two" }
+      ] },
+      "expected": { "kind": "success", "value": [1, 2],
+        "order": [["acquire1", "acquire2"], ["release1", "release2"]],
+        "releases": { "acquire1": 1, "acquire2": 1, "release1": 1, "release2": 1 }
+      }
+    },
+    {
+      "name": "root cancellation of a dependent default graph closes both resources",
+      "why": "Cancellation after acquisition must close consumers before providers; the snapshots prove neither released before cancellation.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["interruption with provide"], "difference": "Run-root cancellation after construction, not borrower cancellation during construction with a live parent." },
+      "defaults": [
+        { "key": "one", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release1" }
+        } },
+        { "key": "two", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "one" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+            "release": { "tag": "note", "name": "release2" }
+          } }
+        } }
+      ],
+      "program": { "tag": "flatMap", "of": { "tag": "service", "key": "two" },
+        "then": { "return": { "tag": "callback" } }
+      },
+      "script": [{ "cancel": true }],
+      "expected": { "kind": "interruption", "by": 1,
+        "order": ["acquire1", "acquire2", "release2", "release1"],
+        "releases": { "release1": 1, "release2": 1 },
+        "releasesAfterEachRun": { "acquire1": [1, 1], "acquire2": [1, 1], "release1": [0, 1], "release2": [0, 1] }
+      }
+    },
+    {
+      "name": "root cancellation of shared default dependents releases their provider once",
+      "why": "Two consumers share the provider through acquisition and root cancellation; all acquired resources must close exactly once.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["interruption with multiple layers"], "difference": "Run-root cancellation after construction, not borrower cancellation during construction with a live parent." },
+      "defaults": [
+        { "key": "one", "program": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire1", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release1" }
+        } },
+        { "key": "two", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "one" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire2", "then": { "tag": "succeed", "value": 2 } },
+            "release": { "tag": "note", "name": "release2" }
+          } }
+        } },
+        { "key": "three", "program": { "tag": "flatMap", "of": { "tag": "service", "key": "one" },
+          "then": { "return": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire3", "then": { "tag": "succeed", "value": 3 } },
+            "release": { "tag": "note", "name": "release3" }
+          } }
+        } }
+      ],
+      "program": { "tag": "flatMap",
+        "of": { "tag": "all", "concurrency": "unbounded", "effects": [
+          { "tag": "service", "key": "two" }, { "tag": "service", "key": "three" }
+        ] },
+        "then": { "return": { "tag": "callback" } }
+      },
+      "script": [{ "cancel": true }],
+      "expected": { "kind": "interruption", "by": 1,
+        "order": ["acquire1", ["acquire2", "acquire3"], ["release2", "release3"], "release1"],
+        "releases": { "acquire1": 1, "acquire2": 1, "acquire3": 1, "release1": 1, "release2": 1, "release3": 1 },
+        "releasesAfterEachRun": { "release1": [0, 1], "release2": [0, 1], "release3": [0, 1] }
+      }
+    },
+    {
+      "name": "Effect Layer: repeated service reads return the provided object by identity",
+      "why": "A shared service is the original reference, not three objects with equal fields.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["sharing itself with merge"] },
+      "effects": { "instance": { "tag": "succeed", "value": { "tag": "Clock", "hour": 1 } } },
+      "defaults": [{ "key": "one", "program": { "tag": "effect", "name": "instance" } }],
+      "program": { "tag": "map",
+        "of": { "tag": "all", "concurrency": "sequential", "effects": [
+          { "tag": "effect", "name": "instance" },
+          { "tag": "service", "key": "one" }, { "tag": "service", "key": "one" }, { "tag": "service", "key": "one" }
+        ] },
+        "with": { "tag": "array", "items": [
+          { "tag": "same", "left": { "tag": "field", "of": { "tag": "arg" }, "name": "0" }, "right": { "tag": "field", "of": { "tag": "arg" }, "name": "1" } },
+          { "tag": "same", "left": { "tag": "field", "of": { "tag": "arg" }, "name": "0" }, "right": { "tag": "field", "of": { "tag": "arg" }, "name": "2" } },
+          { "tag": "same", "left": { "tag": "field", "of": { "tag": "arg" }, "name": "0" }, "right": { "tag": "field", "of": { "tag": "arg" }, "name": "3" } }
+        ] }
+      },
+      "expected": { "kind": "success", "value": [true, true, true] }
+    },
+    {
+      "name": "reexecuting one scoped description keeps each resource until its use finishes",
+      "why": "Scope state belongs to an execution, not the reusable effect description. Reusing a closed scope would release the second resource before its use.",
+      "effects": { "work": { "tag": "scoped", "of": {
+        "tag": "flatMap",
+        "of": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "acquire", "then": { "tag": "succeed", "value": 1 } },
+          "release": { "tag": "note", "name": "release" }
+        },
+        "then": { "return": { "tag": "note", "name": "use" } }
+      } } },
+      "program": { "tag": "all", "concurrency": "sequential", "effects": [
+        { "tag": "effect", "name": "work" }, { "tag": "effect", "name": "work" }
+      ] },
+      "expected": { "kind": "success", "value": [null, null],
+        "order": ["acquire", "use", "release", "acquire", "use", "release"],
+        "releases": { "acquire": 2, "use": 2, "release": 2 }
+      }
+    },
+    {
+      "name": "array flatMap supplies each value and its input index in order",
+      "why": "The compiler prelude promises an indexed callback and one level of flattening.",
+      "program": {
+        "tag": "arrayFlatMap",
+        "of": { "tag": "literal", "value": [10, 20] },
+        "with": {
+          "tag": "array",
+          "items": [
+            { "tag": "field", "of": { "tag": "arg" }, "name": "value" },
+            { "tag": "field", "of": { "tag": "arg" }, "name": "index" }
+          ]
+        }
+      },
+      "expected": { "kind": "success", "value": [10, 0, 20, 1] }
+    },
+    {
+      "name": "array flatMap leaves input and callback arrays unchanged",
+      "why": "The same input is read after flattening, so consuming either input array would change the report.",
+      "program": {
+        "tag": "map",
+        "of": { "tag": "succeed", "value": [[1, 2], [], [3]] },
+        "with": {
+          "tag": "array",
+          "items": [
+            {
+              "tag": "arrayFlatMap",
+              "of": { "tag": "arg" },
+              "with": { "tag": "field", "of": { "tag": "arg" }, "name": "value" }
+            },
+            { "tag": "arg" }
+          ]
+        }
+      },
+      "expected": { "kind": "success", "value": [[1, 2, 3], [[1, 2], [], [3]]] }
+    },
+    {
+      "name": "array flatMap of an empty input produces no callback output",
+      "why": "A constant nonempty callback would expose a call made without an input element.",
+      "program": {
+        "tag": "arrayFlatMap",
+        "of": { "tag": "literal", "value": [] },
+        "with": { "tag": "literal", "value": [9] }
+      },
+      "expected": { "kind": "success", "value": [] }
+    },
+    {
+      "name": "array flatMap permits every callback output to be empty",
+      "why": "Filtering every input out must produce an empty array, not preserve the input or leave empty chunks.",
+      "program": {
+        "tag": "arrayFlatMap",
+        "of": { "tag": "literal", "value": [1, 2] },
+        "with": { "tag": "literal", "value": [] }
+      },
+      "expected": { "kind": "success", "value": [] }
+    },
     {
       "name": "Deferred completion is observed by its awaiter",
       "why": "A one-shot completion resumes an awaiter with the exact value.",
@@ -585,48 +930,27 @@
     },
     {
       "name": "an unhandled typed failure stays a typed failure through a scope and past a catchTag for another tag",
-      "why": "Nothing in the runtime may promote a typed failure to a defect, because a defect is not obliged to be handled by anything. The failure travels out through a release and past a handler that does not match, and it must still be a typed failure with its payload.",
+      "why": "The registered resource closes once, the typed failure retains its payload, and a nonmatching handler acquires no fallback resource.",
+      "source": { "suite": "effect-layer", "relationship": "control", "tests": ["catchTag - uses an alternative layer"], "variant": "nonmatching tag control" },
       "program": {
-        "tag": "catchTag",
-        "of": {
-          "tag": "bracket",
-          "acquire": {
-            "tag": "succeed",
-            "value": "resource"
+        "tag": "catchTag", "on": "NotFound",
+        "of": { "tag": "scoped", "of": {
+          "tag": "flatMap",
+          "of": { "tag": "acquireRelease",
+            "acquire": { "tag": "note", "name": "acquire", "then": { "tag": "succeed", "value": "resource" } },
+            "release": { "tag": "note", "name": "release" }
           },
-          "use": {
-            "tag": "fail",
-            "error": {
-              "tag": "Invalid",
-              "why": "boom"
-            }
-          },
-          "release": {
-            "tag": "note",
-            "name": "release"
-          }
-        },
-        "on": "NotFound",
-        "then": {
-          "note": "handled",
-          "return": {
-            "tag": "succeed",
-            "value": "handled"
-          }
-        }
+          "then": { "return": { "tag": "fail", "error": { "tag": "Invalid", "why": "boom" } } }
+        } },
+        "then": { "note": "handled", "return": { "tag": "acquireRelease",
+          "acquire": { "tag": "note", "name": "fallbackAcquire", "then": { "tag": "succeed", "value": "handled" } },
+          "release": { "tag": "note", "name": "fallbackRelease" }
+        } }
       },
       "expected": {
-        "kind": "typed-failure",
-        "value": {
-          "tag": "Invalid",
-          "why": "boom"
-        },
-        "releases": {
-          "release": 1
-        },
-        "order": [
-          "release"
-        ]
+        "kind": "typed-failure", "value": { "tag": "Invalid", "why": "boom" },
+        "releases": { "acquire": 1, "release": 1, "handled": 0, "fallbackAcquire": 0, "fallbackRelease": 0 },
+        "order": ["acquire", "release"]
       }
     },
     {
@@ -3304,28 +3628,25 @@
     },
     {
       "name": "concurrent first readers share one default build",
-      "why": "Two forked fibers that miss at once wait on one Deferred; the layer program runs once.",
+      "why": "Concurrent readers share a suspended resource build, including its one acquisition and root-scope release.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["sharing with merge", "suspend preserves sharing"] },
       "defaults": [
         {
           "key": "clock",
           "program": {
-            "tag": "note",
-            "name": "build",
-            "then": {
-              "tag": "flatMap",
-              "of": {
-                "tag": "callback",
-                "name": "layer"
-              },
-              "then": {
-                "return": {
-                  "tag": "succeed",
-                  "value": {
-                    "tag": "Clock",
-                    "hour": 4
-                  }
+            "tag": "defer",
+            "note": "construct",
+            "of": {
+              "tag": "acquireRelease",
+              "acquire": {
+                "tag": "note", "name": "acquire",
+                "then": {
+                  "tag": "flatMap",
+                  "of": { "tag": "callback", "name": "layer" },
+                  "then": { "return": { "tag": "succeed", "value": { "tag": "Clock", "hour": 4 } } }
                 }
-              }
+              },
+              "release": { "tag": "note", "name": "release" }
             }
           }
         }
@@ -3400,9 +3721,8 @@
       "expected": {
         "kind": "success",
         "value": 4,
-        "order": [
-          "build"
-        ]
+        "order": ["construct", "acquire", "release"],
+        "releases": { "construct": 1, "acquire": 1, "release": 1 }
       }
     },
     {
@@ -3526,49 +3846,18 @@
     {
       "name": "one default layer that provides two services builds once",
       "why": "Both service bindings point at the same layer identity, so the MemoMap builds it once and each lookup picks its own field.",
-      "defaults": [
-        {
-          "key": "clock",
-          "layer": "clock-and-log",
-          "program": {
-            "tag": "note",
-            "name": "build",
-            "then": {
-              "tag": "succeed",
-              "value": {
-                "clock": {
-                  "tag": "Clock",
-                  "hour": 4
-                },
-                "log": {
-                  "tag": "Log",
-                  "level": 2
-                }
-              }
-            }
-          }
-        },
-        {
-          "key": "log",
-          "layer": "clock-and-log",
-          "program": {
-            "tag": "note",
-            "name": "build",
-            "then": {
-              "tag": "succeed",
-              "value": {
-                "clock": {
-                  "tag": "Clock",
-                  "hour": 4
-                },
-                "log": {
-                  "tag": "Log",
-                  "level": 2
-                }
-              }
-            }
+      "effects": {
+        "clock-and-log": {
+          "tag": "note", "name": "build",
+          "then": {
+            "tag": "succeed",
+            "value": { "clock": { "tag": "Clock", "hour": 4 }, "log": { "tag": "Log", "level": 2 } }
           }
         }
+      },
+      "defaults": [
+        { "key": "clock", "pick": "clock", "program": { "tag": "effect", "name": "clock-and-log" } },
+        { "key": "log", "pick": "log", "program": { "tag": "effect", "name": "clock-and-log" } }
       ],
       "program": {
         "tag": "flatMap",

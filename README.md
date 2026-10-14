@@ -28,6 +28,12 @@ Quill stands on the shoulders of the following work. Each entry names what Quill
 ### [Effect-TS 4.0.0 (effect@4.0.0)](https://github.com/Effect-TS/effect)
 The semantic reference for the runtime ([concurrency](doc/design.md#concurrency), [services](doc/design.md#services), [ffi-architecture](doc/design.md#ffi-architecture)): fibers, Cause, scopes, scheduler, layered services, and the host callback model. Quill's runtime reimplements these semantics in 3.4 KB against 85 KB minified, measured at 71af592 ([runtime-performance](doc/design.md#runtime-performance)).
 
+The runtime corpus also translates service and layer tests from
+[Effect 4.0.2's Layer.test.ts](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts).
+Case metadata names the original tests and revision, and separates translations
+from native tests inspired by them. `THIRD_PARTY_NOTICES.md` includes their MIT
+license.
+
 ### Rows and effects
 - **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
 - **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — composing error rows merges a label; a handler removes one occurrence, so it may re-raise the tag it caught ([e-scoped-labels](doc/design.md#e-scoped-labels)).

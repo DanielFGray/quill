@@ -7,7 +7,10 @@ This file lists projects whose code was copied or translated into Quill, with th
 ## Effect 4 (effect@4.0.0)
 
 **Source:** https://github.com/Effect-TS/effect (packages/effect)
-**Version:** 4.0.0
+**Runtime code version:** 4.0.0
+**Borrowed test source:** Effect 4.0.2, revision `f9f7a5a16e1f7685b6653a71cd0265ad027c69df`,
+[`packages/effect/test/Layer.test.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts).
+Each translated case names its original test through the corpus's source metadata.
 **License:** MIT
 **Copyright:** Copyright (c) 2023 Effectful Technologies Inc
 
@@ -22,6 +25,7 @@ This file lists projects whose code was copied or translated into Quill, with th
 - runtime/js/mask.js
 - runtime/js/scope.js
 - runtime/js/scope.test.js
+- runtime/conformance/cases.json, translated Layer test scenarios
 
 **License text:**
 ```
