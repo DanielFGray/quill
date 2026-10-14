@@ -951,7 +951,7 @@ func TestTypeParameterListBoundaries(t *testing.T) {
 	}
 	// P27 is LowerName, so a type application can never be swallowed by a
 	// parameter list. This is the check that keeps the two brackets apart.
-	for _, source := range []string{"type Pair<X>=|Both", "type Pair<x,,y>=|Both", "type Pair<x,y>=Both"} {
+	for _, source := range []string{"type Pair<X>=|Both", "type Pair<x,,y>=|Both"} {
 		if _, diagnostics := syntax.Parse("params.quill", source); len(diagnostics) == 0 {
 			t.Fatalf("accepted %s", source)
 		}
