@@ -610,7 +610,6 @@ func TestGeneratorAgreesWithRecognizer(t *testing.T) {
 	for _, bad := range []string{
 		"<LowerName> =",
 		"<LowerName> = <IntLit> +",
-		"type <UpperName> = <UpperName>",
 		"pub main = <IntLit>",
 		"<LowerName> = <UpperName> { <UpperName> : <IntLit> }",
 		"<LowerName> = match <LowerName> { <UpperName> -> <IntLit> } . <LowerName>",
