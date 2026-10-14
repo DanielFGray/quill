@@ -154,6 +154,10 @@ license.
 - **[Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html)** — a name clash between imports is an error at the use, not at the import.
 - **[Haskell 2010, section 4.3.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-760004.3.2)** — method definitions in an instance bind no names in their bodies, so a method body reaches the top-level name ([protocol-declarations](doc/design.md#protocol-declarations)).
 
+### Field labels and array flattening
+- [ECMAScript property names](https://tc39.es/ecma262/#prod-PropertyName) let reserved words name properties, as Quill's [field labels](doc/design.md#keyword-field-labels) do.
+- [ECMAScript Array.prototype.flatMap](https://tc39.es/ecma262/#sec-array.prototype.flatmap) supplies the ordered, indexed flattening operation used by [Array.flatMap](doc/design.md#array-flat-map).
+
 ### String and int kernels ([core-kernels](doc/design.md#core-kernels))
 - **[Elm's `String`](https://github.com/elm/core/blob/master/src/String.elm)** — the surface and its semantics, including `head` returning an optional value beside `length`.
 - **[Rust's `str`](https://doc.rust-lang.org/std/primitive.str.html)** — bytes, characters and code points as three separate questions, of which Quill asks one.

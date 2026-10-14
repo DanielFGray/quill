@@ -498,6 +498,14 @@ closing parenthesis for `->`. The lookahead is bounded. The same holds in a type
 
 ### Record types are either distinct or aliases
 
+<a id="keyword-field-labels"></a>Field labels accept lower-case reserved words,
+so a JSON property such as `type` can keep its name in a Quill record. Labels
+are not bindings. A keyword label takes an explicit value or pattern after `:`;
+only a LowerName can be a pun. This applies to record types, values, updates,
+constructor payloads, patterns and dot access. Source: ECMAScript's
+[IdentifierName property names](https://tc39.es/ecma262/#prod-PropertyName).
+The catalog uses this rule for its image `type` field without a conversion.
+
 - <a id="distinct-record-types"></a>**Distinct.** `type V4 = { x: float, y: float, z:
   float, w: float }` declares a new type. `V4 { x: ..., ... }` builds a value, and a dot
   reads a field. The declaration is a union with one constructor that takes the type's
@@ -1780,8 +1788,11 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   each derived protocol supplies with its own visitor. Encode writes a record as a
   plain object, a union as its `_tag` beside its payload fields, a refinement as its
   base, and an Option field as no key for None. Decode writes four functions for each
-  type: `check` is a boolean that allocates nothing, `build` runs only where `check`
-  holds, `collect` lists every failing path, and `decode` joins them. An absent key,
+  type: `check` validates before `build`, `build` runs only where `check`
+  holds, `collect` lists every failing path, and `decode` joins them. Structural
+  checks do not build decoded fields. A record refinement checks the built base;
+  an adapter for a hand-written implementation calls its `decode`, so these checks
+  can allocate. An Option field's absent key,
   undefined or null decodes to None, and unknown keys are stripped. A named refinement
   decodes as its base, then runs the type's `holds` predicate, the same one `check` runs.
   A failure names the type and its predicate, as `Port (p >= 0 and p < 65536)` or
@@ -1792,7 +1803,12 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   inlines primitives, arrays and options where the type is known. A dictionary is called
   only where a type parameter stands in for the type. No prelude primitive implementations
   are written for this. The design target is under 1 microsecond to decode valid data
-  of about 2 kB.
+  of about 2 kB. On the catalog product schema, the local medians were 3.30 µs
+  valid and 4.19 µs invalid, compared with Effect Schema 4.0.2 at 12.92 and
+  16.49 µs; gzip bundles were 6,410 and 26,921 bytes. The shared date/URL
+  predicates and string-date contract make this a local comparison, not the
+  upstream schema benchmark. Full measurements and limits are in
+  [bench/RESULTS.md#catalog-decoding](../bench/RESULTS.md#catalog-decoding).
 
 <a id="prelude"></a>
 
@@ -1804,7 +1820,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    kernels. Every file sees the core, and no program replaces it. It holds:
    - the literal types `int`, `float`, `string`, `bool`, `unit`, `bytes`, `BigInt` and
      `never`, and `true` and `false`;
-   - Array, with its kernels `length`, `at` and `fold`; `Seq` and its `fold`;
+   - Array, with its kernels `length`, `at`, `fold` and `flatMap`; `Seq` and its `fold`;
    - `String` and `Int`, with their [kernels](#core-kernels);
    - Effect, `ok`, `err`, `Exit` and `acquireRelease`;
    - `Unknown` and `JsError`, which the FFI needs; `proof`;
@@ -1847,6 +1863,13 @@ extend syntax, and a second way would stop the emitter from knowing that `+` at 
 JavaScript's `+`. The explicit import is PureScript's: the compiler gives each module
 only [`Prim`](https://pursuit.purescript.org/builtins/docs/Prim), and the module writes
 `import Prelude`.
+
+<a id="array-flat-map"></a>`Array.flatMap(xs, (value, index) -> items)` joins
+one output array per input element, in input order. It leaves input and callback
+arrays unchanged, and its runtime loop is linear in the input plus output size.
+The catalog uses it to collect decoded products and failing paths without repeated
+copies of an accumulated array. Source: ECMAScript's
+[Array.prototype.flatMap](https://tc39.es/ecma262/#sec-array.prototype.flatmap).
 
 <a id="core-kernels"></a>
 <a id="string-operations"></a>
