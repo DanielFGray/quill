@@ -138,13 +138,151 @@ func buildConstructorTree(match *checker.Match, target string, offset arrayOffse
 	_, scrutineeIsName := match.Value.(*checker.Name)
 	for i := range match.Arms {
 		arm := match.Arms[i]
-		rows = append(rows, constructorRow{
+		row := constructorRow{
 			patterns: []*syntax.Pattern{&match.Arms[i].Pattern}, arm: arm,
 			target: target, scrutineeIsName: scrutineeIsName, arrayOffset: offset, linearArray: linearArray,
-		})
+		}
+		rows = append(rows, expandConstructorRow(row)...)
 	}
 	column := constructorColumn{target: target, representation: match.Representation, arrayOffset: offset}
 	return buildConstructorMatrix(rows, []constructorColumn{column})
+}
+
+type expandedPattern struct {
+	pattern         *syntax.Pattern
+	representations map[*syntax.Pattern]checker.Representation
+}
+
+func expandConstructorRow(row constructorRow) []constructorRow {
+	if len(row.patterns) == 0 || row.patterns[0] == nil {
+		return []constructorRow{row}
+	}
+	expanded := expandPatternAlternatives(row.patterns[0], row.arm.ElementRepresentation)
+	rows := make([]constructorRow, 0, len(expanded))
+	for _, alternative := range expanded {
+		arm := row.arm
+		arm.Pattern = *alternative.pattern
+		if len(alternative.representations) > 0 {
+			arm.ElementRepresentation = make(map[*syntax.Pattern]checker.Representation, len(arm.ElementRepresentation)+len(alternative.representations))
+			for pattern, representation := range row.arm.ElementRepresentation {
+				arm.ElementRepresentation[pattern] = representation
+			}
+			for pattern, representation := range alternative.representations {
+				arm.ElementRepresentation[pattern] = representation
+			}
+		}
+		patterns := append([]*syntax.Pattern(nil), row.patterns...)
+		patterns[0] = alternative.pattern
+		rows = append(rows, constructorRow{
+			patterns: patterns, arm: arm, target: row.target, scrutineeIsName: row.scrutineeIsName,
+			arrayOffset: row.arrayOffset, linearArray: row.linearArray,
+		})
+	}
+	return rows
+}
+
+func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syntax.Pattern]checker.Representation) []expandedPattern {
+	if pattern.Kind == syntax.OrPattern {
+		var alternatives []expandedPattern
+		for i := range pattern.Alternatives {
+			alternatives = append(alternatives, expandPatternAlternatives(&pattern.Alternatives[i], representations)...)
+		}
+		return alternatives
+	}
+	clone := *pattern
+	clone.Fields = append([]syntax.PatternField(nil), pattern.Fields...)
+	clone.Elements = append([]syntax.Pattern(nil), pattern.Elements...)
+	base := expandedPattern{pattern: &clone, representations: make(map[*syntax.Pattern]checker.Representation)}
+	if representation, ok := representations[pattern]; ok {
+		base.representations[&clone] = representation
+	}
+	results := []expandedPattern{base}
+	for i := range pattern.Fields {
+		if pattern.Fields[i].Pattern == nil {
+			continue
+		}
+		choices := expandPatternAlternatives(pattern.Fields[i].Pattern, representations)
+		var next []expandedPattern
+		for _, partial := range results {
+			for _, choice := range choices {
+				combined := *partial.pattern
+				combined.Fields = append([]syntax.PatternField(nil), partial.pattern.Fields...)
+				combined.Fields[i].Pattern = choice.pattern
+				reps := mergePatternRepresentations(partial.representations, choice.representations)
+				if representation, ok := representations[pattern]; ok {
+					reps[&combined] = representation
+				}
+				next = append(next, expandedPattern{pattern: &combined, representations: reps})
+			}
+		}
+		results = next
+	}
+	for i := range pattern.Elements {
+		choices := expandPatternAlternatives(&pattern.Elements[i], representations)
+		var next []expandedPattern
+		for _, partial := range results {
+			for _, choice := range choices {
+				combined := *partial.pattern
+				combined.Elements = append([]syntax.Pattern(nil), partial.pattern.Elements...)
+				combined.Elements[i] = *choice.pattern
+				reps := mergePatternRepresentations(partial.representations, choice.representations)
+				if representation, ok := choice.representations[choice.pattern]; ok {
+					reps[&combined.Elements[i]] = representation
+				}
+				if representation, ok := representations[pattern]; ok {
+					reps[&combined] = representation
+				}
+				next = append(next, expandedPattern{pattern: &combined, representations: reps})
+			}
+		}
+		results = next
+	}
+	return results
+}
+
+func mergePatternRepresentations(left, right map[*syntax.Pattern]checker.Representation) map[*syntax.Pattern]checker.Representation {
+	merged := make(map[*syntax.Pattern]checker.Representation, len(left)+len(right))
+	for pattern, representation := range left {
+		merged[pattern] = representation
+	}
+	for pattern, representation := range right {
+		merged[pattern] = representation
+	}
+	return merged
+}
+
+func hasOrPattern(arms []checker.Arm) bool {
+	var containsOr func(*syntax.Pattern) bool
+	containsOr = func(pattern *syntax.Pattern) bool {
+		if pattern == nil {
+			return false
+		}
+		if pattern.Kind == syntax.OrPattern {
+			return true
+		}
+		for i := range pattern.Alternatives {
+			if containsOr(&pattern.Alternatives[i]) {
+				return true
+			}
+		}
+		for i := range pattern.Fields {
+			if containsOr(pattern.Fields[i].Pattern) {
+				return true
+			}
+		}
+		for i := range pattern.Elements {
+			if containsOr(&pattern.Elements[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range arms {
+		if containsOr(&arms[i].Pattern) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) constructorNode {
@@ -938,11 +1076,13 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				check(&pattern.Elements[i], false)
 			}
 		case syntax.WildcardPattern, syntax.VariablePattern:
-			if root && !arrayRoot && !booleanRoot && !hasGuardedArm(match.Arms) {
+			if root && !arrayRoot && !booleanRoot && !hasGuardedArm(match.Arms) && !hasOrPattern(match.Arms) {
 				e.refuseMatchAt(pattern.Span, "root wildcard and binding patterns")
 			}
 		case syntax.OrPattern:
-			e.refuseMatchAt(pattern.Span, "or-patterns")
+			for i := range pattern.Alternatives {
+				check(&pattern.Alternatives[i], root)
+			}
 		case syntax.LiteralPattern:
 			if !literalRoot && !root {
 				return
@@ -956,6 +1096,10 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	}
 	for i := range match.Arms {
 		arm := &match.Arms[i]
+		if arm.Pattern.Kind == syntax.OrPattern {
+			check(&arm.Pattern, true)
+			continue
+		}
 		if hasGuardedArm(match.Arms) && (arm.Pattern.Kind == syntax.WildcardPattern || arm.Pattern.Kind == syntax.VariablePattern) {
 			continue
 		}

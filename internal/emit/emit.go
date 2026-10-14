@@ -1765,7 +1765,7 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	switch n := x.(type) {
 	case *checker.Match:
 		if !isEffectType(n.Value.Info().Type) {
-			if hasGuardedArm(n.Arms) {
+			if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 				return e.constructorMatchStmts(n, loop)
 			}
 			if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {
@@ -2656,7 +2656,7 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 // because a branch may be a ternary itself, and a missing arm is Succeed(null)
 // rather than the null a pure match produces.
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) string {
-	if hasGuardedArm(n.Arms) {
+	if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
 	if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {

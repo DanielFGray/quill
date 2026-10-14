@@ -106,6 +106,29 @@ value = match Left {value: 1} { Left {value: x} | Right {other: y} -> x }`)
 	}
 }
 
+func TestOrPatternMatchCarriesScrutineeRepresentation(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+type Choice = Left { value: int } | Right { other: int }
+value = match Left { value: 7 } { Left { value: x } | Right { other: x } -> x }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	var match *Match
+	for _, binding := range program.Bindings {
+		if binding.Name == "value" {
+			match, _ = binding.Value.(*Match)
+			break
+		}
+	}
+	if match == nil {
+		t.Fatal("checked value binding does not contain a match")
+	}
+	if match.Representation != TaggedObject {
+		t.Fatalf("or-pattern scrutinee representation = %v, want TaggedObject", match.Representation)
+	}
+}
+
 func TestMatchGuardSeesPatternBindingsAndMustBeBool(t *testing.T) {
 	_, diagnostics := checkSource(t, `value = match 1 { x if x == 1 -> x, _ -> 0 }`)
 	if len(diagnostics) != 0 {

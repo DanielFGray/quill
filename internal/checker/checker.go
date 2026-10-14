@@ -5807,7 +5807,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	var representation Representation
 	if !isEffect {
 		for _, arm := range n.Arms {
-			if con, ok := c.constructors[arm.Pattern.Name]; ok {
+			if con, ok := c.constructors[constructorNameOf(arm.Pattern)]; ok {
 				representation = con.repr
 				break
 			}
@@ -5817,6 +5817,24 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		result = c.freshType()
 	}
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
+}
+
+// constructorNameOf is the constructor a pattern names, recursing into an
+// or-pattern's alternatives to reach one. A wildcard, a binding, a literal or
+// an array pattern names none.
+func constructorNameOf(pattern syntax.Pattern) string {
+	if pattern.Kind == syntax.OrPattern {
+		for _, alternative := range pattern.Alternatives {
+			if name := constructorNameOf(alternative); name != "" {
+				return name
+			}
+		}
+		return ""
+	}
+	if pattern.Kind == syntax.ConstructorPattern {
+		return pattern.Name
+	}
+	return ""
 }
 
 // matchScrutineeTerm returns the match value only when the decider can name it

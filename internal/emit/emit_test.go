@@ -401,6 +401,41 @@ area = shape -> match shape {
 	}
 }
 
+func TestOrPatternAlternativesShareOneArm(t *testing.T) {
+	program := checkSource(t, "or-pattern-match.quill", `
+type Choice = Left { value: int } | Right { other: int }
+type Out = Result { left: int, right: int }
+
+read = choice -> match choice {
+  Left { value: x } | Right { other: x } -> x
+}
+
+main = ok(Result { left: read(Left { value: 7 }), right: read(Right { other: 11 }) })
+`)
+	got := runEmittedResult(t, program)
+	if got["left"] != float64(7) || got["right"] != float64(11) {
+		t.Fatalf("or-pattern results: got %v, want left=7 right=11", got)
+	}
+}
+
+func TestNestedOrPatternAlternativesShareOneArm(t *testing.T) {
+	program := checkSource(t, "nested-or-pattern-match.quill", `
+type Choice = Left { value: int } | Right { other: int }
+type Box = Boxed { choice: Choice }
+type Out = Result { got: int }
+
+read = box -> match box {
+  Boxed { choice: Left { value: x } | Right { other: x } } -> x
+}
+
+main = ok(Result { got: read(Boxed { choice: Right { other: 13 } }) })
+`)
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(13) {
+		t.Fatalf("nested or-pattern returned %v, want 13", got["got"])
+	}
+}
+
 func TestGuardedMatchArmFallsThrough(t *testing.T) {
 	program := checkSource(t, "guarded-match.quill", `
 type Output = GuardedResult { positive: int, zero: int, negative: int, expression: int, expressionFallback: int }
