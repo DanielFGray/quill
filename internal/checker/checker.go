@@ -219,7 +219,11 @@ type Match struct {
 }
 type Arm struct {
 	Pattern syntax.Pattern
+	// Guarded is derivable from Guard != nil; it stays until the guard
+	// lowering slice removes the emitter's refusal on it.
 	Guarded bool
+	// Guard is the checked guard condition, or nil when the arm is unguarded.
+	Guard Expr
 	// ElementRepresentation records how every constructor pattern is represented
 	// in the target, keyed by its own pattern node. This includes array and tuple
 	// elements and constructors nested in fields. The emitter needs this fact for
@@ -5771,6 +5775,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			} else {
 				c.knownFacts = append(c.knownFacts, fact{atom: arm.Guard})
 			}
+			checked.Guard = guard
 		}
 		body = c.infer(arm.Body, child, expected)
 		c.branchFacts = priorBranches

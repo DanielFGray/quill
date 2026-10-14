@@ -75,6 +75,29 @@ value = match PatternFactBoxValue { item: PatternFactYes { value: 7 } } {
 	}
 }
 
+func TestMatchArmCarriesGuardExpression(t *testing.T) {
+	program, diagnostics := checkSource(t, `value = match 5 { n if n > 0 -> n, _ -> 0 }`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	var match *Match
+	for _, binding := range program.Bindings {
+		if binding.Name == "value" {
+			match, _ = binding.Value.(*Match)
+			break
+		}
+	}
+	if match == nil {
+		t.Fatal("checked value binding does not contain a match")
+	}
+	if match.Arms[0].Guard == nil {
+		t.Fatal("guarded arm carries no guard expression")
+	}
+	if match.Arms[1].Guard != nil {
+		t.Fatal("unguarded arm carries a guard expression")
+	}
+}
+
 func TestOrPatternBindingsMustAgree(t *testing.T) {
 	_, diagnostics := checkSource(t, `type Choice = Left {value: int} | Right {other: int}
 value = match Left {value: 1} { Left {value: x} | Right {other: y} -> x }`)
