@@ -8,6 +8,7 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 type constructorRow struct {
@@ -72,7 +73,8 @@ type arraySwitch struct {
 func (arraySwitch) isConstructorNode() {}
 
 type constructorLeaf struct {
-	row constructorRow
+	row  constructorRow
+	next constructorNode
 }
 
 func (constructorLeaf) isConstructorNode() {}
@@ -162,7 +164,11 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 		}
 	}
 	if columnIndex < 0 {
-		return constructorLeaf{row: rows[0]}
+		leaf := constructorLeaf{row: rows[0]}
+		if rows[0].arm.Guard != nil {
+			leaf.next = buildConstructorMatrix(rows[1:], columns)
+		}
+		return leaf
 	}
 	if hasLiteralPattern(rows, columnIndex) {
 		return buildLiteralMatrix(rows, columns, columnIndex)
@@ -593,7 +599,7 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 		var out []string
 		var converted bool
 		e.withPatternLocals(current.row.arm.Pattern.BoundNames(), func() {
-			if current.row.scrutineeIsName && e.readsNestedFieldsDirectly(current.row.arm) && loop == nil {
+			if current.row.arm.Guard == nil && current.row.scrutineeIsName && e.readsNestedFieldsDirectly(current.row.arm) && loop == nil {
 				body, isConverted := e.stmts(armBodyThrough(current.row.arm, current.row.target), loop)
 				out, converted = body, isConverted
 				return
@@ -606,7 +612,6 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 			} else {
 				bindings = e.patternBindings(current.row.arm.Pattern, current.row.target, armBody)
 			}
-			out = append(out, bindings...)
 			var body []string
 			var isConverted bool
 			if restore == nil {
@@ -617,8 +622,29 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 					body, isConverted = e.stmts(armBody, loop)
 				}()
 			}
-			out = append(out, body...)
-			converted = isConverted
+			if current.row.arm.Guard == nil {
+				out = append(out, bindings...)
+				out = append(out, body...)
+			} else {
+				guard := e.jsWith(current.row.arm.Guard, nil)
+				fallback, fallbackConverted := e.emitConstructorTreeStmts(current.next, loop, 2)
+				converted = converted || fallbackConverted
+				out = append(out, "{")
+				for _, binding := range bindings {
+					out = append(out, "  "+binding)
+				}
+				out = append(out, "  if ("+guard+") {")
+				for _, line := range body {
+					out = append(out, "    "+line)
+				}
+				out = append(out, "  } else {")
+				out = append(out, fallback...)
+				out = append(out, "  }")
+				out = append(out, "}")
+				converted = converted || isConverted
+				return
+			}
+			converted = converted || isConverted
 		})
 		for i := range out {
 			out[i] = indent + out[i]
@@ -749,12 +775,16 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) str
 	case constructorLeaf:
 		var expression string
 		e.withPatternLocals(current.row.arm.Pattern.BoundNames(), func() {
-			if e.readsNestedFieldsDirectly(current.row.arm) {
+			if current.row.arm.Guard == nil && e.readsNestedFieldsDirectly(current.row.arm) {
 				expression = e.armValue(armBodyThrough(current.row.arm, current.row.target), effect)
 				return
 			}
 			bindings := e.patternBindings(current.row.arm.Pattern, current.row.target, current.row.arm.Body)
 			value := e.armValue(current.row.arm.Body, effect)
+			if current.row.arm.Guard != nil {
+				guard := e.jsWith(current.row.arm.Guard, nil)
+				value = "(" + guard + " ? " + value + " : " + e.emitConstructorTreeExpr(current.next, effect) + ")"
+			}
 			if len(bindings) == 0 {
 				expression = value
 				return
@@ -882,6 +912,8 @@ func (e *emitter) readsNestedFieldsDirectly(arm checker.Arm) bool {
 func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	literalRoot := isLiteralValueMatch(match)
 	arrayRoot := isArrayMatch(match)
+	tupleRoot := isTupleMatch(match)
+	booleanRoot := types.Equal(match.Value.Info().Type, types.Bool)
 	var check func(*syntax.Pattern, bool)
 	check = func(pattern *syntax.Pattern, root bool) {
 		if pattern == nil {
@@ -899,14 +931,14 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				}
 			}
 		case syntax.TuplePattern:
-			if !arrayRoot {
+			if !arrayRoot && !tupleRoot {
 				e.refuseMatchAt(pattern.Span, "tuple subpatterns")
 			}
 			for i := range pattern.Elements {
 				check(&pattern.Elements[i], false)
 			}
 		case syntax.WildcardPattern, syntax.VariablePattern:
-			if root && !arrayRoot {
+			if root && !arrayRoot && !booleanRoot && !hasGuardedArm(match.Arms) {
 				e.refuseMatchAt(pattern.Span, "root wildcard and binding patterns")
 			}
 		case syntax.OrPattern:
@@ -924,8 +956,8 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	}
 	for i := range match.Arms {
 		arm := &match.Arms[i]
-		if arm.Guarded {
-			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
+		if hasGuardedArm(match.Arms) && (arm.Pattern.Kind == syntax.WildcardPattern || arm.Pattern.Kind == syntax.VariablePattern) {
+			continue
 		}
 		if arrayRoot {
 			switch arm.Pattern.Kind {
@@ -936,6 +968,28 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				continue
 			default:
 				e.refuseMatchAt(arm.Pattern.Span, "array, wildcard, and binding patterns")
+			}
+		}
+		if tupleRoot {
+			switch arm.Pattern.Kind {
+			case syntax.TuplePattern:
+				check(&arm.Pattern, true)
+				continue
+			case syntax.WildcardPattern, syntax.VariablePattern:
+				continue
+			default:
+				e.refuseMatchAt(arm.Pattern.Span, "tuple, wildcard, and binding patterns")
+			}
+		}
+		if booleanRoot {
+			switch arm.Pattern.Kind {
+			case syntax.ConstructorPattern:
+				check(&arm.Pattern, true)
+				continue
+			case syntax.WildcardPattern, syntax.VariablePattern:
+				continue
+			default:
+				e.refuseMatchAt(arm.Pattern.Span, "boolean, wildcard, and binding patterns")
 			}
 		}
 		if literalRoot {

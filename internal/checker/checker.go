@@ -219,9 +219,6 @@ type Match struct {
 }
 type Arm struct {
 	Pattern syntax.Pattern
-	// Guarded is derivable from Guard != nil; it stays until the guard
-	// lowering slice removes the emitter's refusal on it.
-	Guarded bool
 	// Guard is the checked guard condition, or nil when the arm is unguarded.
 	Guard Expr
 	// ElementRepresentation records how every constructor pattern is represented
@@ -5737,7 +5734,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	patternsValid := true
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
-		checked := Arm{Pattern: arm.Pattern, Guarded: arm.Guard != nil}
+		checked := Arm{Pattern: arm.Pattern}
 		priorKnown := c.knownFacts
 		if isEffect {
 			handled, catchesAll, valid := c.bindEffectMatchPattern(arm, e, seen, child)

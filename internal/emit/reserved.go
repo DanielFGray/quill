@@ -251,7 +251,7 @@ func renameExprChildren(x checker.Expr, env *renameEnv, reserved map[string]bool
 		for i := range n.Arms {
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, reserved, fresh)
-			arms[i] = checker.Arm{Pattern: pattern, Guarded: arm.Guarded,
+			arms[i] = checker.Arm{Pattern: pattern, Guard: renameExpr(arm.Guard, inner, reserved, fresh),
 				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
 				Body:                  renameExpr(arm.Body, inner, reserved, fresh)}
 		}

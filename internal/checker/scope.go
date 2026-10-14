@@ -371,7 +371,6 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, protected, fresh)
 			arms[i] = Arm{Pattern: pattern,
-				Guarded:               arm.Guarded,
 				Guard:                 uniquify(arm.Guard, inner, protected, fresh),
 				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
 				Body:                  uniquify(arm.Body, inner, protected, fresh)}
@@ -593,7 +592,7 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 	case *Match:
 		arms := make([]Arm, len(n.Arms))
 		for i, arm := range n.Arms {
-			arms[i] = Arm{Pattern: arm.Pattern, Guarded: arm.Guarded, Guard: resolveAliases(arm.Guard, scope.Extend(arm.Pattern.BoundNames()), members), ElementRepresentation: arm.ElementRepresentation,
+			arms[i] = Arm{Pattern: arm.Pattern, Guard: resolveAliases(arm.Guard, scope.Extend(arm.Pattern.BoundNames()), members), ElementRepresentation: arm.ElementRepresentation,
 				Body: resolveAliases(arm.Body, scope.Extend(arm.Pattern.BoundNames()), members)}
 		}
 		return &Match{ExprInfo: n.ExprInfo, Value: resolveAliases(n.Value, scope, members), Arms: arms, Representation: n.Representation}

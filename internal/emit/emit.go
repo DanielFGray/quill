@@ -1765,10 +1765,13 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	switch n := x.(type) {
 	case *checker.Match:
 		if !isEffectType(n.Value.Info().Type) {
-			if isBoolMatch(n.Arms) {
+			if hasGuardedArm(n.Arms) {
+				return e.constructorMatchStmts(n, loop)
+			}
+			if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {
 				return e.branchStmts(e.jsWith(n.Value, nil), boolArmOf(n, "true"), boolArmOf(n, "false"), loop)
 			}
-			if isTupleMatch(n) {
+			if isTupleMatch(n) && !hasGuardedArm(n.Arms) {
 				return e.tupleMatchStmts(n)
 			}
 			return e.constructorMatchStmts(n, loop)
@@ -2653,7 +2656,10 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 // because a branch may be a ternary itself, and a missing arm is Succeed(null)
 // rather than the null a pure match produces.
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) string {
-	if isBoolMatch(n.Arms) {
+	if hasGuardedArm(n.Arms) {
+		return e.constructorMatchExpr(n, stmts, effect)
+	}
+	if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {
 		e.refuseUnsupportedMatch(n)
 		absent := "null"
 		wrap := func(text string) string { return text }
@@ -2679,7 +2685,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 	if isArrayMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
-	if isTupleMatch(n) {
+	if isTupleMatch(n) && !hasGuardedArm(n.Arms) {
 		e.refuseUnsupportedMatch(n)
 		scrutinee := e.jsWith(n.Value, stmts)
 		var b strings.Builder
@@ -3524,7 +3530,7 @@ func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
 		return ""
 	}
 	for _, arm := range match.Arms {
-		if arm.Guarded {
+		if arm.Guard != nil {
 			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
 		}
 		if reason := unsupported(arm.Pattern, true); reason != "" {
@@ -3547,6 +3553,15 @@ func isBoolMatch(arms []checker.Arm) bool {
 		}
 	}
 	return true
+}
+
+func hasGuardedArm(arms []checker.Arm) bool {
+	for _, arm := range arms {
+		if arm.Guard != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func recordField(fields []checker.RecordField, label string) checker.RecordField {

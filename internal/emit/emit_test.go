@@ -401,6 +401,31 @@ area = shape -> match shape {
 	}
 }
 
+func TestGuardedMatchArmFallsThrough(t *testing.T) {
+	program := checkSource(t, "guarded-match.quill", `
+type Output = GuardedResult { positive: int, zero: int, negative: int, expression: int, expressionFallback: int }
+
+choose = (n, enabled) -> match n {
+  value if enabled -> 10,
+  0 -> 20,
+  _ -> 30
+}
+
+main = ok(GuardedResult {
+  positive: choose(2, true),
+  zero: choose(0, false),
+  negative: choose(-2, false),
+  expression: match 2 { value if true -> 10, _ -> 30 },
+  expressionFallback: match 0 { value if false -> 10, 0 -> 20, _ -> 30 }
+})
+`)
+	got := runEmittedResult(t, program)
+	if got["positive"] != float64(10) || got["zero"] != float64(20) || got["negative"] != float64(30) ||
+		got["expression"] != float64(10) || got["expressionFallback"] != float64(20) {
+		t.Fatalf("guarded match results: got %v, want positive=10 zero=20 negative=30 expression=10 expressionFallback=20", got)
+	}
+}
+
 func TestDoBlockUsesGeneratorStatements(t *testing.T) {
 	program := checkSource(t, "doblock.quill", `
 service io : { getName: unit -> string }
