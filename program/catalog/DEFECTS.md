@@ -66,21 +66,21 @@ ordinary code, and the workaround is named.
   failure. A service boundary that adopted host rejections into declared `E`
   would remove the ADT and the conversion match.
 
-## D6 — Literal patterns and guards stop the build
+## D6 — Guards stop the build (literal and nested wildcard patterns resolved)
 
-- **Source:** `"jpg" -> Jpg` arms for the image-type enum; literal tests
-  elsewhere.
-- **Closest:** `if s == "jpg" then ... else if ...` chains. The emitter
-  reports "literal match patterns are not supported by the emitter" (and the
-  same for guarded arms); `quill check` reports it too, so check and build
-  agree and nothing was filed.
-- **Cost:** `parseImageType` chains comparisons instead of matching. An
-  `if` chain has no exhaustiveness: adding `"gif"` to the schema silently
-  falls into `BadType` unless a reader notices. Nested wildcard field
-  patterns are refused the same way (`Some { value: _ }` does not lower), so
-  every matched field must be named even when unused. The checker still
-  proves every `match` in the program exhaustive; the enum dispatch is the
-  one dispatch it cannot see.
+- **Status:** Partly fixed. Literal patterns lower (`ts-8b5831` rewrote
+  `parseImageType` as a `match`) and nested wildcard field patterns such as
+  `Some { value: _ }` emit (`ed98307`). Guarded arms are still refused
+  ("guarded match arms"), so the remaining gap is the guard slice
+  (`ts-ac6b7a`), which waits on the checker carrying the guard expression
+  (`ts-9ab9a5`).
+- **Source:** A guarded arm such as `value if f(value) -> …`.
+- **Closest:** The emitter reports "guarded match arms are not supported" for
+  any guard, so a guarded match cannot build even though the checker accepts
+  a pure guard (and rejects an impure one, `cfa7701`).
+- **Cost:** `parseImageType` no longer chains comparisons. A guard cannot
+  express a case whose match depends on the bound value; it is refused at
+  build time.
 
 ## D7 — No string or number utilities (length and padding resolved by ts-1521c0; rendering, int-to-float and URL/date validation still blocked)
 
