@@ -2,6 +2,7 @@ package emit
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -14,11 +15,14 @@ type constructorRow struct {
 	arm             checker.Arm
 	target          string
 	scrutineeIsName bool
+	arrayOffset     arrayOffset
+	linearArray     bool
 }
 
 type constructorColumn struct {
 	target         string
 	representation checker.Representation
+	arrayOffset    arrayOffset
 }
 
 type constructorCase struct {
@@ -55,6 +59,18 @@ type literalSwitch struct {
 
 func (literalSwitch) isConstructorNode() {}
 
+type arrayCase struct {
+	test string
+	body constructorNode
+}
+
+type arraySwitch struct {
+	cases []arrayCase
+	other constructorNode
+}
+
+func (arraySwitch) isConstructorNode() {}
+
 type constructorLeaf struct {
 	row constructorRow
 }
@@ -70,11 +86,25 @@ func (e *emitter) constructorMatchStmts(n *checker.Match, loop *tailContext) ([]
 	scrutinee := e.jsWith(n.Value, nil)
 	target := scrutinee
 	var before []string
+	matchOffset, linearArray := noOffset, false
 	if _, ok := n.Value.(*checker.Name); !ok {
 		target = e.temp("v")
 		before = append(before, "const "+target+" = "+scrutinee+";")
+	} else if loop != nil && isArrayMatch(n) {
+		if offset, param, found := loop.offsetOf(n.Value); found {
+			name := n.Value.(*checker.Name).Text
+			target = loop.array(name)
+			matchOffset, linearArray = offset, true
+			loop.matchOffsets[n] = offset
+			outer := loop.arrayParam
+			loop.arrayParam = param
+			defer func() {
+				loop.arrayParam = outer
+				delete(loop.matchOffsets, n)
+			}()
+		}
 	}
-	tree := buildConstructorTree(n, target)
+	tree := buildConstructorTree(n, target, matchOffset, linearArray)
 	body, converted := e.emitConstructorTreeStmts(tree, loop, 0)
 	return append(before, body...), converted
 }
@@ -88,7 +118,7 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 		target = e.temp("v")
 		before = append(before, "const "+target+" = "+scrutinee+";")
 	}
-	expression := e.emitConstructorTreeExpr(buildConstructorTree(n, target), effect)
+	expression := e.emitConstructorTreeExpr(buildConstructorTree(n, target, noOffset, false), effect)
 	if len(before) == 0 {
 		return expression
 	}
@@ -101,17 +131,17 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 	return b.String()
 }
 
-func buildConstructorTree(match *checker.Match, target string) constructorNode {
+func buildConstructorTree(match *checker.Match, target string, offset arrayOffset, linearArray bool) constructorNode {
 	rows := make([]constructorRow, 0, len(match.Arms))
 	_, scrutineeIsName := match.Value.(*checker.Name)
 	for i := range match.Arms {
 		arm := match.Arms[i]
 		rows = append(rows, constructorRow{
 			patterns: []*syntax.Pattern{&match.Arms[i].Pattern}, arm: arm,
-			target: target, scrutineeIsName: scrutineeIsName,
+			target: target, scrutineeIsName: scrutineeIsName, arrayOffset: offset, linearArray: linearArray,
 		})
 	}
-	column := constructorColumn{target: target, representation: match.Representation}
+	column := constructorColumn{target: target, representation: match.Representation, arrayOffset: offset}
 	return buildConstructorMatrix(rows, []constructorColumn{column})
 }
 
@@ -122,7 +152,7 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	columnIndex := -1
 	for i := range columns {
 		for _, row := range rows {
-			if i < len(row.patterns) && (isConstructorPattern(row.patterns[i]) || isLiteralPattern(row.patterns[i])) {
+			if i < len(row.patterns) && (isConstructorPattern(row.patterns[i]) || isLiteralPattern(row.patterns[i]) || isArrayPattern(row.patterns[i]) || isTuplePattern(row.patterns[i])) {
 				columnIndex = i
 				break
 			}
@@ -136,6 +166,12 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	}
 	if hasLiteralPattern(rows, columnIndex) {
 		return buildLiteralMatrix(rows, columns, columnIndex)
+	}
+	if hasArrayPattern(rows, columnIndex) {
+		return buildArrayMatrix(rows, columns, columnIndex)
+	}
+	if hasTuplePattern(rows, columnIndex) {
+		return buildTupleMatrix(rows, columns, columnIndex)
 	}
 
 	cases := constructorCases(rows, columnIndex)
@@ -166,6 +202,7 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 		patterns = append(patterns, row.patterns[columnIndex+1:]...)
 		otherRows = append(otherRows, constructorRow{
 			patterns: patterns, arm: row.arm, target: row.target, scrutineeIsName: row.scrutineeIsName,
+			arrayOffset: row.arrayOffset, linearArray: row.linearArray,
 		})
 	}
 	if len(otherRows) > 0 && !plain {
@@ -223,6 +260,218 @@ func hasLiteralPattern(rows []constructorRow, columnIndex int) bool {
 	return false
 }
 
+func buildArrayMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+	column := columns[columnIndex]
+	exactLengths := map[int]bool{}
+	restThresholds := map[int]bool{}
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if !isArrayPattern(pattern) {
+			continue
+		}
+		fixed, rest := pattern.Shape()
+		if rest {
+			restThresholds[fixed] = true
+		} else {
+			exactLengths[fixed] = true
+		}
+	}
+	var exact []int
+	for length := range exactLengths {
+		exact = append(exact, length)
+	}
+	sort.Ints(exact)
+	var cases []arrayCase
+	for _, length := range exact {
+		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, length, false)
+		cases = append(cases, arrayCase{
+			test: arrayLengthCondition(column, "===", length),
+			body: buildConstructorMatrix(caseRows, caseColumns),
+		})
+	}
+	var thresholds []int
+	for threshold := range restThresholds {
+		thresholds = append(thresholds, threshold)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(thresholds)))
+	for _, threshold := range thresholds {
+		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, threshold, true)
+		cases = append(cases, arrayCase{
+			test: arrayLengthCondition(column, ">=", threshold),
+			body: buildConstructorMatrix(caseRows, caseColumns),
+		})
+	}
+	var otherRows []constructorRow
+	for _, row := range rows {
+		if constructorPatternIrrefutable(row.patterns[columnIndex]) {
+			otherRows = append(otherRows, withoutPatternColumn(row, columnIndex))
+		}
+	}
+	var other constructorNode
+	if len(otherRows) == 0 {
+		other = constructorFailure{}
+	} else {
+		otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
+		other = buildConstructorMatrix(otherRows, otherColumns)
+	}
+	if len(cases) > 0 && len(otherRows) == 0 {
+		cases[len(cases)-1].test = ""
+	}
+	return arraySwitch{cases: cases, other: other}
+}
+
+func specializeArrayRows(rows []constructorRow, columns []constructorColumn, columnIndex, length int, restOnly bool) ([]constructorRow, []constructorColumn) {
+	fieldCount := 0
+	var candidates []constructorRow
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if isArrayPattern(pattern) {
+			fixed, rest := pattern.Shape()
+			if restOnly {
+				if !rest || fixed > length {
+					continue
+				}
+			} else if (!rest && fixed != length) || (rest && fixed > length) {
+				continue
+			}
+			if fixed > fieldCount {
+				fieldCount = fixed
+			}
+		} else if !constructorPatternIrrefutable(pattern) {
+			continue
+		}
+		candidates = append(candidates, row)
+	}
+	fieldColumns := make([]constructorColumn, fieldCount)
+	for i := range fieldColumns {
+		fieldColumns[i] = constructorColumn{
+			target:         columns[columnIndex].target + "[" + columns[columnIndex].arrayOffset.advance(i).value() + "]",
+			representation: arrayElementRepresentation(rows, columnIndex, i),
+		}
+	}
+	specialized := make([]constructorRow, 0, len(candidates))
+	for _, row := range candidates {
+		patterns := make([]*syntax.Pattern, fieldCount)
+		if pattern := row.patterns[columnIndex]; isArrayPattern(pattern) {
+			for i, element := range pattern.Elements {
+				if element.Kind != syntax.RestPattern && i < len(patterns) {
+					patterns[i] = &pattern.Elements[i]
+				}
+			}
+		}
+		combined := make([]*syntax.Pattern, 0, len(row.patterns)-1+fieldCount)
+		combined = append(combined, row.patterns[:columnIndex]...)
+		combined = append(combined, patterns...)
+		combined = append(combined, row.patterns[columnIndex+1:]...)
+		specialized = append(specialized, rowWithPatterns(row, combined))
+	}
+	return specialized, spliceConstructorColumns(columns, columnIndex, fieldColumns)
+}
+
+func arrayLengthCondition(column constructorColumn, operator string, length int) string {
+	actual := column.target + ".length"
+	if column.arrayOffset != noOffset {
+		actual += " - " + column.arrayOffset.operand()
+	}
+	return actual + " " + operator + " " + strconv.Itoa(length)
+}
+
+func buildTupleMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+	arity := -1
+	for _, row := range rows {
+		if pattern := row.patterns[columnIndex]; isTuplePattern(pattern) {
+			arity = len(pattern.Elements)
+			break
+		}
+	}
+	fieldColumns := make([]constructorColumn, arity)
+	for i := range fieldColumns {
+		fieldColumns[i] = constructorColumn{
+			target:         columns[columnIndex].target + "[" + strconv.Itoa(i) + "]",
+			representation: tupleElementRepresentation(rows, columnIndex, i),
+		}
+	}
+	var specialized []constructorRow
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if isTuplePattern(pattern) && len(pattern.Elements) != arity {
+			continue
+		}
+		if !isTuplePattern(pattern) && !constructorPatternIrrefutable(pattern) {
+			continue
+		}
+		patterns := make([]*syntax.Pattern, arity)
+		if isTuplePattern(pattern) {
+			for i := range pattern.Elements {
+				patterns[i] = &pattern.Elements[i]
+			}
+		}
+		combined := make([]*syntax.Pattern, 0, len(row.patterns)-1+arity)
+		combined = append(combined, row.patterns[:columnIndex]...)
+		combined = append(combined, patterns...)
+		combined = append(combined, row.patterns[columnIndex+1:]...)
+		specialized = append(specialized, rowWithPatterns(row, combined))
+	}
+	return buildConstructorMatrix(specialized, spliceConstructorColumns(columns, columnIndex, fieldColumns))
+}
+
+func arrayElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) checker.Representation {
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if !isArrayPattern(pattern) || elementIndex >= len(pattern.Elements) || pattern.Elements[elementIndex].Kind == syntax.RestPattern {
+			continue
+		}
+		if representation, ok := row.arm.ElementRepresentation[&pattern.Elements[elementIndex]]; ok {
+			return representation
+		}
+	}
+	return checker.NotData
+}
+
+func tupleElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) checker.Representation {
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if !isTuplePattern(pattern) || elementIndex >= len(pattern.Elements) {
+			continue
+		}
+		if representation, ok := row.arm.ElementRepresentation[&pattern.Elements[elementIndex]]; ok {
+			return representation
+		}
+	}
+	return checker.NotData
+}
+
+func rowWithPatterns(row constructorRow, patterns []*syntax.Pattern) constructorRow {
+	row.patterns = patterns
+	return row
+}
+
+func hasArrayPattern(rows []constructorRow, columnIndex int) bool {
+	for _, row := range rows {
+		if isArrayPattern(row.patterns[columnIndex]) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTuplePattern(rows []constructorRow, columnIndex int) bool {
+	for _, row := range rows {
+		if isTuplePattern(row.patterns[columnIndex]) {
+			return true
+		}
+	}
+	return false
+}
+
+func isArrayPattern(pattern *syntax.Pattern) bool {
+	return pattern != nil && pattern.Kind == syntax.ArrayPattern
+}
+
+func isTuplePattern(pattern *syntax.Pattern) bool {
+	return pattern != nil && pattern.Kind == syntax.TuplePattern
+}
+
 func specializeLiteralRows(rows []constructorRow, columnIndex int, kind syntax.Kind, value string) []constructorRow {
 	var specialized []constructorRow
 	for _, row := range rows {
@@ -242,7 +491,7 @@ func withoutPatternColumn(row constructorRow, columnIndex int) constructorRow {
 	patterns := make([]*syntax.Pattern, 0, len(row.patterns)-1)
 	patterns = append(patterns, row.patterns[:columnIndex]...)
 	patterns = append(patterns, row.patterns[columnIndex+1:]...)
-	return constructorRow{patterns: patterns, arm: row.arm, target: row.target, scrutineeIsName: row.scrutineeIsName}
+	return rowWithPatterns(row, patterns)
 }
 
 func isLiteralPattern(pattern *syntax.Pattern) bool {
@@ -324,9 +573,7 @@ func specializeConstructorRows(rows []constructorRow, columnIndex int, construct
 		patterns = append(patterns, row.patterns[:columnIndex]...)
 		patterns = append(patterns, fieldPatterns...)
 		patterns = append(patterns, row.patterns[columnIndex+1:]...)
-		specialized = append(specialized, constructorRow{
-			patterns: patterns, arm: row.arm, target: row.target, scrutineeIsName: row.scrutineeIsName,
-		})
+		specialized = append(specialized, rowWithPatterns(row, patterns))
 	}
 	return specialized
 }
@@ -351,8 +598,25 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 				out, converted = body, isConverted
 				return
 			}
-			out = append(out, e.patternBindings(current.row.arm.Pattern, current.row.target, current.row.arm.Body)...)
-			body, isConverted := e.stmts(current.row.arm.Body, loop)
+			armBody := current.row.arm.Body
+			var bindings []string
+			var restore func()
+			if current.row.linearArray && loop != nil {
+				bindings, armBody, restore = e.linearArrayArm(current.row, loop)
+			} else {
+				bindings = e.patternBindings(current.row.arm.Pattern, current.row.target, armBody)
+			}
+			out = append(out, bindings...)
+			var body []string
+			var isConverted bool
+			if restore == nil {
+				body, isConverted = e.stmts(armBody, loop)
+			} else {
+				func() {
+					defer restore()
+					body, isConverted = e.stmts(armBody, loop)
+				}()
+			}
 			out = append(out, body...)
 			converted = isConverted
 		})
@@ -435,6 +699,38 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 			out = append(out, indent+"}")
 		}
 		return out, converted
+	case arraySwitch:
+		out := make([]string, 0, len(current.cases)*4+2)
+		converted := false
+		for i, c := range current.cases {
+			if c.test == "" && i == 0 {
+				body, didConvert := e.emitConstructorTreeStmts(c.body, loop, depth)
+				return body, didConvert
+			}
+			if i == 0 {
+				out = append(out, indent+"if ("+c.test+") {")
+			} else if c.test == "" {
+				out[len(out)-1] += " else {"
+			} else {
+				out[len(out)-1] += " else if (" + c.test + ") {"
+			}
+			body, didConvert := e.emitConstructorTreeStmts(c.body, loop, depth+1)
+			converted = converted || didConvert
+			out = append(out, body...)
+			out = append(out, indent+"}")
+		}
+		if current.other != nil && (len(current.cases) == 0 || current.cases[len(current.cases)-1].test != "") {
+			if len(current.cases) == 0 {
+				body, didConvert := e.emitConstructorTreeStmts(current.other, loop, depth)
+				return body, didConvert
+			}
+			out[len(out)-1] += " else {"
+			body, didConvert := e.emitConstructorTreeStmts(current.other, loop, depth+1)
+			converted = converted || didConvert
+			out = append(out, body...)
+			out = append(out, indent+"}")
+		}
+		return out, converted
 	default:
 		panic(fmt.Sprintf("emit: unknown constructor decision node %T", node))
 	}
@@ -508,9 +804,60 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) str
 			fallback = "(" + current.column.target + " === " + literalPatternValue(c.kind, c.value) + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
 		}
 		return fallback
+	case arraySwitch:
+		fallback := e.emitConstructorTreeExpr(current.other, effect)
+		start := len(current.cases) - 1
+		if start >= 0 && current.cases[start].test == "" {
+			fallback = e.emitConstructorTreeExpr(current.cases[start].body, effect)
+			start--
+		}
+		for i := start; i >= 0; i-- {
+			c := current.cases[i]
+			fallback = "(" + c.test + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
+		}
+		return fallback
 	default:
 		panic(fmt.Sprintf("emit: unknown constructor decision node %T", node))
 	}
+}
+
+func (e *emitter) linearArrayArm(row constructorRow, loop *tailContext) ([]string, checker.Expr, func()) {
+	pattern := row.arm.Pattern
+	if pattern.Kind != syntax.ArrayPattern {
+		return e.patternBindings(pattern, row.target+".slice("+row.arrayOffset.value()+")", row.arm.Body), row.arm.Body, nil
+	}
+	body := row.arm.Body
+	var restore func()
+	if rest := restPattern(pattern); rest != nil && rest.Binding != nil {
+		fixed, _ := pattern.Shape()
+		restOffset := row.arrayOffset.advance(fixed)
+		previousOffset, hadOffset := loop.restOffsets[rest.Binding.Name]
+		previousArray, hadArray := loop.restArrays[rest.Binding.Name]
+		loop.restOffsets[rest.Binding.Name] = restOffset
+		loop.restArrays[rest.Binding.Name] = row.target
+		restore = func() {
+			if hadOffset {
+				loop.restOffsets[rest.Binding.Name] = previousOffset
+			} else {
+				delete(loop.restOffsets, rest.Binding.Name)
+			}
+			if hadArray {
+				loop.restArrays[rest.Binding.Name] = previousArray
+			} else {
+				delete(loop.restArrays, rest.Binding.Name)
+			}
+		}
+		body = linearRestSlices(body, rest.Binding.Name, row.target, restOffset, loop)
+	}
+	var bindings []string
+	for i, element := range pattern.Elements {
+		if element.Kind == syntax.RestPattern {
+			continue
+		}
+		index := row.target + "[" + row.arrayOffset.advance(i).value() + "]"
+		bindings = append(bindings, e.patternBindings(element, index, body)...)
+	}
+	return bindings, body, restore
 }
 
 func literalPatternValue(kind syntax.Kind, value string) string {
@@ -534,6 +881,7 @@ func (e *emitter) readsNestedFieldsDirectly(arm checker.Arm) bool {
 
 func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	literalRoot := isLiteralValueMatch(match)
+	arrayRoot := isArrayMatch(match)
 	var check func(*syntax.Pattern, bool)
 	check = func(pattern *syntax.Pattern, root bool) {
 		if pattern == nil {
@@ -544,8 +892,21 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			for _, field := range pattern.Fields {
 				check(field.Pattern, false)
 			}
+		case syntax.ArrayPattern:
+			for i := range pattern.Elements {
+				if pattern.Elements[i].Kind != syntax.RestPattern {
+					check(&pattern.Elements[i], false)
+				}
+			}
+		case syntax.TuplePattern:
+			if !arrayRoot {
+				e.refuseMatchAt(pattern.Span, "tuple subpatterns")
+			}
+			for i := range pattern.Elements {
+				check(&pattern.Elements[i], false)
+			}
 		case syntax.WildcardPattern, syntax.VariablePattern:
-			if root {
+			if root && !arrayRoot {
 				e.refuseMatchAt(pattern.Span, "root wildcard and binding patterns")
 			}
 		case syntax.OrPattern:
@@ -555,8 +916,6 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				return
 			}
 			e.refuseMatchAt(pattern.Span, "literal match patterns")
-		case syntax.ArrayPattern, syntax.TuplePattern:
-			e.refuseMatchAt(pattern.Span, "array and tuple subpatterns")
 		case syntax.RestPattern:
 			e.refuseMatchAt(pattern.Span, "rest subpatterns")
 		default:
@@ -567,6 +926,17 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 		arm := &match.Arms[i]
 		if arm.Guarded {
 			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
+		}
+		if arrayRoot {
+			switch arm.Pattern.Kind {
+			case syntax.ArrayPattern:
+				check(&arm.Pattern, true)
+				continue
+			case syntax.WildcardPattern, syntax.VariablePattern:
+				continue
+			default:
+				e.refuseMatchAt(arm.Pattern.Span, "array, wildcard, and binding patterns")
+			}
 		}
 		if literalRoot {
 			switch arm.Pattern.Kind {

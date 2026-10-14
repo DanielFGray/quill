@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"quill/internal/testutil"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -117,6 +116,41 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestNestedArrayPatternsInArraysAndConstructorFields(t *testing.T) {
+	program := checkSource(t, "nested-array-patterns.quill", `
+import "quill/prelude"
+type Box = BoxValue { items: Array<Array<int>> }
+type Result = ResultValue { nestedSpecific: int, nestedEmpty: int, nestedOther: int,
+  fieldSpecific: int, fieldEmpty: int, fieldOther: int }
+nested = arrays -> match arrays {
+  [[a, b, ...innerRest], ...outerRest] -> a + b,
+  [[], ...outerRest] -> 100,
+  _ -> 200
+}
+boxed = box -> match box {
+  BoxValue { items: [[a, b, ...innerRest], ...outerRest] } -> a + b,
+  BoxValue { items: [[], ...outerRest] } -> 100,
+  BoxValue { items: arrays } -> nested(arrays)
+}
+main = ok(ResultValue {
+  nestedSpecific: nested([[4, 5], []]),
+  nestedEmpty: nested([[], [1]]),
+  nestedOther: nested([[4]]),
+  fieldSpecific: boxed(BoxValue { items: [[2, 3], [4]] }),
+  fieldEmpty: boxed(BoxValue { items: [[], [4]] }),
+  fieldOther: boxed(BoxValue { items: [[2]] })
+})
+`)
+	got := runEmittedResult(t, program)
+	want := map[string]any{
+		"nestedSpecific": float64(9), "nestedEmpty": float64(100), "nestedOther": float64(200),
+		"fieldSpecific": float64(5), "fieldEmpty": float64(100), "fieldOther": float64(200),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nested array match returned %#v, want %#v", got, want)
 	}
 }
 
@@ -258,36 +292,59 @@ process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 // cannot take a payload suffix; both would be a second way to write the same
 // value. The emitter's only job here is to agree with the parser about the forms
 // that do exist, and to spend a rest copy only where an arm reads the rest.
-func TestArrayMatchInExpressionPositionEmitsAnIIFE(t *testing.T) {
+func TestArrayMatchInExpressionPositionRuns(t *testing.T) {
 	program := checkSource(t, "array-expression.quill", `
+type Result = ResultValue { emptyLabel: string, oneLabel: string, emptySize: int, manySize: int }
 label : Array<int> -> string = xs -> "n=" ++ (match xs { [] -> "0", [x, ...rest] -> "1" })
 sizes : Array<int> -> int = xs -> match xs { [] -> 0, [x, ...rest] -> Array.length(rest) }
+main = ok(ResultValue {
+  emptyLabel: label([]), oneLabel: label([7]),
+  emptySize: sizes([]), manySize: sizes([7, 8])
+})
 `)
-	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `"n=" + (() => {`)
-	assertContains(t, src, `if (xs.length === 0) {`)
-	// A rest binding nobody reads is not copied: the copy is the most an arm can
-	// spend, and this one spends none.
-	assertContains(t, src, `const rest = xs.slice(1);`)
-	assertContains(t, src, `Array.length(rest)`)
-	// The last arm is a plain else: the checker proved the arms cover every value,
-	// so an arm with no test of its own cannot be reached by one that does not
-	// match it.
-	if strings.Contains(src, "unreachable") {
-		t.Fatalf("the emitter wrote a branch the checker proved unreachable:\n%s", src)
+	got := runEmittedResult(t, program)
+	want := map[string]any{"emptyLabel": "n=0", "oneLabel": "n=1", "emptySize": float64(0), "manySize": float64(1)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("array expression matches returned %#v, want %#v", got, want)
 	}
 }
 
-// A scrutinee that is not a name is bound once, in whichever position the match
-// sits, so the chain reads the same value in every arm.
-func TestArrayMatchBindsItsScrutineeOnceInBothPositions(t *testing.T) {
+// Side effects make repeated evaluation of an array match scrutinee observable.
+func TestArrayMatchEvaluatesItsScrutineeOnceInBothPositions(t *testing.T) {
 	program := checkSource(t, "array-scrutinee.quill", `
-inExpression : Array<int> -> string = xs -> "n=" ++ (match Array.map(xs, x -> x) { [] -> "0", [x, ...rest] -> "1" })
-inBody : Array<int> -> int = xs -> match Array.map(xs, x -> x) { [] -> 0, [x, ...rest] -> x }
+import foreign js global { tick : Array<int> -> Array<int> }
+type Result = ResultValue { inExpression: string, inBody: int }
+inExpression : unit -> string = unitValue -> "n=" ++ (match tick([]) { [] -> "0", [x, ...rest] -> "1" })
+inBody : unit -> int = unitValue -> match tick([4]) { [] -> 0, [x, ...rest] -> x }
+main = ok(ResultValue { inExpression: inExpression(()), inBody: inBody(()) })
 `)
-	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `const $v0 = Array.map(xs, (x) => x);`)
-	assertContains(t, src, `if ($v0.length === 0) {`)
-	assertContains(t, src, `const $v1 = Array.map(xs, (x) => x);`)
-	assertContains(t, src, `if ($v1.length === 0) {`)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`globalThis.calls = 0;
+globalThis.tick = values => { globalThis.calls += 1; return values; };
+const { run } = await import('./program.mjs');
+const [value, ok] = (await run()).value();
+if (!ok) throw new Error('array match program failed');
+const { _tag, ...fields } = value;
+process.stdout.write(JSON.stringify({ fields, calls: globalThis.calls }));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got struct {
+		Fields map[string]any `json:"fields"`
+		Calls  float64        `json:"calls"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	want := map[string]any{"inExpression": "n=0", "inBody": float64(4)}
+	if !reflect.DeepEqual(got.Fields, want) || got.Calls != 2 {
+		t.Fatalf("got fields %#v after %v scrutinee calls, want %#v after 2", got.Fields, got.Calls, want)
+	}
 }

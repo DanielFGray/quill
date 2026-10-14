@@ -1176,57 +1176,24 @@ func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bo
 	return out, converted
 }
 
-// arrayMatchStmts emits a match on an Array as a chain of tests in arm order,
-// because that is what the patterns mean: a fixed shape is one length and a rest
-// pattern is every length above its own fixed count.
-func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
+// tupleMatchStmts emits a tuple match. Tuple positions are fixed, so their
+// nested patterns need tests but no array length decisions.
+func (e *emitter) tupleMatchStmts(n *checker.Match) ([]string, bool) {
 	e.refuseUnsupportedMatch(n)
 	scrutinee := e.jsWith(n.Value, nil)
 	target, before := scrutinee, []string(nil)
-	if loop != nil {
-		if offset, param, found := loop.offsetOf(n.Value); found {
-			target = loop.array(n.Value.(*checker.Name).Text)
-			scrutinee = target
-			loop.matchOffsets[n] = offset
-			outer := loop.arrayParam
-			loop.arrayParam = param
-			defer func() {
-				loop.arrayParam = outer
-				delete(loop.matchOffsets, n)
-			}()
-		}
-	}
 	if _, isName := n.Value.(*checker.Name); !isName {
-		// A fresh name per match, for the reason switchStmts gives.
 		target = e.temp("v")
 		before = []string{"const " + target + " = " + scrutinee + ";"}
 	}
 	converted := false
-	matchOffset, linear := arrayOffset{}, false
-	if loop != nil {
-		matchOffset, linear = loop.matchOffsets[n]
-	}
-	chain := e.arrayMatch(n, target, loop, func(arm checker.Arm) []string {
+	chain := e.tupleMatch(n, target, func(arm checker.Arm) []string {
 		var body []string
 		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			armBody := arm.Body
-			if linear {
-				if rest := restPattern(arm.Pattern); rest != nil && rest.Binding != nil {
-					fixed, _ := arm.Pattern.Shape()
-					restOffset := matchOffset.advance(fixed)
-					loop.restOffsets[rest.Binding.Name] = restOffset
-					loop.restArrays[rest.Binding.Name] = target
-					defer delete(loop.restOffsets, rest.Binding.Name)
-					defer delete(loop.restArrays, rest.Binding.Name)
-					armBody = linearRestSlices(armBody, rest.Binding.Name, target, restOffset, loop)
-				}
-				body = append(body, e.linearPatternBindings(matchOffset, arm.Pattern, target, arm.Body, loop)...)
-			} else {
-				body = append(body, e.patternBindings(arm.Pattern, target, arm.Body)...)
-			}
+			body = append(body, e.patternBindings(arm.Pattern, target, arm.Body)...)
 			var inner []string
 			var armConverted bool
-			inner, armConverted = e.stmts(armBody, loop)
+			inner, armConverted = e.stmts(arm.Body, nil)
 			converted = converted || armConverted
 			body = append(body, inner...)
 		})
@@ -1235,17 +1202,9 @@ func (e *emitter) arrayMatchStmts(n *checker.Match, loop *tailContext) ([]string
 	return append(before, chain...), converted
 }
 
-// arrayMatch writes the chain one arm of an array match emits, and the arm writer
-// writes the arm's body, so a statement body and a returned value share the chain
-// and the tests in it.
-//
-// The last arm takes the rest of the chain with no test: S1 has proved the arms
-// cover every value of the scrutinee's type, so whatever reaches the last arm
-// matches it whatever its shape says.
-//
-// A match with one arm is irrefutable (S1 guarantees coverage), so arrayMatch
-// emits that arm's bindings and body with no if / } else { wrapper.
-func (e *emitter) arrayMatch(n *checker.Match, target string, loop *tailContext, writeArm func(checker.Arm) []string) []string {
+// tupleMatch writes the ordered tuple-pattern chain shared by statement and
+// expression positions.
+func (e *emitter) tupleMatch(n *checker.Match, target string, writeArm func(checker.Arm) []string) []string {
 	if len(n.Arms) == 1 {
 		body := writeArm(n.Arms[0])
 		out := make([]string, 0, len(body))
@@ -1255,19 +1214,9 @@ func (e *emitter) arrayMatch(n *checker.Match, target string, loop *tailContext,
 		return out
 	}
 
-	offset, linear := arrayOffset{}, false
-	if loop != nil {
-		offset, linear = loop.matchOffsets[n]
-	}
-
 	out := make([]string, 0, 2*len(n.Arms)+1)
 	for i, arm := range n.Arms {
-		test := ""
-		if linear {
-			test = e.linearPatternTest(offset, arm.Pattern, target, arm.ElementRepresentation)
-		} else {
-			test = e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)
-		}
+		test := e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)
 		switch {
 		case i == len(n.Arms)-1:
 			out = append(out, "} else {")
@@ -1324,52 +1273,6 @@ func (e *emitter) patternBindings(pattern syntax.Pattern, target string, body ch
 		return out
 	}
 	return nil
-}
-
-// linearPatternTest tests a pattern against an array at an offset. The length
-// test is `length - offset === count`, and offset renders as one operand, so a
-// nested rest's offset does not change what the subtraction groups.
-func (e *emitter) linearPatternTest(offset arrayOffset, pattern syntax.Pattern, target string, representations map[*syntax.Pattern]checker.Representation) string {
-	if pattern.Kind != syntax.ArrayPattern {
-		return e.patternTest(&pattern, target, representations)
-	}
-	fixed, rest := pattern.Shape()
-	remaining := target + ".length - " + offset.operand()
-	length := remaining + " === " + strconv.Itoa(fixed)
-	if rest {
-		length = remaining + " >= " + strconv.Itoa(fixed)
-	}
-	tests := []string{length}
-	for i, element := range pattern.Elements {
-		if element.Kind == syntax.RestPattern {
-			continue
-		}
-		index := target + "[" + offset.advance(i).value() + "]"
-		if test := e.patternTest(&element, index, representations); test != "" {
-			tests = append(tests, test)
-		}
-	}
-	return strings.Join(tests, " && ")
-}
-
-// linearPatternBindings binds a pattern read at an offset. No rest ever gets a
-// binding here: a rest the arm carries onward travels as an offset, and a rest
-// the arm reads as a value is copied at that read by linearRestSlices. A loop
-// that emitted `const rest = xs.slice($offset + 1)` on every step would copy the
-// whole tail each time, which is the quadratic cost the worker exists to remove.
-func (e *emitter) linearPatternBindings(offset arrayOffset, pattern syntax.Pattern, target string, body checker.Expr, loop *tailContext) []string {
-	if pattern.Kind != syntax.ArrayPattern {
-		return e.patternBindings(pattern, target, body)
-	}
-	var out []string
-	for i, element := range pattern.Elements {
-		if element.Kind == syntax.RestPattern {
-			continue
-		}
-		index := target + "[" + offset.advance(i).value() + "]"
-		out = append(out, e.patternBindings(element, index, body)...)
-	}
-	return out
 }
 
 // linearRestSlices returns the arm body with each escaping read of a rest
@@ -1865,11 +1768,8 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 			if isBoolMatch(n.Arms) {
 				return e.branchStmts(e.jsWith(n.Value, nil), boolArmOf(n, "true"), boolArmOf(n, "false"), loop)
 			}
-			if isArrayMatch(n) {
-				return e.arrayMatchStmts(n, loop)
-			}
 			if isTupleMatch(n) {
-				return e.arrayMatchStmts(n, nil)
+				return e.tupleMatchStmts(n)
 			}
 			return e.constructorMatchStmts(n, loop)
 		}
@@ -2776,12 +2676,15 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 		}
 		return condition + " ? " + whenTrue + " : " + whenFalse
 	}
-	if isArrayMatch(n) || isTupleMatch(n) {
+	if isArrayMatch(n) {
+		return e.constructorMatchExpr(n, stmts, effect)
+	}
+	if isTupleMatch(n) {
 		e.refuseUnsupportedMatch(n)
 		scrutinee := e.jsWith(n.Value, stmts)
 		var b strings.Builder
 		b.WriteString("(() => {\n")
-		b.WriteString(e.arrayMatchBody(n, scrutinee))
+		b.WriteString(e.tupleMatchBody(n, scrutinee))
 		b.WriteString("\n})()")
 		return b.String()
 	}
@@ -2817,10 +2720,8 @@ func isTupleMatch(n *checker.Match) bool {
 	return ok
 }
 
-// arrayMatchBody writes the chain arrayMatchStmts writes, with each arm's value
-// returned instead of its body emitted as statements. It is the only IIFE over a
-// chain of tests the emitter writes.
-func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
+// tupleMatchBody writes tuple arm values inside the tuple match's expression IIFE.
+func (e *emitter) tupleMatchBody(n *checker.Match, scrutinee string) string {
 	target := scrutinee
 	before := ""
 	if _, simple := n.Value.(*checker.Name); !simple {
@@ -2829,7 +2730,7 @@ func (e *emitter) arrayMatchBody(n *checker.Match, scrutinee string) string {
 	}
 	var b strings.Builder
 	b.WriteString(before)
-	for _, line := range e.arrayMatch(n, target, nil, func(arm checker.Arm) []string {
+	for _, line := range e.tupleMatch(n, target, func(arm checker.Arm) []string {
 		var lines []string
 		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
 			value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
