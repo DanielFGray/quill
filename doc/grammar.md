@@ -264,7 +264,7 @@ P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerN
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
                     ( ( BracedFields | "|" Constructor { "|" Constructor }
-                    | UpperName BracedFields { "|" Constructor } ) [ DeriveClause ]
+                    | Constructor { "|" Constructor } ) [ DeriveClause ]
                     | RefinedDecl )
 P14a TypeParams    ::= "<" [ VarName { "," VarName } [ "," ] ] ">"
 P14j DeriveClause  ::= "derive"~ "(" UpperName { "," UpperName } [ "," ] ")"
