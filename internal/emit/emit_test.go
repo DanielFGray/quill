@@ -373,11 +373,9 @@ main = do {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `return (() => {
-  switch (answer) {
-    case "Yes": {`)
-	assertContains(t, src, `return Succeed(1);`)
-	assertContains(t, src, `return Succeed(2);`)
+	assertContains(t, src, `return (answer === "Yes" ? Succeed(1) :`)
+	assertContains(t, src, `Succeed(1)`)
+	assertContains(t, src, `Succeed(2)`)
 }
 
 // A pure value match in statement position is a switch on `_tag`, and its arms

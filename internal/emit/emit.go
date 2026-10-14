@@ -1294,7 +1294,14 @@ func (e *emitter) patternBindings(pattern syntax.Pattern, target string, body ch
 	case syntax.ConstructorPattern:
 		out := make([]string, 0, len(pattern.Fields))
 		for _, field := range pattern.Fields {
-			out = append(out, "const "+e.localName(field.Binding.Name)+" = "+target+"."+field.Name+";")
+			fieldTarget := target + "." + field.Name
+			if field.Pattern != nil {
+				out = append(out, e.patternBindings(*field.Pattern, fieldTarget, body)...)
+				continue
+			}
+			if field.Binding.Name != "" {
+				out = append(out, "const "+e.localName(field.Binding.Name)+" = "+fieldTarget+";")
+			}
 		}
 		return out
 	case syntax.ArrayPattern:
@@ -1545,6 +1552,9 @@ func readsFieldsDirectly(body checker.Expr, arm checker.Arm, scrutineeIsName boo
 	}
 	captured := capturedByLambda(body)
 	for _, f := range arm.Pattern.Fields {
+		if f.Pattern != nil {
+			return false
+		}
 		if captured[f.Binding.Name] {
 			return false
 		}
@@ -1861,7 +1871,7 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 			if isTupleMatch(n) {
 				return e.arrayMatchStmts(n, nil)
 			}
-			return e.switchStmts(n, loop)
+			return e.constructorMatchStmts(n, loop)
 		}
 	case *checker.If:
 		return e.branchStmts(e.jsWith(n.Condition, nil), n.Then, n.Else, loop)
@@ -2735,17 +2745,16 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 	return b.String()
 }
 
-// matchExpr emits a match in EXPRESSION position: a bool match is a ternary, a
-// value match is an IIFE over a switch, and an array match is an IIFE over the
-// same chain of length tests the statement form writes. An if/else chain and a
-// switch are both statements, so each needs its own IIFE.
+// matchExpr emits a match in expression position. Bool matches remain ternaries,
+// constructor matches use the constructor decision tree, and array or tuple
+// matches use the existing IIFE over length tests.
 //
 // effect says the arms hold Effect values. They are parenthesised in the ternary,
 // because a branch may be a ternary itself, and a missing arm is Succeed(null)
 // rather than the null a pure match produces.
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) string {
-	e.refuseUnsupportedMatch(n)
 	if isBoolMatch(n.Arms) {
+		e.refuseUnsupportedMatch(n)
 		absent := "null"
 		wrap := func(text string) string { return text }
 		if effect {
@@ -2767,14 +2776,23 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 		}
 		return condition + " ? " + whenTrue + " : " + whenFalse
 	}
+	if isArrayMatch(n) || isTupleMatch(n) {
+		e.refuseUnsupportedMatch(n)
+		scrutinee := e.jsWith(n.Value, stmts)
+		var b strings.Builder
+		b.WriteString("(() => {\n")
+		b.WriteString(e.arrayMatchBody(n, scrutinee))
+		b.WriteString("\n})()")
+		return b.String()
+	}
+	if isConstructorValueMatch(n) {
+		return e.constructorMatchExpr(n, stmts, effect)
+	}
+	e.refuseUnsupportedMatch(n)
 	scrutinee := e.jsWith(n.Value, stmts)
 	var b strings.Builder
 	b.WriteString("(() => {\n")
-	if isArrayMatch(n) || isTupleMatch(n) {
-		b.WriteString(e.arrayMatchBody(n, scrutinee))
-	} else {
-		b.WriteString(e.switchBody(n, scrutinee, "return "))
-	}
+	b.WriteString(e.switchBody(n, scrutinee, "return "))
 	b.WriteString("\n})()")
 	return b.String()
 }

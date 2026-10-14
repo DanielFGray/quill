@@ -84,6 +84,25 @@ main = ok(ResultValue { got: match first {
 	}
 }
 
+func TestNestedConstructorPatternDispatchesThroughRecordedRepresentations(t *testing.T) {
+	program := checkSource(t, "nested-constructor-pattern.quill", `
+type Inner = Left { value: int } | Right { value: int }
+type Shape = ShapeValue { inner: Inner } | ShapeNone
+type Box = BoxValue { item: Shape }
+type Result = ResultValue { got: int }
+box = BoxValue { item: ShapeValue { inner: Left { value: 7 } } }
+main = ok(ResultValue { got: match box {
+  BoxValue { item: ShapeValue { inner: Left { value: left } } } -> left,
+  BoxValue { item: ShapeValue { inner: Right { value: right } } } -> right,
+  BoxValue { item: ShapeNone } -> -1
+} })
+`)
+	got := runEmittedResult(t, program)
+	if got["got"] != float64(7) {
+		t.Fatalf("nested constructor match returned %v, want 7", got["got"])
+	}
+}
+
 // A let in argument position lifts its bindings to the enclosing scope, and the
 // lifted const keeps the SOURCE name. A later top-level binding of that name is
 // then a second declaration of the same module-scope identifier, and node rejects
