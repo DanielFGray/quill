@@ -3649,7 +3649,19 @@ func serviceSurface(declared types.Type) ([]types.Entry, bool) {
 
 func serviceMethodType(label string, method, surface types.Type) types.Type {
 	if function, ok := method.(types.Func); ok {
-		result := types.Function(function.Parameters(), types.EffectOf(types.Record(types.Member(label, surface, types.RowEmpty{})), types.RowEmpty{}, function.Result()))
+		// A method whose declared result is itself an Effect keeps that Error
+		// and requirement row at the surface (design.md#js-error): the host
+		// answers through the same boundary as a foreign Effect method
+		// rather than being wrapped a second time.
+		resultType := function.Result()
+		var errorRow types.Type = types.RowEmpty{}
+		var serviceRow types.Type = types.RowEmpty{}
+		if req, err, value, effect := types.EffectParts(resultType); effect {
+			serviceRow = req
+			errorRow = err
+			resultType = value
+		}
+		result := types.Function(function.Parameters(), types.EffectOf(types.Record(types.Member(label, surface, serviceRow)), errorRow, resultType))
 		if precondition := function.Precondition(); precondition != nil {
 			result = result.WithPrecondition(precondition.Params, precondition.Predicate)
 		}

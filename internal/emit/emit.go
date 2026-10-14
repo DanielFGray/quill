@@ -2419,7 +2419,11 @@ func (e *emitter) serviceValue(n *checker.Select) string {
 	}
 	result := "$cap." + n.Field + "(" + strings.Join(args, ", ") + ")"
 	if _, _, _, isEffect := types.EffectParts(serviceCallType(n.Info().Type)); !isEffect {
-		result = e.use("Succeed") + "(" + result + ")"
+		if typedChannel(n.Info().Type) {
+			result = e.use("Perform") + "(() => " + result + ", true)"
+		} else {
+			result = e.use("Succeed") + "(" + result + ")"
+		}
 	}
 	body := result
 	e.w.at(n.Info().Span)
@@ -2438,7 +2442,11 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 	apply := func(callArgs []string) string {
 		result := "$cap." + method + "(" + strings.Join(callArgs, ", ") + ")"
 		if _, _, _, isEffect := types.EffectParts(serviceCallType(selected.Info().Type)); !isEffect {
-			result = e.use("Succeed") + "(" + result + ")"
+			if typedChannel(selected.Info().Type) {
+				result = e.use("Perform") + "(() => " + result + ", true)"
+			} else {
+				result = e.use("Succeed") + "(" + result + ")"
+			}
 		}
 		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(label) + "), ($cap) => " + result + ")"
 	}
