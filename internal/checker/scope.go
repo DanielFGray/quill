@@ -431,8 +431,16 @@ func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]Repr
 		if r, ok := repr[old]; ok {
 			out[new] = r
 		}
+		for i := range old.Fields {
+			if old.Fields[i].Pattern != nil && new.Fields[i].Pattern != nil {
+				walk(old.Fields[i].Pattern, new.Fields[i].Pattern)
+			}
+		}
 		for i := range old.Elements {
 			walk(&old.Elements[i], &new.Elements[i])
+		}
+		for i := range old.Alternatives {
+			walk(&old.Alternatives[i], &new.Alternatives[i])
 		}
 	}
 	walk(&old, &new)

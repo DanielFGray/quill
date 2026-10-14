@@ -220,12 +220,10 @@ type Match struct {
 type Arm struct {
 	Pattern syntax.Pattern
 	Guarded bool
-	// ElementRepresentation says how each constructor element of an array pattern is
-	// represented in the target, keyed by that element's own pattern: a tagged
-	// object, or the tag itself for a type whose constructors are all nullary
-	// (design.md#string-literal-unions). The emitter needs it to write a tag test and cannot work it out,
-	// because a representation is read from a type declaration and the emitter
-	// reads no declarations.
+	// ElementRepresentation records how every constructor pattern is represented
+	// in the target, keyed by its own pattern node. This includes array and tuple
+	// elements and constructors nested in fields. The emitter needs this fact for
+	// tag tests and cannot reconstruct it because it reads no type declarations.
 	ElementRepresentation map[*syntax.Pattern]Representation
 	Body                  Expr
 }
@@ -5753,7 +5751,6 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			valid := c.bindMatchPattern(arm.Pattern, a, child, map[string]bool{})
 			patternsValid = valid && patternsValid
 		}
-		checked.ElementRepresentation = c.elementRepresentations(arm.Pattern)
 		if !isEffect {
 			if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
 				if patternFact, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
@@ -5784,6 +5781,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		checked.Body = body
 		arms = append(arms, checked)
 		c.knownFacts = priorKnown
+	}
+	for i := range arms {
+		arms[i].ElementRepresentation = c.elementRepresentations(&arms[i].Pattern)
 	}
 	if !isEffect {
 		resolvedScrutinee := c.u.Resolve(a)
@@ -6067,15 +6067,13 @@ func anyArrayPattern(arms []syntax.Arm) bool {
 
 // checkArrayArm checks one arm of a match on an Array and binds the names its
 // pattern introduces, and reports whether the pattern is one this rule can reason
-// about. The arm also records how each constructor element is represented in the
-// target, which the emitter needs to write a tag test.
+// about.
 func (c *Checker) checkArrayArm(arm syntax.Arm, scrutinee types.Type, child map[string]localBinding, checked *Arm) bool {
 	if arm.Pattern.Kind != syntax.ArrayPattern {
 		c.report(arm.Span, types.Array.Name, "S5: an Array is matched by its length, so every arm must be an array pattern", nil, c.u.Resolve(scrutinee))
 		return false
 	}
 	c.bindArrayPattern(arm.Pattern, scrutinee, child, map[string]bool{})
-	checked.ElementRepresentation = c.elementRepresentations(arm.Pattern)
 	return true
 }
 
@@ -6172,39 +6170,39 @@ func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Typ
 	}
 }
 
-// elementRepresentations records how each constructor element of an array pattern
-// is represented in the target. The emitter needs it to write a tag test and
-// cannot work it out, because a representation is read from a type declaration and
-// the emitter reads no declarations (design.md#string-literal-unions).
-func (c *Checker) elementRepresentations(pattern syntax.Pattern) map[*syntax.Pattern]Representation {
-	if pattern.Kind != syntax.ArrayPattern && pattern.Kind != syntax.TuplePattern {
-		return nil
-	}
+// elementRepresentations records the target representation of every constructor
+// node in a pattern. The map uses pattern-node pointers because the emitter needs
+// the exact nested node when it writes a tag test.
+func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pattern]Representation {
 	var found map[*syntax.Pattern]Representation
-	for i := range pattern.Elements {
-		element := &pattern.Elements[i]
-		switch element.Kind {
+	var visit func(*syntax.Pattern)
+	visit = func(node *syntax.Pattern) {
+		switch node.Kind {
 		case syntax.ConstructorPattern:
-			if element.Name == "true" || element.Name == "false" {
-				continue
-			}
-			constructor, known := c.constructors[element.Name]
-			if !known {
-				continue
-			}
-			if found == nil {
-				found = map[*syntax.Pattern]Representation{}
-			}
-			found[element] = constructor.repr
-		case syntax.ArrayPattern, syntax.TuplePattern:
-			for nested, representation := range c.elementRepresentations(*element) {
-				if found == nil {
-					found = map[*syntax.Pattern]Representation{}
+			if node.Name != "true" && node.Name != "false" {
+				if constructor, known := c.constructors[node.Name]; known {
+					if found == nil {
+						found = map[*syntax.Pattern]Representation{}
+					}
+					found[node] = constructor.repr
 				}
-				found[nested] = representation
+			}
+			for i := range node.Fields {
+				if node.Fields[i].Pattern != nil {
+					visit(node.Fields[i].Pattern)
+				}
+			}
+		case syntax.ArrayPattern, syntax.TuplePattern:
+			for i := range node.Elements {
+				visit(&node.Elements[i])
+			}
+		case syntax.OrPattern:
+			for i := range node.Alternatives {
+				visit(&node.Alternatives[i])
 			}
 		}
 	}
+	visit(pattern)
 	return found
 }
 

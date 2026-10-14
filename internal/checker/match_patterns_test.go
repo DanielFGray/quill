@@ -42,6 +42,39 @@ value = match Pair {left: true, right: false} { Pair {left: true, right: false} 
 	}
 }
 
+func TestMatchArmRecordsNestedConstructorRepresentations(t *testing.T) {
+	program, diagnostics := checkSource(t, `
+type PatternFactMaybe = PatternFactNo | PatternFactYes { value: int }
+type PatternFactBox = PatternFactBoxValue { item: PatternFactMaybe }
+value = match PatternFactBoxValue { item: PatternFactYes { value: 7 } } {
+  PatternFactBoxValue { item: PatternFactYes { value: n } } -> n,
+  PatternFactBoxValue { item: PatternFactNo } -> 0
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diagnostics)
+	}
+	var match *Match
+	for _, binding := range program.Bindings {
+		if binding.Name == "value" {
+			match, _ = binding.Value.(*Match)
+			break
+		}
+	}
+	if match == nil {
+		t.Fatal("checked value binding does not contain a match")
+	}
+	arm := match.Arms[0]
+	root := &match.Arms[0].Pattern
+	nested := arm.Pattern.Fields[0].Pattern
+	if got := arm.ElementRepresentation[root]; got != PlainObject {
+		t.Fatalf("outer constructor representation = %v, want PlainObject", got)
+	}
+	if got, ok := arm.ElementRepresentation[nested]; !ok || got != TaggedObject {
+		t.Fatalf("nested constructor representation = %v, present %v; want TaggedObject", got, ok)
+	}
+}
+
 func TestOrPatternBindingsMustAgree(t *testing.T) {
 	_, diagnostics := checkSource(t, `type Choice = Left {value: int} | Right {other: int}
 value = match Left {value: 1} { Left {value: x} | Right {other: y} -> x }`)
