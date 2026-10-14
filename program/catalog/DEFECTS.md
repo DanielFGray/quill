@@ -66,21 +66,14 @@ ordinary code, and the workaround is named.
   failure. A service boundary that adopted host rejections into declared `E`
   would remove the ADT and the conversion match.
 
-## D6 — Guards stop the build (literal and nested wildcard patterns resolved)
+## D6 — Literal patterns and guards stop the build (resolved by ts-8b5831, ed98307, ts-ac6b7a)
 
-- **Status:** Partly fixed. Literal patterns lower (`ts-8b5831` rewrote
-  `parseImageType` as a `match`) and nested wildcard field patterns such as
-  `Some { value: _ }` emit (`ed98307`). Guarded arms are still refused
-  ("guarded match arms"), so the remaining gap is the guard slice
-  (`ts-ac6b7a`), which waits on the checker carrying the guard expression
-  (`ts-9ab9a5`).
-- **Source:** A guarded arm such as `value if f(value) -> …`.
-- **Closest:** The emitter reports "guarded match arms are not supported" for
-  any guard, so a guarded match cannot build even though the checker accepts
-  a pure guard (and rejects an impure one, `cfa7701`).
-- **Cost:** `parseImageType` no longer chains comparisons. A guard cannot
-  express a case whose match depends on the bound value; it is refused at
-  build time.
+- **Status:** Resolved. `parseImageType` is a `match`, nested wildcard field
+  patterns such as `Some { value: _ }` emit, and a pure guarded arm lowers with
+  fall-through on a false guard. An impure guard is rejected (`cfa7701`), and
+  an effect match with a guard is still refused as designed.
+- **Source:** `"jpg" -> Jpg` arms for the image-type enum; a guarded arm.
+- **Cost:** None remaining.
 
 ## D7 — No string or number utilities (length and padding resolved by ts-1521c0; rendering, int-to-float and URL/date validation still blocked)
 
