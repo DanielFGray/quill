@@ -1,22 +1,12 @@
--- catalog: fetch, decode and transform a product catalogue.
---
--- The program takes a JSON product catalogue, decodes it into typed values,
--- groups the products by brand, and prints a fixed-width text report. Input
--- arrives through the source service, so the same program runs against the
--- network on Bun (see host.mjs) and against a fixture file in tests. See
--- README.md for the schema citation and the domain rules, and DEFECTS.md for
--- every place where the language cannot express what the program needs.
-
+-- Decode a product catalogue, group by brand, and print a fixed-width report.
+-- The types state the input constraints. See README.md for the schema source.
 import "quill/prelude"
 
 import foreign js "./decode.mjs" {
-  hasField : (Unknown, string) -> bool,
-  getField : (Unknown, string) -> Unknown,
   isNull : Unknown -> bool,
-  asString : Unknown -> Option<string>,
   asInt : Unknown -> Option<int>,
-  asFloat : Unknown -> Option<float>,
   asArray : Unknown -> Option<Array<Unknown>>,
+  showUnknown : Unknown -> string,
   showInt : int -> string,
   showFloat : float -> string,
   toFloat : int -> float,
@@ -25,361 +15,99 @@ import foreign js "./decode.mjs" {
 }
 
 error FetchError { message: string }
-error DecodeError { path: string, message: string }
+error CatalogDecodeError { failures: Array<DecodeFailure> }
 error DomainError { message: string }
 
--- Integer ranges the decider proves, so a checked value enters its type with
--- no further test. Float ranges and string lengths stay explicit (DEFECTS D2).
 type Price = int where p -> p >= 1 and p <= 10000
 type Quantity = int where q -> q >= 0 and q <= 10
 type Discount = int where d -> d >= 1 and d <= 100
+type Size = int where n -> n >= 0
+type Stars = float where n -> n >= 1.0 and n <= 5.0
+type Title = string where s -> String.length(s) >= 1 and String.length(s) <= 100
+type Brand = string where s -> String.length(s) >= 1 and String.length(s) <= 30
+type Description = string where s -> String.length(s) >= 1 and String.length(s) <= 500
+type RatingText = string where s -> String.length(s) >= 1 and String.length(s) <= 1000
+type Tag = string where s -> String.length(s) >= 1 and String.length(s) <= 30
+type DateString = string where s -> isDateString(s)
+type HttpsUrl = string where s -> isUrl(s)
+type ImageType = string where s -> s == "jpg" or s == "png"
 
-type ImageType =
-  | Jpg
-  | Png
+-- Unlike Option, this wire type requires the key: null is valid, undefined is not.
+type NullableDiscount = NoDiscount | Discounted { value: Discount }
 
-type Image = { id: int, created: string, title: string, kind: ImageType, size: int, url: string }
+implement Decode<NullableDiscount> {
+  decode = u ->
+    if isNull(u)
+    then Ok { value: NoDiscount }
+    else match asInt(u) {
+      Some { value: n } -> match Discount.check(n) {
+        Some { value: d } -> Ok { value: Discounted { value: d } },
+        None -> Err { cause: DecodeFailed { failures: [FailedAt {
+          path: "$", expected: "Discount (d >= 1 and d <= 100)", found: showUnknown(u)
+        }] } }
+      },
+      None -> Err { cause: DecodeFailed { failures: [FailedAt {
+        path: "$", expected: "int or null", found: showUnknown(u)
+      }] } }
+    }
+}
 
-type Rating = { id: int, stars: float, title: string, text: string, images: Array<Image> }
+type Image = {
+  id: int, created: DateString, title: Title, type: ImageType, size: Size, url: HttpsUrl
+} derive (Decode)
+
+type Rating = {
+  id: int, stars: Stars, title: Title, text: RatingText, images: Array<Image>
+} derive (Decode)
 
 type Product = {
   id: int,
-  created: string,
-  title: string,
-  brand: string,
-  description: string,
+  created: DateString,
+  title: Title,
+  brand: Brand,
+  description: Description,
   price: Price,
-  discount: Option<Discount>,
+  discount: NullableDiscount,
   quantity: Quantity,
-  tags: Array<string>,
+  tags: Array<Tag>,
   images: Array<Image>,
   ratings: Array<Rating>
-}
+} derive (Decode)
 
 alias Catalog = Array<Product>
 
--- A fetch either delivers JSON or says why not. The host builds these nodes
--- (DEFECTS D5); the program only matches them.
-type FetchOutcome =
-  | Fetched { data: Unknown }
-  | FetchFailed { message: string }
+pub decodeProduct : Unknown -> Result<DecodeError, Product>
+decodeProduct = u -> Decode.decode(u)
 
+type FetchOutcome = Fetched { data: Unknown } | FetchFailed { message: string }
 service source : { fetchJson: string -> FetchOutcome }
 service out : { printLine: string -> unit }
 
--- Pure decode results. Decoders never raise: every failure is a value, and one
--- site per error tag turns the first failure into the typed channel (DEFECTS D4).
-type DecodeResult<a> =
-  | Decoded { value: a }
-  | DecodeFailed { path: string, message: string }
-
-reqField : (Unknown, string, string) -> DecodeResult<Unknown>
-reqField = (u, path, key) ->
-  if hasField(u, key)
-  then Decoded { value: getField(u, key) }
-  else DecodeFailed { path: path ++ "." ++ key, message: "missing field" }
-
-reqString : (Unknown, string, string) -> DecodeResult<string>
-reqString = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asString(v) {
-    Some { value: s } -> Decoded { value: s },
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected string" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
--- A string field whose length must lie in [lo, hi].
-reqText : (Unknown, string, string, int, int) -> DecodeResult<string>
-reqText = (u, path, key, lo, hi) -> match reqString(u, path, key) {
-  Decoded { value: s } ->
-    if String.length(s) < lo
-    then DecodeFailed { path: path ++ "." ++ key, message: "too short" }
-    else if String.length(s) > hi
-    then DecodeFailed { path: path ++ "." ++ key, message: "too long" }
-    else Decoded { value: s },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqInt : (Unknown, string, string) -> DecodeResult<int>
-reqInt = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asInt(v) {
-    Some { value: n } -> Decoded { value: n },
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected int" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqFloat : (Unknown, string, string) -> DecodeResult<float>
-reqFloat = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asFloat(v) {
-    Some { value: x } -> Decoded { value: x },
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected number" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqPrice : (Unknown, string, string) -> DecodeResult<Price>
-reqPrice = (u, path, key) -> match reqInt(u, path, key) {
-  Decoded { value: n } -> match Price.check(n) {
-    Some { value: p } -> Decoded { value: p },
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "price not in 1..10000" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqQuantity : (Unknown, string, string) -> DecodeResult<Quantity>
-reqQuantity = (u, path, key) -> match reqInt(u, path, key) {
-  Decoded { value: n } -> match Quantity.check(n) {
-    Some { value: q } -> Decoded { value: q },
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "quantity not in 0..10" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
--- A nullable discount: absent null is None, a number must check, anything else fails.
-reqDiscount : (Unknown, string, string) -> DecodeResult<Option<Discount>>
-reqDiscount = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } ->
-    if isNull(v)
-    then Decoded { value: None }
-    else match asInt(v) {
-      Some { value: n } -> match Discount.check(n) {
-        Some { value: d } -> Decoded { value: Some { value: d } },
-        None -> DecodeFailed { path: path ++ "." ++ key, message: "discount not in 1..100" }
-      },
-      None -> DecodeFailed { path: path ++ "." ++ key, message: "expected int or null" }
-    },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqDate : (Unknown, string, string) -> DecodeResult<string>
-reqDate = (u, path, key) -> match reqString(u, path, key) {
-  Decoded { value: s } ->
-    if isDateString(s)
-    then Decoded { value: s }
-    else DecodeFailed { path: path ++ "." ++ key, message: "expected date string" },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-reqUrl : (Unknown, string, string) -> DecodeResult<string>
-reqUrl = (u, path, key) -> match reqString(u, path, key) {
-  Decoded { value: s } ->
-    if isUrl(s)
-    then Decoded { value: s }
-    else DecodeFailed { path: path ++ "." ++ key, message: "expected https url" },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-type TypeResult =
-  | GotType { value: ImageType }
-  | BadType
-
-parseImageType : string -> TypeResult
-parseImageType = s -> match s {
-  "jpg" -> GotType { value: Jpg },
-  "png" -> GotType { value: Png },
-  _ -> BadType
-}
-
-decodeImage : (Unknown, string) -> DecodeResult<Image>
-decodeImage = (u, path) -> match reqInt(u, path, "id") {
-  Decoded { value: id } -> match reqDate(u, path, "created") {
-    Decoded { value: created } -> match reqText(u, path, "title", 1, 100) {
-      Decoded { value: title } -> match reqString(u, path, "type") {
-        Decoded { value: typeName } -> match parseImageType(typeName) {
-          GotType { value: kind } -> match reqInt(u, path, "size") {
-            Decoded { value: size } ->
-              if size < 0
-              then DecodeFailed { path: path ++ ".size", message: "size below 0" }
-              else match reqUrl(u, path, "url") {
-                Decoded { value: url } -> Decoded {
-                  value: Image { id, created, title, kind, size, url }
-                },
-                DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-              },
-            DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-          },
-          BadType -> DecodeFailed { path: path ++ ".type", message: "expected jpg or png" }
-        },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-    },
-    DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
--- Array decoders thread the index for the path. Each is a structural recursion
--- over [head, ...tail], so no index proof is needed (only the path counter).
-let rec decodeImages : (Array<Unknown>, string, int) -> DecodeResult<Array<Image>> = (arr, path, i) ->
-  match arr {
-    [] -> Decoded { value: [] },
-    [h, ...t] -> match decodeImage(h, path ++ "[" ++ showInt(i) ++ "]") {
-      Decoded { value: img } -> match decodeImages(t, path, i + 1) {
-        Decoded { value: rest } -> Decoded { value: [img, ...rest] },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-    }
-  }
-
-reqImages : (Unknown, string, string) -> DecodeResult<Array<Image>>
-reqImages = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asArray(v) {
-    Some { value: arr } -> decodeImages(arr, path ++ "." ++ key, 0),
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected array" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-decodeRating : (Unknown, string) -> DecodeResult<Rating>
-decodeRating = (u, path) -> match reqInt(u, path, "id") {
-  Decoded { value: id } -> match reqFloat(u, path, "stars") {
-    Decoded { value: stars } ->
-      if stars < 1.0
-      then DecodeFailed { path: path ++ ".stars", message: "stars below 1" }
-      else if stars > 5.0
-      then DecodeFailed { path: path ++ ".stars", message: "stars above 5" }
-      else match reqText(u, path, "title", 1, 100) {
-        Decoded { value: title } -> match reqText(u, path, "text", 1, 1000) {
-          Decoded { value: text } -> match reqImages(u, path, "images") {
-            Decoded { value: images } -> Decoded {
-              value: Rating { id, stars, title, text, images }
-            },
-            DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-          },
-          DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-        },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-    DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-let rec decodeRatings : (Array<Unknown>, string, int) -> DecodeResult<Array<Rating>> = (arr, path, i) ->
-  match arr {
-    [] -> Decoded { value: [] },
-    [h, ...t] -> match decodeRating(h, path ++ "[" ++ showInt(i) ++ "]") {
-      Decoded { value: rating } -> match decodeRatings(t, path, i + 1) {
-        Decoded { value: rest } -> Decoded { value: [rating, ...rest] },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-    }
-  }
-
-reqRatings : (Unknown, string, string) -> DecodeResult<Array<Rating>>
-reqRatings = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asArray(v) {
-    Some { value: arr } -> decodeRatings(arr, path ++ "." ++ key, 0),
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected array" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-let rec decodeTags : (Array<Unknown>, string, int) -> DecodeResult<Array<string>> = (arr, path, i) ->
-  match arr {
-    [] -> Decoded { value: [] },
-    [h, ...t] ->
-      let here = path ++ "[" ++ showInt(i) ++ "]" in
-      match asString(h) {
-        Some { value: s } ->
-          if String.length(s) < 1
-          then DecodeFailed { path: here, message: "too short" }
-          else if String.length(s) > 30
-          then DecodeFailed { path: here, message: "too long" }
-          else match decodeTags(t, path, i + 1) {
-            Decoded { value: rest } -> Decoded { value: [s, ...rest] },
-            DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-          },
-        None -> DecodeFailed { path: here, message: "expected string" }
-      }
-  }
-
-reqTags : (Unknown, string, string) -> DecodeResult<Array<string>>
-reqTags = (u, path, key) -> match reqField(u, path, key) {
-  Decoded { value: v } -> match asArray(v) {
-    Some { value: arr } -> decodeTags(arr, path ++ "." ++ key, 0),
-    None -> DecodeFailed { path: path ++ "." ++ key, message: "expected array" }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-decodeProduct : (Unknown, string) -> DecodeResult<Product>
-decodeProduct = (u, path) -> match reqInt(u, path, "id") {
-  Decoded { value: id } -> match reqDate(u, path, "created") {
-    Decoded { value: created } -> match reqText(u, path, "title", 1, 100) {
-      Decoded { value: title } -> match reqText(u, path, "brand", 1, 30) {
-        Decoded { value: brand } -> match reqText(u, path, "description", 1, 500) {
-          Decoded { value: description } -> match reqPrice(u, path, "price") {
-            Decoded { value: price } -> match reqDiscount(u, path, "discount") {
-              Decoded { value: discount } -> match reqQuantity(u, path, "quantity") {
-                Decoded { value: quantity } -> match reqTags(u, path, "tags") {
-                  Decoded { value: tags } -> match reqImages(u, path, "images") {
-                    Decoded { value: images } -> match reqRatings(u, path, "ratings") {
-                      Decoded { value: ratings } -> Decoded {
-                        value: Product {
-                          id,
-                          created,
-                          title,
-                          brand,
-                          description,
-                          price,
-                          discount,
-                          quantity,
-                          tags,
-                          images,
-                          ratings
-                        }
-                      },
-                      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-                    },
-                    DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-                  },
-                  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-                },
-                DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-              },
-              DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-            },
-            DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-          },
-          DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-        },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-    },
-    DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-  },
-  DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-}
-
-let rec decodeProducts : (Array<Unknown>, string, int) -> DecodeResult<Catalog> = (arr, path, i) ->
-  match arr {
-    [] -> Decoded { value: [] },
-    [h, ...t] -> match decodeProduct(h, path ++ "[" ++ showInt(i) ++ "]") {
-      Decoded { value: product } -> match decodeProducts(t, path, i + 1) {
-        Decoded { value: rest } -> Decoded { value: [product, ...rest] },
-        DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-      },
-      DecodeFailed { path: p, message: m } -> DecodeFailed { path: p, message: m }
-    }
-  }
-
--- The catalogue is a top-level array of products.
-decodeCatalog : Unknown -> DecodeResult<Catalog>
+-- Decode the array's elements once, then collect results in linear passes.
+-- The root shape stays the JSON array; paths retain the catalog name and index.
+decodeCatalog : Unknown -> Result<DecodeError, Catalog>
 decodeCatalog = u -> match asArray(u) {
-  Some { value: arr } -> decodeProducts(arr, "catalog", 0),
-  None -> DecodeFailed { path: "catalog", message: "expected array" }
+  Some { value: arr } ->
+    let decoded = Array.map(arr, decodeProduct) in
+    let failures = Array.flatMap(decoded, (result, index) -> match result {
+      Ok { value: _ } -> [],
+      Err { cause: DecodeFailed { failures: problems } } -> Array.map(problems, failure -> FailedAt {
+        path: "catalog[" ++ showInt(index) ++ "]" ++ String.drop(failure.path, 1),
+        expected: failure.expected,
+        found: failure.found
+      })
+    }) in
+    if Array.length(failures) == 0
+    then Ok { value: Array.flatMap(decoded, (result, index) -> match result {
+      Ok { value: product } -> [product],
+      Err { cause: _ } -> []
+    }) }
+    else Err { cause: DecodeFailed { failures } },
+  None -> Err { cause: DecodeFailed { failures: [FailedAt {
+    path: "catalog", expected: "array", found: showUnknown(u)
+  }] } }
 }
 
--- The transform: group by brand, total the effective prices, average the
--- nullable discounts, sort by total, render fixed-width text. Grouping is an
--- association list: Map has no iteration (DEFECTS D8), and the protocols
--- library is not importable (DEFECTS D10), so folds are written by hand.
 type BrandGroup = { brand: string, count: int, total: int, discTotal: int, discCount: int }
 
 acceptPrice : Price -> int
@@ -388,16 +116,16 @@ acceptPrice = p -> p
 acceptDiscount : Discount -> int
 acceptDiscount = d -> d
 
-discountOrZero : Option<Discount> -> int
+discountOrZero : NullableDiscount -> int
 discountOrZero = d -> match d {
-  Some { value: amount } -> acceptDiscount(amount),
-  None -> 0
+  Discounted { value: amount } -> acceptDiscount(amount),
+  NoDiscount -> 0
 }
 
-discountPresent : Option<Discount> -> int
+discountPresent : NullableDiscount -> int
 discountPresent = d -> match d {
-  Some { value: amount } -> 1,
-  None -> 0
+  Discounted { value: amount } -> 1,
+  NoDiscount -> 0
 }
 
 effective : Product -> int
@@ -433,8 +161,6 @@ let rec addToGroups : (Array<BrandGroup>, Product) -> Array<BrandGroup> = (group
 groupCatalog : Catalog -> Array<BrandGroup>
 groupCatalog = products -> Array.fold(products, [], (groups, p) -> addToGroups(groups, p))
 
--- Insertion sort by total, descending. Integers compare, so the sort key is
--- numeric; strings have no ordering (DEFECTS D9).
 let rec insertByTotal : (BrandGroup, Array<BrandGroup>) -> Array<BrandGroup> = (g, sorted) ->
   match sorted {
     [] -> [g],
@@ -470,9 +196,6 @@ renderHeader = String.padEnd("BRAND", 16, " ") ++ " " ++ String.padStart("COUNT"
 renderReport : Array<BrandGroup> -> string
 renderReport = groups -> Array.fold(groups, renderHeader, (acc, g) -> acc ++ "\n" ++ renderGroup(g))
 
--- Domain rules over decoded values: a listing needs an image, and a discount
--- must leave an effective price of at least 1. Pure: the first broken product
--- is a message, and one site raises it.
 validateProduct : Product -> Option<string>
 validateProduct = p ->
   if Array.length(p.images) == 0
@@ -490,8 +213,6 @@ let rec validateCatalog : Catalog -> Option<string> = products ->
     }
   }
 
--- One site per error tag. Decoders are pure, so DecodeError is raised once for
--- the whole catalogue, however many checks failed inside (DEFECTS D4).
 pipeline = do {
   outcome <- source.fetchJson("catalog"),
   raw <- match outcome {
@@ -499,8 +220,8 @@ pipeline = do {
     Fetched { data: d } -> ok(d)
   },
   catalog <- match decodeCatalog(raw) {
-    Decoded { value: c } -> ok(c),
-    DecodeFailed { path: p, message: m } -> err(DecodeError { path: p, message: m })
+    Ok { value: c } -> ok(c),
+    Err { cause: DecodeFailed { failures } } -> err(CatalogDecodeError { failures })
   },
   checked <- match validateCatalog(catalog) {
     Some { value: m } -> err(DomainError { message: m }),
@@ -511,6 +232,7 @@ pipeline = do {
 
 main = match pipeline {
   FetchError { message: m } -> out.printLine("fetch error: " ++ m),
-  DecodeError { path: p, message: m } -> out.printLine("decode error at " ++ p ++ ": " ++ m),
+  CatalogDecodeError { failures } -> out.printLine(String.join(Array.map(failures, failure ->
+    "decode error at " ++ failure.path ++ ": expected " ++ failure.expected), "\n")),
   DomainError { message: m } -> out.printLine("domain error: " ++ m)
 }

@@ -96,7 +96,7 @@ sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
 main = ok(sum([4, 5, 6]))
 `)
 	source := Emit(program, absRuntime(t))
-	if !strings.Contains(source, "export const get = Array.at;") {
+	if !strings.Contains(source, "export const get = $Array.at;") {
 		t.Fatalf("the alias must reference the runtime Array.at, emitted:\n%s", source)
 	}
 	dir := t.TempDir()

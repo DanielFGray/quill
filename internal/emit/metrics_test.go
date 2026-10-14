@@ -251,7 +251,7 @@ func measureJS(js string) metricCounts {
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
 		// runtime/js/emitter.js
-		"Array", "Option",
+		"$Array", "Option",
 		// runtime/js/index.js
 		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
 		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",

@@ -12,8 +12,9 @@ import (
 // the expression of a value, so a derived decoder is a few expressions and no binding
 // for an intermediate value.
 type decoding struct {
-	// check is a boolean expression: the value is a valid instance of the type. It builds
-	// nothing, so a valid value takes the fast path without allocating.
+	// check is a boolean expression: the value is a valid instance of the type.
+	// Structural checks do not build fields. A record refinement or custom
+	// dictionary may allocate while checking its value.
 	check func(v string) string
 	// build is the decoded value. It is evaluated only where check holds.
 	build func(v string) string

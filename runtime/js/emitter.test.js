@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { array } from './emitter.js';
 
-// The prelude helpers the emitter calls by name. They are compiler conventions
-// rather than part of the runtime's semantic surface, so what is pinned here is
-// the behaviour an emitted program depends on: the value each one returns, and
-// the fact that none of them changes the array it is given.
+// The conformance corpus holds shared runtime contracts. These direct helper
+// tests also cover host argument and stack limits without large literal fixtures.
 
 test('fold walks left to right and leaves the array alone', () => {
   assert.equal(array.fold([1, 2, 3], 0, (a, x) => a + x), 6);
@@ -26,6 +24,14 @@ test('map builds a new array of the mapped elements', () => {
   const mapped = array.map(xs, (x) => x + 1);
   assert.notEqual(mapped, xs);
   assert.deepEqual(xs, [1, 2]);
+});
+
+test('flatMap handles a chunk larger than the host argument limit', () => {
+  const large = Object.freeze(new Array(150000).fill(7));
+  const flattened = array.flatMap(Object.freeze([large]), xs => xs);
+  assert.equal(flattened.length, large.length);
+  assert.equal(flattened[149999], 7);
+  assert.notEqual(flattened, large);
 });
 
 test('length reads the number of elements', () => {

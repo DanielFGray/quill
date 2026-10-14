@@ -127,7 +127,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `DataEqual` | `runtime/js/index.js` | `(left, right) => boolean` | Exists today |
 | `gen` | `runtime/js/emitter.js` | `(generatorFactory) => Effect` | New in design.md#do-as-generator; drives a single-shot generator through Effect nodes |
 | `option as Option` | `runtime/js/emitter.js` | `Option.map(option, f) => option` | Data first over flat option values |
-| `array as Array` | `runtime/js/emitter.js` | `Array.fold(array, initial, f) => value` | Data first over plain JavaScript arrays |
+| `array as $Array` | `runtime/js/emitter.js` | `$Array.fold(array, initial, f) => value` | Data first over plain JavaScript arrays |
 | `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | design.md#nullable-option, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
 | `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | design.md#effect-members, design.md#js-error, design.md#sync-or-async; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
 | `CurrentDispatcher` | `runtime/js/index.js` | `() => Effect<(Effect) => Promise>` | design.md#effect-callbacks; read off the running fiber for a member that took a callback returning Effect |

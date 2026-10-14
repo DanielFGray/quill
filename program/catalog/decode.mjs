@@ -1,31 +1,17 @@
-export function hasField(obj, key) {
-  return obj !== null && typeof obj === "object" && !(obj instanceof Array) && key in Object(obj);
-}
-
-export function getField(obj, key) {
-  return obj[key];
-}
-
 export function isNull(v) {
   return v === null;
 }
 
-// Each asX answers with the value or with null, and the declared
-// Option<Result> turns null into None at the boundary.
-export function asString(v) {
-  return typeof v === "string" ? v : null;
-}
-
 export function asInt(v) {
-  return typeof v === "number" && Number.isInteger(v) ? v : null;
-}
-
-export function asFloat(v) {
-  return typeof v === "number" ? v : null;
+  return typeof v === "number" && Number.isSafeInteger(v) ? v : null;
 }
 
 export function asArray(v) {
-  return v instanceof Array ? v : null;
+  return Array.isArray(v) ? v : null;
+}
+
+export function showUnknown(v) {
+  return JSON.stringify(v) ?? String(v);
 }
 
 export function showInt(n) {
@@ -47,7 +33,7 @@ export function isDateString(s) {
 export function isUrl(s) {
   try {
     return new URL(s).protocol === "https:";
-  } catch (e) {
+  } catch {
     return false;
   }
 }

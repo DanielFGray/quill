@@ -26,6 +26,14 @@ const array = {
     for (let i = 0; i < xs.length; i++) out.push(f(xs[i]));
     return out;
   },
+  flatMap: (xs, f) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i++) {
+      const items = f(xs[i], i);
+      for (let j = 0; j < items.length; j++) out.push(items[j]);
+    }
+    return out;
+  },
   length: (xs) => xs.length,
   get: (xs, i) => i < 0 || i >= xs.length
     ? { _tag: "None" }

@@ -6,7 +6,10 @@ import foreign js global {
     -- The checker proves this bound before the runtime reads the array.
     at: (xs: Array<a>, i: int) -> a requires 0 <= i and i < Array.length(xs),
     -- The runtime uses a loop, so folding does not grow the call stack.
-    fold: (Array<a>, b, (b, a) -> b) -> b
+    fold: (Array<a>, b, (b, a) -> b) -> b,
+    -- The callback receives the element and its index. Output arrays are joined
+    -- in input order without copying the accumulated prefix on each step.
+    flatMap: (Array<a>, (a, int) -> Array<b>) -> Array<b>
   },
   -- A Quill string is a JavaScript string, so length, take, drop, the pads and
   -- the indexes count UTF-16 code units (design.md#string-operations). chars cuts

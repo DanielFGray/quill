@@ -1,5 +1,46 @@
 # Runtime benchmark results
 
+## Catalog decoding
+
+Command: `node bench/catalog.mjs`. Raw samples: [catalog-results.json](catalog-results.json).
+Source: working tree based on `00af601`, including the catalog derived-decoder migration.
+Machine: Intel Core i7-8665U, Linux 7.0.9-arch1-1, Node 26.3.0.
+
+| Decoder | Valid median, µs | Invalid median, µs | Minified bytes | Gzip bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Quill | 3.30 | 4.19 | 22,272 | 6,410 |
+| Effect Schema 4.0.2 | 12.92 | 16.49 | 78,934 | 26,921 |
+
+Quill was 3.9 times faster in both cases; its gzip bundle was 4.2 times smaller.
+These are local results, not results from the upstream schema-benchmarks harness.
+
+The real exported catalog product decoder was compiled and compared with
+`catalog-schema.mjs`. Both validate the same field ranges, string lengths,
+required nullable discount, `jpg`/`png` strings, string dates and HTTPS URLs.
+They use the same date and URL predicates and collect all errors. Quill builds
+its tagged discount value; Effect retains a nullable number.
+
+The valid input is the first product of the catalog's good fixture. The invalid
+input changes the title, price and nested image type. The loop uses 20,000 decodes
+per sample, nine samples, alternating execution order, and three warm-up samples
+per case. It consumes the result tag on every iteration. Network fetching, JSON
+parsing and initialization are outside the measured loop. Bundle entries retain
+only the exported product decoder and its dependencies.
+
+Quill valid samples ranged from 3.04 to 5.06 µs; Effect valid samples ranged from
+12.24 to 23.65 µs. The median reduces the effect of those variations. It does not
+establish performance on another machine or another schema.
+
+The migration removes handwritten field traversal. Derived integer checks also
+reject finite IDs and image sizes outside Quill's safe integer range that the
+old helpers admitted. This is not exact acceptance equivalence; date, URL,
+nullable-key and field-range rules are retained.
+
+The earlier targets were below 1 µs valid and about 2 kB gzip on the upstream
+product schema. This local decoder does not reach those numbers, and its
+string-date/HTTPS contract differs from that harness. Repeated generated checks
+and error collection code need measurement before optimization.
+
 ## Builtin Array.fold versus generic Foldable.fold
 
 Command: `node bench/fold.mjs` (the command builds all three Quill programs,

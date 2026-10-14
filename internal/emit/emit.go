@@ -284,11 +284,11 @@ func (e *emitter) localName(name string) string {
 	return name
 }
 
-// emitterAlias maps an emitted local name to the emitter.js export it comes
-// from. The prelude namespaces keep the source names, as the goldens use.
+// The generated array namespace must not shadow JavaScript's Array constructor,
+// which derived decoders use to distinguish arrays from records.
 var emitterAlias = map[string]string{
 	"Option": "option",
-	"Array":  "array",
+	"$Array": "array",
 }
 
 // use records a reference to a runtime name and returns it.
@@ -3079,7 +3079,7 @@ func (e *emitter) name(n *checker.Name) string {
 	case checker.PreludeOptionDeclID:
 		return e.useEmitter("option", "Option")
 	case checker.CoreArrayDeclarationID:
-		return e.useEmitter("array", "Array")
+		return e.useEmitter("array", "$Array")
 	case checker.CoreTrueDeclarationID, checker.CoreFalseDeclarationID:
 		return n.Text
 	}

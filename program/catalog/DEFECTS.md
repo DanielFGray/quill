@@ -1,138 +1,81 @@
-# Catalog defects: what the language cannot express yet
+# Catalog defects
 
-Program: `program/catalog/catalog.quill`, against the product schema of
-[schemabenchmarks.dev](https://github.com/open-circle/schema-benchmarks)
-(`schemas/src/data.ts`).
+The catalog's input shape follows the product schema of
+[schemabenchmarks.dev](https://github.com/open-circle/schema-benchmarks),
+`schemas/src/data.ts`. Its date strings and HTTPS-only URL checks are documented
+in `README.md`.
 
-A defect is a place where the source expresses something Quill cannot. For
-each: the source construct, the closest expressible thing, and the cost.
-`catalog.quill` holds no placeholders: every defect below is worked around in
-ordinary code, and the workaround is named.
+## D1: Derived Decode is connected
 
-## D1 — No derived Decode (waits on ts-65f063)
+Resolved. `Image`, `Rating` and `Product` derive Decode. Their field types state
+the ranges, lengths, image enum, URL and date checks. The handwritten nested
+field readers and their failure pass-through arms are gone.
 
-- **Source:** Fifteen constrained fields across three record levels
-  (product, rating, image), each with a type, a range or length, and a path.
-- **Closest:** Hand-written decoders against `Unknown` plus the foreign
-  helpers in `decode.mjs`. Lines 77–379 of `catalog.quill` (303 lines) are
-  the decode surface: the `DecodeResult` type, nine `req*` field readers,
-  and the image/rating/tag/product/catalog decoders. Sixty-one of those
-  lines are identical `DecodeFailed { path: p, message: m }` pass-through
-  arms, one per nesting level per decoder.
-- **Cost:** A `derive Decode` clause would remove all 303 lines except the
-  constraint table. These decoders are the oracle the derived decoders will
-  later be compared against, so the verbosity is evidence, not waste.
+`NullableDiscount` has a custom Decode implementation because the key is required
+but its value may be null. `Option<Discount>` would also accept a missing key and
+would change the input contract. The root array uses `Array.map` and
+`Array.flatMap` to decode products once and report every failing path.
 
-## D2 — Refinements cover int ranges only
+## D2: Refinements express the catalog constraints
 
-- **Source:** `stars` 1–5 (float), title 1–100 / brand 1–30 / description
-  1–500 / text 1–1000 / tag 1–30 (string lengths), URL and date shapes.
-- **Closest:** `Price`, `Quantity` and `Discount` are refinement types
-  entered through `R.check`, because the decider proves int intervals.
-  Everything else is an explicit comparison in the decoders (`stars < 1.0`,
-  `strLen(s) > hi`) or a foreign predicate (`isUrl`, `isDateString`).
-  The features table already pins the float half:
-  `refine-float-strict-bound-rejected`.
-- **Cost:** Range and length logic lives in decoder bodies, where a derived
-  decoder cannot read it from the types. A predicate the type does not state
-  is a check the derivation cannot emit.
+Resolved for this program. Float ranges and string lengths are named refinements.
+`ImageType` is a string refinement accepting exactly `jpg` or `png`. `DateString`
+and `HttpsUrl` call the existing pure foreign predicates. Those functions are
+available when named refinement declarations are checked.
 
-## D4 — Scoped labels count every raise site
+A refinement calling an ordinary Quill value function is separate unfinished work.
+The foreign predicates here do not depend on that feature.
 
-- **Status:** Partly fixed by ts-8cff67: steps of one do block that raise the same tag now merge it (design.md#e-scoped-labels). A tag raised again through an effect-polymorphic helper still duplicates, so the single-raise-site shape is still the safe one.
+## D4: Error-row duplication
 
-- **Source:** `DecodeError` raised wherever a check fails (dozens of sites).
-- **Closest:** Pure decoders returning `DecodeResult`, with exactly one
-  `err` site per error tag in `pipeline`. Each `err(DecodeError { ... })`
-  adds one occurrence of the tag to `E` (design.md#e-scoped-labels), one
-  handler removes one occurrence, and a second arm for the same tag is
-  rejected as a duplicate match case — probed directly while writing this
-  program. Funnelling through one site keeps `E` at one occurrence per tag.
-- **Cost:** The `DecodeResult`/`GotType` ADTs and their per-level matches
-  exist only to carry failures as values to the single raise site. This is
-  honest plumbing (it is what a `Result` type is for), but the language
-  forces the shape: any second `err(DecodeError ...)` anywhere in the
-  program breaks `main` with S4.
+Pure Decode returning `Result` is the language's declared decoder contract, not a
+workaround for error-row duplication. The catalog forwards the collected failures
+to one `CatalogDecodeError`. Duplicate error labels through effect-polymorphic
+helpers remain a separate language issue.
 
-## D5 — Service methods cannot return an Effect (known defect)
+## D5: Effect-returning host services
 
-- **Source:** `service source : { fetchJson: string -> Effect<_, (FetchError), Unknown> }`.
-- **Closest:** `FetchOutcome`, an ADT with `Fetched`/`FetchFailed` cases;
-  the host builds the node and one `err` site turns `FetchFailed` into the
-  typed channel. `regress/service-host-js-error.quill` already pins the
-  Effect-returning form as a known defect, so no new task was filed.
-- **Cost:** The host hand-builds `{ _tag: ... }` nodes the checker never
-  verifies, and fetch failure crosses as data before it becomes a typed
-  failure. A service boundary that adopted host rejections into declared `E`
-  would remove the ADT and the conversion match.
+Resolved in the language. The catalog still uses `FetchOutcome` because the host
+fetches the input before it starts Quill. Moving the network call into Quill is not
+required to exercise decoding and does not improve this program's current behavior.
 
-## D6 — Literal patterns and guards stop the build (resolved by ts-8b5831, ed98307, ts-ac6b7a)
+## D6: Literal patterns and guards
 
-- **Status:** Resolved. `parseImageType` is a `match`, nested wildcard field
-  patterns such as `Some { value: _ }` emit, and a pure guarded arm lowers with
-  fall-through on a false guard. An impure guard is rejected (`cfa7701`), and
-  an effect match with a guard is still refused as designed.
-- **Source:** `"jpg" -> Jpg` arms for the image-type enum; a guarded arm.
-- **Cost:** None remaining.
+Resolved. The decoder no longer needs a handwritten enum match. General literal,
+nested, guarded and or-pattern emission is implemented.
 
-## D7 — No string or number utilities (length and padding resolved by ts-1521c0; rendering, int-to-float and URL/date validation still blocked)
+## D7: Foreign helpers remain
 
-- **Source:** Lengths, fixed-width padding, `int`/`float` rendering,
-  `int`-to-`float`, URL and date validation.
-- **Closest:** Seventeen foreign members in `decode.mjs` (field access,
-  `isNull`, four type tests, `strLen`, two renderers, `toFloat`, two
-  predicates) plus `padEnd`/`padStart` as `method` members over
-  `String.prototype`. The language has `++`, `==` and comparisons only.
-- **Cost:** Each helper is an unchecked promise about the host. A string
-  prelude would delete the whole foreign block and the `.mjs` file.
+`decode.mjs` now holds null and array tests, the required nullable integer reader,
+error-value rendering, numeric report formatting and conversion, and the URL/date
+predicates. The generic record field readers and primitive string/float readers
+are gone. Derived integer checks reject finite IDs and image sizes outside
+Quill's safe integer range, which the old helpers admitted. Both versions
+reject infinite image sizes.
+The URL check requires HTTPS; the date check deliberately keeps
+`Date.parse` acceptance rather than introducing stricter calendar validation.
 
-## D8 — Map has no iteration
+## D8: Map iteration
 
-- **Source:** Grouping products by brand into an iterated table.
-- **Closest:** An association list (`Array<BrandGroup>`) with linear
-  `addToGroups`, as in `program/geometry` (its D8).
-- **Cost:** Linear lookup per product. Fine for a catalogue fixture; a real
-  listing would want the hash table `Map` already is, with iteration.
+Unresolved. Grouping uses an array of brand groups with linear lookup. A large
+catalog with many brands needs an iterable map. This is independent of decoding.
 
-## D9 — No integer division, no string ordering (resolved by ts-0150ba)
+## D9: Integer division and string ordering
 
-- **Source:** Average prices/discounts as numbers; sorting brands by name.
-- **Closest:** `toFloat` plus float `/` for averages; insertion sort by
-  total, descending. `/` is float-only by P37g, and `"a" < "b"` is rejected
-  ("string and int do not unify").
-- **Cost:** Averages cannot stay integral, and categories sort by revenue
-  only. Name ordering waits on string comparison.
+Resolved in the language. The existing report retains float averages and sorts
+by total revenue; neither behavior requires a change for the decoder migration.
 
-## D10 — The protocols library is not importable
+## D10: Shared collection operations
 
-- **Source:** `Functor`/`Foldable` for the decode-result plumbing and the
-  grouping folds (brief decision 5).
-- **Closest:** Hand-written folds, maps and sorts per type.
-  `program/protocols/core.quill` declares no `pub` binding, so S15 admits
-  no import of it.
-- **Cost:** Every fold is a fresh recursion (`decodeImages`,
-  `decodeRatings`, `decodeTags`, `decodeProducts`, `addToGroups`,
-  `sortGroups`, `insertByTotal`, `validateCatalog`). A shared `Foldable`
-  with an importable surface would collapse them to step functions.
+The catalog uses the core array operations. The new indexed `Array.flatMap`
+collects products and failures in linear passes. Group insertion and sorting remain
+program functions. A general importable protocols library is separate work.
 
----
+## Remaining decoder work
 
-## Which construct cost the most
-
-**D1 (derived Decode)** by line count: 303 of the program's 518 lines, with
-61 identical pass-through arms, all deleted by one derive clause plus the
-constraint table. **D4 (scoped labels)** by shape: it dictates the whole
-decoder architecture — pure results plus one raise site per tag — and any
-later edit that adds a second `err` of the same tag breaks `main`.
-
-## What was built
-
-| Area | Status |
-|------|--------|
-| Types mirroring `ProductData`/`RatingData`/`ImageData` with ranges, lengths, enum, nullable discount, URL, date | Written, checked |
-| Hand decoders with paths (`catalog[1].images[0].type`) | Written; exact-path test |
-| Fetch/decode/domain failures in `E`, one raise site each | Written; kind-and-path tests |
-| Group by brand, totals, averages over nullable discounts, sort, fixed-width report | Written; exact-report test |
-| `Price`/`Quantity`/`Discount` refinements via `R.check` | Written |
-| Bun host with real `fetch()`; test double from fixtures, no network | Written; live run in the task report |
-| Derived decoders, string prelude, Effect-returning services, literal patterns, Map iteration, int division, string ordering, importable protocols | Blocked (D1, D2, D4–D10) |
+- A derived Decode can strip unknown keys, but the recorded strip-or-reject choice
+  has no reject mode yet. The default remains strip.
+- Generic derivation and tuple derivation remain separate features. This schema
+  does not need either one.
+- The local catalog benchmark uses this program's constraints. An upstream-harness
+  comparison with its Date codec is still a separate measurement.
