@@ -1,6 +1,6 @@
-import { CombineCause, DieCause, FailCause, InterruptCause } from './cause.js';
+import { CombineCause, DieCause, FailCause, InterruptCause, Succeeded, Failed } from './cause.js';
 import { Suspend, fromProgram, stepProgram, valueProgram, failureProgram, bind } from './effect.js';
-import { InterruptAll, startChild } from './fork.js';
+import { awaitFibers, startChildNow } from './fork.js';
 import { Provide } from './scope.js';
 
 const Sequential = Object.freeze({ tag: 'sequential' });
@@ -46,17 +46,18 @@ function AllResults(concurrency, effects) {
 }
 
 function collectValues(concurrency, count, effectAt) {
-  return fromProgram(mapProgram(runParallel(count, concurrency, (index) => MapToAny(effectAt(index)), 'failFast').program, (result) =>
-    result.exits.map((exit) => exit.value()[0])));
+  // failFast values write straight into the result array. Effect 4's forEach does
+  // the same (out[index] = exit.value) and never builds an Exit per success.
+  return runParallel(count, concurrency, effectAt, 'failFast');
 }
 
 function collectExits(concurrency, count, effectAt) {
-  return fromProgram(mapProgram(runParallel(count, concurrency, (index) => MapToAny(effectAt(index)), 'collect').program, (result) => result.exits));
+  return fromProgram(mapProgram(runParallel(count, concurrency, effectAt, 'collect').program, (result) => result.exits));
 }
 
 function ZipWith(concurrency, left, right, combine) {
-  return fromProgram(mapProgram(runPair(concurrency, left, right, 'failFast').program, (result) =>
-    combine(result.exits[0].value()[0], result.exits[1].value()[0])));
+  return fromProgram(mapProgram(runPair(concurrency, left, right, 'failFast').program, (values) =>
+    combine(values[0], values[1])));
 }
 
 // Effect 4.0.0 packages/effect/src/internal/effect.ts race delegates to raceAll: the first success
@@ -66,7 +67,7 @@ function Race(concurrency, left, right) {
 }
 
 function RaceAll(concurrency, effects) {
-  return fromProgram(mapProgram(runParallel(effects.length, concurrency, (index) => MapToAny(effects[index]), 'firstSuccess').program, (result) =>
+  return fromProgram(mapProgram(runParallel(effects.length, concurrency, (index) => effects[index], 'firstSuccess').program, (result) =>
     result.winnerExit.value()[0]));
 }
 
@@ -76,17 +77,13 @@ function RaceFirst(concurrency, left, right) {
 }
 
 function runPair(concurrency, left, right, mode) {
-  return runParallel(2, concurrency, (index) => index === 0 ? MapToAny(left) : MapToAny(right), mode);
+  return runParallel(2, concurrency, (index) => index === 0 ? left : right, mode);
 }
 
 function OrDie(self) {
   return fromProgram(bind(self.program,
     (value) => valueProgram(value),
     (cause) => failureProgram(orDieCause(cause))));
-}
-
-function MapToAny(effect) {
-  return fromProgram(mapProgram(effect.program, (value) => value));
 }
 
 function mapProgram(program, f) {
@@ -130,12 +127,14 @@ function withoutInterruptions(cause) {
 
 function runParallel(count, concurrency, effectAt, mode) {
   return fromProgram(stepProgram((parent) => {
+    const valuesOnly = mode === 'failFast';
     const state = {
       parent,
       effectAt,
       count,
       limit: resolveConcurrency(concurrency.tag === 'inherit' ? inheritedConcurrency(parent) : concurrency),
-      mode,
+      mode: valuesOnly ? 'failFast' : mode,
+      valuesOnly,
       next: 0,
       active: new Map(),
       exits: new Array(count),
@@ -147,7 +146,7 @@ function runParallel(count, concurrency, effectAt, mode) {
       failures: null,
       resume: null,
     };
-    if ((mode === 'firstSuccess' || mode === 'firstCompletion') && count === 0) return wait(state);
+    if ((mode === 'firstSuccess' || mode === 'firstCompletion') && count === 0) return parkOnce(state);
     return pump(state);
   }));
 }
@@ -162,32 +161,67 @@ function inheritedConcurrency(fiber) {
   return Sequential;
 }
 
+// pump matches Effect 4 iterateConcurrent: inline an already-done Effect, run a
+// short child on this turn, and park the parent once. While parked, child
+// observers call pump again and only resume the parent with a final program.
+// Returning null means "stay parked".
 function pump(state) {
   if (state.terminal) {
-    if (state.active.size > 0) return wait(state);
+    if (state.active.size > 0) return state.resume !== null ? null : parkOnce(state);
     return finishTerminal(state);
   }
 
   while (state.active.size < state.limit && state.next < state.count) {
     const index = state.next++;
-    const child = startChild(state.parent, state.effectAt(index));
+    const effect = state.effectAt(index);
+    const program = effect.program;
+    if (program !== null && program !== undefined && program.tag === 'value') {
+      applySuccess(state, index, program.value);
+      if (state.terminal) break;
+      continue;
+    }
+    if (program !== null && program !== undefined && program.tag === 'failure') {
+      applyExit(state, index, Failed(program.cause));
+      if (state.terminal) break;
+      continue;
+    }
+
+    const child = startChildNow(state.parent, effect);
+    if (child.done) {
+      const [exit] = child.exit();
+      applyExit(state, index, exit);
+      if (state.terminal) break;
+      continue;
+    }
+
     state.active.set(child, index);
     child.addObserver(() => completedChild(state, child));
   }
 
-  if (state.active.size > 0) return wait(state);
+  if (state.terminal) {
+    if (state.active.size > 0) return state.resume !== null ? null : parkOnce(state);
+    return finishTerminal(state);
+  }
+  if (state.active.size > 0) return state.resume !== null ? null : parkOnce(state);
   if (state.next < state.count) return pump(state);
-  if (state.mode === 'firstSuccess' && state.winner < 0) return failureProgram(state.failures);
-  return valueProgram({ exits: state.exits, winner: state.winner, winnerExit: state.winnerExit });
+  return finalSuccess(state);
 }
 
-// A combinator waits on its own children, which the machine resolves as they
-// finish, so this is a machine wait rather than a host operation.
-function wait(state) {
+// parkOnce is Effect's single callback park: interrupt cleanup reads the live
+// active set when the parent is interrupted, not a snapshot from the first wait.
+function parkOnce(state) {
   return Suspend((resume) => {
     state.resume = resume;
-    return InterruptAll(...state.active.keys());
+    return interruptActiveCleanup(state);
   }).program;
+}
+
+function interruptActiveCleanup(state) {
+  return fromProgram(stepProgram((parent) => {
+    const fibers = [...state.active.keys()];
+    for (const fiber of fibers) fiber.requestInterrupt(parent.fiberID);
+    return awaitFibers(fibers, null);
+  }));
 }
 
 function completedChild(state, child) {
@@ -195,18 +229,47 @@ function completedChild(state, child) {
   if (index === undefined) return;
   state.active.delete(child);
   const [exit] = child.exit();
+  applyExit(state, index, exit);
+  // Parent still filling the window on its own stack: it will park or finish.
+  if (state.resume === null) return;
+  const result = pump(state);
+  if (result === null) return;
+  const resume = state.resume;
+  state.resume = null;
+  resume(fromProgram(result));
+}
+
+function finalSuccess(state) {
+  if (state.mode === 'firstSuccess' && state.winner < 0) return failureProgram(state.failures);
+  if (state.valuesOnly) return valueProgram(state.exits);
+  return valueProgram({ exits: state.exits, winner: state.winner, winnerExit: state.winnerExit });
+}
+
+function applySuccess(state, index, value) {
+  if (state.valuesOnly) {
+    state.exits[index] = value;
+    return;
+  }
+  applyExit(state, index, Succeeded(value));
+}
+
+function applyExit(state, index, exit) {
+  if (state.valuesOnly) {
+    const [cause, failed] = exit.cause();
+    if (failed) {
+      completeFailFast(state, cause, true);
+      return;
+    }
+    state.exits[index] = exit.value()[0];
+    return;
+  }
   state.exits[index] = exit;
   const [cause, failed] = exit.cause();
-
   switch (state.mode) {
     case 'failFast': completeFailFast(state, cause, failed); break;
     case 'firstSuccess': completeFirstSuccess(state, index, exit, cause, failed); break;
     case 'firstCompletion': completeFirstCompletion(state, index, exit, cause, failed); break;
-  }
-  if (state.resume !== null) {
-    const resume = state.resume;
-    state.resume = null;
-    resume(fromProgram(stepProgram(() => pump(state))));
+    case 'collect': break;
   }
 }
 
@@ -260,6 +323,7 @@ function finishTerminal(state) {
     return failureProgram(combineMaybe(state.terminalCause, state.cleanupCause));
   }
   if (state.cleanupCause !== null) return failureProgram(state.cleanupCause);
+  if (state.valuesOnly) return valueProgram(state.exits);
   return valueProgram({ exits: state.exits, winner: state.winner, winnerExit: state.winnerExit });
 }
 

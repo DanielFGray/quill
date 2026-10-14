@@ -30,6 +30,27 @@ import {
 } from './index.js';
 import { invalid, value, cause, mustExit } from './fixture.js';
 
+test('forEach of Succeed completes without forking or parking', async () => {
+  const values = value(assert, await Run(ForEach(Bounded(2), [1, 2, 3, 4], (n) => Succeed(n * 10))));
+  assert.deepEqual(values, [10, 20, 30, 40]);
+});
+
+test('forEach of a sync FlatMap chain completes on this turn', async () => {
+  const values = value(assert, await Run(ForEach(Bounded(2), [1, 2, 3], (n) =>
+    FlatMap(Succeed(n), (x) => Succeed(x + 1)))));
+  assert.deepEqual(values, [2, 3, 4]);
+});
+
+test('forEach failFast of a sync Fail never starts later items', async () => {
+  const started = [];
+  const failed = cause(assert, await Run(ForEach(Bounded(4), [0, 1, 2], (item) => {
+    started.push(item);
+    return item === 0 ? Fail(invalid('stop')) : Succeed(item);
+  })));
+  assert.equal(failed.typed()[0].why, 'stop');
+  assert.deepEqual(started, [0]);
+});
+
 test('bounded forEach starts only available work and preserves input order', () => {
   const scheduler = new Scheduler();
   const started = [];

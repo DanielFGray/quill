@@ -77,11 +77,17 @@ class Scheduler {
     this.onIdle = null;
   }
 
+  // spawn builds a fiber that has not been queued or run. Concurrent combinators
+  // attach it to its parent, then run it on this turn (Effect 4 forkUnsafe).
+  spawn(self) {
+    this.nextID++;
+    return new Fiber(this.nextID, self.program, this.host, this);
+  }
+
   // Fork starts a fiber for self. The fiber runs when the scheduler runs, not now,
   // and it is scheduled in the order it was forked.
   Fork(self) {
-    this.nextID++;
-    const fiber = new Fiber(this.nextID, self.program, this.host, this);
+    const fiber = this.spawn(self);
     this.enqueue(fiber);
     return fiber;
   }

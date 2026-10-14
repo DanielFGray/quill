@@ -190,13 +190,14 @@ Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids inte
 
 ## List concurrency
 
-`node --expose-gc bench/concurrency.mjs` compares `ForEach(Bounded(16), ...)` with Effect 4 `Effect.forEach(..., { concurrency: 16 })`. Both process the same 10,000 integers, build one successful effect per item, and check the sum `50,005,000`. Node v26.3.0; five warmups and 15 alternating timed samples per runtime; each row is the median and observed range.
+`node --expose-gc bench/concurrency.mjs` compares `ForEach(Bounded(16), ...)` with Effect 4 `Effect.forEach(..., { concurrency: 16 })`. Both process the same 10,000 integers and check the sum `50,005,000`. Two rows: sync `Succeed` / `Effect.succeed` (Effect's `succeed` is already an Exit, so this row never forks on either side after Quill's sync path), and parked `Adopt(Promise.resolve)` / `Effect.promise` (a real concurrency window). Node v24.5.0; Intel Core i7-8665U; five warmups and 15 alternating timed samples per runtime; each cell is the median and observed range of one run. Three consecutive runs on 2026-10-14 after the single-park parent:
 
-| workload | Quill median ms | Effect 4 median ms |
-|---|---:|---:|
-| forEach, 10,000 effects, Bounded 16 | 16.44 (11.55–20.89) | 1.52 (0.86–2.54) |
+| workload | Quill median ms (three runs) | Effect 4 median ms (three runs) | Quill / Effect (median of medians) |
+|---|---:|---:|---:|
+| sync Succeed, Bounded 16 | 3.57, 3.38, 3.22 | 2.31, 2.53, 2.29 | 1.41× |
+| parked Promise, Bounded 16 | 22.76, 20.62, 24.46 | 24.68, 25.66, 25.32 | 0.90× |
 
-This synthetic workload measures the cost of the new list combinator, not application latency. Quill is about 10.8× slower at the medians, and both ranges are wide. The required benchmark validates the path and exposes a substantial runtime gap; it does not establish performance parity.
+`runParallel` matches Effect 4 `iterateConcurrent` in two layers. A value or failure program is recorded without a child fiber; a short child runs on this turn through `spawn` + `run`. failFast value collection writes the result array directly, as Effect writes `out[index]`. The parent then parks once: child observers call `pump` while the parent stays Suspended, and `resume` fires only with a final program. Interrupt cleanup reads the live active set when the parent is interrupted, instead of rebuilding `InterruptAll` on every wake. Before the sync path, the Succeed row was 16.44 ms against Effect's 1.52 ms (10.8×). After sync inline but before the single-park parent, the parked row was about 2× Effect (~46 ms vs ~23 ms). The Succeed row stays inside the design.md#runtime-performance 1.5× band; the parked row is at parity within run-to-run noise.
 
 ## Flat tagged data
 

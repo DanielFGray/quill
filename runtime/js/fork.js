@@ -92,7 +92,19 @@ function dispatcherFor(scheduler, scope, services) {
 }
 
 function startChild(parent, self, attached = true) {
-  const child = parent.scheduler.Fork(self);
+  return attachChild(parent, parent.scheduler.Fork(self), attached);
+}
+
+// startChildNow attaches, then runs the child on this turn. A sync finish leaves
+// through Fiber.finish before the parent continues; a park waits for wake.
+// Effect 4.0.0 packages/effect/src/internal/effect.ts forkUnsafe.
+function startChildNow(parent, self, attached = true) {
+  const child = attachChild(parent, parent.scheduler.spawn(self), attached);
+  child.run();
+  return child;
+}
+
+function attachChild(parent, child, attached) {
   child.host = parent.host;
   child.provided = [...parent.provided];
   if (attached) {
@@ -118,4 +130,4 @@ function awaitFibers(fibers, except) {
   }
   return wait;
 }
-export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, CurrentDispatcher, awaitFibers, startChild };
+export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, CurrentDispatcher, awaitFibers, startChild, startChildNow };
