@@ -253,7 +253,8 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 					c.refinements[n.Text] = *ex.refinement
 					c.typeParams[c.identities[n.Text]] = ex.typeParams
-					c.env[n.Text] = ex.typ
+					typ, _, _ := c.localizeImportedExport(ex)
+					c.env[n.Text] = typ
 					names = append(names, n.Text)
 					refinedImports[n.Text] = Refinement{Module: target, Text: ex.refinement.text}
 					continue
@@ -265,16 +266,17 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					continue
 				}
 				names = append(names, n.Text)
-				importedBindings = append(importedBindings, Binding{Name: n.Text, Type: ex.typ, Imported: true})
+				typ, qualified, ctor := c.localizeImportedExport(ex)
+				importedBindings = append(importedBindings, Binding{Name: n.Text, Type: typ, Imported: true})
 				c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-				c.env[n.Text] = ex.typ
+				c.env[n.Text] = typ
 				if ex.qualified.Type != nil {
-					c.schemes[n.Text] = ex.qualified
+					c.schemes[n.Text] = qualified
 				}
-				c.monomorphic[n.Text] = containsMutableType(ex.typ)
-				if ex.ctor != nil {
-					c.constructors[n.Text] = *ex.ctor
-					c.typeOwners[ex.ctor.parent] = ex.owner
+				c.monomorphic[n.Text] = containsMutableType(typ)
+				if ctor != nil {
+					c.constructors[n.Text] = *ctor
+					c.typeOwners[ctor.parent] = ex.owner
 				}
 				if ex.typeHead {
 					c.typeParams[c.identities[n.Text]] = ex.typeParams

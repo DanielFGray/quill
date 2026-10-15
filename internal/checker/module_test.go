@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -276,6 +277,50 @@ concrete = Functor.map(id, MkBox{value: 1})
 		if binding.Name == "concrete" && len(binding.Dictionaries) != 0 {
 			t.Fatalf("imported implementation was not resolved: %#v", binding.Dictionaries)
 		}
+	}
+}
+
+// Two uses of one imported Effect-polymorphic library function, at different
+// error rows, in one importer. The producer's exported variables are generalized
+// names; without localization, the first use binds a name the second use reads
+// back, so the second use sees the first use's error row (expected none, found
+// StepFailed).
+func TestImportedEffectPolymorphicLibraryInstantiatesIndependently(t *testing.T) {
+	stdlib, err := os.ReadFile("../../stdlib/concurrency.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := parseModule(t, "concurrency.quill", string(stdlib))
+	app := parseModule(t, "app.quill", `
+import "concurrency.quill" { forEach, race, Unbounded }
+error StepFailed { at: int }
+step : int -> Effect<{}, never, int> = n -> ok(n * 10)
+failing : int -> Effect<{}, (StepFailed), int> = n -> err(StepFailed { at: n })
+mapped = forEach([1, 2, 3], step, { concurrency: Unbounded })
+failed = forEach([0, 1], failing, { concurrency: Unbounded })
+won = race(ok(7), ok(7))
+`)
+	_, diagnostics := CheckAll([]*syntax.File{lib, app})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
+	}
+}
+
+// A constructor's declared parameter is instantiated per use. Renaming it on
+// import leaves the inner Box's parameter unreplaced, so the outer and inner
+// uses share one variable and the nested value fails with int and Box<int>.
+func TestImportedConstructorParameterInstantiatesPerUse(t *testing.T) {
+	lib := parseModule(t, "lib.quill", `
+pub type Box<a> = MkBox{ value: a }
+`)
+	app := parseModule(t, "app.quill", `
+import "lib.quill" { Box, MkBox }
+nested = MkBox{value: MkBox{value: 1}}
+other = MkBox{value: "s"}
+`)
+	_, diagnostics := CheckAll([]*syntax.File{lib, app})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics: %v", diagnostics)
 	}
 }
 
