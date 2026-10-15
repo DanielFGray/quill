@@ -43,7 +43,10 @@ type ForeignBinding struct {
 }
 
 // bindForeignDecl brings one P19d block into scope and returns what emission must
-// know about it.
+// know about it. User declarations call collectForeignTypes before kind inference
+// and bindForeignValues after, so value signatures expand with inferred row
+// parameter kinds already on constructors. Core still binds types and values
+// together here: its constructors' kinds do not depend on the user file.
 //
 // The host is required first, and the members are bound either way. A block naming
 // a host this compiler does not know is a mistake worth one diagnostic, and binding
@@ -62,33 +65,65 @@ type ForeignBinding struct {
 // the parser's constructor pass reads a foreign type head as well, and `Table<a>`
 // in one member and another agree because both are the same claim.
 func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []ForeignBinding {
+	bound := c.collectForeignTypes(decl, origin)
+	return append(bound, c.bindForeignValues(decl, origin)...)
+}
+
+// requireForeignHost reports S21 when the block names a host this compiler does not know.
+func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl) {
 	if decl.Host != jsHost {
 		c.report(decl.HostSpan, decl.Host, "S21: unknown foreign host; "+jsHost+" is the only host", nil, nil)
 	}
+}
+
+// collectForeignTypes records each ForeignType in the block for kind inference.
+// Value members wait for bindForeignValues so their signatures expand after
+// inferParamKinds has marked row parameters on those types.
+func (c *Checker) collectForeignTypes(decl *syntax.ForeignDecl, origin string) []ForeignBinding {
+	c.requireForeignHost(decl)
 	module := decl.Path
 	if decl.Global {
 		module = ""
 	}
 	bound := make([]ForeignBinding, 0, len(decl.Members))
 	for _, member := range decl.Members {
-		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName}
-		switch member.Kind {
-		case syntax.ForeignType:
-			binding.Params = member.Params
-		default:
-			typ := c.expandAliases(member.Type)
-			id := DeclarationID{Module: origin, Name: member.Name}
-			if id != coreErr {
-				c.env[member.Name] = typ
-				c.schemes[member.Name] = types.Qualified{Type: typ}
-			}
-			// The Ref and Map rule a written top-level type already follows: a
-			// member whose type mentions a mutable value shares its variables
-			// rather than being instantiated afresh at each use.
-			c.monomorphic[member.Name] = containsMutableType(typ)
-			c.foreignMembers[member.Name] = binding
-			binding.Type = typ
+		if member.Kind != syntax.ForeignType {
+			continue
 		}
+		bound = append(bound, ForeignBinding{
+			Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module,
+			JSName: member.JSName, Params: member.Params,
+		})
+	}
+	return bound
+}
+
+// bindForeignValues elaborates each value member's written signature into env and
+// schemes. Call after inferParamKinds so expandAliases sees constructor Param.Row
+// flags and NormalizeRowVariables can promote free variables in those slots.
+func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []ForeignBinding {
+	module := decl.Path
+	if decl.Global {
+		module = ""
+	}
+	bound := make([]ForeignBinding, 0, len(decl.Members))
+	for _, member := range decl.Members {
+		if member.Kind == syntax.ForeignType {
+			continue
+		}
+		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName}
+		typ := c.expandAliases(member.Type)
+		id := DeclarationID{Module: origin, Name: member.Name}
+		if id != coreErr {
+			c.env[member.Name] = typ
+			c.schemes[member.Name] = types.Qualified{Type: typ}
+		}
+		// The Ref and Map rule a written top-level type already follows: a
+		// member whose type mentions a mutable value shares its variables
+		// rather than being instantiated afresh at each use.
+		c.monomorphic[member.Name] = containsMutableType(typ)
+		c.foreignMembers[member.Name] = binding
+		binding.Type = typ
 		bound = append(bound, binding)
 	}
 	return bound

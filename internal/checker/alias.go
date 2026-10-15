@@ -11,8 +11,10 @@ import (
 )
 
 // expandAliases replaces every alias application in t by what the alias stands
-// for. A cycle is already reported, and expansion stops at an alias that takes
-// part in one, so the type it returns is the one as written.
+// for, resolves constructors so their inferred Param.Row flags are visible, and
+// normalizes free variables in row slots to row variables. A cycle is already
+// reported, and expansion stops at an alias that takes part in one, so the type
+// it returns is the one as written with kinds made consistent for Instantiation.
 func (c *Checker) expandAliases(t types.Type) types.Type {
 	return types.NormalizeRowVariables(c.expand(t, map[string]bool{}))
 }

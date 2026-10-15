@@ -2622,8 +2622,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.ImportDecl:
 			// CheckAll resolves imports before checking declarations.
 		case *syntax.ForeignDecl:
+			// Type members only: value signatures expand after inferParamKinds so
+			// inferred row parameter kinds govern Instantiation (design.md#protocols).
 			if !c.isCoreDecl(d) {
-				c.foreign = append(c.foreign, c.bindForeignDecl(d, origin)...)
+				c.foreign = append(c.foreign, c.collectForeignTypes(d, origin)...)
 			}
 		case *syntax.ProtocolDecl:
 			c.protocols[c.identities[d.Name]] = c.prepareProtocol(d)
@@ -2633,6 +2635,13 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.inferParamKinds(file.Declarations)
+	for _, d := range file.Declarations {
+		fd, ok := d.(*syntax.ForeignDecl)
+		if !ok || c.isCoreDecl(fd) {
+			continue
+		}
+		c.foreign = append(c.foreign, c.bindForeignValues(fd, c.declarationOrigin(fd))...)
+	}
 	c.checkAliasCycles()
 	for name, signature := range c.signatures {
 		c.signatures[name] = c.expandAliases(signature)

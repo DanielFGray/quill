@@ -701,19 +701,35 @@ func walkType(t Type, visit func(Type)) {
 	walk(t)
 }
 
-// NormalizeRowVariables returns t with every type variable that also appears as
-// a row variable elsewhere in t rewritten to a row variable. A name used as a
-// row is a row everywhere (design.md#protocols): the parser reads a declared
-// constructor's argument as a plain variable before its kind is known, so the
-// same name can reach the checker once as Var (in `Fiber<e, a>`) and once as
-// RowVar (in Effect's E slot). This pass makes the two spellings one variable,
-// so the unifier sees one kind per name. It preserves node sharing, and returns
-// t unchanged when no row variable is present.
+// NormalizeRowVariables returns t with every type variable that stands for a row
+// rewritten as a row variable. A name used as a row is a row everywhere
+// (design.md#protocols). The parser reads a declared constructor's argument as a
+// plain variable before its kind is known, so the same name can reach the
+// checker once as Var (in `Fiber<e, a>` or `Deferred<e, a>`) and once as RowVar
+// (in Effect's E slot), or only as Var in a constructor argument whose parameter
+// is already known to be a row. This pass makes those spellings one variable, so
+// Instantiation freshes a row. It preserves node sharing, and returns t unchanged
+// when no row name is present.
 func NormalizeRowVariables(t Type) Type {
 	rows := map[string]RowVar{}
 	walkType(t, func(n Type) {
-		if v, ok := n.(RowVar); ok {
-			rows[v.Name] = v
+		switch n := n.(type) {
+		case RowVar:
+			rows[n.Name] = n
+		case Apply:
+			for i, arg := range n.Args {
+				if i >= len(n.Con.Params) || !n.Con.Params[i].Row {
+					continue
+				}
+				switch a := arg.(type) {
+				case RowVar:
+					rows[a.Name] = a
+				case Var:
+					if _, found := rows[a.Name]; !found {
+						rows[a.Name] = RowVar{Name: a.Name, Level: a.Level}
+					}
+				}
+			}
 		}
 	})
 	if len(rows) == 0 {

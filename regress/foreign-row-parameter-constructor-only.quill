@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: foreign-row-parameter-constructor-only
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A foreign type's row parameter is established by one member (await places e in Effect's E) while allocate and complete mention e only inside Deferred<e, a> with never on Effect's E. Instantiation still freshes e as a row, so the three members unify without a phantom error row. design.md#protocols.
+import foreign js global {
+  type Deferred<e, a>,
+  effect MakeDeferred : Effect<{}, never, Deferred<e, a>>,
+  effect deferredAwait : Deferred<e, a> -> Effect<r, e, a>,
+  effect deferredSucceed : (Deferred<e, a>, a) -> Effect<r, never, bool>
+}
+main = do {
+  d <- MakeDeferred,
+  done <- deferredSucceed(d, 7),
+  n <- deferredAwait(d),
+  ok(n)
+}

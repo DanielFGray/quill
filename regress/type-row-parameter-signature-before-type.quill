@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: type-row-parameter-signature-before-type
+-- outcome: ACCEPTED
+-- feature: inferred-kinds
+-- role: must-compile
+-- note: Written signatures and an alias appear before the type declarations that establish e as a row. Expansion after kind inference still promotes e in Box<e, a> / Cell<e, a> so Instantiation agrees. Distinct risk: store-then-expand ordering across alias and forward type references.
+make : Effect<{}, never, Box<e, a>>
+awaitCell : Box<e, a> -> Effect<{}, e, a>
+alias Box<e, a> = Cell<e, a>
+type Cell<e, a> = C { await: Effect<{}, e, a> }
+make = ok(C { await: ok(1) })
+awaitCell = (c) -> match c { C { await: action } -> action }
+main = do {
+  c <- make,
+  n <- awaitCell(c),
+  ok(n)
+}

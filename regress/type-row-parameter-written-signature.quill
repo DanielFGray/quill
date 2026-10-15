@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: type-row-parameter-written-signature
+-- outcome: ACCEPTED
+-- feature: inferred-kinds
+-- role: must-compile
+-- note: A Quill type's row parameter is known from its constructor body; written value signatures that mention e only in Cell<e, a> (not also in Effect's E) still instantiate e as a row when make and awaitCell are used together. Distinct from foreign-row-parameter-constructor-only: the ValueDecl / TypeSig path, not foreign member schemes.
+type Cell<e, a> = C { await: Effect<{}, e, a> }
+make : Effect<{}, never, Cell<e, a>>
+awaitCell : Cell<e, a> -> Effect<{}, e, a>
+make = ok(C { await: ok(1) })
+awaitCell = (c) -> match c { C { await: action } -> action }
+main = do {
+  c <- make,
+  n <- awaitCell(c),
+  ok(n)
+}
