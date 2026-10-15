@@ -15,12 +15,14 @@ import {
   InterruptCause,
   Run,
   Scheduler,
+  Sequential,
   Bounded,
   Unbounded,
   Inherit,
   WithConcurrency,
   ForEach,
   ForEachResults,
+  All,
   AllResults,
   ZipWith,
   Race,
@@ -97,6 +99,16 @@ test('forEach failure interrupts started siblings and skips unstarted items', ()
   assert.equal(failed.reasons()[1].defect, 'cleanup');
   assert.equal(interrupted, 1);
   assert.deepEqual(started, [0, 1]);
+});
+
+test('All preserves record labels including reserved names and empty records', async () => {
+  const values = value(assert, await Run(All(Unbounded, {
+    user: Succeed(1),
+    constructor: Succeed('ok'),
+    length: Succeed(true),
+  })));
+  assert.deepEqual(values, { user: 1, constructor: 'ok', length: true });
+  assert.deepEqual(value(assert, await Run(All(Sequential, {}))), {});
 });
 
 test('result mode collects each success, typed failure, defect and interruption', async () => {
@@ -180,6 +192,42 @@ test('a forked forEach inherits its parent concurrency default', () => {
   done.get(10)(Succeed(10));
   scheduler.Run();
   assert.deepEqual(value(assert, mustExit(assert, fiber)), [[10, 20]]);
+});
+
+// Direct Quill ADT shapes (_tag + constructor names) are accepted. This does
+// not claim a concurrency window; parked scheduling tests own that.
+test('direct Quill-shaped concurrency tags are accepted', async () => {
+  const values = value(assert, await Run(ForEach(
+    { _tag: 'Bounded', limit: 2 },
+    [1, 2, 3],
+    (n) => Succeed(n * 10),
+  )));
+  assert.deepEqual(values, [10, 20, 30]);
+  assert.deepEqual(
+    value(assert, await Run(ForEach({ _tag: 'Sequential' }, [4], (n) => Succeed(n)))),
+    [4],
+  );
+  assert.deepEqual(
+    value(assert, await Run(ForEach({ _tag: 'Unbounded' }, [5, 6], (n) => Succeed(n)))),
+    [5, 6],
+  );
+});
+
+test('malformed Bounded limit fails instead of hanging', async () => {
+  const zero = cause(assert, await Run(ForEach({ _tag: 'Bounded', limit: 0 }, [1], (n) => Succeed(n))));
+  assert.equal(zero.isDefect(), true);
+  assert.match(String(zero.defect()[0]), /positive integer limit/);
+  const negative = cause(assert, await Run(ForEach({ _tag: 'Bounded', limit: -2 }, [1], (n) => Succeed(n))));
+  assert.match(String(negative.defect()[0]), /positive integer limit/);
+  assert.throws(() => Bounded(0), { name: 'RangeError', message: /positive integer limit/ });
+});
+
+test('unknown concurrency tag fails instead of becoming sequential', async () => {
+  const legacy = cause(assert, await Run(ForEach({ _tag: 'sequential' }, [1], (n) => Succeed(n))));
+  assert.equal(legacy.isDefect(), true);
+  assert.match(String(legacy.defect()[0]), /unknown concurrency policy/);
+  const wrongField = cause(assert, await Run(ForEach({ tag: 'Sequential' }, [1], (n) => Succeed(n))));
+  assert.match(String(wrongField.defect()[0]), /unknown concurrency policy/);
 });
 
 test('race starts both sides and cancels a queued loser during startup', async () => {

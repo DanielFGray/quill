@@ -131,7 +131,7 @@ func assertDictionaryArgument(t *testing.T, source DictionaryArgument) {
 		for _, argument := range source.Arguments {
 			assertDictionaryArgument(t, argument)
 		}
-	case ImplementationDictionary, ParameterDictionary, ProjectionDictionary:
+	case ImplementationDictionary, ParameterDictionary, ProjectionDictionary, GatherRecordDictionary:
 	default:
 		t.Fatalf("unhandled dictionary argument %T", source)
 	}

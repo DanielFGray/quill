@@ -3,25 +3,34 @@ import { Suspend, fromProgram, stepProgram, valueProgram, failureProgram, bind }
 import { awaitFibers, startChildNow } from './fork.js';
 import { Provide } from './scope.js';
 
-const Sequential = Object.freeze({ tag: 'sequential' });
-const Unbounded = Object.freeze({ tag: 'unbounded' });
-const Inherit = Object.freeze({ tag: 'inherit' });
+// Concurrency values share Quill's emitted ADT shape: { _tag, ...fields } with
+// constructor names Sequential | Bounded | Unbounded | Inherit (design.md#concurrency-argument).
+const Sequential = Object.freeze({ _tag: 'Sequential' });
+const Unbounded = Object.freeze({ _tag: 'Unbounded' });
+const Inherit = Object.freeze({ _tag: 'Inherit' });
 const ConcurrencyKey = Symbol('Concurrency');
 
-function Bounded(limit) {
+function positiveBoundedLimit(limit) {
   if (!Number.isSafeInteger(limit) || limit <= 0) {
     throw new RangeError('bounded concurrency requires a positive integer limit');
   }
-  return Object.freeze({ tag: 'bounded', limit });
+  return limit;
+}
+
+function Bounded(limit) {
+  return Object.freeze({ _tag: 'Bounded', limit: positiveBoundedLimit(limit) });
 }
 
 function resolveConcurrency(concurrency) {
-  switch (concurrency.tag) {
-    case 'sequential': return 1;
-    case 'bounded': return concurrency.limit;
-    case 'unbounded': return Number.POSITIVE_INFINITY;
-    case 'inherit': return 1;
-    default: return 1;
+  switch (concurrency && concurrency._tag) {
+    case 'Sequential': return 1;
+    case 'Bounded': return positiveBoundedLimit(concurrency.limit);
+    case 'Unbounded': return Number.POSITIVE_INFINITY;
+    case 'Inherit': return 1;
+    default:
+      throw new RangeError(
+        `unknown concurrency policy: ${concurrency && concurrency._tag}`,
+      );
   }
 }
 
@@ -38,7 +47,25 @@ function ForEachResults(concurrency, items, f) {
 }
 
 function All(concurrency, effects) {
-  return collectValues(concurrency, effects.length, (index) => effects[index]);
+  if (Array.isArray(effects)) {
+    return collectValues(concurrency, effects.length, (index) => effects[index]);
+  }
+  // Closed Quill records are plain objects; preserve source labels including
+  // reserved JavaScript property names (design.md#all-over-records).
+  const keys = Object.keys(effects);
+  if (keys.length === 0) {
+    return fromProgram(valueProgram({}));
+  }
+  return fromProgram(mapProgram(
+    collectValues(concurrency, keys.length, (index) => effects[keys[index]]).program,
+    (values) => {
+      const out = {};
+      for (let index = 0; index < keys.length; index++) {
+        out[keys[index]] = values[index];
+      }
+      return out;
+    },
+  ));
 }
 
 function AllResults(concurrency, effects) {
@@ -132,7 +159,7 @@ function runParallel(count, concurrency, effectAt, mode) {
       parent,
       effectAt,
       count,
-      limit: resolveConcurrency(concurrency.tag === 'inherit' ? inheritedConcurrency(parent) : concurrency),
+      limit: resolveConcurrency(concurrency._tag === 'Inherit' ? inheritedConcurrency(parent) : concurrency),
       mode: valuesOnly ? 'failFast' : mode,
       valuesOnly,
       next: 0,
@@ -156,7 +183,7 @@ function runParallel(count, concurrency, effectAt, mode) {
 function inheritedConcurrency(fiber) {
   for (let index = fiber.provided.length - 1; index >= 0; index--) {
     const entry = fiber.provided[index];
-    if (entry.key === ConcurrencyKey && entry.value.tag !== 'inherit') return entry.value;
+    if (entry.key === ConcurrencyKey && entry.value._tag !== 'Inherit') return entry.value;
   }
   return Sequential;
 }

@@ -1,0 +1,36 @@
+-- Concurrent combinators over the native scheduler. Concurrency values are the
+-- ordinary Quill constructors; the runtime reads that same _tag representation.
+pub type Concurrency =
+  | Sequential
+  | Bounded { limit: int }
+  | Unbounded
+  | Inherit
+
+import foreign js "quill/runtime" {
+  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>,
+  effect Race : (Concurrency, Effect<r, e, a>, Effect<r, e, a>) -> Effect<r, e, a>,
+  effect WithConcurrency : (Concurrency, Effect<r, e, a>) -> Effect<r, e, a>
+}
+
+-- Options stay explicit: omitted fields are unfinished work (design.md#field-defaults).
+pub forEach : (Array<a>, (a -> Effect<r, e, b>), { concurrency: Concurrency }) -> Effect<r, e, Array<b>>
+forEach = (items, f, options) ->
+  ForEach(options.concurrency, items, (item, index) -> f(item))
+
+-- Race always races both sides under Unbounded (design.md#race).
+pub race : (Effect<r, e, a>, Effect<r, e, a>) -> Effect<r, e, a>
+race = (left, right) -> Race(Unbounded, left, right)
+
+-- Fiber-scoped concurrency for Inherit (design.md#concurrency-argument).
+pub withConcurrency : (Concurrency, Effect<r, e, a>) -> Effect<r, e, a>
+withConcurrency = (concurrency, self) -> WithConcurrency(concurrency, self)
+
+-- Heterogeneous record all through core Gather evidence (design.md#all-over-records).
+pub all : (Gather<input, output>) => (input, { concurrency: Concurrency }) -> output
+all = (effects, options) ->
+  withConcurrency(options.concurrency, Gather.gather(effects))
+
+-- Homogeneous array helper; distinct from record all.
+pub allArray : (Array<Effect<r, e, a>>, { concurrency: Concurrency }) -> Effect<r, e, Array<a>>
+allArray = (effects, options) ->
+  forEach(effects, (effect) -> effect, options)

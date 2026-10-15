@@ -44,10 +44,16 @@ type ProjectionDictionary struct {
 	Path  []DeclarationID
 }
 
+// GatherRecordDictionary is compiler-owned evidence for core Gather over a
+// closed record of Effects. Emission calls native All(Inherit, record); no
+// forged implementation key or nominal Record type is involved.
+type GatherRecordDictionary struct{}
+
 func (ImplementationDictionary) dictionaryArgument()        {}
 func (AppliedImplementationDictionary) dictionaryArgument() {}
 func (ParameterDictionary) dictionaryArgument()             {}
 func (ProjectionDictionary) dictionaryArgument()            {}
+func (GatherRecordDictionary) dictionaryArgument()          {}
 
 func (e *ExprInfo) Info() *ExprInfo { return e }
 
@@ -100,6 +106,7 @@ var (
 	CoreStringDeclarationID = DeclarationID{Module: coreModule, Name: "String"}
 	CoreIntDeclarationID    = DeclarationID{Module: coreModule, Name: "Int"}
 	CoreOrdDeclarationID    = DeclarationID{Module: coreModule, Name: "Ord"}
+	CoreGatherDeclarationID = DeclarationID{Module: coreModule, Name: "Gather"}
 	CoreAddDeclarationID    = DeclarationID{Module: coreModule, Name: "Add"}
 	CoreSubDeclarationID    = DeclarationID{Module: coreModule, Name: "Sub"}
 	CoreMulDeclarationID    = DeclarationID{Module: coreModule, Name: "Mul"}

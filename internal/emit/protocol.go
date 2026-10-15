@@ -130,6 +130,8 @@ func dictionaryProtocol(source checker.DictionaryArgument, context []types.Predi
 		if len(source.Path) > 0 {
 			return source.Path[len(source.Path)-1], true
 		}
+	case checker.GatherRecordDictionary:
+		return checker.CoreGatherDeclarationID, true
 	}
 	return checker.DeclarationID{}, false
 }
@@ -168,6 +170,10 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 			value += ".super[" + strconv.Quote(protocol.String()) + "]"
 		}
 		return value
+	case checker.GatherRecordDictionary:
+		// Compiler-owned evidence: native All under Inherit reconstructs record
+		// labels from the input object (design.md#all-over-records).
+		return "({ gather: (effects) => " + e.use("All") + "(" + e.use("Inherit") + ", effects) })"
 	default:
 		refuse("unknown checked dictionary argument")
 		return ""

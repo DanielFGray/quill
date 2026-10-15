@@ -18,10 +18,16 @@ import (
 // checkable: the checker refuses any declaration that would need a conversion
 // this file does not have.
 
+// runtimeForeignModule is the canonical foreign specifier for the compiler's
+// configured runtime. Emission resolves it to the emitter's runtime path before
+// import keys are built, so stdlib and core share one module (design.md#import-javascript).
+const runtimeForeignModule = "quill/runtime"
+
 // foreignImport is one import clause an emitted module needs. Module is the
-// specifier as the declaration wrote it, Default says the clause binds the
-// module's default export, and JSName is the export's name on the other side.
-// One clause binds one local, so two Quill members naming one export share it.
+// resolved JavaScript specifier (quill/runtime already rewritten to the
+// configured runtime path), Default says the clause binds the module's default
+// export, and JSName is the export's name on the other side. One clause binds
+// one local, so two Quill members naming one export share it.
 type foreignImport struct {
 	Module  string
 	Default bool
@@ -233,13 +239,22 @@ func (e *emitter) foreignReference(binding checker.ForeignBinding) string {
 	return e.foreignLocal(binding)
 }
 
+// resolveForeignModule maps the canonical runtime foreign specifier to the
+// emitter's configured runtime path. Every other module string is unchanged.
+func (e *emitter) resolveForeignModule(module string) string {
+	if module == runtimeForeignModule {
+		return e.runtime
+	}
+	return module
+}
+
 // foreignLocal names a module member in the emitted module's scope, and records
 // the import that binds it. The local is the member's own name where that name
 // is free, and a fresh one where it is not, which is the emitter's temp scheme
 // used for a name it cannot have.
 func (e *emitter) foreignLocal(binding checker.ForeignBinding) string {
 	imp := foreignImport{
-		Module:  binding.Module,
+		Module:  e.resolveForeignModule(binding.Module),
 		Default: binding.Kind == syntax.ForeignDefault,
 		JSName:  memberName(binding),
 	}

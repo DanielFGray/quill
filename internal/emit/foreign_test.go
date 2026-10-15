@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 )
 
@@ -254,6 +255,184 @@ process.stdout.write(JSON.stringify(value));`
 	// Record field order follows the emitter's sort of the result record labels.
 	if got, want := strings.TrimSpace(out), `{"failed":[0],"summed":[10,21],"through":[1,3]}`; got != want {
 		t.Errorf("main settled on %s, want %s\nmodule:\n%s", got, want, src)
+	}
+}
+
+// quill/runtime resolves to the emitter's configured runtime path. The
+// configured module counts ForEach calls so selection is observable at run
+// time; an unrelated foreign fixture still contributes to the result.
+func TestCanonicalRuntimeForeignModuleUsesConfiguredPath(t *testing.T) {
+	realRuntime := absRuntime(t)
+	configuredDir := filepath.Join(t.TempDir(), "configured-runtime")
+	if err := os.MkdirAll(configuredDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configured := filepath.Join(configuredDir, "index.js")
+	if err := os.WriteFile(filepath.Join(configuredDir, "package.json"), []byte(`{"type":"module"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realPath := strconv.Quote(filepath.ToSlash(realRuntime))
+	configuredSource := `export * from ` + realPath + `;
+import { ForEach as realForEach } from ` + realPath + `;
+let forEachCalls = 0;
+export function ForEach(concurrency, items, f) {
+  forEachCalls += 1;
+  return realForEach(concurrency, items, f);
+}
+export function configuredForEachCalls() {
+  return forEachCalls;
+}
+`
+	if err := os.WriteFile(configured, []byte(configuredSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Emission also imports emitter.js beside the configured runtime path.
+	realEmitter := filepath.Join(filepath.Dir(realRuntime), "emitter.js")
+	emitterReexport := "export * from " + strconv.Quote(filepath.ToSlash(realEmitter)) + ";\n"
+	if err := os.WriteFile(filepath.Join(configuredDir, "emitter.js"), []byte(emitterReexport), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source := `
+error StepFailed { at: int }
+import foreign js "quill/runtime" {
+  type Concurrency,
+  Sequential : Concurrency,
+  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
+}
+import foreign js "./foreign-fixture.mjs" {
+  add : (int, int) -> int
+}
+step : (int, int) -> Effect<{}, never, int> = (item, index) -> ok(item + index)
+failing : (int, int) -> Effect<{}, (StepFailed), int> = (item, index) -> err(StepFailed { at: index })
+main = do {
+  summed <- ForEach(Sequential, [10, 20], step),
+  failed <- match ForEach(Sequential, [9], failing) {
+    StepFailed { at: at } -> ok([at])
+  },
+  ok({ summed, failed, mixed: add(2, 3) })
+}
+`
+	program := checkSource(t, "canonical-runtime-foreign.quill", source)
+	src := Emit(program, configured)
+	outDir := foreignDir(t, src)
+	runner := `import { $run } from "./program.mjs";
+import { configuredForEachCalls } from ` + strconv.Quote(filepath.ToSlash(configured)) + `;
+const exit = await $run();
+const [value, ok] = exit.value();
+if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
+process.stdout.write(JSON.stringify({ value, forEachCalls: configuredForEachCalls() }));`
+	if err := os.WriteFile(filepath.Join(outDir, "run.mjs"), []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runNode(t, outDir)
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
+	}
+	var got struct {
+		Value struct {
+			Failed []int `json:"failed"`
+			Mixed  int   `json:"mixed"`
+			Summed []int `json:"summed"`
+		} `json:"value"`
+		ForEachCalls int `json:"forEachCalls"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
+	}
+	if got.ForEachCalls != 2 {
+		t.Fatalf("configured ForEach was called %d times, want 2 (module selection)", got.ForEachCalls)
+	}
+	if got.Value.Mixed != 5 || len(got.Value.Summed) != 2 || got.Value.Summed[0] != 10 || got.Value.Summed[1] != 21 {
+		t.Fatalf("value = %+v, want summed [10,21] and mixed 5 from the fixture add", got.Value)
+	}
+	if len(got.Value.Failed) != 1 || got.Value.Failed[0] != 0 {
+		t.Fatalf("failed = %v, want [0]", got.Value.Failed)
+	}
+}
+
+// An imported function and its stored alias instantiate independently, including
+// their failure rows. Execution also proves the imported race stays independent.
+func TestStdlibConcurrencyForEachAndRace(t *testing.T) {
+	stdlib, err := filepath.Abs("../../stdlib/concurrency.quill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(t.TempDir(), "probe.quill")
+	source := `
+import ` + strconv.Quote(stdlib) + ` { forEach, race, Bounded, Unbounded }
+error StepFailed { at: int }
+step : int -> Effect<{}, never, int> = n -> ok(n * 10)
+failing : int -> Effect<{}, (StepFailed), int> = n -> err(StepFailed { at: n })
+stored = forEach
+main = do {
+  mapped <- forEach([1, 2, 3], step, { concurrency: Bounded { limit: 2 } }),
+  failed <- match stored([0, 1], failing, { concurrency: Unbounded }) {
+    StepFailed { at: at } -> ok(at)
+  },
+  won <- race(ok(7), ok(7)),
+  ok({ mapped, failed, won })
+}
+`
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err := modulepath.Load(entry)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	programs, diagnostics := checker.CheckAll(files)
+	if len(diagnostics) != 0 {
+		var messages []string
+		for _, diagnostic := range diagnostics {
+			messages = append(messages, diagnostic.Error())
+		}
+		t.Fatalf("check:\n%s", strings.Join(messages, "\n"))
+	}
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		names = append(names, file.Name)
+	}
+	outputNames, err := modulepath.OutputNames(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outDir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		program := programs[file.Name]
+		if program == nil {
+			continue
+		}
+		relative := modulepath.Stem(outputNames[file.Name]) + ".js"
+		path := filepath.Join(outDir, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(Emit(program, runtime)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probeJS := filepath.ToSlash(modulepath.Stem(outputNames[entry]) + ".js")
+	runner := `import { $run } from ` + strconv.Quote("./"+probeJS) + `;
+const exit = await $run();
+const [value, ok] = exit.value();
+if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
+process.stdout.write(JSON.stringify(value));`
+	if err := os.WriteFile(filepath.Join(outDir, "run.mjs"), []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runNode(t, outDir)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if got, want := strings.TrimSpace(out), `{"failed":0,"mapped":[10,20,30],"won":7}`; got != want {
+		t.Errorf("main settled on %s, want %s", got, want)
 	}
 }
 

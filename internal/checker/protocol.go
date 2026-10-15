@@ -331,6 +331,19 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 		}
 		var unresolved []types.Predicate
 		for _, predicate := range predicates {
+			if predicateID(predicate) == CoreGatherDeclarationID {
+				reduced, failed, fault := c.reduceGather(predicate)
+				if failed != nil {
+					message := "protocol: no implementation for " + constraintKey(*failed)
+					if fault != "" {
+						message = fault
+					}
+					c.report(span, failed.Protocol, message, nil, nil)
+				} else {
+					unresolved = append(unresolved, reduced...)
+				}
+				continue
+			}
 			reduced, failed := c.reducePredicate(predicate)
 			if failed != nil {
 				c.report(span, failed.Protocol, "protocol: no implementation for "+constraintKey(*failed), nil, nil)
@@ -360,6 +373,9 @@ func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Pred
 		if path, ok := c.superclassPath(assumption, wanted, nil); ok {
 			return ProjectionDictionary{Index: index, Path: path}
 		}
+	}
+	if dictionary := c.gatherDictionary(wanted); dictionary != nil {
+		return dictionary
 	}
 	implementation, context, found := c.implementationFor(wanted)
 	if found {

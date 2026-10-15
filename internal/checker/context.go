@@ -89,6 +89,10 @@ func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
 // selects a variable from the head, removing that head's constructor.
 func (c *Checker) reducePredicate(predicate types.Predicate) ([]types.Predicate, *types.Predicate) {
 	predicate = resolvePredicate(c.u, predicate)
+	if predicateID(predicate) == CoreGatherDeclarationID {
+		reduced, failed, _ := c.reduceGather(predicate)
+		return reduced, failed
+	}
 	if len(predicate.Args) == 0 {
 		return nil, &predicate
 	}

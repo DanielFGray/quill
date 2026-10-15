@@ -119,6 +119,12 @@ protocol Neg<a> { neg: a -> a }
 -- with one operator. At string it emits `a + b` (design.md#operator-protocols).
 protocol Append<a> { append: (a, a) -> a }
 
+-- Heterogeneous record all: input is a closed record of Effects and output is
+-- the Effect of their values with merged R/E (design.md#all-over-records).
+protocol Gather<input, output> | input -> output {
+  gather: input -> output
+}
+
 implement Add<int, int, int> {
   add = (left, right) -> left + right
 }
