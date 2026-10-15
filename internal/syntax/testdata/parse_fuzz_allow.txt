@@ -16,12 +16,8 @@
 # current. Re-pin this list only when the sampling itself changes, and review
 # each new key.
 #
-# An expected-token diagnostic is reported at the end of the previous token when the
-# found token starts a later line. What remains is an edit after which the parser
-# can still read the following lines as the contents of the construct it left open
-# (an inserted opening delimiter, or a deleted number that leaves an operator
-# waiting), so the first token that cannot continue it is several lines away.
-# Only a recovery that guesses where the construct should have ended would move
-# these, and that guess belongs in the parser.
+# An inserted ( whose next construct starts a later line is named at the ( when no
+# ) follows it. A ) that closes an outer list counts as its closer, so the opener is
+# not named and the diagnostic stays at the later construct. The parser sees the
+# same tokens in both cases, so the pin records this miss.
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
-../../program/file_fanout/fanout.quill insert "(" -> (P41 Args) #0

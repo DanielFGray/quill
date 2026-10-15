@@ -2003,7 +2003,8 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 // adds it (readPostfix), and the pipe must see the list as empty so `x |> id()`
 // is id(x), not id(x, ()) (design.md#pipe).
 func (p *parser) readArguments() ([]Expr, int, Token, *Diagnostic) {
-	p.take() // (
+	openAt := p.pos
+	open := p.take() // (
 	var args []Expr
 	hole := -1
 	var holeToken Token
@@ -2030,6 +2031,15 @@ func (p *parser) readArguments() ([]Expr, int, Token, *Diagnostic) {
 		}
 	}
 	if _, err := p.expect(RParen, "P41 Args"); err != nil {
+		// A list whose next token starts a later line, with no matching ) after the (,
+		// was never closed, so the diagnostic also names the (. Both conditions are
+		// needed: a missing comma in a closed list fails mid-line, and a construct the
+		// parser reached after a stray ( can be closed by a ) that belonged to an outer
+		// list. The primary location stays at the previous token, which the
+		// line-break rule in expect chooses.
+		if startsLine(p.tokens, p.pos) && p.token().Span.Start.Line > open.Span.Start.Line && !closesAfter(p.tokens, openAt) {
+			err.Related = relatedAt(p.source, open, "this ( is never closed")
+		}
 		return nil, 0, holeToken, err
 	}
 	return args, hole, holeToken, nil
@@ -2779,6 +2789,19 @@ func (p *parser) recover(anchor, start int) {
 // startsLine reports whether token i is the first token on its line.
 func startsLine(tokens []Token, i int) bool {
 	return i == 0 || tokens[i-1].Span.End.Line < tokens[i].Span.Start.Line
+}
+
+// closesAfter reports whether the opener at tokens[open] has a matching closer. The
+// first point where the depth returns to zero is that closer, since brackets nest.
+func closesAfter(tokens []Token, open int) bool {
+	depth := 0
+	for _, tok := range tokens[open:] {
+		depth = bracketDepth(depth, tok.Kind)
+		if depth == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // bracketDepth is the open-bracket depth after a token of kind. An unmatched

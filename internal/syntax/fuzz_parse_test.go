@@ -27,7 +27,8 @@ import (
 // TestParserEditLocalization is the bounded seeded loop the normal test runs. It
 // applies one-token edits (delete, insert, swap) to valid files and asserts the
 // fourth invariant: the parse either stays valid (no diagnostics) or yields a
-// diagnostic within two lines of the edit. A diagnostic farther away is a
+// diagnostic near the edit. A diagnostic is near when its primary token or its
+// Related token is within two lines of the edit; one with neither in range is a
 // localization finding. Known findings are pinned in
 // testdata/parse_fuzz_allow.txt by construct: file, operation, edited token
 // text and diagnostic production, plus an occurrence index among identical
@@ -123,14 +124,32 @@ func loadCorpus(tb testing.TB) []corpusFile {
 	return out
 }
 
-// spanInside reports whether a diagnostic's token span is a valid half-open
-// interval inside [0, len]. A span whose End precedes its Start fails, which is
-// what the vacuity experiment below plants.
+// spanInside reports whether a diagnostic's primary and related token spans are
+// valid half-open intervals inside [0, len]. A span whose End precedes its Start
+// fails, which is what the vacuity experiment below plants.
 func spanInside(d syntax.Diagnostic, sourceLen int) bool {
-	s := d.Token.Span
-	return s.Start.Offset >= 0 && s.Start.Offset <= sourceLen &&
-		s.End.Offset >= 0 && s.End.Offset <= sourceLen &&
-		s.Start.Offset <= s.End.Offset
+	spans := []syntax.Span{d.Token.Span}
+	if d.Related != nil {
+		spans = append(spans, d.Related.Token.Span)
+	}
+	for _, s := range spans {
+		if s.Start.Offset < 0 || s.Start.Offset > sourceLen ||
+			s.End.Offset < 0 || s.End.Offset > sourceLen ||
+			s.Start.Offset > s.End.Offset {
+			return false
+		}
+	}
+	return true
+}
+
+// nearEdit reports whether a diagnostic's primary token or its Related token is
+// within two lines of an edit that touches lines [lo, hi].
+func nearEdit(d syntax.Diagnostic, lo, hi int) bool {
+	inWindow := func(t syntax.Token) bool {
+		line := t.Span.Start.Line
+		return line >= lo-2 && line <= hi+2
+	}
+	return inWindow(d.Token) || (d.Related != nil && inWindow(d.Related.Token))
 }
 
 // parseGuarded runs Parse in a goroutine so a panic or a hang is caught rather
@@ -327,7 +346,7 @@ func sampleEdits(tb testing.TB, corpus []corpusFile) ([]farCase, editStats) {
 	var stats editStats
 	var farCases []farCase
 	// check parses one edited source and records where its diagnostics land: a
-	// diagnostic within two lines of the edit is near, any other is a finding.
+	// diagnostic near the edit (see nearEdit) is near, any other is a finding.
 	check := func(f corpusFile, op string, i int, source string, lo, hi int, edit string) {
 		stats.sampled++
 		diags, panicked, hung := parseGuarded(f.name, source)
@@ -347,8 +366,7 @@ func sampleEdits(tb testing.TB, corpus []corpusFile) ([]farCase, editStats) {
 			return
 		}
 		for _, d := range diags {
-			line := d.Token.Span.Start.Line
-			if line >= lo-2 && line <= hi+2 {
+			if nearEdit(d, lo, hi) {
 				stats.near++
 				continue
 			}

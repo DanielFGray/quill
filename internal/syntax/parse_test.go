@@ -106,6 +106,43 @@ func TestMissingArrayCloserPointsToItsOpenerAcrossBlock(t *testing.T) {
 	}
 }
 
+func TestUnclosedCallArgumentListNamesItsOpener(t *testing.T) {
+	t.Run("opener on an earlier line is named", func(t *testing.T) {
+		_, diagnostics := syntax.Parse("unclosed-call.quill", "f = id(1\ng = 2\n")
+		if len(diagnostics) == 0 {
+			t.Fatal("parse succeeded without the closing parenthesis")
+		}
+		related := diagnostics[0].Related
+		if related == nil {
+			t.Fatal("diagnostic names no related location, want the unclosed (")
+		}
+		if got := related.Token.Span.Start; got.Line != 1 || got.Column != 7 {
+			t.Errorf("related position = %d:%d, want the ( at 1:7", got.Line, got.Column)
+		}
+		if related.Message != "this ( is never closed" {
+			t.Errorf("related message = %q", related.Message)
+		}
+	})
+	t.Run("closer missing on the opener's line has no related location", func(t *testing.T) {
+		_, diagnostics := syntax.Parse("same-line.quill", "f = id(1 2)\n")
+		if len(diagnostics) == 0 {
+			t.Fatal("parse succeeded without the comma")
+		}
+		if related := diagnostics[0].Related; related != nil {
+			t.Errorf("related = %+v, want none when the list stays on one line", *related)
+		}
+	})
+	t.Run("a closed multi-line list with a missing comma has no related location", func(t *testing.T) {
+		_, diagnostics := syntax.Parse("closed-multiline.quill", "f = id(1,\n  2 3)\n")
+		if len(diagnostics) == 0 {
+			t.Fatal("parse succeeded without the comma")
+		}
+		if related := diagnostics[0].Related; related != nil {
+			t.Errorf("related = %+v, want none: the list is closed on line 2", *related)
+		}
+	})
+}
+
 func TestExpectedTokenAfterLineBreakPointsToPreviousTokenEnd(t *testing.T) {
 	for _, test := range []struct {
 		name, source, message string

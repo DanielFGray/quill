@@ -15,6 +15,8 @@ const (
 
 // Diagnostic is one parse or check error, or a recovered panic. Left and Right
 // are the two types a check diagnostic failed to unify; they are empty otherwise.
+// Related is the second place a parse diagnostic is about, such as an unclosed
+// opener; it is nil otherwise.
 //
 // An "internal" diagnostic names no file and carries the zero Span, because a
 // crash is not attributable to one input. Its Message holds the panic value and
@@ -28,9 +30,16 @@ type Diagnostic struct {
 	Message string `json:"message"`
 	Text    string `json:"text"`
 	// Source quotes a core or prelude diagnostic; see checker.Diagnostic.Source.
-	Source string `json:"-"`
-	Left   string `json:"left,omitempty"`
-	Right  string `json:"right,omitempty"`
+	Source  string   `json:"-"`
+	Left    string   `json:"left,omitempty"`
+	Right   string   `json:"right,omitempty"`
+	Related *Related `json:"related,omitempty"`
+}
+
+// Related is a second source location a Diagnostic names, with its own message.
+type Related struct {
+	Span    Span   `json:"span"`
+	Message string `json:"message"`
 }
 
 // Span is a source range. Start is inclusive and End is exclusive.
@@ -55,12 +64,16 @@ func positionOf(p syntax.Position) Position {
 }
 
 func parseDiagnostic(d syntax.Diagnostic) Diagnostic {
-	return Diagnostic{
+	out := Diagnostic{
 		Phase:   PhaseParse,
 		File:    d.File,
 		Span:    spanOf(d.Token.Span),
 		Message: "expected " + d.Production + ": " + d.Message,
 	}
+	if r := d.Related; r != nil {
+		out.Related = &Related{Span: spanOf(r.Token.Span), Message: r.Message}
+	}
+	return out
 }
 
 func checkDiagnostic(d checker.Diagnostic) Diagnostic {
