@@ -24,3 +24,4 @@
 # Only a recovery that guesses where the construct should have ended would move
 # these, and that guess belongs in the parser.
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
+../../program/file_fanout/fanout.quill insert "(" -> (P41 Args) #0

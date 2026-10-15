@@ -2003,7 +2003,7 @@ func (p *parser) readPostfix() (Expr, *Diagnostic) {
 // adds it (readPostfix), and the pipe must see the list as empty so `x |> id()`
 // is id(x), not id(x, ()) (design.md#pipe).
 func (p *parser) readArguments() ([]Expr, int, Token, *Diagnostic) {
-	open := p.take() // (
+	p.take() // (
 	var args []Expr
 	hole := -1
 	var holeToken Token
@@ -2028,13 +2028,6 @@ func (p *parser) readArguments() ([]Expr, int, Token, *Diagnostic) {
 		if !p.match(Comma) || p.token().Kind == RParen {
 			break
 		}
-	}
-	// A list that runs onto a later line without its ) is reported at its (. The
-	// missing ) is only noticed at the next construct, which can be many lines on,
-	// so anchoring there would leave the cause out of the reader's sight.
-	if p.token().Kind != RParen && p.token().Span.Start.Line > open.Span.Start.Line {
-		return nil, 0, holeToken, p.failAt(open, "P41 Args",
-			"this ( is never closed: line "+strconv.Itoa(p.token().Span.Start.Line)+" has no , or ) to end the list")
 	}
 	if _, err := p.expect(RParen, "P41 Args"); err != nil {
 		return nil, 0, holeToken, err
