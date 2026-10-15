@@ -107,11 +107,11 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 	start := p.token()
 	switch start.Kind {
 	case Import:
+		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
+			return p.readForeignDecl(public, pubTok)
+		}
 		if public {
 			return nil, p.fail("P19b ImportDecl", "import cannot be marked pub")
-		}
-		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
-			return p.readForeignDecl()
 		}
 		return p.readImportDecl()
 	case Protocol:
@@ -318,15 +318,17 @@ const (
 // question about the world, not about the shape of a declaration, so the parser
 // reads the name and stops there. The target names a package, so it is not
 // resolved against the filesystem the way P19b's is, and `global` says the
-// members are read from the global object instead of from a package.
-func (p *parser) readForeignDecl() (Decl, *Diagnostic) {
+// members are read from the global object instead of from a package. Public marks
+// the block for export the way it marks any other declaration
+// (design.md#foreign-export).
+func (p *parser) readForeignDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	start := p.take() // import
 	p.pos++           // foreign, checked by the caller
 	host, err := p.expect(LowerName, "P19e ForeignHost")
 	if err != nil {
 		return nil, err
 	}
-	decl := &ForeignDecl{Host: host.Text, HostSpan: host.Span}
+	decl := &ForeignDecl{Public: public, Host: host.Text, HostSpan: host.Span}
 	switch target := p.token(); target.Kind {
 	case StringLit:
 		p.pos++
@@ -349,6 +351,9 @@ func (p *parser) readForeignDecl() (Decl, *Diagnostic) {
 	}
 	decl.Members = members
 	decl.Span = p.span(start)
+	if public {
+		decl.Span.Start = pubTok.Span.Start
+	}
 	return decl, nil
 }
 

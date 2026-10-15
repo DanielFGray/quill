@@ -1,4 +1,4 @@
-import { run, decodeProduct } from './catalog.mjs';
+import { $run, decodeProduct } from './catalog.mjs';
 import { readFileSync } from 'node:fs';
 
 if (process.argv[2] === 'schema') {
@@ -19,7 +19,7 @@ const lines = [];
 const outcome = process.argv[2] === 'fetch-fail'
   ? { _tag: 'FetchFailed', message: 'could not read testdata/unreadable.json' }
   : { _tag: 'Fetched', data: JSON.parse(readFileSync(process.argv[3], 'utf8')) };
-const exit = await run(new Map([
+const exit = await $run(new Map([
   ['source', { fetchJson(url) { return outcome; } }],
   ['out', { printLine(line) { lines.push(line); } }],
 ]));

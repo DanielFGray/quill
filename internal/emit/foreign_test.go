@@ -67,8 +67,8 @@ func TestForeignDefectReachesTheRunAsADefect(t *testing.T) {
 		t.Errorf("a member declaring E never was not emitted on the defect channel:\n%s", src)
 	}
 	dir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
-const exit = await run();
+	runner := `import { $run } from "./program.mjs";
+const exit = await $run();
 const cause = exit.cause()[0];
 if (cause.isFailure()) { console.error("the run failed instead of dying", cause.typed()); process.exit(1); }
 if (!cause.isDefect()) { console.error("the run ended on neither channel"); process.exit(1); }
@@ -108,7 +108,7 @@ func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 func TestForeignValueWithNoParametersIsRead(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-value-no-parameters.quill")
 	assertContains(t, src, `version: version`)
-	assertContains(t, src, `limit: Number.MAX_SAFE_INTEGER`)
+	assertContains(t, src, `limit: globalThis.Number.MAX_SAFE_INTEGER`)
 	// Neither is called, which is the whole of the rule.
 	for _, forbidden := range []string{"version()", "MAX_SAFE_INTEGER()"} {
 		if strings.Contains(src, forbidden) {
@@ -117,7 +117,7 @@ func TestForeignValueWithNoParametersIsRead(t *testing.T) {
 	}
 	// A nullary PERFORMING member is a call inside the thunk, so the read is deferred
 	// with the rest of it.
-	assertContains(t, src, "Perform(() => tick(), false)")
+	assertContains(t, src, "$Perform(() => tick(), false)")
 }
 
 // The defect channel of a nullary performing member is reachable, which is what
@@ -131,10 +131,10 @@ import foreign js "./foreign-fixture.mjs" {
 main = stale
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "Perform(() => stale(), false)")
+	assertContains(t, src, "$Perform(() => stale(), false)")
 	dir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
-const cause = (await run()).cause()[0];
+	runner := `import { $run } from "./program.mjs";
+const cause = (await $run()).cause()[0];
 if (!cause.isDefect()) { console.error("the run did not die"); process.exit(1); }
 process.stdout.write(JSON.stringify(cause.defect()[0].name));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
@@ -178,14 +178,14 @@ main = ok(plain)
 // operation nobody answers, so its Scope outlives the calls the host made from it.
 func TestForeignCallbackRunsThroughTheDispatcher(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-callback-dispatched.quill")
-	assertContains(t, src, "CurrentDispatcher()")
+	assertContains(t, src, "$CurrentDispatcher()")
 	assertContains(t, src, "note($x")
 	dir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
+	runner := `import { $run } from "./program.mjs";
 import { ran } from "./foreign-fixture.mjs";
 // The program never settles, by construction, so the calls the host made from it
 // are read after the turns they arrived on rather than after its exit.
-run();
+$run();
 await new Promise((resolve) => { setTimeout(resolve, 20); });
 process.stdout.write(JSON.stringify(ran));`
 	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
@@ -239,8 +239,8 @@ main = do {
 	program := checkSource(t, "foreign-effect-callback-run.quill", source)
 	src := Emit(program, runtime)
 	outDir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
-const exit = await run();
+	runner := `import { $run } from "./program.mjs";
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
 process.stdout.write(JSON.stringify(value));`
@@ -270,7 +270,7 @@ func TestForeignErrorRowsThatDoNotNameJsErrorAreDefects(t *testing.T) {
 	// And a row that DOES name JsError is a typed failure, which is the difference the
 	// assertions above would lose if both channels were the same flag.
 	typed := foreignModule(t, "../../regress/foreign-effect-typed-error.quill")
-	assertContains(t, typed, `Perform(() => readText(path), true)`)
+	assertContains(t, typed, `$Perform(() => readText(path), true)`)
 
 	// The run agrees with the emission: a host throw in a member whose declared row
 	// does not hold JsError kills the run, and the payload is that host's error.
@@ -291,8 +291,8 @@ import foreign js "./foreign-fixture.mjs" {
 main = `+run+`
 `)
 			dir := foreignDir(t, Emit(program, absRuntime(t)))
-			runner := `import { run } from "./program.mjs";
-const cause = (await run()).cause()[0];
+			runner := `import { $run } from "./program.mjs";
+const cause = (await $run()).cause()[0];
 if (!cause.isDefect()) { console.error("the run did not die", String(cause)); process.exit(1); }
 const [payload] = cause.defect();
 process.stdout.write(JSON.stringify([payload._tag, payload.name]));`
@@ -348,7 +348,7 @@ func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 		},
 		{
 			source: "foreign-call-global-path",
-			want:   []string{`export const widest = /* @__PURE__ */ Math.max(1.0, 9.0);`},
+			want:   []string{`export const widest = /* @__PURE__ */ globalThis.Math.max(1.0, 9.0);`},
 			// A global import names no package, so the module block says nothing of it.
 			absent: []string{"foreign-fixture", `from "global"`},
 		},
@@ -366,29 +366,29 @@ func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 		},
 		{
 			source: "foreign-option-from-null",
-			want:   []string{`fromNullable(find("beta"))`},
+			want:   []string{`$fromNullable(find("beta"))`},
 		},
 		{
 			source: "foreign-effect-typed-error",
 			// Both halves in one operation, on the channel the declared E picked.
-			want: []string{`Perform(() => readText(path), true)`},
+			want: []string{`$Perform(() => readText(path), true)`},
 		},
 		{
 			source: "foreign-effect-adopted-promise",
-			want:   []string{`Perform(() => readLater(path), true)`, `Perform(() => fromNullable(maybeLater(count)), true)`},
+			want:   []string{`$Perform(() => readLater(path), true)`, `$Perform(() => $fromNullable(maybeLater(count)), true)`},
 		},
 		{
 			source: "foreign-effect-member-value",
 			// An effect member returns a runtime Effect value, so the call is not
 			// wrapped: the boundary belongs to the member it is handed.
-			want:   []string{"lift(Perform(() => readText(path), true))"},
-			absent: []string{"Perform(() => lift("},
+			want:   []string{"lift($Perform(() => readText(path), true))"},
+			absent: []string{"$Perform(() => lift("},
 		},
 		{
 			source: "foreign-callback-dispatched",
 			// A callback returning Effect crosses the dispatcher, so the call reads
 			// the dispatcher off the running fiber and runs each call through it.
-			want: []string{"CurrentDispatcher()", "note($x"},
+			want: []string{"$CurrentDispatcher()", "note($x"},
 		},
 	}
 	for _, test := range cases {
@@ -465,7 +465,7 @@ main = match carried(lift) {
 	// An effect member returns a runtime Effect value, so its own closure carries no
 	// boundary (design.md#effect-members).
 	assertContains(t, src, "carried(($p0) => lift($p0))")
-	assertContains(t, src, "Perform(() => readText(\"quill.txt\"), true)")
+	assertContains(t, src, "$Perform(() => readText(\"quill.txt\"), true)")
 }
 
 // A pure member cannot take a callback returning Effect, because registering that
@@ -542,8 +542,8 @@ func foreignDir(t *testing.T, src string) string {
 func foreignValue(t *testing.T, src string) string {
 	t.Helper()
 	dir := foreignDir(t, src)
-	runner := `import { run } from "./program.mjs";
-const exit = await run();
+	runner := `import { $run } from "./program.mjs";
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
 process.stdout.write(JSON.stringify(value));`

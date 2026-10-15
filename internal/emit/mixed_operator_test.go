@@ -14,8 +14,8 @@ type Box = { value: int }
 implement Add<Box, int, int> { add = (a, b) -> a.value + b }
 main = ok(Box { value: 7 } + 2)
 `)
-	out, err := runNodeOn(t, Emit(program, absRuntime(t)), `import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	out, err := runNodeOn(t, Emit(program, absRuntime(t)), `import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('mixed operator program failed');
 process.stdout.write(JSON.stringify(value));`)
 	if err != nil {

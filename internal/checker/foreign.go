@@ -40,6 +40,10 @@ type ForeignBinding struct {
 	JSName string
 	Type   types.Type
 	Params []types.Param
+	// Public is true when the member came from a `pub import foreign` block, so
+	// the declaring module exports it as a Quill value (or type) and emission
+	// writes the callable wrapper (design.md#foreign-export).
+	Public bool
 }
 
 // bindForeignDecl brings one P19d block into scope and returns what emission must
@@ -92,7 +96,7 @@ func (c *Checker) collectForeignTypes(decl *syntax.ForeignDecl, origin string) [
 		}
 		bound = append(bound, ForeignBinding{
 			Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module,
-			JSName: member.JSName, Params: member.Params,
+			JSName: member.JSName, Params: member.Params, Public: decl.Public,
 		})
 	}
 	return bound
@@ -111,7 +115,7 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		if member.Kind == syntax.ForeignType {
 			continue
 		}
-		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName}
+		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public}
 		typ := c.expandAliases(member.Type)
 		id := DeclarationID{Module: origin, Name: member.Name}
 		if id != coreErr {

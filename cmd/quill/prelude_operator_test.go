@@ -26,8 +26,8 @@ product = (a, b) -> a * b
 main = ok({ split, composed, integer: product(2, 3), floating: product(1.5, 2.0), vector: product(Vec2 { x: 1.5, y: 2.0 }, 2.0), reversed: product(2.0, Vec2 { x: 1.5, y: 2.0 }) })`)
 	out := buildChecked(t, filepath.Join(src, "main.quill"))
 	writeDriveModule(t, out)
-	writeFixture(t, filepath.Join(out, "drive.mjs"), `import { run } from './main.js';
-const [value, ok] = (await run()).value();
+	writeFixture(t, filepath.Join(out, "drive.mjs"), `import { $run } from './main.js';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('program failed');
 console.log(JSON.stringify(value));`)
 	output, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "drive.mjs")).CombinedOutput()

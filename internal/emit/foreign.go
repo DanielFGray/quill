@@ -91,7 +91,9 @@ func isJSIdentifier(name string) bool {
 // other use of that helper reads the wrong value.
 //
 // A ForeignType binds no value, so it is not here: the prelude's Unknown is
-// declared as one and names no JavaScript target.
+// declared as one and names no JavaScript target. A public member's Quill export
+// reuses its source name, so that name is taken before any JavaScript import
+// local is chosen (design.md#foreign-export).
 func (e *emitter) bindForeignMembers(program *checker.Program) {
 	e.foreign = make(map[string]checker.ForeignBinding, len(program.Foreign))
 	for _, binding := range program.Foreign {
@@ -100,34 +102,45 @@ func (e *emitter) bindForeignMembers(program *checker.Program) {
 		}
 		e.foreign[binding.Name] = binding
 	}
-	e.taken = make(map[string]bool, len(e.topLevel)+len(helperLocals())+2)
+	e.taken = make(map[string]bool, len(e.topLevel)+len(emitterNeededGlobals())+1)
 	for name := range e.topLevel {
 		e.taken[name] = true
 	}
-	for _, name := range helperLocals() {
+	for _, name := range emitterNeededGlobals() {
 		e.taken[name] = true
 	}
 	e.importLocals = map[string]string{}
-	// run is the name the emitted module binds for main, and main is the one
-	// binding the hazard order does not carry.
-	e.taken["run"] = true
+	// main is the binding the hazard order does not carry.
 	if program.Main != nil {
 		e.taken["main"] = true
 	}
+	for _, binding := range program.Foreign {
+		if binding.Public && binding.Kind != syntax.ForeignType {
+			e.taken[binding.Name] = true
+		}
+	}
 }
 
-// helperLocals returns prelude namespace names that emitted code may use.
-func helperLocals() []string {
-	names := map[string]bool{}
-	for _, alias := range emitterAlias {
-		names[alias] = true
+// emitPublicForeignExports writes one Quill value export per public foreign
+// member. The JavaScript import stays in this module; importers receive these
+// wrappers, not a second host binding (design.md#foreign-export). separated is true
+// when earlier module text already occupies the body, so the first export is
+// separated by a blank line.
+func (e *emitter) emitPublicForeignExports(program *checker.Program, separated bool) {
+	wrote := false
+	for _, binding := range program.Foreign {
+		if !binding.Public || binding.Kind == syntax.ForeignType {
+			continue
+		}
+		if separated || wrote {
+			e.str("\n")
+		}
+		wrote = true
+		mark := &checker.Name{Text: binding.Name}
+		e.str(e.bindingHead(binding.Name))
+		e.str(e.foreignUse(mark, binding, nil, nil))
+		e.str(";\n")
 	}
-	out := make([]string, 0, len(names))
-	for name := range names {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // emitForeignImports writes one statement per module the emitted code imports
@@ -200,13 +213,12 @@ func readMember(receiver, name string) string {
 	return receiver + "[" + strconv.Quote(name) + "]"
 }
 
-// readPath is a global member's dotted path, quoted per segment, because each
-// segment is a property of the object before it and any one of them may be a
-// string name.
+// Global declarations name properties of the host global object, not lexical
+// Quill bindings. Each path segment may also be a string property name.
 func readPath(path string) string {
 	segments := strings.Split(path, ".")
-	out := segments[0]
-	for _, segment := range segments[1:] {
+	out := "globalThis"
+	for _, segment := range segments {
 		out = readMember(out, segment)
 	}
 	return out

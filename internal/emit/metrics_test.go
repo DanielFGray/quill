@@ -179,9 +179,9 @@ func TestD40PureGoldensRunUnderNode(t *testing.T) {
 		want string
 	}{
 		{"b-do-block.js", `import { title } from "./b-do-block.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(title, new Map([["io", {getName: () => "Ada"}], ["count", {countChars: (name) => name.length}], ["render", {describe: (name, n) => name + ":" + n}]])); console.log(JSON.stringify(exit.value()[0]));`, `"Ada:3"`},
-		{"f-finalized.js", `import { run } from "./f-finalized.js"; const lines = []; const exit = await run(new Map([["file", {readFile: () => "hello"}], ["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["hello"]]`},
-		{"j-do-failure.js", `import { run } from "./j-do-failure.js"; const lines = []; const exit = await run(new Map([["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["before","stopped: middle step"]]`},
-		{"service-callback.js", `import { run } from "./service-callback.js"; const exit = await run(new Map([["array", {map: (f, xs) => [f(4, 6)]}]])); console.log(JSON.stringify(exit.value()[0]));`, `[10]`},
+		{"f-finalized.js", `import { $run } from "./f-finalized.js"; const lines = []; const exit = await $run(new Map([["file", {readFile: () => "hello"}], ["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["hello"]]`},
+		{"j-do-failure.js", `import { $run } from "./j-do-failure.js"; const lines = []; const exit = await $run(new Map([["out", {printLine: (line) => lines.push(line)}]])); console.log(JSON.stringify([exit.isSuccess(), lines]));`, `[true,["before","stopped: middle step"]]`},
+		{"service-callback.js", `import { $run } from "./service-callback.js"; const exit = await $run(new Map([["array", {map: (f, xs) => [f(4, 6)]}]])); console.log(JSON.stringify(exit.value()[0]));`, `[10]`},
 		{"emit-constructor-field-collision.js", `import { main } from "./emit-constructor-field-collision.js"; import { Run } from "../../../../runtime/js/index.js"; const exit = await Run(main); console.log(JSON.stringify(exit.value()[0]));`, `{"discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`},
 		{"consumer.js", "", "20"},
 		{"d-adt-match.js", `import * as m from "./d-adt-match.js"; console.log(JSON.stringify([m.area({_tag:"Square",side:4}),m.total,m.pi]));`, `[16,6,3.141592653589793]`},
@@ -250,13 +250,13 @@ func measureJS(js string) metricCounts {
 	// Count actual helper identifier occurrences in generated JS, including imports.
 	helperNames := map[string]bool{}
 	for _, helper := range []string{
-		// runtime/js/emitter.js
-		"$Array", "Option",
+		// runtime/js/emitter.js (compiler-only locals; design.md#emitted-compiler-names)
+		"$Array", "$Option", "$fromNullable", "$gen",
 		// runtime/js/index.js
-		"Succeed", "Fail", "FlatMap", "CatchTag", "Sync", "Service", "Run",
-		"Ok", "RefNew", "RefGet", "RefSet", "RefEq", "DataEqual", "MapNew",
-		"MapHas", "MapGet", "MapSet", "Scoped", "Provide", "AcquireRelease",
-		"AddFinalizer",
+		"$Succeed", "$Fail", "$FlatMap", "$CatchTag", "$Sync", "$Service", "$Run",
+		"$Ok", "$RefNew", "$RefGet", "$RefSet", "$RefEq", "$DataEqual", "$MapNew",
+		"$MapHas", "$MapGet", "$MapSet", "$Scoped", "$Provide", "$AcquireRelease",
+		"$AddFinalizer", "$Perform", "$CurrentDispatcher",
 	} {
 		helperNames[helper] = true
 	}

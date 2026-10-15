@@ -133,8 +133,8 @@ func runsAt(t *testing.T, library, body string) bool {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from "./program.mjs";
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from "./program.mjs";
+const [value, ok] = (await $run()).value();
 if (!ok) process.exit(1);
 process.stdout.write(String(value.pass));`), 0o600); err != nil {
 		t.Fatal(err)

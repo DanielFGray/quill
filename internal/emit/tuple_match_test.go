@@ -36,8 +36,8 @@ main = ok(total)
 	// Verify compiled execution returns 3.
 	// The main returns ok(int), so the value is a plain int, not an object.
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('emitted program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)

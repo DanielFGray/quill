@@ -164,8 +164,8 @@ func runSource(t *testing.T, source string) string {
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(`import { run } from "./program.mjs";
-const exit = await run();
+	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(`import { $run } from "./program.mjs";
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 process.stdout.write(String(value));`), 0o644); err != nil {

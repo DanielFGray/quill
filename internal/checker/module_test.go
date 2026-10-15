@@ -121,6 +121,57 @@ x = hidden
 	}
 }
 
+// A pub foreign block exports members and opaque types; a private block does not
+// (design.md#foreign-export). Constructor kinds are inferred only in the declaring
+// module and travel with declaration identity: an exported row parameter still
+// refuses a type argument, and an unconstrained parameter stays Type.
+func TestPublicForeignBlockExportsMembersAndTypes(t *testing.T) {
+	lib := parseModule(t, "lib.quill", `
+pub import foreign js "./fixture.mjs" {
+  type Fiber<e, a>,
+  type Box<a>,
+  effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>,
+  add : (int, int) -> int
+}
+import foreign js "./secret.mjs" {
+  hide : int -> int
+}
+`)
+	app := parseModule(t, "app.quill", `
+import "lib.quill" { Fiber, Box, fork, add }
+use : Effect<{}, never, Fiber<never, int>> = fork(ok(1))
+sum : int = add(2, 3)
+keep : Box<int> -> Box<int> = x -> x
+`)
+	if _, diags := CheckAll([]*syntax.File{lib, app}); len(diags) != 0 {
+		t.Fatalf("public foreign export was refused: %v", diags)
+	}
+	rowMisuse := parseModule(t, "row-misuse.quill", `
+import "lib.quill" { Fiber }
+wrong : Fiber<int, string>
+`)
+	_, rowDiags := CheckAll([]*syntax.File{lib, rowMisuse})
+	if !diagnosticsContain(rowDiags, "kind mismatch") {
+		t.Fatalf("imported row parameter did not refuse a type argument: %v", rowDiags)
+	}
+	typeAsRow := parseModule(t, "type-as-row.quill", `
+import "lib.quill" { Box }
+wrong : Box<never>
+`)
+	_, typeDiags := CheckAll([]*syntax.File{lib, typeAsRow})
+	if !diagnosticsContain(typeDiags, "kind mismatch") {
+		t.Fatalf("imported default-Type parameter used as a row was accepted: %v", typeDiags)
+	}
+	private := parseModule(t, "private.quill", `
+import "lib.quill" { hide }
+x = hide(1)
+`)
+	_, privateDiags := CheckAll([]*syntax.File{lib, private})
+	if !diagnosticsContain(privateDiags, "S15") {
+		t.Fatalf("importing a private foreign member was accepted: %v", privateDiags)
+	}
+}
+
 // An imported scrutinee type is still checked for coverage (S1). The cases of a
 // type the importing module only has a name for are the constructors it imported,
 // and an Array's are lengths, so an Array match on an imported binding is decided

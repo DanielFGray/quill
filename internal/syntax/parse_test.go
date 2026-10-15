@@ -229,7 +229,7 @@ var productionCases = []productionCase{
 	{"P19k", "error Stop{type:string}", "error Stop{type:string}"},
 	{"P19b", `import "lib.quill" { load }`, `import "lib.quill"{load}`},
 	{"P19c", `import "lib.quill" { Point }`, `import "lib.quill"{Point}`},
-	{"P19d", `import foreign js "date-fns" { format : Date -> string }`, `foreign js "date-fns"{format:(Date -> string)}`},
+	{"P19d", `pub import foreign js "date-fns" { format : Date -> string }`, `pub foreign js "date-fns"{format:(Date -> string)}`},
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
@@ -1296,7 +1296,11 @@ func describeFile(file *syntax.File) string {
 			for i, member := range d.Members {
 				members[i] = describeForeignMember(member, file)
 			}
-			parts = append(parts, "foreign "+d.Host+" "+target+"{"+strings.Join(members, ",")+"}")
+			prefix := "foreign "
+			if d.Public {
+				prefix = "pub foreign "
+			}
+			parts = append(parts, prefix+d.Host+" "+target+"{"+strings.Join(members, ",")+"}")
 		case *syntax.ValueDecl:
 			prefix := "value "
 			if d.Public {

@@ -64,8 +64,8 @@ main = ok(ForestResultValue {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import {run} from './forest.mjs';
-const exit = await run();
+	if err := os.WriteFile(runner, []byte(`import {$run} from './forest.mjs';
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 console.log(JSON.stringify(value));

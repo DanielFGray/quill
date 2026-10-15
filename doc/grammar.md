@@ -311,7 +311,7 @@ P19k FieldName     ::= LowerName | "service" | "default" | "type" | "alias"
 P19b ImportDecl    ::= "import" StringLit
                     [ "{" [ ImportName { "," ImportName } [ "," ] ] "}" ]
 P19c ImportName    ::= LowerName | UpperName
-P19d ForeignDecl   ::= "import" "foreign" ForeignHost ForeignTarget
+P19d ForeignDecl   ::= [ "pub" ] "import" "foreign" ForeignHost ForeignTarget
                     "{" [ ForeignMember { "," ForeignMember } [ "," ] ] "}"
 P19e ForeignHost   ::= LowerName
 P19f ForeignTarget ::= StringLit | "global"
@@ -373,7 +373,10 @@ P19b imports names from another Quill module, and its path is a file this
 compiler resolves. P19d imports names from another HOST, and its target is not a
 file: a StringLit names a package on that host, and `global` says the global
 object. So P19d takes no part in the module graph, imports nothing from it, and
-adds no requirements row of its own - and, like P19b, it cannot be marked `pub`.
+adds no requirements row of its own. Marked `pub`, it exports its members and
+foreign types through an ordinary import of the declaring module
+(design.md#foreign-export); without `pub` the block stays private. P19b still
+cannot be marked `pub`.
 
 **The host is named, and `js` is the only host (S21).** The name is what makes a
 second target a spelling rather than a migration: Gleam's
@@ -674,10 +677,11 @@ with the surface its service declaration states. The contract is derived, never
 declared, because a declaration cannot know which program it ends up in: a
 library's `db` is host-supplied in one application and provided in Quill in
 another. The emitter adapts every method of every contract label, and the emitted
-`run` checks before main runs that the host passed them all; a label the host
+`$run` checks before main runs that the host passed them all; a label the host
 missed is the embedder's mistake, so the check throws naming every missing label
-rather than failing the program in the typed channel. A label nothing supplies and
-no declaration names is rejected (S18): it has no surface for the host to pass.
+rather than failing the program in the typed channel (design.md#emitted-compiler-names).
+A label nothing supplies and no declaration names is rejected (S18): it has no
+surface for the host to pass.
 
 A default layer must have an empty error row. Handle its errors inside the layer
 before it becomes a default; otherwise S18 reports the service, layer and error

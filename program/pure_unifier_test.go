@@ -253,8 +253,8 @@ func prepareUnifierSource(t *testing.T, source string) func() (unifierMeasuremen
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`const start = performance.now();
-const {run} = await import('./program.mjs');
-const exit = await run();
+const {$run} = await import('./program.mjs');
+const exit = await $run();
 const [result, ok] = exit.value();
 if (!ok) process.exit(1);
 console.log(JSON.stringify({result, milliseconds: performance.now() - start}));

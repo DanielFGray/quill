@@ -146,7 +146,9 @@ type emitter struct {
 	spans []syntax.Span
 	// imports accumulates the runtime names this module uses, per module.
 	runtimeImports map[string]bool
-	emitterImports map[string]bool
+	// emitterImports maps each compiler-only local to the emitter-module export
+	// it aliases (design.md#emitted-compiler-names).
+	emitterImports map[string]string
 	w              *writer
 }
 
@@ -284,17 +286,19 @@ func (e *emitter) localName(name string) string {
 	return name
 }
 
-// The generated array namespace must not shadow JavaScript's Array constructor,
-// which derived decoders use to distinguish arrays from records.
-var emitterAlias = map[string]string{
-	"Option": "option",
-	"$Array": "array",
+// compilerLocal is a JavaScript identifier the compiler invents. Quill source
+// names cannot contain `$`, so these locals never collide with a binding the
+// program wrote (design.md#emitted-compiler-names). Generated entry points,
+// runtime imports and emitter helpers all use this one form.
+func compilerLocal(name string) string {
+	return "$" + name
 }
 
-// use records a reference to a runtime name and returns it.
+// use records a reference to a runtime export and returns the compiler-only
+// local the emitted module binds for it.
 func (e *emitter) use(name string) string {
 	e.runtimeImports[name] = true
-	return name
+	return compilerLocal(name)
 }
 
 // marked ties a source span to the text of one runtime constructor so the
@@ -372,12 +376,10 @@ const (
 	markClose = "\x00>"
 )
 
-func (e *emitter) useEmitter(name, alias string) string {
-	if alias == "" {
-		alias = name
-	}
-	e.emitterImports[alias] = true
-	return alias
+func (e *emitter) useEmitter(exported, local string) string {
+	local = compilerLocal(local)
+	e.emitterImports[local] = exported
+	return local
 }
 
 func (e *emitter) temp(base string) string {
@@ -497,7 +499,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	scratch := newWriter(module.originInput())
 	e.w = scratch
 	e.runtimeImports = map[string]bool{}
-	e.emitterImports = map[string]bool{}
+	e.emitterImports = map[string]string{}
 
 	first := true
 	for _, refined := range program.RefinedTypes {
@@ -549,6 +551,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			}
 		}
 	}
+	e.emitPublicForeignExports(program, !first)
 	if withTests {
 		e.emitTests(program.Tests)
 	}
@@ -561,11 +564,15 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		local := e.renamedTop[source]
 		if _, emitted := bindings[local]; emitted {
 			e.f("export { %s as %s };\n", local, source)
+			continue
+		}
+		if binding, isForeign := e.foreign[local]; isForeign && binding.Public {
+			e.f("export { %s as %s };\n", local, source)
 		}
 	}
 	if program.Main != nil {
 		e.str("\n")
-		e.str("export function run($host = new Map()) {\n")
+		e.str("export function $run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
@@ -600,19 +607,15 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	}
 	e.emitDictionaryImports()
 	if len(e.emitterImports) > 0 {
-		names := make([]string, 0, len(e.emitterImports))
-		for alias := range e.emitterImports {
-			names = append(names, alias)
+		locals := make([]string, 0, len(e.emitterImports))
+		for local := range e.emitterImports {
+			locals = append(locals, local)
 		}
-		sort.Strings(names)
-		parts := make([]string, len(names))
-		for i, alias := range names {
-			// The prelude namespaces keep the source names the goldens use.
-			if exported, ok := emitterAlias[alias]; ok && exported != alias {
-				parts[i] = exported + " as " + alias
-			} else {
-				parts[i] = alias
-			}
+		sort.Strings(locals)
+		parts := make([]string, len(locals))
+		for i, local := range locals {
+			exported := e.emitterImports[local]
+			parts[i] = exported + " as " + local
 		}
 		e.f("import { %s } from %s;\n", strings.Join(parts, ", "), strconv.Quote(emitterModulePath(e.runtime)))
 	}
@@ -622,7 +625,11 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		e.f("import { %s } from %s;\n", strings.Join(names, ", "), strconv.Quote(e.runtime))
+		parts := make([]string, len(names))
+		for i, name := range names {
+			parts[i] = name + " as " + compilerLocal(name)
+		}
+		e.f("import { %s } from %s;\n", strings.Join(parts, ", "), strconv.Quote(e.runtime))
 	}
 	if len(e.imports) > 0 || len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
 		e.str("\n")
@@ -3079,7 +3086,7 @@ func (e *emitter) name(n *checker.Name) string {
 	case checker.PreludeOptionDeclID:
 		return e.useEmitter("option", "Option")
 	case checker.CoreArrayDeclarationID:
-		return e.useEmitter("array", "$Array")
+		return e.useEmitter("array", "Array")
 	case checker.CoreTrueDeclarationID, checker.CoreFalseDeclarationID:
 		return n.Text
 	}

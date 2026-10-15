@@ -48,8 +48,8 @@ func TestReservedExportNamesAcrossModules(t *testing.T) {
 			runner := filepath.Join(dir, "run.mjs")
 			if err := os.WriteFile(runner, []byte(`
 import * as library from './lib.js';
-import { run } from './app.js';
-const [value, ok] = (await run()).value();
+import { $run } from './app.js';
+const [value, ok] = (await $run()).value();
 if (!ok || value !== 42) throw new Error('Quill import returned the wrong result');
 if (library[`+strconv.Quote(c.name)+`](`+c.argument+`) !== 42) throw new Error('JavaScript export lost its source name');
 process.stdout.write('42');

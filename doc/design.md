@@ -916,8 +916,9 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    `RefinementViolation: <function> expects <type> (<predicate>); arguments {…}`. The
    predicate is the text as written where the type is declared, so an imported type shows
    the declaring module's clause. Inside a runtime step
-   the runtime takes the throw as a defect, as it takes any throw: `run()` returns an Exit
-   whose cause is a `Die` holding a [JsError](#js-error) with that `name`. The build adds no
+   the runtime takes the throw as a defect, as it takes any throw: `$run()` returns an Exit
+   whose cause is a `Die` holding a [JsError](#js-error) with that `name`
+   ([emitted compiler names](#emitted-compiler-names)). The build adds no
    exit code. A program's `main` does not call `process.exit`, so node's status for a
    defect is unchanged.
 3. **The flag.** `quill build -checked` sets `inspect.Input.Checked`, which selects
@@ -2278,6 +2279,37 @@ ReScript and PureScript does. A wasm artifact would put
 a boundary between the program and npm. WebAssembly is open only [where it measurably
 serves speed or size](#wasm-where-measured).
 
+<a id="emitted-compiler-names"></a>
+
+### Generated entry and helper locals use compiler-only names
+
+Quill source names cannot contain `$`. Generated entry, runtime imports and emitter
+helpers use `$`-prefixed local names. Source export names and declared JavaScript
+targets stay unchanged.
+
+1. A module with `main` exports `$run`. Embedders import `{ $run }`. The name `run`
+   remains available for a Quill export, not an alternate generated entry.
+2. Runtime imports use aliases such as `Perform as $Perform` and `Run as $Run`.
+   Emitter helpers use the same form, such as `option as $Option` and `gen as $gen`.
+3. The existing binding allocator also renames source locals that would hide a
+   JavaScript global used by emitted code, such as `Math`, `Map` or `Error`. Export
+   aliases preserve the source name. Foreign imports reserve those global names
+   when allocating their locals. These are local aliases, not forbidden Quill names.
+4. A foreign `global` target reads properties of `globalThis`, not lexical source
+   bindings. Every path segment is a property lookup, including a string-named root.
+   The allocator protects the name `globalThis` itself through the same local aliases.
+
+`cmd/quill/foreign_pub_export_test.go` owns the executable contract. Its binding
+module exports `Perform` and `run`, and its importer calls them through ordinary
+Quill imports while JavaScript calls `$run`. The same program exercises native
+JavaScript globals beside imported names and foreign bindings. Without separate
+local names, duplicate declarations prevent loading or a source binding replaces a
+required global.
+
+For `internal/emit/testdata/golden/b-do-block.js`, this rule increases raw output
+from 432 bytes at `b20ff69` to 486 bytes. Bun's minified bundles with external imports
+are both 321 bytes. This is a single-program size check, not a runtime-speed result.
+
 <a id="pure-annotations"></a>
 
 ### Emit ES modules with purity annotations
@@ -2304,7 +2336,8 @@ a code generator for TypeScript.
    [ReScript 11's uncurried mode](https://www.rescript-lang.org/docs/manual/migrate-to-v11/), [Gleam](https://gleam.run/), and [OCaml's `caml_call1`..`caml_callN`](https://ocsigen.org/js_of_ocaml/).
 3. Data: see [section 7](#flat-data).
 4. <a id="do-as-generator"></a>An Effect block emits as a generator,
-   `gen(function* () { const x = yield* e; ... })`, as `Effect.gen` does. A helper
+   `$gen(function* () { const x = yield* e; ... })`, as `Effect.gen` does, with the
+   helper bound under a [compiler-only name](#emitted-compiler-names). A helper
    drives the generator through FlatMap. Effects are single-shot, so the single-shot
    limit of a generator costs nothing. A block whose Monad is generic emits calls to
    its selected `flatMap` and `of` dictionary methods; the Effect path keeps the

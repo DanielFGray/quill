@@ -148,6 +148,18 @@ func TestForeignBlockWithSemanticErrorsStillParses(t *testing.T) {
 	}
 }
 
+// An ordinary module import still cannot carry pub; only P19d foreign blocks may
+// (design.md#foreign-export). The production corpus already proves pub foreign parses.
+func TestOrdinaryImportCannotBeMarkedPub(t *testing.T) {
+	_, diagnostics := syntax.Parse("import.quill", `pub import "lib.quill" { value }`)
+	if len(diagnostics) == 0 {
+		t.Fatal("pub on an ordinary import was accepted")
+	}
+	if !strings.Contains(diagnostics[0].Message, "import cannot be marked pub") {
+		t.Fatalf("diagnostic = %q, want import cannot be marked pub", diagnostics[0].Message)
+	}
+}
+
 // The grammar says what a foreign block is, and the parser must not read more than
 // it says. Each case is a shape the grammar cannot derive.
 func TestForeignDeclarationRejectsWhatTheGrammarCannotDerive(t *testing.T) {

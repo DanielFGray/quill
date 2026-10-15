@@ -47,10 +47,10 @@ main = do {
 		panic(fmt.Sprintf("%v\n%s", err, out))
 	}
 	runner := fmt.Sprintf(`
-import { run } from %q;
+import { $run } from %q;
 const host = new Map([["clock", { now() { return %d; } }]]);
 const start = process.hrtime.bigint();
-const exit = run(host);
+const exit = $run(host);
 const [value, ok] = exit.value();
 if (!ok) throw new Error("loop failed");
 const elapsed = Number(process.hrtime.bigint() - start) / 1e9;

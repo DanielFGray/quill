@@ -80,16 +80,16 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 }
 
 // resultDriver prints main's success value as JSON.
-const resultDriver = `import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+const resultDriver = `import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('program failed');
 console.log(JSON.stringify(value));`
 
 // hostDriver runs main against a host Map and prints what the program logged.
 func hostDriver(host string) string {
-	return `import { run } from './program.mjs';
+	return `import { $run } from './program.mjs';
 const log = [];
-const [, ok] = (await run(` + host + `)).value();
+const [, ok] = (await $run(` + host + `)).value();
 if (!ok) throw new Error('program failed');
 console.log(JSON.stringify(log));`
 }

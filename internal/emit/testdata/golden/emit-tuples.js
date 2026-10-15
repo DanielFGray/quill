@@ -1,4 +1,4 @@
-import { Run, Succeed } from "../../../../runtime/js/index.js";
+import { Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const step = (cell, move) => {
   const $v0 = [cell, move];
@@ -14,9 +14,9 @@ export const step = (cell, move) => {
 
 export const pair = [1, 2];
 
-export const main = Succeed({ cell: step("Empty", "Press"), pair: pair});
+export const main = $Succeed({ cell: step("Empty", "Press"), pair: pair});
 
-export function run($host = new Map()) {
+export function $run($host = new Map()) {
   const $services = new Map($host);
-  return Run(main, $services);
+  return $Run(main, $services);
 }

@@ -33,7 +33,9 @@
                   "fields": [
                     {
                       "name": "printLine",
-                      "params": ["string"],
+                      "params": [
+                        "string"
+                      ],
                       "result": "unit",
                       "type": "string -\u003e unit"
                     }
@@ -267,7 +269,9 @@
                                 "fields": [
                                   {
                                     "name": "printLine",
-                                    "params": ["string"],
+                                    "params": [
+                                      "string"
+                                    ],
                                     "result": "unit",
                                     "type": "string -\u003e unit"
                                   }
@@ -322,7 +326,9 @@
                         "fields": [
                           {
                             "name": "printLine",
-                            "params": ["string"],
+                            "params": [
+                              "string"
+                            ],
                             "result": "unit",
                             "type": "string -\u003e unit"
                           }
@@ -362,7 +368,9 @@
                     "fields": [
                       {
                         "name": "printLine",
-                        "params": ["string"],
+                        "params": [
+                          "string"
+                        ],
                         "result": "unit",
                         "type": "string -\u003e unit"
                       }
@@ -405,7 +413,7 @@
         },
         "text": "clean.quill"
       },
-      "emitted": "import { gen } from \"/quill-runtime/emitter.js\";\nimport { FlatMap, Run, Service, Succeed } from \"/quill-runtime/index.js\";\n\nexport const greet = (name) =\u003e \"Hello, \" + name;\n\nexport const main = gen(function* () {\n  return FlatMap(Service(\"out\"), ($cap) =\u003e Succeed($cap.printLine(greet(\"Ada\"))));\n});\n\nexport function run($host = new Map()) {\n  const $services = new Map($host);\n  const $missing = [\"out\"].filter(($label) =\u003e !$services.has($label));\n  if ($missing.length \u003e 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n  const $host0 = $services.get(\"out\");\n  $services.set(\"out\", { \"printLine\": ($a0) =\u003e $host0[\"printLine\"]($a0) });\n  return Run(main, $services);\n}\n",
+      "emitted": "import { gen as $gen } from \"/quill-runtime/emitter.js\";\nimport { FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from \"/quill-runtime/index.js\";\n\nexport const greet = (name) =\u003e \"Hello, \" + name;\n\nexport const main = $gen(function* () {\n  return $FlatMap($Service(\"out\"), ($cap) =\u003e $Succeed($cap.printLine(greet(\"Ada\"))));\n});\n\nexport function $run($host = new Map()) {\n  const $services = new Map($host);\n  const $missing = [\"out\"].filter(($label) =\u003e !$services.has($label));\n  if ($missing.length \u003e 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n  const $host0 = $services.get(\"out\");\n  $services.set(\"out\", { \"printLine\": ($a0) =\u003e $host0[\"printLine\"]($a0) });\n  return $Run(main, $services);\n}\n",
       "module": "clean.js",
       "name": "clean.quill",
       "parse": {
@@ -729,7 +737,9 @@
             "fields": [
               {
                 "name": "printLine",
-                "params": ["string"],
+                "params": [
+                  "string"
+                ],
                 "result": "unit",
                 "type": "string -\u003e unit"
               }
@@ -739,7 +749,7 @@
           }
         ]
       },
-      "sourceMap": "{\"version\":3,\"sources\":[\"clean.quill\"],\"sourcesContent\":[\"-- The clean half of the parity fixtures: one service, one pure binding, one main. It\\n-- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.\\n\\nservice out : { printLine: string -\\u003e unit }\\n\\ngreet = (name) -\\u003e \\\"Hello, \\\" ++ name\\n\\nmain = do {\\n  out.printLine(greet(\\\"Ada\\\"))\\n}\\n\"],\"names\":[],\"mappings\":\";;;AAKA,+BAA+B;;AAE/B,oBACsB;SAApB,QAAA\"}"
+      "sourceMap": "{\"version\":3,\"sources\":[\"clean.quill\"],\"sourcesContent\":[\"-- The clean half of the parity fixtures: one service, one pure binding, one main. It\\n-- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.\\n\\nservice out : { printLine: string -\\u003e unit }\\n\\ngreet = (name) -\\u003e \\\"Hello, \\\" ++ name\\n\\nmain = do {\\n  out.printLine(greet(\\\"Ada\\\"))\\n}\\n\"],\"names\":[],\"mappings\":\";;;AAKA,+BAA+B;;AAE/B,oBACsB;SAApB,SAAA\"}"
     }
   ]
 }

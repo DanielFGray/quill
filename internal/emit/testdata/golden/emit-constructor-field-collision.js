@@ -1,5 +1,5 @@
-import { gen } from "../../../../runtime/js/emitter.js";
-import { CatchTag, DataEqual, Fail, MapGet, MapNew, MapSet, Run, Succeed } from "../../../../runtime/js/index.js";
+import { gen as $gen } from "../../../../runtime/js/emitter.js";
+import { CatchTag as $CatchTag, DataEqual as $DataEqual, Fail as $Fail, MapGet as $MapGet, MapNew as $MapNew, MapSet as $MapSet, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const round = { _tag: "Round", tag: "Flat", fields: "Flat" };
 
@@ -14,22 +14,22 @@ export const name = (shape) => {
   }
 };
 
-export const table = /* @__PURE__ */ MapNew();
+export const table = /* @__PURE__ */ $MapNew();
 
-export const stored = /* @__PURE__ */ MapSet(table, round, 5);
+export const stored = /* @__PURE__ */ $MapSet(table, round, 5);
 
-export const work = (n) => (n === 0) ? ((Fail({ _tag: "Clash", tag: "Other", fields: "Other" }))) : (((n === 1) ? ((Fail({ _tag: "Other", why: "other" }))) : ((Succeed("fine")))));
+export const work = (n) => (n === 0) ? (($Fail({ _tag: "Clash", tag: "Other", fields: "Other" }))) : (((n === 1) ? (($Fail({ _tag: "Other", why: "other" }))) : (($Succeed("fine")))));
 
 export const failed = work(0);
 
-export const afterClash = CatchTag(CatchTag(failed, "Other", ($err) => { const w = $err.why; return Succeed(w); }), "Clash", ($err) => { const t = $err.tag; return Succeed(t); });
+export const afterClash = $CatchTag($CatchTag(failed, "Other", ($err) => { const w = $err.why; return $Succeed(w); }), "Clash", ($err) => { const t = $err.tag; return $Succeed(t); });
 
-export const main = gen(function* () {
+export const main = $gen(function* () {
   const c = yield* afterClash;
-  return Succeed({ discriminated: name(round) + "," + name(flat), caught: c, same: DataEqual(round, twin), different: !DataEqual(round, flat), keyed: MapGet(table, twin, (-1)) });
+  return $Succeed({ discriminated: name(round) + "," + name(flat), caught: c, same: $DataEqual(round, twin), different: !$DataEqual(round, flat), keyed: $MapGet(table, twin, (-1)) });
 });
 
-export function run($host = new Map()) {
+export function $run($host = new Map()) {
   const $services = new Map($host);
-  return Run(main, $services);
+  return $Run(main, $services);
 }

@@ -104,8 +104,8 @@ func runCompilerTypesSource(t *testing.T, name, source string) map[string]any {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const exit = await run();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 const { _tag, ...fields } = value;

@@ -24,8 +24,8 @@ main = ok(SpreadResult {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('array spread program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
@@ -86,8 +86,8 @@ main = do {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('array program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
@@ -181,8 +181,8 @@ main = do {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`globalThis.range = (n) => Array.from({ length: n }, (_, i) => i);
-const { run } = await import('./program.mjs');
-const [value, ok] = (await run()).value();
+const { $run } = await import('./program.mjs');
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('array fold program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
@@ -263,8 +263,8 @@ main = do {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('array element program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
@@ -325,8 +325,8 @@ main = ok(ResultValue { inExpression: inExpression(()), inBody: inBody(()) })
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`globalThis.calls = 0;
 globalThis.tick = values => { globalThis.calls += 1; return values; };
-const { run } = await import('./program.mjs');
-const [value, ok] = (await run()).value();
+const { $run } = await import('./program.mjs');
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('array match program failed');
 const { _tag, ...fields } = value;
 process.stdout.write(JSON.stringify({ fields, calls: globalThis.calls }));`), 0o600); err != nil {

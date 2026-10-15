@@ -133,6 +133,13 @@ export function watch(callback) {
   return 2;
 }
 
+// Waiting for each callback keeps the host operation open until its work ends.
+export async function watchAwait(callback) {
+  await callback("first");
+  await callback("second");
+  return 2;
+}
+
 // watchEvery calls back from a later turn, so the callback runs while the run that
 // made it is still parked on the host operation.
 export function watchEvery(callback) {

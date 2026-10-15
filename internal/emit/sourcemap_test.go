@@ -77,7 +77,7 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 
 	want := map[string]string{"Fail": "err(", "CatchTag": "ParseError {", "Service": "file.readFile"}
 	found := map[string]int{}
-	for _, m := range regexp.MustCompile(`\b(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
+	for _, m := range regexp.MustCompile(`\$(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
 		name := js[m[2]:m[3]]
 		pos := base + m[0]
 		line := strings.Count(module.JS[:pos], "\n")

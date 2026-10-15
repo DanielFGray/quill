@@ -1,0 +1,64 @@
+import "quill/prelude"
+
+pub import foreign js global {
+  type Canvas,
+  type GL,
+  type ShaderHandle,
+  type ProgramHandle,
+  type BufferHandle,
+  type VertexArrayHandle,
+  type UniformHandle,
+  type Float32Buffer,
+  type Uint32Buffer,
+  canvas : string -> Option<Canvas> as "document.querySelector",
+  method getContext : (Canvas, string, { alpha: bool, depth: bool, stencil: bool, antialias: bool, powerPreference: string, preserveDrawingBuffer: bool }) -> Effect<{}, never, Option<GL>>,
+  method getParameter : (GL, int) -> int,
+  property stencilBits : GL -> int as "STENCIL_BITS",
+  method createShader : (GL, int) -> Effect<{}, never, Option<ShaderHandle>>,
+  method shaderSource : (GL, ShaderHandle, string) -> Effect<{}, never, unit>,
+  method compileShaderRaw : (GL, ShaderHandle) -> Effect<{}, never, unit> as "compileShader",
+  method getShaderParameter : (GL, ShaderHandle, int) -> bool,
+  method createProgram : GL -> Effect<{}, never, Option<ProgramHandle>>,
+  method attachShader : (GL, ProgramHandle, ShaderHandle) -> Effect<{}, never, unit>,
+  method linkProgram : (GL, ProgramHandle) -> Effect<{}, never, unit>,
+  method getProgramParameter : (GL, ProgramHandle, int) -> bool,
+  method getUniformLocation : (GL, ProgramHandle, string) -> Option<UniformHandle>,
+  method uniform1f : (GL, UniformHandle, float) -> Effect<{}, never, unit>,
+  method deleteShader : (GL, ShaderHandle) -> Effect<{}, never, unit>,
+  method createVertexArray : GL -> Effect<{}, never, Option<VertexArrayHandle>>,
+  method createBuffer : GL -> Effect<{}, never, Option<BufferHandle>>,
+  method deleteVertexArray : (GL, VertexArrayHandle) -> Effect<{}, never, unit>,
+  method deleteBuffer : (GL, BufferHandle) -> Effect<{}, never, unit>,
+  method bindVertexArray : (GL, VertexArrayHandle) -> Effect<{}, never, unit>,
+  method bindBuffer : (GL, int, BufferHandle) -> Effect<{}, never, unit>,
+  method bufferDataFloat : (GL, int, Float32Buffer, int) -> Effect<{}, never, unit> as "bufferData",
+  method bufferDataIndex : (GL, int, Uint32Buffer, int) -> Effect<{}, never, unit> as "bufferData",
+  property indexBufferLength : Uint32Buffer -> int as "length",
+  method enableVertexAttribArray : (GL, int) -> Effect<{}, never, unit>,
+  method vertexAttribPointer : (GL, int, int, int, bool, int, int) -> Effect<{}, never, unit>,
+  method useProgram : (GL, ProgramHandle) -> Effect<{}, never, unit>,
+  method viewport : (GL, int, int, int, int) -> Effect<{}, never, unit>,
+  method clearColor : (GL, float, float, float, float) -> Effect<{}, never, unit>,
+  method clear : (GL, int) -> Effect<{}, never, unit>,
+  method drawElements : (GL, int, int, int, int) -> Effect<{}, never, unit>,
+  property arrayBuffer : GL -> int as "ARRAY_BUFFER",
+  property elementArrayBuffer : GL -> int as "ELEMENT_ARRAY_BUFFER",
+  property staticDraw : GL -> int as "STATIC_DRAW",
+  property floatType : GL -> int as "FLOAT",
+  property triangles : GL -> int as "TRIANGLES",
+  property unsignedInt : GL -> int as "UNSIGNED_INT",
+  property colorBufferBit : GL -> int as "COLOR_BUFFER_BIT",
+  property vertexShaderType : GL -> int as "VERTEX_SHADER",
+  property fragmentShaderType : GL -> int as "FRAGMENT_SHADER",
+  property compileStatus : GL -> int as "COMPILE_STATUS",
+  property linkStatus : GL -> int as "LINK_STATUS",
+}
+
+pub import foreign js "./animation.js" {
+  nextFrame : unit -> Effect<{}, never, float>
+}
+
+pub import foreign js "./mesh.js" {
+  makeVertices : unit -> Float32Buffer,
+  makeIndices : unit -> Uint32Buffer
+}

@@ -175,8 +175,8 @@ main = ok(Result { total: sum(2, 3) })`)
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './app.js';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './app.js';
+const [value, ok] = (await $run()).value();
 if (!ok || value.total !== 5) throw new Error('cross-module operator call failed');
 console.log(value.total);`), 0600); err != nil {
 		t.Fatal(err)

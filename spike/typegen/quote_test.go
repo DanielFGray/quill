@@ -49,7 +49,7 @@ func TestGeneratedSyntaxChecksEmitsAndRunsLikeParsedProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	runnerSource := "import { run } from './program.mjs';\nconst exit = await run();\nconst [value, ok] = exit.value();\nif (!ok) process.exit(1);\nprocess.stdout.write(String(value));\n"
+	runnerSource := "import { $run } from './program.mjs';\nconst exit = await $run();\nconst [value, ok] = exit.value();\nif (!ok) process.exit(1);\nprocess.stdout.write(String(value));\n"
 	if err := os.WriteFile(runner, []byte(runnerSource), 0o600); err != nil {
 		t.Fatal(err)
 	}

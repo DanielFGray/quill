@@ -78,7 +78,7 @@ described = ok(literal)
 		t.Fatalf("want one named import of the runtime:\n%s", src)
 	}
 	// A module imports only the names it uses (design.md#type-directed-emission, item 4).
-	if !strings.Contains(src, "import { Succeed } from \""+absRuntime(t)+"\";") {
+	if !strings.Contains(src, "import { Succeed as $Succeed } from \""+absRuntime(t)+"\";") {
 		t.Fatalf("want only the used runtime name imported:\n%s", src)
 	}
 	for _, banned := range []string{"require", "createRequire", "node:"} {
@@ -108,8 +108,8 @@ main = err(1)
 `)
 		src := Emit(program, absRuntime(t))
 		assertContains(t, src, "export const err =")
-		assertContains(t, src, "Succeed({")
-		if strings.Contains(src, "Fail(") {
+		assertContains(t, src, "$Succeed({")
+		if strings.Contains(src, "$Fail(") {
 			t.Fatalf("user err emitted the err intrinsic:\n%s", src)
 		}
 		if got := runEmittedResult(t, program); got["got"] != float64(1) {
@@ -127,10 +127,10 @@ main = db.getDb(())
 		src := Emit(program, absRuntime(t))
 		assertContains(t, src, "export const ok = (x) => x;")
 		assertContains(t, src, "ok(1)")
-		if strings.Contains(src, "Succeed(1)") {
+		if strings.Contains(src, "$Succeed(1)") {
 			t.Fatalf("user ok call emitted the intrinsic:\n%s", src)
 		}
-		if strings.Contains(src, "export const ok = ($v) => Succeed($v)") {
+		if strings.Contains(src, "export const ok = ($v) => $Succeed($v)") {
 			t.Fatalf("user ok emitted the ok wrapper:\n%s", src)
 		}
 	})
@@ -143,7 +143,7 @@ main = acquireRelease(ok(4), (resource, exit) -> ok(()))
 		src := Emit(program, absRuntime(t))
 		assertContains(t, src, "export const acquireRelease =")
 		assertContains(t, src, "acquireRelease(")
-		if strings.Contains(src, "AcquireRelease(") {
+		if strings.Contains(src, "$AcquireRelease(") {
 			t.Fatalf("user acquireRelease emitted the intrinsic:\n%s", src)
 		}
 	})
@@ -154,7 +154,7 @@ error Boom { why: string }
 main = match err(Boom { why: "x" }) { Boom { why: w } -> ok(w) }
 `)
 		src := Emit(program, absRuntime(t))
-		assertContains(t, src, "Fail(")
+		assertContains(t, src, "$Fail(")
 	})
 }
 
@@ -204,7 +204,7 @@ effectfulIf = if 1 == 1 then ok(2) else ok(3)
 	src := Emit(program, absRuntime(t))
 	for _, want := range []string{
 		"export const ifChain = (x) => x > 0 ? x > 1 ? x : 1 : 0;",
-		"export const effectfulIf = 1 === 1 ? Succeed(2) : Succeed(3);",
+		"export const effectfulIf = 1 === 1 ? $Succeed(2) : $Succeed(3);",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("emitted module does not contain %q:\n%s", want, src)
@@ -373,9 +373,9 @@ main = do {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `return (answer === "Yes" ? Succeed(1) :`)
-	assertContains(t, src, `Succeed(1)`)
-	assertContains(t, src, `Succeed(2)`)
+	assertContains(t, src, `return (answer === "Yes" ? $Succeed(1) :`)
+	assertContains(t, src, `$Succeed(1)`)
+	assertContains(t, src, `$Succeed(2)`)
 }
 
 // A pure value match in statement position is a switch on `_tag`, and its arms
@@ -472,11 +472,11 @@ title = do {
 }
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "gen(function* () {")
-	assertContains(t, src, "const name = yield* FlatMap(Service(\"io\")")
-	assertContains(t, src, "return FlatMap(Service(\"count\")")
-	assertContains(t, src, "Service(\"io\")")
-	assertContains(t, src, "Service(\"count\")")
+	assertContains(t, src, "$gen(function* () {")
+	assertContains(t, src, "const name = yield* $FlatMap($Service(\"io\")")
+	assertContains(t, src, "return $FlatMap($Service(\"count\")")
+	assertContains(t, src, "$Service(\"io\")")
+	assertContains(t, src, "$Service(\"count\")")
 }
 
 func TestQualifiedServicesKeepMethodNamesOutOfTheGlobalScope(t *testing.T) {
@@ -489,8 +489,8 @@ func TestQualifiedServicesKeepMethodNamesOutOfTheGlobalScope(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
-const exit = await run(new Map([
+import { $run } from "./program.mjs";
+const exit = await $run(new Map([
   ["left", { find() { return 20; } }],
   ["right", { find() { return 22; } }],
 ]));
@@ -525,9 +525,9 @@ main = do { db.getDb(()), out.printLine("ready") }
 	}
 	// Two labels are missing and neither is passed, so the message names both and
 	// the order the checker handed them over is visible.
-	runner := `import { run } from './program.mjs';
+	runner := `import { $run } from './program.mjs';
 try {
-  run(new Map());
+  $run(new Map());
 } catch (thrown) {
   console.log(thrown.message);
   process.exit(0);
@@ -556,11 +556,11 @@ func TestHostServiceAdaptsQuillCallbackAtNodeBoundary(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const host = new Map([["array", {
   map(callback, _values) { return [callback(4, 6)]; },
 }]]);
-const exit = await run(host);
+const exit = await $run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify(value[0]));
@@ -617,8 +617,8 @@ stringLess = "a" < "b"
 	assertContains(t, src, `export const eq = sum === 3;`)
 	assertContains(t, src, `export const nested = 1 + 2 * 3;`)
 	assertContains(t, src, `export const parenthesised = (1 + 2) * 3;`)
-	assertContains(t, src, `DataEqual({ radius: 1.0 }, { radius: 1.0 })`)
-	assertContains(t, src, `export const dataNotEq = !DataEqual(round, twin);`)
+	assertContains(t, src, `$DataEqual({ radius: 1.0 }, { radius: 1.0 })`)
+	assertContains(t, src, `export const dataNotEq = !$DataEqual(round, twin);`)
 	assertContains(t, src, `export const scalarNotEq = greeting !== "b";`)
 	assertContains(t, src, `export const scalarDiff = "a" !== "b";`)
 	assertContains(t, src, `export const intLess = 1 < 2;`)
@@ -675,8 +675,8 @@ main = ok(Result {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) throw new Error('operator protocol program failed');
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
 		t.Fatal(err)
@@ -714,9 +714,9 @@ total = Array.fold(emptyInts, 0, (a, x) -> a + x)
 got = Map.get(Map.new(()), 0, "x")
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `Option.map({ _tag: "Some", value: 3 }, (x) => x + x)`)
+	assertContains(t, src, `$Option.map({ _tag: "Some", value: 3 }, (x) => x + x)`)
 	assertContains(t, src, `Array.fold(emptyInts, 0, (a, x) => a + x)`)
-	assertContains(t, src, `MapGet(MapNew(), 0, "x")`)
+	assertContains(t, src, `$MapGet($MapNew(), 0, "x")`)
 }
 
 func TestMainRunsUnderNode(t *testing.T) {
@@ -731,14 +731,14 @@ func TestMainRunsUnderNode(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const lines = [];
 const host = new Map([
   ["out", {
     printLine(s) { lines.push(s); return null; },
   }],
 ]);
-const exit = await run(host);
+const exit = await $run(host);
 const [value, ok] = exit.value();
 if (!ok) {
   const [cause] = exit.cause();
@@ -773,11 +773,11 @@ process.stdout.write(JSON.stringify(lines));
 func TestProvideLayersRunUnderNodeAndReleaseInReverseOrder(t *testing.T) {
 	program := checkFile(t, "../../regress/provide-layers.quill")
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "Scoped(FlatMap(")
+	assertContains(t, src, "$Scoped($FlatMap(")
 	assertContains(t, src, `"db", $provided0.db)`)
 	assertContains(t, src, `"users", $provided1.users)`)
 	assertContains(t, src, `"orders", $provided2.orders)`)
-	assertContains(t, src, "AcquireRelease(")
+	assertContains(t, src, "$AcquireRelease(")
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "program.mjs")
 	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
@@ -785,13 +785,13 @@ func TestProvideLayersRunUnderNodeAndReleaseInReverseOrder(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const events = [];
 const logger = {
   writeLog(message) { events.push(message); return null; },
   writeDb(id) { events.push("db:" + id); return null; },
 };
-const exit = await run(new Map([["logger", logger]]));
+const exit = await $run(new Map([["logger", logger]]));
 const [value, ok] = exit.value();
 if (!ok) {
   const [cause] = exit.cause();
@@ -818,8 +818,8 @@ func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `const $defaults = new Map([`)
 	assertContains(t, src, `pick: "logger"`)
-	assertContains(t, src, `Run(main, $services, $defaults)`)
-	if strings.Contains(src, "Provide(main,") {
+	assertContains(t, src, `$Run(main, $services, $defaults)`)
+	if strings.Contains(src, "$Provide(main,") {
 		t.Fatal("service default lowering still wires layers at main")
 	}
 	if strings.Contains(src, "$default0 !== undefined") || strings.Contains(src, "defaultProxy") {
@@ -832,9 +832,9 @@ func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const events = [];
-const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await $run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -857,13 +857,13 @@ func TestServiceDefaultBuildUsesRunContextUnderNode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := `import { run } from './program.mjs';
+	runner := `import { $run } from './program.mjs';
 const events = [];
 const host = new Map([
   ['config', { now() { return 9; } }],
   ['observer', { record(message) { events.push(message); return null; } }],
 ]);
-const exit = await run(host);
+const exit = await $run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify({ value, events }));`
@@ -885,10 +885,10 @@ func TestServiceDefaultHandlesItsOwnErrorUnderNode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := `import { run } from './program.mjs';
+	runner := `import { $run } from './program.mjs';
 const events = [];
 const host = new Map([['observer', { record(message) { events.push(message); return null; } }]]);
-const exit = await run(host);
+const exit = await $run(host);
 const [value, ok] = exit.value();
 if (!ok) { console.error('program failed', exit.cause()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));`
@@ -914,9 +914,9 @@ func TestQuillServiceDefaultDoesNotBuildOnUntakenBranch(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const events = [];
-const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await $run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -943,9 +943,9 @@ func TestQuillServiceDefaultReleasesAfterMainBody(t *testing.T) {
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	runnerSrc := `
-import { run } from "./program.mjs";
+import { $run } from "./program.mjs";
 const events = [];
-const exit = await run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
+const exit = await $run(new Map([["observer", { record(message) { events.push(message); return null; } }]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(exit.cause().toString()); process.exit(1); }
 process.stdout.write(JSON.stringify(events));
@@ -975,8 +975,8 @@ main = ok("hello")
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`
-import { run } from "./program.mjs";
-const exit = await run();
+import { $run } from "./program.mjs";
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 process.stdout.write(String(value));
@@ -1008,8 +1008,8 @@ main = ok(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinct: Re
 	}
 	runner := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(runner, []byte(`
-import { run } from "./program.mjs";
-const exit = await run();
+import { $run } from "./program.mjs";
+const exit = await $run();
 const [value, ok] = exit.value();
 if (!ok) process.exit(1);
 process.stdout.write(JSON.stringify(value));
@@ -1113,7 +1113,7 @@ main = ok(fetch(()))
 	}
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `import { ok } from "./lib.js";`)
-	assertContains(t, src, "ok(fetch(null))")
+	assertContains(t, src, "ok(globalThis.fetch(null))")
 }
 
 func TestEvaluationOrderIncludesSignedReferences(t *testing.T) {
@@ -1160,10 +1160,10 @@ func TestConstructorFieldsCannotCollideWithIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) {
-  const [cause] = [(await run()).cause()[0]];
+  const [cause] = [(await $run()).cause()[0]];
   const { inspect } = await import('node:util');
   console.error('program failed', String(cause), inspect(cause.typed(), { depth: 8 }), inspect(cause.defect(), { depth: 8 }));
   process.exit(1);
@@ -1195,10 +1195,10 @@ func TestCallScrutineeCatchesFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`import { run } from './program.mjs';
-const [value, ok] = (await run()).value();
+	if err := os.WriteFile(runner, []byte(`import { $run } from './program.mjs';
+const [value, ok] = (await $run()).value();
 if (!ok) {
-  console.error('program failed', String((await run()).cause()[0]));
+  console.error('program failed', String((await $run()).cause()[0]));
   process.exit(1);
 }
 process.stdout.write(JSON.stringify(value));`), 0o600); err != nil {
@@ -1219,9 +1219,9 @@ func TestAcquireReleasePassesExitThroughFirstClassBuiltin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runner := `import { run } from "./program.mjs";
+	runner := `import { $run } from "./program.mjs";
 const events = [];
-const exit = await run(new Map([["observer", { released(resource, exit) {
+const exit = await $run(new Map([["observer", { released(resource, exit) {
  const [value, ok] = exit.value();
  events.push([resource, value, ok]); return null;
 } }]]));

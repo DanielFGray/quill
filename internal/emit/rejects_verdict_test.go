@@ -16,8 +16,8 @@ rejects "anything" { add(1, 2) }
 `
 	module := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Tests: true})
 	for _, want := range []string{
-		"export const $test0 = Succeed(null);\n",
-		"export const $test1 = Fail({ _tag: \"ExpectFailed\", message: \"the code was accepted\" });\n",
+		"export const $test0 = $Succeed(null);\n",
+		"export const $test1 = $Fail({ _tag: \"ExpectFailed\", message: \"the code was accepted\" });\n",
 	} {
 		if !strings.Contains(module.JS, want) {
 			t.Errorf("test build lacks %q; module:\n%s", want, module.JS)

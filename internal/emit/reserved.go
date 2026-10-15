@@ -11,23 +11,27 @@ import (
 // module as an identifier and is rejected by a strict-mode (ES module) loader.
 // Quill's grammar reserves only its own keywords, so `public`, `static`, `yield`
 // and the rest are valid Quill binding names but invalid JavaScript ones. The
-// emitter renames every such binding once, here, before emission, so the many
+// same allocation also covers names of JavaScript globals the emitter writes
+// bare (Map, Error, Number, …): a Quill binding of that spelling would shadow
+// the global the generated entry and helpers need (design.md#emitted-compiler-names).
+// The emitter renames every such binding once, here, before emission, so the many
 // places that write a name verbatim write a valid one.
 //
 // renameReserved returns a copy of program in which every value binding whose
-// name is a reserved word - a top-level binding, a lambda parameter, a let or do
-// binding, or a pattern variable - is renamed to a fresh `$`-prefixed name, at
-// its definition and every use. The `$` prefix cannot occur in a Quill name, so
-// a fresh name cannot collide with a source name, and the emitter's own temp
-// names never use a reserved word as their base, so a fresh name cannot collide
-// with one of those either. Property names (record fields), constructor names
-// and export names are left as the author wrote them.
+// name needs a local rename - a top-level binding, a lambda parameter, a let or
+// do binding, or a pattern variable - is renamed to a fresh `$`-prefixed name, at
+// its definition and every use. Source export names stay; an exported binding
+// becomes `export { $local as Source }`. The `$` prefix cannot occur in a Quill
+// name, so a fresh name cannot collide with a source name, and the emitter's own
+// temp names never use a reserved word as their base, so a fresh name cannot
+// collide with one of those either. Property names (record fields), constructor
+// names and export names are left as the author wrote them.
 //
 // The map it also returns gives the new name of each renamed top-level binding,
 // keyed by its source name. A requires clause is not renamed, so the emitter reads
 // the map to name a function the clause calls.
 func renameReserved(program *checker.Program) (*checker.Program, map[string]string) {
-	reserved := jsReservedWords()
+	reserved := namesNeedingLocalRename()
 	counter := 0
 	fresh := func(base string) string {
 		counter++
@@ -36,6 +40,7 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 
 	out := *program
 	out.Bindings = make([]checker.Binding, len(program.Bindings))
+	out.Foreign = append([]checker.ForeignBinding(nil), program.Foreign...)
 	top := map[string]string{}
 	for i, bind := range program.Bindings {
 		out.Bindings[i] = bind
@@ -44,6 +49,20 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 		}
 		top[bind.Name] = fresh(bind.Name)
 		out.Bindings[i].Name = top[bind.Name]
+	}
+	// Public foreign value exports are top-level bindings for emission: a reserved
+	// Quill name must use the same local/alias path as any other export
+	// (design.md#foreign-export), so export const public is never written.
+	for i, binding := range out.Foreign {
+		if !binding.Public || binding.Kind == syntax.ForeignType || !reserved[binding.Name] {
+			continue
+		}
+		source := binding.Name
+		if binding.JSName == "" {
+			out.Foreign[i].JSName = source
+		}
+		top[source] = fresh(source)
+		out.Foreign[i].Name = top[source]
 	}
 	if program.Main != nil {
 		main := *program.Main
@@ -406,6 +425,26 @@ func renameElementPattern(env *renameEnv, pattern syntax.Pattern, reserved map[s
 		bindings[pattern.Binding.Name] = emitted
 	}
 	return inner.extend(bindings), out
+}
+
+// namesNeedingLocalRename is every Quill binding spelling that must not appear
+// as a JavaScript local in an emitted module: reserved words the loader rejects,
+// and globals the emitter writes bare. Source names stay legal; only the local
+// is renamed (design.md#emitted-compiler-names).
+func namesNeedingLocalRename() map[string]bool {
+	set := jsReservedWords()
+	for _, name := range emitterNeededGlobals() {
+		set[name] = true
+	}
+	return set
+}
+
+// emitterNeededGlobals are JavaScript globals emitted code writes by spelling.
+// A Quill binding of the same name would shadow them in the module scope.
+func emitterNeededGlobals() []string {
+	return []string{
+		"Array", "Error", "JSON", "Map", "Math", "Number", "Object", "Promise", "Reflect", "String", "globalThis",
+	}
 }
 
 // jsReservedWords is every word JavaScript refuses as a binding identifier in an

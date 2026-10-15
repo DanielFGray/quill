@@ -113,8 +113,8 @@ func TestCheckIntFlagAddsChecksOnlyWhenRequested(t *testing.T) {
 	if _, err := testutil.NodeCommand(nil, "node", "--version").Output(); err != nil {
 		t.Skip("node is not on the PATH; checked build runtime test needs node")
 	}
-	runner := `import { run } from "./numbers.js";
-const exit = await run();
+	runner := `import { $run } from "./numbers.js";
+const exit = await $run();
 const [cause] = exit.cause();
 if (!cause.isDefect() || !String(cause).includes("int + out of range: 9007199254740991 + 1")) {
   throw new Error("checked build did not return the int defect: " + String(cause));
@@ -482,7 +482,7 @@ func TestBuildNestedTransitiveModulesExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := filepath.Join(out, "run.mjs")
-	if err := os.WriteFile(runner, []byte("import { run } from \"./entry.js\";\nconst exit = await run();\nconst [value, ok] = exit.value();\nif (!ok) { process.exit(1); }\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
+	if err := os.WriteFile(runner, []byte("import { $run } from \"./entry.js\";\nconst exit = await $run();\nconst [value, ok] = exit.value();\nif (!ok) { process.exit(1); }\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	combined, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
@@ -570,7 +570,7 @@ func TestBuildImportsOutsideEntryDirectory(t *testing.T) {
 			}
 			writeDriveModule(t, out)
 			runner := filepath.Join(out, "run.mjs")
-			if err := os.WriteFile(runner, []byte("import { run } from './app/main.js';\nconst exit = await run();\nconst [value, ok] = exit.value();\nif (!ok) process.exit(1);\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
+			if err := os.WriteFile(runner, []byte("import { $run } from './app/main.js';\nconst exit = await $run();\nconst [value, ok] = exit.value();\nif (!ok) process.exit(1);\nprocess.stdout.write(JSON.stringify(value));\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			got, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
@@ -635,7 +635,7 @@ main = ok(shift({ x: 1, y: 0 }))
 			}
 			writeDriveModule(t, out)
 			runner := filepath.Join(out, "run.mjs")
-			script := "import assert from 'node:assert/strict';\nimport { run } from './entry.js';\nconst exit = await run();\nconst [value, ok] = exit.value();\nassert.equal(ok, true);\nassert.deepEqual(value, " + c.value + ");\n"
+			script := "import assert from 'node:assert/strict';\nimport { $run } from './entry.js';\nconst exit = await $run();\nconst [value, ok] = exit.value();\nassert.equal(ok, true);\nassert.deepEqual(value, " + c.value + ");\n"
 			if err := os.WriteFile(runner, []byte(script), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -690,8 +690,8 @@ main = ok(id(read(origin) + read(Value { number: box.number }) + read(Empty)))
 				t.Fatal(err)
 			}
 			runner := filepath.Join(out, "run.mjs")
-			if err := os.WriteFile(runner, []byte(`import {run} from './entry.js';
-const [value, ok] = (await run()).value();
+			if err := os.WriteFile(runner, []byte(`import {$run} from './entry.js';
+const [value, ok] = (await $run()).value();
 if (!ok) process.exit(1);
 process.stdout.write(JSON.stringify(value));
 `), 0o600); err != nil {

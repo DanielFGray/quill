@@ -178,7 +178,9 @@ func mutateSource(source string) ([]stringMutant, error) {
 	}
 	deleteDerivation := ""
 	deleteSource := source[:start] + source[end:]
-	if first.Kind == syntax.Service && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
+	if first.Kind == syntax.Pub {
+		deleteDerivation = "removing optional pub leaves the same declaration production"
+	} else if first.Kind == syntax.Service && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
 		deleteDerivation = "removing the service keyword and optional supply clause leaves P17a TypeSig"
 		for i, token := range tokens {
 			if i <= 2 || token.Kind != syntax.Default {

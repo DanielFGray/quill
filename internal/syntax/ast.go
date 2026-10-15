@@ -175,9 +175,11 @@ type ImportedName struct {
 // checker requires: `js` is the only host, and which hosts exist is a question
 // about the world rather than about the shape of a declaration. Global says the
 // members are read from the global object; otherwise Path is the package
-// specifier.
+// specifier. Public exports every member and foreign type through an ordinary
+// import of this module (design.md#foreign-export); a block without pub stays private.
 type ForeignDecl struct {
 	Span     Span
+	Public   bool
 	Host     string
 	HostSpan Span
 	Global   bool

@@ -2,7 +2,7 @@
 // then runs the built program with the outcome already in hand. The source
 // service stays synchronous on purpose: the host fetches before run(), so the
 // program never depends on the runtime adopting a promise from a service.
-import { run } from "./catalog.js";
+import { $run } from "./catalog.js";
 
 const url = process.argv[2];
 if (!url) {
@@ -22,7 +22,7 @@ try {
   outcome = { _tag: "FetchFailed", message: String(thrown) };
 }
 
-const exit = await run(
+const exit = await $run(
   new Map([
     ["source", { fetchJson(requested) { return outcome; } }],
     ["out", { printLine(line) { console.log(line); } }],

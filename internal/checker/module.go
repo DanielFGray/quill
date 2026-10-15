@@ -443,6 +443,13 @@ func publicNames(file *syntax.File) map[string]bool {
 			if d.Public {
 				public[d.Name] = true
 			}
+		case *syntax.ForeignDecl:
+			if !d.Public {
+				continue
+			}
+			for _, member := range d.Members {
+				public[member.Name] = true
+			}
 		}
 	}
 	return public
@@ -460,6 +467,21 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			qualified = types.Qualified{Type: b.Type, Predicates: b.Dictionaries}
 		}
 		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true}
+	}
+	// A pub foreign block exports its value members as Quill values. Types are
+	// exported by the type-head loop below from identities and inferred params
+	// (design.md#foreign-export). Use program.Foreign's resolved Type so union
+	// holes in error rows are filled the way emission sees them. Duplicate names
+	// are already S7 at declaration collection, so each public member is new here.
+	for _, binding := range program.Foreign {
+		if !binding.Public || binding.Kind == syntax.ForeignType {
+			continue
+		}
+		qualified := types.Qualified{Type: binding.Type}
+		if existing, ok := c.schemes[binding.Name]; ok {
+			qualified.Predicates = existing.Predicates
+		}
+		out[binding.Name] = export{typ: binding.Type, qualified: qualified, public: true}
 	}
 	for name, protocol := range collectProtocolExports(file, c) {
 		out[name] = export{public: true, protocol: &protocol}
