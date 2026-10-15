@@ -113,6 +113,46 @@ local = effects -> Gather.gather(effects)
 	t.Fatal("local binding missing Gather constraint")
 }
 
+// A failed reduction leaves every variable it read as it found it, whichever
+// step fails. Here the int field fails the field check after field a was read.
+func TestGatherFailureLeavesUnresolvedFieldUnbound(t *testing.T) {
+	c := newChecker("gather.quill")
+	field := c.freshType()
+	row := types.Member("a", field, types.Member("b", types.Int, types.RowEmpty{}))
+	_, failed, fault := c.reduceGather(types.Predicate{Args: []types.Type{types.Record(row), c.freshType()}})
+	if failed == nil || fault != "Gather field b must be an Effect" {
+		t.Fatalf("failed = %v, fault = %q", failed, fault)
+	}
+	assertUnresolved(t, c, "field a", field)
+}
+
+// composeRows merges the requirement rows before it finds the clashing Boom
+// error types. The requirement tails are already bound by then, and the failed
+// reduction must take them back.
+func TestGatherComposeRowsFailureLeavesRowsUnbound(t *testing.T) {
+	c := newChecker("gather.quill")
+	r, s, e1, e2 := c.freshRow(), c.freshRow(), c.freshRow(), c.freshRow()
+	a := types.EffectOf(types.Record(r), types.Case("Boom", types.Int, e1), types.Unit)
+	b := types.EffectOf(types.Record(s), types.Case("Boom", types.String, e2), types.Unit)
+	input := types.Record(types.Member("a", a, types.Member("b", b, types.RowEmpty{})))
+	_, failed, fault := c.reduceGather(types.Predicate{Args: []types.Type{input, c.freshType()}})
+	if failed == nil || fault == "" {
+		t.Fatalf("failed = %v, fault = %q, want a fault", failed, fault)
+	}
+	for name, v := range map[string]types.RowVar{"r": r, "s": s, "e1": e1, "e2": e2} {
+		assertUnresolved(t, c, name, v)
+	}
+}
+
+func assertUnresolved(t *testing.T, c *Checker, name string, v types.Type) {
+	t.Helper()
+	// A variable bound to another variable still resolves to a variable, so
+	// compare the printed name: unbound resolves to itself.
+	if got := types.Print(c.u.Resolve(v)); got != types.Print(v) {
+		t.Errorf("%s = %s resolved to %s after a failed reduction, want unresolved", name, types.Print(v), got)
+	}
+}
+
 func diagnosticContains(diagnostics []Diagnostic, fragment string) bool {
 	for _, diagnostic := range diagnostics {
 		if strings.Contains(diagnostic.Message, fragment) {

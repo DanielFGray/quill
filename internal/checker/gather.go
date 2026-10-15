@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"errors"
+
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -13,18 +15,12 @@ func (c *Checker) reduceGather(predicate types.Predicate) ([]types.Predicate, *t
 	if len(predicate.Args) != 2 {
 		return nil, &predicate, ""
 	}
-	outputType, fault := c.gatherOutput(predicate.Args[0])
-	if fault != "" {
+	deferred, reduced, fault := c.gatherReduction(predicate)
+	switch {
+	case fault != "" || !reduced:
 		return nil, &predicate, fault
-	}
-	if outputType == nil {
+	case deferred:
 		return []types.Predicate{predicate}, nil, ""
-	}
-	actual := c.u.Resolve(predicate.Args[1])
-	if !types.Equal(actual, outputType) {
-		if err := c.u.Unify(predicate.Args[1], outputType); err != nil {
-			return nil, &predicate, ""
-		}
 	}
 	return nil, nil, ""
 }
@@ -35,24 +31,45 @@ func (c *Checker) gatherDictionary(wanted types.Predicate) DictionaryArgument {
 	if predicateID(wanted) != CoreGatherDeclarationID || len(wanted.Args) != 2 {
 		return nil
 	}
-	outputType, fault := c.gatherOutput(wanted.Args[0])
-	if fault != "" || outputType == nil {
+	if deferred, reduced, fault := c.gatherReduction(wanted); deferred || !reduced || fault != "" {
 		return nil
 	}
-	actual := c.u.Resolve(wanted.Args[1])
-	if !types.Equal(actual, outputType) {
-		if err := c.u.Unify(wanted.Args[1], outputType); err != nil {
+	return GatherRecordDictionary{}
+}
+
+var errGatherFailed = errors.New("gather reduction failed")
+
+// gatherReduction derives the output Effect of a Gather predicate and unifies it
+// with the predicate's second argument, as one unifier transaction: a reduction
+// that does not complete (a fault, or an output that cannot unify) leaves every
+// variable it touched as it found it. deferred is true while the input is still
+// unresolved. reduced is false when the reduction failed; fault says why when
+// the input itself is at fault.
+func (c *Checker) gatherReduction(predicate types.Predicate) (deferred, reduced bool, fault string) {
+	err := c.u.Transact(func() error {
+		output, f := c.gatherOutput(predicate.Args[0])
+		if f != "" {
+			fault = f
+			return errGatherFailed
+		}
+		if output == nil {
+			deferred = true
 			return nil
 		}
-	}
-	return GatherRecordDictionary{}
+		if types.Equal(c.u.Resolve(predicate.Args[1]), output) {
+			return nil
+		}
+		return c.u.Unify(predicate.Args[1], output)
+	})
+	return deferred, err == nil, fault
 }
 
 // gatherOutput derives Effect<merged R, merged E, {labels: values}> from a
 // closed record of Effects. A wholly unresolved input returns (nil, "") so the
 // predicate stays deferred. Unresolved field variables are constrained to
 // Effect with fresh rows; known non-Effects and open/non-record inputs return a
-// fault string for the constraint owner (no diagnostics here).
+// fault string for the constraint owner (no diagnostics here). It binds
+// variables as it goes, so call it inside Transact.
 func (c *Checker) gatherOutput(input types.Type) (types.Type, string) {
 	entries, deferred, fault := c.gatherClosedEffectFields(input)
 	if fault != "" {
