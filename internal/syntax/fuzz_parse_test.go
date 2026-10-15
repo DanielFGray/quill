@@ -487,10 +487,8 @@ func shiftLines(tb testing.TB, corpus []corpusFile) []corpusFile {
 // TestParserEditLocalizationKeysSurviveLineMoves pins the other half of the
 // allowlist's contract: the keys name constructs, not places. Shifting every
 // corpus file's lines by a blank line and a comment line leaves the sampled
-// edits, their findings and their keys exactly as they were, so the corpus edit
-// a prelude slice makes (ts-009f19 added a two-line import to four corpus
-// files) cannot leave a pinned key behind. Before this keying form, every
-// line-moving corpus edit re-sampled the pins and failed the gate.
+// edits, their findings and their keys unchanged. Adding imports must not
+// change which constructs the allowlist identifies.
 func TestParserEditLocalizationKeysSurviveLineMoves(t *testing.T) {
 	corpus := loadCorpus(t)
 	want, wantStats := sampleEdits(t, corpus)
