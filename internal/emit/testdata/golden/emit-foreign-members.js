@@ -1,7 +1,9 @@
 import greet from "host-kit";
 import { add, find, later, newCounter, read, trim as rename } from "host-kit";
 import { fromNullable as $fromNullable, gen as $gen } from "../../../../runtime/js/emitter.js";
-import { CatchTag as $CatchTag, Perform as $Perform, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { CatchTag as $CatchTag, ModuleStarted as $ModuleStarted, Perform as $Perform, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+
+$ModuleStarted();
 
 export const sum = /* @__PURE__ */ add(2, 3);
 

@@ -1,5 +1,7 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
-import { FlatMap as $FlatMap, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { FlatMap as $FlatMap, ModuleStarted as $ModuleStarted, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+
+$ModuleStarted();
 
 export const title = $gen(function* () {
   const name = yield* $FlatMap($Service("io"), ($cap) => $Succeed($cap.getName(null)));

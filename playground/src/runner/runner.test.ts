@@ -176,7 +176,7 @@ main = do { raf(timestamp -> ok(())), ok(()) }`,
         _tag: "raised",
         defect: true,
         value: text("Error: int + out of range: 9007199254740991 + 1"),
-        site: { module: "main.js", line: 4, column: 42 },
+        site: { module: "main.js", line: 6, column: 42 },
       },
     ]);
   });

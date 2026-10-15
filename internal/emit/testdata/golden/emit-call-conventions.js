@@ -1,3 +1,7 @@
+import { ModuleStarted as $ModuleStarted } from "../../../../runtime/js/index.js";
+
+$ModuleStarted();
+
 export const combine = (a, b) => a + b;
 
 export const identity = (value) => value;

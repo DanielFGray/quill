@@ -64,6 +64,10 @@ export {
 // caught, passed and lookup events. See observe.js.
 export { Observe } from './observe.js';
 
+// The record of evaluation start: emitted modules mark it, and a host reads it to tell
+// a load failure from a defect. See evaluation.js.
+export { ModuleStarted, WatchEvaluation } from './evaluation.js';
+
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';

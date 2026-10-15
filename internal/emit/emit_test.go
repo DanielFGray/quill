@@ -78,7 +78,7 @@ described = ok(literal)
 		t.Fatalf("want one named import of the runtime:\n%s", src)
 	}
 	// A module imports only the names it uses (design.md#type-directed-emission, item 4).
-	if !strings.Contains(src, "import { Succeed as $Succeed } from \""+absRuntime(t)+"\";") {
+	if !strings.Contains(src, "import { ModuleStarted as $ModuleStarted, Succeed as $Succeed } from \""+absRuntime(t)+"\";") {
 		t.Fatalf("want only the used runtime name imported:\n%s", src)
 	}
 	for _, banned := range []string{"require", "createRequire", "node:"} {
@@ -160,14 +160,17 @@ main = match err(Boom { why: "x" }) { Boom { why: w } -> ok(w) }
 
 // A pure module imports nothing: the runtime is named only where a module uses
 // it (design.md#type-directed-emission, item 4).
-func TestPureModuleImportsNoRuntime(t *testing.T) {
+func TestPureModuleImportsOnlyTheEvaluationMarker(t *testing.T) {
 	program := checkSource(t, "pure.quill", `
 add = (x, y) -> x + y
 total = add(1, 2)
 `)
 	src := Emit(program, absRuntime(t))
-	if strings.Contains(src, "import") {
-		t.Fatalf("a module with no runtime use must import nothing:\n%s", src)
+	// The marker is the first statement of the body, after the imports
+	// (runtime/js/evaluation.js).
+	want := "import { ModuleStarted as $ModuleStarted } from \"" + absRuntime(t) + "\";\n\n$ModuleStarted();\n\n"
+	if !strings.HasPrefix(src, want) || strings.Count(src, "import") != 1 {
+		t.Fatalf("a module with no other runtime use must import only the marker and call it first:\n%s", src)
 	}
 }
 

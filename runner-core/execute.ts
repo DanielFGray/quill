@@ -59,7 +59,7 @@ const executeRun = async (
     },
   });
   try {
-    const entry = await loadBinding(request.entryUrl, request.binding);
+    const entry = await loadBinding(request.entryUrl, request.binding, runtime.watchEvaluation());
     if (entry.kind === "defect") {
       send(
         toTraceEvent(
@@ -94,6 +94,9 @@ const executeRun = async (
 // events after the first drain.
 interface Runtime {
   readonly refIdentity: RefIdentity;
+  // Clears the record of module bodies that have started, and returns the question
+  // "has one started since?".
+  readonly watchEvaluation: () => () => boolean;
   readonly run: (effect: unknown, host: Map<string, object>) => Promise<unknown>;
   readonly observe: (observer: {
     readonly report: (event: RuntimeTraceEvent) => void;
@@ -133,14 +136,31 @@ const loadRuntime = async (runtimeUrl: string): Promise<Runtime> => {
     if (!Predicate.hasProperty(index, "Observe") || !Predicate.isFunction(index.Observe)) {
       throw new Unloadable("runtime", "the runtime does not export Observe");
     }
+    if (
+      !Predicate.hasProperty(index, "WatchEvaluation") ||
+      !Predicate.isFunction(index.WatchEvaluation)
+    ) {
+      throw new Unloadable("runtime", "the runtime does not export WatchEvaluation");
+    }
     if (!Predicate.hasProperty(ref, "refIdentity") || !Predicate.isFunction(ref.refIdentity)) {
       throw new Unloadable("runtime", "the runtime's ref.js does not export refIdentity");
     }
     const { Run } = index;
     const { Observe } = index;
+    const { WatchEvaluation } = index;
     const identity = ref.refIdentity;
     return {
       refIdentity: (value) => numberOrUndefined(identity(value)),
+      watchEvaluation: () => {
+        const started: unknown = Reflect.apply(WatchEvaluation, undefined, []);
+        if (!Predicate.isFunction(started)) {
+          throw new Unloadable(
+            "runtime",
+            "the runtime's WatchEvaluation did not return a function",
+          );
+        }
+        return () => Reflect.apply(started, undefined, []) === true;
+      },
       run: (effect, host) => Reflect.apply(Run, undefined, [effect, host]),
       observe: (observer) => {
         const restore: unknown = Reflect.apply(Observe, undefined, [observer]);
@@ -218,21 +238,37 @@ const toTraceEvent = (
   }
 };
 
-// The entry module is imported, which evaluates its top-level code. A throw from that
-// code is the program's own defect, so it comes back as a value for the run to die with.
-// A failure to fetch, parse or link the module stays Unloadable.
+// The entry module is imported, which evaluates its top-level code. An error is a load
+// failure when no program module body had started running, and the program's own defect
+// after the first had: every emitted module marks the start of its body (runtime/js/
+// evaluation.js). A defect comes back as a value for the run to die with. Stack text
+// only locates a defect's source. A non-Quill dependency that throws before any program
+// body starts is a load failure by this rule, because ES modules evaluate their imports
+// before the importing body runs.
 type Entry =
   | { readonly kind: "binding"; readonly effect: unknown }
   | { readonly kind: "defect"; readonly thrown: unknown };
 
 // The emitter exports every binding. Only an Effect can be run: a function, or a pure
 // value, has nothing to hand to Run.
-const loadBinding = async (entryUrl: string, binding: string): Promise<Entry> => {
+// A module whose evaluation threw keeps that error in the module map: importing it again
+// rethrows the same error and runs no body. Recording the entry URL here lets a rerun in
+// the same instance still report that error as the program's own.
+const entryDefects = new Set<string>();
+
+const loadBinding = async (
+  entryUrl: string,
+  binding: string,
+  evaluationStarted: () => boolean,
+): Promise<Entry> => {
   let module: unknown;
   try {
     module = await import(/* @vite-ignore */ entryUrl);
   } catch (thrown) {
-    if (isLoaderFailure(thrown, entryUrl)) throw new Unloadable("module", describe(thrown));
+    if (!evaluationStarted() && !entryDefects.has(entryUrl)) {
+      throw new Unloadable("module", describe(thrown));
+    }
+    entryDefects.add(entryUrl);
     return { kind: "defect", thrown };
   }
   if (!Predicate.hasProperty(module, binding)) {
@@ -244,15 +280,6 @@ const loadBinding = async (entryUrl: string, binding: string): Promise<Entry> =>
   }
   return { kind: "binding", effect: value };
 };
-
-// The discriminator is whether the error has a frame in the published tree. A parse error,
-// a missing file or a missing export is raised by the import machinery, so its stack has
-// no frame there. An error from the module's own code has the frame that threw. A value
-// that is not an Error has no stack, and it can only come from the module's code, since
-// the loader raises Errors. Known gap: a module outside the tree that throws while
-// evaluating has no frame in it, so it is reported here as a load failure (ts-f5d748).
-const isLoaderFailure = (thrown: unknown, entryUrl: string): boolean =>
-  thrown instanceof Error && parseStackSite(stackText(thrown), entryUrl) === undefined;
 
 const stackText = (thrown: unknown): string =>
   thrown instanceof Error && typeof thrown.stack === "string" ? thrown.stack : "";
