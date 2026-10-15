@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -360,6 +361,55 @@ func TestSimplifyEffectRowsKeepsALaterParameterRowOpen(t *testing.T) {
 	}
 }
 
+// A row that aliases two Effect positions must stay open: closing is only sound
+// for a tail that occurs nowhere else in the generalised type.
+func TestSimplifyEffectRowsKeepsASharedEffectRequirementTailOpen(t *testing.T) {
+	u := New()
+	tail := RowVar{Name: "r"}
+	surface := Record(Member("open", Function([]Type{String}, effect(Int, RowEmpty{}, tail)), RowEmpty{}))
+	fn := Function([]Type{String}, effect(Int, RowEmpty{}, Member("file", surface, tail)))
+	before := Print(u.Resolve(fn))
+	if err := u.SimplifyEffectRows(fn); err != nil {
+		t.Fatalf("SimplifyEffectRows = %v", err)
+	}
+	if after := Print(u.Resolve(fn)); after != before {
+		t.Fatalf("shared effect requirement tail was closed: %s became %s", before, after)
+	}
+}
+
+// Sharing with a non-Effect position also constrains the variable: the witness
+// record holds the same row the Effect extends, so generalisation must not
+// replace it with an unrelated closed row.
+func TestSimplifyEffectRowsKeepsARowSharedWithANonEffectPositionOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		sharedParent bool
+	}{
+		{"separate record parents", false},
+		{"shared record parent", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := New()
+			tail := RowVar{Name: "r"}
+			requirements := Record(Member("io", named("Io"), tail))
+			witness := Record(tail)
+			if tc.sharedParent {
+				witness = requirements
+			}
+			result := Record(Member(
+				"eff", EffectOf(requirements, RowEmpty{}, Int),
+				Member("shape", witness, RowEmpty{}),
+			))
+			if err := u.SimplifyEffectRows(Function([]Type{Int}, result)); err != nil {
+				t.Fatalf("SimplifyEffectRows = %v", err)
+			}
+			if err := u.Unify(tail, Member("extra", Int, RowEmpty{})); err != nil {
+				t.Fatalf("the shared row no longer accepts a caller's extra field: %v", err)
+			}
+		})
+	}
+}
+
 func countVars(t Type) int {
 	switch t := t.(type) {
 	case Var, RowVar:
@@ -382,4 +432,52 @@ func countVars(t Type) int {
 		return total
 	}
 	return 0
+}
+
+// A step that fails after one of its unifications succeeded takes that
+// unification's bindings back.
+func TestTransactFailureUndoesEarlierUnification(t *testing.T) {
+	u := New()
+	a := Var{Name: "a"}
+	failure := errors.New("step failed")
+	err := u.Transact(func() error {
+		if err := u.Unify(a, Int); err != nil {
+			t.Fatalf("Unify = %v", err)
+		}
+		return failure
+	})
+	if err != failure {
+		t.Fatalf("Transact = %v, want the step's error", err)
+	}
+	if got := u.Resolve(a); got != Type(a) {
+		t.Fatalf("a resolved to %s after a failed transaction, want unresolved", Print(got))
+	}
+}
+
+// A step that succeeds keeps its bindings, and a nested failure undoes only its
+// own part of an enclosing transaction.
+func TestTransactSuccessKeepsBindingsAndNestingRewindsOnlyItsPart(t *testing.T) {
+	u := New()
+	a, b := Var{Name: "a"}, Var{Name: "b"}
+	err := u.Transact(func() error {
+		if err := u.Unify(a, Int); err != nil {
+			return err
+		}
+		_ = u.Transact(func() error {
+			if err := u.Unify(b, String); err != nil {
+				return err
+			}
+			return errors.New("inner failed")
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Transact = %v", err)
+	}
+	if got := u.Resolve(a); !Equal(got, Int) {
+		t.Fatalf("a resolved to %s, want int", Print(got))
+	}
+	if got := u.Resolve(b); got != Type(b) {
+		t.Fatalf("b resolved to %s, want unresolved", Print(got))
+	}
 }

@@ -26,18 +26,23 @@ func (u *Unifier) UnifyTypes(left, right []Type) error {
 	if len(left) != len(right) {
 		return fmt.Errorf("type tuple arity mismatch")
 	}
-	u.trail = nil
-	defer func() { u.trail = nil }()
+	// A failure rewinds to this call's own entry mark. Only a call outside every
+	// Transact owns the trail and clears it.
+	if u.transactions == 0 {
+		u.trail = nil
+		defer func() { u.trail = nil }()
+	}
+	mark := len(u.trail)
 	u.seen = map[pairKey]bool{}
 	registered := map[any]uint8{}
 	for i := range left {
 		u.outer, u.outerRight = left[i], right[i]
 		if err := u.register(left[i], registered); err != nil {
-			u.rewind(0)
+			u.rewind(mark)
 			return err
 		}
 		if err := u.register(right[i], registered); err != nil {
-			u.rewind(0)
+			u.rewind(mark)
 			return err
 		}
 	}
@@ -55,7 +60,7 @@ func (u *Unifier) UnifyTypes(left, right []Type) error {
 			err = u.unify(left[i], right[i])
 		}
 		if err != nil {
-			u.rewind(0)
+			u.rewind(mark)
 			if m, ok := err.(*MismatchError); ok {
 				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason}
 			}

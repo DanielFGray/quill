@@ -22,7 +22,10 @@ import (
 type Unifier struct {
 	vars  map[string]*variable
 	trail []func()
-	pos   []string
+	// transactions counts the open Transact calls. While it is above zero the
+	// trail belongs to the outermost one, so UnifyTypes must not clear it.
+	transactions int
+	pos          []string
 	// outer and outerRight are the pair Unify was given, so an error raised deep
 	// inside can still name the pair the reader wrote rather than the place the
 	// failure showed up.
@@ -215,6 +218,24 @@ func (u *Unifier) record(undo func()) {
 // and must not outlive it.
 func (u *Unifier) forget(name string) {
 	u.record(func() { delete(u.vars, name) })
+}
+
+// Transact runs step as one unit. If step returns an error, every binding and
+// variable it made, through any number of Unify calls, is undone and the error
+// is returned. If step succeeds, its bindings stay, and an enclosing Transact can
+// still undo them. A nested Transact undoes only its own part.
+func (u *Unifier) Transact(step func() error) error {
+	mark := len(u.trail)
+	u.transactions++
+	err := step()
+	u.transactions--
+	if err != nil {
+		u.rewind(mark)
+	}
+	if u.transactions == 0 {
+		u.trail = nil
+	}
+	return err
 }
 
 // rewind undoes every change made since the trail was this long.
@@ -614,8 +635,12 @@ func (u *Unifier) OpenEffectRow(row Type) Type {
 	return joinRow(view.notation, view.entries, u.fresh(true, lacks).typ())
 }
 
-// SimplifyEffectRows closes unconstrained tails at generalisation, preserving
-// rows reachable from function inputs.
+// SimplifyEffectRows closes unconstrained Effect row tails at generalisation.
+// Closing is sound only when that row variable is not constrained elsewhere in
+// the type: a second reachable occurrence (another Effect, a record field, a
+// nested surface, and so on) means later Instantiate must see the same row, not
+// an unrelated closed-then-reopened copy. Rows reachable from function inputs
+// stay open for the same reason — the caller still instantiates them.
 func (u *Unifier) SimplifyEffectRows(t Type) error {
 	t = u.Resolve(t)
 	protected := map[string]bool{}
@@ -630,7 +655,41 @@ func (u *Unifier) SimplifyEffectRows(t Type) error {
 			}
 		}
 	})
+	for name, n := range rowVarOccurrences(t) {
+		if n > 1 {
+			protected[name] = true
+		}
+	}
 	return u.closeEffectTails(t, protected)
+}
+
+// rowVarOccurrences distinguishes one occurrence from sharing. Revisit a shared
+// parent once so its row variables retain that relation, but cap each node at
+// two visits to keep traversal linear in the graph rather than its expansion.
+func rowVarOccurrences(t Type) map[string]int {
+	counts := map[string]int{}
+	visits := map[any]uint8{}
+	var walk func(Type)
+	walk = func(t Type) {
+		if v, ok := t.(RowVar); ok {
+			if counts[v.Name] < 2 {
+				counts[v.Name]++
+			}
+			return
+		}
+		key := nodeKey(t)
+		if key != nil {
+			if visits[key] == 2 {
+				return
+			}
+			visits[key]++
+		}
+		for _, child := range typeChildren(t) {
+			walk(child)
+		}
+	}
+	walk(t)
+	return counts
 }
 
 // CloseEffectRows closes all remaining tails at an effect boundary.
@@ -675,30 +734,35 @@ func walkType(t Type, visit func(Type)) {
 			seen[key] = true
 		}
 		visit(t)
-		var children []Type
-		switch node := t.(type) {
-		case Apply:
-			children = node.Args
-		case ApplyVar:
-			children = append([]Type{node.Head}, node.Args...)
-		case Func:
-			children = node.parts
-		case RecordType:
-			children = node.parts
-		case RowExtend:
-			children = node.parts
-		case RowCase:
-			children = node.parts
-		case Refined:
-			children = []Type{node.Base}
-		case Inline:
-			children = []Type{node.Base}
-		}
-		for _, child := range children {
+		for _, child := range typeChildren(t) {
 			walk(child)
 		}
 	}
 	walk(t)
+}
+
+// typeChildren lists the types directly inside a node. Every walk over a type
+// uses it, so a new node kind is added in one place.
+func typeChildren(t Type) []Type {
+	switch node := t.(type) {
+	case Apply:
+		return node.Args
+	case ApplyVar:
+		return append([]Type{node.Head}, node.Args...)
+	case Func:
+		return node.parts
+	case RecordType:
+		return node.parts
+	case RowExtend:
+		return node.parts
+	case RowCase:
+		return node.parts
+	case Refined:
+		return []Type{node.Base}
+	case Inline:
+		return []Type{node.Base}
+	}
+	return nil
 }
 
 // NormalizeRowVariables returns t with every type variable that stands for a row
