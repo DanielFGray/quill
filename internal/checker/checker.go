@@ -3656,17 +3656,20 @@ func serviceSurface(declared types.Type) ([]types.Entry, bool) {
 	}
 }
 
-func serviceMethodType(label string, method, surface types.Type) types.Type {
+// serviceMethodType is the type of a first-class service method selection.
+// Instantiating method and surface together keeps shared schema variables
+// aligned; effectRows then turns a requirement Var into a real record row so
+// declared R (empty, concrete, open tail, or bare variable) survives beside
+// the service label without a kind mismatch (design.md#js-error).
+func (c *Checker) serviceMethodType(label string, method, surface types.Type) types.Type {
+	parameters := c.u.Instantiate(types.Function([]types.Type{method, surface}, types.Unit)).(types.Func).Parameters()
+	method, surface = parameters[0], parameters[1]
 	if function, ok := method.(types.Func); ok {
-		// A method whose declared result is itself an Effect keeps that Error
-		// and requirement row at the surface (design.md#js-error): the host
-		// answers through the same boundary as a foreign Effect method
-		// rather than being wrapped a second time.
 		resultType := function.Result()
 		var errorRow types.Type = types.RowEmpty{}
 		var serviceRow types.Type = types.RowEmpty{}
-		if req, err, value, effect := types.EffectParts(resultType); effect {
-			serviceRow = req
+		if row, err, value, ok := c.effectRows(resultType); ok {
+			serviceRow = row
 			errorRow = err
 			resultType = value
 		}
@@ -4901,7 +4904,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					methods, _ := serviceSurface(service.typ)
 					for _, method := range methods {
 						if method.Label == n.Field {
-							return &Select{ExprInfo: info(c.u.Instantiate(serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods)))), Field: n.Field, ServiceLabel: qualifier.Text}
+							return &Select{ExprInfo: info(c.u.Instantiate(c.serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods)))), Field: n.Field, ServiceLabel: qualifier.Text}
 						}
 					}
 					c.report(n.Span, n.Field, "service: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
