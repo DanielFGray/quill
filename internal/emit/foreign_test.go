@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"quill/internal/testutil"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -199,6 +200,60 @@ process.stdout.write(JSON.stringify(ran));`
 	// leave behind: the arrow returns an Effect description and nothing runs it.
 	if got, want := strings.TrimSpace(out), `["first","second","later"]`; got != want {
 		t.Errorf("the dispatched callbacks did %s, want %s\nmodule:\n%s", got, want, src)
+	}
+}
+
+// An effect member's Effect-returning callbacks cross unchanged: the shipped
+// ForEach calls them with (item, index) and runs the Effects they return. A host
+// member with the same callback shape still goes through CurrentDispatcher
+// (TestForeignCallbackRunsThroughTheDispatcher).
+func TestForeignEffectMemberCallbacksRunWithoutDispatcher(t *testing.T) {
+	runtime := absRuntime(t)
+	source := `
+error StepFailed { at: int }
+import foreign js ` + strconv.Quote(runtime) + ` {
+  type Concurrency,
+  Sequential : Concurrency,
+  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
+}
+step : (int, int) -> Effect<{}, never, int> = (item, index) -> ok(item + index)
+failing : (int, int) -> Effect<{}, (StepFailed), int> = (item, index) -> err(StepFailed { at: index })
+stored = ForEach
+-- Closing over earlier arguments is the Quill form of partial use (the language
+-- refuses under-application at a call, so the closure is written by hand).
+runEach = f -> ForEach(Sequential, [10, 20], f)
+applyEach : (
+  (Concurrency, Array<int>, ((int, int) -> Effect<{}, never, int>)) -> Effect<{}, never, Array<int>>,
+  Array<int>,
+  (int, int) -> Effect<{}, never, int>
+) -> Effect<{}, never, Array<int>> = (op, xs, f) -> op(Sequential, xs, f)
+main = do {
+  summed <- runEach(step),
+  through <- applyEach(stored, [1, 2], step),
+  failed <- match ForEach(Sequential, [9], failing) {
+    StepFailed { at: at } -> ok([at])
+  },
+  ok({ summed, through, failed })
+}
+`
+	program := checkSource(t, "foreign-effect-callback-run.quill", source)
+	src := Emit(program, runtime)
+	outDir := foreignDir(t, src)
+	runner := `import { run } from "./program.mjs";
+const exit = await run();
+const [value, ok] = exit.value();
+if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
+process.stdout.write(JSON.stringify(value));`
+	if err := os.WriteFile(filepath.Join(outDir, "run.mjs"), []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runNode(t, outDir)
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
+	}
+	// Record field order follows the emitter's sort of the result record labels.
+	if got, want := strings.TrimSpace(out), `{"failed":[0],"summed":[10,21],"through":[1,3]}`; got != want {
+		t.Errorf("main settled on %s, want %s\nmodule:\n%s", got, want, src)
 	}
 }
 

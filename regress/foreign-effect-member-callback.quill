@@ -3,12 +3,12 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: An `effect` member returns a runtime Effect value, so the callbacks it takes are called by Quill's own runtime and a typed error in one is ordinary. This is what the runtime prelude's combinators are declared with.
-import foreign js global {
-  effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
+-- note: An `effect` member returns a runtime Effect value, so the callbacks it takes are called by Quill's own runtime and a typed error in one is ordinary. applyWith from the foreign fixture invokes the callback and returns its Effect unchanged; the catch proves a typed callback failure is ordinary.
+import foreign js "./foreign-fixture.mjs" {
+  effect applyWith : (a, (a -> Effect<r, e, b>)) -> Effect<r, e, b>
 }
 error ItemFailed { index: int }
 step : int -> Effect<{}, (ItemFailed), int> = item -> err(ItemFailed { index: item })
-main = match forEach([1], step) {
+main = match applyWith(1, step) {
   ItemFailed { index: i } -> ok(i)
 }

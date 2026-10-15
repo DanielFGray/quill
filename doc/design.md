@@ -2152,9 +2152,11 @@ in the same way.
    a throw](#js-error) and [adopts a thenable](#sync-or-async). A member marked `effect`
    returns a runtime Effect value as it is:
    `effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>`. The runtime prelude
-   and adapters use it.
-2. <a id="effect-callbacks"></a>**Effect callbacks run scoped, as a dispatcher.** A
-   Quill function that returns Effect, passed to JavaScript, runs each call as a fiber,
+   and adapters use it. Its callbacks are called by Quill's runtime, so they cross
+   unchanged and may carry typed errors in E.
+2. <a id="effect-callbacks"></a>**Host Effect callbacks run scoped, as a dispatcher.** A
+   Quill function that returns Effect, passed to an ordinary JavaScript host member,
+   runs each call as a fiber,
    forked into the scope of the fiber that passed the function, with that fiber's
    services. Its E must be `never`. After that scope closes, a call does nothing. A pure
    function crosses unchanged. Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's

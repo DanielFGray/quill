@@ -254,15 +254,22 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		extra := e.callArgs(given[arity:], stmts)
 		return e.foreignUse(mark, binding, given[:arity], stmts) + applySingly(extra)
 	}
+	// Host members that take Effect-returning callbacks need CurrentDispatcher so the
+	// host's later call runs as a fiber (design.md#effect-callbacks). An `effect` member
+	// is different: Quill's own runtime calls those callbacks and expects Effect values
+	// back, so wrapping them would hand the runtime a Promise-producing arrow instead
+	// (design.md#effect-members).
 	dispatch := ""
-	for _, param := range declared {
-		if checker.ReturnsEffect(param) {
-			dispatch = e.temp("d")
-			break
+	if binding.Kind != syntax.ForeignEffect {
+		for _, param := range declared {
+			if checker.ReturnsEffect(param) {
+				dispatch = e.temp("d")
+				break
+			}
 		}
 	}
 	// Callback wrapping follows declared parameter positions, including when a member value
-	// is passed as a function.
+	// is passed as a function. ForeignEffect leaves those positions unchanged.
 	values := e.callArgs(given, stmts)
 	rest := make([]string, arity-len(given))
 	for i := range rest {
@@ -284,7 +291,7 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		// of it: a dispatcher is an Effect, so reading one inside the thunk a Perform
 		// calls hands Perform a description of the read rather than the host's answer,
 		// and the run settles on the description. It goes outside the CLOSURE too, or a
-		// a callback invocation reads one dispatcher for that call.
+		// callback invocation reads one dispatcher for that call.
 		operation = "(" + dispatch + ") => " + operation
 		operation = e.marked(e.use("FlatMap"), mark) + "(" + e.use("CurrentDispatcher") + "(), " + operation + ")"
 	}
@@ -327,14 +334,9 @@ func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []stri
 	return reference + "(" + strings.Join(values, ", ") + ")"
 }
 
-// foreignArgs wraps the arguments a member is handed at the positions its
-// declaration says the host CALLS. A parameter whose type is a function returning
-// an Effect is handed over as a function that RUNS it: the host calls a callback
-// from outside the machine, and each call runs as a fiber in the Scope and row of
-// the fiber that passed the function (design.md#effect-callbacks). Every other argument crosses
-// unchanged, which is what design.md#type-directed-emission's shapes already agree on.
-//
-// The list holds this use's complete argument list.
+// foreignArgs runs host Effect callbacks through the captured dispatcher.
+// An empty dispatcher leaves all arguments unchanged. The list holds this use's
+// complete argument list.
 func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch string) []string {
 	if dispatch == "" {
 		return values

@@ -175,3 +175,10 @@ export function closed(path) {
 export function lift(effect) {
   return effect;
 }
+
+// applyWith is an `effect` member that takes a Quill callback: it calls that
+// callback with the value and returns the Effect the callback produced, so the
+// runtime runs it. The host does not run the callback (unlike watch).
+export function applyWith(value, callback) {
+  return callback(value);
+}
