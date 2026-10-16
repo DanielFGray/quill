@@ -204,7 +204,15 @@ const track = (
         log.durationMs = event.durationMs;
         finish(Effect.succeed(event.exit));
       } else if (event._tag === "NotLoaded") {
-        finish(Effect.fail(new LoadFailed({ what: event.what, message: event.message })));
+        finish(
+          Effect.fail(
+            new LoadFailed({
+              what: event.what,
+              message: event.message,
+              ...(event.site === undefined ? {} : { site: event.site }),
+            }),
+          ),
+        );
       } else {
         log.add(event);
       }

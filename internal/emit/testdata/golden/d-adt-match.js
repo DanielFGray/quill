@@ -1,7 +1,3 @@
-import { ModuleStarted as $ModuleStarted } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
-
 export const pi = 3.141592653589793;
 
 export const area = (shape) => {

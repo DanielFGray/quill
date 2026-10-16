@@ -619,9 +619,6 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		}
 		e.f("import { %s } from %s;\n", strings.Join(parts, ", "), strconv.Quote(emitterModulePath(e.runtime)))
 	}
-	// Every module marks the start of its body, so a host can tell an error raised
-	// while loading from one raised by the program (runtime/js/evaluation.js).
-	started := e.use("ModuleStarted")
 	if len(e.runtimeImports) > 0 {
 		names := make([]string, 0, len(e.runtimeImports))
 		for name := range e.runtimeImports {
@@ -634,7 +631,9 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		}
 		e.f("import { %s } from %s;\n", strings.Join(parts, ", "), strconv.Quote(e.runtime))
 	}
-	e.f("\n%s();\n\n", started)
+	if len(e.imports) > 0 || len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
+		e.str("\n")
+	}
 	if e.intChecksUsed {
 		e.str(`const $checkInt = (op, a, b) => {
   const value = op === "unary -" ? -a : op === "+" ? a + b : op === "-" ? a - b : a * b;

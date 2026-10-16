@@ -5,6 +5,7 @@ import {
   Call as CallSchema,
   HostFault as HostFaultSchema,
   RunExit as RunExitSchema,
+  Site as SiteSchema,
   TimelineEvent as TimelineEventSchema,
   TraceEvent as TraceEventSchema,
 } from "@quill/runner-core/protocol";
@@ -26,6 +27,7 @@ export class RunReport extends Schema.Class<RunReport>("quill/runner/RunReport")
 export class LoadFailed extends Schema.TaggedError<LoadFailed>()("LoadFailed", {
   what: Schema.Literals(["module", "host", "runtime"]),
   message: Schema.String,
+  site: Schema.optionalKey(SiteSchema),
 }) {}
 
 export class ProtocolError extends Schema.TaggedError<ProtocolError>()("ProtocolError", {
@@ -79,6 +81,7 @@ export const WorkerEvent = Schema.Union([
   Schema.TaggedStruct("NotLoaded", {
     what: Schema.Literals(["module", "host", "runtime"]),
     message: Schema.String,
+    site: Schema.optionalKey(SiteSchema),
   }),
 ]);
 export type WorkerEvent = typeof WorkerEvent.Type;

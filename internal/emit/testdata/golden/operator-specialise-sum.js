@@ -1,7 +1,3 @@
-import { ModuleStarted as $ModuleStarted } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
-
 export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);
 
 export const sum$float = (a, b) => a + b;

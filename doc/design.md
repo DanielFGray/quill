@@ -1428,6 +1428,22 @@ report prints every event in the timeline by default. The test runner uses the s
 bounded run recorder as the playground, so a failure keeps the trace even when the
 worker stops at the failure.
 
+### <a id="startup-failure"></a>A failure to start is one kind
+
+The runner imports the entry module. That import links the program's modules and runs
+their top-level code. When the import rejects, the run stops before any binding runs, and
+the runner reports one kind of failure, `loadFailed`. It carries the error's message and,
+when the error's stack gives one, the source position of the failing module.
+
+The runner does not separate a missing file or a syntax error from a throw in top-level
+code. `import()` reports both through one rejection, and that rejection carries no phase.
+Stack frames and the module map's cache differ by loader, so neither tells the two apart
+reliably. A top-level expression that can throw, such as an overflowing integer check,
+therefore reports as a failure to start.
+
+A throw from a `Run` step is different. It reaches the run as a defect, and the exit dies
+with it.
+
 ### Export traces over the OpenTelemetry Protocol (OTLP) to Effect DevTools
 
 The sibling `effect-devtui` checkout accepts Effect DevTools clients over WebSocket. Its

@@ -1,6 +1,4 @@
-import { ModuleStarted as $ModuleStarted, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
+import { Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const product$float = (a, b) => a * b;
 

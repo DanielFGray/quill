@@ -1,7 +1,5 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
-import { CatchTag as $CatchTag, DataEqual as $DataEqual, Fail as $Fail, MapGet as $MapGet, MapNew as $MapNew, MapSet as $MapSet, ModuleStarted as $ModuleStarted, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
+import { CatchTag as $CatchTag, DataEqual as $DataEqual, Fail as $Fail, MapGet as $MapGet, MapNew as $MapNew, MapSet as $MapSet, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const round = { _tag: "Round", tag: "Flat", fields: "Flat" };
 

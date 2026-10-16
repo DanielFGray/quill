@@ -1,7 +1,5 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
-import { CatchTag as $CatchTag, Fail as $Fail, FlatMap as $FlatMap, ModuleStarted as $ModuleStarted, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
+import { CatchTag as $CatchTag, Fail as $Fail, FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const work = $gen(function* () {
   yield* $FlatMap($Service("out"), ($cap) => $Succeed($cap.printLine("before")));

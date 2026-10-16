@@ -157,28 +157,21 @@ main = do { raf(timestamp -> ok(())), ok(()) }`,
     ]);
   });
 
-  it("reports an integer overflow in a top-level initializer as a defect at its position", async () => {
+  it("reports an integer overflow in a top-level initializer as a failure to start, at its position", async () => {
     // The check throws while the module is imported, before any binding is run.
-    const report = await Effect.runPromise(
+    const error = await fails(
       start(
         [{ name: "main.quill", source: `main = ok(9007199254740991 + 1)` }],
         "main.js",
         printStub,
       ),
     );
-    expect(report.ending).toEqual({
-      kind: "failure",
-      channel: "die",
-      defect: text("Error: int + out of range: 9007199254740991 + 1"),
+    expect(error).toMatchObject({
+      _tag: "LoadFailed",
+      what: "module",
+      message: "Error: int + out of range: 9007199254740991 + 1",
+      site: { module: "main.js", line: 4, column: 42 },
     });
-    expect(report.events.filter((event) => event._tag === "raised")).toEqual([
-      {
-        _tag: "raised",
-        defect: true,
-        value: text("Error: int + out of range: 9007199254740991 + 1"),
-        site: { module: "main.js", line: 6, column: 42 },
-      },
-    ]);
   });
 
   it("records a function the capability lacks as a fault", async () => {

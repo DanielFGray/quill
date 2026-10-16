@@ -50,7 +50,11 @@ if (input === undefined) {
       (event) => events.push(event),
     );
     if (result.kind === "loadFailed") {
-      console.error(`${result.what}: ${result.message}`);
+      const at =
+        result.site === undefined
+          ? ""
+          : ` (at ${result.site.module}:${result.site.line + 1}:${result.site.column + 1})`;
+      console.error(`${result.what}: ${result.message}${at}`);
       process.exitCode = 1;
     } else {
       console.log(timelineText(events));

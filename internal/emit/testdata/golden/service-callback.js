@@ -1,6 +1,4 @@
-import { FlatMap as $FlatMap, ModuleStarted as $ModuleStarted, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
+import { FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const addIndex = (value, index) => value + index;
 

@@ -11,8 +11,7 @@ parentPort?.on("message", (data: unknown) => {
   void execute(decodeRequest(data), (message) =>
     parentPort?.postMessage(workerEvent(message)),
   ).then((result) => {
-    if (result.kind === "loadFailed")
-      parentPort?.postMessage({ _tag: "NotLoaded", what: result.what, message: result.message });
+    if (result.kind === "loadFailed") parentPort?.postMessage({ _tag: "NotLoaded", ...result });
     else
       parentPort?.postMessage({ _tag: "Done", exit: result.exit, durationMs: result.durationMs });
   });

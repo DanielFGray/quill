@@ -1,6 +1,4 @@
-import { ModuleStarted as $ModuleStarted, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
+import { Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const step = (cell, move) => {
   const $v0 = [cell, move];

@@ -1,7 +1,4 @@
 import { array as $Array } from "../../../../runtime/js/emitter.js";
-import { ModuleStarted as $ModuleStarted } from "../../../../runtime/js/index.js";
-
-$ModuleStarted();
 
 export const shape = (xs) => {
   if (xs.length === 0) {
