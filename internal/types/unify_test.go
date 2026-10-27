@@ -1214,3 +1214,36 @@ func TestScopedErrorsMatchFirstOccurrence(t *testing.T) {
 		t.Fatal("matched a later occurrence instead of the first")
 	}
 }
+
+// TestMismatchReasonNamesKinds checks the words a mismatch uses for each kind of
+// type, and that a difference the printed types already show gets no reason.
+func TestMismatchReasonNamesKinds(t *testing.T) {
+	kinds := []struct {
+		name string
+		typ  Type
+		want string
+	}{
+		{"a built-in type", Int, "a built-in type"},
+		{"a named type", named("Nope"), "a named type"},
+		{"a tuple", Apply{Con: Tuple2, Args: []Type{Int, String}}, "a tuple"},
+		{"a function", Function([]Type{Int}, Int), "a function"},
+		{"a record", Record(RowEmpty{}), "a record"},
+		{"a refined type", Refined{Name: "Port", Base: Int}, "a refined type"},
+		{"a type variable", Var{Name: "a"}, "a type variable"},
+		{"a row", RowVar{Name: "r"}, "a row"},
+	}
+	for _, k := range kinds {
+		if got := kindName(k.typ); got != k.want {
+			t.Errorf("kindName(%s) = %q, want %q", k.name, got, k.want)
+		}
+	}
+
+	err := New().Unify(named("Nope"), Int)
+	if got, want := err.Error(), "Nope and int do not unify: Nope is a named type and int is a built-in type"; got != want {
+		t.Errorf("kind mismatch = %q, want %q", got, want)
+	}
+	err = New().Unify(Int, String)
+	if got, want := err.Error(), "int and string do not unify"; got != want {
+		t.Errorf("built-in mismatch = %q, want %q", got, want)
+	}
+}

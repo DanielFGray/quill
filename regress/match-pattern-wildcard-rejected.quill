@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: match-patterns
 -- role: must-reject
--- diagnostic: do not unify
+-- diagnostic: value is declared int, but match true { _ -> "wrong" } has type string
 -- note: The wildcard matches all values, but the arm result has the wrong declared type.
 
 value : int = match true { _ -> "wrong" }

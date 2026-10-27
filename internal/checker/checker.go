@@ -415,11 +415,14 @@ type Diagnostic struct {
 	Name        string
 	Left, Right types.Type
 	Message     string
+	// Mismatch is the unifier's error when this diagnostic came from a failed
+	// unification. Its message already names the pair, so Error does not repeat it.
+	Mismatch *types.MismatchError
 }
 
 func (d Diagnostic) Error() string {
 	msg := d.Message
-	if d.Left != nil || d.Right != nil {
+	if d.Mismatch == nil && (d.Left != nil || d.Right != nil) {
 		msg += ": " + types.Print(d.Left) + " and " + types.Print(d.Right)
 	}
 	return fmt.Sprintf("%s:%d:%d: %s", d.File, d.Span.Start.Line, d.Span.Start.Column, msg)
@@ -654,6 +657,9 @@ func (c *Checker) freshRow() types.RowVar {
 	return types.RowVar{Name: fmt.Sprintf("%s/check/r%d", c.file, c.fresh), Level: 1}
 }
 func (c *Checker) report(span syntax.Span, name, message string, left, right types.Type) {
+	c.diagnostics = append(c.diagnostics, c.diagnostic(span, name, message, left, right))
+}
+func (c *Checker) diagnostic(span syntax.Span, name, message string, left, right types.Type) Diagnostic {
 	file := c.file
 	var source string
 	if syntax.BuiltinFile(span.Start.File) {
@@ -664,29 +670,47 @@ func (c *Checker) report(span syntax.Span, name, message string, left, right typ
 			source, _ = syntax.BuiltinSource(file)
 		}
 	}
-	c.diagnostics = append(c.diagnostics, Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message, Left: left, Right: right})
+	return Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message, Left: left, Right: right}
+}
+
+// reportUnify reports a failed unification. A unifier mismatch keeps its error on
+// the diagnostic, so a caller that rewrites the sentence can keep its detail.
+func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types.Type, err error) {
+	m, ok := err.(*types.MismatchError)
+	if !ok {
+		c.report(span, name, message, a, b)
+		return
+	}
+	d := c.diagnostic(span, name, message, m.Left, m.Right)
+	d.Mismatch = m
+	c.diagnostics = append(c.diagnostics, d)
 }
 func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 	if err := c.u.Unify(a, b); err != nil {
-		left, right := a, b
-		if m, ok := err.(*types.MismatchError); ok {
-			left, right = m.Left, m.Right
-		}
-		c.report(span, name, err.Error(), left, right)
+		c.reportUnify(span, name, err.Error(), a, b, err)
 		return false
 	}
 	return true
 }
 func (c *Checker) unifyRule(span syntax.Span, name, rule string, a, b types.Type) bool {
 	if err := c.u.Unify(a, b); err != nil {
-		left, right := a, b
-		if mismatch, ok := err.(*types.MismatchError); ok {
-			left, right = mismatch.Left, mismatch.Right
-		}
-		c.report(span, name, rule+": "+err.Error(), left, right)
+		c.reportUnify(span, name, rule+": "+err.Error(), a, b, err)
 		return false
 	}
 	return true
+}
+
+// rewriteMismatch replaces the diagnostic flow reported at index start with
+// sentence and the unifier's detail, when that diagnostic came from a unifier
+// mismatch. Any other diagnostic, such as a refinement message, is left as flow
+// reported it.
+func (c *Checker) rewriteMismatch(start int, span syntax.Span, sentence string) {
+	if start >= len(c.diagnostics) || c.diagnostics[start].Mismatch == nil {
+		return
+	}
+	d := &c.diagnostics[start]
+	d.Span = span
+	d.Message = sentence + d.Mismatch.Detail()
 }
 
 // flow checks that the value v, of inferred type actual, meets the expected
@@ -3075,7 +3099,19 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.currentBindingName = name
 	e := c.infer(body, nil, t)
 	c.currentBindingName = ""
-	if !c.flow(span, name, t, e.Info().Type, body) {
+	// A mismatch against the binding's annotation marks the value, not the
+	// whole declaration, and names the binding the way a call names its argument.
+	bodySpan := body.Info().Span
+	diagnosticStart := len(c.diagnostics)
+	if !c.flow(bodySpan, name, t, e.Info().Type, body) {
+		expr := c.sourceSlice(bodySpan)
+		if expr == "" {
+			expr = "this value"
+		}
+		sentence := fmt.Sprintf("%s is declared %s, but %s has type %s", name,
+			types.PrintHoles(c.u.Resolve(t)), expr,
+			types.PrintHoles(c.u.Resolve(e.Info().Type)))
+		c.rewriteMismatch(diagnosticStart, bodySpan, sentence)
 		c.retainWrittenAliases(name)
 	}
 	c.simplifyEffects(span, name, t)
@@ -4728,23 +4764,19 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			if !c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg) {
 				// A call has enough context to say which parameter rejected this
 				// argument. Keep flow's type rules, but replace its generic mismatch.
-				if len(c.diagnostics) > diagnosticStart &&
-					strings.Contains(c.diagnostics[diagnosticStart].Message, "different built-in types") {
-					c.diagnostics = c.diagnostics[:diagnosticStart]
-					calleeName := c.callName(n.Function)
-					parameter := fmt.Sprintf("argument %d", i+1)
-					if names := function.ParameterNames(); i < len(names) && names[i] != "" {
-						parameter = names[i]
-					}
-					argument := c.sourceSlice(arg.Info().Span)
-					if argument == "" {
-						argument = "this value"
-					}
-					message := fmt.Sprintf("%s expects %s for %s, but %s has type %s", calleeName,
-						types.PrintHoles(c.u.Resolve(parameters[i])), parameter, argument,
-						types.PrintHoles(c.u.Resolve(av.Info().Type)))
-					c.report(arg.Info().Span, "call", message, nil, nil)
+				calleeName := c.callName(n.Function)
+				parameter := fmt.Sprintf("argument %d", i+1)
+				if names := function.ParameterNames(); i < len(names) && names[i] != "" {
+					parameter = names[i]
 				}
+				argument := c.sourceSlice(arg.Info().Span)
+				if argument == "" {
+					argument = "this value"
+				}
+				sentence := fmt.Sprintf("%s expects %s for %s, but %s has type %s", calleeName,
+					types.PrintHoles(c.u.Resolve(parameters[i])), parameter, argument,
+					types.PrintHoles(c.u.Resolve(av.Info().Type)))
+				c.rewriteMismatch(diagnosticStart, arg.Info().Span, sentence)
 			}
 		}
 		for i, arg := range n.Arguments {

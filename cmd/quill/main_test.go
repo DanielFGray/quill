@@ -331,7 +331,7 @@ func TestLiterateTypeErrorUsesMarkdownPosition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireDiagnostic(t, results, "bad.quill.md", 4, 1, "")
+	requireDiagnostic(t, results, "bad.quill.md", 4, 17, "is declared string")
 }
 
 func TestBuildAndTestRejectModuleOutputCollisions(t *testing.T) {

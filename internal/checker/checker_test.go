@@ -412,6 +412,32 @@ func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 	return Check(file)
 }
 
+// An annotated binding whose value disagrees marks the value expression and
+// names the binding, the annotation and the value's type — not the whole
+// declaration and not the unifier's generic pair phrase.
+func TestAnnotatedBindingMismatchNamesValue(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+a : int = "x"
+`)
+	if len(diagnostics) != 1 {
+		t.Fatalf("diagnostics = %v, want one", diagnostics)
+	}
+	d := diagnostics[0]
+	want := `a is declared int, but "x" has type string`
+	if d.Message != want {
+		t.Fatalf("message = %q, want %q", d.Message, want)
+	}
+	if d.Name != "a" || d.Span.Start.Line != 2 || d.Span.Start.Column != 11 {
+		t.Fatalf("span name=%q at %d:%d, want a at 2:11", d.Name, d.Span.Start.Line, d.Span.Start.Column)
+	}
+	_, diagnostics = checkSource(t, `
+a : {x: int} = {x: "y"}
+`)
+	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "a is declared { x: int }, but {x: \"y\"} has type { x: string }, at x") {
+		t.Fatalf("record-field mismatch = %v", diagnostics)
+	}
+}
+
 func TestParameterListCallsReportMissingAndExtraArguments(t *testing.T) {
 	source := `
 add : (left: int, right: int) -> int = (a, b) -> a + b
@@ -489,7 +515,7 @@ func TestFunctionTypeArityMustMatch(t *testing.T) {
 one : (a: int) -> int = x -> x
 two : (left: int, right: int) -> int = one
 `)
-	if !hasDiagnostic(diagnostics, "two", "function arity differs") {
+	if !hasDiagnostic(diagnostics, "two", "is declared (int, int) -> int, but one has type int -> int") {
 		t.Fatalf("different function arities unified: %v", diagnostics)
 	}
 }

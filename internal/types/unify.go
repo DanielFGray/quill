@@ -93,7 +93,7 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	if key != nil {
 		switch nodes[key] {
 		case 1:
-			return u.mismatch("type contains a structural cycle")
+			return u.mismatch("type contains itself")
 		case 2:
 			return nil
 		}
@@ -139,7 +139,7 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		expectedParts = 1
 	}
 	if !namedApp && !variableApp && len(parts) < expectedParts {
-		return u.mismatch("incomplete function or row node")
+		return u.mismatch("a type is missing a part it needs")
 	}
 	for _, part := range parts {
 		if err := u.register(part, nodes); err != nil {
@@ -155,6 +155,9 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 // opens with the pair the reader wrote rather than the pair where the failure
 // showed up. Path names the positions inside those types where it showed up, and
 // Reason says what was wrong there.
+//
+// Reason is empty when the two printed types already show the difference, such as
+// two different built-in types. Error then omits the colon.
 type MismatchError struct {
 	Left, Right Type
 	Path        []string
@@ -162,17 +165,22 @@ type MismatchError struct {
 }
 
 func (e *MismatchError) Error() string {
+	return Print(e.Left) + " and " + Print(e.Right) + " do not unify" + e.Detail()
+}
+
+// Detail is the position and reason suffix of the message: ", at <path>" for each
+// position the failure showed up in, then ": <reason>" when there is a reason.
+// A caller that writes its own sentence appends Detail to it.
+func (e *MismatchError) Detail() string {
 	var b strings.Builder
-	b.WriteString(Print(e.Left))
-	b.WriteString(" and ")
-	b.WriteString(Print(e.Right))
-	b.WriteString(" do not unify")
 	for _, at := range e.Path {
 		b.WriteString(", at ")
 		b.WriteString(at)
 	}
-	b.WriteString(": ")
-	b.WriteString(e.Reason)
+	if e.Reason != "" {
+		b.WriteString(": ")
+		b.WriteString(e.Reason)
+	}
 	return b.String()
 }
 
@@ -230,7 +238,7 @@ func (u *Unifier) unify(left, right Type) error {
 		return u.mismatch(refined.Name + " is a refined type and does not unify with " + Print(right))
 	}
 	if _, ok := right.(Refined); ok {
-		return u.mismatch("one is a refined type and the other is not")
+		return u.kindMismatch(left, right)
 	}
 	// An inline refinement is structural and checked by implication, never
 	// unified (design.md#refined-types-are-nominal): the checker's flow rule
@@ -261,7 +269,7 @@ func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
 	}
 	if app, ok := right.(Apply); ok {
 		if len(app.Args) < len(left.Args) {
-			return u.mismatch("constructor has fewer arguments than the applied type variable")
+			return u.mismatch(Print(app) + " has fewer arguments than " + Print(left))
 		}
 		fixed := len(app.Args) - len(left.Args)
 		if err := u.kinds.unify(u.kinds.variable(left.Head.Name), constructorKind(app.Con, fixed)); err != nil {
@@ -303,12 +311,16 @@ func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
 		}
 		return nil
 	}
-	return u.mismatch("a type constructor application does not match")
+	if _, ok := right.(ApplyVar); ok {
+		// Same head kind, different argument counts: the printed types show it.
+		return u.mismatch("")
+	}
+	return u.kindMismatch(left, right)
 }
 
 func (u *Unifier) checkPartial(app Apply, count int) error {
 	if count > len(app.Con.Params) {
-		return u.mismatch("constructor has too many fixed arguments")
+		return u.mismatch(Print(app) + " has more arguments than " + app.Con.Name + " takes")
 	}
 	for i := 0; i < count; i++ {
 		got, err := u.typeKind(app.Args[i])
@@ -345,23 +357,24 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 	case RecordType:
 		other, ok := right.(RecordType)
 		if !ok {
-			return u.mismatch("record value types do not unify")
+			return u.kindMismatch(left, right)
 		}
 		return u.unifyRows(left.Row(), other.Row())
 	case Apply:
 		o, ok := right.(Apply)
 		if !ok {
-			return u.mismatch("one is a type constructor applied to arguments and the other is not")
+			return u.kindMismatch(left, right)
 		}
 		return u.unifyApply(left, o)
 	case Func:
 		o, ok := right.(Func)
 		if !ok {
-			return u.mismatch("one is a function type and the other is not")
+			return u.kindMismatch(left, right)
 		}
 		leftParameters, rightParameters := left.Parameters(), o.Parameters()
 		if len(leftParameters) != len(rightParameters) {
-			return u.mismatch("function arity differs")
+			// The printed function types show the different parameter lists.
+			return u.mismatch("")
 		}
 		for i, parameter := range leftParameters {
 			if err := u.unify(parameter, rightParameters[i]); err != nil {
@@ -375,10 +388,11 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 	case Primitive:
 		o, ok := right.(Primitive)
 		if !ok {
-			return u.mismatch("one is a built-in type and the other is not")
+			return u.kindMismatch(left, right)
 		}
 		if left != o {
-			return u.mismatch("different built-in types")
+			// The printed built-in types already show the difference.
+			return u.mismatch("")
 		}
 		return nil
 	case RowEmpty:
@@ -479,11 +493,15 @@ func (u *Unifier) unifyRowVar(left RowVar, right Type) error {
 // unifyApply unifies the arguments of two applications of the same constructor.
 func (u *Unifier) unifyApply(left, right Apply) error {
 	if !sameCon(left.Con, right.Con) {
-		return u.mismatch(left.Con.Name + " and " + right.Con.Name + " are different constructors")
+		if left.Con.Name == right.Con.Name {
+			// Two declarations with one name, such as the same type from two modules.
+			// The printed types look alike, so the reason says why they differ.
+			return u.mismatch("two different types are both named " + left.Con.Name)
+		}
+		return u.mismatch("")
 	}
 	if len(left.Args) != len(right.Args) {
-		return u.mismatch(
-			strconv.Itoa(len(left.Args)) + " and " + strconv.Itoa(len(right.Args)) + " arguments")
+		return u.mismatch("")
 	}
 	if err := u.checkApply(left); err != nil {
 		return err
@@ -784,7 +802,7 @@ func (u *Unifier) constrain(t Type, labels []string) error {
 	}
 	for _, entry := range view.entries {
 		if slices.Contains(labels, entry.Label) {
-			return u.mismatch("row label " + entry.Label + " is forbidden in this tail")
+			return u.mismatch("row label " + entry.Label + " cannot appear in this row")
 		}
 	}
 	return u.constrain(view.rest, unionLabels(labels, labelsOf(view.entries)))
@@ -932,6 +950,41 @@ func (u *Unifier) mismatch(reason string) error {
 		Path:   slices.Clone(u.pos),
 		Reason: reason,
 	}
+}
+
+// kindMismatch is the reason for two types of different kinds, such as a named
+// type and a built-in type. The printed types do not say which kind each one is,
+// so the reason names both.
+func (u *Unifier) kindMismatch(left, right Type) error {
+	return u.mismatch(Print(left) + " is " + kindName(left) + " and " + Print(right) + " is " + kindName(right))
+}
+
+// kindName says what a type is, in the words a Quill source file uses.
+func kindName(t Type) string {
+	switch t := t.(type) {
+	case Primitive:
+		return "a built-in type"
+	case Apply:
+		if sameCon(t.Con, Tuple2) || sameCon(t.Con, Tuple3) {
+			return "a tuple"
+		}
+		return "a named type"
+	case ApplyVar:
+		return "a type variable applied to arguments"
+	case Func:
+		return "a function"
+	case RecordType:
+		return "a record"
+	case Refined:
+		return "a refined type"
+	case Inline:
+		return "an inline refinement"
+	case Var:
+		return "a type variable"
+	case RowVar, RowExtend, RowCase, RowEmpty:
+		return "a row"
+	}
+	return "a type"
 }
 
 // at records a position the unifier has entered, so a failure there can say

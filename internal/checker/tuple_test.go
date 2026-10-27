@@ -21,7 +21,7 @@ triple : (int, int, int) = (1, 2, 3)
 	_, diagnostics = checkSource(t, `
 pair : (int, string) = (1, 2)
 `)
-	if !hasDiagnostic(diagnostics, "pair", "do not unify") {
+	if !hasDiagnostic(diagnostics, "pair", "is declared (int, string), but (1, 2) has type (int, int)") {
 		t.Fatalf("a tuple with the wrong element type was accepted: %v", diagnostics)
 	}
 }
@@ -34,7 +34,7 @@ func TestTupleMismatchNamesTheTuple(t *testing.T) {
 x : int = (1, "one")
 `)
 	for _, d := range diagnostics {
-		if types.Print(d.Left) == "(int, string)" || types.Print(d.Right) == "(int, string)" {
+		if strings.Contains(d.Message, "(int, string)") {
 			return
 		}
 	}

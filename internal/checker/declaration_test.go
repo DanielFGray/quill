@@ -58,7 +58,7 @@ type Pair = { value: int }
 bad : Pair = pair
 `)
 	_, diagnostics := CheckAll([]*syntax.File{lib, app})
-	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "different constructors") || diagnostics[0].Name != "bad" {
+	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "two different types are both named Pair") || diagnostics[0].Name != "bad" {
 		t.Fatalf("expected a declaration mismatch for bad, got %v", diagnostics)
 	}
 }

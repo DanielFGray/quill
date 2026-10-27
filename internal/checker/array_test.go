@@ -88,13 +88,13 @@ past : Option<int> = Array.get(xs, 99)
 	// Array.get is in the prelude, so the sources that name it import the prelude.
 	prelude := "import \"quill/prelude\"\n"
 	for _, c := range []struct{ source, part string }{
-		{`bad = Array.fold([1, 2], "", (a, x) -> a ++ x)`, "different built-in types"},
-		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "do not unify"},
-		{`bad : string = Array.length([1, 2])`, "do not unify"},
-		{prelude + `bad : Option<string> = Array.get([1, 2], 0)`, "do not unify"},
-		{prelude + `bad : Array<int> = Array.get([1, 2], 0)`, "do not unify"},
+		{`bad = Array.fold([1, 2], "", (a, x) -> a ++ x)`, "string and int do not unify"},
+		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "is declared Array<string>"},
+		{`bad : string = Array.length([1, 2])`, "is declared string"},
+		{prelude + `bad : Option<string> = Array.get([1, 2], 0)`, "is declared Option<string>"},
+		{prelude + `bad : Array<int> = Array.get([1, 2], 0)`, "is declared Array<int>"},
 	} {
-		if _, diagnostics := checkSource(t, c.source); !checkDiagHas(diagnostics, c.part) && !checkDiagHas(diagnostics, "expects") {
+		if _, diagnostics := checkSource(t, c.source); !checkDiagHas(diagnostics, c.part) {
 			t.Errorf("%s was accepted", c.source)
 		}
 	}

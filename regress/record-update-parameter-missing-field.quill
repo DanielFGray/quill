@@ -2,7 +2,7 @@
 -- id: record-update-parameter-missing-field
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: do not unify
+-- diagnostic: row labels differ
 -- feature: record-values-and-update
 -- role: must-reject
 -- note: An inferred open record update still requires the replaced field to exist.
