@@ -2,7 +2,7 @@
 -- id: protocol-unknown-head-type
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: type application head is undeclared
+-- diagnostic: S11: type Nope is undeclared
 -- feature: protocols
 -- role: must-reject
 protocol P<a> { get: a -> int }

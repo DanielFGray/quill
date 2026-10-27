@@ -86,7 +86,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		}
 		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
 		if !exists {
-			c.report(implementation.Span, implementation.Protocol, c.unboundMessage(implementation.Protocol, "protocol: unknown protocol"), nil, nil)
+			c.report(implementation.Span, implementation.Protocol, c.unboundMessage(implementation.Protocol, "protocol: unknown protocol", nil), nil, nil)
 			continue
 		}
 		registeredInfo, valid := c.implementationInfo(implementation)
@@ -212,7 +212,7 @@ func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConst
 	for _, constraint := range constraints {
 		protocol, ok := c.protocols[c.identities[constraint.Protocol]]
 		if !ok {
-			c.report(constraint.Span, constraint.Protocol, c.unboundMessage(constraint.Protocol, "protocol: unknown protocol"), nil, nil)
+			c.report(constraint.Span, constraint.Protocol, c.unboundMessage(constraint.Protocol, "protocol: unknown protocol", nil), nil, nil)
 			continue
 		}
 		if len(constraint.Args) != len(protocol.declaration.Params) {

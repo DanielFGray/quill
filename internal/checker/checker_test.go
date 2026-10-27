@@ -412,6 +412,27 @@ func checkSource(t *testing.T, source string) (*Program, []Diagnostic) {
 	return Check(file)
 }
 
+// An unbound name names itself and, when a close in-scope value exists, suggests it.
+func TestUnboundNameSuggestsCloseInScopeName(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+length = n -> n
+m = lenght
+`)
+	if !hasDiagnostic(diagnostics, "lenght", `unbound name lenght; did you mean length?`) {
+		t.Fatalf("diagnostics = %v, want unbound name with length suggestion", diagnostics)
+	}
+}
+
+// An undeclared type head names the type under S11.
+func TestUndeclaredTypeNamesTheType(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+b : Nope = 1
+`)
+	if !hasDiagnostic(diagnostics, "Nope", "S11: type Nope is undeclared") {
+		t.Fatalf("diagnostics = %v, want S11 naming Nope", diagnostics)
+	}
+}
+
 // An annotated binding whose value disagrees marks the value expression and
 // names the binding, the annotation and the value's type — not the whole
 // declaration and not the unifier's generic pair phrase.

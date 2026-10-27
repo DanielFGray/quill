@@ -67,15 +67,19 @@ func wildcardImports(file *syntax.File, local map[string]bool, publicIDs func(*s
 }
 
 // unboundMessage is the diagnostic for a name the file does not bind. When two
-// imports without braces bring the name, the message names those imports.
-func (c *Checker) unboundMessage(name, fallback string) string {
+// imports without braces bring the name, the S15 ambiguous-import message wins
+// over any suggestion. Otherwise the fallback may gain a close in-scope name.
+func (c *Checker) unboundMessage(name, fallback string, candidates []string) string {
 	paths, ambiguous := c.ambiguousImports[name]
-	if !ambiguous {
-		return fallback
+	if ambiguous {
+		quoted := make([]string, len(paths))
+		for i, path := range paths {
+			quoted[i] = strconv.Quote(path)
+		}
+		return "S15: " + name + " is brought by imports without braces from " + strings.Join(quoted, " and ") + ", so a use of it is ambiguous"
 	}
-	quoted := make([]string, len(paths))
-	for i, path := range paths {
-		quoted[i] = strconv.Quote(path)
+	if suggestion := suggestName(name, candidates); suggestion != "" {
+		return fallback + "; did you mean " + suggestion + "?"
 	}
-	return "S15: " + name + " is brought by imports without braces from " + strings.Join(quoted, " and ") + ", so a use of it is ambiguous"
+	return fallback
 }

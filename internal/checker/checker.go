@@ -3768,6 +3768,9 @@ func (c *Checker) validateImplementationType(t types.Type, span syntax.Span) {
 	c.validateTypeStructureWithArity(t, span, true)
 }
 
+// builtinTypeNames are the type names the checker knows without a declaration.
+var builtinTypeNames = []string{"int", "string", "bool", "float", "unit", "bytes", "never"}
+
 func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span, allowPartial bool) {
 	switch x := t.(type) {
 	case types.Apply:
@@ -3790,11 +3793,11 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		if c.adtNames[id] {
 			known = true
 		}
-		if name == "never" || name == "int" || name == "string" || name == "bool" || name == "float" || name == "unit" || name == "bytes" {
+		if slices.Contains(builtinTypeNames, name) {
 			known = true
 		}
 		if !known {
-			c.report(span, name, c.unboundMessage(name, "S11: type application head is undeclared"), nil, nil)
+			c.report(span, name, c.unboundMessage(name, "S11: type "+name+" is undeclared", c.typeNamesInScope()), nil, nil)
 		} else {
 			if (!allowPartial && len(x.Args) != len(params)) || (allowPartial && len(x.Args) > len(params)) {
 				c.report(span, name, "S11: type application has wrong arity", nil, nil)
@@ -4676,7 +4679,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 		}
-		c.report(n.Span, n.Text, c.unboundMessage(n.Text, "unbound name"), nil, nil)
+		c.report(n.Span, n.Text, c.unboundMessage(n.Text, "unbound name "+n.Text, c.valueNamesInScope(local)), nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 	case *syntax.Lambda:
 		return c.inferLambda(n, local, expected, nil)
