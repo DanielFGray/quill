@@ -178,7 +178,8 @@ effects established, and it holds the program to it:
    the outside world enters a refined type, named or inline, only through a check
    ([derived decoders](#derived-decoders)).
 
-These claims hold only where a foreign declaration cannot lie. So the rules for who may
+These claims hold only where a foreign declaration cannot lie, and a foreign declaration
+lies only at an [`assume`](#assume), a site the compiler lists. So the rules for who may
 declare a foreign member, and for which foreign results are checked, are part of this
 edge, not interop work. A feature that adds to the edge is shown by a program that reads
 as ordinary code ([acceptance test](#acceptance-test)), and its diagnostics are part of
@@ -798,6 +799,13 @@ measure = … -> ok(0)` would be refused. A signature that uses a service names 
 `Effect<{ policy: … | r }, never, bool>`. The printer writes `{ | r }` in R back as the
 bare `r`, so a printed type reads as the author wrote it.
 
+A record type may name a service by its bare label: `Effect<{ sql }, never, { postStore }>`
+is `Effect<{ sql: <surface of sql> }, never, { postStore: <surface of postStore> }>`, where
+each surface is that of the service of that name in scope, found by ordinary name
+resolution. `{ schema.postStore }` names a service of another module. The shorthand adds
+no type form: it expands before checking, R stays a record type, and a service surface is
+written once ([layer-is-an-effect](#layer-is-an-effect), `program/posts`).
+
 <a id="tuples"></a>
 
 ### Tuples hold two or three values by position
@@ -1132,22 +1140,42 @@ that the checker knows to hold at a point in the program.
     proof conversion where membership survives, section 4.3. Quill has no such
     conversion: a fact about the original structure does not carry over. The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
-12. <a id="no-forged-facts"></a>**Where a fact comes from.** An effectful fact comes
-   only from running a check ([narrowing](#narrowing)). A pure fact comes from
-    narrowing on a pure predicate, or from the [decider](#refinement-decider). A pure
-    `let` also gives a fact: the definition of its own name, `name == value`
-    ([let equations](#let-equations)). That equation
-    restates the binding, so it is a decider fact and not a forged one. A [Proof](#proof-values), a
-    [result fact](#result-facts) and a `requires` carry a fact from one of these
-   sources and introduce none of their own. A foreign member cannot return an inline
-   or named refined value because Quill does not check that host result. A foreign
-   declaration cannot return a `Proof` or a type that contains one. The checker follows named type fields,
-    substitutes generic arguments, and retains field shapes across imports even
-    when only the type is imported. Recursive traversal retains argument properties
-    that can change whether a field contains a Proof. So a foreign signature, a service member
-    and a derived decoder cannot state an effectful fact in a result, and they may
-    carry a [`requires`](#preconditions). A derived decoder checks pure predicates
-    only.
+12. <a id="no-forged-facts"></a>**Where a fact comes from.** Trust is located, never
+    ambient. The checker proves a fact in four ways:
+    - A check that ran gives an effectful fact ([narrowing](#narrowing)).
+    - Narrowing on a pure predicate, and the [decider](#refinement-decider), give a pure
+      fact.
+    - A pure `let` gives the definition of its own name, `name == value`
+      ([let equations](#let-equations)). That equation restates the binding, so it is a
+      decider fact.
+    - A [fact with a body](#module-facts) (`fact canSee(who, post) = …`) is a pure
+      predicate, so any module proves it by these same means, for example by filtering
+      rows with the body.
+
+    A [Proof](#proof-values), a [result fact](#result-facts) and a `requires` carry a
+    fact from one of these sources and introduce none of their own.
+
+    A fact the checker did not prove has exactly three sources, each written at a place
+    the compiler lists ([assume](#assume)):
+    1. `assume` on a **bodiless fact**, written only in the module that owns the fact
+       ([module-owned facts](#module-facts)).
+    2. `assume` on a **foreign declaration's result**, which may state only a plain
+       refinement of that result or a fact the declaring module owns.
+    3. A **service's own check atom** in a member result, for example
+       `Array<Post where p -> db.canSee(viewer, p)>`: a layer that implements the member
+       has an unproved result obligation, paid by an `assume` in the module that owns the
+       layer's fact. This is the trust the checker already gives a service's `true`
+       answer.
+
+    There is no `as`-style cast in an expression. A foreign declaration cannot return a
+    `Proof` or a type that contains one: a `Proof` is a fact with no value to test, so a
+    host cannot make one. The checker follows named type fields, substitutes generic
+    arguments, and retains field shapes across imports even when only the type is
+    imported. Recursive traversal retains argument properties that can change whether a
+    field contains a Proof. A derived decoder checks pure predicates only. A foreign
+    signature, a service member and a derived decoder may carry a
+    [`requires`](#preconditions), which demands a fact of the Quill caller and asks
+    nothing of the host.
 13. <a id="let-equations"></a>**Equations the checker states.** A `let` whose value
     is pure (its type is not an Effect, its type equals itself as above, and every
     call in it is pure) makes `name == value` known in its body, with the name's
@@ -1181,10 +1209,88 @@ Abstract refinements, automatic inference of undeclared result facts and case sp
 in the decider wait until a program needs them.
 
 Sources: Noonan, ["Ghosts of Departed Proofs" (Haskell 2018)](https://www.iog.io/papers/ghosts-of-departed-proofs-functional-pearls), for facts as erased values.
-Quill takes it with three changes: checks in place of names, narrowing in place of proof
-combinators, and no constructors private to a module. Also Lehmann and Tanter ([POPL
+Quill takes it with two changes: checks in place of names, and narrowing in place of proof
+combinators. Constructors private to a module are [opaque types](#opaque-types), and a
+bodiless fact is [owned by its module](#module-facts-two-kinds), as in Noonan's section
+1.4. Also Lehmann and Tanter ([POPL
 2017](https://doi.org/10.1145/3009837.3009856)); Vazou, Tanter and Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132)); Rondon, Kawaguchi and Jhala, ["Liquid
 Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](https://github.com/rauchg/gdp-ts) (2026).
+
+<a id="module-facts"></a>
+
+### Opaque types, module-owned facts and assume
+
+**Authorised 2026-10-28 (ts-513d24); not built.** The build slices are filed in order:
+`opaque type`, then `fact` with and without a body, then `assume` with the obligation
+list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
+program is `program/posts` (`schema.quill` and `posts.quill`), which does not parse
+until they land. The threat model is mistakes in the application's own code, not
+untrusted code, so a test constructor such as `signedInAs` may stay beside the production
+one.
+
+1. <a id="opaque-types"></a>**Opaque types.** `opaque type Viewer = { id: UserId, role: Role, session: string }`
+   declares a type whose constructor and fields only the declaring module may use, in an
+   expression or a pattern (`Viewer { id: user.id, … }`, `v.id`). Other modules name the type and pass its values. A value is
+   the same JavaScript value as a plain type's, so an opaque type costs nothing at run
+   time. Holding a `Viewer` therefore means that the declaring module built it, for
+   example after verifying a session. Ids stay one-constructor types and are not opaque,
+   so a test builds them. This is the abstract type of Gleam's `pub opaque type`, Elm's
+   exposed `Type` without `Type(..)`, and OCaml's signature-hidden types. It is not the
+   [opaque host type](#foreign-types-by-hand) of a foreign import, which has no
+   constructor in any module. Source: Mitchell and Plotkin, ["Abstract types have
+   existential type" (TOPLAS 1988)](https://doi.org/10.1145/44501.45065).
+2. <a id="module-facts-two-kinds"></a>**Facts, in two kinds.** `fact canSee(who, post) =
+   P` is a fact **with a body**: a pure predicate that any module proves by ordinary
+   checking (narrowing, filtering, the [decider](#refinement-decider)). `fact
+   isOwnerOf(who, org)` is **bodiless**: only the declaring module introduces it, and
+   another module passes it, demands it with [`requires`](#preconditions) and tests it
+   through a function the declaring module exports, whose result is a refined `bool`. The
+   second kind is GDP's "library authors control proof creation" (Noonan, ["Ghosts of
+   Departed Proofs"](https://kataskeue.com/gdp.pdf), section 1.4; the comparison is in
+   [gdp-fact-lifetime](research/gdp-fact-lifetime.md)). A database library uses it to
+   create facts on rows it fetched with a rule in the `WHERE` clause, while schema
+   introspection, policy translation and query building stay out of the core.
+3. <a id="assume"></a>**`assume`.** `assume` states a fact the checker cannot prove.
+   - **Where it is legal.** `assume` of a fact F is legal only in F's owning module, in
+     a declaration (`assume postgresStores : …`) or in an expression
+     (`assume(value, P)`) alike. In any other module a foreign declaration may assume
+     only a plain refinement of its own result, or a fact its own module owns.
+   - **What it accepts.** It accepts only the result facts the checker cannot prove, and
+     it reports which. The in-memory layer proves `canSee` by filtering, because the fact
+     has a body, and assumes only `isOwnerOf`.
+   - **The obligation list.** The compiler lists every unproved result obligation with its
+     location, one per obligation and not per keyword: an `assume postgresStores` counts
+     once for each method of the layer whose result states a fact. `quill check` prints the
+     list. `program/posts` has four today (`SIGNATURES.md` there): three in the Postgres
+     layer (`select`, `insert`, `isOwner`) and `isOwner` in the memory layer.
+   - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
+     pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
+     is a stated limit: for it the list is the whole audit.
+4. <a id="any-implementation-valid"></a>**Any implementation that satisfies a service's
+   surface is valid.** A service whose surface states a fact needs no owning module for
+   its layers. A fake cannot forge the fact, because its body must produce the refined
+   result by a source in [item 12](#no-forged-facts). Three probes against the checker
+   record that a fake cannot reach a fact through a type variable either: (a) a layer
+   typed `unit -> int` is refused for a service member `unit -> int where n -> n > 0`
+   (the refinement does not unify with `int`); (b) a layer typed with the refined result
+   and the body `() -> 0` is refused for the same reason; (c) a member `unit -> a`,
+   declared with a type variable, is chosen by the caller, so its result carries no fact
+   and a later `requires n > 0` reports "not known here".
+5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>` with
+   record braces, and no `Layer` alias. A bare label in a record type is the label with
+   the surface of the service of that name in scope: `Effect<{ sql }, never, { postStore }>`
+   ([#r-is-a-record](#r-is-a-record)).
+
+**What the decisions replace.**
+
+| Rule | Which wins | Where the losing text stood |
+|---|---|---|
+| [#no-forged-facts](#no-forged-facts) said a pure fact comes only from narrowing, the decider or a lemma | the module-owned fact and `assume` ([item 12](#no-forged-facts)) | item 12 before this change |
+| It also said a foreign member cannot return a refined value | `assume` on the result of a foreign declaration, for a plain refinement or a fact its module owns | item 12; `internal/checker/foreign.go` still rejects every refined foreign result until the `assume` slice lands |
+| It also said a service member cannot state an effectful fact | a service's own check atom, with the unproved obligation on the layer | item 12; `program/facts/TARGET.md` diagnostic 5 |
+| The round-1 decision of ts-7ccee5, that foreign refined results enter only through a derived decoder | `assume` | the ts-7ccee5 log of 2026-10-11 |
+| "No constructors private to a module" in the sources paragraph of [refinement types](#no-forged-facts) | opaque types | that paragraph, now corrected |
+| The earlier agent proposals: `assume` only on a foreign result; `assume` anywhere; owned services | the three items above (declaration and expression, only for the module's own facts; no owned services) | the ts-513d24 logs of 2026-10-12 and the task description |
 
 <a id="preconditions"></a>
 
@@ -2449,7 +2555,9 @@ the conversion.
    is called directly. A member declared to return Effect performs at the call. This is
    the trust of a `.d.ts` file, as in ReScript, Gleam and PureScript. The trust has a
    boundary: a foreign member declared with a non-Effect result is assumed deterministic,
-   and a false declaration breaks congruence (`f(a) == f(a)` is then unsound).
+   and a false declaration breaks congruence (`f(a) == f(a)` is then unsound). A
+   declaration may state a fact about its result only by [`assume`](#assume), which the
+   compiler lists.
 4. <a id="js-error"></a>**Errors are JsError, and the type decides.** JavaScript has one
    failure channel for expected failures and bugs, and Quill has two. The core's JsError
    carries the name, the message, the stack and the original value. If the declared E

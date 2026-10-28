@@ -44,5 +44,9 @@ Each variant is based on the services example with one change.
    `measure requires mayRead(user, path). ok is true only if it holds, but nothing here tests ok. Use if ok then ... or ensure.`
 4. `canRead`'s else-branch returns `ok(true)`:
    `canRead's result must imply mayRead(user, path); in this branch nothing is known of policy.isPublic(path) or policy.owns(user, path).`
-5. A foreign member whose result states a fact:
-   `a foreign signature cannot state mayRead in what it returns: only running the check makes it true.`
+5. A foreign member whose result states a fact, without `assume`:
+   `a foreign signature cannot state mayRead in what it returns unless it is assumed: only running the check makes it true. If the host answers it, write assume on the result; the compiler lists every assume.`
+   The same member written with `assume` on a plain refinement of its own result, or on
+   a fact its own module owns, is accepted and listed as an unproved result obligation
+   (design.md#assume). `assume` of a fact the module does not own is refused:
+   `assume of mayRead is legal only in the module that owns it.`

@@ -12,11 +12,11 @@
 --                   reason with it, without one it is opaque
 --   assume          a signature whose result fact the module states, because
 --                   the database checked it; the compiler lists every one
---   owned services  a service whose surface states this module's facts is
---                   supplied only by this module's layers, so no fake can forge
---                   a fact
 --   label shorthand in a layer type, `{ postStore }` is the label with its
 --                   declared surface, so a surface is written once
+-- Any layer that satisfies a service's surface is valid: a fake cannot forge a
+-- fact, because its body must produce the fact by a source the checker accepts
+-- (design.md#any-implementation-valid).
 -- and a userland library, quill/sql, with a query builder, the sql service, and
 -- a Postgres layer for it.
 

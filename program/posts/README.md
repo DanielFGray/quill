@@ -17,15 +17,13 @@ should be, and it does not build yet.
   HTTP reply, an email, a billing link.
 
 Database support is a library and a generator, not a language feature. The
-language supplies five things. The quill task "Module-owned facts, opaque
-types, and assume on foreign declarations" proposes them:
+language supplies four things, decided in design.md#module-facts:
 
 | Piece | Used for |
 |---|---|
 | `opaque type` | Only `schema.quill` builds a `Viewer`, so holding one means a session was verified. |
 | `fact name(params) [= predicate]` | A predicate the module owns. With a body (`canSee`), other modules can reason with it and narrow on it. Without one (`isOwnerOf`), only the database decides it. |
-| `assume` on a signature | The module states a fact on a result that the database checked: rows read on the viewer's connection have `canSee`. It accepts only the facts the checker cannot prove, and the compiler lists each one. |
-| owned services | A service whose surface states the module's facts (`postStore`, `orgStore`) is supplied only by that module's layers, so no fake elsewhere can forge a fact. |
+| `assume` | The owning module states a fact on a result that the database checked: rows read on the viewer's connection have `canSee`. It is legal only for the module's own facts, accepts only the facts the checker cannot prove, and the compiler lists each unproved result obligation. |
 | label shorthand in layer types | `Effect<{ sql }, never, { postStore, orgStore }>`: a bare label stands for the label with its declared surface, so a surface is written once. |
 
 The library `quill/sql` supplies the `sql` service (statements run as the
