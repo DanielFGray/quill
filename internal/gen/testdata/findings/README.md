@@ -39,8 +39,9 @@ Class `rejected-by-checker`.
 
 ## Checker accepts an ill-typed mutant (ts-398b14)
 
-These are inputs for `FuzzMutantsRejected`: two byte strings, the program and the
-choices that pick the mutation site. Copy one to `testdata/fuzz/FuzzMutantsRejected/`
+These are inputs for `FuzzMutantsRejected`: two byte strings (the program and the
+choices that pick the mutation site) and one byte, the index of the operator in
+`Operators` (`byte('\x00')` is `wrong-type`). Copy one to `testdata/fuzz/FuzzMutantsRejected/`
 when the bug is fixed.
 
 - `handler-success-type-not-unified-bf1aa4e8a6c5494b` (found by the fuzz run), `handler-success-type-not-unified-seed32`, `handler-success-type-not-unified-seed140`, `handler-success-type-not-unified-seed09` (fuzz corpus seed 9 after round 1), `handler-success-type-not-unified-fc97abd24da77aac` (fuzz run, round 1):
