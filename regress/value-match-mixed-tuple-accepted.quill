@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: value-match-mixed-tuple-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a tuple element of a union type is a column of its own, tested by kind like the scrutinee. internal/emit TestDataProgramsRunUnderNode runs this file under node.
+type Color = Red | Green
+error A { why: string }
+f : (((Color | A), int)) -> int = p -> match p { (Red, n) -> n + 1, (Green, n) -> n + 2, (A { why: w }, n) -> n + 3 }
+lift : A -> (Color | A) = a -> a
+paint : Color -> (Color | A) = c -> c
+
+main = ok({ red: f((paint(Red), 10)), green: f((paint(Green), 10)), error: f((lift(A { why: "x" }), 10)) })

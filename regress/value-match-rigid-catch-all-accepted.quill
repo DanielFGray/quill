@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: value-match-rigid-catch-all-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a catch-all arm on a rigid-tail union is the default branch of the tag switch (design.md#union-narrowing); a value the tests do not name reaches it. internal/emit TestDataProgramsRunUnderNode runs this file under node.
+error A { why: string }
+error B { code: int }
+f : (A | e) -> int = v -> match v { A { why: w } -> 1, _ -> 2 }
+g : (A | e) -> int = v -> match v { A { why: w } -> 1, other -> 2 }
+lift : B -> (A | B) = b -> b
+
+main = ok({ named: f(A { why: "x" }), other: f(lift(B { code: 3 })), bound: g(lift(B { code: 4 })) })

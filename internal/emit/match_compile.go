@@ -60,17 +60,23 @@ type literalSwitch struct {
 
 func (literalSwitch) isConstructorNode() {}
 
-type arrayCase struct {
+// testCase is one branch of a testSwitch: a JavaScript condition and the tree for
+// the values it accepts. An empty test is the last branch, taken when no test
+// before it passed and no default exists.
+type testCase struct {
 	test string
 	body constructorNode
 }
 
-type arraySwitch struct {
-	cases []arrayCase
+// testSwitch is an if / else-if chain over run-time tests. An array match tests
+// lengths; a column whose cases need different tests (a value union) tests each
+// case's kind (kindMatrix).
+type testSwitch struct {
+	cases []testCase
 	other constructorNode
 }
 
-func (arraySwitch) isConstructorNode() {}
+func (testSwitch) isConstructorNode() {}
 
 type constructorLeaf struct {
 	row  constructorRow
@@ -299,7 +305,7 @@ func (e *emitter) buildConstructorMatrix(rows []constructorRow, columns []constr
 	columnIndex := -1
 	for i := range columns {
 		for _, row := range rows {
-			if i < len(row.patterns) && (isConstructorPattern(row.patterns[i]) || isLiteralPattern(row.patterns[i]) || isArrayPattern(row.patterns[i]) || isTuplePattern(row.patterns[i])) {
+			if i < len(row.patterns) && (isConstructorPattern(row.patterns[i]) || isLiteralPattern(row.patterns[i]) || isArrayPattern(row.patterns[i]) || isTuplePattern(row.patterns[i]) || isTypedPattern(row.patterns[i])) {
 				columnIndex = i
 				break
 			}
@@ -315,7 +321,10 @@ func (e *emitter) buildConstructorMatrix(rows []constructorRow, columns []constr
 		}
 		return leaf
 	}
-	representation := e.columnRepresentation(rows, columnIndex)
+	if kinds, typed := e.columnKinds(rows, columnIndex); len(kinds) > 1 || typed {
+		return e.buildKindMatrix(rows, columns, columnIndex, kinds)
+	}
+	representation := columnRepresentation(rows, columnIndex)
 	if hasLiteralPattern(rows, columnIndex) {
 		return e.buildLiteralMatrix(rows, columns, columnIndex)
 	}
@@ -432,10 +441,10 @@ func (e *emitter) buildArrayMatrix(rows []constructorRow, columns []constructorC
 		exact = append(exact, length)
 	}
 	sort.Ints(exact)
-	var cases []arrayCase
+	var cases []testCase
 	for _, length := range exact {
 		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, length, false)
-		cases = append(cases, arrayCase{
+		cases = append(cases, testCase{
 			test: arrayLengthCondition(column, "===", length),
 			body: e.buildConstructorMatrix(caseRows, caseColumns),
 		})
@@ -447,7 +456,7 @@ func (e *emitter) buildArrayMatrix(rows []constructorRow, columns []constructorC
 	sort.Sort(sort.Reverse(sort.IntSlice(thresholds)))
 	for _, threshold := range thresholds {
 		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, threshold, true)
-		cases = append(cases, arrayCase{
+		cases = append(cases, testCase{
 			test: arrayLengthCondition(column, ">=", threshold),
 			body: e.buildConstructorMatrix(caseRows, caseColumns),
 		})
@@ -468,7 +477,7 @@ func (e *emitter) buildArrayMatrix(rows []constructorRow, columns []constructorC
 	if len(cases) > 0 && len(otherRows) == 0 {
 		cases[len(cases)-1].test = ""
 	}
-	return arraySwitch{cases: cases, other: other}
+	return testSwitch{cases: cases, other: other}
 }
 
 func specializeArrayRows(rows []constructorRow, columns []constructorColumn, columnIndex, length int, restOnly bool) ([]constructorRow, []constructorColumn) {
@@ -589,6 +598,10 @@ func hasTuplePattern(rows []constructorRow, columnIndex int) bool {
 
 func isArrayPattern(pattern *syntax.Pattern) bool {
 	return pattern != nil && pattern.Kind == syntax.ArrayPattern
+}
+
+func isTypedPattern(pattern *syntax.Pattern) bool {
+	return pattern != nil && pattern.Kind == syntax.TypedPattern
 }
 
 func isTuplePattern(pattern *syntax.Pattern) bool {
@@ -819,7 +832,7 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 			out = append(out, indent+"}")
 		}
 		return out, converted
-	case arraySwitch:
+	case testSwitch:
 		out := make([]string, 0, len(current.cases)*4+2)
 		converted := false
 		for i, c := range current.cases {
@@ -938,7 +951,7 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) (st
 			fallback = "(" + current.column.target + " === " + literalPatternValue(c.kind, c.value) + " ? " + body + " : " + fallback + ")"
 		}
 		return fallback, precPostfix
-	case arraySwitch:
+	case testSwitch:
 		fallback, prec := e.emitConstructorTreeExpr(current.other, effect)
 		start := len(current.cases) - 1
 		if start >= 0 && current.cases[start].test == "" {
@@ -1020,6 +1033,7 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	arrayRoot := isArrayMatch(match)
 	tupleRoot := isTupleMatch(match)
 	booleanRoot := types.Equal(match.Value.Info().Type, types.Bool)
+	unionRoot := isUnionMatch(match)
 	var check func(*syntax.Pattern, bool)
 	check = func(pattern *syntax.Pattern, root bool) {
 		if pattern == nil {
@@ -1040,16 +1054,13 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			for i := range pattern.Elements {
 				check(&pattern.Elements[i], false)
 			}
-		case syntax.WildcardPattern, syntax.VariablePattern:
-			if root && !arrayRoot && !booleanRoot && !hasGuardedArm(match.Arms) && !hasOrPattern(match.Arms) {
-				e.refuseMatchAt(pattern.Span, "root wildcard and binding patterns")
-			}
+		case syntax.WildcardPattern, syntax.VariablePattern, syntax.TypedPattern:
 		case syntax.OrPattern:
 			for i := range pattern.Alternatives {
 				check(&pattern.Alternatives[i], root)
 			}
 		case syntax.LiteralPattern:
-			if !literalRoot && !root {
+			if unionRoot || (!literalRoot && !root) {
 				return
 			}
 			e.refuseMatchAt(pattern.Span, "literal match patterns")
@@ -1062,6 +1073,11 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 	for i := range match.Arms {
 		arm := &match.Arms[i]
 		if arm.Pattern.Kind == syntax.OrPattern {
+			check(&arm.Pattern, true)
+			continue
+		}
+		if unionRoot {
+			// A union column takes any pattern kind: kindMatrix tests each case's kind.
 			check(&arm.Pattern, true)
 			continue
 		}
@@ -1109,10 +1125,7 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				e.refuseMatchAt(arm.Pattern.Span, "literal, wildcard, and binding patterns")
 			}
 		}
-		if arm.Pattern.Kind == syntax.TypedPattern {
-			e.refuseMatchAt(arm.Pattern.Span, typedPatternRefusal)
-		}
-		if arm.Pattern.Kind != syntax.ConstructorPattern {
+		if arm.Pattern.Kind != syntax.ConstructorPattern && !constructorPatternIrrefutable(&arm.Pattern) {
 			e.refuseMatchAt(arm.Pattern.Span, "constructor patterns")
 		}
 		check(&arm.Pattern, true)
@@ -1150,52 +1163,158 @@ func constructorPatternIrrefutable(pattern *syntax.Pattern) bool {
 	return pattern == nil || pattern.Kind == syntax.WildcardPattern || pattern.Kind == syntax.VariablePattern
 }
 
-// typedPatternRefusal is the reason a typed pattern is not lowered: it names its
-// case by a run-time type test, and no lowering makes one (design.md#union-narrowing).
-const typedPatternRefusal = "typed patterns need a run-time type test per case, which is not built"
-
-// columnRepresentation is how the values of one pattern column look at run time,
-// read from every constructor pattern the rows put in it. One type's
-// constructors share a representation, so a column of one type has one. A column
-// of a value union can hold patterns of several types: their constructors may
-// disagree (a string beside a tagged object), or a constructor may stand beside a
-// literal or an array. One switch cannot tell those apart, and a run-time type
-// test per case is not built (design.md#union-narrowing), so such a column is
-// refused wherever the match compiler opens it: the scrutinee, a field, an
-// element.
-func (e *emitter) columnRepresentation(rows []constructorRow, columnIndex int) types.Representation {
-	var first *syntax.Pattern
-	var shared types.Representation
-	for _, row := range rows {
-		pattern := row.patterns[columnIndex]
-		if pattern == nil || pattern.Kind == syntax.WildcardPattern || pattern.Kind == syntax.VariablePattern {
-			continue
-		}
-		representation := row.arm.ElementRepresentation[pattern]
-		if first == nil {
-			first, shared = pattern, representation
-			continue
-		}
-		if pattern.Kind != first.Kind || representation != shared {
-			e.refuseMatchAt(pattern.Span, "a match on a value union lowers only cases that one test tells apart; %s and %s need a run-time type test per case, which is not built", patternKindText(first, shared), patternKindText(pattern, representation))
-		}
-	}
-	return shared
+// isUnionMatch reports whether the scrutinee is a value union, whose cases a
+// match tells apart by run-time test (design.md#union-narrowing).
+func isUnionMatch(match *checker.Match) bool {
+	_, ok := match.Value.Info().Type.(types.UnionType)
+	return ok
 }
 
-// patternKindText names what a pattern tests, in a refusal.
-func patternKindText(pattern *syntax.Pattern, representation types.Representation) string {
-	switch {
-	case pattern.Kind == syntax.ConstructorPattern && representation == types.TaggedObject:
-		return "a tagged constructor"
-	case pattern.Kind == syntax.ConstructorPattern && representation == types.StringLiteral:
-		return "a string constructor"
-	case pattern.Kind == syntax.ConstructorPattern:
-		return "a boolean"
-	case pattern.Kind == syntax.LiteralPattern:
-		return "a literal"
-	case pattern.Kind == syntax.ArrayPattern:
-		return "an array"
+// columnRepresentation is how the constructor values of one pattern column look
+// at run time. A column handed to the constructor switch holds one kind of value,
+// so the first constructor pattern speaks for all of them (kindMatrix splits a
+// column of several kinds first).
+func columnRepresentation(rows []constructorRow, columnIndex int) types.Representation {
+	for _, row := range rows {
+		if pattern := row.patterns[columnIndex]; isConstructorPattern(pattern) {
+			return row.arm.ElementRepresentation[pattern]
+		}
 	}
-	return "a tuple"
+	return types.NotData
+}
+
+// valueKind is the run-time test that picks a pattern's values out of a union:
+// the test Distinct compares (design.md#value-unions). The kinds are in test
+// order, and the object kind comes last because it has the broadest test.
+type valueKind int
+
+const (
+	kindString  valueKind = iota // a string, or a value of an all-nullary type
+	kindNumber                   // int or float
+	kindBoolean                  // true or false
+	kindArray                    // an Array (a tuple is one at run time)
+	kindObject                   // a tagged object, or a plain one
+	valueKindCount
+)
+
+// test is the JavaScript condition that holds when target is a value of this kind.
+func (k valueKind) test(target string) string {
+	switch k {
+	case kindString:
+		return "typeof " + target + ` === "string"`
+	case kindNumber:
+		return "typeof " + target + ` === "number"`
+	case kindBoolean:
+		return "typeof " + target + ` === "boolean"`
+	case kindArray:
+		return "Array.isArray(" + target + ")"
+	}
+	return "typeof " + target + ` === "object" && ` + target + " !== null"
+}
+
+// patternKind is the kind of value a refutable pattern matches.
+func (e *emitter) patternKind(row constructorRow, pattern *syntax.Pattern) valueKind {
+	switch pattern.Kind {
+	case syntax.ConstructorPattern:
+		if pattern.Name == "true" || pattern.Name == "false" {
+			return kindBoolean
+		}
+		if row.arm.ElementRepresentation[pattern] == types.StringLiteral {
+			return kindString
+		}
+		return kindObject
+	case syntax.LiteralPattern:
+		switch pattern.Value.Kind {
+		case syntax.StringLit:
+			return kindString
+		case syntax.True, syntax.False:
+			return kindBoolean
+		}
+		return kindNumber
+	case syntax.ArrayPattern, syntax.TuplePattern:
+		return kindArray
+	}
+	return e.typedPatternKind(pattern)
+}
+
+// typedPatternKind is the kind of value a typed pattern takes out of a union. A
+// declared type's tests (its constructor set, or "its values are strings") are
+// not in the checked program, so a typed pattern names a primitive or an Array.
+func (e *emitter) typedPatternKind(pattern *syntax.Pattern) valueKind {
+	switch {
+	case types.Equal(pattern.Type, types.Int), types.Equal(pattern.Type, types.Float):
+		return kindNumber
+	case types.Equal(pattern.Type, types.String):
+		return kindString
+	case types.Equal(pattern.Type, types.Bool):
+		return kindBoolean
+	}
+	// The parser reads a written type by name, before the checker resolves it, so
+	// the Array constructor here is not yet types.Array.
+	if written, ok := pattern.Type.(types.Apply); ok && written.Con.Name == types.Array.Name && len(written.Args) == 1 {
+		return kindArray
+	}
+	e.refuseMatchAt(pattern.Span, "a typed pattern lowers only int, float, string, bool and Array; the run-time test of %s is not in the checked program", types.Print(pattern.Type))
+	return kindObject
+}
+
+// columnKinds lists the kinds of value a column's refutable patterns match, in
+// test order.
+func (e *emitter) columnKinds(rows []constructorRow, columnIndex int) (kinds []valueKind, typed bool) {
+	var present [valueKindCount]bool
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if constructorPatternIrrefutable(pattern) {
+			continue
+		}
+		typed = typed || pattern.Kind == syntax.TypedPattern
+		present[e.patternKind(row, pattern)] = true
+	}
+	for kind := valueKind(0); kind < valueKindCount; kind++ {
+		if present[kind] {
+			kinds = append(kinds, kind)
+		}
+	}
+	return kinds, typed
+}
+
+// buildKindMatrix tells the cases of one column apart by kind. Each kind's rows
+// are the rows that match it plus the catch-all rows, in source order, so the
+// first matching arm still wins; each kind gets a decision tree over those rows,
+// which handles a column of one kind. A typed pattern has taken its case out by
+// then, so it stands as a wildcard that still binds (patternBindings). Catch-all
+// rows also form the default branch. With no catch-all the last kind needs no
+// test: the checker proved the match exhaustive.
+func (e *emitter) buildKindMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int, kinds []valueKind) constructorNode {
+	column := columns[columnIndex]
+	cases := make([]testCase, 0, len(kinds))
+	for _, kind := range kinds {
+		var kindRows []constructorRow
+		for _, row := range rows {
+			pattern := row.patterns[columnIndex]
+			switch {
+			case constructorPatternIrrefutable(pattern):
+			case e.patternKind(row, pattern) != kind:
+				continue
+			case pattern.Kind == syntax.TypedPattern:
+				patterns := append([]*syntax.Pattern(nil), row.patterns...)
+				patterns[columnIndex] = &syntax.Pattern{Kind: syntax.WildcardPattern, Span: pattern.Span}
+				row = rowWithPatterns(row, patterns)
+			}
+			kindRows = append(kindRows, row)
+		}
+		cases = append(cases, testCase{test: kind.test(column.target), body: e.buildConstructorMatrix(kindRows, columns)})
+	}
+	var otherRows []constructorRow
+	for _, row := range rows {
+		if constructorPatternIrrefutable(row.patterns[columnIndex]) {
+			otherRows = append(otherRows, withoutPatternColumn(row, columnIndex))
+		}
+	}
+	if len(otherRows) == 0 {
+		cases[len(cases)-1].test = ""
+		return testSwitch{cases: cases, other: constructorFailure{}}
+	}
+	otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
+	return testSwitch{cases: cases, other: e.buildConstructorMatrix(otherRows, otherColumns)}
 }

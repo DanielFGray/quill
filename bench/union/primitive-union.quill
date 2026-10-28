@@ -1,0 +1,10 @@
+-- A union of primitives beside the equivalent ADT (adt-primitive.quill): the value is
+-- the number or the string itself, told apart by typeof. make takes the case index (0 or 1)
+-- and the number to carry.
+fromInt : int -> (int | string) = n -> n
+fromString : string -> (int | string) = s -> s
+
+make : (int, int) -> (int | string) = (k, n) -> match k { 0 -> fromInt(n), _ -> fromString("odd") }
+score : (int | string) -> int = v -> match v { n : int -> n, s : string -> 1 }
+
+main = ok(0)

@@ -1,0 +1,13 @@
+-- A value union beside the equivalent ADT (adt-mixed.quill): the same three outcomes,
+-- told apart by typeof and _tag (design.md#value-unions). bench/union.mjs measures both.
+-- make takes the case index (0, 1 or 2) because Quill has no remainder operator.
+type Color = Red | Green
+error A { why: string }
+
+paint : Color -> (Color | A) = c -> c
+lift : A -> (Color | A) = a -> a
+
+make : int -> (Color | A) = k -> match k { 0 -> paint(Red), 1 -> paint(Green), _ -> lift(A { why: "x" }) }
+score : (Color | A) -> int = v -> match v { Red -> 1, Green -> 2, A { why: w } -> 3 }
+
+main = ok(0)

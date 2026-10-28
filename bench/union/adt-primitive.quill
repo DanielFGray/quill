@@ -1,0 +1,7 @@
+-- The ADT equivalent of primitive-union.quill: each case boxes its value.
+type Item = Num { value: int } | Text { value: string }
+
+make : (int, int) -> Item = (k, n) -> match k { 0 -> Num { value: n }, _ -> Text { value: "odd" } }
+score : Item -> int = v -> match v { Num { value: n } -> n, Text { value: s } -> 1 }
+
+main = ok(0)

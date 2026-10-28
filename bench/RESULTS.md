@@ -253,6 +253,19 @@ Effect 4 release performance fixes: `internal/effect.ts`'s evaluator avoids inte
 
 Flat values retain 3.7× fewer bytes and match 4.0× faster. The string union allocates nothing per value. The match site over three field-carrying constructors sees three hidden classes, so it is polymorphic; the flat figure already includes that cost.
 
+## Value union dispatch versus an equivalent ADT
+
+`node --expose-gc bench/union.mjs` compiles the four programs in `bench/union/` with the checker and emitter, then builds one million values through the emitted `make` and matches each through the emitted `score`. A value union is the value itself and a match tests each case's kind (`typeof` for a string, number or boolean, `Array.isArray` for an array, `_tag` for a tagged object; design.md#value-unions). The ADT beside it has the same outcomes as tagged objects. Node v24.22.1; two warmups and nine timed samples; each cell is the median. The match timer starts after the forced collection that reads the heap, so it times only the scoring loop. Source bytes are the emitted text of `score` and of the module without its imports (the module figure includes the two identity functions `paint` and `lift` of the union programs, which the ADT programs lack). Bytes per value are retained heap after a forced collection, divided by N, and include the 8-byte array slot.
+
+| workload | score source bytes | module source bytes | build ms | match ms | bytes/value |
+|---|---:|---:|---:|---:|---:|
+| `Red`, `Green` (strings) and tagged `A`: union | 214 | 610 | 34.5 | 8.2 | 21.3 |
+| the same as an ADT (`Red`, `Green`, `Failed`) | 140 | 478 | 34.5 | 21.7 | 42.7 |
+| `int` and `string`: union | 141 | 481 | 29.6 | 13.6 | 8.0 |
+| the same as an ADT (`Num`, `Text`) | 116 | 413 | 37.0 | 24.8 | 48.0 |
+
+The table is the third of five runs, on a shared machine (load average 6 to 9). Across the five runs the union matches 2.2 to 3.1 times faster in the first workload (union 7.4 to 8.4 ms, ADT 18.4 to 23.5 ms) and 1.5 to 1.8 times faster in the second (union 13.6 to 14.9 ms, ADT 20.7 to 24.8 ms). An earlier version of the driver started the match timer before the collection, so it counted garbage collection in the match; that bias fell on the ADT, which has more objects, and it inflated the second ratio to 3.4 to 3.6. Bytes per value do not vary between runs: the union retains 2.0 times fewer bytes in the first workload (the string cases allocate nothing) and 6.0 times fewer in the second (a number or a string is the value itself). The cost is source bytes in the match: `score` is 74 bytes (53%) longer in the first workload and 25 bytes (22%) longer in the second, because the kind test is an extra branch and the arms bind the typed value (`const n = v;`). Build time is within noise. The checksums of union and ADT agree.
+
 ## Linear array rest workers
 
 The source is `regress/linear-array-workers.quill`. The compiler timing command

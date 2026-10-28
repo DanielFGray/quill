@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: value-match-format-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: typed patterns take an (int | string) apart and the emitter dispatches by typeof (design.md#union-narrowing); an Array case is told apart by Array.isArray. internal/emit TestDataProgramsRunUnderNode runs this file under node.
+format : (int | string | Array<int>) -> string = v -> match v {
+  n : int -> "number",
+  s : string -> s,
+  xs : Array<int> -> "array"
+}
+
+main = ok({ number: format(7), text: format("seven"), array: format([7]) })

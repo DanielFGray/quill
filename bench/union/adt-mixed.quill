@@ -1,0 +1,7 @@
+-- The ADT equivalent of mixed-union.quill: every outcome is a tagged object.
+type Item = Red | Green | Failed { why: string }
+
+make : int -> Item = k -> match k { 0 -> Red, 1 -> Green, _ -> Failed { why: "x" } }
+score : Item -> int = v -> match v { Red -> 1, Green -> 2, Failed { why: w } -> 3 }
+
+main = ok(0)

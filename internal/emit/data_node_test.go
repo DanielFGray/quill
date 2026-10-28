@@ -57,31 +57,81 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 			want:   `{"root":2,"field":3,"element":4,"tuple":5,"closed":6}`,
 		},
 		{
+			name:   "value-match-format-accepted",
+			source: "../../regress/value-match-format-accepted.quill",
+			driver: resultDriver,
+			want:   `{"array":"array","number":"number","text":"seven"}`,
+		},
+		{
+			name:   "value-match-rigid-catch-all-accepted",
+			source: "../../regress/value-match-rigid-catch-all-accepted.quill",
+			driver: resultDriver,
+			want:   `{"bound":2,"named":1,"other":2}`,
+		},
+		{
+			name:   "value-match-mixed-representation-accepted",
+			source: "../../regress/value-match-mixed-representation-accepted.quill",
+			driver: resultDriver,
+			want:   `{"error":3,"green":2,"red":1}`,
+		},
+		{
+			name:   "value-match-mixed-field-accepted",
+			source: "../../regress/value-match-mixed-field-accepted.quill",
+			driver: resultDriver,
+			want:   `{"error":3,"green":2,"red":1}`,
+		},
+		{
+			name:   "value-match-mixed-element-accepted",
+			source: "../../regress/value-match-mixed-element-accepted.quill",
+			driver: resultDriver,
+			want:   `{"empty":0,"error":3,"green":2,"red":1}`,
+		},
+		{
+			name:   "value-match-mixed-tuple-accepted",
+			source: "../../regress/value-match-mixed-tuple-accepted.quill",
+			driver: resultDriver,
+			want:   `{"error":13,"green":12,"red":11}`,
+		},
+		{
 			name:   "emit-string-union",
 			source: "../../regress/emit-string-union.quill",
 			driver: resultDriver,
 			want:   `{"named":"green","after":"Red","same":true,"different":true,"paint":{"color":"Blue","coats":2}}`,
 		},
 	}
+	// Release and checked builds must agree: a checked build asserts the demands
+	// the checker discharged, and changes no result.
+	modes := []struct {
+		name    string
+		options Options
+	}{{"release", Options{}}, {"checked", Options{Checked: true}}}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			program := checkFile(t, c.source)
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(Emit(program, absRuntime(t))), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			runner := filepath.Join(dir, "run.mjs")
-			if err := os.WriteFile(runner, []byte(strings.ReplaceAll(c.driver, "$EMITTER", emitterModulePath(absRuntime(t)))), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
-			if err != nil {
-				t.Fatalf("node: %v\n%s", err, out)
-			}
-			if got := strings.TrimSpace(string(out)); got != c.want {
-				t.Fatalf("got %s, want %s", got, c.want)
-			}
-		})
+		for _, mode := range modes {
+			t.Run(c.name+"/"+mode.name, func(t *testing.T) {
+				runDataProgram(t, c.source, c.driver, c.want, mode.options)
+			})
+		}
+	}
+}
+
+func runDataProgram(t *testing.T, source, driver, want string, options Options) {
+	t.Helper()
+	program := checkFile(t, source)
+	dir := t.TempDir()
+	js := EmitModule(program, absRuntime(t), Origin{Name: source}, options).JS
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(strings.ReplaceAll(driver, "$EMITTER", emitterModulePath(absRuntime(t)))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 

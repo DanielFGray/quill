@@ -1114,6 +1114,12 @@ func (e *emitter) patternBindings(pattern syntax.Pattern, target string, body ch
 	switch pattern.Kind {
 	case syntax.VariablePattern:
 		return []string{"const " + e.localName(pattern.Binding.Name) + " = " + target + ";"}
+	case syntax.TypedPattern:
+		// `_ : int` binds nothing. The test that took the case out is the match's.
+		if pattern.Binding == nil {
+			return nil
+		}
+		return []string{"const " + e.localName(pattern.Binding.Name) + " = " + target + ";"}
 	case syntax.ConstructorPattern:
 		out := make([]string, 0, len(pattern.Fields))
 		for _, field := range pattern.Fields {
@@ -2546,7 +2552,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (str
 		}
 		return e.conditional(condition, conditionPrec, whenTrue, whenFalse)
 	}
-	if isArrayMatch(n) || isTupleMatch(n) {
+	if isUnionMatch(n) || isArrayMatch(n) || isTupleMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
 	if isLiteralValueMatch(n) {
@@ -3395,8 +3401,6 @@ func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
 		switch pattern.Kind {
 		case syntax.LiteralPattern:
 			return "literal match patterns"
-		case syntax.TypedPattern:
-			e.refuseMatchAt(pattern.Span, typedPatternRefusal)
 		case syntax.WildcardPattern:
 			if root {
 				return "wildcard match patterns"

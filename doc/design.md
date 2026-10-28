@@ -447,6 +447,10 @@ everywhere ([#speed-and-size-first](#speed-and-size-first)). From [#flat-data](#
 | an all-nullary `type` | its values are strings | not beside `string` or another all-nullary type |
 | a one-constructor `type`, a record, a function, `Unknown` | none | no: the diagnostic says the type has no tag at run time and asks for an `error` or a tagged type |
 
+Measured against the equivalent ADT, a match on a union dispatches 1.5 to 3.1 times faster
+and retains 2.0 to 6.0 times fewer bytes per value; the emitted match is 22% to 53% longer
+([#union-narrowing](#union-narrowing); `bench/RESULTS.md`).
+
 Two cases are admissible together when no test is shared between them; two cases
 whose `_tag` strings are equal (`a.B` and `b.B`) share one. The check is a qualifier, as
 in Jones's qualified types ([A theory of qualified types](https://web.cecs.pdx.edu/~mpj/pubs/esop92.html),
@@ -569,8 +573,8 @@ the label back. This rewrites [#e-scoped-labels](#e-scoped-labels) when the slic
 
 ### A union is taken apart by match, and only by match
 
-**Checked; emitted for tagged cases only** (ts-59d2df). Dispatch by `typeof` and
-`Array.isArray` is the emitter slice of ts-dfb16f.
+**Checked and emitted** (ts-59d2df, ts-9ca281). The emitter dispatches by the test of each
+case's kind (below).
 
 A value match accepts a `Union(ρ)` scrutinee (S3). Each arm takes one case out of the
 union:
@@ -609,14 +613,30 @@ catch-all arm is closed to the empty row by the match, as OCaml infers a closed 
 bound for a match on [polymorphic variants](https://caml.inria.fr/pub/papers/garrigue-polymorphic_variants-ml98.pdf).
 A missing case with no pattern of its own is named by its type: `missing _ : B`.
 
-The emitter reads each pattern column's representation from every constructor pattern
-in it, wherever the match compiler opens a column: the scrutinee, a constructor field,
-an array element, a tuple element. One type's constructors share one representation. A
-column of a union whose patterns need different tests (a string constructor beside a
-tagged one, a constructor beside a literal) is refused, so a union of tagged types is
-lowered with a `_tag` switch and every other union match waits for a run-time type test
-per case. Today the emitter also refuses a catch-all arm after constructor arms on any
-scrutinee, so a match on a rigid-tail union is checked but not built.
+**Emit.** The match compiler tells the cases of a column apart wherever it opens one: the
+scrutinee, a constructor field, an array element, a tuple element. Each refutable pattern
+has a *kind*, the test [Distinct](#value-unions) compares: `typeof` string (a string, a
+literal, or a constructor of an all-nullary type), `typeof` number, `typeof` boolean,
+`Array.isArray` (an array or tuple pattern, or an `Array` typed pattern), or an object
+(a tagged constructor, read by `_tag`). A column whose patterns have more than one
+kind, or any typed pattern, becomes one `if` / `else if` chain in that order, the object
+kind last because its test is broadest. Each branch holds the rows of its kind plus the
+catch-all rows in source order, so the first matching arm wins, and the existing switch
+for that kind finishes the dispatch: `switch (v) { case "Red": … }` for the string
+constructors, `switch (v._tag) { … }` for the tagged ones. A typed pattern has taken its
+case out by its branch, so it binds the value and tests nothing more. Catch-all rows form
+the default branch (`default:` of a `_tag` switch, or the final `else`); with none, the
+last kind needs no test, because the checker proved the match exhaustive. A column of one
+kind and no typed pattern emits as before, so a match on a union of tagged types is the
+same `_tag` switch an ADT match emits. A typed pattern names `int`, `float`, `string`,
+`bool` or `Array<…>`: the test of a declared type (`c : Color`) is not in the checked
+program, which the emitter refuses by name (ts-9ca281 records the wall).
+
+Against the equivalent ADT, a union of strings and a tagged error matches 2.2 to 3.1
+times faster and retains 2.0 times fewer bytes per value, and a union of `int` and
+`string` matches 1.5 to 1.8 times faster and retains 6.0 times fewer, at the price of a
+`score` function 22% to 53% longer in emitted source ([bench/RESULTS.md](../bench/RESULTS.md#value-union-dispatch-versus-an-equivalent-adt),
+Node v24.22.1, one million values).
 
 <a id="catch-all-binder"></a>
 
