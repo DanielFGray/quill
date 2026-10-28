@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: match-tuple-field-irrefutable-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: tuples
+-- role: must-compile
+-- note: an irrefutable tuple subpattern in a constructor field covers that constructor.
+
+type Box = Wrap { pair: (int, int) } | Empty
+
+sum = b -> match b {
+  Wrap { pair: (k, n) } -> k + n,
+  Empty -> 0
+}
+
+main = ok(sum(Wrap { pair: (1, 2) }))

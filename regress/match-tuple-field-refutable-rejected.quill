@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: match-tuple-field-refutable-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: tuples
+-- role: must-reject
+-- diagnostic: non-exhaustive match
+-- note: a refutable tuple subpattern leaves the constructor uncovered.
+
+type Color = Red | Green
+type Box = Wrap { pair: (Color, Color) } | Empty
+
+sum = b -> match b {
+  Wrap { pair: (Red, n) } -> 1,
+  Empty -> 0
+}

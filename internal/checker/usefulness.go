@@ -429,8 +429,9 @@ func (c *Checker) constructorCase(typ types.Type, name string) matchCase {
 	for _, fieldName := range sortedFieldNames(fields) {
 		fieldType := c.u.Resolve(fields[fieldName])
 		_, array := types.ArrayElement(fieldType)
+		_, tuple := types.TupleElements(fieldType)
 		k.names = append(k.names, fieldName)
-		k.fields = append(k.fields, matchColumn{typ: fieldType, slice: array})
+		k.fields = append(k.fields, matchColumn{typ: fieldType, slice: array, tuple: tuple})
 	}
 	return k
 }
