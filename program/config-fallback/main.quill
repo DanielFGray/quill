@@ -1,0 +1,59 @@
+-- Load a config, fall back to a value of another type, keep the rest.
+--
+-- load fails with NoSuchFile, ParseError or Locked. withFallback handles the
+-- first: a missing file gives a default, a value of another type than the
+-- config. The catch-all binder holds whatever load can still fail with, and
+-- ok(rest) keeps it as a value instead of raising it. So the result is one
+-- value of three kinds, taken apart by describe with a match (design.md#value-unions).
+-- The failures that remain are passed to a helper that knows only them.
+
+import foreign js global { show : int -> string as "String" }
+
+service disk : { read: string -> string }
+service codec : { port: string -> int }
+service out : { printLine: string -> unit }
+
+error NoSuchFile { path: string }
+error ParseError { why: string }
+error Locked { holder: string }
+-- Loaded and Defaulted are errors only because an error carries a tag at run
+-- time; a union tells its cases apart by that test, and a one-constructor
+-- type has none.
+error Loaded { port: int }
+error Defaulted { reason: string }
+
+load : string -> Effect<{ disk: { read: string -> string }, codec: { port: string -> int } }, (NoSuchFile | ParseError | Locked), Loaded>
+load = path -> do {
+  text <- disk.read(path),
+  if text == "" then err(NoSuchFile { path }) else
+  if text == "locked" then err(Locked { holder: "ops" }) else
+  do {
+    port <- codec.port(text),
+    if port < 0 then err(ParseError { why: text }) else ok(Loaded { port })
+  }
+}
+
+-- The helper sees only what is left after NoSuchFile.
+explain : (ParseError | Locked) -> string
+explain = failure -> match failure {
+  p : ParseError -> "cannot parse " ++ p.why,
+  l : Locked -> "locked by " ++ l.holder
+}
+
+withFallback : string -> Effect<{ disk: { read: string -> string }, codec: { port: string -> int } }, never, (Loaded | Defaulted | ParseError | Locked)>
+withFallback = path -> match load(path) {
+  NoSuchFile { path: p } -> ok(Defaulted { reason: p }),
+  rest -> ok(rest)
+}
+
+describe : (Loaded | Defaulted | ParseError | Locked) -> string
+describe = result -> match result {
+  l : Loaded -> "port " ++ show(l.port),
+  d : Defaulted -> "default, no " ++ d.reason,
+  rest -> explain(rest)
+}
+
+main = do {
+  found <- withFallback("app.conf"),
+  out.printLine(describe(found))
+}

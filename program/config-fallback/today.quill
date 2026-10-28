@@ -1,0 +1,60 @@
+-- What checks today of main.quill: the same value union, built and taken apart
+-- without the three walls in NOTES.md. load returns the four outcomes as one
+-- union value, so no handler has to join two success types; describe handles
+-- every case by name, so no catch-all binder has to be narrowed.
+
+import foreign js global { show : int -> string as "String" }
+
+service disk : { read: string -> string }
+service codec : { port: string -> int }
+service out : { printLine: string -> unit }
+
+error ParseError { why: string }
+error Locked { holder: string }
+error Loaded { port: int }
+error Defaulted { reason: string }
+
+-- A function whose declared result is the union takes a case as its argument
+-- and returns it as a union value. An if or match joins its branches only when
+-- they already have one type, so each branch goes through one of these.
+loaded : Loaded -> (Loaded | Defaulted | ParseError | Locked)
+loaded = v -> v
+defaulted : Defaulted -> (Loaded | Defaulted | ParseError | Locked)
+defaulted = v -> v
+unparsed : ParseError -> (Loaded | Defaulted | ParseError | Locked)
+unparsed = v -> v
+locked : Locked -> (Loaded | Defaulted | ParseError | Locked)
+locked = v -> v
+
+classify : (path: string, text: string, port: int) -> (Loaded | Defaulted | ParseError | Locked)
+classify = (path, text, port) ->
+  if text == "" then defaulted(Defaulted { reason: path })
+  else if text == "locked" then locked(Locked { holder: "ops" })
+  else if port < 0 then unparsed(ParseError { why: text })
+  else loaded(Loaded { port })
+
+load : string -> Effect<{ disk: { read: string -> string }, codec: { port: string -> int } }, never, (Loaded | Defaulted | ParseError | Locked)>
+load = path -> do {
+  text <- disk.read(path),
+  port <- codec.port(text),
+  ok(classify(path, text, port))
+}
+
+explain : (ParseError | Locked) -> string
+explain = failure -> match failure {
+  p : ParseError -> "cannot parse " ++ p.why,
+  l : Locked -> "locked by " ++ l.holder
+}
+
+describe : (Loaded | Defaulted | ParseError | Locked) -> string
+describe = result -> match result {
+  l : Loaded -> "port " ++ show(l.port),
+  d : Defaulted -> "default, no " ++ d.reason,
+  p : ParseError -> explain(p),
+  k : Locked -> explain(k)
+}
+
+main = do {
+  found <- load("app.conf"),
+  out.printLine(describe(found))
+}
