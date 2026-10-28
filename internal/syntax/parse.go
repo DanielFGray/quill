@@ -1256,6 +1256,14 @@ func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Typ
 // the source range it was read from, so a demand that fails inside it points at
 // that text (design.md#predicate-demands).
 func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
+	return PredicateFromExprWhere(expr, nil)
+}
+
+// PredicateFromExprWhere is PredicateFromExpr for a term whose every call must
+// satisfy pure: a call it rejects makes the whole term no predicate. A nil pure
+// accepts every call. The checker passes its purity test, so the one traversal
+// decides both the shape and the calls of a term.
+func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateExpr, bool) {
 	at := predicateSpan(expr.Info().Span)
 	switch n := expr.(type) {
 	case *Name:
@@ -1274,13 +1282,13 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 			return types.PredBool{Value: n.Kind == True, At: at}, true
 		}
 	case *Unary:
-		operand, ok := PredicateFromExpr(n.Operand)
+		operand, ok := PredicateFromExprWhere(n.Operand, pure)
 		if ok && (n.Operator == Not || n.Operator == Minus) {
 			return types.PredUnary{Op: n.Operator.String(), Operand: operand, At: at}, true
 		}
 	case *Binary:
-		left, lok := PredicateFromExpr(n.Left)
-		right, rok := PredicateFromExpr(n.Right)
+		left, lok := PredicateFromExprWhere(n.Left, pure)
+		right, rok := PredicateFromExprWhere(n.Right, pure)
 		if lok && rok {
 			if n.Operator == FatArrow {
 				return types.PredImplies{Left: left, Right: right, At: at}, true
@@ -1288,18 +1296,21 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right, At: at}, true
 		}
 	case *Select:
-		value, ok := PredicateFromExpr(n.Value)
+		value, ok := PredicateFromExprWhere(n.Value, pure)
 		if ok {
 			return types.PredSelect{Value: value, Field: n.Field, At: at}, true
 		}
 	case *Call:
-		function, ok := PredicateFromExpr(n.Function)
+		if pure != nil && !pure(n) {
+			return nil, false
+		}
+		function, ok := PredicateFromExprWhere(n.Function, pure)
 		if !ok {
 			return nil, false
 		}
 		arguments := make([]types.PredicateExpr, len(n.Arguments))
 		for i, argument := range n.Arguments {
-			arguments[i], ok = PredicateFromExpr(argument)
+			arguments[i], ok = PredicateFromExprWhere(argument, pure)
 			if !ok {
 				return nil, false
 			}
@@ -1310,7 +1321,7 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 		if !ok {
 			return nil, false
 		}
-		fields, ok := predicateFields(n.Fields)
+		fields, ok := predicateFields(n.Fields, pure)
 		if !ok {
 			return nil, false
 		}
@@ -1319,7 +1330,7 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 		if n.Base != nil {
 			return nil, false
 		}
-		fields, ok := predicateFields(n.Fields)
+		fields, ok := predicateFields(n.Fields, pure)
 		if !ok {
 			return nil, false
 		}
@@ -1331,7 +1342,7 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 				return nil, false
 			}
 			var ok bool
-			elements[i], ok = PredicateFromExpr(element.Value)
+			elements[i], ok = PredicateFromExprWhere(element.Value, pure)
 			if !ok {
 				return nil, false
 			}
@@ -1341,10 +1352,10 @@ func PredicateFromExpr(expr Expr) (types.PredicateExpr, bool) {
 	return nil, false
 }
 
-func predicateFields(fields []PayloadField) ([]types.PredField, bool) {
+func predicateFields(fields []PayloadField, pure func(*Call) bool) ([]types.PredField, bool) {
 	out := make([]types.PredField, len(fields))
 	for i, field := range fields {
-		value, ok := PredicateFromExpr(field.Value)
+		value, ok := PredicateFromExprWhere(field.Value, pure)
 		if !ok {
 			return nil, false
 		}

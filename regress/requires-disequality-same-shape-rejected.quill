@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: requires-disequality-same-shape-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: needNonZero requires MkBox { value: 0 } != MkBox { value: 0 }, which is not known here
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#refinement-decider. Shape disequality does not hold for equal literal fields.
+
+type Box = MkBox { value: int }
+
+needNonZero : (w: Box) -> int
+  requires w != MkBox { value: 0 }
+needNonZero = w -> 1
+
+useBox : int
+useBox = needNonZero(MkBox { value: 0 })

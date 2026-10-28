@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: requires-disequality-constructor-field-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#refinement-decider. Two constructions of one constructor with different literal fields are disequal.
+
+type Box = MkBox { value: int }
+
+needNonZero : (w: Box) -> int
+  requires w != MkBox { value: 0 }
+needNonZero = w -> 1
+
+useBox : int
+useBox = needNonZero(MkBox { value: 1 })

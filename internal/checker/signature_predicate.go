@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"slices"
+
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -65,11 +67,11 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		return p
 	case types.PredRecord:
 		if record, ok := tree.(*Record); ok {
-			p.Fields = typedPredicateFields(p.Fields, record.Fields, c.typedRequires)
+			p.Fields = c.typedPredicateFields(p.Fields, record.Fields)
 		}
 		if construct, ok := tree.(*Construct); ok {
 			p.Representation = predicateRepresentation(construct.Representation)
-			p.Fields = typedPredicateFields(p.Fields, construct.Fields, c.typedRequires)
+			p.Fields = c.typedPredicateFields(p.Fields, construct.Fields)
 		}
 		return p
 	case types.PredName:
@@ -78,32 +80,34 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		}
 		return p
 	case types.PredCall:
-		if construct, ok := tree.(*Construct); ok {
+		// A constructor call with the wrong number of arguments is already a
+		// diagnostic. It stays a call, because a record needs a value per field.
+		if construct, ok := tree.(*Construct); ok && len(construct.Fields) == len(p.Arguments) {
 			fields := make([]types.PredField, len(construct.Fields))
 			for i, field := range construct.Fields {
-				value := types.PredicateExpr(nil)
-				if i < len(p.Arguments) {
-					value = c.typedRequires(p.Arguments[i], field.Value)
-				}
-				fields[i] = types.PredField{Name: field.Label, Value: value}
+				fields[i] = types.PredField{Name: field.Label, Value: c.typedRequires(p.Arguments[i], field.Value)}
 			}
 			return types.PredRecord{Constructor: construct.Constructor, Representation: predicateRepresentation(construct.Representation), Fields: fields, At: p.At}
 		}
 		if call, ok := tree.(*Call); ok {
-			for i := range p.Arguments {
+			arguments := slices.Clone(p.Arguments)
+			for i := range arguments {
 				if i < len(call.Arguments) {
-					p.Arguments[i] = c.typedRequires(p.Arguments[i], call.Arguments[i])
+					arguments[i] = c.typedRequires(arguments[i], call.Arguments[i])
 				}
 			}
+			p.Arguments = arguments
 		}
 		return p
 	case types.PredArray:
 		if array, ok := tree.(*Array); ok {
-			for i := range p.Elements {
+			elements := slices.Clone(p.Elements)
+			for i := range elements {
 				if i < len(array.Elements) {
-					p.Elements[i] = c.typedRequires(p.Elements[i], array.Elements[i].Value)
+					elements[i] = c.typedRequires(elements[i], array.Elements[i].Value)
 				}
 			}
+			p.Elements = elements
 		}
 		return p
 	}
@@ -123,16 +127,19 @@ func predicateRepresentation(representation Representation) string {
 	}
 }
 
-func typedPredicateFields(fields []types.PredField, checked []RecordField, walk func(types.PredicateExpr, Expr) types.PredicateExpr) []types.PredField {
-	for i := range fields {
+// typedPredicateFields is fields with each value typed from the checked field of the
+// same label. It copies, because the slice may belong to a stored function type.
+func (c *Checker) typedPredicateFields(fields []types.PredField, checked []RecordField) []types.PredField {
+	out := slices.Clone(fields)
+	for i := range out {
 		for _, field := range checked {
-			if field.Label == fields[i].Name {
-				fields[i].Value = walk(fields[i].Value, field.Value)
+			if field.Label == out[i].Name {
+				out[i].Value = c.typedRequires(out[i].Value, field.Value)
 				break
 			}
 		}
 	}
-	return fields
+	return out
 }
 
 // predicateSyntaxAt is predicateSyntax with every node placed at span.

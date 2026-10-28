@@ -46,8 +46,8 @@ func (c *Checker) argumentPredicate(argument syntax.Expr, local map[string]local
 // pureTerm converts a pure syntax term to a predicate term. Each name the term
 // reads keeps its binding ID.
 func (c *Checker) pureTerm(expression syntax.Expr, local map[string]localBinding) (types.PredicateExpr, bool) {
-	predicate, ok := syntax.PredicateFromExpr(expression)
-	if !ok || !c.pureTermCalls(expression) {
+	predicate, ok := syntax.PredicateFromExprWhere(expression, c.pureCall)
+	if !ok {
 		return nil, false
 	}
 	return mapPredNames(predicate, func(name types.PredName) types.PredicateExpr {
@@ -58,52 +58,12 @@ func (c *Checker) pureTerm(expression syntax.Expr, local map[string]localBinding
 	}), true
 }
 
+// pureTermCalls reports whether every call in a match guard is pure.
 func (c *Checker) pureTermCalls(expression syntax.Expr) bool {
-	switch e := expression.(type) {
-	case *syntax.Call:
-		if !c.pureCall(e) || !c.pureTermCalls(e.Function) {
-			return false
-		}
-		for _, argument := range e.Arguments {
-			if !c.pureTermCalls(argument) {
-				return false
-			}
-		}
-	case *syntax.Construct:
-		for _, field := range e.Fields {
-			if !c.pureTermCalls(field.Value) {
-				return false
-			}
-		}
-	case *syntax.RecordExpr:
-		if e.Base != nil {
-			return false
-		}
-		for _, field := range e.Fields {
-			if !c.pureTermCalls(field.Value) {
-				return false
-			}
-		}
-	case *syntax.Array:
-		for _, item := range e.Elements {
-			if item.Spread || !c.pureTermCalls(item.Value) {
-				return false
-			}
-		}
-	case *syntax.Tuple:
-		for _, item := range e.Elements {
-			if !c.pureTermCalls(item) {
-				return false
-			}
-		}
-	case *syntax.Select:
-		return c.pureTermCalls(e.Value)
-	case *syntax.Unary:
-		return c.pureTermCalls(e.Operand)
-	case *syntax.Binary:
-		return c.pureTermCalls(e.Left) && c.pureTermCalls(e.Right)
-	}
-	return true
+	return !walkSyntaxUntil(expression, func(node syntax.Expr) bool {
+		call, isCall := node.(*syntax.Call)
+		return isCall && !c.pureCall(call)
+	})
 }
 
 // predicateOpName is the predicate operator whose syntax kind is kind: the inverse

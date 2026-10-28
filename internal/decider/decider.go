@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"quill/internal/syntax"
 )
@@ -904,7 +905,7 @@ var (
 )
 
 // entailsDisequality decides `left != right`. It holds when a stated `!=` fact
-// or a refuted equality gives it, or when the facts entail either order. A true
+// or a refuted equality gives it, or when the two terms are distinct values by shape (see distinct), or when the facts entail either order. A true
 // `<` or `>` in emitted code has two non-NaN operands that differ, so the order
 // proves the disequality for floats as well as ints.
 //
@@ -913,6 +914,9 @@ var (
 // is symmetric, while the source spelling of != need not be canonical.
 func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
 	if statedDisequality(left, right, facts, cc) {
+		return true
+	}
+	if cc.distinct(left, right) {
 		return true
 	}
 	for _, order := range []syntax.Kind{syntax.Less, syntax.Greater} {
@@ -1177,6 +1181,13 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 	case *syntax.Name:
 		return c.atom(ctName, nameKey(n.Text, c.bindings[n]), n.Text, c.bindings[n], 0, "", x)
 	case *syntax.Literal:
+		// A bool literal and the name `true` or `false` are one term.
+		switch n.Kind {
+		case syntax.True:
+			return c.index(trueName)
+		case syntax.False:
+			return c.index(falseName)
+		}
 		return c.atom(ctLiteral, literalKey(n.Kind, n.Value), "", 0, n.Kind, n.Value, x)
 	case *syntax.Select:
 		v := c.index(n.Value)
@@ -1819,4 +1830,88 @@ func (g *differenceGraph) infeasible() bool {
 		}
 	}
 	return true
+}
+
+// distinct reports whether a and b are different values by shape alone: their
+// classes hold constructions that cannot be equal. Two literals of one kind with
+// different values, two arrays of different lengths, two constructors with different
+// names, and two constructions of one name with a pair of distinct fields are all
+// disequal, whatever the names inside them stand for. A float literal is never
+// distinct from another: 0.0 and -0.0 are equal, and a NaN equals nothing.
+func (c *congruence) distinct(a, b syntax.Expr) bool {
+	return c.classesDistinct(c.find(c.index(a)), c.find(c.index(b)), map[[2]int]bool{})
+}
+
+func (c *congruence) classesDistinct(x, y int, visiting map[[2]int]bool) bool {
+	if x == y {
+		return false
+	}
+	pair := [2]int{min(x, y), max(x, y)}
+	if visiting[pair] {
+		return false
+	}
+	visiting[pair] = true
+	var left, right []int
+	for i := range c.terms {
+		switch c.find(i) {
+		case x:
+			left = append(left, i)
+		case y:
+			right = append(right, i)
+		}
+	}
+	for _, i := range left {
+		for _, j := range right {
+			if c.termsDistinct(c.terms[i], c.terms[j], visiting) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *congruence) termsDistinct(a, b cterm, visiting map[[2]int]bool) bool {
+	switch {
+	case a.kind == ctLiteral && b.kind == ctLiteral:
+		if a.litKind != b.litKind {
+			return false
+		}
+		switch a.litKind {
+		case syntax.IntLit:
+			x, okX := ClosedValue(a.expr.(*syntax.Literal))
+			y, okY := ClosedValue(b.expr.(*syntax.Literal))
+			return okX && okY && x != y
+		case syntax.StringLit:
+			// Two spellings of one string may differ in escapes only.
+			return a.value != b.value && !strings.Contains(a.value, `\`) && !strings.Contains(b.value, `\`)
+		}
+	case isConstructorName(a) && isConstructorName(b):
+		return a.text != b.text
+	case isConstructorName(a) && b.kind == ctConstruct:
+		return a.text != b.text
+	case a.kind == ctConstruct && isConstructorName(b):
+		return a.text != b.text
+	case a.kind == ctConstruct && b.kind == ctConstruct:
+		if a.text != b.text {
+			return true
+		}
+		if len(a.args) != len(b.args) {
+			return true
+		}
+		if a.field != b.field {
+			return false
+		}
+		for k := range a.args {
+			if c.classesDistinct(c.find(a.args[k]), c.find(b.args[k]), visiting) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isConstructorName reports whether t is a nullary constructor: a name with no
+// binding whose first letter is upper case.
+func isConstructorName(t cterm) bool {
+	return t.kind == ctName && t.id == 0 && t.text != "" && unicode.IsUpper([]rune(t.text)[0])
 }

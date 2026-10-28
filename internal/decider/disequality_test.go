@@ -127,3 +127,61 @@ func TestConstructedValueEqualsItselfWithFloatField(t *testing.T) {
 		t.Error("a float scalar must not equal itself: NaN")
 	}
 }
+
+// Constructions of different shape are disequal with no fact: arrays of different
+// lengths, different constructors, and constructions with a pair of distinct fields.
+func TestDistinctShapesEntailDisequality(t *testing.T) {
+	for _, demand := range []string{
+		"[1] != []",
+		"[] != [1]",
+		"[1, 2] != [1]",
+		"[1] != [2]",
+		"[x, 1] != [x, 2]",
+		"None != Some { value: 1 }",
+		"Wrap { value: 1 } != Wrap { value: 0 }",
+		"not ([1] == [])",
+		"{ a: 1 } != { a: 2 }",
+	} {
+		if !entailsFrom(t, intTyping, demand) {
+			t.Errorf("%s must hold by shape", demand)
+		}
+	}
+	for _, demand := range []string{
+		"[x] != [y]",
+		"[1] != [1]",
+		"Wrap { value: x } != Wrap { value: 0 }",
+		"[1.0] != [-1.0]",
+		"[0.0] != [-0.0]",
+	} {
+		if entailsFrom(t, intTyping, demand) {
+			t.Errorf("%s must not hold by shape", demand)
+		}
+	}
+}
+
+// A fact that equates a name with a construction makes the name distinct from a
+// construction of another shape.
+func TestDistinctShapeThroughEquality(t *testing.T) {
+	if !entailsFrom(t, intTyping, "xs != []", "xs == [1]") {
+		t.Error("xs == [1] must entail xs != []")
+	}
+	if entailsFrom(t, intTyping, "xs != [1]", "xs == [1]") {
+		t.Error("xs == [1] must not entail xs != [1]")
+	}
+}
+
+// A bool name known true meets `b == true`, and a name known false meets `b == false`.
+func TestBoolNameFactMeetsEqualityWithLiteral(t *testing.T) {
+	if !entailsFrom(t, intTyping, "b == true", "b") {
+		t.Error("b must entail b == true")
+	}
+	if !entailsFrom(t, intTyping, "b == false", "not b") {
+		t.Error("not b must entail b == false")
+	}
+	if entailsFrom(t, intTyping, "b == false", "b") {
+		t.Error("b must not entail b == false")
+	}
+	if entailsFrom(t, intTyping, "b == true") {
+		t.Error("b == true must not hold with no fact")
+	}
+}

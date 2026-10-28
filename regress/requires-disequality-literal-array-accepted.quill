@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: requires-disequality-literal-array-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#refinement-decider. A literal array of one element differs from [] by length, with no fact.
+
+needNonEmpty : (xs: Array<int>) -> int
+  requires xs != []
+needNonEmpty = xs -> 1
+
+useLiteral : int
+useLiteral = needNonEmpty([1])

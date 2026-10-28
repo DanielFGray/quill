@@ -70,6 +70,8 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 			cc.index(binary.Right)
 		}
 	}
+	// A known bool name `b` is the equation `b == true`, so a demand `b == true`
+	// is met by `if b`; `not b` likewise gives `b == false`.
 	// A known pure call atom is the equation `call == true`, and a known
 	// `not call` is `call == false`. The closure then matches the atom under
 	// equal arguments, not only under identical spelling. An impure call is an
@@ -86,11 +88,15 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Left, Right: n.Right}, falseName)
 				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Right, Right: n.Left}, falseName)
 			}
-		case *syntax.Call:
+		case *syntax.Call, *syntax.Name:
 			cc.unionExpr(n, trueName)
 		case *syntax.Unary:
-			if call, ok := n.Operand.(*syntax.Call); ok && n.Operator == syntax.Not {
-				cc.unionExpr(call, falseName)
+			if n.Operator != syntax.Not {
+				break
+			}
+			switch atom := n.Operand.(type) {
+			case *syntax.Call, *syntax.Name:
+				cc.unionExpr(atom, falseName)
 			}
 		}
 	}

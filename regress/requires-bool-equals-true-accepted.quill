@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: requires-bool-equals-true-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#refinement-decider. A branch on a bool name knows b == true; the else branch knows b == false.
+
+needTrue : (b: bool) -> int
+  requires b == true
+needTrue = b -> 1
+
+needFalse : (b: bool) -> int
+  requires b == false
+needFalse = b -> 2
+
+useBranches : (b: bool) -> int
+useBranches = b -> if b then needTrue(b) else needFalse(b)

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: requires-bool-equals-true-wrong-branch-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: needTrue requires b == true, which is not known here
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#refinement-decider. The else branch does not know b == true.
+
+needTrue : (b: bool) -> int
+  requires b == true
+needTrue = b -> 1
+
+useWrongBranch : (b: bool) -> int
+useWrongBranch = b -> if b then 0 else needTrue(b)
