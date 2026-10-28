@@ -129,7 +129,7 @@ func (c *Checker) gatherClosedEffectFields(input types.Type) (entries []types.En
 	if fault != "" {
 		return nil, false, fault
 	}
-	if _, empty := c.u.Resolve(tail).(types.RowEmpty); !empty {
+	if _, empty := c.u.Head(tail).(types.RowEmpty); !empty {
 		return nil, false, "Gather rejects an open record"
 	}
 	for _, entry := range entries {

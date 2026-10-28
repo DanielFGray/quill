@@ -203,6 +203,24 @@ func (u *Unifier) Resolve(t Type) Type {
 	return m.mapType(t)
 }
 
+// Head is t's outermost node with its bindings followed: Resolve without
+// rebuilding anything below the top (OCaml's Btype.repr). A child of the result
+// can still be a bound variable, so a caller that reads a child calls Head on
+// it too. An ApplyVar whose head is bound to a constructor comes back as that
+// Apply, as Resolve gives it.
+func (u *Unifier) Head(t Type) Type {
+	t = u.deref(t)
+	node, ok := t.(ApplyVar)
+	if !ok {
+		return t
+	}
+	app, ok := u.deref(node.Head).(Apply)
+	if !ok {
+		return t
+	}
+	return Apply{Con: app.Con, Args: append(slices.Clip(app.Args), node.Args...)}
+}
+
 // Instantiate replaces every variable in t with a fresh one, which is what makes
 // one let binding usable at two types. A variable that the unifier has bound is
 // resolved first, so what is replaced is only what is still free.

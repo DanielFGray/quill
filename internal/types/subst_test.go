@@ -87,6 +87,34 @@ func TestResolveFollowsAChainOfVariables(t *testing.T) {
 	}
 }
 
+// TestHeadFollowsOnlyTheTop checks that Head follows a chain to its end and
+// leaves the children of that end as they were bound, and that an ApplyVar whose
+// head is bound reads as the Apply that Resolve gives.
+func TestHeadFollowsOnlyTheTop(t *testing.T) {
+	u := New()
+	a, b := Var{Name: "a"}, Var{Name: "b"}
+	if err := u.Unify(a, Function([]Type{b}, Int)); err != nil {
+		t.Fatalf("Unify = %v", err)
+	}
+	if err := u.Unify(b, String); err != nil {
+		t.Fatalf("Unify = %v", err)
+	}
+	head, ok := u.Head(a).(Func)
+	if !ok || !Equal(head.Parameters()[0], b) {
+		t.Errorf("Head(?a) = %s, want a function whose parameter is still ?b", Print(u.Head(a)))
+	}
+
+	f := Var{Name: "f"}
+	pair := NewCon("Pair", Param{}, Param{})
+	if err := u.Unify(f, Apply{Con: pair, Args: []Type{a}}); err != nil {
+		t.Fatalf("Unify = %v", err)
+	}
+	got, ok := u.Head(ApplyVar{Head: f, Args: []Type{Int}}).(Apply)
+	if !ok || got.Con.Name != pair.Name || len(got.Args) != 2 || !Equal(got.Args[0], a) {
+		t.Errorf("Head(?f int) = %s, want Pair ?a int", Print(got))
+	}
+}
+
 // TestResolveIsStable checks that resolving gives the same answer twice. A
 // resolver that rewrites the substitution as it reads could give a second
 // different answer, and a caller cannot tell that from a type that changed.

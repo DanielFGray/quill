@@ -767,8 +767,8 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	if view, ok := c.singleConstructorRecord(expected, actual); ok {
 		return c.unify(span, name, expected, view)
 	}
-	if _, record := c.u.Resolve(expected).(types.RecordType); record {
-		if app, ok := c.u.Resolve(actual).(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
+	if _, record := c.u.Head(expected).(types.RecordType); record {
+		if app, ok := c.u.Head(actual).(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
 			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(actual)+" has more than one constructor. Annotate the parameter with its type", nil, nil)
 			return false
 		}
@@ -793,10 +793,10 @@ func (c *Checker) constructorsOf(typeName DeclarationID) []constructor {
 // applies only when expected is a record and actual is that ADT. A multi-constructor
 // type has no such record, because its values carry a tag.
 func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Type, bool) {
-	if _, record := c.u.Resolve(expected).(types.RecordType); !record {
+	if _, record := c.u.Head(expected).(types.RecordType); !record {
 		return nil, false
 	}
-	app, ok := c.u.Resolve(actual).(types.Apply)
+	app, ok := c.u.Head(actual).(types.Apply)
 	if !ok {
 		return nil, false
 	}
@@ -980,7 +980,7 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 // refinementBase reads through a refinement to its base: a refined operand
 // runs as its base value, so an operator reads the base to decide the result.
 func (c *Checker) refinementBase(t types.Type) types.Type {
-	switch refinement := c.u.Resolve(t).(type) {
+	switch refinement := c.u.Head(t).(type) {
 	case types.Refined:
 		return c.u.Resolve(refinement.Base)
 	case types.Inline:
@@ -1047,7 +1047,7 @@ func typeConstructorIDs(args []types.Type) []DeclarationID {
 }
 
 func (c *Checker) isRefinement(t types.Type) bool {
-	switch c.u.Resolve(t).(type) {
+	switch c.u.Head(t).(type) {
 	case types.Refined, types.Inline:
 		return true
 	default:
@@ -1474,7 +1474,7 @@ func (c *Checker) resultKind(function types.Func, arguments []syntax.Expr) bindi
 	result := c.u.Resolve(function.Result())
 	if variable, ok := result.(types.Var); ok {
 		for i, parameter := range function.Parameters() {
-			if shared, same := c.u.Resolve(parameter).(types.Var); same && shared.Name == variable.Name && i < len(arguments) {
+			if shared, same := c.u.Head(parameter).(types.Var); same && shared.Name == variable.Name && i < len(arguments) {
 				return c.termKind(arguments[i])
 			}
 		}
@@ -1514,7 +1514,7 @@ func (c *Checker) typeKind(t types.Type) bindingKind {
 // scalar. An Effect and a function are not data. The kind keeps its historical
 // name kindNoFloat.
 func (c *Checker) equalsItself(t types.Type) bool {
-	switch n := c.u.Resolve(t).(type) {
+	switch n := c.u.Head(t).(type) {
 	case types.Primitive:
 		return !types.Equal(n, types.Float)
 	case types.Refined:
@@ -2181,7 +2181,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if _, _, value, isEffect := types.EffectParts(c.u.Resolve(actual)); isEffect {
 		actual = value
 	}
-	_, unknownActual := c.u.Resolve(actual).(types.Var)
+	_, unknownActual := c.u.Head(actual).(types.Var)
 	if proofResult(rf.expected) && !proofResult(actual) && !unknownActual {
 		c.report(tail.Info().Span, rf.name, fmt.Sprintf("declared Proof result (%s) cannot accept body of type %s", types.Print(rf.expected), types.Print(actual)), nil, nil)
 		return
@@ -2276,7 +2276,7 @@ func (c *Checker) preconditionCalleeName(function syntax.Expr) string {
 }
 
 func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
-	r, ok := c.u.Resolve(t).(types.Refined)
+	r, ok := c.u.Head(t).(types.Refined)
 	if !ok {
 		return decider.Interval{}, false
 	}
@@ -3163,7 +3163,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 // inferred, whose comparisons carry their operand types; any other body keeps the
 // parsed clause, whose comparisons carry none.
 func (c *Checker) expandedRequires(t types.Type, e Expr) types.PredicateExpr {
-	function, ok := c.u.Resolve(t).(types.Func)
+	function, ok := c.u.Head(t).(types.Func)
 	if !ok || function.Precondition() == nil {
 		return nil
 	}
@@ -3781,7 +3781,7 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		if id == constructorID(types.Effect) {
 			params, known = types.Effect.Params, true
 			if len(x.Args) > 0 {
-				switch c.u.Resolve(x.Args[0]).(type) {
+				switch c.u.Head(x.Args[0]).(type) {
 				case types.RecordType, types.Var:
 				default:
 					c.report(span, name, "S11: Effect requirements must be a record type", x.Args[0], nil)
@@ -4088,7 +4088,7 @@ func (c *Checker) foreignCallbackBodyExpected(parameter types.Type) types.Type {
 	if !ok {
 		return parameter
 	}
-	if _, empty := c.u.Resolve(e).(types.RowEmpty); !empty {
+	if _, empty := c.u.Head(e).(types.RowEmpty); !empty {
 		return parameter
 	}
 	return types.NamedFunction(fn.Parameters(), fn.ParameterNames(), types.EffectOf(r, c.freshRow(), a))
@@ -4354,7 +4354,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	// declared one, so the binding's own flow reports nothing twice.
 	resultType := body.Info().Type
 	if bodyExpected != nil {
-		if _, unknown := c.u.Resolve(bodyExpected).(types.Var); !unknown {
+		if _, unknown := c.u.Head(bodyExpected).(types.Var); !unknown {
 			if rf == nil {
 				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
 			} else if _, _, _, isEffect := types.EffectParts(c.u.Resolve(declaredResult)); isEffect {
@@ -4584,7 +4584,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 		// read as bool: purity must still see the Effect (design.md#refinement-decider).
 		c.callTypes[call] = e.Info().Type
 		if c.readingPredicate {
-			if _, _, value, effect := types.EffectParts(c.u.Resolve(e.Info().Type)); effect && c.u.Resolve(value) == types.Bool {
+			if _, _, value, effect := types.EffectParts(c.u.Head(e.Info().Type)); effect && c.u.Head(value) == types.Bool {
 				e.Info().Type = types.Bool
 			}
 		}
@@ -4960,7 +4960,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					}
 					row = tail
 				}
-				if _, open := c.u.Resolve(row.Tail()).(types.RowVar); !open {
+				if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
 					c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
 					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 				}
@@ -4996,7 +4996,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 				row = tail
 			}
-			if _, open := c.u.Resolve(row.Tail()).(types.RowVar); !open {
+			if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
 				c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
 				return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 			}
