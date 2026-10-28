@@ -394,6 +394,25 @@ type export struct {
 	// type has nil typeParams, so this marker exists rather than inferring the
 	// type head from a non-nil params slice.
 	typeHead bool
+	// parameters names the variables in the export that are declaration parameters
+	// (skolems of the producing module). They keep their names on import, because
+	// instantiateConstructor and expandAlias replace them by those names.
+	parameters map[string]bool
+}
+
+// roots is every type in the export that can hold a variable.
+func (ex export) roots() []types.Type {
+	roots := []types.Type{ex.typ, ex.qualified.Type}
+	for _, predicate := range ex.qualified.Predicates {
+		roots = append(roots, predicate.Args...)
+	}
+	if ex.ctor != nil {
+		roots = append(roots, ex.ctor.typ)
+		for _, field := range ex.ctor.fields {
+			roots = append(roots, field)
+		}
+	}
+	return roots
 }
 
 func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolInfo {
@@ -543,6 +562,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 	for name, declaration := range out {
 		declaration.identity = c.identities[name]
 		declaration.shapes = c.exportTypeShapes(declaration)
+		declaration.parameters = c.u.Skolems(declaration.roots()...)
 		out[name] = declaration
 	}
 	return out

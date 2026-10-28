@@ -107,7 +107,7 @@ func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
 	rigid = func(t types.Type) types.Type {
 		for _, param := range d.Params {
 			if isParameter(t, param.Name) {
-				return aliasVariable(t, rigidParamName(owner, param.Name))
+				return c.aliasVariable(t, rigidParamName(owner, param.Name))
 			}
 		}
 		return rebuild(t, rigid)
@@ -233,12 +233,12 @@ func hasVarSuffix(name, parameter string) bool {
 
 // aliasVariable names a rigid parameter of an alias, keeping the kind and the
 // labels a row parameter carries.
-func aliasVariable(t types.Type, name string) types.Type {
+func (c *Checker) aliasVariable(t types.Type, name string) types.Type {
 	switch x := t.(type) {
 	case types.Var:
-		return types.Var{Name: name, Level: -1}
+		return c.u.Skolem(name, false, nil)
 	case types.RowVar:
-		return types.RowVar{Name: name, Level: -1, Lacks: x.Lacks}
+		return c.u.Skolem(name, true, x.Lacks)
 	}
 	return t
 }

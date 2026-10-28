@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: signature-type-variable-rigid-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: stands for any type the caller chooses
+-- feature: parametric-types
+-- role: must-reject
+-- note: a declared type variable is rigid while its own body is checked; the body cannot fix a to int (design.md#rigid-and-flexible).
+f : a -> a
+f = x -> 1
+
+main : Effect<{}, never, unit> = ok(())

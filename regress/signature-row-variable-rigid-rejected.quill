@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: signature-row-variable-rigid-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: stands for any type the caller chooses
+-- feature: effect-rows
+-- role: must-reject
+-- note: a declared error-row tail is rigid while its own body is checked; handling only A cannot close e to never (design.md#rigid-and-flexible).
+error A { why: string }
+
+h : Effect<{}, (A | e), int> -> Effect<{}, never, int>
+h = w -> match w { A { why: x } -> ok(1) }
+
+main : Effect<{}, never, unit> = ok(())

@@ -13,7 +13,7 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 
-canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then ok(true) else policy.owns(user, path)

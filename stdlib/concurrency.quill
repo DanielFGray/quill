@@ -26,7 +26,7 @@ pub withConcurrency : (Concurrency, Effect<r, e, a>) -> Effect<r, e, a>
 withConcurrency = (concurrency, self) -> WithConcurrency(concurrency, self)
 
 -- Heterogeneous record all through core Gather evidence (design.md#all-over-records).
-pub all : (Gather<input, output>) => (input, { concurrency: Concurrency }) -> output
+pub all : (Gather<input, Effect<r, e, a>>) => (input, { concurrency: Concurrency }) -> Effect<r, e, a>
 all = (effects, options) ->
   withConcurrency(options.concurrency, Gather.gather(effects))
 

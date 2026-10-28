@@ -212,6 +212,7 @@ by `provide`.
 ```
 { io: Io, log: Log }                     -- closed
 { io: Io | r }                           -- open, tail r
+r                                        -- in Effect's R slot, the open record { | r }
 { width: float, height: float }          -- a record, or a constructor payload
 (ParseError | NoSuchFile)                -- a closed error row
 (ParseError)                             -- a one-tag error row in Effect's E slot
@@ -228,6 +229,10 @@ and `Effect<{}, (A), int>`. Both spellings give the same type. Everywhere else t
 stay: after `type T =`, inside braces, a refinement base and a function type. A bare `|` joins
 simple types only; a `->` or `where` beside it is a parse error that asks for parentheses, because
 the two have no precedence between them.
+
+A bare variable in a record-kinded slot is the open record over that variable: `Effect<r, e, a>`
+is `Effect<{ | r }, e, a>`. Effect's R is the one record-kinded slot. The slot's claim chooses the
+reading, as a row slot chooses it for a bare tag (design.md#r-is-a-record).
 
 **An open row's tail carries a lacks-set (design.md#r-lacks-set).** Every row variable has a set of
 labels it must not contain, and in `{ io: Io | r }` that set is `{ io }`: the
@@ -1091,7 +1096,7 @@ main = do {
 }
 ```
 
-That file does not compile. `main`'s error row is `(ParseError | NoSuchFile)` and
+That file does not compile. `main`'s error row is `(NoSuchFile | ParseError)` and
 the rule is that a program's error row is empty (S4). One line of reason: the
 `parse` step can fail, so the program would leave the typed world carrying a
 typed error it never handled.
@@ -1109,8 +1114,7 @@ main = do {
 }
 ```
 
-Now `main : Effect<{ file: { readFile: string -> bytes },
-out: { printLine: string -> unit } }, never, unit>`. Each requirement is supplied
+Now `main : Effect<{ file: { readFile: (string -> string) }, out: { printLine: (string -> unit) } }, never, unit>`. Each requirement is supplied
 by an enclosing provide, by the service's own default, or by the host contract. The error row is the
 programmer's, and in this grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why

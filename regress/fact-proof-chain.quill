@@ -24,13 +24,13 @@ ensure = (check, failure) -> do {
   if checked then ok(proof) else err(failure)
 }
 
-canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   isPublic <- policy.isPublic(path),
   if isPublic then ok(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<{ file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } | r }, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)

@@ -2658,10 +2658,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				app.Args = make([]types.Type, len(params))
 				for i, p := range params {
 					if p.Row {
-						app.Args[i] = types.RowVar{Name: rigidParamName(owner, p.Name), Level: -1}
+						app.Args[i] = c.u.Skolem(rigidParamName(owner, p.Name), true, nil)
 						continue
 					}
-					app.Args[i] = types.Var{Name: rigidParamName(owner, p.Name), Level: -1}
+					app.Args[i] = c.u.Skolem(rigidParamName(owner, p.Name), false, nil)
 				}
 			}
 			members := make([]string, 0, len(d.Constructors))
@@ -2961,7 +2961,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.closeEffects(d.Span, d.Name, t)
 	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
-		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+constraintDisplay(unresolved[0]), nil, nil)
+		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 	}
 	return Test{Name: d.Name, Span: d.Span, Type: c.u.Resolve(t), Value: e}
 }
@@ -3030,7 +3030,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		c.closeEffects(m.Span, "main", c.env["main"])
 		t := c.u.Resolve(c.env["main"])
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
-			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintDisplay(unresolved[0]), nil, nil)
+			c.report(m.Span, "main", "protocol: main has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 		}
 		if _, _, _, ok := types.EffectParts(t); !ok {
 			c.report(m.Span, "main", "S4: main must have an Effect type", t, nil)
@@ -3059,26 +3059,26 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	// Declared types name refinements through their constructors; expand them
 	// here so inference meets Refined, not the unexpanded application.
 	t = c.expandAliases(t)
-	c.currentBindingName = name
-	e := c.infer(body, nil, t)
-	c.currentBindingName = ""
-	// A mismatch against the binding's annotation marks the value, not the
-	// whole declaration, and names the binding the way a call names its argument.
-	bodySpan := body.Info().Span
-	diagnosticStart := len(c.diagnostics)
-	if !c.flow(bodySpan, name, t, e.Info().Type, body) {
-		expr := c.sourceSlice(bodySpan)
-		if expr == "" {
-			expr = "this value"
+	var e Expr
+	check := func() {
+		c.currentBindingName = name
+		e = c.infer(body, nil, t)
+		c.currentBindingName = ""
+		// A mismatch against the binding's annotation marks the value, not the
+		// whole declaration, and names the binding the way a call names its argument.
+		bodySpan := body.Info().Span
+		diagnosticStart := len(c.diagnostics)
+		if !c.flow(bodySpan, name, t, e.Info().Type, body) {
+			expr := c.sourceSlice(bodySpan)
+			if expr == "" {
+				expr = "this value"
+			}
+			sentence := fmt.Sprintf("%s is declared %s, but %s has type %s", name,
+				c.u.PrintDeclared(t), expr, c.u.PrintDeclared(e.Info().Type))
+			c.rewriteMismatch(diagnosticStart, bodySpan, sentence)
+			c.retainWrittenAliases(name)
 		}
-		sentence := fmt.Sprintf("%s is declared %s, but %s has type %s", name,
-			types.PrintHoles(c.u.Resolve(t)), expr,
-			types.PrintHoles(c.u.Resolve(e.Info().Type)))
-		c.rewriteMismatch(diagnosticStart, bodySpan, sentence)
-		c.retainWrittenAliases(name)
 	}
-	c.simplifyEffects(span, name, t)
-	t = c.u.Resolve(t)
 	declared := c.signaturePredicates[name]
 	if len(declared) == 0 {
 		switch declaration := decl.(type) {
@@ -3089,16 +3089,33 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		}
 	}
 	declared = c.elaboratePredicates(declared)
-	declared = c.resolvePredicates(declared, span)
-	resolved := c.resolvePredicates(c.activePredicates, span)
-	constraints := resolved
 	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
-	if hasSignature {
-		for _, predicate := range resolved {
-			if !c.predicateEntailed(declared, predicate) {
-				c.report(span, name, c.constraintDiagnostic("missing constraint", predicate), nil, nil)
+	var resolved []types.Predicate
+	solve := func() {
+		check()
+		declared = c.resolvePredicates(declared, span)
+		resolved = c.resolvePredicates(c.activePredicates, span)
+		if hasSignature {
+			for _, predicate := range resolved {
+				if !c.predicateEntailed(declared, predicate) {
+					c.report(span, name, c.constraintDiagnostic("missing constraint", predicate), nil, nil)
+				}
 			}
 		}
+	}
+	// Only a written type holds variables the caller chooses; an unwritten one is
+	// a placeholder that inference fills. The written variables stay rigid until
+	// the constraints are solved, because solving a constraint can bind a type
+	// variable as surely as the body can.
+	if hasSignature {
+		c.u.Rigidly(types.Qualified{Type: t, Predicates: declared}, solve)
+	} else {
+		solve()
+	}
+	c.simplifyEffects(span, name, t, append(slices.Clip(declared), resolved...))
+	t = c.u.Resolve(t)
+	constraints := resolved
+	if hasSignature {
 		for _, predicate := range declared {
 			if c.predicateHasAmbiguousVariable(predicate, t, declared) {
 				c.report(span, name, c.constraintDiagnostic("ambiguous constraint", predicate), nil, nil)
@@ -3107,7 +3124,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		constraints = declared
 	} else if len(resolved) > 0 {
 		if _, function := body.(*syntax.Lambda); !function {
-			c.report(span, name, "protocol: value binding has unresolved constraint "+constraintDisplay(resolved[0])+"; add a signature or parameter", nil, nil)
+			c.report(span, name, "protocol: value binding has unresolved constraint "+c.constraintDisplay(resolved[0])+"; add a signature or parameter", nil, nil)
 		}
 		for _, predicate := range resolved {
 			if c.predicateHasAmbiguousVariable(predicate, t, resolved) {
@@ -3905,7 +3922,7 @@ func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param)
 	if v, ok := t.(types.Var); ok {
 		for _, p := range params {
 			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
-				return types.Var{Name: rigidParamName(owner, p.Name), Level: -1}
+				return c.u.Skolem(rigidParamName(owner, p.Name), false, nil)
 			}
 		}
 	}
@@ -3915,7 +3932,7 @@ func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param)
 				// A row parameter carries its lacks-set through quantification:
 				// the labels it must not hold are a fact about the declaration, not
 				// about one use, so the rigid variable keeps them.
-				return types.RowVar{Name: rigidParamName(owner, p.Name), Level: -1, Lacks: v.Lacks}
+				return c.u.Skolem(rigidParamName(owner, p.Name), true, v.Lacks)
 			}
 		}
 	}
@@ -6353,8 +6370,8 @@ func (c *Checker) closeEffects(span syntax.Span, name string, t types.Type) {
 	}
 }
 
-func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type) {
-	if err := c.u.SimplifyEffectRows(t); err != nil {
+func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type, constraints []types.Predicate) {
+	if err := c.u.SimplifyEffectRows(t, constraints); err != nil {
 		c.report(span, name, err.Error(), t, nil)
 	}
 }

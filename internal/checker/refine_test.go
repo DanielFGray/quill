@@ -806,13 +806,13 @@ refused = (b, p) -> match b {
 // the demand and in the result fact.
 func TestComposedFactsChainTypechecks(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then ok(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<{ file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } | r }, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)
@@ -833,7 +833,7 @@ report = (user, path) -> do {
 // (TARGET.md variant 4).
 func TestResultFactHeldOnEveryTailPath(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then ok(true) else ok(true)
@@ -859,7 +859,7 @@ service db : {
 
 alias mayRead(user, post) = db.isPublic(post) or db.authorOf(post) == user
 
-canRead : (user: string, post: string) -> Effect<r, never, bool where b -> b => mayRead(user, post)>
+canRead : (user: string, post: string) -> Effect<{ db: { isPublic: (post: string) -> bool, authorOf: (post: string) -> string } | r }, never, bool where b -> b => mayRead(user, post)>
 canRead = (user, post) -> do {
   public <- db.isPublic(post),
   if public then ok(true) else do {
@@ -884,13 +884,13 @@ canRead = (user, post) -> do {
 // names "bo" (TARGET.md variant 2).
 func TestResultFactImplicationNamesDifferingUser(t *testing.T) {
 	_, diagnostics := checkSource(t, composedFactsPrelude+`
-canRead : (user: string, path: string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>
+canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {
   public <- policy.isPublic(path),
   if public then ok(true) else policy.owns(user, path)
 }
 
-measure : (user: string, path: string) -> Effect<r, never, int> requires mayRead(user, path)
+measure : (user: string, path: string) -> Effect<{ file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) }, count: { countChars: string -> int } | r }, never, int> requires mayRead(user, path)
 measure = (user, path) -> do {
   text <- file.readFile(user, path),
   count.countChars(text)

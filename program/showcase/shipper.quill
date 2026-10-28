@@ -28,7 +28,7 @@ service net : { post: (port: Port, body: string) -> unit }
 service clock : { now: unit -> int }
 
 -- GDP: the only way to get `insideRoot` is to ask the filesystem.
-checkPath : (path: string) -> Effect<r, never, bool where b -> b => insideRoot(path)>
+checkPath : (path: string) -> Effect<{ fs: { isInside: string -> bool, readLines: (path: string) -> Array<string> requires insideRoot(path) } | r }, never, bool where b -> b => insideRoot(path)>
 checkPath = path -> fs.isInside(path)
 
 -- A protocol: anything that can be summarised into one number.

@@ -111,7 +111,7 @@ func TestRejectsBracesHaveNoRequiresClauseInScope(t *testing.T) {
 service policy : { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool }
 alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
-read : (user: string, path: string) -> Effect<r, never, string> requires mayRead(user, path)
+read : (user: string, path: string) -> Effect<{ file: { readFile: (user: string, path: string) -> string requires mayRead(user, path) } | r }, never, string> requires mayRead(user, path)
 read = (user, path) -> do {
   text <- file.readFile(user, path),
   ok(text)

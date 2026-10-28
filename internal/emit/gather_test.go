@@ -28,7 +28,7 @@ import ` + strconv.Quote(stdlib) + ` { all, Unbounded, Concurrency }
 service clock : { now: unit -> int }
 error Boom { message: string }
 apply = (f, items, options) -> f(items, options)
-stored : (Gather<input, output>) => (input, { concurrency: Concurrency }) -> output
+stored : (Gather<input, Effect<r, e, a>>) => (input, { concurrency: Concurrency }) -> Effect<r, e, a>
 stored = all
 main = do {
   direct <- apply(all, { count: clock.now(), label: ok("direct"), constructor: ok(true) }, { concurrency: Unbounded }),

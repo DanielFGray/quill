@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: signature-row-variable-flows-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: a declared error-row tail stays rigid in its body and flows to the result unchanged, and a caller instantiates it (design.md#rigid-and-flexible).
+error A { why: string }
+error B { why: string }
+
+g : Effect<{}, (A | e), int> -> Effect<{}, e, int>
+g = w -> match w { A { why: x } -> ok(1) }
+
+main : Effect<{}, never, int> = match g(err(B { why: "b" })) { B { why: y } -> ok(2) }

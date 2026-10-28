@@ -456,7 +456,9 @@ func (u *Unifier) unifyVar(left Var, right Type) error {
 		}
 		return u.unify(l, r)
 	}
-	if rightFree && lv.Level < rv.Level {
+	// Bind the flexible side: a skolem is never the target while the other
+	// side is a variable that can move.
+	if rightFree && (u.vars[lv.Name].rigid || lv.Level < rv.Level && !u.vars[rv.Name].rigid) {
 		return u.bind(u.vars[rv.Name], left)
 	}
 	return u.bind(u.vars[lv.Name], right)
@@ -691,6 +693,9 @@ func (u *Unifier) grow(rest Type, entries []Entry, notation rowNotation) (Type, 
 // revisit the entire older type. Resolve compresses chains when their result is
 // needed.
 func (u *Unifier) bind(target *variable, right Type) error {
+	if target.rigid {
+		return u.rigidMismatch(target)
+	}
 	if target.row {
 		return u.bindRow(target, right)
 	}
@@ -709,6 +714,9 @@ func (u *Unifier) bind(target *variable, right Type) error {
 // labels the variable lacks pass onto whatever stands for the rest of the row,
 // so a later unification cannot put one of them there either.
 func (u *Unifier) bindRow(target *variable, row Type) error {
+	if target.rigid {
+		return u.rigidMismatch(target)
+	}
 	if err := u.adjust(target, row); err != nil {
 		return err
 	}
@@ -749,6 +757,17 @@ func (u *Unifier) bindRowVarToVar(left, right RowVar) error {
 	}
 	if young.level < old.level {
 		young, old = old, young
+	}
+	if young.rigid && !old.rigid {
+		// The flexible variable is the one bound. It must be at least as deep as
+		// the skolem, or the skolem escapes through it.
+		if old.level < young.level {
+			return u.escapeMismatch(young, old)
+		}
+		young, old = old, young
+	}
+	if young.rigid {
+		return u.rigidMismatch(young)
 	}
 
 	wasLevel, wasLacks := young.level, old.lacks
@@ -923,6 +942,9 @@ func (u *Unifier) adjustVar(target *variable, t Type, seen map[any]bool) error {
 		return u.mismatch(
 			Print(target.typ()) + " occurs in its binding, which would make " + kind + " contain itself")
 	}
+	if v.rigid && v.level > target.level {
+		return u.escapeMismatch(v, target)
+	}
 	if v.level < target.level {
 		return nil
 	}
@@ -1033,4 +1055,18 @@ func rowLacks(view rowView) []string {
 		return nil
 	}
 	return labelsOf(view.entries)
+}
+
+// rigidMismatch is the error for a binding of a skolem. The variable stands for
+// whatever type the caller chooses, so the definition that declares it cannot
+// fix it to one.
+func (u *Unifier) rigidMismatch(v *variable) error {
+	return u.mismatch(Print(v.typ()) + " is declared in the signature and stands for any type the caller chooses")
+}
+
+// escapeMismatch is the error for binding an older flexible variable to a type
+// that holds a younger skolem: the skolem would outlive the definition that
+// declares it.
+func (u *Unifier) escapeMismatch(skolem, older *variable) error {
+	return u.mismatch(Print(skolem.typ()) + " is declared by an inner definition and cannot escape into " + Print(older.typ()))
 }

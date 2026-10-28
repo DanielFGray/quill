@@ -260,7 +260,7 @@ func TestRepresentableRowsRemainReadable(t *testing.T) {
 // than a comment a reader trusts.
 func TestEffectParams(t *testing.T) {
 	want := []Param{
-		{Name: "R", Variance: Contravariant, Row: false},
+		{Name: "R", Variance: Contravariant, Record: true},
 		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "A", Variance: Covariant, Row: false},
 	}

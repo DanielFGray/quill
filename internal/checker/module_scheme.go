@@ -2,7 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"strings"
 
 	"quill/internal/types"
 )
@@ -13,17 +12,7 @@ import (
 // whatever the importer already bound under those names. One shared
 // mapping covers the value type, qualified predicates, and constructor fields.
 func (c *Checker) localizeImportedExport(ex export) (types.Type, types.Qualified, *constructor) {
-	roots := []types.Type{ex.typ, ex.qualified.Type}
-	for _, predicate := range ex.qualified.Predicates {
-		roots = append(roots, predicate.Args...)
-	}
-	if ex.ctor != nil {
-		roots = append(roots, ex.ctor.typ)
-		for _, field := range ex.ctor.fields {
-			roots = append(roots, field)
-		}
-	}
-	replacements := c.importVariableReplacements(roots...)
+	replacements := c.importVariableReplacements(ex.parameters, ex.roots()...)
 	if len(replacements) == 0 {
 		return ex.typ, ex.qualified, ex.ctor
 	}
@@ -51,16 +40,7 @@ func (c *Checker) localizeImportedExport(ex export) (types.Type, types.Qualified
 	return typ, qualified, ctor
 }
 
-// isDeclarationRigid reports whether a variable name is a declared type or
-// alias parameter (rigid/<DeclarationID>/<param>). Those names are keyed by the
-// declaration's module and name, so every reader resolves them by the same
-// name; renaming them would detach a constructor or alias target from the
-// parameters instantiateConstructor / expandAlias replace.
-func isDeclarationRigid(name string) bool {
-	return strings.HasPrefix(name, "rigid/")
-}
-
-func (c *Checker) importVariableReplacements(roots ...types.Type) map[string]types.Type {
+func (c *Checker) importVariableReplacements(parameters map[string]bool, roots ...types.Type) map[string]types.Type {
 	replacements := map[string]types.Type{}
 	for _, root := range roots {
 		if root == nil {
@@ -69,7 +49,7 @@ func (c *Checker) importVariableReplacements(roots ...types.Type) map[string]typ
 		types.ContainsType(root, func(part types.Type) bool {
 			switch v := part.(type) {
 			case types.Var:
-				if isDeclarationRigid(v.Name) {
+				if parameters[v.Name] {
 					return false
 				}
 				if _, ok := replacements[v.Name]; !ok {
@@ -80,7 +60,7 @@ func (c *Checker) importVariableReplacements(roots ...types.Type) map[string]typ
 					}
 				}
 			case types.RowVar:
-				if isDeclarationRigid(v.Name) {
+				if parameters[v.Name] {
 					return false
 				}
 				if _, ok := replacements[v.Name]; !ok {
@@ -92,7 +72,7 @@ func (c *Checker) importVariableReplacements(roots ...types.Type) map[string]typ
 					}
 				}
 			case types.ApplyVar:
-				if isDeclarationRigid(v.Head.Name) {
+				if parameters[v.Head.Name] {
 					return false
 				}
 				if _, ok := replacements[v.Head.Name]; !ok {

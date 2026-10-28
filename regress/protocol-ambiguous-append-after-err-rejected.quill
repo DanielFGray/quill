@@ -2,10 +2,10 @@
 -- id: protocol-ambiguous-append-after-err-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: protocol: ambiguous Append<?>; candidates Append<Array<a>>, Append<string>; annotate operand types
+-- diagnostic: protocol: ambiguous Append<a>; candidates Append<Array<a>>, Append<string>; annotate operand types
 -- feature: multi-parameter-protocols
 -- role: must-reject
--- note: err leaves the success type unbound; ++ is an ambiguous Append. The diagnostic prints holes for inference variables, not unifier names.
+-- note: err leaves the success type unbound; ++ is an ambiguous Append. The diagnostic names the declared a, and would print a hole for an inference variable, never a unifier name.
 
 error Boom { why: string }
 f : Effect<{}, (Boom), a> = do {

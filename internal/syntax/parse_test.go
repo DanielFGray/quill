@@ -270,7 +270,7 @@ var productionCases = []productionCase{
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
-	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(var(r),row(e),var(a)) -> Effect(var(r),never,var(a))),default parse:(string -> Date)}"},
+	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(row(r),row(e),var(a)) -> Effect(row(r),never,var(a))),default parse:(string -> Date)}"},
 	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
 	{"P19j", `import foreign js global { cosh : float -> float as "Math.cosh" }`, `foreign js global{cosh:(float -> float) as "Math.cosh"}`},
 	{"P20", "x:int", "signature x=int"},
@@ -478,8 +478,10 @@ func TestTypeValuesAndInferenceHoles(t *testing.T) {
 	if _, ok := app.Args[2].(types.Var); !ok {
 		t.Fatal("A is not a type variable")
 	}
-	if _, ok := app.Args[0].(types.Var); !ok {
-		t.Fatal("R is not a value type variable")
+	if record, ok := app.Args[0].(types.RecordType); !ok {
+		t.Fatal("R is not a record type")
+	} else if _, ok := record.Row().(types.RowVar); !ok {
+		t.Fatal("R is not an open record over a row variable")
 	}
 	if _, ok := app.Args[1].(types.RowVar); !ok {
 		t.Fatal("E is not a row variable")

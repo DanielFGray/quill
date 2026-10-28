@@ -141,7 +141,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		contextValid := len(c.diagnostics) == diagnosticsBeforeContext
 		for _, constraint := range implementation.Context {
 			if !implementationContextPredicateValid(implementation, constraint) {
-				c.report(constraint.Span, constraint.Protocol, "protocol: context predicate must use only type variables of the head: "+constraintDisplay(syntaxPredicates([]syntax.ProtocolConstraint{constraint})[0]), nil, nil)
+				c.report(constraint.Span, constraint.Protocol, "protocol: context predicate must use only type variables of the head: "+c.constraintDisplay(syntaxPredicates([]syntax.ProtocolConstraint{constraint})[0]), nil, nil)
 				contextValid = false
 			}
 		}
@@ -334,7 +334,7 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 			if predicateID(predicate) == CoreGatherDeclarationID {
 				reduced, failed, fault := c.reduceGather(predicate)
 				if failed != nil {
-					message := "protocol: no implementation for " + constraintDisplay(*failed)
+					message := "protocol: no implementation for " + c.constraintDisplay(*failed)
 					if fault != "" {
 						message = fault
 					}
@@ -346,7 +346,7 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 			}
 			reduced, failed := c.reducePredicate(predicate)
 			if failed != nil {
-				c.report(span, failed.Protocol, "protocol: no implementation for "+constraintDisplay(*failed), nil, nil)
+				c.report(span, failed.Protocol, "protocol: no implementation for "+c.constraintDisplay(*failed), nil, nil)
 			} else {
 				unresolved = append(unresolved, reduced...)
 			}
@@ -510,7 +510,7 @@ func (c *Checker) reportMissingDictionary(span syntax.Span, predicate types.Pred
 	if len(c.diagnostics) > 0 {
 		return
 	}
-	key := constraintDisplay(resolvePredicate(c.u, predicate))
+	key := c.constraintDisplay(resolvePredicate(c.u, predicate))
 	message := "protocol: no dictionary source for " + key
 	c.report(span, predicate.Protocol, message, nil, nil)
 }
@@ -711,7 +711,7 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 		unresolved := c.resolvePredicates(c.activePredicates, method.Span)
 		for _, predicate := range unresolved {
 			if !c.predicateEntailed(scheme.Predicates, predicate) {
-				c.report(method.Span, method.Name, "protocol: missing context "+constraintDisplay(predicate), nil, nil)
+				c.report(method.Span, method.Name, "protocol: missing context "+c.constraintDisplay(predicate), nil, nil)
 			}
 		}
 		methods = append(methods, CheckedMethod{Name: method.Name, Type: expected, Value: body, Dictionaries: scheme.Predicates})
@@ -796,22 +796,31 @@ func implementationHead(args []types.Type) (string, DeclarationID, bool) {
 	}
 	seen := map[string]bool{}
 	for _, argument := range variables {
-		var name string
-		switch variable := argument.(type) {
-		case types.Var:
-			name = variable.Name
-		case types.RowVar:
-			name = variable.Name
-		default:
-			return "", DeclarationID{}, false
-		}
-		if seen[name] {
+		name, ok := headVariable(argument)
+		if !ok || seen[name] {
 			return "", DeclarationID{}, false
 		}
 		seen[name] = true
 	}
 	result := constructor != (DeclarationID{})
 	return types.Print(args[0]), constructor, result
+}
+
+// headVariable names the variable an implementation head argument stands for. In
+// a record slot such as Effect's R the variable form is `{ | r }`
+// (design.md#r-is-a-record), so that counts as the variable r.
+func headVariable(t types.Type) (string, bool) {
+	switch t := t.(type) {
+	case types.Var:
+		return t.Name, true
+	case types.RowVar:
+		return t.Name, true
+	case types.RecordType:
+		if v, ok := types.OpenRecordVariable(t); ok {
+			return v.Name, true
+		}
+	}
+	return "", false
 }
 
 func typeMentionsVar(t types.Type, name string) bool {
@@ -861,15 +870,16 @@ func constraintKey(constraint types.Predicate) string {
 	return key + ">"
 }
 
-// constraintDisplay is constraintKey for a diagnostic: unbound inference
-// variables print as holes (?, ?a, …), not as unifier names (a1, r8).
-func constraintDisplay(constraint types.Predicate) string {
+// constraintDisplay is constraintKey for a diagnostic. A declared variable keeps
+// its name; any other free variable prints as a hole (?, ?a, …), not as a
+// unifier name (a1, r8).
+func (c *Checker) constraintDisplay(constraint types.Predicate) string {
 	key := constraint.Protocol + "<"
 	for index, argument := range constraint.Args {
 		if index > 0 {
 			key += ","
 		}
-		key += types.PrintHoles(argument)
+		key += c.u.PrintDeclared(argument)
 	}
 	return key + ">"
 }

@@ -253,14 +253,13 @@ Real programs exist in `program/` and `examples/`, so a rename is a normal chang
 
 <a id="effect-two-rows"></a>
 
-### Effect has two row arguments
+### Effect has two row-polymorphic arguments
 
-The type is `Effect<R, E, A>`. R is the requirements row, E is the error row and A is
-the value. R and E are both row-polymorphic, and Rémy-style row unification unifies
-them. A match on an effect's failures discharges E, `provide` discharges R, and one
-unifier serves both. A comes last so that Effect is a Functor and a Monad in A
-([protocols](#protocols)), as in ZIO. The R argument is [a record
-type](#r-is-a-record).
+The type is `Effect<R, E, A>`. R is the requirements, a [record type](#r-is-a-record)
+over a row; E is the error row; A is the value. R and E are both row-polymorphic, and
+Rémy-style row unification unifies them. A match on an effect's failures discharges E,
+`provide` discharges R, and one unifier serves both. A comes last so that Effect is a
+Functor and a Monad in A ([protocols](#protocols)), as in ZIO.
 
 <a id="singleton-error-row-syntax"></a>
 
@@ -551,24 +550,28 @@ as now.
 
 ### Declared variables are rigid inside their own definition
 
-**Accepted, not built** (ts-dfb16f).
-
 While the checker checks a declaration's body against its written signature, each type
-and row variable the signature names is a skolem: a rigid constant that unifies only with
-itself and with a flexible variable made at an outer level. Every other variable
-(inference, instantiation, the fresh tails of
-[#effect-rows-open-at-each-use](#effect-rows-open-at-each-use)) is flexible, and plain
+and row variable the signature names, in its type or in its constraints, is a skolem: a
+rigid constant that unifies only with itself and with a flexible variable made at the
+same or a deeper level. Every other variable (inference, instantiation, the fresh tails
+of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use)) is flexible, and plain
 unification decides everything else; no variable carries a flag for where it was made.
 Instantiating the generalised signature at a use replaces each skolem with a fresh
 flexible variable. A flexible variable that would bind to a skolem made at a deeper level
-is an escape, reported at the binding. The `rigid/<owner>/<param>` naming of declared
-type parameters (`internal/checker`, Level -1) is the same concept and becomes the same
-skolem form.
+is an escape, reported at the binding. The variables stay skolems until the body's
+constraints are solved, because solving a constraint can bind a variable as surely as
+the body can: `f : int -> a; f = Conv.conv` with only `Conv<int, int>` implemented is
+refused. A declared type or alias parameter (`rigid/<owner>/<param>`) is a permanent
+skolem of the same form.
 
-Today `checkValue` infers the body against the signature's own variables, so
-`f : a -> a; f = x -> 1` is accepted and f's type silently becomes `int -> int`, and
+So `f : a -> a; f = x -> 1` is refused, because the body would fix `a` to `int`, and
 `h : Effect<{}, (A | e), int> -> Effect<{}, never, int>` with a body that handles only A
-is accepted by binding `e` to `never`. Both must be refused.
+is refused, because it would bind `e` to `never`. A placeholder type of an unannotated
+declaration is not written, so its variables stay flexible.
+
+A module export names the skolems it holds, because the importing checker has its own
+unifier and cannot ask the producer's. The importer keeps those names, so an imported
+constructor or alias still replaces its parameters by name.
 
 **Reason.** GHC skolemises a declared signature before checking the body (Peyton Jones,
 Vytiniotis, Weirich and Shields, ["Practical type inference for arbitrary-rank
@@ -669,6 +672,16 @@ tail after `|` is a bare row variable.
 of the record that [`provide`](#provide-over-records) supplies, so capability rows and
 record values are one concept. Source: Tang and Lindley, "Rows and Capabilities as
 Modal Effects" (POPL 2026).
+
+A bare variable written in R reads as the open record over it: `Effect<r, e, a>` is
+`Effect<{ | r }, e, a>`. Effect's constructor marks R as a record slot, and the parser
+uses that mark to choose the reading, as it uses the row mark for a bare tag in E
+([singleton error rows](#singleton-error-row-syntax)). The kind of R stays `*`. Every
+inferred R is a record, so a declared R must be one too: a [rigid](#rigid-and-flexible)
+plain variable could never equal `{ | r13 }`, and `measure : … -> Effect<r, never, int>;
+measure = … -> ok(0)` would be refused. A signature that uses a service names it in R:
+`Effect<{ policy: … | r }, never, bool>`. The printer writes `{ | r }` in R back as the
+bare `r`, so a printed type reads as the author wrote it.
 
 <a id="tuples"></a>
 
@@ -929,9 +942,11 @@ that the checker knows to hold at a point in the program.
    checker reduces that field read to the literal field value for the return check.
    A checked call transfers the fact to a bound record, where a later field read can
    meet a `requires` clause. This does not refine record field types in storage.
-   A boolean implication remains conditional: `(user: string, path:
-   string) -> Effect<r, never, bool where b -> b => mayRead(user, path)>` states the
-   right side only when the value is true. Source: the latent propositions of Typed
+   A boolean implication remains conditional: `(user: string, path: string) ->
+   Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path:
+   string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>` states the
+   right side only when the value is true. Its R names the `policy` service, because
+   the body that checks the rule calls it. Source: the latent propositions of Typed
    Racket (Tobin-Hochstadt and Felleisen, ICFP 2010), and TypeScript's `x is T`, which
    TypeScript trusts where Quill checks.
 8. <a id="proof-values"></a>**Proof values.** `Proof<P>` is `unit where _ -> P`, a value
@@ -1061,8 +1076,10 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 ### Preconditions are checked
 
 `requires P` after a function type demands the fact P at every call:
-`measure : (user: string, path: string) -> Effect<r, never, int> requires
-mayRead(user, path)`. P is a predicate over the [parameter names](#function-types).
+`measure : (user: string, path: string) -> Effect<{ file: { readFile: (user: string,
+path: string) -> string requires mayRead(user, path) }, count: { countChars: string ->
+int } | r }, never, int> requires mayRead(user, path)`. Its R names the two services
+the body calls. P is a predicate over the [parameter names](#function-types).
 `requires` binds more loosely than `->`, so it applies to the whole function type.
 
 At a call, the checker substitutes the arguments into P, and P must [follow from the

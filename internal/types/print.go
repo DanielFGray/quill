@@ -216,10 +216,27 @@ func (p *printer) applyString(a Apply, need int) string {
 		if i > 0 {
 			b.WriteString(", ")
 		}
+		if i < len(a.Con.Params) && a.Con.Params[i].Record {
+			if v, ok := OpenRecordVariable(arg); ok {
+				arg = v
+			}
+		}
 		b.WriteString(p.typeArgString(arg))
 	}
 	b.WriteByte('>')
 	return parenthesise(b.String(), precApply, need)
+}
+
+// OpenRecordVariable returns r for `{ | r }`, the form a variable written in a
+// record slot such as Effect's R reads as (design.md#r-is-a-record). The printer
+// writes it back as the bare r.
+func OpenRecordVariable(t Type) (RowVar, bool) {
+	if record, ok := t.(RecordType); ok {
+		if v, ok := record.Row().(RowVar); ok {
+			return v, true
+		}
+	}
+	return RowVar{}, false
 }
 
 // typeArgString renders a type in a constructor argument. Unions print bare

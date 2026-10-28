@@ -353,7 +353,7 @@ func TestSimplifyEffectRowsKeepsALaterParameterRowOpen(t *testing.T) {
 	parameter := effect(Int, RowEmpty{}, Member("io", named("Io"), RowVar{Name: "r"}))
 	fn := Function([]Type{Int, parameter}, Bool)
 	before := Print(u.Resolve(parameter))
-	if err := u.SimplifyEffectRows(fn); err != nil {
+	if err := u.SimplifyEffectRows(fn, nil); err != nil {
 		t.Fatalf("SimplifyEffectRows = %v", err)
 	}
 	if after := Print(u.Resolve(parameter)); after != before {
@@ -369,7 +369,7 @@ func TestSimplifyEffectRowsKeepsASharedEffectRequirementTailOpen(t *testing.T) {
 	surface := Record(Member("open", Function([]Type{String}, effect(Int, RowEmpty{}, tail)), RowEmpty{}))
 	fn := Function([]Type{String}, effect(Int, RowEmpty{}, Member("file", surface, tail)))
 	before := Print(u.Resolve(fn))
-	if err := u.SimplifyEffectRows(fn); err != nil {
+	if err := u.SimplifyEffectRows(fn, nil); err != nil {
 		t.Fatalf("SimplifyEffectRows = %v", err)
 	}
 	if after := Print(u.Resolve(fn)); after != before {
@@ -400,7 +400,7 @@ func TestSimplifyEffectRowsKeepsARowSharedWithANonEffectPositionOpen(t *testing.
 				"eff", EffectOf(requirements, RowEmpty{}, Int),
 				Member("shape", witness, RowEmpty{}),
 			))
-			if err := u.SimplifyEffectRows(Function([]Type{Int}, result)); err != nil {
+			if err := u.SimplifyEffectRows(Function([]Type{Int}, result), nil); err != nil {
 				t.Fatalf("SimplifyEffectRows = %v", err)
 			}
 			if err := u.Unify(tail, Member("extra", Int, RowEmpty{})); err != nil {

@@ -485,6 +485,11 @@ type Param struct {
 	// claim with a kind on the constructor; a flag makes it without a kind
 	// system to infer, which is the point of keeping the claim beside the name.
 	Row bool
+	// Record says the argument is a record type, as Effect's R is
+	// (design.md#r-is-a-record). Its kind stays *; the claim only chooses how a
+	// bare variable written there reads: `r` means `{ | r }`, so a declared R
+	// variable has the same shape as every inferred R.
+	Record bool
 }
 
 // Con is a type constructor. Params holds one entry per argument, so the length
@@ -514,7 +519,7 @@ var Effect = Con{
 	Module: "<core>",
 	Name:   "Effect",
 	Params: []Param{
-		{Name: "R", Variance: Contravariant},
+		{Name: "R", Variance: Contravariant, Record: true},
 		{Name: "E", Variance: Covariant, Row: true},
 		{Name: "A", Variance: Covariant},
 	},

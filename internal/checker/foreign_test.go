@@ -171,7 +171,7 @@ func TestForeignMembersHaveSeparateTypeVariableScopes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global {
   first : Effect<r, e, a> -> a,
-  second : Effect<r, never, r> -> r
+  second : Effect<{}, never, e> -> e
 }
 main = ok(1)
 `)

@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: signature-variable-rigid-through-constraints-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: no implementation for Conv<int,a>
+-- feature: multi-parameter-protocols
+-- role: must-reject
+-- note: design.md#rigid-and-flexible. f's body wants Conv<int, a>, and the only implementation would fix a to int. a stays rigid while constraints are solved, so the signature cannot lie through a deferred constraint.
+protocol Conv<x, y> | x -> y {
+  conv: x -> y
+}
+implement Conv<int, int> {
+  conv = x -> x
+}
+f : int -> a
+f = Conv.conv
+main = ok(())

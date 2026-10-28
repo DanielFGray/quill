@@ -17,14 +17,16 @@ type Content = { text: string, bytes: int }
 type Entry = { name: string, bytes: int }
 type Summary = { count: int, bytes: int, names: string, sample: string }
 
-service args : {
+alias Args = {
   root: unit -> string,
   cacheRoot: unit -> string,
   limit: unit -> int
 }
 
+service args : Args
+
 -- Host methods return raw values or Promises; throws/rejections become JsError.
-service fs : {
+alias Fs = {
   listNames: string -> Effect<{}, (JsError), Array<string>>,
   open: string -> Effect<{}, (JsError), Handle>,
   openCached: string -> Effect<{}, (JsError), Handle>,
@@ -34,7 +36,11 @@ service fs : {
   close: Handle -> Effect<{}, (JsError), unit>
 }
 
-service out : { printLine: string -> unit }
+service fs : Fs
+
+alias Out = { printLine: string -> unit }
+
+service out : Out
 
 asReadFailed : (string, string, string) -> ReadFailed
 asReadFailed = (path, failure, why) -> ReadFailed {
@@ -44,7 +50,7 @@ asReadFailed = (path, failure, why) -> ReadFailed {
 
 -- The read owns its scope, so closure finishes before it returns and closure
 -- failures pass through the same error handler as acquisition and reading.
-readNamed : (Effect<r, (JsError), Handle>, string) -> Effect<r, (ReadFailed), Content>
+readNamed : (Effect<{ fs: Fs | r }, (JsError), Handle>, string) -> Effect<{ fs: Fs | r }, (ReadFailed), Content>
 readNamed = (acquire, name) -> match scoped(do {
   handle <- acquireRelease(acquire, (resource, exit) -> fs.close(resource)),
   fs.read(handle)
@@ -52,7 +58,7 @@ readNamed = (acquire, name) -> match scoped(do {
   JsError { name: failure, message: why } -> err(asReadFailed(name, failure, why))
 }
 
-processFile : string -> Effect<r, (ReadFailed), Entry>
+processFile : string -> Effect<{ fs: Fs | r }, (ReadFailed), Entry>
 processFile = name -> do {
   content <- readNamed(fs.open(name), name),
   ok(Entry { name: name, bytes: content.bytes })
@@ -72,7 +78,7 @@ render = summary ->
   "\nnames=" ++ summary.names ++
   "\nsample=" ++ summary.sample
 
-raceSample : Array<string> -> Effect<r, (ReadFailed | EmptyRoot), string>
+raceSample : Array<string> -> Effect<{ fs: Fs | r }, (ReadFailed | EmptyRoot), string>
 raceSample = names -> match names {
   [] -> err(EmptyRoot { message: "fixture root has no files" }),
   [first, ...rest] -> do {
@@ -81,7 +87,7 @@ raceSample = names -> match names {
   }
 }
 
-pipeline : Effect<r, (ReadFailed | EmptyRoot), unit>
+pipeline : Effect<{ args: Args, fs: Fs, out: Out | r }, (ReadFailed | EmptyRoot), unit>
 pipeline = do {
   root <- args.root(),
   limit <- args.limit(),

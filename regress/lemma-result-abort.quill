@@ -6,8 +6,10 @@
 -- role: must-compile
 -- note: design.md#proof-values. A divergent Effect with an inferred value type can meet the Proof result.
 
-abort = x -> err("bad")
+error Bad { why: string }
 
-abortResult : (n: int) -> Effect<r, e, Proof<0 <= n>> requires 0 <= n
+abort = why -> err(Bad { why: why })
+
+abortResult : (n: int) -> Effect<r, Bad, Proof<0 <= n>> requires 0 <= n
 abortResult = n -> abort("bad")
 main = ok(())

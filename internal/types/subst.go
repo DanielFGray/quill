@@ -43,16 +43,23 @@ type Unifier struct {
 	supply int
 }
 
-// A variable is one metavariable being solved for. row says whether it stands
-// for a row, so one name cannot mean both a type and a row. bound is what it was
-// bound to, or nil. lacks is the labels a row variable is known not to hold: it
-// is sorted, and a variable with no labels to lack carries nil.
+// A variable is one metavariable being solved for, or a skolem. row says whether
+// it stands for a row, so one name cannot mean both a type and a row. bound is
+// what it was bound to, or nil. lacks is the labels a row variable is known not
+// to hold: it is sorted, and a variable with no labels to lack carries nil.
+//
+// rigid marks a skolem: a variable a declaration wrote, which stands for every
+// type a caller may choose, so unification may not bind it to anything but
+// itself (design.md#rigid-and-flexible). A flexible variable may still be bound
+// to it, unless that variable is older than the skolem, which would let the
+// skolem escape the definition it belongs to.
 type variable struct {
 	name  string
 	row   bool
 	level int
 	bound Type
 	lacks []string
+	rigid bool
 }
 
 // typ is the variable as a type value, carrying its level as it stands now.
@@ -80,6 +87,90 @@ func (u *Unifier) AtLevel(f func() error) error {
 	u.level++
 	defer func() { u.level-- }()
 	return f()
+}
+
+// Rigidly runs check one level deeper with every variable still free in
+// signature, its type or its constraints, held as a skolem, then makes those variables flexible again at
+// their old levels. A declaration's body is checked this way against its
+// written type, so the body cannot choose a type for a variable the signature
+// leaves to the caller (design.md#rigid-and-flexible). Uses of the declaration
+// instantiate its type into fresh flexible variables, so the marks are needed
+// only while check runs.
+func (u *Unifier) Rigidly(signature Qualified, check func()) {
+	u.level++
+	defer func() { u.level-- }()
+	type held struct {
+		v     *variable
+		level int
+	}
+	var marked []held
+	hold := func(node Type) {
+		name, row, level, lacks, ok := variableName(node)
+		if !ok {
+			return
+		}
+		v, kindOK := u.lookup(name, row, level, lacks)
+		if !kindOK || v.bound != nil || v.rigid {
+			return
+		}
+		marked = append(marked, held{v: v, level: v.level})
+		v.rigid, v.level = true, u.level
+	}
+	walkType(u.Resolve(signature.Type), hold)
+	for _, predicate := range signature.Predicates {
+		for _, argument := range predicate.Args {
+			walkType(u.Resolve(argument), hold)
+		}
+	}
+	defer func() {
+		for _, h := range marked {
+			h.v.rigid, h.v.level = false, h.level
+		}
+	}()
+	check()
+}
+
+// Skolem is the variable a declaration's parameter stands for inside the
+// declaration: rigid for as long as the unifier lives. An application of the
+// declaration substitutes fresh flexible variables for it.
+func (u *Unifier) Skolem(name string, row bool, lacks []string) Type {
+	v, _ := u.lookup(name, row, u.level, lacks)
+	v.rigid = true
+	return v.typ()
+}
+
+// Skolems names the skolems free in roots. A module export carries them, because
+// the importing checker has its own unifier and cannot ask this one.
+func (u *Unifier) Skolems(roots ...Type) map[string]bool {
+	names := map[string]bool{}
+	for _, root := range roots {
+		if root == nil {
+			continue
+		}
+		walkType(u.Resolve(root), func(node Type) {
+			if name, _, _, _, ok := variableName(node); ok && u.vars[name] != nil && u.vars[name].rigid {
+				names[name] = true
+			}
+		})
+	}
+	return names
+}
+
+// PrintDeclared renders t as PrintHoles does, except that a rigid variable keeps
+// its declared name: it stands for the caller's choice, not for a type inference
+// has yet to find.
+func (u *Unifier) PrintDeclared(t Type) string {
+	t = u.Resolve(t)
+	p := printer{
+		visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{},
+		holes: map[string]bool{},
+	}
+	walkType(t, func(node Type) {
+		if name, _, _, _, ok := variableName(node); ok && u.vars[name] != nil && u.vars[name].rigid {
+			p.aliases[name] = Print(node)
+		}
+	})
+	return p.typeString(t, precArrow)
 }
 
 // Resolve replaces every variable this unifier has bound with what it was bound
@@ -168,6 +259,10 @@ func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 		return u.extendEffect(app)
 	}
 	out := Qualified{Type: m.mapType(u.Resolve(scheme.Type)), Predicates: make([]Predicate, len(scheme.Predicates))}
+	// A constraint argument is not a value the caller receives, so its Effects
+	// keep the rows the declaration wrote; opening them would detach the wanted
+	// constraint from the one a caller's signature declares.
+	m.polarity = 0
 	for i, predicate := range scheme.Predicates {
 		args := make([]Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
@@ -816,12 +911,23 @@ func (u *Unifier) OpenEffectRow(row Type) Type {
 // nested surface, and so on) means later Instantiate must see the same row, not
 // an unrelated closed-then-reopened copy. Rows reachable from function inputs
 // stay open for the same reason — the caller still instantiates them.
+// A row a constraint of the scheme mentions stays open too: the constraint
+// relates it to the rest of the type, as a second occurrence would.
 // Closing uses walkPolarizedEffects — the same polarity descent Instantiation
 // opens with (design.md#effect-rows-open-at-each-use): only positive Effects are
 // closed, so a nested Effect inside a consumed R keeps an open written tail.
-func (u *Unifier) SimplifyEffectRows(t Type) error {
+func (u *Unifier) SimplifyEffectRows(t Type, constraints []Predicate) error {
 	t = u.Resolve(t)
 	protected := map[string]bool{}
+	for _, constraint := range constraints {
+		for _, argument := range constraint.Args {
+			walkType(u.Resolve(argument), func(node Type) {
+				if v, ok := node.(RowVar); ok {
+					protected[v.Name] = true
+				}
+			})
+		}
+	}
 	walkType(t, func(node Type) {
 		if f, ok := node.(Func); ok {
 			for _, parameter := range f.Parameters() {

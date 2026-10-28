@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: declared-constraint-effect-argument-entailed
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: multi-parameter-protocols
+-- role: must-compile
+-- note: A call to f inside g wants Conv<input, Effect<{}, never, a>>, and g declares it. The wanted constraint keeps the Effect rows f wrote; Instantiation opens rows only in the value's type.
+protocol Conv<x, y> | x -> y {
+  conv: x -> y
+}
+f : (Conv<input, Effect<{}, never, a>>) => (input) -> Effect<{}, never, a>
+f = x -> Conv.conv(x)
+g : (Conv<input, Effect<{}, never, a>>) => (input) -> Effect<{}, never, a>
+g = x -> f(x)
+main = ok(())
