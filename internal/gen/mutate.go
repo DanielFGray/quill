@@ -50,12 +50,27 @@ type Mutant struct {
 	Program  *Program
 	// Site is the node the edit made or changed; it is a node of Program.
 	Site *Expr
+	// At names the edit, so that MutateAt can make it again in a smaller program.
+	At Target
 }
 
 // Mutate applies op to a copy of p at a site chosen by src.
 func Mutate(p *Program, op Operator, src *Source) (*Mutant, Status) {
+	return mutate(p, op, src, nil)
+}
+
+// mutate is Mutate, or MutateAt when at is set.
+func mutate(p *Program, op Operator, src *Source, at *Target) (*Mutant, Status) {
 	clone := p.Clone()
 	tieOpenNames(clone)
+	src.made, src.replay = nil, nil
+	if at != nil {
+		node := resolve(clone, at.Path)
+		if node == nil {
+			return nil, NoSite
+		}
+		src.replay = &chosenTarget{Target: *at, node: node}
+	}
 	site := op.edit(collectSites(clone), clone, src)
 	if site == nil {
 		return nil, NoSite
@@ -63,7 +78,18 @@ func Mutate(p *Program, op Operator, src *Source) (*Mutant, Status) {
 	if clone.Validate() == nil {
 		return nil, Discarded
 	}
-	return &Mutant{Operator: op, Program: clone, Site: site}, Made
+	made := Target{}
+	if at != nil {
+		made = *at
+	} else {
+		made = src.made.Target
+		path, found := pathOf(clone, site)
+		if !found {
+			return nil, NoSite
+		}
+		made.Path = path
+	}
+	return &Mutant{Operator: op, Program: clone, Site: site, At: made}, Made
 }
 
 // flow says where an error raised at a node goes. A declared error row is the only
@@ -194,10 +220,11 @@ func with(scope []string, names ...string) []string {
 
 // choose picks one of the nodes by src; nil when there are none.
 func choose(src *Source, nodes []site) *site {
-	if len(nodes) == 0 {
+	chosen, ok := selectPick(src, nodes, site.node)
+	if !ok {
 		return nil
 	}
-	return &nodes[src.Pick(len(nodes))]
+	return &chosen
 }
 
 func where(sites []site, keep func(site) bool) []site {
@@ -297,7 +324,10 @@ func dropArm(sites []site, p *Program, src *Source) *Expr {
 	if len(picks) == 0 {
 		return nil
 	}
-	chosen := picks[src.Pick(len(picks))]
+	chosen, ok := selectPick(src, picks, func(p pick) *Expr { return p.site.node() })
+	if !ok {
+		return nil
+	}
 	m := chosen.site.node()
 	m.Arms = slices.Delete(slices.Clone(m.Arms), chosen.arm, chosen.arm+1)
 	return m
@@ -389,7 +419,10 @@ func deadHandler(sites []site, p *Program, src *Source) *Expr {
 	if len(picks) == 0 {
 		return nil
 	}
-	chosen := picks[src.Pick(len(picks))]
+	chosen, ok := selectPick(src, picks, func(p pick) *Expr { return p.site.node() })
+	if !ok {
+		return nil
+	}
 	c := chosen.site.node()
 	if chosen.tag == "" {
 		guarded := c.Kids[0]
@@ -427,7 +460,10 @@ func escapingError(sites []site, p *Program, src *Source) *Expr {
 	if len(picks) == 0 {
 		return nil
 	}
-	chosen := picks[src.Pick(len(picks))]
+	chosen, ok := selectPick(src, picks, func(p pick) *Expr { return p.site.node() })
+	if !ok {
+		return nil
+	}
 	want := chosen.site.node().Want
 	message := mk(NStrLit, StrT())
 	fail := mk(NFail, want, message).named(chosen.tag)
@@ -479,7 +515,10 @@ func narrowDeclared(p *Program, src *Source, names func(row) []string, narrow fu
 	if len(picks) == 0 {
 		return nil
 	}
-	chosen := picks[src.Pick(len(picks))]
+	chosen, ok := selectPick(src, picks, func(p pick) *Expr { return p.body })
+	if !ok {
+		return nil
+	}
 	was := *chosen.result
 	*chosen.result = narrow(was, chosen.name)
 	chosen.body.retype(was, *chosen.result)
@@ -506,7 +545,10 @@ func unboundName(sites []site, p *Program, src *Source) *Expr {
 	if len(picks) == 0 {
 		return nil
 	}
-	chosen := picks[src.Pick(len(picks))]
+	chosen, ok := selectPick(src, picks, func(p pick) *Expr { return p.site.node() })
+	if !ok {
+		return nil
+	}
 	want := chosen.site.node().Want
 	use := mk(NVar, want).named(chosen.name)
 	*chosen.site.slot = use

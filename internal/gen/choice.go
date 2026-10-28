@@ -8,6 +8,10 @@ package gen
 type Source struct {
 	data []byte
 	pos  int
+	// made records the node a mutation chose and replay is the node to choose
+	// instead (mutate_site.go).
+	made   *chosenTarget
+	replay *chosenTarget
 }
 
 // NewSource reads choices from data.
