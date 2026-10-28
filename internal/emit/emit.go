@@ -1106,134 +1106,6 @@ func (e *emitter) snapshotDictionaries(parameters []string) ([]string, []string,
 	return old, snapshots, declarations
 }
 
-// switchStmts emits a pure value match as a switch statement. An arm reads its
-// pattern fields through the scrutinee (`shape.radius`) when each binding is
-// used once outside any nested lambda, which costs one property read per use and
-// no const; otherwise the arm binds consts, because a binding a nested lambda
-// captures has to be a value it can close over.
-func (e *emitter) switchStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
-	e.refuseUnsupportedMatch(n)
-	scrutinee := e.jsWith(n.Value, nil)
-	_, scrutineeIsName := n.Value.(*checker.Name)
-	target := scrutinee
-	out := []string{}
-	if !scrutineeIsName {
-		// A fresh name per switch: a nested switch that reused this one would
-		// shadow it, and the outer arms read it inside the inner switch's block.
-		target = e.temp("v")
-		out = append(out, "const "+target+" = "+scrutinee+";")
-	}
-	if n.Representation == checker.PlainObject {
-		arm := n.Arms[0]
-		var body []string
-		var converted bool
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			if loop == nil && readsFieldsDirectly(arm.Body, arm, scrutineeIsName) {
-				body, converted = e.stmts(armBodyThrough(arm, target), loop)
-				return
-			}
-			if len(arm.Pattern.Fields) > 0 {
-				body = append(body, e.armBindings(arm, target))
-			}
-			var inner []string
-			inner, converted = e.stmts(arm.Body, loop)
-			body = append(body, inner...)
-		})
-		return append(out, body...), converted
-	}
-	out = append(out, switchHead(n, target))
-	converted := false
-	for _, arm := range n.Arms {
-		var body []string
-		var armConverted bool
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			// Inside a tail loop the arm binds its fields as consts. Reading them
-			// through the scrutinee would hide which parameter a converted call's
-			// argument depends on: the arguments are evaluated in the caller's
-			// scope, where every parameter still holds its old value.
-			if loop == nil && readsFieldsDirectly(arm.Body, arm, scrutineeIsName) {
-				body, armConverted = e.stmts(armBodyThrough(arm, target), loop)
-				return
-			}
-			if len(arm.Pattern.Fields) > 0 {
-				body = append(body, e.armBindings(arm, target))
-			}
-			var inner []string
-			inner, armConverted = e.stmts(arm.Body, loop)
-			body = append(body, inner...)
-		})
-		converted = converted || armConverted
-		if len(body) == 1 && !armConverted && strings.HasPrefix(body[0], "return ") {
-			// An arm whose body is one expression needs no block of its own.
-			out = append(out, "  "+caseHead(arm)+" "+body[0])
-			continue
-		}
-		out = append(out, "  "+caseHead(arm)+" {")
-		for _, stmt := range body {
-			out = append(out, "    "+stmt)
-		}
-		out = append(out, "  }")
-	}
-	out = append(out, "}")
-	return out, converted
-}
-
-// tupleMatchStmts emits a tuple match. Tuple positions are fixed, so their
-// nested patterns need tests but no array length decisions.
-func (e *emitter) tupleMatchStmts(n *checker.Match) ([]string, bool) {
-	e.refuseUnsupportedMatch(n)
-	scrutinee := e.jsWith(n.Value, nil)
-	target, before := scrutinee, []string(nil)
-	if _, isName := n.Value.(*checker.Name); !isName {
-		target = e.temp("v")
-		before = []string{"const " + target + " = " + scrutinee + ";"}
-	}
-	converted := false
-	chain := e.tupleMatch(n, target, func(arm checker.Arm) []string {
-		var body []string
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			body = append(body, e.patternBindings(arm.Pattern, target, arm.Body)...)
-			var inner []string
-			var armConverted bool
-			inner, armConverted = e.stmts(arm.Body, nil)
-			converted = converted || armConverted
-			body = append(body, inner...)
-		})
-		return body
-	})
-	return append(before, chain...), converted
-}
-
-// tupleMatch writes the ordered tuple-pattern chain shared by statement and
-// expression positions.
-func (e *emitter) tupleMatch(n *checker.Match, target string, writeArm func(checker.Arm) []string) []string {
-	if len(n.Arms) == 1 {
-		body := writeArm(n.Arms[0])
-		out := make([]string, 0, len(body))
-		for _, stmt := range body {
-			out = append(out, "  "+stmt)
-		}
-		return out
-	}
-
-	out := make([]string, 0, 2*len(n.Arms)+1)
-	for i, arm := range n.Arms {
-		test := e.patternTest(&arm.Pattern, target, arm.ElementRepresentation)
-		switch {
-		case i == len(n.Arms)-1:
-			out = append(out, "} else {")
-		case i == 0:
-			out = append(out, "if ("+test+") {")
-		default:
-			out = append(out, "} else if ("+test+") {")
-		}
-		for _, stmt := range writeArm(arm) {
-			out = append(out, "  "+stmt)
-		}
-	}
-	return append(out, "}")
-}
-
 // patternBindings writes the consts one element pattern binds, reading out of the
 // JavaScript expression for the value it matches. body is the arm's body, because
 // a rest binding nobody reads is not worth the copy it names: the pattern still
@@ -1373,62 +1245,6 @@ func restPatterns(pattern syntax.Pattern) []*syntax.Pattern {
 		rests = append(rests, restPatterns(*element)...)
 	}
 	return rests
-}
-
-// patternTest is the JavaScript condition a value must satisfy to match one
-// pattern, and "" when the pattern is irrefutable and so tests nothing. A
-// constructor element tests its tag through the type's own representation: a
-// tagged object carries _tag, and a type whose constructors are all nullary is
-// its tag as a string (design.md#string-literal-unions). `true` and `false` are the values themselves. A
-// nested array pattern states its own length and the tests of its own elements.
-func (e *emitter) patternTest(pattern *syntax.Pattern, target string, representations map[*syntax.Pattern]checker.Representation) string {
-	switch pattern.Kind {
-	case syntax.VariablePattern, syntax.RestPattern:
-		return ""
-	case syntax.ConstructorPattern:
-		switch {
-		case pattern.Name == "true" || pattern.Name == "false":
-			return target + " === " + pattern.Name
-		case representations[pattern] == checker.PlainObject:
-			return ""
-		case representations[pattern] == checker.StringLiteral:
-			return target + " === " + strconv.Quote(pattern.Name)
-		default:
-			return target + "._tag === " + strconv.Quote(pattern.Name)
-		}
-	case syntax.ArrayPattern:
-		tests := []string{lengthTest(*pattern, target)}
-		for i := range pattern.Elements {
-			element := &pattern.Elements[i]
-			if element.Kind == syntax.RestPattern {
-				continue
-			}
-			if test := e.patternTest(element, target+"["+strconv.Itoa(i)+"]", representations); test != "" {
-				tests = append(tests, test)
-			}
-		}
-		return strings.Join(tests, " && ")
-	case syntax.TuplePattern:
-		var tests []string
-		for i := range pattern.Elements {
-			element := &pattern.Elements[i]
-			if test := e.patternTest(element, target+"["+strconv.Itoa(i)+"]", representations); test != "" {
-				tests = append(tests, test)
-			}
-		}
-		return strings.Join(tests, " && ")
-	}
-	return ""
-}
-
-// lengthTest is the JavaScript test an array pattern's own shape stands for: one
-// length for a fixed shape, and every length above the fixed elements for a rest.
-func lengthTest(pattern syntax.Pattern, target string) string {
-	fixed, rest := pattern.Shape()
-	if rest {
-		return target + ".length >= " + strconv.Itoa(fixed)
-	}
-	return target + ".length === " + strconv.Itoa(fixed)
 }
 
 // armBindings writes the const declarations that bind an arm's pattern fields.
@@ -1778,14 +1594,14 @@ func (e *emitter) stmts(x checker.Expr, loop *tailContext) ([]string, bool) {
 	switch n := x.(type) {
 	case *checker.Match:
 		if !isEffectType(n.Value.Info().Type) {
+			if isIrrefutableMatch(n) {
+				return e.irrefutableStmts(n, loop)
+			}
 			if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 				return e.constructorMatchStmts(n, loop)
 			}
 			if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {
 				return e.branchStmts(e.jsWith(n.Value, nil), boolArmOf(n, "true"), boolArmOf(n, "false"), loop)
-			}
-			if isTupleMatch(n) && !hasGuardedArm(n.Arms) {
-				return e.tupleMatchStmts(n)
 			}
 			return e.constructorMatchStmts(n, loop)
 		}
@@ -2698,6 +2514,10 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 // effect says the arms hold Effect values. A missing arm is Succeed(null) rather
 // than the null a pure match produces.
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (string, int) {
+	if isIrrefutableMatch(n) {
+		body, _ := e.irrefutableStmts(n, nil)
+		return "(() => {\n" + strings.Join(body, "\n") + "\n})()", precPostfix
+	}
 	if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
@@ -2719,17 +2539,8 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (str
 		}
 		return e.conditional(condition, conditionPrec, whenTrue, whenFalse)
 	}
-	if isArrayMatch(n) {
+	if isArrayMatch(n) || isTupleMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
-	}
-	if isTupleMatch(n) && !hasGuardedArm(n.Arms) {
-		e.refuseUnsupportedMatch(n)
-		scrutinee := e.jsWith(n.Value, stmts)
-		var b strings.Builder
-		b.WriteString("(() => {\n")
-		b.WriteString(e.tupleMatchBody(n, scrutinee))
-		b.WriteString("\n})()")
-		return b.String(), precPostfix
 	}
 	if isLiteralValueMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
@@ -2763,29 +2574,6 @@ func isTupleMatch(n *checker.Match) bool {
 	return ok
 }
 
-// tupleMatchBody writes tuple arm values inside the tuple match's expression IIFE.
-func (e *emitter) tupleMatchBody(n *checker.Match, scrutinee string) string {
-	target := scrutinee
-	before := ""
-	if _, simple := n.Value.(*checker.Name); !simple {
-		target = e.temp("v")
-		before = "const " + target + " = " + scrutinee + ";\n"
-	}
-	var b strings.Builder
-	b.WriteString(before)
-	for _, line := range e.tupleMatch(n, target, func(arm checker.Arm) []string {
-		var lines []string
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
-			lines = append(e.patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
-		})
-		return lines
-	}) {
-		b.WriteString(indent(line, "  "))
-	}
-	return b.String()
-}
-
 // armValue emits an arm body in expression position: through the effect form when
 // effect says so, because an Effect value stays a value (design.md#plain-js-for-pure-code).
 func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
@@ -2795,11 +2583,9 @@ func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
 	return e.jsLowered(body, nil)
 }
 
-// switchBody writes the switch over a value match's arms; each arm body is
-// emitted with the given result prefix ("return " for expression value). It is
-// the expression-position form: a match that reaches statement position uses
-// switchStmts instead, so this is the only IIFE over a switch the emitter
-// writes.
+// switchBody writes the switch over a value match's arms inside an expression's
+// IIFE; each arm body is emitted with the given result prefix ("return " for
+// expression value).
 func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix string) string {
 	var b strings.Builder
 	target := scrutinee
@@ -3299,47 +3085,144 @@ func (e *emitter) effMatch(n *checker.Match, stmts *[]string) (string, int) {
 	return e.matchExpr(n, stmts, true)
 }
 
-// effectMatch nests one CatchTag per arm, the last arm innermost, so the first
-// arm is the outermost call and the scrutinee sits at the centre.
-func (e *emitter) effectMatch(n *checker.Match) string {
-	e.refuseUnsupportedMatch(n)
-	var b strings.Builder
-	for _, arm := range n.Arms {
-		span := armSpan(arm)
-		b.WriteString(e.marked(e.use("CatchTag"), &armExpr{ExprInfo: checker.ExprInfo{Span: span, Type: n.Info().Type}}) + "(")
+// isIrrefutableMatch reports a match whose only arm matches every value: a catch-all
+// or a binding, with no guard. The checker rejects an arm after an irrefutable one,
+// so such a match is that arm.
+func isIrrefutableMatch(n *checker.Match) bool {
+	if len(n.Arms) != 1 || n.Arms[0].Guard != nil {
+		return false
 	}
-	b.WriteString(e.eff(n.Value))
-	for i := len(n.Arms) - 1; i >= 0; i-- {
-		arm := n.Arms[i]
-		binds, names := patternBindingsOf(arm, "$err")
-		b.WriteString(", " + strconv.Quote(arm.Pattern.Name) + ", ($err) => { " + binds)
-		e.withLocals(names, func() {
-			b.WriteString("return " + e.eff(arm.Body) + "; })")
-		})
+	kind := n.Arms[0].Pattern.Kind
+	return kind == syntax.WildcardPattern || kind == syntax.VariablePattern
+}
+
+// irrefutableStmts binds the scrutinee once and emits the arm's body in place. A
+// binding names the scrutinee; a catch-all binds nothing.
+func (e *emitter) irrefutableStmts(n *checker.Match, loop *tailContext) ([]string, bool) {
+	arm := n.Arms[0]
+	var out []string
+	scrutinee := e.jsWith(n.Value, &out)
+	target := e.temp("v")
+	out = append(out, "const "+target+" = "+scrutinee+";")
+	var inner []string
+	var converted bool
+	e.withPatternLocals(arm.Pattern.BoundNames(), func() {
+		if arm.Pattern.Kind == syntax.VariablePattern {
+			out = append(out, "const "+arm.Pattern.Binding.Name+" = "+target+";")
+		}
+		inner, converted = e.stmts(arm.Body, loop)
+	})
+	return append(out, inner...), converted
+}
+
+// effectMatch lowers an Effect match to one Catch over the scrutinee. The handler
+// tests the failure's tag against each arm in source order and returns the first
+// matching arm's body as its result. An arm body runs outside the Catch, so a
+// failure an arm raises leaves the match instead of reaching a sibling arm.
+func (e *emitter) effectMatch(n *checker.Match) string {
+	scrutinee := e.eff(n.Value)
+	var handler strings.Builder
+	for _, arm := range n.Arms {
+		handler.WriteString(e.effectArm(arm) + " ")
+	}
+	if !endsWithCatchAll(n.Arms) {
+		handler.WriteString("return " + e.marked(e.use("Fail"), n) + "($err);")
+	}
+	return e.marked(e.use("Catch"), n) + "(" + scrutinee + ", ($err) => { " + handler.String() + " })"
+}
+
+// effectArm writes one arm as a block of the handler. A tag arm and an or-pattern
+// test the failure's tag first; a catch-all arm has no test, so it ends the handler.
+func (e *emitter) effectArm(arm checker.Arm) string {
+	pattern := arm.Pattern
+	var test, binds string
+	switch pattern.Kind {
+	case syntax.ConstructorPattern:
+		test = "$err._tag === " + strconv.Quote(pattern.Name)
+		binds = patternBindingsOf(arm, "$err")
+	case syntax.OrPattern:
+		tests := make([]string, len(pattern.Alternatives))
+		for i, alternative := range pattern.Alternatives {
+			tests[i] = "$err._tag === " + strconv.Quote(alternative.Name)
+		}
+		test = strings.Join(tests, " || ")
+		binds = orPatternBindings(pattern, "$err")
+	case syntax.VariablePattern:
+		binds = "const " + pattern.Binding.Name + " = $err; "
+	}
+	var block string
+	e.withLocals(pattern.BoundNames(), func() {
+		block = "{ " + binds + "return " + e.eff(arm.Body) + "; }"
+	})
+	if test == "" {
+		return block
+	}
+	return "if (" + test + ") " + block
+}
+
+// endsWithCatchAll reports whether the last arm takes every failure left. The
+// checker rejects an arm after a catch-all, so the last arm is the one to test.
+func endsWithCatchAll(arms []checker.Arm) bool {
+	if len(arms) == 0 {
+		return false
+	}
+	kind := arms[len(arms)-1].Pattern.Kind
+	return kind == syntax.WildcardPattern || kind == syntax.VariablePattern
+}
+
+// orPatternBindings binds the names an or-pattern binds. The alternatives bind the
+// same names but may read them from differently named fields, so each name reads
+// from the alternative that matched. The last alternative needs no test: the arm's
+// tag test has already ruled out every other tag.
+func orPatternBindings(pattern syntax.Pattern, src string) string {
+	var b strings.Builder
+	alternatives := pattern.Alternatives
+	for _, field := range alternatives[0].Fields {
+		name := field.Binding.Name
+		readings := make([]string, len(alternatives))
+		for i, alternative := range alternatives {
+			readings[i] = fieldReading(alternative, name, src)
+		}
+		value := readings[len(readings)-1]
+		if !allEqual(readings) {
+			var chain strings.Builder
+			for i, alternative := range alternatives[:len(alternatives)-1] {
+				chain.WriteString(src + "._tag === " + strconv.Quote(alternative.Name) + " ? " + readings[i] + " : ")
+			}
+			chain.WriteString(value)
+			value = chain.String()
+		}
+		fmt.Fprintf(&b, "const %s = %s; ", name, value)
 	}
 	return b.String()
 }
 
-// armExpr carries a match arm's span as an expression, so a constructor built
-// from that span can be marked.
-type armExpr struct {
-	checker.ExprInfo
+// fieldReading reads the field of alternative that binds name.
+func fieldReading(alternative syntax.Pattern, name, src string) string {
+	for _, field := range alternative.Fields {
+		if field.Binding.Name == name {
+			return src + "." + field.Name
+		}
+	}
+	refuse("or-pattern alternative %s does not bind %s; the checker should have rejected it", alternative.Name, name)
+	return ""
 }
 
-func patternBindingsOf(arm checker.Arm, src string) (string, []string) {
+func allEqual(values []string) bool {
+	for _, value := range values[1:] {
+		if value != values[0] {
+			return false
+		}
+	}
+	return true
+}
+
+func patternBindingsOf(arm checker.Arm, src string) string {
 	var b strings.Builder
-	var names []string
 	for _, f := range arm.Pattern.Fields {
-		names = append(names, f.Binding.Name)
 		fmt.Fprintf(&b, "const %s = %s.%s; ", f.Binding.Name, src, f.Name)
 	}
-	return b.String(), names
-}
-
-// armSpan covers an arm, which keeps no span of its own: from its pattern to
-// the end of its body.
-func armSpan(arm checker.Arm) syntax.Span {
-	return syntax.Span{Start: arm.Pattern.Span.Start, End: arm.Body.Info().Span.End}
+	return b.String()
 }
 
 func (e *emitter) doBlock(n *checker.Do, stmts *[]string) (string, int) {

@@ -1,5 +1,5 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
-import { CatchTag as $CatchTag, DataEqual as $DataEqual, Fail as $Fail, MapGet as $MapGet, MapNew as $MapNew, MapSet as $MapSet, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { Catch as $Catch, DataEqual as $DataEqual, Fail as $Fail, MapGet as $MapGet, MapNew as $MapNew, MapSet as $MapSet, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const round = { _tag: "Round", tag: "Flat", fields: "Flat" };
 
@@ -22,7 +22,7 @@ export const work = (n) => n === 0 ? $Fail({ _tag: "Clash", tag: "Other", fields
 
 export const failed = work(0);
 
-export const afterClash = $CatchTag($CatchTag(failed, "Other", ($err) => { const w = $err.why; return $Succeed(w); }), "Clash", ($err) => { const t = $err.tag; return $Succeed(t); });
+export const afterClash = $Catch(failed, ($err) => { if ($err._tag === "Clash") { const t = $err.tag; return $Succeed(t); } if ($err._tag === "Other") { const w = $err.why; return $Succeed(w); } return $Fail($err); });
 
 export const main = $gen(function* () {
   const c = yield* afterClash;

@@ -1,0 +1,8 @@
+error A { why: string }
+error B { why: string }
+service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
+
+e0 : Effect<{}, (B), string>
+e0 = match (if true then err(A { why: "a" }) else err(B { why: "b" })) { A { why: x } -> err(B { why: "from the A arm" }), B { why: y } -> ok("the B arm ran") }
+
+main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = match (do { v <- e0, out.putStr(v) }) { B { why: w } -> do { out.putStr("failed B "), out.putStr(w) } }

@@ -1,0 +1,8 @@
+error A { why: string }
+error B { why: string }
+error C { why: string }
+service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
+
+e0 : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, (A | B | C), int>
+e0 = err(B { why: "x" })
+main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = do { v <- match e0 { A { why: w } -> ok(1), e -> ok(3) }, out.putInt(v) }

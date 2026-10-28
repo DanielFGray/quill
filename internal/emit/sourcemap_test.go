@@ -3,6 +3,7 @@ package emit
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,9 +76,11 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	lines := strings.Split(source, "\n")
 	atSource := func(line, col int) string { return lines[line][col:] }
 
-	want := map[string]string{"Fail": "err(", "CatchTag": "ParseError {", "Service": "file.readFile"}
+	// A Fail is either the error the example raises, or the fallthrough of the
+	// match, which maps to the match because no arm took the failure.
+	want := map[string][]string{"Fail": {"err(", "match"}, "Catch": {"match"}, "Service": {"file.readFile"}}
 	found := map[string]int{}
-	for _, m := range regexp.MustCompile(`\$(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
+	for _, m := range regexp.MustCompile(`\$(Fail|Catch|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
 		name := js[m[2]:m[3]]
 		pos := base + m[0]
 		line := strings.Count(module.JS[:pos], "\n")
@@ -87,7 +90,8 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 			t.Errorf("%s at %d:%d has no mapping", name, line, col)
 			continue
 		}
-		if got := atSource(seg[0], seg[1]); !strings.HasPrefix(got, want[name]) {
+		got := atSource(seg[0], seg[1])
+		if !slices.ContainsFunc(want[name], func(prefix string) bool { return strings.HasPrefix(got, prefix) }) {
 			t.Errorf("%s at %d:%d maps to %q, want text starting %q", name, line, col, got, want[name])
 		}
 		found[name]++

@@ -1081,9 +1081,6 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				}
 			}
 		case syntax.TuplePattern:
-			if !arrayRoot && !tupleRoot {
-				e.refuseMatchAt(pattern.Span, "tuple subpatterns")
-			}
 			for i := range pattern.Elements {
 				check(&pattern.Elements[i], false)
 			}

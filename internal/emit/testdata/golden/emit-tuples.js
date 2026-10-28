@@ -2,13 +2,31 @@ import { Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.j
 
 export const step = (cell, move) => {
   const $v0 = [cell, move];
-  if ($v0[0] === "Empty" && $v0[1] === "Press") {
-    return "Filled";
-  } else if ($v0[0] === "Filled" && $v0[1] === "Release") {
-    return "Empty";
-  } else {
-    const $cell2 = $v0[0];
-    return $cell2;
+  switch ($v0[0]) {
+    case "Empty": {
+      switch ($v0[1]) {
+        case "Press": return "Filled";
+        default: {
+          const $cell4 = $v0[0];
+          return $cell4;
+        }
+      }
+      break;
+    }
+    case "Filled": {
+      switch ($v0[1]) {
+        case "Release": return "Empty";
+        default: {
+          const $cell5 = $v0[0];
+          return $cell5;
+        }
+      }
+      break;
+    }
+    default: {
+      const $cell6 = $v0[0];
+      return $cell6;
+    }
   }
 };
 
