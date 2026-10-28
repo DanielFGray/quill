@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: precondition-effect-check-opaque-after-requires-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: needsChecked requires check(b)
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#refinement-decider. A check call typed Effect<…, bool> stays opaque for purity even when a requires clause reads it as bool; a == b and check(a) must not establish check(b).
+
+check : int -> Effect<{}, never, bool>
+check = n -> ok(true)
+
+needsChecked : (n: int) -> int
+  requires check(n)
+needsChecked = n -> n
+
+use : (a: int, b: int) -> Effect<{}, never, int>
+  requires a == b and check(a)
+use = (a, b) -> ok(needsChecked(b))

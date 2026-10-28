@@ -1542,15 +1542,14 @@ func (c *Checker) calleeType(name *syntax.Name) types.Type {
 }
 
 // pureCall reports whether a call is pure: its value has a type other than
-// Effect (design.md#refinement-decider). The type is read after unification, so
-// a selected call and a callee that was an inference variable at the call are
-// judged by what they returned. A result that is still a type variable is
-// opaque: it could be an Effect. A foreign function is pure only under the
-// foreign `pure` marker, which gives its declared result a non-Effect type.
+// Effect (design.md#refinement-decider). The type is the call expression's own
+// type after unification (callTypes / inferPredicateCall), not the callee's
+// declared result alone: a result m<a> or a generic apply(f, x) can be Effect
+// once the arguments are applied, and a declared-only shortcut disagreed with
+// that (council 2026-10-09). A result that is still a type variable is opaque:
+// it could be an Effect. A foreign function is pure only under the foreign
+// `pure` marker, which gives its declared result a non-Effect type.
 func (c *Checker) pureCall(call *syntax.Call) bool {
-	if pure, decided := c.declaredCallPurity(call); decided {
-		return pure
-	}
 	result := c.callResultType(call)
 	if result == nil {
 		return false
@@ -1561,30 +1560,6 @@ func (c *Checker) pureCall(call *syntax.Call) bool {
 	}
 	_, _, _, effectful := types.EffectParts(resolved)
 	return !effectful
-}
-
-// declaredCallPurity answers from a declared function's result type alone when
-// that type is not a bare variable: the argument types cannot turn a type with a
-// fixed head into an effect, so there is no need to instantiate the callee and
-// unify the arguments, which costs a copy of the whole signature per call node.
-func (c *Checker) declaredCallPurity(call *syntax.Call) (pure, decided bool) {
-	name, ok := call.Function.(*syntax.Name)
-	if !ok || c.bindings[name] != 0 {
-		return false, false
-	}
-	if _, constructor := c.constructors[name.Text]; constructor {
-		return false, false
-	}
-	function, ok := c.calleeType(name).(types.Func)
-	if !ok || len(function.Parameters()) != len(call.Arguments) {
-		return false, false
-	}
-	result := function.Result()
-	if _, unresolved := result.(types.Var); unresolved {
-		return false, false
-	}
-	_, _, _, effectful := types.EffectParts(result)
-	return !effectful, true
 }
 
 // callResultType is the type of the call expression, or nil when it has none.
@@ -4656,12 +4631,14 @@ func resultTailChecksItself(expression syntax.Expr) bool {
 func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
 	e := c.inferNode(x, local, expected)
 	if call, ok := x.(*syntax.Call); ok && e != nil {
+		// Record the inferred type before a requires-clause Effect<…, bool> is
+		// read as bool: purity must still see the Effect (design.md#refinement-decider).
+		c.callTypes[call] = e.Info().Type
 		if c.readingPredicate {
 			if _, _, value, effect := types.EffectParts(c.u.Resolve(e.Info().Type)); effect && c.u.Resolve(value) == types.Bool {
 				e.Info().Type = types.Bool
 			}
 		}
-		c.callTypes[call] = e.Info().Type
 		c.addDirectResultFact(call, e, local)
 	}
 	return e
