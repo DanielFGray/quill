@@ -6235,7 +6235,8 @@ func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Typ
 
 // elementRepresentations records the target representation of every constructor
 // node in a pattern. The map uses pattern-node pointers because the emitter needs
-// the exact nested node when it writes a tag test.
+// the exact nested node when it writes a tag test. The same walk records on each
+// typed pattern the run-time tests of its case (syntax.Pattern.Tests).
 func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pattern]types.Representation {
 	var found map[*syntax.Pattern]types.Representation
 	var visit func(*syntax.Pattern)
@@ -6255,6 +6256,11 @@ func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pa
 					visit(node.Fields[i].Pattern)
 				}
 			}
+		case syntax.TypedPattern:
+			// The emitter cannot resolve an alias or a declared type, so the tests of
+			// the case the pattern takes travel with it. A pattern with none was
+			// reported by takeCase.
+			node.Tests, _ = c.u.CaseTests(c.boundUnions(c.expandAliases(node.Type)))
 		case syntax.ArrayPattern, syntax.TuplePattern:
 			for i := range node.Elements {
 				visit(&node.Elements[i])

@@ -528,8 +528,13 @@ type Pattern struct {
 	// Elements are an ArrayPattern's parts in source order: its fixed shapes,
 	// then its RestPattern when it has one.
 	Elements []Pattern
-	// Type is the case type a TypedPattern matches.
+	// Type is the case type a TypedPattern matches, as written.
 	Type types.Type
+	// Tests is the run-time tests that pick out the values of a TypedPattern's
+	// case, the ones Distinct compares (types.Unifier.CaseTests). The checker
+	// fills it after resolving aliases and declared types, which the emitter
+	// cannot do; it is nil on every other pattern.
+	Tests []string
 }
 
 type PatternField struct {

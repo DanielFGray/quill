@@ -1,0 +1,41 @@
+-- quill-regress
+-- id: value-match-typed-declared-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a typed pattern names a declared tagged type, an all-nullary type, and an alias; the checker records each one's run-time tests on the pattern and the emitter dispatches by them, telling two tagged types apart by _tag (design.md#union-narrowing). internal/emit TestDataProgramsRunUnderNode runs this file under node.
+type Shape = Circle { r: int } | Square { side: int }
+type Mood = Happy { why: string } | Sad
+type Color = Red | Green
+alias Id = int
+
+shape : (Shape | Mood) -> string = v -> match v {
+  s : Shape -> "shape",
+  m : Mood -> "mood"
+}
+tint : (Color | Shape) -> string = v -> match v {
+  c : Color -> "color",
+  s : Shape -> "shape"
+}
+ident : (Id | string) -> string = v -> match v {
+  i : Id -> "id",
+  s : string -> s
+}
+mixed : (Color | Shape | Id) -> int = v -> match v {
+  c : Color -> 1,
+  s : Shape -> 2,
+  i : Id -> i
+}
+
+main = ok({
+  circle: shape(Circle { r: 1 }),
+  happy: shape(Happy { why: "x" }),
+  red: tint(Red),
+  square: tint(Square { side: 2 }),
+  id: ident(5),
+  text: ident("t"),
+  mixedColor: mixed(Green),
+  mixedShape: mixed(Circle { r: 3 }),
+  mixedId: mixed(9)
+})

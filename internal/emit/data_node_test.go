@@ -57,6 +57,12 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 			want:   `{"root":2,"field":3,"element":4,"tuple":5,"closed":6}`,
 		},
 		{
+			name:   "value-match-typed-declared-accepted",
+			source: "../../regress/value-match-typed-declared-accepted.quill",
+			driver: resultDriver,
+			want:   `{"circle":"shape","happy":"mood","id":"id","mixedColor":1,"mixedId":9,"mixedShape":2,"red":"color","square":"shape","text":"t"}`,
+		},
+		{
 			name:   "value-match-format-accepted",
 			source: "../../regress/value-match-format-accepted.quill",
 			driver: resultDriver,

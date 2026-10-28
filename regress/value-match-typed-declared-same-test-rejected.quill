@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-match-typed-declared-same-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Color and Mood are both a string at run time, so no test tells them apart as cases of one union
+-- feature: value-unions
+-- role: must-reject
+-- note: two declared all-nullary types share the string test, so a typed pattern could not pick one of them (design.md#value-unions).
+type Color = Red | Green
+type Mood = Happy | Sad
+f : (Color | Mood) -> int = v -> match v { c : Color -> 1, m : Mood -> 2 }

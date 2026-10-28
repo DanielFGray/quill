@@ -2,6 +2,7 @@ package emit
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1237,25 +1238,87 @@ func (e *emitter) patternKind(row constructorRow, pattern *syntax.Pattern) value
 	return e.typedPatternKind(pattern)
 }
 
-// typedPatternKind is the kind of value a typed pattern takes out of a union. A
-// declared type's tests (its constructor set, or "its values are strings") are
-// not in the checked program, so a typed pattern names a primitive or an Array.
+// typedPatternKind is the kind of value a typed pattern takes out of a union,
+// read from the run-time tests the checker recorded on the pattern
+// (syntax.Pattern.Tests), which already resolve aliases and declared types.
 func (e *emitter) typedPatternKind(pattern *syntax.Pattern) valueKind {
-	switch {
-	case types.Equal(pattern.Type, types.Int), types.Equal(pattern.Type, types.Float):
-		return kindNumber
-	case types.Equal(pattern.Type, types.String):
-		return kindString
-	case types.Equal(pattern.Type, types.Bool):
-		return kindBoolean
+	if len(pattern.Tests) == 0 {
+		panic("emit: a typed pattern reached the emitter without the checker's run-time tests")
 	}
-	// The parser reads a written type by name, before the checker resolves it, so
-	// the Array constructor here is not yet types.Array.
-	if written, ok := pattern.Type.(types.Apply); ok && written.Con.Name == types.Array.Name && len(written.Args) == 1 {
+	switch test := pattern.Tests[0]; {
+	case test == types.NumberTest:
+		return kindNumber
+	case test == types.StringTest:
+		return kindString
+	case test == types.BooleanTest:
+		return kindBoolean
+	case test == types.ArrayTest:
 		return kindArray
 	}
-	e.refuseMatchAt(pattern.Span, "a typed pattern lowers only int, float, string, bool and Array; the run-time test of %s is not in the checked program", types.Print(pattern.Type))
 	return kindObject
+}
+
+// typedTags is the _tag values a typed pattern of a tagged declared type
+// matches, and nil for every other pattern.
+func typedTags(pattern *syntax.Pattern) []string {
+	if !isTypedPattern(pattern) {
+		return nil
+	}
+	var tags []string
+	for _, test := range pattern.Tests {
+		if tag, ok := strings.CutPrefix(test, types.TaggedPrefix); ok {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+// buildTaggedObjects tells the typed patterns of the object kind apart by tag:
+// two tagged types in one union are both objects, and only their _tag differs.
+// A group holds the rows of one typed pattern's tag set, with every row that
+// does not test a tag set itself, in source order so the first matching arm
+// still wins.
+func (e *emitter) buildTaggedObjects(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+	column := columns[columnIndex]
+	var groups [][]string
+	for _, row := range rows {
+		tags := typedTags(row.patterns[columnIndex])
+		if tags != nil && !slices.ContainsFunc(groups, func(g []string) bool { return slices.Equal(g, tags) }) {
+			groups = append(groups, tags)
+		}
+	}
+	cases := make([]testCase, 0, len(groups))
+	for _, group := range groups {
+		var groupRows []constructorRow
+		for _, row := range rows {
+			pattern := row.patterns[columnIndex]
+			if tags := typedTags(pattern); tags != nil {
+				if !slices.Equal(tags, group) {
+					continue
+				}
+				patterns := append([]*syntax.Pattern(nil), row.patterns...)
+				patterns[columnIndex] = &syntax.Pattern{Kind: syntax.WildcardPattern, Span: pattern.Span}
+				row = rowWithPatterns(row, patterns)
+			}
+			groupRows = append(groupRows, row)
+		}
+		tests := make([]string, len(group))
+		for i, tag := range group {
+			tests[i] = column.target + "._tag === " + strconv.Quote(tag)
+		}
+		cases = append(cases, testCase{test: strings.Join(tests, " || "), body: e.buildConstructorMatrix(groupRows, columns)})
+	}
+	var otherRows []constructorRow
+	for _, row := range rows {
+		if typedTags(row.patterns[columnIndex]) == nil {
+			otherRows = append(otherRows, row)
+		}
+	}
+	if len(otherRows) == 0 {
+		cases[len(cases)-1].test = ""
+		return testSwitch{cases: cases, other: constructorFailure{}}
+	}
+	return testSwitch{cases: cases, other: e.buildConstructorMatrix(otherRows, columns)}
 }
 
 // columnKinds lists the kinds of value a column's refutable patterns match, in
@@ -1290,12 +1353,15 @@ func (e *emitter) buildKindMatrix(rows []constructorRow, columns []constructorCo
 	cases := make([]testCase, 0, len(kinds))
 	for _, kind := range kinds {
 		var kindRows []constructorRow
+		tagged := false
 		for _, row := range rows {
 			pattern := row.patterns[columnIndex]
 			switch {
 			case constructorPatternIrrefutable(pattern):
 			case e.patternKind(row, pattern) != kind:
 				continue
+			case typedTags(pattern) != nil:
+				tagged = true
 			case pattern.Kind == syntax.TypedPattern:
 				patterns := append([]*syntax.Pattern(nil), row.patterns...)
 				patterns[columnIndex] = &syntax.Pattern{Kind: syntax.WildcardPattern, Span: pattern.Span}
@@ -1303,7 +1369,13 @@ func (e *emitter) buildKindMatrix(rows []constructorRow, columns []constructorCo
 			}
 			kindRows = append(kindRows, row)
 		}
-		cases = append(cases, testCase{test: kind.test(column.target), body: e.buildConstructorMatrix(kindRows, columns)})
+		body := constructorNode(nil)
+		if tagged {
+			body = e.buildTaggedObjects(kindRows, columns, columnIndex)
+		} else {
+			body = e.buildConstructorMatrix(kindRows, columns)
+		}
+		cases = append(cases, testCase{test: kind.test(column.target), body: body})
 	}
 	var otherRows []constructorRow
 	for _, row := range rows {

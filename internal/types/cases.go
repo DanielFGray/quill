@@ -25,7 +25,7 @@ func (u *Unifier) DeclareCases(con Con, tests []string) {
 func TaggedTests(constructors []string) []string {
 	tests := make([]string, len(constructors))
 	for i, name := range constructors {
-		tests[i] = "tagged " + name
+		tests[i] = TaggedPrefix + name
 	}
 	return tests
 }
@@ -33,6 +33,16 @@ func TaggedTests(constructors []string) []string {
 // StringTest is the test of a value that is a string at run time: a string, or
 // a value of a type whose constructors are all nullary.
 const StringTest = "a string"
+
+// The tests of the other primitive cases and of an Array. A tagged type's tests
+// are TaggedTests, each starting with TaggedPrefix.
+const (
+	NumberTest  = "a number"
+	BooleanTest = "a boolean"
+	ArrayTest   = "an array"
+	// TaggedPrefix starts the test of one constructor's _tag.
+	TaggedPrefix = "tagged "
+)
 
 // CaseTests is the run-time tests that pick out a value of t as a union case,
 // and false when no test does: a function, a record, a type variable, or a
@@ -42,17 +52,17 @@ func (u *Unifier) CaseTests(t Type) ([]string, bool) {
 	case Primitive:
 		switch t {
 		case Int, Float:
-			return []string{"a number"}, true
+			return []string{NumberTest}, true
 		case String:
 			return []string{StringTest}, true
 		case Bool:
-			return []string{"a boolean"}, true
+			return []string{BooleanTest}, true
 		}
 	case Refined:
 		return u.CaseTests(t.Base)
 	case Apply:
 		if _, ok := ArrayElement(t); ok {
-			return []string{"an array"}, true
+			return []string{ArrayTest}, true
 		}
 		tests := u.cases[declaredType{t.Con.Module, t.Con.Name}]
 		return tests, len(tests) > 0
