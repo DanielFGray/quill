@@ -2304,18 +2304,24 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 }
 
 func (e *emitter) construct(n *checker.Construct, stmts *[]string) string {
-	if len(n.Fields) == 0 {
-		return constructorValue(n.Constructor, n.Representation)
-	}
 	fields := make([]string, len(n.Fields))
 	for i, field := range n.Fields {
 		fields[i] = field.Label + ": " + e.fieldValue(field.Value, n.Fields, stmts)
 	}
-	if n.Representation == checker.PlainObject {
+	return constructLiteral(n.Constructor, n.Representation, fields)
+}
+
+// constructLiteral is a constructor value in the target, given each field as
+// `label: value` text in declaration order. A checked build's requires clause
+// renders its constructors here too, so a representation is written once.
+func constructLiteral(name string, representation types.Representation, fields []string) string {
+	if len(fields) == 0 {
+		return constructorValue(name, representation)
+	}
+	if representation == types.PlainObject {
 		return "{ " + strings.Join(fields, ", ") + " }"
 	}
-	inline := "{ _tag: " + strconv.Quote(n.Constructor) + ", " + strings.Join(fields, ", ") + " }"
-	return inline
+	return "{ _tag: " + strconv.Quote(name) + ", " + strings.Join(fields, ", ") + " }"
 }
 
 // fieldValue emits one field of a record or constructor literal. Source
@@ -2377,11 +2383,11 @@ func containsEffectValue(x checker.Expr) bool {
 	return found
 }
 
-func constructorValue(name string, representation checker.Representation) string {
-	if representation == checker.StringLiteral {
+func constructorValue(name string, representation types.Representation) string {
+	if representation == types.StringLiteral {
 		return strconv.Quote(name)
 	}
-	if representation == checker.PlainObject {
+	if representation == types.PlainObject {
 		return "{}"
 	}
 	return "{ _tag: " + strconv.Quote(name) + " }"
@@ -2589,7 +2595,7 @@ func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
 func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix string) string {
 	var b strings.Builder
 	target := scrutinee
-	if n.Representation == checker.PlainObject {
+	if n.Representation == types.PlainObject {
 		if _, simple := n.Value.(*checker.Name); !simple {
 			target = e.temp("v")
 			b.WriteString("const " + target + " = " + scrutinee + ";\n")
@@ -2625,7 +2631,7 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 }
 
 func switchHead(n *checker.Match, target string) string {
-	if n.Representation == checker.StringLiteral {
+	if n.Representation == types.StringLiteral {
 		return "switch (" + target + ") {"
 	}
 	return "switch (" + target + "._tag) {"
@@ -2931,7 +2937,7 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 	if e.locals[n.Text] {
 		return e.applyNameDictionaries(e.localName(n.Text), n.Info().Dictionaries, n.Info().Type)
 	}
-	if n.Representation != checker.NotData && !isFunc(n.Info().Type) {
+	if n.Representation != types.NotData && !isFunc(n.Info().Type) {
 		return constructorValue(n.Text, n.Representation), precPostfix
 	}
 	if binding, isForeign := e.foreignMember(n.Text); isForeign {

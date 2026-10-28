@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: requires-disequality-nullary-constructor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: needSome requires None != None, which is not known here
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#refinement-decider. None is not distinct from None.
+
+type Opt = None | Some { value: int }
+
+needSome : (o: Opt) -> int
+  requires o != None
+needSome = o -> 1
+
+useNone : int
+useNone = needSome(None)

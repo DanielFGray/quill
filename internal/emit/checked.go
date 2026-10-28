@@ -93,23 +93,10 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		if p.Constructor == "" {
 			return "{ " + strings.Join(fields, ", ") + " }", precPostfix
 		}
-		switch p.Representation {
-		case "tagged":
-			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.TaggedObject), precPostfix
-			}
-			return "{ _tag: " + strconv.Quote(p.Constructor) + ", " + strings.Join(fields, ", ") + " }", precPostfix
-		case "plain":
-			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.PlainObject), precPostfix
-			}
-			return "{ " + strings.Join(fields, ", ") + " }", precPostfix
-		case "string":
-			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.StringLiteral), precPostfix
-			}
+		if p.Representation == types.NotData || p.Representation == types.StringLiteral && len(fields) > 0 {
+			refuse("checked build: %s requires contains constructor %s, whose resolved representation cannot render its fields", function, p.Constructor)
 		}
-		refuse("checked build: %s requires contains constructor %s, whose resolved representation cannot render its fields", function, p.Constructor)
+		return constructLiteral(p.Constructor, p.Representation, fields), precPostfix
 	case types.PredUnary:
 		switch p.Op {
 		case "not":

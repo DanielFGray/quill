@@ -1,6 +1,9 @@
 package checker
 
-import "quill/internal/syntax"
+import (
+	"quill/internal/syntax"
+	"quill/internal/types"
+)
 
 // Lexical scope for resolving references to group members.
 //
@@ -421,11 +424,11 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 // pattern tree to its renamed copy. Renaming changes binding names, never
 // shape, so the two trees walk in lockstep; copying the patterns without
 // rekeying would silently drop every entry and miscompile tag tests.
-func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]Representation) map[*syntax.Pattern]Representation {
+func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
 	if len(repr) == 0 {
 		return repr
 	}
-	out := make(map[*syntax.Pattern]Representation, len(repr))
+	out := make(map[*syntax.Pattern]types.Representation, len(repr))
 	var walk func(old, new *syntax.Pattern)
 	walk = func(old, new *syntax.Pattern) {
 		if r, ok := repr[old]; ok {

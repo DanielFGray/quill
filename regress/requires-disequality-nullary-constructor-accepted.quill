@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: requires-disequality-nullary-constructor-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#refinement-decider. A nullary constructor in a requires clause is a constructor value; Some { value: 1 } differs from it by shape.
+
+type Opt = None | Some { value: int }
+
+needSome : (o: Opt) -> int
+  requires o != None
+needSome = o -> 1
+
+useSome : int
+useSome = needSome(Some { value: 1 })

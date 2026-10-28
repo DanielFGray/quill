@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // A type's representation is decided once for the whole declaration, so a module that
@@ -34,13 +35,13 @@ pick = c -> match c { Dim -> 0, Lit -> 1 }
 	for _, b := range programs["app.quill"].Bindings {
 		values[b.Name] = b.Value
 	}
-	want := map[string]Representation{"red": StringLiteral, "nothing": TaggedObject}
+	want := map[string]types.Representation{"red": types.StringLiteral, "nothing": types.TaggedObject}
 	for name, repr := range want {
 		if got := values[name].(*Name).Representation; got != repr {
 			t.Errorf("%s: representation %v, want %v", name, got, repr)
 		}
 	}
-	for name, repr := range map[string]Representation{"just": TaggedObject, "clash": TaggedObject, "pair": PlainObject} {
+	for name, repr := range map[string]types.Representation{"just": types.TaggedObject, "clash": types.TaggedObject, "pair": types.PlainObject} {
 		if got := values[name].(*Construct).Representation; got != repr {
 			t.Errorf("%s: representation %v, want %v", name, got, repr)
 		}
@@ -54,8 +55,8 @@ pick = c -> match c { Dim -> 0, Lit -> 1 }
 			t.Errorf("%s: fields %v, want declaration order %v", name, got, order)
 		}
 	}
-	if got := values["pick"].(*Lambda).Body.(*Match).Representation; got != StringLiteral {
-		t.Errorf("match on Tone: representation %v, want StringLiteral", got)
+	if got := values["pick"].(*Lambda).Body.(*Match).Representation; got != types.StringLiteral {
+		t.Errorf("match on Tone: representation %v, want types.StringLiteral", got)
 	}
 }
 
@@ -75,7 +76,7 @@ read = point.x
 	for _, binding := range programs["record-app.quill"].Bindings {
 		bindings[binding.Name] = binding.Value
 	}
-	if got := bindings["point"].(*Construct).Representation; got != PlainObject {
-		t.Fatalf("imported V4 representation = %v, want PlainObject", got)
+	if got := bindings["point"].(*Construct).Representation; got != types.PlainObject {
+		t.Fatalf("imported V4 representation = %v, want types.PlainObject", got)
 	}
 }

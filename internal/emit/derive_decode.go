@@ -333,7 +333,7 @@ func indexPath(path, index string) string {
 func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation, name string) {
 	refuseGenericDerivation(implementation)
 	var body decoding
-	if implementation.Derived.Representation == checker.StringLiteral {
+	if implementation.Derived.Representation == types.StringLiteral {
 		body = enumerationDecoding(implementation.Derived.Shape)
 	} else {
 		visitor := decoder{fresh: e.fresh, dictionary: func(t types.Type) string {

@@ -21,7 +21,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"quill/internal/syntax"
 )
@@ -1885,12 +1884,6 @@ func (c *congruence) termsDistinct(a, b cterm, visiting map[[2]int]bool) bool {
 			// Two spellings of one string may differ in escapes only.
 			return a.value != b.value && !strings.Contains(a.value, `\`) && !strings.Contains(b.value, `\`)
 		}
-	case isConstructorName(a) && isConstructorName(b):
-		return a.text != b.text
-	case isConstructorName(a) && b.kind == ctConstruct:
-		return a.text != b.text
-	case a.kind == ctConstruct && isConstructorName(b):
-		return a.text != b.text
 	case a.kind == ctConstruct && b.kind == ctConstruct:
 		if a.text != b.text {
 			return true
@@ -1908,10 +1901,4 @@ func (c *congruence) termsDistinct(a, b cterm, visiting map[[2]int]bool) bool {
 		}
 	}
 	return false
-}
-
-// isConstructorName reports whether t is a nullary constructor: a name with no
-// binding whose first letter is upper case.
-func isConstructorName(t cterm) bool {
-	return t.kind == ctName && t.id == 0 && t.text != "" && unicode.IsUpper([]rune(t.text)[0])
 }

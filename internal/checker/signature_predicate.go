@@ -70,13 +70,8 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 			p.Fields = c.typedPredicateFields(p.Fields, record.Fields)
 		}
 		if construct, ok := tree.(*Construct); ok {
-			p.Representation = predicateRepresentation(construct.Representation)
+			p.Representation = construct.Representation
 			p.Fields = c.typedPredicateFields(p.Fields, construct.Fields)
-		}
-		return p
-	case types.PredName:
-		if construct, ok := tree.(*Construct); ok && len(construct.Fields) == 0 {
-			return types.PredRecord{Constructor: construct.Constructor, Representation: predicateRepresentation(construct.Representation), At: p.At}
 		}
 		return p
 	case types.PredCall:
@@ -87,7 +82,7 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 			for i, field := range construct.Fields {
 				fields[i] = types.PredField{Name: field.Label, Value: c.typedRequires(p.Arguments[i], field.Value)}
 			}
-			return types.PredRecord{Constructor: construct.Constructor, Representation: predicateRepresentation(construct.Representation), Fields: fields, At: p.At}
+			return types.PredRecord{Constructor: construct.Constructor, Representation: construct.Representation, Fields: fields, At: p.At}
 		}
 		if call, ok := tree.(*Call); ok {
 			arguments := slices.Clone(p.Arguments)
@@ -112,19 +107,6 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		return p
 	}
 	return pred
-}
-
-func predicateRepresentation(representation Representation) string {
-	switch representation {
-	case TaggedObject:
-		return "tagged"
-	case PlainObject:
-		return "plain"
-	case StringLiteral:
-		return "string"
-	default:
-		return ""
-	}
 }
 
 // typedPredicateFields is fields with each value typed from the checked field of the

@@ -124,7 +124,7 @@ func (e *emitter) emitDerivedEncode(implementation checker.CheckedImplementation
 	refuseGenericDerivation(implementation)
 	param := e.fresh("value")
 	body := param
-	if implementation.Derived.Representation != checker.StringLiteral {
+	if implementation.Derived.Representation != types.StringLiteral {
 		visitor := encoder{fresh: e.fresh, dictionary: func(t types.Type) string {
 			return e.derivedDictionary(checker.PreludeEncodeDeclID, t)
 		}}

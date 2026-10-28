@@ -60,7 +60,7 @@ func (e *ExprInfo) Info() *ExprInfo { return e }
 type Name struct {
 	ExprInfo
 	Text           string
-	Representation Representation // set when Text names a constructor
+	Representation types.Representation // set when Text names a constructor
 	Declaration    DeclarationID
 	Intrinsic      Intrinsic
 }
@@ -185,7 +185,7 @@ type Construct struct {
 	ExprInfo
 	Constructor    string
 	Fields         []RecordField // declaration order
-	Representation Representation
+	Representation types.Representation
 }
 type Record struct {
 	ExprInfo
@@ -221,8 +221,8 @@ type Match struct {
 	ExprInfo
 	Value Expr
 	Arms  []Arm
-	// Representation is the scrutinee type's; NotData for a Bool or an Effect scrutinee.
-	Representation Representation
+	// Representation is the scrutinee type's; types.NotData for a Bool or an Effect scrutinee.
+	Representation types.Representation
 }
 type Arm struct {
 	Pattern syntax.Pattern
@@ -232,7 +232,7 @@ type Arm struct {
 	// in the target, keyed by its own pattern node. This includes array and tuple
 	// elements and constructors nested in fields. The emitter needs this fact for
 	// tag tests and cannot reconstruct it because it reads no type declarations.
-	ElementRepresentation map[*syntax.Pattern]Representation
+	ElementRepresentation map[*syntax.Pattern]types.Representation
 	Body                  Expr
 }
 type Do struct {
@@ -394,9 +394,9 @@ type CheckedImplementation struct {
 // Derivation is the declared type that a derived implementation's body is written from.
 type Derivation struct {
 	// Representation is how the declared type's values look at run time.
-	Representation Representation
+	Representation types.Representation
 	// Shape is the declared type as types.Describe reads it: the record of its fields
-	// for a PlainObject, and otherwise the row of its constructors.
+	// for a types.PlainObject, and otherwise the row of its constructors.
 	Shape types.Type
 }
 
@@ -433,36 +433,20 @@ type constructor struct {
 	fields map[string]types.Type
 	order  []string // field names in declaration order
 	parent DeclarationID
-	repr   Representation // decided once for the whole declaring type, so an import of one constructor still knows it
+	repr   types.Representation // decided once for the whole declaring type, so an import of one constructor still knows it
 }
 
-// Representation is how a constructor's values look in the target. It is a fact about the
-// declared type, never about one constructor: every value of one type shares it.
-type Representation int
-
-const (
-	// NotData marks a node that is not a constructor value.
-	NotData Representation = iota
-	// TaggedObject is a flat object { _tag, ...fields }: any type with a field-carrying
-	// constructor, and every error declaration.
-	TaggedObject
-	// StringLiteral is the constructor's name as a string: a type whose constructors are all
-	// nullary (design.md#string-literal-unions).
-	StringLiteral
-	PlainObject
-)
-
 // typeRepresentation answers the representation of a declared type.
-func typeRepresentation(d *syntax.TypeDecl) Representation {
+func typeRepresentation(d *syntax.TypeDecl) types.Representation {
 	if len(d.Constructors) == 1 {
-		return PlainObject
+		return types.PlainObject
 	}
 	for _, ctor := range d.Constructors {
 		if len(ctor.Fields) > 0 {
-			return TaggedObject
+			return types.TaggedObject
 		}
 	}
-	return StringLiteral
+	return types.StringLiteral
 }
 
 func fieldOrder(fields []syntax.TypeField) []string {
@@ -2712,7 +2696,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}
-			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.identities[d.Name], repr: TaggedObject}
+			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.identities[d.Name], repr: types.TaggedObject}
 			c.env[d.Name] = errType
 			c.unionMembers[c.identities[d.Name]] = []string{d.Name}
 		}
@@ -5909,7 +5893,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
 		result = types.EffectOf(types.Record(c.composeRows(n.Span, append(reqRows, r))), c.composeRows(n.Span, append(errRows, residual)), result)
 	}
-	var representation Representation
+	var representation types.Representation
 	if !isEffect {
 		for _, arm := range n.Arms {
 			if con, ok := c.constructors[constructorNameOf(arm.Pattern)]; ok {
@@ -6298,8 +6282,8 @@ func (c *Checker) bindFields(pattern syntax.Pattern, fields map[string]types.Typ
 // elementRepresentations records the target representation of every constructor
 // node in a pattern. The map uses pattern-node pointers because the emitter needs
 // the exact nested node when it writes a tag test.
-func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pattern]Representation {
-	var found map[*syntax.Pattern]Representation
+func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pattern]types.Representation {
+	var found map[*syntax.Pattern]types.Representation
 	var visit func(*syntax.Pattern)
 	visit = func(node *syntax.Pattern) {
 		switch node.Kind {
@@ -6307,7 +6291,7 @@ func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pa
 			if node.Name != "true" && node.Name != "false" {
 				if constructor, known := c.constructors[node.Name]; known {
 					if found == nil {
-						found = map[*syntax.Pattern]Representation{}
+						found = map[*syntax.Pattern]types.Representation{}
 					}
 					found[node] = constructor.repr
 				}

@@ -1267,6 +1267,11 @@ func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateEx
 	at := predicateSpan(expr.Info().Span)
 	switch n := expr.(type) {
 	case *Name:
+		// A bare upper-case name is a nullary constructor. A module qualifier or a
+		// callee is read by predicateHead, which keeps the name.
+		if n.Kind == UpperName {
+			return types.PredRecord{Constructor: n.Text, At: at}, true
+		}
 		return types.PredName{Name: n.Text, At: at}, true
 	case *Literal:
 		if n.Kind == IntLit {
@@ -1296,7 +1301,7 @@ func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateEx
 			return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right, At: at}, true
 		}
 	case *Select:
-		value, ok := PredicateFromExprWhere(n.Value, pure)
+		value, ok := predicateHead(n.Value, pure)
 		if ok {
 			return types.PredSelect{Value: value, Field: n.Field, At: at}, true
 		}
@@ -1304,7 +1309,7 @@ func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateEx
 		if pure != nil && !pure(n) {
 			return nil, false
 		}
-		function, ok := PredicateFromExprWhere(n.Function, pure)
+		function, ok := predicateHead(n.Function, pure)
 		if !ok {
 			return nil, false
 		}
@@ -1350,6 +1355,15 @@ func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateEx
 		return types.PredArray{Elements: elements, At: at}, true
 	}
 	return nil, false
+}
+
+// predicateHead converts the base of a member read or the callee of a call: a name
+// there is a module, a function or a constructor being applied, never a value.
+func predicateHead(expr Expr, pure func(*Call) bool) (types.PredicateExpr, bool) {
+	if name, ok := expr.(*Name); ok {
+		return types.PredName{Name: name.Text, At: predicateSpan(name.Span)}, true
+	}
+	return PredicateFromExprWhere(expr, pure)
 }
 
 func predicateFields(fields []PayloadField, pure func(*Call) bool) ([]types.PredField, bool) {

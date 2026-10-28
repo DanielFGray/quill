@@ -26,7 +26,7 @@ func (c *Checker) derivesProtocol(implementation *syntax.ImplementDecl) bool {
 // the implementation's context names.
 func (c *Checker) derivedShape(d *syntax.TypeDecl) *Derivation {
 	representation := typeRepresentation(d)
-	if representation == PlainObject {
+	if representation == types.PlainObject {
 		return &Derivation{Representation: representation, Shape: types.Record(types.Row(c.constructorEntries(d.Constructors[0].Name)...))}
 	}
 	var row types.Type = types.RowEmpty{}

@@ -244,10 +244,10 @@ type PredBool struct {
 type PredRecord struct {
 	Constructor string
 	Fields      []PredField
-	// Representation is "tagged", "plain", or "string" when the checker has
-	// resolved the constructor; it is empty for an anonymous record or an
-	// unresolved source predicate.
-	Representation string
+	// Representation is how the constructor's values look once the checker has
+	// resolved it; it is NotData for an anonymous record or an unresolved source
+	// predicate.
+	Representation Representation
 	At             Span
 }
 type PredField struct {
@@ -1126,3 +1126,19 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 	}
 	return false
 }
+
+// Representation is how a constructor's values look in the target. It is a fact about the
+// declared type, never about one constructor: every value of one type shares it.
+type Representation int
+
+const (
+	// NotData marks a node that is not a constructor value.
+	NotData Representation = iota
+	// TaggedObject is a flat object { _tag, ...fields }: any type with a field-carrying
+	// constructor, and every error declaration.
+	TaggedObject
+	// StringLiteral is the constructor's name as a string: a type whose constructors are all
+	// nullary (design.md#string-literal-unions).
+	StringLiteral
+	PlainObject
+)

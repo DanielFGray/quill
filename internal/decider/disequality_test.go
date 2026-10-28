@@ -137,7 +137,7 @@ func TestDistinctShapesEntailDisequality(t *testing.T) {
 		"[1, 2] != [1]",
 		"[1] != [2]",
 		"[x, 1] != [x, 2]",
-		"None != Some { value: 1 }",
+		"Pair { a: 1, b: 2 } != Pair { a: 1, b: 3 }",
 		"Wrap { value: 1 } != Wrap { value: 0 }",
 		"not ([1] == [])",
 		"{ a: 1 } != { a: 2 }",

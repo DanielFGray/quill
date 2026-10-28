@@ -5,6 +5,7 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // A Quill binding name that is a JavaScript reserved word reaches the emitted
@@ -329,11 +330,11 @@ func renameBindings(env *renameEnv, names []string, reserved map[string]bool, fr
 // remapRepresentations rekeys a per-pattern representation map from an old
 // pattern tree to its renamed copy. Renaming changes binding names, never shape,
 // so the two trees walk in lockstep.
-func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]checker.Representation) map[*syntax.Pattern]checker.Representation {
+func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
 	if len(repr) == 0 {
 		return repr
 	}
-	out := make(map[*syntax.Pattern]checker.Representation, len(repr))
+	out := make(map[*syntax.Pattern]types.Representation, len(repr))
 	var walk func(old, new *syntax.Pattern)
 	walk = func(old, new *syntax.Pattern) {
 		if r, ok := repr[old]; ok {

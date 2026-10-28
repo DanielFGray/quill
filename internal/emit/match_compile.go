@@ -22,7 +22,7 @@ type constructorRow struct {
 
 type constructorColumn struct {
 	target         string
-	representation checker.Representation
+	representation types.Representation
 	arrayOffset    arrayOffset
 }
 
@@ -150,7 +150,7 @@ func buildConstructorTree(match *checker.Match, target string, offset arrayOffse
 
 type expandedPattern struct {
 	pattern         *syntax.Pattern
-	representations map[*syntax.Pattern]checker.Representation
+	representations map[*syntax.Pattern]types.Representation
 }
 
 func expandConstructorRow(row constructorRow) []constructorRow {
@@ -163,7 +163,7 @@ func expandConstructorRow(row constructorRow) []constructorRow {
 		arm := row.arm
 		arm.Pattern = *alternative.pattern
 		if len(alternative.representations) > 0 {
-			arm.ElementRepresentation = make(map[*syntax.Pattern]checker.Representation, len(arm.ElementRepresentation)+len(alternative.representations))
+			arm.ElementRepresentation = make(map[*syntax.Pattern]types.Representation, len(arm.ElementRepresentation)+len(alternative.representations))
 			for pattern, representation := range row.arm.ElementRepresentation {
 				arm.ElementRepresentation[pattern] = representation
 			}
@@ -181,7 +181,7 @@ func expandConstructorRow(row constructorRow) []constructorRow {
 	return rows
 }
 
-func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syntax.Pattern]checker.Representation) []expandedPattern {
+func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syntax.Pattern]types.Representation) []expandedPattern {
 	if pattern.Kind == syntax.OrPattern {
 		var alternatives []expandedPattern
 		for i := range pattern.Alternatives {
@@ -192,7 +192,7 @@ func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syn
 	clone := *pattern
 	clone.Fields = append([]syntax.PatternField(nil), pattern.Fields...)
 	clone.Elements = append([]syntax.Pattern(nil), pattern.Elements...)
-	base := expandedPattern{pattern: &clone, representations: make(map[*syntax.Pattern]checker.Representation)}
+	base := expandedPattern{pattern: &clone, representations: make(map[*syntax.Pattern]types.Representation)}
 	if representation, ok := representations[pattern]; ok {
 		base.representations[&clone] = representation
 	}
@@ -240,8 +240,8 @@ func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syn
 	return results
 }
 
-func mergePatternRepresentations(left, right map[*syntax.Pattern]checker.Representation) map[*syntax.Pattern]checker.Representation {
-	merged := make(map[*syntax.Pattern]checker.Representation, len(left)+len(right))
+func mergePatternRepresentations(left, right map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
+	merged := make(map[*syntax.Pattern]types.Representation, len(left)+len(right))
 	for pattern, representation := range left {
 		merged[pattern] = representation
 	}
@@ -319,7 +319,7 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	}
 
 	cases := constructorCases(rows, columnIndex)
-	plain := columns[columnIndex].representation == checker.PlainObject
+	plain := columns[columnIndex].representation == types.PlainObject
 	if plain && len(cases) != 1 {
 		panic("emit: plain-object constructor column has multiple constructors")
 	}
@@ -559,7 +559,7 @@ func buildTupleMatrix(rows []constructorRow, columns []constructorColumn, column
 	return buildConstructorMatrix(specialized, spliceConstructorColumns(columns, columnIndex, fieldColumns))
 }
 
-func arrayElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) checker.Representation {
+func arrayElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) types.Representation {
 	for _, row := range rows {
 		pattern := row.patterns[columnIndex]
 		if !isArrayPattern(pattern) || elementIndex >= len(pattern.Elements) || pattern.Elements[elementIndex].Kind == syntax.RestPattern {
@@ -569,10 +569,10 @@ func arrayElementRepresentation(rows []constructorRow, columnIndex, elementIndex
 			return representation
 		}
 	}
-	return checker.NotData
+	return types.NotData
 }
 
-func tupleElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) checker.Representation {
+func tupleElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) types.Representation {
 	for _, row := range rows {
 		pattern := row.patterns[columnIndex]
 		if !isTuplePattern(pattern) || elementIndex >= len(pattern.Elements) {
@@ -582,7 +582,7 @@ func tupleElementRepresentation(rows []constructorRow, columnIndex, elementIndex
 			return representation
 		}
 	}
-	return checker.NotData
+	return types.NotData
 }
 
 func rowWithPatterns(row constructorRow, patterns []*syntax.Pattern) constructorRow {
@@ -667,7 +667,7 @@ func constructorCases(rows []constructorRow, columnIndex int) []constructorCase 
 	return cases
 }
 
-func constructorFieldRepresentation(rows []constructorRow, columnIndex int, constructor, field string) checker.Representation {
+func constructorFieldRepresentation(rows []constructorRow, columnIndex int, constructor, field string) types.Representation {
 	for _, row := range rows {
 		pattern := row.patterns[columnIndex]
 		if !isConstructorPattern(pattern) || pattern.Name != constructor {
@@ -678,7 +678,7 @@ func constructorFieldRepresentation(rows []constructorRow, columnIndex int, cons
 				continue
 			}
 			if patternField.Pattern.Name == "true" || patternField.Pattern.Name == "false" {
-				return checker.NotData
+				return types.NotData
 			}
 			representation, ok := row.arm.ElementRepresentation[patternField.Pattern]
 			if !ok {
@@ -687,7 +687,7 @@ func constructorFieldRepresentation(rows []constructorRow, columnIndex int, cons
 			return representation
 		}
 	}
-	return checker.NotData
+	return types.NotData
 }
 
 func specializeConstructorRows(rows []constructorRow, columnIndex int, constructor string, fields []string) []constructorRow {
@@ -798,7 +798,7 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 			return e.emitConstructorTreeStmts(current.cases[0].body, loop, depth)
 		}
 		target := current.column.target
-		if current.column.representation != checker.StringLiteral && current.column.representation != checker.NotData {
+		if current.column.representation != types.StringLiteral && current.column.representation != types.NotData {
 			target += "._tag"
 		}
 		out := []string{indent + "switch (" + target + ") {"}
@@ -960,7 +960,7 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) (st
 		for i := len(current.cases) - 1; i >= 0; i-- {
 			c := current.cases[i]
 			target := current.column.target
-			if current.column.representation != checker.StringLiteral && current.column.representation != checker.NotData {
+			if current.column.representation != types.StringLiteral && current.column.representation != types.NotData {
 				target += "._tag"
 			}
 			literal := strconv.Quote(c.name)

@@ -1,6 +1,10 @@
 package checker
 
-import "testing"
+import (
+	"testing"
+
+	"quill/internal/types"
+)
 
 func TestMatchPatternCoverageAcrossForms(t *testing.T) {
 	tests := []struct {
@@ -67,11 +71,11 @@ value = match PatternFactBoxValue { item: PatternFactYes { value: 7 } } {
 	arm := match.Arms[0]
 	root := &match.Arms[0].Pattern
 	nested := arm.Pattern.Fields[0].Pattern
-	if got := arm.ElementRepresentation[root]; got != PlainObject {
-		t.Fatalf("outer constructor representation = %v, want PlainObject", got)
+	if got := arm.ElementRepresentation[root]; got != types.PlainObject {
+		t.Fatalf("outer constructor representation = %v, want types.PlainObject", got)
 	}
-	if got, ok := arm.ElementRepresentation[nested]; !ok || got != TaggedObject {
-		t.Fatalf("nested constructor representation = %v, present %v; want TaggedObject", got, ok)
+	if got, ok := arm.ElementRepresentation[nested]; !ok || got != types.TaggedObject {
+		t.Fatalf("nested constructor representation = %v, present %v; want types.TaggedObject", got, ok)
 	}
 }
 
@@ -124,8 +128,8 @@ value = match Left { value: 7 } { Left { value: x } | Right { other: x } -> x }
 	if match == nil {
 		t.Fatal("checked value binding does not contain a match")
 	}
-	if match.Representation != TaggedObject {
-		t.Fatalf("or-pattern scrutinee representation = %v, want TaggedObject", match.Representation)
+	if match.Representation != types.TaggedObject {
+		t.Fatalf("or-pattern scrutinee representation = %v, want types.TaggedObject", match.Representation)
 	}
 }
 
