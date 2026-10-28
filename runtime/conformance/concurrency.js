@@ -86,8 +86,13 @@ function listOrRaceCombinator(ctx, node, arg, build) {
   }
 }
 
+// buildEffects builds the effects of a list or of a record. A record keeps each
+// label as an own field, so the record reaches All the way a Quill record does.
 function buildEffects(ctx, nodes, build) {
-  return nodes.map((effect) => build(ctx, effect, null));
+  if (Array.isArray(nodes)) {
+    return nodes.map((effect) => build(ctx, effect, null));
+  }
+  return Object.fromEntries(Object.entries(nodes).map(([label, effect]) => [label, build(ctx, effect, null)]));
 }
 
 function allResults(node, effects) {

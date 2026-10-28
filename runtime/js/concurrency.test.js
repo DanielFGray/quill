@@ -106,8 +106,10 @@ test('All preserves record labels including reserved names and empty records', a
     user: Succeed(1),
     constructor: Succeed('ok'),
     length: Succeed(true),
+    ['__proto__']: Succeed('proto'),
   })));
-  assert.deepEqual(values, { user: 1, constructor: 'ok', length: true });
+  assert.deepStrictEqual(values, { user: 1, constructor: 'ok', length: true, ['__proto__']: 'proto' });
+  assert.equal(Object.getPrototypeOf(values), Object.prototype);
   assert.deepEqual(value(assert, await Run(All(Sequential, {}))), {});
 });
 

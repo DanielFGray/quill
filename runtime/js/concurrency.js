@@ -56,12 +56,19 @@ function All(concurrency, effects) {
   if (keys.length === 0) {
     return fromProgram(valueProgram({}));
   }
+  // Assigning out.__proto__ sets the prototype and makes no own property, so that
+  // one label is defined as an own data property. Its index is found once per All.
+  const protoIndex = keys.indexOf('__proto__');
   return fromProgram(mapProgram(
     collectValues(concurrency, keys.length, (index) => effects[keys[index]]).program,
     (values) => {
       const out = {};
       for (let index = 0; index < keys.length; index++) {
-        out[keys[index]] = values[index];
+        if (index === protoIndex) {
+          Object.defineProperty(out, '__proto__', { value: values[index], enumerable: true, writable: true, configurable: true });
+        } else {
+          out[keys[index]] = values[index];
+        }
       }
       return out;
     },
