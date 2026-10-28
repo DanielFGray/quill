@@ -53,6 +53,13 @@ func (id DeclarationID) String() string {
 	return strconv.Quote(id.Module) + ":" + strconv.Quote(id.Name)
 }
 
+// rigidParamName is the unifier name of a declared type or alias parameter. The
+// owner is the declaration's DeclarationID (module and name), so two modules
+// that each declare Box<a> (type or alias) keep distinct rigid variables.
+func rigidParamName(id DeclarationID, param string) string {
+	return "rigid/" + id.String() + "/" + param
+}
+
 func predicateID(predicate types.Predicate) DeclarationID {
 	return DeclarationID{Module: predicate.Module, Name: predicate.Protocol}
 }

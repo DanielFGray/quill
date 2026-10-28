@@ -597,7 +597,7 @@ func (c *Checker) producesProof(declared types.Type) bool {
 						replacements := map[string]types.Type{}
 						for i, param := range shape.params {
 							if i < len(applied.Args) {
-								replacements["rigid/"+shape.identity.Name+"/"+param.Name] = applied.Args[i]
+								replacements[rigidParamName(shape.identity, param.Name)] = applied.Args[i]
 							}
 						}
 						active[key] = true
@@ -654,7 +654,7 @@ func (c *Checker) foreignResultRefinement(member syntax.ForeignMember) (types.Ty
 					replacements := map[string]types.Type{}
 					for i, param := range shape.params {
 						if i < len(value.Args) {
-							replacements["rigid/"+shape.identity.Name+"/"+param.Name] = value.Args[i]
+							replacements[rigidParamName(shape.identity, param.Name)] = value.Args[i]
 						}
 					}
 					active[identity] = true

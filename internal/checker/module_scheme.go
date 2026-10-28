@@ -51,10 +51,11 @@ func (c *Checker) localizeImportedExport(ex export) (types.Type, types.Qualified
 	return typ, qualified, ctor
 }
 
-// isDeclarationRigid reports whether a variable name is a declared parameter
-// (rigid/<owner>/<param>). Those names are keyed by the nominal declaration, so
-// every reader resolves them by the same name; renaming them would detach a
-// constructor's type from the parameters instantiateConstructor replaces.
+// isDeclarationRigid reports whether a variable name is a declared type or
+// alias parameter (rigid/<DeclarationID>/<param>). Those names are keyed by the
+// declaration's module and name, so every reader resolves them by the same
+// name; renaming them would detach a constructor or alias target from the
+// parameters instantiateConstructor / expandAlias replace.
 func isDeclarationRigid(name string) bool {
 	return strings.HasPrefix(name, "rigid/")
 }

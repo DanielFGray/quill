@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: modules-rigid-param-identity
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: Importer and imported module each declare type Box<a> and alias Cell<a>. Brace-less import brings MkBox and libCell while local names win for Box and Cell. Nested LocalBox{MkBox{1}} then MkBox{"s"} must not share one type rigid; libCell(1) beside a local Cell<string> must not share one alias rigid. Bare-name keys made instantiateConstructor / expandAlias collide across modules.
+import "modules-rigid-param-identity-lib.quill"
+type Box<a> = LocalBox { value: a }
+alias Cell<a> = { value: a }
+nested = LocalBox { value: MkBox { value: 1 } }
+other = MkBox { value: "s" }
+fromLib = libCell(1)
+fromApp : Cell<string> = { value: "s" }
+boxes = (nested, other)
+cells = (fromLib, fromApp)

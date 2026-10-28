@@ -2666,24 +2666,25 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			// The inferred params, not the parser's, state the kind of each
 			// parameter: a row parameter is rigid as a RowVar so its kind and
 			// lacks-set survive quantification (design.md#protocols).
-			params := c.typeParams[c.identities[d.Name]]
+			owner := c.identities[d.Name]
+			params := c.typeParams[owner]
 			con := c.namedConstructor(d.Name)
 			app := types.Apply{Con: con}
 			if len(params) > 0 {
 				app.Args = make([]types.Type, len(params))
 				for i, p := range params {
 					if p.Row {
-						app.Args[i] = types.RowVar{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
+						app.Args[i] = types.RowVar{Name: rigidParamName(owner, p.Name), Level: -1}
 						continue
 					}
-					app.Args[i] = types.Var{Name: "rigid/" + d.Name + "/" + p.Name, Level: -1}
+					app.Args[i] = types.Var{Name: rigidParamName(owner, p.Name), Level: -1}
 				}
 			}
 			members := make([]string, 0, len(d.Constructors))
 			for _, ctor := range d.Constructors {
 				fields := map[string]types.Type{}
 				for _, f := range ctor.Fields {
-					fields[f.Name] = c.rigid(c.expandAliases(f.Type), d.Name, params)
+					fields[f.Name] = c.rigid(c.expandAliases(f.Type), owner, params)
 				}
 				ct := types.Type(app)
 				if len(ctor.Fields) > 0 {
@@ -3872,10 +3873,10 @@ func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[strin
 	replacements := map[string]types.Type{}
 	for _, p := range c.typeParams[con.parent] {
 		if p.Row {
-			replacements["rigid/"+con.parent.Name+"/"+p.Name] = c.freshRow()
+			replacements[rigidParamName(con.parent, p.Name)] = c.freshRow()
 			continue
 		}
-		replacements["rigid/"+con.parent.Name+"/"+p.Name] = c.freshType()
+		replacements[rigidParamName(con.parent, p.Name)] = c.freshType()
 	}
 	fields := make(map[string]types.Type, len(con.fields))
 	for name, field := range con.fields {
@@ -3916,11 +3917,11 @@ func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Typ
 	}
 	return t
 }
-func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.Type {
+func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param) types.Type {
 	if v, ok := t.(types.Var); ok {
 		for _, p := range params {
 			if p.Name != "" && containsVarText(v.Name, "/"+p.Name) {
-				return types.Var{Name: "rigid/" + owner + "/" + p.Name, Level: -1}
+				return types.Var{Name: rigidParamName(owner, p.Name), Level: -1}
 			}
 		}
 	}
@@ -3930,7 +3931,7 @@ func (c *Checker) rigid(t types.Type, owner string, params []types.Param) types.
 				// A row parameter carries its lacks-set through quantification:
 				// the labels it must not hold are a fact about the declaration, not
 				// about one use, so the rigid variable keeps them.
-				return types.RowVar{Name: "rigid/" + owner + "/" + p.Name, Level: -1, Lacks: v.Lacks}
+				return types.RowVar{Name: rigidParamName(owner, p.Name), Level: -1, Lacks: v.Lacks}
 			}
 		}
 	}

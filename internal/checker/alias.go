@@ -22,10 +22,11 @@ func (c *Checker) expandAliases(t types.Type) types.Type {
 // collectAlias records an alias before checking uses, including uses that appear earlier.
 func (c *Checker) collectAlias(d *syntax.AliasDecl) {
 	c.aliases[d.Name] = aliasInfo{
-		params: d.Params,
-		target: c.aliasTarget(d),
-		rows:   aliasRowParams(d.Target, d.Params),
-		span:   d.Span,
+		identity: c.identities[d.Name],
+		params:   d.Params,
+		target:   c.aliasTarget(d),
+		rows:     aliasRowParams(d.Target, d.Params),
+		span:     d.Span,
 	}
 }
 
@@ -86,10 +87,12 @@ func (c *Checker) retainWrittenAliases(name string) {
 
 // aliasInfo is one collected alias. Target carries rigid parameters in place of
 // the declaration's own, so an application substitutes into a type that no use
-// site can otherwise bind.
+// site can otherwise bind. identity is the alias's DeclarationID so rigid
+// parameter names match across import (same scheme as nominal types).
 type aliasInfo struct {
-	params []types.Param
-	target types.Type
+	identity DeclarationID
+	params   []types.Param
+	target   types.Type
 	// rows names parameters the target uses as row tails.
 	rows   map[string]bool
 	span   syntax.Span
@@ -99,11 +102,12 @@ type aliasInfo struct {
 // aliasTarget makes the declaration's parameters rigid until an application
 // substitutes its own arguments.
 func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
+	owner := c.identities[d.Name]
 	var rigid func(types.Type) types.Type
 	rigid = func(t types.Type) types.Type {
 		for _, param := range d.Params {
 			if isParameter(t, param.Name) {
-				return aliasVariable(t, "rigid/alias/"+d.Name+"/"+param.Name)
+				return aliasVariable(t, rigidParamName(owner, param.Name))
 			}
 		}
 		return rebuild(t, rigid)
@@ -186,7 +190,7 @@ func (c *Checker) expandAlias(x types.Apply, info aliasInfo, expanding map[strin
 	}
 	replacements := make(map[string]types.Type, len(info.params))
 	for i, param := range info.params {
-		replacements["rigid/alias/"+x.Con.Name+"/"+param.Name] = args[i]
+		replacements[rigidParamName(info.identity, param.Name)] = args[i]
 	}
 	nested := make(map[string]bool, len(expanding)+1)
 	for name := range expanding {

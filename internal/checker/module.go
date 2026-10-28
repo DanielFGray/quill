@@ -277,6 +277,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if ctor != nil {
 					c.constructors[n.Text] = *ctor
 					c.typeOwners[ctor.parent] = ex.owner
+					// Constructor exports carry the parent's parameters so
+					// instantiateConstructor can freshen rigid/<DeclarationID>/<param>
+					// when the type head itself is not imported (local name wins, or
+					// only the constructor is listed).
+					c.typeParams[ctor.parent] = ex.typeParams
 				}
 				if ex.typeHead {
 					c.typeParams[c.identities[n.Text]] = ex.typeParams
