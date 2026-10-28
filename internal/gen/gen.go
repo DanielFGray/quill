@@ -1,0 +1,302 @@
+// Package gen generates well-typed Quill programs from fuzz input bytes. Each
+// program comes with the output it must print, computed by a reference evaluator
+// that reads the generator's own tree, so a test can compile the program, run it,
+// and compare the two without trusting the compiler's type rules.
+//
+// The package has its own small type grammar and never imports the compiler's types,
+// unifier, decider or checker: the generator and the checker must not share a
+// mistake.
+package gen
+
+import (
+	"fmt"
+	"sort"
+)
+
+// Stats counts what one or more generations did, for the table a test prints.
+type Stats struct {
+	// Fired counts each rule the generator applied.
+	Fired map[string]int
+	// Discarded counts rules left out of a choice because nothing in scope fit them.
+	Discarded int
+	// Failures counts programs thrown away after generation: the evaluator
+	// refused the program, or the tree did not validate.
+	Failures int
+}
+
+// Merge adds o into s.
+func (s *Stats) Merge(o *Stats) {
+	if s.Fired == nil {
+		s.Fired = map[string]int{}
+	}
+	for rule, n := range o.Fired {
+		s.Fired[rule] += n
+	}
+	s.Discarded += o.Discarded
+	s.Failures += o.Failures
+}
+
+// Table renders the counts, rules in name order.
+func (s *Stats) Table() string {
+	names := make([]string, 0, len(s.Fired))
+	for name := range s.Fired {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := "rule fired\n"
+	for _, name := range names {
+		out += fmt.Sprintf("%-18s %d\n", name, s.Fired[name])
+	}
+	return out + fmt.Sprintf("discarded rule attempts %d\ngeneration failures %d\n", s.Discarded, s.Failures)
+}
+
+// Result is one generated program with the lines it must print.
+type Result struct {
+	Program  *Program
+	Expected []string
+}
+
+// Generate builds a program from data. The error means the bytes gave a program that
+// is not a usable test, which the fuzz target discards; stats are filled either way.
+func Generate(data []byte) (*Result, *Stats, error) {
+	g := &generator{src: NewSource(data), stats: &Stats{Fired: map[string]int{}}, p: &Program{}}
+	g.program()
+	if err := g.p.Validate(); err != nil {
+		g.stats.Failures++
+		return nil, g.stats, fmt.Errorf("generated tree does not validate: %w", err)
+	}
+	expected, err := g.p.Evaluate()
+	if err != nil {
+		g.stats.Failures++
+		return nil, g.stats, err
+	}
+	return &Result{Program: g.p, Expected: expected}, g.stats, nil
+}
+
+type generator struct {
+	src   *Source
+	stats *Stats
+	p     *Program
+	// budget counts the nodes left for the declaration being generated; when it
+	// reaches zero every choice takes a known inhabitant.
+	budget int
+	names  int
+	ctors  int
+}
+
+const (
+	bodyBudget = 40
+	bodyDepth  = 4
+)
+
+// program lays out the declarations: data types, then for each a show function and
+// maybe a fold, then ordinary functions, then the entries, then main.
+func (g *generator) program() {
+	g.dataTypes()
+	for _, d := range g.p.Datas {
+		g.p.Funcs = append(g.p.Funcs, g.showFunc(d))
+	}
+	for _, d := range g.p.Datas {
+		if recursiveCtor(d) >= 0 && g.src.Pick(3) != 0 {
+			g.p.Funcs = append(g.p.Funcs, g.foldFunc(d))
+		}
+	}
+	for n := g.src.Pick(4); n > 0; n-- {
+		g.p.Funcs = append(g.p.Funcs, g.plainFunc())
+	}
+	for n := g.src.Pick(3) + 1; n > 0; n-- {
+		g.p.Entries = append(g.p.Entries, g.entry())
+	}
+	for _, e := range g.p.Entries {
+		g.p.Main = append(g.p.Main, observe(e, g.fresh))
+	}
+}
+
+func (g *generator) fresh() string {
+	g.names++
+	return fmt.Sprintf("v%d", g.names)
+}
+
+func (g *generator) fire(rule string) { g.stats.Fired[rule]++ }
+
+// dataTypes declares zero, one or two types. The first is recursive and has a base
+// constructor that needs no value of its own type, so every type has a known
+// inhabitant. The second may hold the first.
+func (g *generator) dataTypes() {
+	count := g.src.Pick(3)
+	for i := 0; i < count; i++ {
+		d := Data{Name: fmt.Sprintf("D%d", i)}
+		if i == 0 {
+			g.fire("data.recursive")
+			d.Ctors = g.recursiveCtors(d.Name)
+		} else {
+			g.fire("data.plain")
+			for n := g.src.Pick(3) + 1; n > 0; n-- {
+				d.Ctors = append(d.Ctors, g.ctor(d.Name, false))
+			}
+		}
+		g.p.Datas = append(g.p.Datas, d)
+	}
+}
+
+// recursiveCtors returns a base constructor at a random position and one or two
+// constructors that carry a value of the type itself.
+func (g *generator) recursiveCtors(self string) []Ctor {
+	ctors := []Ctor{g.ctor(self, false)}
+	for n := g.src.Pick(2) + 1; n > 0; n-- {
+		c := g.ctor(self, true)
+		at := g.src.Pick(len(ctors) + 1)
+		ctors = append(ctors[:at], append([]Ctor{c}, ctors[at:]...)...)
+	}
+	return ctors
+}
+
+// ctor makes a constructor with up to two fields; recursive adds one field of the
+// declaring type.
+func (g *generator) ctor(self string, recursive bool) Ctor {
+	c := Ctor{Name: fmt.Sprintf("K%d", g.ctors)}
+	g.ctors++
+	var types []Type
+	for n := g.src.Pick(3); n > 0; n-- {
+		types = append(types, g.simpleType(1))
+	}
+	if recursive {
+		types = append(types, DataT(self))
+	}
+	for i, t := range types {
+		c.Fields = append(c.Fields, Field{Name: string(rune('a' + i)), Type: t})
+	}
+	return c
+}
+
+// recursiveCtor returns the index of the first constructor with a field of the
+// declaring type, or -1.
+func recursiveCtor(d Data) int {
+	for i, c := range d.Ctors {
+		for _, f := range c.Fields {
+			if f.Type.Kind == KData && f.Type.Name == d.Name {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// simpleType picks a type for a parameter, field or binding. Option 0 is int.
+func (g *generator) simpleType(depth int) Type {
+	options := []func() Type{
+		func() Type { return IntT() },
+		func() Type { return BoolT() },
+		func() Type { return StrT() },
+	}
+	if depth > 0 {
+		options = append(options, func() Type { return g.recordType(depth - 1) })
+	}
+	for _, d := range g.p.Datas {
+		options = append(options, func() Type { return DataT(d.Name) })
+	}
+	return options[g.src.Pick(len(options))]()
+}
+
+func (g *generator) recordType(depth int) Type {
+	var fields []Field
+	for n := g.src.Pick(2) + 1; n > 0; n-- {
+		fields = append(fields, Field{Name: string(rune('a' + len(fields))), Type: g.simpleType(depth)})
+	}
+	return RecT(fields...)
+}
+
+// effectType picks a type for an entry or a function result: an effect that cannot
+// fail, or one that may fail with ErrTag.
+func (g *generator) effectType() Type {
+	err := ""
+	if g.src.Pick(2) == 1 {
+		err = ErrTag
+	}
+	return EffT(err, g.simpleType(1))
+}
+
+func (g *generator) valueType() Type {
+	if g.src.Pick(3) == 2 {
+		return g.effectType()
+	}
+	return g.simpleType(1)
+}
+
+func (g *generator) plainFunc() *Func {
+	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: g.valueType()}
+	env := scope{}
+	for n := g.src.Pick(2) + 1; n > 0; n-- {
+		p := Param{Name: fmt.Sprintf("p%d", len(f.Params)), Type: g.simpleType(1)}
+		f.Params = append(f.Params, p)
+		env = env.with(p.Name, p.Type)
+	}
+	g.budget = bodyBudget
+	f.Body = g.expr(f.Result, bodyDepth, env)
+	return f
+}
+
+func (g *generator) entry() *Entry {
+	e := &Entry{Name: fmt.Sprintf("e%d", len(g.p.Entries)), Type: g.valueType()}
+	g.budget = bodyBudget
+	e.Body = g.expr(e.Type, bodyDepth, scope{})
+	return e
+}
+
+// foldFunc is a structurally recursive function over d: it matches its parameter
+// and, in each arm, binds the result of calling itself on every field of type d
+// before it builds its answer. The recursion is on a field of the argument, so it
+// stops on any finite value.
+func (g *generator) foldFunc(d Data) *Func {
+	g.fire("fold")
+	result := g.simpleType(0)
+	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Params: []Param{{Name: "p0", Type: DataT(d.Name)}}, Result: result}
+	g.budget = bodyBudget
+	match := mk(NMatch, result, mk(NVar, DataT(d.Name)).named("p0"))
+	for _, c := range d.Ctors {
+		arm, env := g.armFor(c, scope{}.with("p0", DataT(d.Name)))
+		var lets []string
+		var calls []*Expr
+		for i, field := range c.Fields {
+			if field.Type.Kind == KData && field.Type.Name == d.Name {
+				name := g.fresh()
+				lets = append(lets, name)
+				calls = append(calls, mk(NCall, result, mk(NVar, field.Type).named(arm.Vars[i])).named(f.Name))
+				env = env.with(name, result)
+			}
+		}
+		body := g.expr(result, bodyDepth-1, env)
+		for i := len(lets) - 1; i >= 0; i-- {
+			let := mk(NLet, result, calls[i], body)
+			let.Bind = lets[i]
+			body = let
+		}
+		arm.Body = body
+		match.Arms = append(match.Arms, arm)
+	}
+	f.Body = match
+	return f
+}
+
+// armFor makes the arm skeleton for c, with a fresh variable per field, and the
+// scope that sees them.
+func (g *generator) armFor(c Ctor, env scope) (Arm, scope) {
+	arm := Arm{Ctor: c.Name}
+	for _, field := range c.Fields {
+		name := g.fresh()
+		arm.Fields = append(arm.Fields, field.Name)
+		arm.Vars = append(arm.Vars, name)
+		env = env.with(name, field.Type)
+	}
+	return arm, env
+}
+
+// mk makes a node whose type and obligation are both t.
+func mk(tag Tag, t Type, kids ...*Expr) *Expr {
+	return &Expr{Tag: tag, Type: t, Want: t, Kids: kids}
+}
+
+func (e *Expr) named(name string) *Expr {
+	e.Name = name
+	return e
+}
