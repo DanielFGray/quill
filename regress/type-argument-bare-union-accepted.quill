@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: type-argument-bare-union-accepted
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a type argument joins simple types with `|` and needs no parentheses.
+
+error A { why: string }
+error B { why: string }
+service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
+e0 : Effect<{}, A | B, int>
+e0 = err(A { why: "q" })
+main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = out.putInt(1)

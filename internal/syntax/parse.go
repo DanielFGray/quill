@@ -1535,7 +1535,7 @@ func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
 	defer func() { p.angleDepth-- }()
 	for {
 		row := len(args) < len(con.Params) && con.Params[len(args)].Row
-		arg, err := p.readType(row)
+		arg, err := p.readTypeArgument(row)
 		if err != nil {
 			return nil, err
 		}
@@ -1548,6 +1548,51 @@ func (p *parser) readTypeArguments(con types.Con) ([]types.Type, *Diagnostic) {
 		return nil, p.fail("P24 AppType", "use > here")
 	}
 	return args, nil
+}
+
+// readTypeArgument reads one type argument, where P24 lets a union of simple
+// types omit its parentheses and a bare tag fill a row slot
+// (design.md#singleton-error-row-syntax). The comma and the closing `>` delimit
+// the argument, so `A | B` cannot be confused with a declaration-level `|`.
+// A `|` beside a `->` has no precedence rule; the argument must say which it
+// means with parentheses.
+func (p *parser) readTypeArgument(row bool) (types.Type, *Diagnostic) {
+	mark := p.mark()
+	start := p.token()
+	arg, err := p.readType(row)
+	if err != nil {
+		return nil, err
+	}
+	if p.token().Kind == Pipe {
+		p.restore(mark)
+		return p.readBareUnion(start)
+	}
+	if _, bare := arg.(types.Apply); row && bare {
+		p.unions = append(p.unions, p.newUnion(start, []types.Type{arg}))
+		return p.unions[len(p.unions)-1].Result, nil
+	}
+	return arg, nil
+}
+
+// readBareUnion reads `A | B | ...` in a type argument. Members are simple
+// types, so a following `->` or `where` means the author mixed forms.
+func (p *parser) readBareUnion(start Token) (types.Type, *Diagnostic) {
+	var members []types.Type
+	for {
+		member, err := p.readSimpleType(false)
+		if err != nil {
+			return nil, err
+		}
+		if kind := p.token().Kind; kind == Arrow || kind == Where {
+			return nil, p.fail("P26 UnionType", "a bare union in a type argument joins simple types; add parentheses around the function or refined type")
+		}
+		members = append(members, member)
+		if !p.match(Pipe) {
+			break
+		}
+	}
+	p.unions = append(p.unions, p.newUnion(start, members))
+	return p.unions[len(p.unions)-1].Result, nil
 }
 
 func (p *parser) readRecordType() (types.Type, *Diagnostic) {
@@ -1666,10 +1711,16 @@ func (p *parser) readUnionType(row bool) (types.Type, *Diagnostic) {
 	if len(members) == 1 && !row {
 		return members[0], nil
 	}
+	union := p.newUnion(start, members)
+	p.unions = append(p.unions, union)
+	return union.Result, nil
+}
+
+// newUnion makes the hole a union's members will bind, from start to the
+// current token.
+func (p *parser) newUnion(start Token, members []types.Type) Union {
 	fresh := p.fresh()
-	result := types.RowVar{Name: fresh.Name, Level: fresh.Level}
-	p.unions = append(p.unions, Union{Span: p.span(start), Result: result, Members: members})
-	return result, nil
+	return Union{Span: p.span(start), Result: types.RowVar{Name: fresh.Name, Level: fresh.Level}, Members: members}
 }
 
 func (p *parser) readExpr() (Expr, *Diagnostic) {

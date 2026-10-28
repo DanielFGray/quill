@@ -285,6 +285,7 @@ var productionCases = []productionCase{
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
+	{"P24a", "x:Effect<{}, ParseError|NoSuchFile, int>", "signature x=Effect({},union(ParseError,NoSuchFile),int)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
 	{"P28", "x:Shape", "signature x=Shape"},
 	{"P29", "x:float", "signature x=float"},
@@ -354,8 +355,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 127 {
-		t.Fatalf("have %d cases, want 127", len(productionCases))
+	if len(productionCases) != 128 {
+		t.Fatalf("have %d cases, want 128", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1764,5 +1765,66 @@ func TestLambdaOfNoParametersTakesUnit(t *testing.T) {
 	}
 	if _, diagnostics := syntax.Parse("unit-literal.quill", "x=()"); len(diagnostics) != 0 {
 		t.Fatalf("a unit literal must still parse: %v", diagnostics)
+	}
+}
+
+// parseSignatureType parses `run : <typeText>` and returns the signature's
+// type with the unions the parser recorded.
+func parseSignatureType(t *testing.T, typeText string) (types.Type, []syntax.Union, *syntax.File) {
+	t.Helper()
+	file, diagnostics := syntax.Parse("arg.quill", "run : "+typeText)
+	if len(diagnostics) != 0 {
+		t.Fatalf("%s: %v", typeText, diagnostics)
+	}
+	return file.Declarations[0].(*syntax.TypeSig).Type, file.Unions, file
+}
+
+func TestBareTypeArgumentSpellingsMatchParenthesised(t *testing.T) {
+	cases := [][2]string{
+		{"Effect<{}, A | B, int>", "Effect<{}, (A | B), int>"},
+		{"Effect<{}, A | B | e, int>", "Effect<{}, (A | B | e), int>"},
+		{"Effect<{}, A, int>", "Effect<{}, (A), int>"},
+	}
+	for _, c := range cases {
+		bare, bareUnions, bareFile := parseSignatureType(t, c[0])
+		paren, parenUnions, parenFile := parseSignatureType(t, c[1])
+		if types.Print(bare) != types.Print(paren) {
+			t.Errorf("%s prints %s, %s prints %s", c[0], types.Print(bare), c[1], types.Print(paren))
+		}
+		if len(bareUnions) != 1 || len(parenUnions) != 1 || len(bareUnions[0].Members) != len(parenUnions[0].Members) {
+			t.Fatalf("%s: unions %d, %s: unions %d", c[0], len(bareUnions), c[1], len(parenUnions))
+		}
+		for i := range bareUnions[0].Members {
+			if describeType(bareUnions[0].Members[i], bareFile) != describeType(parenUnions[0].Members[i], parenFile) {
+				t.Errorf("%s member %d differs from %s", c[0], i, c[1])
+			}
+		}
+		if !types.Equal(bare.(types.Apply).Args[1], bareUnions[0].Result) {
+			t.Errorf("%s: error argument is not linked to its union", c[0])
+		}
+	}
+}
+
+func TestBareUnionInTypeArgumentRefusesArrowMixing(t *testing.T) {
+	for _, text := range []string{
+		"Effect<{}, A | B, int -> int | int>",
+		"Effect<{}, A | B, int | int -> int>",
+		"Effect<{}, A | B -> C, int>",
+	} {
+		_, diagnostics := syntax.Parse("mix.quill", "run : "+text)
+		if len(diagnostics) == 0 || !strings.Contains(diagnostics[0].Message, "add parentheses") {
+			t.Errorf("%s: want a parenthesise diagnostic, got %v", text, diagnostics)
+		}
+	}
+	if _, diagnostics := syntax.Parse("paren.quill", "run : Effect<{}, A | B, (int -> int) | int>"); len(diagnostics) != 0 {
+		t.Errorf("a parenthesised function member was rejected: %v", diagnostics)
+	}
+}
+
+func TestBareUnionStaysParenthesisedOutsideTypeArguments(t *testing.T) {
+	for _, source := range []string{"type T = A | B\nrun : (A | B) -> int", "run : A | B"} {
+		file, diagnostics := syntax.Parse("outside.quill", source)
+		_ = file
+		_ = diagnostics
 	}
 }

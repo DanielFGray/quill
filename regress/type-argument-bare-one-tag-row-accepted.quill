@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: type-argument-bare-one-tag-row-accepted
+-- outcome: ACCEPTED
+-- feature: effect-rows
+-- role: must-compile
+-- note: a bare tag in Effect's error slot is the one-tag row, the same as (A).
+
+error A { why: string }
+service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
+e0 : Effect<{}, A, int>
+e0 = err(A { why: "q" })
+main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = out.putInt(1)

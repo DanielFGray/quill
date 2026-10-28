@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: type-argument-bare-union-mixed-with-arrow-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- feature: effect-rows
+-- role: must-reject
+-- diagnostic: add parentheses
+-- note: `|` and `->` have no precedence between them in a type argument.
+
+error A { why: string }
+error B { why: string }
+e0 : Effect<{}, A | B, int -> int | int>

@@ -266,10 +266,11 @@ type](#r-is-a-record).
 
 ### A singleton union stays a row in a row slot
 
-`(Stop)` denotes a one-tag row when it appears in a row-typed argument such as
+`(Stop)` and the bare `Stop` denote a one-tag row when either appears in a row-typed argument such as
 Effect's E parameter. In an ordinary type position, one-member parentheses group
 the type. The parser uses the constructor parameter's kind to choose the meaning;
 this lets a helper declare one failure without adding a fake tag or row variable.
+A type argument also takes a union without parentheses: `Effect<{}, A | B, int>` is `Effect<{}, (A | B), int>`, and both parse to the same type. The bare `|` joins simple types only, and a `->` beside it is a parse error that asks for parentheses. Elsewhere (after `type T =`, inside braces, a refinement base, a function type) the parentheses stay. The printer still writes the parenthesised form, which is valid under both spellings.
 The grammar records the same rule in [rows by hand](grammar.md#rows-by-hand).
 
 <a id="r-contravariant"></a>

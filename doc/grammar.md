@@ -105,7 +105,8 @@ P22a Param       ::= Type | LowerName ":" Type
 P23  SimpleType  ::= AppType | BracedType | UnionType | TupleType | VarName | TypeName
 P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
 P23b TupleType    ::= "(" Type "," Type [ "," Type ] ")"
-P24  AppType     ::= (TypeName | VarName) "<" [ Type { "," Type } [ "," ] ] ">"
+P24  AppType     ::= (TypeName | VarName) "<" [ TypeArg { "," TypeArg } [ "," ] ] ">"
+P24a TypeArg     ::= Type | SimpleType "|" SimpleType { "|" SimpleType }
 P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
                              [ "|" VarName ] "}"
 P26  UnionType   ::= "(" Type { "|" Type } ")"
@@ -162,7 +163,7 @@ members, and the checker validates the rule before building the union row.
 When P26 has one member and occurs where a type is expected, its parentheses
 group that type. Where a row is expected, it remains a one-member union, so
 `(Stop)` in the error-row argument of `Effect` denotes the `Stop` row
-(design.md#singleton-error-row-syntax).
+(design.md#singleton-error-row-syntax). P24a is the same union without parentheses, and a bare tag in a row slot is the same one-member union, so `Stop` there denotes the `Stop` row too. P24a is only a type argument: `,` and `>` end it, and a `->` or `where` next to its `|` is an error that asks for parentheses.
 
 The cascade in P20 to P23 *is* the precedence. `LabelType` is tried first, so
 `:` is the loosest operator in a type.
@@ -178,6 +179,7 @@ Type precedence, tightest first:
 | rank | form | assoc |
 |---|---|---|
 | 1 | `Effect<...>`, `{...}`, `(...)` — P24, P25, P26 | atomic |
+| 1a | `A \| B` — P24a, only inside a P24 argument | joins simple types; never mixes with `->` |
 | 2 | `->` (P22) | right |
 | 3 | `requires` (P22) | suffix |
 | 4 | `:` labelled type (P21) | right |
@@ -213,12 +215,19 @@ by `provide`.
 { width: float, height: float }          -- a record, or a constructor payload
 (ParseError | NoSuchFile)                -- a closed error row
 (ParseError)                             -- a one-tag error row in Effect's E slot
+ParseError | NoSuchFile                  -- the same closed row, as a type argument
+ParseError                               -- the same one-tag row, bare in a row slot
 (ParseError | e)                         -- an open error row
 never                                    -- the empty row
 ```
 
-`Io` and `Log` above are placeholders (design.md#names-change). Nothing else in the language is a
-row, and there is no second spelling of one.
+`Io` and `Log` above are placeholders (design.md#names-change). A union is a row. A type
+argument may omit the union's parentheses (P24a), and a bare tag in a row-kinded slot is the
+one-tag row, so `Effect<{}, A | B, int>` and `Effect<{}, A, int>` are `Effect<{}, (A | B), int>`
+and `Effect<{}, (A), int>`. Both spellings give the same type. Everywhere else the parentheses
+stay: after `type T =`, inside braces, a refinement base and a function type. A bare `|` joins
+simple types only; a `->` or `where` beside it is a parse error that asks for parentheses, because
+the two have no precedence between them.
 
 **An open row's tail carries a lacks-set (design.md#r-lacks-set).** Every row variable has a set of
 labels it must not contain, and in `{ io: Io | r }` that set is `{ io }`: the
@@ -1429,7 +1438,7 @@ language can satisfy it by erasing `E`.
 |---|---|---|
 | `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P56, P19b | one separator everywhere, trailing comma allowed everywhere |
 | `;` | separates steps and result in P35a | only a semicolon at the current brace level selects a block; nested groups retain their own delimiters |
-| `|` | constructor separator (P14), row tail (P25), union separator (P26) | the three never nest. P14 sits at declaration level, P25 inside braces, P26 inside parens |
+| `|` | constructor separator (P14), row tail (P25), union separator (P26, P24a) | P14 sits at declaration level, P25 inside braces, P26 inside parens, P24a only as a type argument, where `,` and `>` delimit it. A `|` beside a `->` in one argument is an error that asks for parentheses |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
 | `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
