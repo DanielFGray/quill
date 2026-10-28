@@ -3001,7 +3001,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.closeEffects(d.Span, d.Name, t)
 	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
-		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
+		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+constraintDisplay(unresolved[0]), nil, nil)
 	}
 	return Test{Name: d.Name, Span: d.Span, Type: c.u.Resolve(t), Value: e}
 }
@@ -3070,7 +3070,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		c.closeEffects(m.Span, "main", c.env["main"])
 		t := c.u.Resolve(c.env["main"])
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
-			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintKey(unresolved[0]), nil, nil)
+			c.report(m.Span, "main", "protocol: main has unresolved constraint "+constraintDisplay(unresolved[0]), nil, nil)
 		}
 		if _, _, _, ok := types.EffectParts(t); !ok {
 			c.report(m.Span, "main", "S4: main must have an Effect type", t, nil)
@@ -3147,7 +3147,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		constraints = declared
 	} else if len(resolved) > 0 {
 		if _, function := body.(*syntax.Lambda); !function {
-			c.report(span, name, "protocol: value binding has unresolved constraint "+constraintKey(resolved[0])+"; add a signature or parameter", nil, nil)
+			c.report(span, name, "protocol: value binding has unresolved constraint "+constraintDisplay(resolved[0])+"; add a signature or parameter", nil, nil)
 		}
 		for _, predicate := range resolved {
 			if c.predicateHasAmbiguousVariable(predicate, t, resolved) {

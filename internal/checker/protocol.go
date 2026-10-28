@@ -141,7 +141,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		contextValid := len(c.diagnostics) == diagnosticsBeforeContext
 		for _, constraint := range implementation.Context {
 			if !implementationContextPredicateValid(implementation, constraint) {
-				c.report(constraint.Span, constraint.Protocol, "protocol: context predicate must use only type variables of the head: "+constraintKey(syntaxPredicates([]syntax.ProtocolConstraint{constraint})[0]), nil, nil)
+				c.report(constraint.Span, constraint.Protocol, "protocol: context predicate must use only type variables of the head: "+constraintDisplay(syntaxPredicates([]syntax.ProtocolConstraint{constraint})[0]), nil, nil)
 				contextValid = false
 			}
 		}
@@ -334,7 +334,7 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 			if predicateID(predicate) == CoreGatherDeclarationID {
 				reduced, failed, fault := c.reduceGather(predicate)
 				if failed != nil {
-					message := "protocol: no implementation for " + constraintKey(*failed)
+					message := "protocol: no implementation for " + constraintDisplay(*failed)
 					if fault != "" {
 						message = fault
 					}
@@ -346,7 +346,7 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 			}
 			reduced, failed := c.reducePredicate(predicate)
 			if failed != nil {
-				c.report(span, failed.Protocol, "protocol: no implementation for "+constraintKey(*failed), nil, nil)
+				c.report(span, failed.Protocol, "protocol: no implementation for "+constraintDisplay(*failed), nil, nil)
 			} else {
 				unresolved = append(unresolved, reduced...)
 			}
@@ -510,7 +510,7 @@ func (c *Checker) reportMissingDictionary(span syntax.Span, predicate types.Pred
 	if len(c.diagnostics) > 0 {
 		return
 	}
-	key := constraintKey(resolvePredicate(c.u, predicate))
+	key := constraintDisplay(resolvePredicate(c.u, predicate))
 	message := "protocol: no dictionary source for " + key
 	c.report(span, predicate.Protocol, message, nil, nil)
 }
@@ -711,7 +711,7 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 		unresolved := c.resolvePredicates(c.activePredicates, method.Span)
 		for _, predicate := range unresolved {
 			if !c.predicateEntailed(scheme.Predicates, predicate) {
-				c.report(method.Span, method.Name, "protocol: missing context "+constraintKey(predicate), nil, nil)
+				c.report(method.Span, method.Name, "protocol: missing context "+constraintDisplay(predicate), nil, nil)
 			}
 		}
 		methods = append(methods, CheckedMethod{Name: method.Name, Type: expected, Value: body, Dictionaries: scheme.Predicates})
@@ -857,6 +857,19 @@ func constraintKey(constraint types.Predicate) string {
 			key += ","
 		}
 		key += fmt.Sprint(types.Print(argument))
+	}
+	return key + ">"
+}
+
+// constraintDisplay is constraintKey for a diagnostic: unbound inference
+// variables print as holes (?, ?a, …), not as unifier names (a1, r8).
+func constraintDisplay(constraint types.Predicate) string {
+	key := constraint.Protocol + "<"
+	for index, argument := range constraint.Args {
+		if index > 0 {
+			key += ","
+		}
+		key += types.PrintHoles(argument)
 	}
 	return key + ">"
 }

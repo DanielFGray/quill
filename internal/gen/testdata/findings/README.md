@@ -34,10 +34,8 @@ expression; unary minus over a binary expression; a comparison inside `==`.
 
 Class `rejected-by-checker`.
 
-- `ambiguous-append-after-err-seed1741`: `v <- err(..)` leaves the type of `v` to
-  inference, and `++` over it is reported as an ambiguous `Append`.
-  The same cause with `-v` gives an ambiguous `Neg`. The effects generator now discards
-  the result of an effect that only fails, so it no longer reaches this; no input kept.
+- `ambiguous-append-after-err-seed1741` moved to `testdata/fuzz/FuzzGeneratedProgramsRun/`
+  when the diagnostic stopped naming unifier variables (holes instead of `a1`).
 
 ## Checker accepts an ill-typed mutant (ts-398b14)
 

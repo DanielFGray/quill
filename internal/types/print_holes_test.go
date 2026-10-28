@@ -29,3 +29,14 @@ func TestPrintHolesDistinguishesTwo(t *testing.T) {
 		t.Errorf("two holes must be distinct: %q, want Pair<?, ?a>", got)
 	}
 }
+
+func TestPrintHolesReusesSameVariable(t *testing.T) {
+	v := Var{Name: "a1"}
+	got := PrintHoles(Apply{
+		Con:  NewCon("Add", Param{Name: "a"}, Param{Name: "b"}, Param{Name: "c"}),
+		Args: []Type{v, v, Primitive{name: "int"}},
+	})
+	if got != "Add<?, ?, int>" {
+		t.Errorf("same variable must reuse one hole: %q, want Add<?, ?, int>", got)
+	}
+}

@@ -17,7 +17,7 @@ func (c *Checker) constraintDiagnostic(reason string, predicate types.Predicate)
 		unknown = unknown || len(typeVariableNames(predicate.Args[index])) > 0
 	}
 	if !unknown {
-		return "protocol: " + reason + " " + constraintKey(predicate)
+		return "protocol: " + reason + " " + constraintDisplay(predicate)
 	}
 	instances := map[ImplementationKey]implementationInfo{}
 	for key, info := range c.externalImplementations {
@@ -39,17 +39,17 @@ func (c *Checker) constraintDiagnostic(reason string, predicate types.Predicate)
 		}
 	}
 	if len(candidates) < 2 {
-		return "protocol: " + reason + " " + constraintKey(predicate)
+		return "protocol: " + reason + " " + constraintDisplay(predicate)
 	}
 	sort.Strings(candidates)
-	return "protocol: ambiguous " + constraintKey(predicate) + "; candidates " + strings.Join(candidates, ", ") + "; annotate operand types"
+	return "protocol: ambiguous " + constraintDisplay(predicate) + "; candidates " + strings.Join(candidates, ", ") + "; annotate operand types"
 }
 
 func (c *Checker) operatorConstraintKey(predicate types.Predicate) string {
 	parts := make([]string, len(predicate.Args))
 	for i, argument := range predicate.Args {
 		argument = c.u.Resolve(argument)
-		parts[i] = types.Print(argument)
+		parts[i] = types.PrintHoles(argument)
 		if i == 2 {
 			if _, variable := argument.(types.Var); variable {
 				parts[i] = "out"
@@ -89,7 +89,7 @@ func (c *Checker) improvePredicates(predicates []types.Predicate, span syntax.Sp
 				}
 				if equal {
 					if err := c.u.UnifyTypes(outputsLeft, outputsRight); err != nil {
-						c.report(span, left.Protocol, "protocol: conflicting determined types for "+constraintKey(left), nil, nil)
+						c.report(span, left.Protocol, "protocol: conflicting determined types for "+constraintDisplay(left), nil, nil)
 					}
 				}
 			}

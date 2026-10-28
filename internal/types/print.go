@@ -89,15 +89,23 @@ func PrintHoles(t Type) string {
 	return p.typeString(t, precArrow)
 }
 
-// holeName renders one undetermined variable. The first is `?`; a second is
-// `?a`, a third `?b`, so a type with two holes still distinguishes them.
-func (p *printer) holeName() string {
+// holeName renders one undetermined variable. The same source name reuses the
+// same hole so Add<a1,a1,int> prints as Add<?, ?, int>, not Add<?, ?a, int>.
+// Distinct names stay distinct: the first is `?`; a second is `?a`; a third
+// `?b`.
+func (p *printer) holeName(name string) string {
+	if shown, ok := p.aliases[name]; ok {
+		return shown
+	}
+	var shown string
 	if p.holeCount == 0 {
-		p.holeCount++
-		return "?"
+		shown = "?"
+	} else {
+		shown = "?" + string(rune('a'+p.holeCount-1))
 	}
 	p.holeCount++
-	return "?" + string(rune('a'+p.holeCount-2))
+	p.aliases[name] = shown
+	return shown
 }
 
 // typeString renders t. need is the precedence the surrounding position demands,
@@ -109,14 +117,14 @@ func (p *printer) typeString(t Type, need int) string {
 	case Var:
 		// Lowercase variables use the source spelling, including in open rows.
 		if p.holes != nil {
-			return p.holeName()
+			return p.holeName(t.Name)
 		}
 		return p.variableName(t.Name)
 	case RowEmpty:
 		return parenthesise("never", precAtomic, need)
 	case RowVar:
 		if p.holes != nil {
-			return parenthesise(p.holeName(), precAtomic, need)
+			return parenthesise(p.holeName(t.Name), precAtomic, need)
 		}
 		return parenthesise(p.variableName(t.Name), precAtomic, need)
 	case RowExtend:
