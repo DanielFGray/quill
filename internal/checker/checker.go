@@ -4667,9 +4667,15 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if c.isBuiltinErrCall(n.Function, local) && len(n.Arguments) == 1 {
 			arg := c.infer(n.Arguments[0], local, nil)
 			argType := c.u.Resolve(arg.Info().Type)
-			label := headName(argType)
+			// A union value raises the row it is a case of; any other value is one case.
+			var failures types.Type
+			if union, isUnion := argType.(types.UnionType); isUnion {
+				failures = union.Row()
+			} else {
+				failures = types.Case(headName(argType), argType, c.freshRow())
+			}
 			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Declaration: coreErr, Intrinsic: ErrIntrinsic}
-			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), types.Case(label, argType, c.freshRow()), c.freshType())), Function: fn, Arguments: []Expr{arg}}
+			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), failures, c.freshType())), Function: fn, Arguments: []Expr{arg}}
 		}
 		args := make([]Expr, len(n.Arguments))
 		var fn Expr

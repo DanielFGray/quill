@@ -225,8 +225,17 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 				valid = false
 				continue
 			}
-			catchType := filterRow(row, seen)
+			// The binder is a value of one case of what the arms left, with the
+			// scrutinee's own tail (design.md#catch-all-binder).
 			if pattern.Kind == syntax.VariablePattern {
+				var catchType types.Type = c.freshType()
+				residual := filterRow(c.u.Resolve(row), seen)
+				if only, single := residual.(types.RowCase); single && types.Equal(only.Tail(), types.RowEmpty{}) {
+					// A closed row of one case is a value of that case.
+					catchType = only.Value()
+				} else if union, ok := c.union(pattern.Span, "catch-all", residual); ok {
+					catchType = union
+				}
 				c.bindName(map[string]bool{}, child, pattern.Binding, catchType)
 			}
 			catchesAll = true

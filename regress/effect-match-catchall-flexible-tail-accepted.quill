@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: effect-match-catchall-flexible-tail-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: an inference tail is flexible, so the binder meets B when its row is only what the scrutinee's own err raised (design.md#catch-all-binder).
+error A { why: string }
+error B { code: int }
+error C { n: int }
+describe : B -> string = b -> "b"
+main = match err(B { code: 1 }) { rest -> ok(describe(rest)) }

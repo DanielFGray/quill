@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: effect-match-catchall-reraise-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: err(rest) raises the residual row itself, so it meets a declared (B | C) (design.md#catch-all-binder).
+error A { why: string }
+error B { code: int }
+error C { n: int }
+describe : B -> string = b -> "b"
+g : Effect<{}, (A | B | C), int> -> Effect<{}, (B | C), int> = e -> match e { A { why: w } -> ok(1), rest -> err(rest) }
+
+main = ok(0)

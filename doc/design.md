@@ -642,7 +642,7 @@ Node v24.22.1, one million values).
 
 ### The catch-all binder of an Effect match holds the residual row's value
 
-**Accepted, not built** (ts-dfb16f).
+**Built.** `regress/effect-match-catchall-*` and `regress/value-match-nested-rest-accepted` hold the cases below.
 
 In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` has type
 `Union(ρ − {A})`, with the same tail as ρ. No tail is dropped.

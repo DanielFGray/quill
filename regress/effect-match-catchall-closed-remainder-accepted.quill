@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: effect-match-catchall-closed-remainder-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the catch-all binder is a value of one case of the residual row; with one tag left on a closed row it is that tag's value (design.md#catch-all-binder).
+error A { why: string }
+error B { code: int }
+error C { n: int }
+describe : B -> string = b -> "b"
+f : Effect<{}, (A | B), string> -> Effect<{}, never, string> = e -> match e { A { why: w } -> ok(w), rest -> ok(describe(rest)) }
+
+main = ok(0)

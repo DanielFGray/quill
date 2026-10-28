@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: effect-match-catchall-rigid-tail-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: describe expects B for argument 1, but rest has type (B | ?): e is declared in the signature
+-- feature: value-unions
+-- role: must-reject
+-- note: a declared row tail is rigid in its own definition, so the binder may hold a case the caller chose and cannot be passed as B (design.md#catch-all-binder).
+error A { why: string }
+error B { code: int }
+error C { n: int }
+describe : B -> string = b -> "b"
+probe : Effect<{}, (A | B | e), string> -> Effect<{}, never, string> = w -> match w { A { why: x } -> ok(x), rest -> ok(describe(rest)) }
+
+main = ok(0)
