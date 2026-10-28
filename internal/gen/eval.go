@@ -3,6 +3,7 @@ package gen
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -38,28 +39,53 @@ type Value struct {
 	// apart from the lines it prints, so an effect value is evaluated where it is
 	// written and its lines are released only when a do block or main runs it.
 	Eff *Outcome
+	// Fn is a function value.
+	Fn *closure
+}
+
+// closure is a function value: a lambda with the frame where it was written, or a
+// capture of a top-level function with the arguments it holds. Values are immutable,
+// so holding the frame is the same as capturing each name by value.
+type closure struct {
+	// node is the NLam or NCapture the value came from; the evaluator records the
+	// nodes it applied, so a test can tell a form that ran from one the run skipped.
+	node *Expr
+	env  *frame
+	// held are a capture's evaluated arguments, in parameter order without the hole.
+	held []Value
 }
 
 // Outcome is what running an effect yields: the lines it printed, and either its
-// result or the message it failed with.
+// result or the tag and message it failed with.
 type Outcome struct {
 	Lines  []string
 	Failed bool
+	Tag    string
 	Why    string
 	Val    Value
 }
 
 // Evaluate runs the program and returns the lines its main prints, in order.
 func (p *Program) Evaluate() ([]string, error) {
-	ev := &evaluator{funcs: map[string]*Func{}, fuel: fuelSize}
+	lines, _, err := p.Trace()
+	return lines, err
+}
+
+// Trace runs the program like Evaluate and also returns the lambda and capture nodes
+// the run applied.
+func (p *Program) Trace() ([]string, map[*Expr]bool, error) {
+	ev := &evaluator{funcs: map[string]*Func{}, services: map[string]*Service{}, fuel: fuelSize, applied: map[*Expr]bool{}}
 	for _, f := range p.Funcs {
 		ev.funcs[f.Name] = f
+	}
+	for _, s := range p.Services {
+		ev.services[s.Name] = s
 	}
 	var globals *frame
 	for _, e := range p.Entries {
 		v, err := ev.eval(e.Body, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		globals = &frame{name: e.Name, val: v, up: globals}
 	}
@@ -67,19 +93,21 @@ func (p *Program) Evaluate() ([]string, error) {
 	for _, step := range p.Main {
 		v, err := ev.eval(step, globals)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if v.Eff.Failed {
-			return nil, fmt.Errorf("gen: main failed with %q, and a generated main cannot fail", v.Eff.Why)
+			return nil, nil, fmt.Errorf("gen: main failed with %s %q, and a generated main cannot fail", v.Eff.Tag, v.Eff.Why)
 		}
 		lines = append(lines, v.Eff.Lines...)
 	}
-	return lines, nil
+	return lines, ev.applied, nil
 }
 
 type evaluator struct {
-	funcs map[string]*Func
-	fuel  int
+	funcs    map[string]*Func
+	services map[string]*Service
+	fuel     int
+	applied  map[*Expr]bool
 }
 
 // frame is one binding in a linked environment.
@@ -153,11 +181,20 @@ func (ev *evaluator) eval(e *Expr, env *frame) (Value, error) {
 		return Value{Kind: KEff, Eff: &Outcome{Val: v}}, err
 	case NFail:
 		v, err := ev.eval(e.Kids[0], env)
-		return Value{Kind: KEff, Eff: &Outcome{Failed: true, Why: v.S}}, err
+		return Value{Kind: KEff, Eff: &Outcome{Failed: true, Tag: e.Name, Why: v.S}}, err
 	case NDo:
 		return ev.do(e, env)
 	case NCatch:
 		return ev.catch(e, env)
+	case NSvc:
+		return ev.service(e, env)
+	case NLam:
+		return Value{Kind: KFun, Fn: &closure{node: e, env: env}}, nil
+	case NCapture:
+		held, err := ev.arguments(e.Kids, env)
+		return Value{Kind: KFun, Fn: &closure{node: e, held: held}}, err
+	case NApply:
+		return ev.apply(e, env)
 	case NOut:
 		v, err := ev.eval(e.Kids[0], env)
 		return Value{Kind: KEff, Eff: &Outcome{Lines: []string{outLine(e.Name, v)}, Val: Value{Kind: KUnit}}}, err
@@ -274,6 +311,49 @@ func (ev *evaluator) call(e *Expr, env *frame) (Value, error) {
 	return ev.eval(fn.Body, inner)
 }
 
+// apply evaluates the function value, then the arguments, and runs the function.
+func (ev *evaluator) apply(e *Expr, env *frame) (Value, error) {
+	head, err := ev.eval(e.Kids[0], env)
+	if err != nil {
+		return Value{}, err
+	}
+	args, err := ev.arguments(e.Kids[1:], env)
+	if err != nil {
+		return Value{}, err
+	}
+	c := head.Fn
+	ev.applied[c.node] = true
+	if c.node.Tag == NLam {
+		inner := c.env
+		for i, name := range c.node.Names {
+			inner = &frame{name: name, val: args[i], up: inner}
+		}
+		return ev.eval(c.node.Kids[0], inner)
+	}
+	// A capture runs its function with the held arguments and the one argument
+	// the call passes, which stands at the hole.
+	hole := int(c.node.Int)
+	all := append(append(append([]Value(nil), c.held[:hole]...), args[0]), c.held[hole:]...)
+	fn := ev.funcs[c.node.Name]
+	var inner *frame
+	for i, v := range all {
+		inner = &frame{name: fn.Params[i].Name, val: v, up: inner}
+	}
+	return ev.eval(fn.Body, inner)
+}
+
+func (ev *evaluator) arguments(kids []*Expr, env *frame) ([]Value, error) {
+	values := make([]Value, len(kids))
+	for i, k := range kids {
+		v, err := ev.eval(k, env)
+		if err != nil {
+			return nil, err
+		}
+		values[i] = v
+	}
+	return values, nil
+}
+
 // do runs the steps in order. The first failure ends the block; the lines printed
 // before it stay.
 func (ev *evaluator) do(e *Expr, env *frame) (Value, error) {
@@ -286,7 +366,7 @@ func (ev *evaluator) do(e *Expr, env *frame) (Value, error) {
 		}
 		lines = append(lines, v.Eff.Lines...)
 		if v.Eff.Failed {
-			return Value{Kind: KEff, Eff: &Outcome{Lines: lines, Failed: true, Why: v.Eff.Why}}, nil
+			return Value{Kind: KEff, Eff: &Outcome{Lines: lines, Failed: true, Tag: v.Eff.Tag, Why: v.Eff.Why}}, nil
 		}
 		if s.Bind != "" {
 			env = &frame{name: s.Bind, val: v.Eff.Val, up: env}
@@ -296,20 +376,49 @@ func (ev *evaluator) do(e *Expr, env *frame) (Value, error) {
 	return Value{Kind: KEff, Eff: &Outcome{Lines: lines, Val: last.Val}}, nil
 }
 
-// catch runs the guarded effect. A failure runs the handler with the message, and
-// the lines the guarded effect printed before it failed stay.
+// catch runs the guarded effect. A failure runs the first arm that handles its tag,
+// and the lines the guarded effect printed before it failed stay. A tag no arm
+// handles passes through as the failure of the whole.
 func (ev *evaluator) catch(e *Expr, env *frame) (Value, error) {
 	inner, err := ev.eval(e.Kids[0], env)
 	if err != nil || !inner.Eff.Failed {
 		return inner, err
 	}
-	handler, err := ev.eval(e.Kids[1], &frame{name: e.Bind, val: Value{Kind: KStr, S: inner.Eff.Why}, up: env})
-	if err != nil {
-		return Value{}, err
+	for _, arm := range e.Arms {
+		if !arm.isRest() && !slices.Contains(arm.Tags, inner.Eff.Tag) {
+			continue
+		}
+		scope := env
+		if len(arm.Tags) == 1 {
+			scope = &frame{name: arm.Vars[0], val: Value{Kind: KStr, S: inner.Eff.Why}, up: env}
+		}
+		handler, err := ev.eval(arm.Body, scope)
+		if err != nil {
+			return Value{}, err
+		}
+		merged := *handler.Eff
+		merged.Lines = append(append([]string(nil), inner.Eff.Lines...), handler.Eff.Lines...)
+		return Value{Kind: KEff, Eff: &merged}, nil
 	}
-	merged := *handler.Eff
-	merged.Lines = append(append([]string(nil), inner.Eff.Lines...), handler.Eff.Lines...)
-	return Value{Kind: KEff, Eff: &merged}, nil
+	return inner, nil
+}
+
+// service runs a call of a service member: the body of the layer that supplies the
+// service, with the arguments bound to the member's parameters. A provide around
+// main beats the default on the declaration.
+func (ev *evaluator) service(e *Expr, env *frame) (Value, error) {
+	s := ev.services[e.Name]
+	i, member, _ := s.member(e.Bind)
+	var inner *frame
+	for j, k := range e.Kids {
+		v, err := ev.eval(k, env)
+		if err != nil {
+			return Value{}, err
+		}
+		inner = &frame{name: member.Params[j].Name, val: v, up: inner}
+	}
+	v, err := ev.eval(s.implementation()[i], inner)
+	return Value{Kind: KEff, Eff: &Outcome{Val: v}}, err
 }
 
 func (v Value) field(name string) Value {

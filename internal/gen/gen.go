@@ -10,6 +10,7 @@ package gen
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -82,6 +83,8 @@ type generator struct {
 	budget int
 	names  int
 	ctors  int
+	// openArms lets an Effect match use a rest arm and an or-pattern of tags.
+	openArms bool
 }
 
 const (
@@ -92,7 +95,13 @@ const (
 // program lays out the declarations: data types, then for each a show function and
 // maybe a fold, then ordinary functions, then the entries, then main.
 func (g *generator) program() {
+	g.openArms = g.src.Pick(4) == 0
+	for i := g.src.Pick(4); i >= 0; i-- {
+		g.p.Tags = append(g.p.Tags, fmt.Sprintf("E%d", i))
+	}
+	g.p.Tags = tagSet(g.p.Tags...)
 	g.dataTypes()
+	g.declareServices()
 	for _, d := range g.p.Datas {
 		g.p.Funcs = append(g.p.Funcs, g.showFunc(d))
 	}
@@ -104,6 +113,7 @@ func (g *generator) program() {
 	for n := g.src.Pick(4); n > 0; n-- {
 		g.p.Funcs = append(g.p.Funcs, g.plainFunc())
 	}
+	g.layers()
 	for n := g.src.Pick(3) + 1; n > 0; n-- {
 		g.p.Entries = append(g.p.Entries, g.entry())
 	}
@@ -206,14 +216,80 @@ func (g *generator) recordType(depth int) Type {
 	return RecT(fields...)
 }
 
-// effectType picks a type for an entry or a function result: an effect that cannot
-// fail, or one that may fail with ErrTag.
+// effectType picks a type for an entry or a function result: an effect whose error
+// row is any subset of the declared tags and whose requirement row is any subset of
+// out and the declared services, the empty rows included. Out is kept three times in
+// four, because a handler needs it.
 func (g *generator) effectType() Type {
-	err := ""
+	reqs := g.someOf(g.p.requirable())
 	if g.src.Pick(2) == 1 {
-		err = ErrTag
+		reqs = append(reqs, "out")
 	}
-	return EffT(err, g.simpleType(1))
+	return EffT(g.someOf(g.p.Tags), g.effectElem(reqs)).Needing(reqs...)
+}
+
+// effectElem picks the success type of an effect that needs reqs. Half the time, when
+// reqs holds a service, it is the result of one of the service's members, so that
+// calling the member can be the effect itself.
+func (g *generator) effectElem(reqs []string) Type {
+	var results []Type
+	for _, s := range g.p.Services {
+		if hasTag(reqs, s.Name) {
+			for _, m := range s.Members {
+				results = append(results, m.Result)
+			}
+		}
+	}
+	if len(results) > 0 && g.src.Pick(2) == 1 {
+		return results[g.src.Pick(len(results))]
+	}
+	return g.simpleType(1)
+}
+
+// declareServices declares up to two services of one or two members. A member takes
+// one or two simple values and returns one. Each service gets a default layer, a
+// layer main provides, or both; when both exist the provided one wins, which is what
+// makes a wrong choice of layer show in the output.
+func (g *generator) declareServices() {
+	for i := g.src.Pick(3); i > 0; i-- {
+		s := &Service{Name: fmt.Sprintf("s%d", len(g.p.Services))}
+		for j := g.src.Pick(2) + 1; j > 0; j-- {
+			m := Member{Name: fmt.Sprintf("m%d", len(s.Members)), Result: g.simpleType(0)}
+			for k := g.src.Pick(2) + 1; k > 0; k-- {
+				m.Params = append(m.Params, Param{Name: fmt.Sprintf("p%d", len(m.Params)), Type: g.simpleType(0)})
+			}
+			s.Members = append(s.Members, m)
+		}
+		g.fire("service")
+		g.p.Services = append(g.p.Services, s)
+	}
+}
+
+// layers writes the bodies of every service's layers once the functions exist, so a
+// body can call them. A body is a pure expression over the member's parameters.
+func (g *generator) layers() {
+	for _, s := range g.p.Services {
+		mode := g.src.Pick(3)
+		if mode != 1 {
+			s.Default = g.layerBodies(s)
+		}
+		if mode != 0 {
+			s.Provided = g.layerBodies(s)
+		}
+	}
+}
+
+func (g *generator) layerBodies(s *Service) []*Expr {
+	bodies := make([]*Expr, len(s.Members))
+	for i, m := range s.Members {
+		env := scope{}
+		for _, p := range m.Params {
+			env = env.with(p.Name, p.Type)
+		}
+		g.budget = bodyBudget / 2
+		bodies[i] = g.expr(m.Result, bodyDepth-1, env)
+	}
+	return bodies
 }
 
 func (g *generator) valueType() Type {
@@ -225,20 +301,56 @@ func (g *generator) valueType() Type {
 
 func (g *generator) plainFunc() *Func {
 	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: g.valueType()}
+	// A function may return a function, and may take one: a declared parameter or
+	// result type is what lets a lambda written elsewhere pass the checker.
+	if g.src.Pick(5) == 0 {
+		f.Result = g.funType()
+	}
 	env := scope{}
 	for n := g.src.Pick(2) + 1; n > 0; n-- {
 		p := Param{Name: fmt.Sprintf("p%d", len(f.Params)), Type: g.simpleType(1)}
+		if g.src.Pick(4) == 0 {
+			p.Type = g.funType()
+		}
 		f.Params = append(f.Params, p)
 		env = env.with(p.Name, p.Type)
 	}
 	g.budget = bodyBudget
 	f.Body = g.expr(f.Result, bodyDepth, env)
+	// A function that takes a function usually runs it, so the lambda a caller passes
+	// is applied. An effect it returns must fit the function's own rows.
+	for _, p := range f.Params {
+		if p.Type.Kind == KFun && g.src.Pick(4) != 0 && (p.Type.Elem.Kind != KEff || f.Result.Kind == KEff && rowsFit(*p.Type.Elem, f.Result)) {
+			g.fire("apply.param")
+			f.Body = g.usingApplied(f.Result, bodyDepth, env, p.Name, p.Type)
+			break
+		}
+	}
 	return f
 }
 
 func (g *generator) entry() *Entry {
 	e := &Entry{Name: fmt.Sprintf("e%d", len(g.p.Entries)), Type: g.valueType()}
 	g.budget = bodyBudget
+	// An entry is often a call of a function that takes a function, so the lambda it
+	// passes runs in the observed output.
+	var higher []*Func
+	for _, f := range g.p.Funcs {
+		if f.Result.Kind != KFun && slices.ContainsFunc(f.Params, func(p Param) bool { return p.Type.Kind == KFun }) {
+			higher = append(higher, f)
+		}
+	}
+	if len(higher) > 0 && g.src.Pick(2) == 0 {
+		f := higher[g.src.Pick(len(higher))]
+		g.fire("entry.higher")
+		e.Type = f.Result
+		call := mk(NCall, e.Type).named(f.Name)
+		for _, p := range f.Params {
+			call.Kids = append(call.Kids, g.expr(p.Type, bodyDepth, scope{}))
+		}
+		e.Body = call
+		return e
+	}
 	e.Body = g.expr(e.Type, bodyDepth, scope{})
 	return e
 }

@@ -6,12 +6,13 @@ package gen
 // constructor name and then its fields, and an entry that may fail prints "failed"
 // and the message.
 
-var printed = EffT("", UnitT())
+// printed is the type of an effect that prints: it needs out and cannot fail.
+var printed = EffT(nil, UnitT()).Needing("out")
 
 // showFunc is the function that prints a value of d.
 func (g *generator) showFunc(d Data) *Func {
 	self := showName(d.Name)
-	f := &Func{Name: self, Params: []Param{{Name: "p0", Type: DataT(d.Name)}}, Result: printed, Out: true}
+	f := &Func{Name: self, Params: []Param{{Name: "p0", Type: DataT(d.Name)}}, Result: printed}
 	match := mk(NMatch, printed, mk(NVar, DataT(d.Name)).named("p0"))
 	for _, c := range d.Ctors {
 		arm, _ := g.armFor(c, scope{})
@@ -69,25 +70,42 @@ func sequence(steps []*Expr) *Expr {
 }
 
 // observe is the main step that prints an entry. An entry that may fail runs inside
-// a catch whose handler prints the message, so main itself cannot fail.
+// a catch with an arm for each tag of its row that prints the tag and the message,
+// so main itself cannot fail and the arm that ran shows.
 func observe(e *Entry, fresh func() string) *Expr {
+	reqs := tagSet(append([]string{"out"}, e.Type.Reqs...)...)
 	counter := 0
 	local := func() string { counter++; return "o" + e.Name + string(rune('a'+counter)) }
 	if e.Type.Kind != KEff {
 		return show(mk(NVar, e.Type).named(e.Name), local)
 	}
 	v := fresh()
-	run := mk(NDo, EffT(e.Type.Err, UnitT()))
+	run := mk(NDo, EffT(e.Type.Errs, UnitT()).Needing(reqs...))
 	run.Steps = []Step{
 		{Bind: v, Expr: mk(NVar, e.Type).named(e.Name)},
 		{Expr: show(mk(NVar, *e.Type.Elem).named(v), local)},
 	}
-	if e.Type.Err == "" {
-		run.Type, run.Want = printed, printed
+	main := printed.Needing(reqs...)
+	if len(e.Type.Errs) == 0 {
+		run.Type, run.Want = main, main
 		return run
 	}
-	w := fresh()
-	catch := mk(NCatch, printed, run, sequence([]*Expr{printText("failed"), mk(NOut, printed, mk(NVar, StrT()).named(w)).named("putStr")}))
-	catch.Name, catch.Bind = ErrTag, w
+	catch := mk(NCatch, main, run)
+	for _, tag := range e.Type.Errs {
+		w := fresh()
+		report := sequence([]*Expr{printText("failed"), printText(tag), mk(NOut, printed, mk(NVar, StrT()).named(w)).named("putStr")})
+		report.retype(printed, main)
+		catch.Arms = append(catch.Arms, tagArm([]string{tag}, w, report))
+	}
 	return catch
+}
+
+// tagArm is the arm of a catch that handles the whole tags. One tag binds the
+// message to bind; several tags (an or-pattern) bind nothing.
+func tagArm(tags []string, bind string, body *Expr) Arm {
+	arm := Arm{Tags: tags, Body: body}
+	if len(tags) == 1 {
+		arm.Fields, arm.Vars = []string{"why"}, []string{bind}
+	}
+	return arm
 }

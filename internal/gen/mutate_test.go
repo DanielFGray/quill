@@ -62,15 +62,39 @@ func withFieldRead() *Program {
 	return p
 }
 
+// withLambda is a program the lambda operators apply to:
+// let g = x -> x + 1 in let r = g(3) in r.
+func withLambda() *Program {
+	ft := chosen(FunT([]Type{IntT()}, IntT()))
+	x := mk(NVar, IntT()).named("x")
+	body := mk(NBin, IntT(), x, lit(1)).named("+")
+	lam := mk(NLam, ft, body)
+	lam.Names = []string{"x"}
+	apply := mk(NApply, IntT(), mk(NVar, ft).named("g"), lit(3))
+	let := mkLet(IntT(), "g", lam, mkLet(IntT(), "r", apply, mk(NVar, IntT()).named("r")))
+	p := &Program{Entries: []*Entry{{Name: "e0", Type: IntT(), Body: let}}}
+	p.Main = []*Expr{observe(p.Entries[0], func() string { return "v" })}
+	return p
+}
+
+// programFor is the hand-written program an operator is tried on: one that holds the
+// construct the operator edits.
+func programFor(operator string) *Program {
+	switch operator {
+	case "missing-field":
+		return withFieldRead()
+	case "wrong-lambda-body", "wrong-param-use":
+		return withLambda()
+	}
+	return handWritten()
+}
+
 // Every operator turns a valid program into one Validate rejects, leaves the original
 // untouched, and names a site that prints inside the source.
 func TestEachOperatorBreaksItsRule(t *testing.T) {
 	for _, op := range Operators {
 		t.Run(op.Name, func(t *testing.T) {
-			p := handWritten()
-			if op.Name == "missing-field" {
-				p = withFieldRead()
-			}
+			p := programFor(op.Name)
 			before := p.Source()
 			m, status := Mutate(p, op, NewSource(nil))
 			if status != Made {
@@ -141,10 +165,10 @@ func TestErrorsEscapeOnlyPastTheirHandler(t *testing.T) {
 	catch := p.Entries[1].Body
 	got := map[*Expr]bool{}
 	for _, s := range collectSites(p) {
-		got[s.node()] = s.escapes
+		got[s.node()] = len(s.leaks(p.Tags)) > 0
 	}
-	if got[catch.Kids[0]] || !got[catch.Kids[1]] {
-		t.Errorf("guarded effect escapes: %v; handler escapes: %v", got[catch.Kids[0]], got[catch.Kids[1]])
+	if got[catch.Kids[0]] || !got[catch.Arms[0].Body] {
+		t.Errorf("guarded effect escapes: %v; handler escapes: %v", got[catch.Kids[0]], got[catch.Arms[0].Body])
 	}
 }
 
@@ -173,10 +197,7 @@ func TestMutateReportsAMissingSite(t *testing.T) {
 func TestCheckerRejectsMutantsOfAHandWrittenProgram(t *testing.T) {
 	for _, op := range Operators {
 		t.Run(op.Name, func(t *testing.T) {
-			p := handWritten()
-			if op.Name == "missing-field" {
-				p = withFieldRead()
-			}
+			p := programFor(op.Name)
 			m, status := Mutate(p, op, NewSource(nil))
 			if status != Made {
 				t.Fatalf("status %d", status)
@@ -191,15 +212,18 @@ func TestCheckerRejectsMutantsOfAHandWrittenProgram(t *testing.T) {
 // operatorStats counts what happened to the mutants of one operator.
 type operatorStats struct {
 	Made, NoSite, Discarded, Rejected, Accepted, Blamed int
+	// Effect counts the mutants edited at an effect in a program that declares more
+	// than one error type: the cases that reach the multi-tag rules.
+	Effect int
 }
 
 // mutationTable renders the counts, one row per operator.
 func mutationTable(stats map[string]*operatorStats) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-16s %6s %6s %9s %9s %9s %7s\n", "operator", "made", "nosite", "discarded", "rejected", "accepted", "blamed")
+	fmt.Fprintf(&b, "%-16s %6s %6s %9s %9s %9s %7s %7s\n", "operator", "made", "nosite", "discarded", "rejected", "accepted", "blamed", "effect")
 	for _, op := range Operators {
 		s := stats[op.Name]
-		fmt.Fprintf(&b, "%-16s %6d %6d %9d %9d %9d %7d\n", op.Name, s.Made, s.NoSite, s.Discarded, s.Rejected, s.Accepted, s.Blamed)
+		fmt.Fprintf(&b, "%-16s %6d %6d %9d %9d %9d %7d %7d\n", op.Name, s.Made, s.NoSite, s.Discarded, s.Rejected, s.Accepted, s.Blamed, s.Effect)
 	}
 	return b.String()
 }
@@ -232,6 +256,9 @@ func TestMutationTable(t *testing.T) {
 				continue
 			}
 			s.Made++
+			if len(m.Program.Tags) > 1 && (m.Site.Want.Kind == KEff || m.Site.Tag == NCatch) {
+				s.Effect++
+			}
 			v := judge(m)
 			switch {
 			case v.Unparsed:
@@ -270,13 +297,13 @@ func TestOpenNamesLoosenOnlyTheirOwnPositions(t *testing.T) {
 	build := func(bound *Expr) (*Program, *Expr, *Expr) {
 		tied, other := mk(NBoolLit, BoolT()), lit(7)
 		cond := mk(NIf, BoolT(), mk(NBoolLit, BoolT()), mk(NVar, BoolT()).named("v1"), tied)
-		result := EffT(ErrTag, BoolT())
+		result := EffT([]string{tag0}, BoolT())
 		do := mk(NDo, result)
 		do.Steps = []Step{
 			{Bind: "v1", Expr: bound},
 			{Expr: mk(NOk, result, cond)},
 		}
-		p := &Program{Entries: []*Entry{
+		p := &Program{Tags: []string{tag0}, Entries: []*Entry{
 			{Name: "e0", Type: result, Body: do},
 			{Name: "e1", Type: IntT(), Body: other},
 		}}
@@ -290,12 +317,12 @@ func TestOpenNamesLoosenOnlyTheirOwnPositions(t *testing.T) {
 		}
 		return fixed
 	}
-	p, tied, other := build(mk(NFail, EffT(ErrTag, BoolT()), str("x")).named(ErrTag))
+	p, tied, other := build(mk(NFail, EffT([]string{tag0}, BoolT()), str("x")).named(tag0))
 	got := fixedAfterTying(p)
 	if got[tied] || !got[other] {
 		t.Errorf("open name: tied branch fixed %v, unrelated entry fixed %v; want false, true", got[tied], got[other])
 	}
-	p, tied, _ = build(mk(NOk, EffT(ErrTag, BoolT()), mk(NBoolLit, BoolT())))
+	p, tied, _ = build(mk(NOk, EffT([]string{tag0}, BoolT()), mk(NBoolLit, BoolT())))
 	if !fixedAfterTying(p)[tied] {
 		t.Error("a name bound to ok(...) loosened a position")
 	}

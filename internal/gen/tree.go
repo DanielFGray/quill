@@ -24,9 +24,13 @@ const (
 	NDo
 	NCatch
 	NOut
+	NSvc
+	NLam
+	NApply
+	NCapture
 )
 
-var tagNames = [...]string{"IntLit", "BoolLit", "StrLit", "Var", "Bin", "Not", "Neg", "If", "MatchBool", "Rec", "Field", "Ctor", "Match", "Call", "Let", "Ok", "Fail", "Do", "Catch", "Out"}
+var tagNames = [...]string{"IntLit", "BoolLit", "StrLit", "Var", "Bin", "Not", "Neg", "If", "MatchBool", "Rec", "Field", "Ctor", "Match", "Call", "Let", "Ok", "Fail", "Do", "Catch", "Out", "Svc", "Lam", "Apply", "Capture"}
 
 func (t Tag) String() string { return tagNames[t] }
 
@@ -50,9 +54,13 @@ func (t Tag) String() string { return tagNames[t] }
 //	NOk                         Kids[0]
 //	NFail                       Name is the tag; Kids[0] is the message
 //	NDo                         Steps
-//	NCatch                      Name is the tag; Kids are the guarded effect and the
-//	                            handler, which sees Bind (the message)
+//	NCatch                      Kids[0] is the guarded effect; Arms are the handler arms
 //	NOut                        Name is the service method; Kids[0] is the argument
+//	NSvc                        Name is the service, Bind the member; Kids are the arguments
+//	NLam                        Names are the parameters; Kids[0] is the body
+//	NApply                      Kids[0] is the function value; Kids[1:] are the arguments
+//	NCapture                    Name is a top-level function; Kids are its arguments except
+//	                            the one at index Int, which is written `_`
 type Expr struct {
 	Tag   Tag
 	Type  Type
@@ -70,12 +78,22 @@ type Expr struct {
 
 // Arm is one match arm. Fields are the constructor's field names in declaration
 // order, and Vars the names that bind them.
+//
+// An arm of an NCatch handles error tags instead of a constructor, and uses Tags:
+// one tag with Fields ["why"] and a Var for the message, or several tags (an
+// or-pattern of whole tags) with no Var, or no tags at all, which is the rest arm:
+// it handles every tag the earlier arms left, binds the rest to its one Var or, with
+// no Var, is written `_`. A rest arm is last.
 type Arm struct {
 	Ctor   string
+	Tags   []string
 	Fields []string
 	Vars   []string
 	Body   *Expr
 }
+
+// isRest reports whether the arm is a rest arm of a catch.
+func (a Arm) isRest() bool { return len(a.Tags) == 0 }
 
 // Step is one step of a do block; Bind is "" when the result is not named.
 type Step struct {
@@ -86,9 +104,12 @@ type Step struct {
 // Program is a whole generated module: declarations in dependency order, the
 // entry values the program observes, and the steps of main that print them.
 type Program struct {
-	Datas   []Data
-	Funcs   []*Func
-	Entries []*Entry
+	// Tags are the declared error types, each `error T { why: string }`.
+	Tags     []string
+	Datas    []Data
+	Services []*Service
+	Funcs    []*Func
+	Entries  []*Entry
 	// Main holds one step per observed entry, each an Eff that prints.
 	Main []*Expr
 }
@@ -105,14 +126,50 @@ type Ctor struct {
 	Fields []Field
 }
 
+// Service is a service the program declares and the code under test uses. Each
+// member takes values and returns a value, and a call of it is an effect that needs
+// the service. A service is supplied by a default on its declaration, by a provide
+// around main, or by both, in which case the provide wins (design.md#services). The
+// bodies are pure expressions over the member's parameters, one per member.
+type Service struct {
+	Name    string
+	Members []Member
+	Default []*Expr
+	// Provided are the bodies of the layer main provides; nil when main does not.
+	Provided []*Expr
+}
+
+// Member is one function of a service surface.
+type Member struct {
+	Name   string
+	Params []Param
+	Result Type
+}
+
+// implementation returns the bodies a call runs: the provided layer's, else the
+// default's.
+func (s *Service) implementation() []*Expr {
+	if s.Provided != nil {
+		return s.Provided
+	}
+	return s.Default
+}
+
+func (s *Service) member(name string) (int, Member, bool) {
+	for i, m := range s.Members {
+		if m.Name == name {
+			return i, m, true
+		}
+	}
+	return 0, Member{}, false
+}
+
 // Func is a top-level function with an explicit signature.
 type Func struct {
 	Name   string
 	Params []Param
 	Result Type
-	// Out marks a function whose effect requires the out service.
-	Out  bool
-	Body *Expr
+	Body   *Expr
 }
 
 // Param is one function parameter.
@@ -126,6 +183,23 @@ type Entry struct {
 	Name string
 	Type Type
 	Body *Expr
+}
+
+// retype gives every node under e whose type is from the type to, keeping the mark
+// on its obligation. The print helpers build their nodes as printed; a context that
+// needs more services than out retypes them, so each node still has the type its
+// context requires.
+func (e *Expr) retype(from, to Type) {
+	e.Walk(func(x *Expr) {
+		if Equal(x.Type, from) {
+			x.Type = to
+		}
+		if Equal(x.Want, from) {
+			marked := x.Want.Chosen
+			x.Want = to
+			x.Want.Chosen = marked
+		}
+	})
 }
 
 // Walk visits e and every node under it, parents first.
@@ -152,6 +226,10 @@ func (e *Expr) Size() int {
 // Roots lists the root expression of every declaration.
 func (p *Program) Roots() []*Expr {
 	var roots []*Expr
+	for _, s := range p.Services {
+		roots = append(roots, s.Default...)
+		roots = append(roots, s.Provided...)
+	}
 	for _, f := range p.Funcs {
 		roots = append(roots, f.Body)
 	}
@@ -182,7 +260,13 @@ func (p *Program) DataNamed(name string) (Data, bool) {
 
 // Clone deep-copies the program, so a caller can edit the copy freely.
 func (p *Program) Clone() *Program {
-	c := &Program{Datas: append([]Data(nil), p.Datas...)}
+	c := &Program{Tags: p.Tags, Datas: append([]Data(nil), p.Datas...)}
+	for _, s := range p.Services {
+		copied := *s
+		copied.Default = cloneAll(s.Default)
+		copied.Provided = cloneAll(s.Provided)
+		c.Services = append(c.Services, &copied)
+	}
 	for _, f := range p.Funcs {
 		copied := *f
 		copied.Body = f.Body.Clone()
@@ -206,7 +290,7 @@ func (e *Expr) Clone() *Expr {
 	if e.Arms != nil {
 		c.Arms = make([]Arm, len(e.Arms))
 		for i, a := range e.Arms {
-			c.Arms[i] = Arm{Ctor: a.Ctor, Fields: a.Fields, Vars: a.Vars, Body: a.Body.Clone()}
+			c.Arms[i] = Arm{Ctor: a.Ctor, Tags: a.Tags, Fields: a.Fields, Vars: a.Vars, Body: a.Body.Clone()}
 		}
 	}
 	if e.Steps != nil {

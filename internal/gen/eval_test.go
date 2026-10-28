@@ -5,6 +5,13 @@ import (
 	"testing"
 )
 
+// The error tags of hand-written programs.
+const (
+	tag0 = "E0"
+	tag1 = "E1"
+	tag2 = "E2"
+)
+
 // Tree builders for hand-written programs. They set Type and Want the way the
 // generator does, so Validate holds them to the same rules.
 
@@ -18,11 +25,11 @@ func bin(op string, t Type, l, r *Expr) *Expr { return mk(NBin, t, l, r).named(o
 // reported, and a recursive data value.
 //
 //	f0 = p0 -> p0 * 2 + 1                       e0 = f0(3)                  prints 7
-//	e1 = catch err(x) { Boom w -> ok(w ++ "!") }                            prints x!
-//	e2 = err(Boom { why: "y" })                                             prints failed, y
+//	e1 = match err(E0 { why: "x" }) { E0 { why: w } -> ok(w ++ "!") }       prints x!
+//	e2 = err(E0 { why: "y" })                                               prints failed, E0, y
 //	e3 = K1 { a: 1, b: K0 }                                                 prints K1, 1, K0
 func handWritten() *Program {
-	p := &Program{Datas: []Data{{Name: "D0", Ctors: []Ctor{
+	p := &Program{Tags: []string{tag0}, Datas: []Data{{Name: "D0", Ctors: []Ctor{
 		{Name: "K0"},
 		{Name: "K1", Fields: []Field{{Name: "a", Type: IntT()}, {Name: "b", Type: DataT("D0")}}},
 	}}}}
@@ -32,17 +39,16 @@ func handWritten() *Program {
 		Name: "f0", Params: []Param{{Name: "p0", Type: IntT()}}, Result: IntT(),
 		Body: bin("+", IntT(), bin("*", IntT(), ref("p0", IntT()), lit(2)), lit(1)),
 	})
-	never, failing := EffT("", StrT()), EffT(ErrTag, StrT())
-	catch := mk(NCatch, never, mk(NFail, failing, str("x")).named(ErrTag),
-		mk(NOk, never, bin("++", StrT(), ref("w", StrT()), str("!"))))
-	catch.Name, catch.Bind = ErrTag, "w"
+	never, failing := EffT(nil, StrT()), EffT([]string{tag0}, StrT())
+	catch := mk(NCatch, never, mk(NFail, failing, str("x")).named(tag0))
+	catch.Arms = []Arm{tagArm([]string{tag0}, "w", mk(NOk, never, bin("++", StrT(), ref("w", StrT()), str("!"))))}
 	k0 := mk(NCtor, DataT("D0")).named("K0")
 	k1 := mk(NCtor, DataT("D0"), lit(1), k0).named("K1")
 	k1.Names = []string{"a", "b"}
 	p.Entries = []*Entry{
 		{Name: "e0", Type: IntT(), Body: mk(NCall, IntT(), lit(3)).named("f0")},
 		{Name: "e1", Type: never, Body: catch},
-		{Name: "e2", Type: EffT(ErrTag, IntT()), Body: mk(NFail, EffT(ErrTag, IntT()), str("y")).named(ErrTag)},
+		{Name: "e2", Type: EffT([]string{tag0}, IntT()), Body: mk(NFail, EffT([]string{tag0}, IntT()), str("y")).named(tag0)},
 		{Name: "e3", Type: DataT("D0"), Body: k1},
 	}
 	for _, e := range p.Entries {
@@ -60,7 +66,7 @@ func TestEvaluatorOnAHandWrittenTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"i 7", "s x!", "s failed", "s y", "s K1", "i 1", "s K0"}
+	want := []string{"i 7", "s x!", "s failed", "s E0", "s y", "s K1", "i 1", "s K0"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("evaluated lines %q, want %q", got, want)
 	}
@@ -82,7 +88,7 @@ func TestValidateRejectsBrokenTrees(t *testing.T) {
 	cases := map[string]func(*Program){
 		"a handler for an effect that cannot fail": func(p *Program) {
 			catch := p.Entries[1].Body
-			catch.Kids[0] = mk(NOk, EffT(ErrTag, StrT()), str("x"))
+			catch.Kids[0] = mk(NOk, EffT([]string{tag0}, StrT()), str("x"))
 		},
 		"a constructor field naming a data type that is not declared": func(p *Program) {
 			p.Datas[0].Ctors[0].Fields = append(p.Datas[0].Ctors[0].Fields, Field{Name: "z", Type: DataT("Gone")})

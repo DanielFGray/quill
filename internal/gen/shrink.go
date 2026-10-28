@@ -80,10 +80,10 @@ func (s *shrinker) candidates(site *Expr) []*Expr {
 	} else if inhabited := inhabitant(s.current, site.Type); inhabited != nil && size > inhabited.Size() {
 		out = append(out, inhabited)
 	}
-	if site.Type.Kind == KEff && site.Type.Err != "" {
+	if site.Type.Kind == KEff && len(site.Type.Errs) > 0 {
 		// A handler needs a guarded effect that can fail, which ok(...) cannot be.
 		message := mk(NStrLit, StrT())
-		out = append(out, mk(NFail, site.Type, message).named(ErrTag))
+		out = append(out, mk(NFail, site.Type, message).named(site.Type.Errs[0]))
 	}
 	for _, child := range children(site) {
 		if Equal(child.Type, site.Type) && child.Size() < size {
@@ -137,6 +137,15 @@ func (s *shrinker) dropDeclarations() bool {
 			s.current.Entries, s.current.Main = entries, steps
 		}
 	}
+	for i := len(s.current.Services) - 1; i >= 0 && s.budget > 0; i-- {
+		services := s.current.Services
+		s.current.Services = append(append([]*Service(nil), services[:i]...), services[i+1:]...)
+		if s.accepts() {
+			progress = true
+		} else {
+			s.current.Services = services
+		}
+	}
 	for i := len(s.current.Datas) - 1; i >= 0 && s.budget > 0; i-- {
 		if s.dropData(i) {
 			progress = true
@@ -182,6 +191,11 @@ func typeMentions(t Type, data string) bool {
 	}
 	for _, f := range t.Fields {
 		if typeMentions(f.Type, data) {
+			return true
+		}
+	}
+	for _, a := range t.Args {
+		if typeMentions(a, data) {
 			return true
 		}
 	}

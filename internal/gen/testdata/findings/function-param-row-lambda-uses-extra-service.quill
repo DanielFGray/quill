@@ -1,0 +1,8 @@
+error A { why: string }
+error B { why: string }
+service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
+ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>
+ap = (f, x) -> f(x)
+e0 : Effect<{}, (A), int>
+e0 = ap(x -> do { out.putInt(x), ok(x) }, 5)
+main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = out.putInt(1)

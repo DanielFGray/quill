@@ -1,5 +1,7 @@
 package gen
 
+import "slices"
+
 // This file makes the programs of oracle O3: a valid program with one edit that
 // breaks one typing rule, which the checker must therefore reject. An operator
 // applies only where the tree proves the edit ill-typed, and Mutate keeps a mutant
@@ -17,11 +19,15 @@ type Operator struct {
 // Operators lists every operator in report order.
 var Operators = []Operator{
 	{"wrong-type", "a value of another type where the position fixes the type", wrongType},
-	{"drop-arm", "a match must be exhaustive (design.md#exhaustiveness)", dropArm},
+	{"wrong-lambda-body", "a lambda's body has the result type its function type states", wrongLambdaBody},
+	{"wrong-param-use", "a use of a lambda parameter has the type of the parameter", wrongParamUse},
+	{"drop-arm", "a match is exhaustive, and an Effect match leaves the tags it does not handle in its row (design.md#exhaustiveness)", dropArm},
 	{"missing-field", "a field read names a field of the record type", missingField},
-	{"arity", "a call passes one argument for each parameter", arity},
+	{"arity", "a call, or an application of a function value, passes one argument for each parameter, and a lambda takes the parameters its type lists", arity},
 	{"dead-handler", "S5: a handler arm is for a tag the guarded effect can raise", deadHandler},
-	{"escaping-error", "an effect that fails with Boom where the declared error row is never", escapingError},
+	{"escaping-error", "an effect fails only with the tags of the declared error row", escapingError},
+	{"narrow-row", "a declared error row lists every tag its body raises", narrowRow},
+	{"missing-requirement", "a declared requirement row names every service its body uses", missingRequirement},
 	{"unbound-name", "a name is used only inside its scope", unboundName},
 }
 
@@ -60,11 +66,34 @@ func Mutate(p *Program, op Operator, src *Source) (*Mutant, Status) {
 	return &Mutant{Operator: op, Program: clone, Site: site}, Made
 }
 
+// flow says where an error raised at a node goes. A declared error row is the only
+// place the language fixes the tags an effect may fail with: a scrutinee's row is
+// inferred, so a tag that leaves a match is ill-typed only against the row that
+// finally receives it.
+type flow struct {
+	// escapes: an error raised here travels through tail positions to a declaration.
+	escapes bool
+	// allowed is that declaration's error row.
+	allowed []string
+	// caught lists the tags a handler on the way to the declaration handles, and
+	// caughtAll says one of those handlers has a rest arm.
+	caught    []string
+	caughtAll bool
+}
+
+// leaks lists the tags that, raised at a node with this flow, reach the declaration
+// outside its row.
+func (f flow) leaks(tags []string) []string {
+	if !f.escapes || f.caughtAll {
+		return nil
+	}
+	return minusTags(minusTags(tags, f.allowed), f.caught)
+}
+
 // site is a place in a program where an operator may edit.
 type site struct {
 	slot **Expr
-	// escapes: an error raised here reaches an effect declared to fail with none.
-	escapes bool
+	flow
 	// scope lists the local names bound at this position.
 	scope []string
 }
@@ -75,7 +104,8 @@ func (s site) node() *Expr { return *s.slot }
 // value of another type there makes the program ill-typed.
 func (s site) fixed() bool { return !s.node().Want.Chosen }
 
-// collectSites lists every node of p with the context its position gives.
+// collectSites lists every node of p with the context its position gives. The
+// bodies of service layers are not sites: they are pure values.
 func collectSites(p *Program) []site {
 	w := &siteWalker{}
 	for _, f := range p.Funcs {
@@ -83,58 +113,77 @@ func collectSites(p *Program) []site {
 		for i, param := range f.Params {
 			names[i] = param.Name
 		}
-		w.visit(&f.Body, neverFails(f.Result), names)
+		w.visit(&f.Body, declared(f.Result), names)
 	}
 	var entries []string
 	for _, e := range p.Entries {
-		w.visit(&e.Body, neverFails(e.Type), nil)
+		w.visit(&e.Body, declared(e.Type), nil)
 		entries = append(entries, e.Name)
 	}
 	for i := range p.Main {
-		w.visit(&p.Main[i], true, entries)
+		w.visit(&p.Main[i], flow{escapes: true}, entries)
 	}
 	return w.sites
 }
 
-func neverFails(t Type) bool { return t.Kind == KEff && t.Err == "" }
+// declared is the flow into the body of a declaration of type t.
+func declared(t Type) flow {
+	if t.Kind != KEff {
+		return flow{}
+	}
+	return flow{escapes: true, allowed: t.Errs}
+}
 
 type siteWalker struct{ sites []site }
 
-// visit records *slot and the nodes under it. escapes says whether an error raised at
-// *slot reaches a declared error row of none; each case below says which kids inherit
-// it. Whether the language fixes a position's type is not computed here: it is the
-// Chosen flag the generator left on the node's obligation.
-func (w *siteWalker) visit(slot **Expr, escapes bool, scope []string) {
+// visit records *slot and the nodes under it. fl says where an error raised at *slot
+// goes; each case below says which kids inherit it. Whether the language fixes a
+// position's type is not computed here: it is the Chosen flag the generator left on
+// the node's obligation.
+func (w *siteWalker) visit(slot **Expr, fl flow, scope []string) {
 	e := *slot
-	w.sites = append(w.sites, site{slot, escapes, scope})
+	w.sites = append(w.sites, site{slot, fl, scope})
 	switch e.Tag {
 	case NIf, NMatchBool:
-		w.visit(&e.Kids[0], false, scope)
-		w.visit(&e.Kids[1], escapes, scope)
-		w.visit(&e.Kids[2], escapes, scope)
+		w.visit(&e.Kids[0], flow{}, scope)
+		w.visit(&e.Kids[1], fl, scope)
+		w.visit(&e.Kids[2], fl, scope)
 	case NMatch:
-		w.visit(&e.Kids[0], false, scope)
+		w.visit(&e.Kids[0], flow{}, scope)
 		for i := range e.Arms {
-			w.visit(&e.Arms[i].Body, escapes, with(scope, e.Arms[i].Vars...))
+			w.visit(&e.Arms[i].Body, fl, with(scope, e.Arms[i].Vars...))
 		}
 	case NLet:
-		w.visit(&e.Kids[0], false, scope)
-		w.visit(&e.Kids[1], escapes, with(scope, e.Bind))
+		w.visit(&e.Kids[0], flow{}, scope)
+		w.visit(&e.Kids[1], fl, with(scope, e.Bind))
+	case NLam:
+		// The body is a value of its own, not a tail of the declaration. An error it
+		// raises is not tracked as an escape: the checker takes the row a function-typed
+		// parameter writes as a lower bound (see the findings README), so a body that
+		// raises more is not an ill-typed mutant it rejects.
+		w.visit(&e.Kids[0], flow{}, with(scope, e.Names...))
 	case NDo:
 		for i := range e.Steps {
-			w.visit(&e.Steps[i].Expr, escapes, scope)
+			w.visit(&e.Steps[i].Expr, fl, scope)
 			if e.Steps[i].Bind != "" {
 				scope = with(scope, e.Steps[i].Bind)
 			}
 		}
 	case NCatch:
-		// The handler stops an error from the guarded effect, so only the handler's
-		// own errors escape.
-		w.visit(&e.Kids[0], false, scope)
-		w.visit(&e.Kids[1], escapes, with(scope, e.Bind))
+		// The arms stop the tags they handle on their way out of the guarded effect;
+		// the others and the arm bodies' own errors go on to the declaration.
+		guarded := fl
+		for _, a := range e.Arms {
+			guarded.caught = append(slices.Clone(guarded.caught), a.Tags...)
+			guarded.caughtAll = guarded.caughtAll || a.isRest()
+		}
+		w.visit(&e.Kids[0], guarded, scope)
+		for i := range e.Arms {
+			w.visit(&e.Arms[i].Body, fl, with(scope, e.Arms[i].Vars...))
+		}
 	default:
 		for i := range e.Kids {
-			w.visit(&e.Kids[i], false, scope)
+			w.visit(&e.Kids[i], flow{}, scope)
 		}
 	}
 }
@@ -164,9 +213,42 @@ func where(sites []site, keep func(site) bool) []site {
 // wrongType replaces a value by a literal of another type, at a position the
 // language fixes. The replacement keeps the position's obligation in Want.
 func wrongType(sites []site, p *Program, src *Source) *Expr {
+	return replaceWithOtherType(sites, src, func(site) bool { return true })
+}
+
+// wrongLambdaBody replaces the body of a lambda by a value of another type, where the
+// lambda's function type fixes the result.
+func wrongLambdaBody(sites []site, p *Program, src *Source) *Expr {
+	bodies := map[*Expr]bool{}
+	for _, s := range sites {
+		if s.node().Tag == NLam {
+			bodies[s.node().Kids[0]] = true
+		}
+	}
+	return replaceWithOtherType(sites, src, func(s site) bool { return bodies[s.node()] })
+}
+
+// wrongParamUse replaces a use of a lambda's parameter by a value of another type,
+// where the position fixes the type.
+func wrongParamUse(sites []site, p *Program, src *Source) *Expr {
+	params := map[string]bool{}
+	for _, s := range sites {
+		if s.node().Tag == NLam {
+			for _, name := range s.node().Names {
+				params[name] = true
+			}
+		}
+	}
+	return replaceWithOtherType(sites, src, func(s site) bool { return s.node().Tag == NVar && params[s.node().Name] })
+}
+
+// replaceWithOtherType replaces a node that keep accepts by a literal of another
+// type, at a position the language fixes. The replacement keeps the position's
+// obligation in Want.
+func replaceWithOtherType(sites []site, src *Source, keep func(site) bool) *Expr {
 	s := choose(src, where(sites, func(s site) bool {
 		k := s.node().Want.Kind
-		return s.fixed() && k != KEff && k != KUnit
+		return s.fixed() && k != KEff && k != KUnit && keep(s)
 	}))
 	if s == nil {
 		return nil
@@ -186,18 +268,55 @@ func wrongType(sites []site, p *Program, src *Source) *Expr {
 	return wrong
 }
 
-// dropArm removes one arm of a match over a data type.
+// dropArm removes one arm of a match over a data type, or one arm of an Effect match
+// when the tag it leaves unhandled then reaches a declared row that lacks it.
 func dropArm(sites []site, p *Program, src *Source) *Expr {
-	s := choose(src, where(sites, func(s site) bool {
-		return s.node().Tag == NMatch && len(s.node().Arms) > 1
-	}))
-	if s == nil {
+	type pick struct {
+		site site
+		arm  int
+	}
+	var picks []pick
+	for _, s := range sites {
+		m := s.node()
+		if len(m.Arms) < 2 {
+			continue
+		}
+		switch m.Tag {
+		case NMatch:
+			for i := range m.Arms {
+				picks = append(picks, pick{s, i})
+			}
+		case NCatch:
+			for i := range m.Arms {
+				if len(s.leaks(unhandledWithout(p, m, i))) > 0 {
+					picks = append(picks, pick{s, i})
+				}
+			}
+		}
+	}
+	if len(picks) == 0 {
 		return nil
 	}
-	m := s.node()
-	i := src.Pick(len(m.Arms))
-	m.Arms = append(append([]Arm(nil), m.Arms[:i]...), m.Arms[i+1:]...)
+	chosen := picks[src.Pick(len(picks))]
+	m := chosen.site.node()
+	m.Arms = slices.Delete(slices.Clone(m.Arms), chosen.arm, chosen.arm+1)
 	return m
+}
+
+// unhandledWithout lists the tags the guarded effect of the catch c raises that no
+// arm handles once arm i is gone.
+func unhandledWithout(p *Program, c *Expr, i int) []string {
+	left := p.rowOf(c.Kids[0]).Errs
+	for j, a := range c.Arms {
+		if j == i {
+			continue
+		}
+		if a.isRest() {
+			return nil
+		}
+		left = minusTags(left, a.Tags)
+	}
+	return left
 }
 
 // missingField reads a field the record type does not have.
@@ -210,16 +329,32 @@ func missingField(sites []site, p *Program, src *Source) *Expr {
 	return s.node()
 }
 
-// arity gives a call one argument too few, or one too many when it has only one.
+// arity gives a call, or an application of a function value, one argument too few, or
+// one too many when it has only one. It gives a lambda a parameter its function type
+// does not list: the new parameter is unused, so the edit breaks the arity rule and no
+// other.
 func arity(sites []site, p *Program, src *Source) *Expr {
 	s := choose(src, where(sites, func(s site) bool {
-		return s.node().Tag == NCall || s.node().Tag == NOut
+		switch s.node().Tag {
+		case NCall, NOut, NSvc, NApply, NLam:
+			return true
+		}
+		return false
 	}))
 	if s == nil {
 		return nil
 	}
 	call := s.node()
-	if len(call.Kids) > 1 {
+	if call.Tag == NLam {
+		call.Names = append(call.Names[:len(call.Names):len(call.Names)], "zz")
+		return call
+	}
+	// An application keeps its function value first; the arguments follow it.
+	first := 0
+	if call.Tag == NApply {
+		first = 1
+	}
+	if len(call.Kids) > first+1 {
 		call.Kids = call.Kids[:len(call.Kids)-1]
 	} else {
 		call.Kids = append(call.Kids[:len(call.Kids):len(call.Kids)], mk(NIntLit, IntT()))
@@ -227,38 +362,128 @@ func arity(sites []site, p *Program, src *Source) *Expr {
 	return call
 }
 
-// deadHandler guards ok(x), which cannot raise, with a handler for Boom. The guarded
-// node keeps the type the handler's position asks for, so only the S5 rule is broken.
+// deadHandler gives a catch a handler no run reaches, which S5 rejects. Either the
+// guarded effect becomes ok(x), which raises nothing, or the catch gains an arm for
+// a declared tag the guarded effect cannot raise. The guarded node keeps the type the
+// handler's position asks for, so only the S5 rule is broken.
 func deadHandler(sites []site, p *Program, src *Source) *Expr {
-	s := choose(src, where(sites, func(s site) bool {
+	type pick struct {
+		site site
+		tag  string // "" for the variant that guards ok(x)
+	}
+	var picks []pick
+	for _, s := range sites {
 		c := s.node()
-		return c.Tag == NCatch && inhabitant(p, *c.Kids[0].Type.Elem) != nil
-	}))
-	if s == nil {
+		if c.Tag != NCatch {
+			continue
+		}
+		if inhabitant(p, *c.Kids[0].Type.Elem) != nil {
+			picks = append(picks, pick{s, ""})
+			if inhabitant(p, c.Want) != nil {
+				for _, tag := range minusTags(p.Tags, p.rowOf(c.Kids[0]).Errs) {
+					picks = append(picks, pick{s, tag})
+				}
+			}
+		}
+	}
+	if len(picks) == 0 {
 		return nil
 	}
-	c := s.node()
-	guarded := c.Kids[0]
-	dead := mk(NOk, guarded.Type, inhabitant(p, *guarded.Type.Elem))
-	dead.Want = guarded.Want
-	c.Kids[0] = dead
+	chosen := picks[src.Pick(len(picks))]
+	c := chosen.site.node()
+	if chosen.tag == "" {
+		guarded := c.Kids[0]
+		dead := mk(NOk, guarded.Type, inhabitant(p, *guarded.Type.Elem))
+		dead.Want = guarded.Want
+		c.Kids[0] = dead
+		return c
+	}
+	arm := tagArm([]string{chosen.tag}, "dead", inhabitant(p, c.Want))
+	arm.Body.Want = c.Want
+	at := len(c.Arms)
+	if c.Arms[at-1].isRest() {
+		at--
+	}
+	c.Arms = slices.Insert(slices.Clone(c.Arms), at, arm)
 	return c
 }
 
-// escapingError replaces an effect that must not fail by one that fails with Boom.
+// escapingError replaces an effect by one that fails with a tag the declared row
+// lacks and no handler on the way stops.
 func escapingError(sites []site, p *Program, src *Source) *Expr {
-	s := choose(src, where(sites, func(s site) bool {
-		return s.escapes && neverFails(s.node().Want)
-	}))
-	if s == nil {
+	type pick struct {
+		site site
+		tag  string
+	}
+	var picks []pick
+	for _, s := range sites {
+		if s.node().Want.Kind != KEff {
+			continue
+		}
+		for _, tag := range s.leaks(p.Tags) {
+			picks = append(picks, pick{s, tag})
+		}
+	}
+	if len(picks) == 0 {
 		return nil
 	}
-	want := s.node().Want
+	chosen := picks[src.Pick(len(picks))]
+	want := chosen.site.node().Want
 	message := mk(NStrLit, StrT())
-	fail := mk(NFail, EffT(ErrTag, *want.Elem), message).named(ErrTag)
-	fail.Want = want
-	*s.slot = fail
+	fail := mk(NFail, want, message).named(chosen.tag)
+	*chosen.site.slot = fail
 	return fail
+}
+
+// narrowRow takes from a declared error row a tag that the body raises.
+func narrowRow(sites []site, p *Program, src *Source) *Expr {
+	return narrowDeclared(p, src, func(used row) []string { return used.Errs }, func(t Type, tag string) Type {
+		t.Errs = minusTags(t.Errs, []string{tag})
+		return t
+	})
+}
+
+// missingRequirement takes from a declared requirement row a service that the body
+// uses.
+func missingRequirement(sites []site, p *Program, src *Source) *Expr {
+	return narrowDeclared(p, src, func(used row) []string { return used.Reqs }, func(t Type, name string) Type {
+		t.Reqs = minusTags(t.Reqs, []string{name})
+		return t
+	})
+}
+
+// narrowDeclared removes one name from the row a declaration states, where the body
+// uses the name. The body's nodes that had the declared type take the narrowed type,
+// so the edit breaks the row rule and no other.
+func narrowDeclared(p *Program, src *Source, names func(row) []string, narrow func(Type, string) Type) *Expr {
+	type pick struct {
+		result *Type
+		body   *Expr
+		name   string
+	}
+	var picks []pick
+	add := func(result *Type, body *Expr) {
+		if result.Kind != KEff {
+			return
+		}
+		for _, name := range names(p.rowOf(body)) {
+			picks = append(picks, pick{result, body, name})
+		}
+	}
+	for _, f := range p.Funcs {
+		add(&f.Result, f.Body)
+	}
+	for _, e := range p.Entries {
+		add(&e.Type, e.Body)
+	}
+	if len(picks) == 0 {
+		return nil
+	}
+	chosen := picks[src.Pick(len(picks))]
+	was := *chosen.result
+	*chosen.result = narrow(was, chosen.name)
+	chosen.body.retype(was, *chosen.result)
+	return chosen.body
 }
 
 // unboundName replaces a node by a local name that is bound elsewhere in the
@@ -303,9 +528,23 @@ func boundNames(p *Program) []string {
 			add(param.Name)
 		}
 	}
+	for _, s := range p.Services {
+		for _, m := range s.Members {
+			for _, param := range m.Params {
+				add(param.Name)
+			}
+		}
+	}
 	for _, root := range p.Roots() {
 		root.Walk(func(e *Expr) {
-			add(e.Bind)
+			if e.Tag == NLet {
+				add(e.Bind)
+			}
+			if e.Tag == NLam {
+				for _, name := range e.Names {
+					add(name)
+				}
+			}
 			for _, a := range e.Arms {
 				for _, v := range a.Vars {
 					add(v)
@@ -321,7 +560,15 @@ func boundNames(p *Program) []string {
 
 // topLevelNames holds the names visible everywhere: a use of one is in scope.
 func topLevelNames(p *Program) map[string]bool {
-	names := map[string]bool{"out": true, ErrTag: true}
+	names := map[string]bool{"out": true}
+	for _, tag := range p.Tags {
+		names[tag] = true
+	}
+	for _, s := range p.Services {
+		names[s.Name] = true
+		names[defaultLayer(s)] = true
+		names[providedLayer(s)] = true
+	}
 	for _, d := range p.Datas {
 		names[d.Name] = true
 		for _, c := range d.Ctors {
@@ -392,16 +639,22 @@ func agreeing(e *Expr) []*Expr {
 	switch e.Tag {
 	case NIf, NMatchBool:
 		return e.Kids[1:]
-	case NBin, NCatch:
+	case NBin:
 		return e.Kids
 	case NMatch:
-		var bodies []*Expr
-		for _, a := range e.Arms {
-			bodies = append(bodies, a.Body)
-		}
-		return bodies
+		return armBodies(e)
+	case NCatch:
+		return append([]*Expr{e.Kids[0]}, armBodies(e)...)
 	}
 	return nil
+}
+
+func armBodies(e *Expr) []*Expr {
+	bodies := make([]*Expr, len(e.Arms))
+	for i, a := range e.Arms {
+		bodies[i] = a.Body
+	}
+	return bodies
 }
 
 // opensType reports whether the type of e is, or contains, the type of an open name.
@@ -421,6 +674,7 @@ func opensType(e *Expr, open map[string]bool) bool {
 				return true
 			}
 		}
+		fallthrough
 	case NMatch:
 		for _, a := range e.Arms {
 			if opensType(a.Body, open) {
@@ -443,7 +697,10 @@ func fixesSuccessType(e *Expr) bool {
 	case NLet:
 		return fixesSuccessType(e.Kids[1])
 	case NCatch:
-		return fixesSuccessType(e.Kids[0]) || fixesSuccessType(e.Kids[1])
+		if fixesSuccessType(e.Kids[0]) {
+			return true
+		}
+		fallthrough
 	case NMatch:
 		for _, a := range e.Arms {
 			if fixesSuccessType(a.Body) {

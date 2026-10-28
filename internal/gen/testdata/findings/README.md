@@ -36,6 +36,8 @@ Class `rejected-by-checker`.
 
 - `ambiguous-append-after-err-seed1741`: `v <- err(..)` leaves the type of `v` to
   inference, and `++` over it is reported as an ambiguous `Append`.
+  The same cause with `-v` gives an ambiguous `Neg`. The effects generator now discards
+  the result of an effect that only fails, so it no longer reaches this; no input kept.
 
 ## Checker accepts an ill-typed mutant (ts-398b14)
 
@@ -46,3 +48,24 @@ when the bug is fixed.
 - `handler-success-type-not-unified-bf1aa4e8a6c5494b` (found by the fuzz run), `handler-success-type-not-unified-seed32`, `handler-success-type-not-unified-seed140`, `handler-success-type-not-unified-seed09` (fuzz corpus seed 9 after round 1), `handler-success-type-not-unified-fc97abd24da77aac` (fuzz run, round 1):
   operator `wrong-type` replaces a payload inside the effect a handler guards, and
   the checker accepts a handler whose success type differs from the guarded effect's.
+
+## Checker takes the rows of a function-typed parameter as a lower bound (ts-ac9dc1)
+
+Class `accepted`, from source files. An argument that raises a tag, uses a service,
+or carries a declared row beyond what the parameter's written type lists is accepted.
+Each file should be rejected.
+
+- `function-param-row-lambda-raises-extra-tag.quill`: the lambda fails with `B`, the parameter says `(A)`
+- `function-param-row-lambda-uses-extra-service.quill`: the lambda prints, the parameter says `{}`
+- `function-param-row-named-function-larger-row.quill`: a function declared `(A | B)` passed for `(A)`
+
+The generator's lambdas stay inside the written rows, and `escaping-error` does not
+edit lambda bodies, so no generated mutant depends on this.
+
+## Fuzz byte inputs from before the effects generator
+
+The byte inputs listed in the sections above were recorded against the generator of
+round 1. Round 2 (full effects) changes how bytes become programs, so most of them
+no longer give the program that showed the bug. Each file stays until a fuzz run
+shows it passes; the sections' `.quill` and named files with a source line in the
+section are the reliable records.
