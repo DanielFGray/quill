@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"quill/internal/types"
@@ -840,6 +841,41 @@ canRead = (user, path) -> do {
 `)
 	if !hasDiagnostic(diagnostics, "canRead", "canRead's result must imply mayRead") {
 		t.Fatalf("want the result-fact diagnostic, got %v", diagnostics)
+	}
+}
+
+// A failing result-fact leaf inside `else do { ...; ok(...) }` is one cause: report
+// it once at that return, not again at the enclosing else and not twice on the
+// same span (inferDo used to re-check the last step after the loop; inferIf
+// re-checked compounds that already check their own tails).
+func TestResultFactTailReportsOnceInsideElseDo(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+error Denied { user: string, post: string }
+
+service db : {
+  isPublic: (post: string) -> bool,
+  authorOf: (post: string) -> string
+}
+
+alias mayRead(user, post) = db.isPublic(post) or db.authorOf(post) == user
+
+canRead : (user: string, post: string) -> Effect<r, never, bool where b -> b => mayRead(user, post)>
+canRead = (user, post) -> do {
+  public <- db.isPublic(post),
+  if public then ok(true) else do {
+    author <- db.authorOf(post),
+    ok(author == user)
+  }
+}
+`)
+	count := 0
+	for _, d := range diagnostics {
+		if strings.Contains(d.Message, "canRead's result must imply mayRead") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("want one result-fact diagnostic for the nested else-do leaf, got %d: %v", count, diagnostics)
 	}
 }
 

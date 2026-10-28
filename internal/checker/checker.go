@@ -4534,7 +4534,7 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 		c.addLetEquation(binding, child[binding.Name], value.Info().Type)
 	}
 	body := c.infer(expression.Body, child, expected)
-	if c.resultFact != nil && c.resultFactTail {
+	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Body) {
 		c.checkResultFactTail(expression.Body, body.Info().Type, child)
 	}
 	c.knownFacts = savedKnown
@@ -4605,7 +4605,10 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.narrowBranch(expression.Condition, true, local)
 	c.knownFacts = c.introduceImplication(expression.Condition, local, priorKnown)
 	thenBranch := c.infer(expression.Then, local, expected)
-	if c.resultFact != nil && c.resultFactTail {
+	// Compounds (do/if/let/match) check their own tails while inferred; reporting
+	// again at the branch span duplicates the leaf diagnostic (and points at the
+	// enclosing else/then rather than the failing return).
+	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Then) {
 		c.checkResultFactTail(expression.Then, thenBranch.Info().Type, local)
 	}
 	c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: expression.Condition, value: false})
@@ -4613,7 +4616,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.narrowBranch(expression.Condition, false, local)
 	c.knownFacts = priorKnown
 	elseBranch := c.infer(expression.Else, local, expected)
-	if c.resultFact != nil && c.resultFactTail {
+	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Else) {
 		c.checkResultFactTail(expression.Else, elseBranch.Info().Type, local)
 	}
 	c.bounds = priorBounds

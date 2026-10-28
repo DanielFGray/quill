@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: fact-result-tail-nested-do-once-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: canRead's result must imply mayRead
+-- feature: composed-facts
+-- role: must-reject
+-- note: a result-fact failure inside else do { ...; ok(...) } reports once at the failing return, not again at the enclosing else or a second time on the same span.
+
+error Denied { user: string, post: string }
+
+service db : {
+  isPublic: (post: string) -> bool,
+  authorOf: (post: string) -> string
+}
+
+alias mayRead(user, post) = db.isPublic(post) or db.authorOf(post) == user
+
+canRead : (user: string, post: string) -> Effect<r, never, bool where b -> b => mayRead(user, post)>
+canRead = (user, post) -> do {
+  public <- db.isPublic(post),
+  if public then ok(true) else do {
+    author <- db.authorOf(post),
+    ok(author == user)
+  }
+}

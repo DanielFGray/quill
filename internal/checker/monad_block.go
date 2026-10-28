@@ -47,10 +47,9 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 		c.factTail = expression.Result
 		c.resultFactTail = savedTail
 		c.inferBlockResult(expression, c.infer(expression.Result, child, nil), child, &state, savedTail)
-	} else if len(state.steps) > 0 && savedTail && c.resultFact != nil && !resultTailChecksItself(expression.Steps[len(expression.Steps)-1].Value) {
-		last := expression.Steps[len(expression.Steps)-1]
-		c.checkResultFactTail(last.Value, state.steps[len(state.steps)-1].Value.Info().Type, child)
 	}
+	// When Result is nil the last step is already checked in the loop above;
+	// checking it again here printed the same result-fact diagnostic twice.
 	c.resultFactTail, c.knownFacts, c.factTail = savedTail, savedKnown, savedFactTail
 	return c.checkedBlock(expression, state)
 }
