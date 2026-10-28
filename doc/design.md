@@ -406,6 +406,177 @@ binding. This is what lets [the proof `ensure`](#proof-values) write
 `(check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>` — `e` is the
 tail and `f` is one more case.
 
+<a id="value-unions"></a>
+
+### A value union is a value of one case of a case row
+
+**Accepted, not built** (ts-dfb16f). Each slice is a prog task that cites ts-dfb16f.
+
+A value union is one type form: `Union(ρ)`, "a value of one case of the case row ρ".
+It has kind `*`. ρ is the same `RowCase` row an Effect's E slot holds, so the error row
+and the value union are one concept: E holds the row, and a value drawn from E has type
+`Union(E)`. A case's label is the identity of its type, `(Module, Name)`
+(`types.Con`), and its entry is that type. A union is written as it is now, and the
+slot's kind chooses the meaning, as [#singleton-error-row-syntax](#singleton-error-row-syntax)
+already chooses it: `(A | B)` or bare `A | B` in a `*` slot is `Union((A | B))`; in a row
+slot it is the row. A closed union of one case is that case: `Union((B))` is `B`. The
+resolver normalises it, so `(B)` never prints in a `*` slot.
+
+**What a case may be.** A case must be told apart from every other case of its row at
+run time, by a test the emitter already makes, because
+[types erase](#types-erase) and adding a discriminant to every value costs bytes
+everywhere ([#speed-and-size-first](#speed-and-size-first)). From [#flat-data](#flat-data):
+
+| case type | run-time test | admitted |
+|---|---|---|
+| `error` declaration | `_tag === "Name"` | yes |
+| `string`, `bool` | `typeof` | yes |
+| `int` or `float` | `typeof === "number"` | one of the two per union; `int \| float` is refused |
+| `Array<a>` | `Array.isArray` | yes; two `Array` cases share a label and merge |
+| a `type` with two or more constructors that carry `_tag` | `_tag` in its constructor set | when no other case shares a constructor name |
+| an all-nullary `type` | its values are strings | not beside `string` or another all-nullary type |
+| a one-constructor `type`, a record, a function, `Unknown` | none | no: the diagnostic says the type has no tag at run time and asks for an `error` or a tagged type |
+
+`_tag` is the bare declaration name, while identity is `(Module, Name)`. Two cases whose
+`_tag` strings are equal (`a.B` and `b.B`) are refused in one union for the same reason.
+The admissibility check runs where a row becomes `Union(ρ)` and again whenever a
+flexible tail is bound, so a union never holds two cases that one test cannot tell apart.
+
+**Reason.** Effect-TS `catchTag` returns `Effect<A | A1 | …, …>`: the handler's success
+type joins the guarded one ([Effect.ts](https://github.com/Effect-TS/effect/blob/main/packages/effect/src/Effect.ts),
+`catchTag`). TypeScript admits any type in a union and narrows by `typeof`,
+`instanceof` and discriminant tests
+([Narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html)); it can do
+so because JavaScript values carry their tests. Roc and OCaml admit only tags
+([Roc tutorial](https://github.com/roc-lang/roc/blob/main/docs/mini-tutorial-new-compiler.md):
+`["eagle", 1]` is an error, the fix is to tag each item; Garrigue, ["Programming with
+polymorphic variants"](https://caml.inria.fr/pub/papers/garrigue-polymorphic_variants-ml98.pdf), ML Workshop 1998).
+Quill takes the rule between them: any type the emitted JavaScript already
+discriminates, which is TypeScript's set restricted to what Quill's erased
+representation keeps. It costs zero bytes per value.
+
+**Rejected: MLstruct's Boolean algebra.** Parreaux and Chau, ["MLstruct: principal type
+inference in a Boolean algebra of structural types"](https://doi.org/10.1145/3563304)
+(OOPSLA 2022), infers principal types with unions, intersections and negations, with no
+annotation. It replaces unification with subtyping constraints throughout, as MLsub
+does (Dolan and Mycroft, ["Polymorphism, subtyping, and type inference in
+MLsub"](https://doi.org/10.1145/3093333.3009882)). Quill's unifier is Rémy row
+unification on a [persistent forest](#pure-unifier), and the row model carries R, E,
+modules and records. Adopting MLstruct would replace that unifier and every rule built
+on it. What Quill gives up: an unannotated heterogeneous literal such as `[1, "s"]` is
+refused, as Roc refuses it, and needs `Array<int | string>`.
+
+<a id="union-joins"></a>
+
+### A union forms by injection at a known expected type, and at a branch join
+
+**Accepted, not built** (ts-dfb16f).
+
+There is no subtyping relation in the unifier. A union forms in two places:
+
+1. **Injection.** Where a value of an admissible type τ flows into an expected type
+   that resolves to `Union(ρ)` (an argument, an annotation, a field: the checker's
+   `flow`), the checker unifies `Union((label(τ): τ | ρ'))`, with ρ' fresh and
+   flexible, against the expected union. This is check mode in bidirectional typing
+   (Dunfield and Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
+   Where the expected type is a variable, nothing is injected.
+2. **Join.** Where branches meet, the result is the join: an `if`, a value match and an Effect match each join their branches. For an Effect match, the success type is the join of the guarded success
+   type and each handler arm's success type: each type is injected into
+   `Union((label(τᵢ): τᵢ | ρ))` with one shared fresh ρ, and the rows unify. Equal labels
+   merge and unify their entries, which is the merge
+   [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). At
+   generalisation the tail closes on a positive path, by the polarity walk of
+   [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Arms that agree
+   leave one case, which the singleton rule turns back into the plain type, so every
+   program the agree rule of ts-398b14 accepts keeps its type.
+
+One rule joins at every branch merge, as TypeScript does. A branch mismatch is therefore
+reported at the first use of the value that refuses the union, and that diagnostic names
+the branch each case came from.
+
+**Unifying a plain type with a union.** `unify(τ, Union(ρ))`, for τ not a variable and
+not a union, unifies ρ with `(label(τ): τ)`, the closed one-case row. A flexible tail in
+ρ closes to the empty row; a rigid tail cannot ([#rigid-and-flexible](#rigid-and-flexible)).
+So `rest : (B | ρ)` passes to `describe : B -> string` when ρ is an inference variable,
+and is refused when ρ is a declared `e`.
+
+**The row must be a set.** A value of `Union((Boom | Boom))` is a value of one case;
+two occurrences of one label mean nothing for a value. So this design takes option (a)
+of ts-60cfa9: E is a set, as R is, and a handler that re-raises the tag it caught adds
+the label back. This rewrites [#e-scoped-labels](#e-scoped-labels) when the slice lands.
+
+<a id="union-narrowing"></a>
+
+### A union is taken apart by match, and only by match
+
+**Accepted, not built** (ts-dfb16f).
+
+A value match accepts a `Union(ρ)` scrutinee (S3 grows by one form). A constructor
+pattern covers its constructor of its case. A case of a primitive or `Array` type is
+matched by a typed binding pattern, `n : int -> …`, as Scala's `case n: Int`; it emits
+the `typeof` test of the table above. The typed pattern is a grammar change and is
+derived before it is applied ([#derive-before-apply](#derive-grammar-changes)). There is
+no `typeof` expression and no flow-sensitive narrowing of a variable by an `if`:
+[#narrowing](#narrowing) is about checks, and a second narrowing mechanism would be a
+second channel.
+
+Exhaustiveness runs through the existing usefulness checker
+([#exhaustiveness](#exhaustiveness)): a closed ρ is a finite signature of the cases'
+constructors and typed patterns; a rigid tail is an incomplete signature, so the match
+needs `_` or a binding. A flexible tail with no catch-all arm is closed to the empty row
+by the match, which is OCaml's inference of a closed upper bound for a match on
+polymorphic variants.
+
+<a id="catch-all-binder"></a>
+
+### The catch-all binder of an Effect match holds the residual row's value
+
+**Accepted, not built** (ts-dfb16f).
+
+In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` has type
+`Union(ρ − {A})`, with the same tail as ρ. No tail is dropped.
+
+- `ok(rest)`: the success type is that union; one closed case prints as the case.
+- `err(rest)`: the error row is `ρ − {A}` itself, so `rest -> err(rest)` against a
+  declared `(B | C)` type-checks.
+- A nested `match rest { … }`: a value match on a union ([#union-narrowing](#union-narrowing)).
+- `describe(rest)` with `describe : B -> string`: [#union-joins](#union-joins). With
+  `e : Effect<{}, (A | B | f), string>` declared, `f` is rigid in the definition and the
+  call is refused; this is the program that showed the tail-dropping fix unsound.
+
+The emitted binder is the caught failure value with no conversion (`const rest = $err`),
+as now.
+
+<a id="rigid-and-flexible"></a>
+
+### Declared variables are rigid inside their own definition
+
+**Accepted, not built** (ts-dfb16f).
+
+While the checker checks a declaration's body against its written signature, each type
+and row variable the signature names is a skolem: a rigid constant that unifies only with
+itself and with a flexible variable made at an outer level. Every other variable
+(inference, instantiation, the fresh tails of
+[#effect-rows-open-at-each-use](#effect-rows-open-at-each-use)) is flexible, and plain
+unification decides everything else; no variable carries a flag for where it was made.
+Instantiating the generalised signature at a use replaces each skolem with a fresh
+flexible variable. A flexible variable that would bind to a skolem made at a deeper level
+is an escape, reported at the binding. The `rigid/<owner>/<param>` naming of declared
+type parameters (`internal/checker`, Level -1) is the same concept and becomes the same
+skolem form.
+
+Today `checkValue` infers the body against the signature's own variables, so
+`f : a -> a; f = x -> 1` is accepted and f's type silently becomes `int -> int`, and
+`h : Effect<{}, (A | e), int> -> Effect<{}, never, int>` with a body that handles only A
+is accepted by binding `e` to `never`. Both must be refused.
+
+**Reason.** GHC skolemises a declared signature before checking the body (Peyton Jones,
+Vytiniotis, Weirich and Shields, ["Practical type inference for arbitrary-rank
+types"](https://doi.org/10.1017/S0956796806006034), JFP 2007, section 4); the
+level-based escape check is Rémy's, explained by Kiselyov, ["How OCaml type checker
+works"](https://okmij.org/ftp/ML/generalization.html). OCaml's own `'a` in a let
+annotation is flexible, and it is a known trap; Quill takes GHC's rule.
+
 <a id="type-parameters"></a>
 
 ### Type declarations take type parameters
