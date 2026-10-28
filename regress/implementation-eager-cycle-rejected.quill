@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: implementation-eager-cycle-rejected
+-- outcome: REJECTED
+-- phase: emit
+-- diagnostic: initializer dependency cycle: P<A> -> P<B> -> P<A>
+-- feature: protocols
+-- role: must-reject
+-- note: Two written implementations whose methods read each other's dictionary while the module initializes are a cycle; only the derived form is exempt. The emitter refuses it at the position of a method.
+type A = MkA { n: int }
+type B = MkB { n: int }
+protocol P<a> { get: a -> int }
+viaB : (B -> int) -> A -> int
+viaB = f -> a -> f(MkB { n: a.n })
+viaA : (A -> int) -> B -> int
+viaA = f -> b -> f(MkA { n: b.n })
+implement P<A> { get = viaB(P.get) }
+implement P<B> { get = viaA(P.get) }

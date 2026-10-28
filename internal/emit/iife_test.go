@@ -26,13 +26,17 @@ import (
 // golden README with their reason.
 func TestNoIIFEOverASwitchInTheCorpus(t *testing.T) {
 	runtime := absRuntime(t)
-	var paths []string
-	for _, dir := range []string{"../../testdata", "../../regress"} {
-		matches, err := filepath.Glob(filepath.Join(dir, "*.quill"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		paths = append(paths, matches...)
+	paths, err := filepath.Glob(filepath.Join("../../testdata", "*.quill"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The regress files the emitter accepts; one it refuses has no emitted form.
+	regress, err := syntax.LoadRegressPassing("../../regress", syntax.RegressEmit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range regress {
+		paths = append(paths, decl.Path)
 	}
 	sort.Strings(paths)
 	iife := regexp.MustCompile(`\(\(\) => \{[^}]*switch`)

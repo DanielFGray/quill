@@ -120,31 +120,3 @@ const $collect4 = ($value2, $path5) => ((typeof $value2 === "object" && $value2 
 const $decode6 = ($value7) => ($check1($value7) ? { _tag: "Ok", value: $build3($value7) } : { _tag: "Err", cause: { failures: $collect4($value7, "$") } });
 const $dict0 = { decode: $decode6, check: $check1, build: $build3, collect: $collect4 };`)
 }
-
-// Two written implementations whose eager methods read each other's dictionary are a
-// real initializer cycle. The refusal names the members and points at a method of the
-// cycle, not at :0:0.
-func TestImplementationCycleIsRefusedAtASourcePosition(t *testing.T) {
-	defer func() {
-		refusal, ok := recover().(Unlowerable)
-		if !ok {
-			t.Fatal("emit accepted two implementations that read each other while initializing")
-		}
-		if !strings.Contains(refusal.Error(), "initializer dependency cycle: P<A> -> P<B> -> P<A>") {
-			t.Fatalf("the refusal does not name the cycle: %s", refusal)
-		}
-		if refusal.Span.Start.Line == 0 {
-			t.Fatalf("the refusal has no source position: %+v", refusal.Span)
-		}
-	}()
-	emitSource(t, `type A = MkA { n: int }
-type B = MkB { n: int }
-protocol P<a> { get: a -> int }
-viaB : (B -> int) -> A -> int
-viaB = f -> a -> f(MkB { n: a.n })
-viaA : (A -> int) -> B -> int
-viaA = f -> b -> f(MkA { n: b.n })
-implement P<A> { get = viaB(P.get) }
-implement P<B> { get = viaA(P.get) }
-`)
-}

@@ -558,15 +558,12 @@ func enumerateVariantLimit(file *syntax.File) int {
 
 func enumerateCorpus(t *testing.T) ([]*syntax.File, []*syntax.File, error) {
 	t.Helper()
-	decls, err := syntax.LoadRegressDir(filepath.Join("..", "..", "regress"))
+	decls, err := syntax.LoadRegressReaching(filepath.Join("..", "..", "regress"), syntax.RegressCheck)
 	if err != nil {
 		return nil, nil, err
 	}
 	files := make([]*syntax.File, 0, len(decls))
 	for _, decl := range decls {
-		if decl.Outcome == syntax.RegressRejected && decl.Phase == syntax.RegressParse {
-			continue
-		}
 		file, diagnostics := syntax.Parse(decl.Path, decl.Source)
 		if len(diagnostics) == 0 {
 			files = append(files, file)

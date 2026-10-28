@@ -15,8 +15,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -27,24 +25,13 @@ import (
 const samples = 9
 
 func main() {
-	entries, err := filepath.Glob(filepath.Join("regress", "*.quill"))
+	decls, err := syntax.LoadRegressReaching("regress", syntax.RegressCheck)
 	if err != nil {
 		panic(err)
 	}
 	var files []*syntax.File
-	for _, path := range entries {
-		source, err := os.ReadFile(path)
-		if err != nil {
-			panic(err)
-		}
-		decl, err := syntax.ParseRegressHeader(string(source))
-		if err != nil {
-			panic(err)
-		}
-		if decl.Outcome == syntax.RegressRejected && decl.Phase == syntax.RegressParse {
-			continue // a parse-rejected file has no checked form
-		}
-		file, _ := syntax.Parse(path, string(source))
+	for _, decl := range decls {
+		file, _ := syntax.Parse(decl.Path, decl.Source)
 		if file == nil {
 			continue
 		}

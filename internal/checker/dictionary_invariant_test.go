@@ -12,16 +12,13 @@ import (
 // Each root is checked with its own import closure, so unrelated programs do
 // not share implementation registries or influence whether a root is clean.
 func TestCleanCorpusHasCompleteDictionaryElaboration(t *testing.T) {
-	regressions, err := syntax.LoadRegressDir(regressDir(t))
+	regressions, err := syntax.LoadRegressPassing(regressDir(t), syntax.RegressCheck)
 	if err != nil {
 		t.Fatal(err)
 	}
 	accepted := 0
 	checkedAccepted := 0
 	for _, regression := range regressions {
-		if regression.Outcome != syntax.RegressAccepted {
-			continue
-		}
 		accepted++
 		t.Run(regression.ID, func(t *testing.T) {
 			programs, diagnostics, parseErrors := checkDictionaryRoot(t, regression.Path)

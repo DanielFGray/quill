@@ -28,28 +28,23 @@ func TestRegressCorpusParseOutcomes(t *testing.T) {
 		decl := decl
 		t.Run(decl.ID, func(t *testing.T) {
 			file, diags := syntax.Parse(decl.Path, decl.Source)
-			switch decl.Outcome {
-			case syntax.RegressAccepted:
+			if decl.Outcome == syntax.RegressAccepted {
 				accepted++
+			}
+			if decl.Passes(syntax.RegressParse) {
 				if len(diags) != 0 {
-					t.Fatalf("ACCEPTED file failed to parse: %v", diags)
+					t.Fatalf("file passes the parser but failed to parse: %v", diags)
 				}
 				if file == nil {
-					t.Fatal("ACCEPTED file produced a nil AST")
+					t.Fatal("file produced a nil AST")
 				}
-			case syntax.RegressRejected:
-				if decl.Phase == syntax.RegressParse {
-					if len(diags) == 0 {
-						t.Fatalf("REJECTED parse file was accepted")
-					}
-					if !parseDiagHas(diags, decl.Diagnostic) {
-						t.Fatalf("want diagnostic containing %q, got %v", decl.Diagnostic, diags)
-					}
-					return
-				}
-				if len(diags) != 0 {
-					t.Fatalf("REJECTED check file must parse, got %v", diags)
-				}
+				return
+			}
+			if len(diags) == 0 {
+				t.Fatalf("REJECTED parse file was accepted")
+			}
+			if !parseDiagHas(diags, decl.Diagnostic) {
+				t.Fatalf("want diagnostic containing %q, got %v", decl.Diagnostic, diags)
 			}
 		})
 	}

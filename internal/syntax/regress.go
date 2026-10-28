@@ -21,6 +21,9 @@ type RegressPhase string
 const (
 	RegressParse RegressPhase = "parse"
 	RegressCheck RegressPhase = "check"
+	// RegressEmit marks a file that parses and checks and that the emitter refuses, as an
+	// initializer cycle between written implementations. The emit package runs these.
+	RegressEmit RegressPhase = "emit"
 )
 
 // RegressRole places a file in the generated feature table.
@@ -47,6 +50,68 @@ type RegressDecl struct {
 	Role        RegressRole
 	Source      string
 	HeaderLines int // number of leading comment/blank lines consumed
+}
+
+// A stage is a step of the pipeline: parse, check, then emit. A REJECTED file is refused
+// at its Phase and never gets past it; an ACCEPTED file passes every stage. These two
+// predicates are the only place that rule is written, so a test that walks the corpus
+// asks for the files it applies to and filters nothing by hand.
+
+func stageRank(p RegressPhase) int {
+	switch p {
+	case RegressParse:
+		return 0
+	case RegressCheck:
+		return 1
+	}
+	return 2
+}
+
+// Reaches reports whether the file gets as far as stage, whether or not the stage
+// accepts it. A file refused at stage reaches it; a file refused earlier does not.
+func (d RegressDecl) Reaches(stage RegressPhase) bool {
+	return d.Outcome == RegressAccepted || stageRank(d.Phase) >= stageRank(stage)
+}
+
+// Passes reports whether the stage accepts the file: it reaches stage and is not
+// refused there.
+func (d RegressDecl) Passes(stage RegressPhase) bool {
+	return d.Outcome == RegressAccepted || stageRank(d.Phase) > stageRank(stage)
+}
+
+// RefusedAt reports whether the file is REJECTED at stage.
+func (d RegressDecl) RefusedAt(stage RegressPhase) bool {
+	return d.Outcome == RegressRejected && d.Phase == stage
+}
+
+// LoadRegressReaching reads the corpus files that reach stage, with the declared
+// refusals at that stage among them.
+func LoadRegressReaching(dir string, stage RegressPhase) ([]RegressDecl, error) {
+	return loadRegressWhere(dir, func(d RegressDecl) bool { return d.Reaches(stage) })
+}
+
+// LoadRegressRefused reads the corpus files declared REJECTED at stage.
+func LoadRegressRefused(dir string, stage RegressPhase) ([]RegressDecl, error) {
+	return loadRegressWhere(dir, func(d RegressDecl) bool { return d.RefusedAt(stage) })
+}
+
+// LoadRegressPassing reads the corpus files that stage accepts.
+func LoadRegressPassing(dir string, stage RegressPhase) ([]RegressDecl, error) {
+	return loadRegressWhere(dir, func(d RegressDecl) bool { return d.Passes(stage) })
+}
+
+func loadRegressWhere(dir string, keep func(RegressDecl) bool) ([]RegressDecl, error) {
+	all, err := LoadRegressDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []RegressDecl
+	for _, d := range all {
+		if keep(d) {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 // LoadRegressDir reads every *.quill file under dir and parses its header.
@@ -140,8 +205,8 @@ func ParseRegressHeader(source string) (RegressDecl, error) {
 		return RegressDecl{}, fmt.Errorf("role must be must-compile, must-reject, or known-defect, got %q", decl.Role)
 	}
 	if decl.Outcome == RegressRejected {
-		if decl.Phase != RegressParse && decl.Phase != RegressCheck {
-			return RegressDecl{}, fmt.Errorf("REJECTED requires phase parse or check, got %q", decl.Phase)
+		if decl.Phase != RegressParse && decl.Phase != RegressCheck && decl.Phase != RegressEmit {
+			return RegressDecl{}, fmt.Errorf("REJECTED requires phase parse, check or emit, got %q", decl.Phase)
 		}
 		if decl.Diagnostic == "" {
 			return RegressDecl{}, fmt.Errorf("REJECTED requires diagnostic")

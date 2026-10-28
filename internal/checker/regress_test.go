@@ -18,8 +18,11 @@ func regressDir(t *testing.T) string {
 	return dir
 }
 
+// Every corpus file that reaches the checker is checked: one the checker passes has no
+// diagnostic, and one refused at the check phase has its declared diagnostic. A file
+// refused at parse never reaches this test; the syntax package asserts its refusal.
 func TestRegressCorpusCheckOutcomes(t *testing.T) {
-	decls, err := syntax.LoadRegressDir(regressDir(t))
+	decls, err := syntax.LoadRegressReaching(regressDir(t), syntax.RegressCheck)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,15 +30,9 @@ func TestRegressCorpusCheckOutcomes(t *testing.T) {
 	parsed := map[string]*syntax.File{}
 	var all []*syntax.File
 	for _, decl := range decls {
-		if decl.Outcome == syntax.RegressRejected && decl.Phase == syntax.RegressParse {
-			continue
-		}
 		file, diags := syntax.Parse(decl.Path, decl.Source)
 		if len(diags) != 0 {
-			if decl.Outcome == syntax.RegressAccepted {
-				t.Fatalf("%s: ACCEPTED file failed to parse: %v", decl.ID, diags)
-			}
-			continue
+			t.Fatalf("%s reaches the checker but failed to parse: %v", decl.ID, diags)
 		}
 		parsed[filepath.Clean(decl.Path)] = file
 		all = append(all, file)
@@ -51,43 +48,26 @@ func TestRegressCorpusCheckOutcomes(t *testing.T) {
 	for _, decl := range decls {
 		decl := decl
 		t.Run(decl.ID, func(t *testing.T) {
-			switch decl.Outcome {
-			case syntax.RegressAccepted:
+			diags := byFile[filepath.Clean(decl.Path)]
+			if decl.Outcome == syntax.RegressAccepted {
 				accepted++
-				diags := byFile[filepath.Clean(decl.Path)]
+			}
+			if decl.Passes(syntax.RegressCheck) {
 				if len(diags) != 0 {
-					t.Fatalf("ACCEPTED file has diagnostics: %v", diags)
+					t.Fatalf("file passes the checker but has diagnostics: %v", diags)
 				}
-			case syntax.RegressRejected:
-				if decl.Phase == syntax.RegressParse {
-					_, diags := syntax.Parse(decl.Path, decl.Source)
-					if len(diags) == 0 {
-						t.Fatal("REJECTED parse file was accepted by the parser")
-					}
-					if !parseDiagHas(diags, decl.Diagnostic) {
-						t.Fatalf("want parse diagnostic containing %q, got %v", decl.Diagnostic, diags)
-					}
-					return
-				}
-				diags := byFile[filepath.Clean(decl.Path)]
-				if len(diags) == 0 {
-					// Fall back to checking the file alone, in case CheckAll
-					// attribution differs for a fragment with no imports. A file that
-					// does not parse was never added to `parsed`, and Check(nil) panics,
-					// which would take the whole corpus run with it instead of naming
-					// the one malformed file.
-					alone := parsed[filepath.Clean(decl.Path)]
-					if alone == nil {
-						t.Fatalf("%s declares phase check but does not parse, so it has no checked form: the corpus file is malformed", decl.ID)
-					}
-					_, diags = Check(alone)
-				}
-				if len(diags) == 0 {
-					t.Fatal("REJECTED check file produced no diagnostics")
-				}
-				if !checkDiagHas(diags, decl.Diagnostic) {
-					t.Fatalf("want diagnostic containing %q, got %v", decl.Diagnostic, diags)
-				}
+				return
+			}
+			if len(diags) == 0 {
+				// Fall back to checking the file alone, in case CheckAll attribution
+				// differs for a fragment with no imports.
+				_, diags = Check(parsed[filepath.Clean(decl.Path)])
+			}
+			if len(diags) == 0 {
+				t.Fatal("REJECTED check file produced no diagnostics")
+			}
+			if !checkDiagHas(diags, decl.Diagnostic) {
+				t.Fatalf("want diagnostic containing %q, got %v", decl.Diagnostic, diags)
 			}
 		})
 	}
@@ -107,15 +87,6 @@ func TestRegressCorpusContainsAccepted(t *testing.T) {
 		}
 	}
 	t.Fatal("regress corpus has no ACCEPTED file")
-}
-
-func parseDiagHas(diags []syntax.Diagnostic, want string) bool {
-	for _, d := range diags {
-		if strings.Contains(d.Production, want) || strings.Contains(d.Message, want) || strings.Contains(d.Error(), want) {
-			return true
-		}
-	}
-	return false
 }
 
 func checkDiagHas(diags []Diagnostic, want string) bool {
