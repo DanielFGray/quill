@@ -1,0 +1,3 @@
+pub import foreign js "quill/runtime" {
+  effect scoped : Effect<r, e, a> -> Effect<r, e, a> as "Scoped"
+}

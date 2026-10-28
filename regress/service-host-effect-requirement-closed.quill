@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: service-host-effect-requirement-closed
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: found logger
+-- feature: service-declarations
+-- role: must-reject
+-- note: An Effect-returning service method keeps declared requirements beside the service label. A closed annotation that omits one of those requirements is refused rather than silently dropping the label.
+service logger : { writeLog: string -> unit }
+service file : { open: string -> Effect<{ logger: { writeLog: string -> unit } }, never, int> }
+closed : string -> Effect<{ file: { open: string -> Effect<{ logger: { writeLog: string -> unit } }, never, int> } }, never, int>
+closed = path -> file.open(path)
+main = closed("x")

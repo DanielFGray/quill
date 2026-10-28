@@ -352,7 +352,8 @@ summaries and in public signatures.
 
 Without this rule, a function over two effects that use different services cannot be
 typed. With it, do, acquireRelease, zipWith, race and forEach are ordinary typed
-functions, and only the [record form of `all`](#all-over-records) needs a checker rule.
+functions, and only the [record form of `all`](#all-over-records) needs compiler-owned
+`Gather` evidence rather than a source-written instance.
 Measured on 550 corpus bindings: every type kept its structure, and none gained an open
 tail or changed a label. Source: Koka, `src/Type/Operations.hs` instantiateEx and
 extend, and unifyLabels in `src/Type/Unify.hs`.
@@ -1219,16 +1220,28 @@ Effect by name, not by line number.
    - Cause is a flat list of reasons (Fail, Die, Interrupt), so when two children fail
      together, both are reported.
    - There is one thread, with deterministic scheduling. Workers are out of scope.
-   - Deferred, Queue, Semaphore and Latch are [library code](#runtime-kernel).
-2. <a id="all-over-records"></a>**`all` over different types takes a record**, and a
-   checker rule types it: `all({ user: fetchUser(id), posts: fetchPosts(id) })` has the
-   type `Effect<R1 ∪ R2, E1 ∪ E2, { user: User, posts: Array<Post> }>`. Quill cannot map
-   over a row, so the checker types `all` over a closed record, as it types `provide`.
-   The array form is an ordinary function.
+   - Queue, Semaphore and Latch are [library code](#runtime-kernel). Deferred is
+     native, for the reason that section gives.
+2. <a id="all-over-records"></a>**`all` over different types takes a record.** The core
+   protocol `Gather<input, output> | input -> output` carries ordinary qualified
+   evidence; its automatic closed-record rule derives
+   `Effect<R1 ∪ R2, E1 ∪ E2, { user: User, posts: Array<Post> }>` from
+   `all({ user: fetchUser(id), posts: fetchPosts(id) }, { concurrency })`. Quill cannot
+   map over a row, so the checker supplies compiler-owned `Gather` evidence for a
+   closed record of Effects (open records, non-Effect fields and unrelated containers
+   are rejected), as it types `provide`. Emission calls native `All(Inherit, record)`,
+   and `withConcurrency` installs the caller's concurrency so `Inherit` resolves on
+   the fiber. The homogeneous array helper is the ordinary `allArray` over `forEach`.
 3. <a id="concurrency-argument"></a>**Concurrency is an argument:**
-   `type Concurrency = Sequential | Bounded { limit: int } | Unbounded | Inherit`.
-   Inherit reads the fiber-scoped default that `withConcurrency` sets. It is a field of
-   an options record whose [default](#field-defaults) is Sequential, as in Effect.
+   `type Concurrency = Sequential | Bounded { limit: int } | Unbounded | Inherit`,
+   declared in `stdlib/concurrency.quill`. Values are the ordinary Quill ADT shape
+   (`{ _tag: "Sequential" }` / `{ _tag: "Bounded", limit }`, and so on); the native
+   scheduler reads that representation directly. Inherit reads the fiber-scoped
+   default that `withConcurrency` sets. It is a field of an options record whose
+   [default](#field-defaults) is Sequential, as in Effect. Until field defaults land,
+   callers write the options record explicitly. `forEach` and `race` are ordinary
+   Quill wrappers over the native scheduler, reached through the
+   [canonical runtime foreign module](#import-javascript).
 4. <a id="race"></a>**Race takes one value type:** `race : (Effect<r, e, a>,
    Effect<r, e, a>) -> Effect<r, e, a>`. Quill's unions hold named cases only, so
    `A | A2` cannot be written. `raceEither` is library code over `race` and `map`.
@@ -1847,7 +1860,8 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    - `and`, `or` and `not`;
    - the protocols that syntax calls: Add, Sub, Mul, Div, Neg, Append, Eq, Ord, Monad and
      the Functor it requires, and the element protocol of [markup](#markup), with their
-     implementations for core types; and `div`.
+     implementations for core types; `Gather`, whose automatic closed-record evidence
+     types [record `all`](#all-over-records); and `div`.
 
    A match on an effect's failures is syntax, not a function.
 2. **Syntax resolves by identity.** `+`, `==`, `do`, a literal and markup resolve to the
@@ -2084,7 +2098,10 @@ the conversion.
    with `import foreign js "pkg" { ... }`: a static import, called directly, with no
    row entry. A [service](#services) is bound at run time, so it can be tested and
    swapped. The binding time is chosen where a value is provided, not where its type is
-   declared.
+   declared. The specifier `quill/runtime` is compiler-owned: emission resolves that
+   exact module to the configured runtime path before foreign import keys are built,
+   so core inserts and stdlib foreign members share one runtime module. Other foreign
+   paths keep their written specifier.
 2. <a id="foreign-syntax"></a>**Syntax:** `import foreign js "date-fns" { type Date,
    format : (Date, string) -> string }`. Opaque JavaScript types are `type Name`
    members. The other member forms are [methods and properties](#foreign-methods),
@@ -2987,8 +3004,13 @@ against a unifier over a general term type, sets the threshold.
 ### Integer ordered maps are persistent AVL trees
 
 General library modules live in `stdlib/`. The first is
-`stdlib/ordered_map.quill`. A program imports it by its path relative to that
-program, for example `import "../../stdlib/ordered_map.quill" { lookup, insert }`.
+`stdlib/ordered_map.quill`. Concurrent combinators live in
+`stdlib/concurrency.quill` (`forEach`, `race`, `all`, `allArray`, `withConcurrency`, and the `Concurrency` constructors);
+they privately bind native scheduler members through
+[`quill/runtime`](#import-javascript). A program imports either module by its path
+relative to that program, for example
+`import "../../stdlib/ordered_map.quill" { lookup, insert }` or
+`import "../../stdlib/concurrency.quill" { forEach, race, Bounded }`.
 This uses the existing file resolver. The embedded core and the planned
 [prelude](#prelude-module) keep their separate roles.
 

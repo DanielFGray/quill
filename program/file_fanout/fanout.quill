@@ -1,0 +1,109 @@
+-- Concurrent file fan-out: discover names, read with a fixed concurrency limit,
+-- assemble a summary, and race a source read against a cached read.
+import "quill/prelude"
+import "../../stdlib/resource.quill" { scoped }
+
+import "../../stdlib/concurrency.quill" {
+  forEach, all, race, Bounded, Unbounded
+}
+
+import foreign js global { show : int -> string as "String" }
+
+error ReadFailed { path: string, message: string }
+error EmptyRoot { message: string }
+
+type Handle = { path: string, id: int, fd: int, kind: string }
+type Content = { text: string, bytes: int }
+type Entry = { name: string, bytes: int }
+type Summary = { count: int, bytes: int, names: string, sample: string }
+
+service args : {
+  root: unit -> string,
+  cacheRoot: unit -> string,
+  limit: unit -> int
+}
+
+-- Host methods return raw values or Promises; throws/rejections become JsError.
+service fs : {
+  listNames: string -> Effect<{}, (JsError), Array<string>>,
+  open: string -> Effect<{}, (JsError), Handle>,
+  openCached: string -> Effect<{}, (JsError), Handle>,
+  read: Handle -> Effect<{}, (JsError), Content>,
+  -- close can reject when the filesystem close fails; it also retires any
+  -- pending read for this handle before the descriptor is released.
+  close: Handle -> Effect<{}, (JsError), unit>
+}
+
+service out : { printLine: string -> unit }
+
+asReadFailed : (string, string, string) -> ReadFailed
+asReadFailed = (path, failure, why) -> ReadFailed {
+  path: path,
+  message: failure ++ ": " ++ why
+}
+
+-- The read owns its scope, so closure finishes before it returns and closure
+-- failures pass through the same error handler as acquisition and reading.
+readNamed : (Effect<r, (JsError), Handle>, string) -> Effect<r, (ReadFailed), Content>
+readNamed = (acquire, name) -> match scoped(do {
+  handle <- acquireRelease(acquire, (resource, exit) -> fs.close(resource)),
+  fs.read(handle)
+}) {
+  JsError { name: failure, message: why } -> err(asReadFailed(name, failure, why))
+}
+
+processFile : string -> Effect<r, (ReadFailed), Entry>
+processFile = name -> do {
+  content <- readNamed(fs.open(name), name),
+  ok(Entry { name: name, bytes: content.bytes })
+}
+
+totalBytes : Array<Entry> -> int
+totalBytes = entries -> Array.fold(entries, 0, (acc, entry) -> acc + entry.bytes)
+
+joinNames : Array<Entry> -> string
+joinNames = entries -> Array.fold(entries, "", (acc, entry) ->
+  if acc == "" then entry.name else acc ++ "," ++ entry.name)
+
+render : Summary -> string
+render = summary ->
+  "files=" ++ show(summary.count) ++
+  "\nbytes=" ++ show(summary.bytes) ++
+  "\nnames=" ++ summary.names ++
+  "\nsample=" ++ summary.sample
+
+raceSample : Array<string> -> Effect<r, (ReadFailed | EmptyRoot), string>
+raceSample = names -> match names {
+  [] -> err(EmptyRoot { message: "fixture root has no files" }),
+  [first, ...rest] -> do {
+    content <- race(readNamed(fs.open(first), first), readNamed(fs.openCached(first), first)),
+    ok(content.text)
+  }
+}
+
+pipeline : Effect<r, (ReadFailed | EmptyRoot), unit>
+pipeline = do {
+  root <- args.root(),
+  limit <- args.limit(),
+  names <- match fs.listNames(root) {
+    JsError { name: failure, message: why } -> err(asReadFailed(root, failure, why))
+  },
+  entries <- forEach(names, processFile, { concurrency: Bounded { limit: limit } }),
+  parts <- all({
+    count: ok(Array.length(entries)),
+    sample: raceSample(names)
+  }, { concurrency: Unbounded }),
+  out.printLine(render(Summary {
+    count: parts.count,
+    bytes: totalBytes(entries),
+    names: joinNames(entries),
+    sample: parts.sample
+  }))
+}
+
+main = match pipeline {
+  ReadFailed { path: path, message: message } ->
+    out.printLine("error=ReadFailed path=" ++ path ++ " message=" ++ message),
+  EmptyRoot { message: message } ->
+    out.printLine("error=EmptyRoot message=" ++ message)
+}

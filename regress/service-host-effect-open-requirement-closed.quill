@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: service-host-effect-open-requirement-closed
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: logger
+-- feature: service-declarations
+-- role: must-reject
+-- note: A bare requirement variable on an Effect-returning service method is constrained to a real record row beside the service label. Pinning that variable to {logger: ...} inside the surface while omitting logger from the closed outer R is refused; first-class selection uses the same owner so the link survives generalisation.
+service logger : { writeLog: string -> unit }
+service file : { open: string -> Effect<r, never, int> }
+openFile = file.open
+closed : string -> Effect<{ file: { open: string -> Effect<{ logger: { writeLog: string -> unit } }, never, int> } }, never, int>
+closed = path -> openFile(path)
+main = closed("x")
