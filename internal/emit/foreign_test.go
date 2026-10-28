@@ -499,7 +499,7 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name]));`
 func declaredRowFor(member string) string {
 	switch member {
 	case "other":
-		return "Effect<{}, (Oops), string>"
+		return "Effect<{}, Oops, string>"
 	case "openE":
 		return "Effect<{}, e, string>"
 	}

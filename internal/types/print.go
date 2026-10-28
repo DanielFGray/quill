@@ -128,11 +128,11 @@ func (p *printer) typeString(t Type, need int) string {
 		}
 		return parenthesise(p.variableName(t.Name), precAtomic, need)
 	case RowExtend:
-		return p.rowString(t, recordLayout, need)
+		return p.rowString(t, recordLayout, need, false)
 	case RowCase:
-		return p.rowString(t, unionLayout, need)
+		return p.rowString(t, unionLayout, need, false)
 	case RecordType:
-		return p.rowString(t.Row(), recordLayout, need)
+		return p.rowString(t.Row(), recordLayout, need, false)
 	case Apply:
 		return p.applyString(t, need)
 	case ApplyVar:
@@ -143,7 +143,10 @@ func (p *printer) typeString(t Type, need int) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString(p.typeString(arg, precApply))
+			// A type argument prints a union bare: Effect<{}, A | B, int>, and a
+			// one-tag row bare: Effect<{}, A, int>. Elsewhere unions keep
+			// parentheses so (A | B) -> C and { e: (A | B) } stay readable.
+			b.WriteString(p.typeArgString(arg))
 		}
 		b.WriteByte('>')
 		return parenthesise(b.String(), precApply, need)
@@ -213,15 +216,25 @@ func (p *printer) applyString(a Apply, need int) string {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(p.typeString(arg, precApply))
+		b.WriteString(p.typeArgString(arg))
 	}
 	b.WriteByte('>')
 	return parenthesise(b.String(), precApply, need)
 }
 
+// typeArgString renders a type in a constructor argument. Unions print bare
+// there (including a one-tag row); every other position keeps union parentheses.
+func (p *printer) typeArgString(t Type) string {
+	if _, ok := t.(RowCase); ok {
+		return p.rowString(t, unionLayout, precApply, true)
+	}
+	return p.typeString(t, precApply)
+}
+
 // rowString renders the members of a row in layout's notation, with whatever
-// stands for the rest of the row last.
-func (p *printer) rowString(t Type, layout rowLayout, need int) string {
+// stands for the rest of the row last. bareUnion omits the surrounding
+// parentheses: used only for a union that is a direct type argument.
+func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) string {
 	key := nodeKey(t)
 	if !p.enter(key) {
 		return cycleMarker
@@ -257,6 +270,9 @@ func (p *printer) rowString(t Type, layout rowLayout, need int) string {
 	body := strings.Join(parts, layout.sep)
 	if tail != nil {
 		body += layout.tailSep + p.typeString(tail, precAtomic)
+	}
+	if bareUnion && !layout.values {
+		return body
 	}
 	return parenthesise(layout.left+body+layout.right, precAtomic, need)
 }

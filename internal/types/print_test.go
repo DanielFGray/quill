@@ -65,6 +65,21 @@ func TestPrint(t *testing.T) {
 			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
 			"Effect<{}, never, int>",
 		},
+		{
+			"union type argument prints bare",
+			EffectOf(Record(RowEmpty{}), Union("B", "A"), Int),
+			"Effect<{}, A | B, int>",
+		},
+		{
+			"one-tag row in a type argument prints bare",
+			EffectOf(Record(RowEmpty{}), Union("A"), Int),
+			"Effect<{}, A, int>",
+		},
+		{
+			"open union type argument prints bare",
+			EffectOf(Record(RowEmpty{}), Case("ParseError", named("ParseError"), rowVar("r")), Int),
+			"Effect<{}, ParseError | r, int>",
+		},
 
 		// The arrow is right-associative, so the result takes the rest.
 		{"arrow associates to the right", Function([]Type{Int}, Function([]Type{String}, Bool)), "int -> string -> bool"},

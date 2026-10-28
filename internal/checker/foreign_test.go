@@ -497,8 +497,8 @@ main = ok(0)
 	// prints in the unifier's order, so a two-case row is checked below by its cases
 	// rather than by its text.
 	for name, want := range map[string]string{
-		"typed":  "int -> Effect<{}, (JsError), string>",
-		"other":  "int -> Effect<{}, (Oops), string>",
+		"typed":  "int -> Effect<{}, JsError, string>",
+		"other":  "int -> Effect<{}, Oops, string>",
 		"openE":  "int -> Effect<{}, e, string>",
 		"closed": "int -> Effect<{}, never, string>",
 	} {
