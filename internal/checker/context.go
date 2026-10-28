@@ -66,22 +66,33 @@ func (c *Checker) implementationFor(predicate types.Predicate) (implementationIn
 
 // Call inference needs determined results before field access. Failed searches
 // remain constraints and receive their diagnostic when the binding finishes.
+// A predicate that reduces to nothing is discharged: its instance or derived
+// output is already unified, so it leaves the working set. Reducing a Gather
+// again would build a new row tail that only renames the one the first
+// reduction bound, and the fixpoint test on printed constraints would read
+// that renaming as progress without end.
 func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
-	for {
-		before := make([]string, len(predicates))
-		for i, predicate := range predicates {
+	pending := predicates
+	for len(pending) > 0 {
+		before := make([]string, len(pending))
+		for i, predicate := range pending {
 			before[i] = constraintKey(resolvePredicate(c.u, predicate))
 		}
-		for _, predicate := range predicates {
-			c.reducePredicate(predicate)
+		var open []types.Predicate
+		for _, predicate := range pending {
+			reduced, failed := c.reducePredicate(predicate)
+			if len(reduced) > 0 || failed != nil {
+				open = append(open, predicate)
+			}
 		}
 		changed := false
-		for i, predicate := range predicates {
+		for i, predicate := range pending {
 			changed = changed || before[i] != constraintKey(resolvePredicate(c.u, predicate))
 		}
 		if !changed {
 			return
 		}
+		pending = open
 	}
 }
 

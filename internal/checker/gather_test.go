@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGatherClosedHeterogeneousRecordTypes(t *testing.T) {
@@ -189,5 +190,28 @@ main = all({ a: ok(1) }, { concurrency: Unbounded })
 	}
 	if got := types.Print(program.Main.Type); got != "Effect<{}, never, { a: int }>" {
 		t.Fatalf("main type = %s", got)
+	}
+}
+
+// A Gather over fields whose error rows are one open and one closed reduces once.
+// Reducing it again built a new row tail each pass, and the fixpoint test on
+// printed constraints read that renaming as a change without end.
+func TestGatherOpenAndClosedErrorRowsTerminates(t *testing.T) {
+	done := make(chan []Diagnostic, 1)
+	go func() {
+		_, diagnostics := checkSource(t, `
+error Boom { why: string }
+both : Effect<{}, (Boom), string> -> Effect<{}, (Boom), { count: int, sample: string }>
+both = p -> Gather.gather({ count: ok(1), sample: p })
+`)
+		done <- diagnostics
+	}()
+	select {
+	case diagnostics := <-done:
+		if len(diagnostics) != 0 {
+			t.Fatalf("diagnostics: %v", diagnostics)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("checker did not finish: Gather reduction never reaches a fixed point")
 	}
 }
