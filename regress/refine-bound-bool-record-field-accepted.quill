@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-bound-bool-record-field-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types, design.md#narrowing. A bool bound from ok(true) keeps its inline refinement for narrowing; the refinement widens to bool where the value meets a plain record field inside an Effect success, including across if branches.
+
+import "quill/prelude"
+
+f : bool -> Effect<{}, never, { b: bool }>
+f = c -> if c then do { v <- ok(true), ok({ b: v }) } else ok({ b: false })
+
+main = f(true)

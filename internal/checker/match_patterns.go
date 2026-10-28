@@ -14,8 +14,14 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 	case syntax.WildcardPattern:
 		return true
 	case syntax.VariablePattern:
+		// Keep an inline refinement on a variable binding: narrowing still
+		// needs the fact (design.md#narrowing). Every other pattern meets a
+		// plain type, so the scrutinee widens first.
 		c.bindName(bound, child, pattern.Binding, expected)
 		return true
+	}
+	expected = c.matchScrutineeType(expected)
+	switch pattern.Kind {
 	case syntax.LiteralPattern:
 		literalType := types.Int
 		switch pattern.Value.Kind {

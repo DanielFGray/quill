@@ -16,8 +16,9 @@
 # current. Re-pin this list only when the sampling itself changes, and review
 # each new key.
 #
-# An inserted ( whose next construct starts a later line is named at the ( when no
+# An inserted ( or a deleted ), whose next construct starts a later line is named at the ( when no
 # ) follows it. A ) that closes an outer list counts as its closer, so the opener is
 # not named and the diagnostic stays at the later construct. The parser sees the
 # same tokens in both cases, so the pin records this miss.
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
+../../regress/refine-bound-bool-map-rejected.quill delete ")" -> (P41 Args) #0

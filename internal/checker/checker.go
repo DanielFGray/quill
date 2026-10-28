@@ -753,9 +753,9 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		return c.unify(span, name, expected, c.u.Resolve(a.Base))
 	}
 	// An inline refinement is structural and checked by implication, never
-	// unified (design.md#refined-types-are-nominal). A refined actual widens to its base
-	// at run time, and a value meets an inline expected type only when it
-	// already carries the same fact, or the fact is known at this point.
+	// unified (design.md#refined-types-are-nominal). A value meets an inline
+	// expected type only when it already carries the same fact, or the fact is
+	// known at this point. A refined actual widens through unifyCovariantInline.
 	if _, ok := expected.(types.Inline); ok {
 		if types.Equal(expected, actual) {
 			return true
@@ -765,9 +765,6 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 		}
 		c.report(span, name, "this value must imply "+types.Print(expected), nil, nil)
 		return false
-	}
-	if a, ok := actual.(types.Inline); ok {
-		return c.unify(span, name, expected, c.u.Resolve(a.Base))
 	}
 	// A record type that a field access inferred is a constraint, "has field x of
 	// type t". A single-constructor ADT satisfies it through its one constructor's
@@ -781,14 +778,8 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 			return false
 		}
 	}
-	// A plain unification first: two structurally equal types, both refined, meet
-	// without widening. Only when it fails does the covariant widening of an
-	// inline refinement apply (design.md#refined-types-are-nominal): a refined value nested in a
-	// covariant container widens to its base there.
-	if c.u.Unify(expected, actual) == nil {
-		return true
-	}
-	return c.unify(span, name, expected, widenInlineRefinements(actual, types.Covariant))
+	_, ok := c.unifyCovariantInline(span, name, expected, actual, false, true)
+	return ok
 }
 
 // constructorsOf lists the constructors of the named type, in no fixed order.
@@ -827,21 +818,17 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 	return types.Record(row), true
 }
 
-// widenInlineRefinements replaces every inline refinement in a covariant position
-// with its base, so a refined value meets its base type inside a covariant
-// container (design.md#refined-types-are-nominal). Nominal refinements are not widened: they
-// are invariant, and their conversion is R.check. A contravariant position — a
-// function parameter or an Effect requirement — is not widened, because a
-// refinement there is a guarantee the callee reads, not one the caller may drop.
-// widenInlineRefinements replaces every inline refinement in a covariant position
-// with its base, so a refined value meets its base type inside a covariant
-// container (design.md#refined-types-are-nominal). Nominal refinements are not widened: they
-// are invariant, and their conversion is R.check. Variance is composed through
-// the tree: a function's result keeps the direction and its parameters flip it,
-// and a constructor argument uses its declared variance. A contravariant
-// position — a function parameter, or an Effect requirement — is not widened,
-// because a refinement there is a guarantee the callee reads, not one the caller
-// may drop.
+// widenInlineRefinements replaces every inline refinement in a covariant
+// position with its base, so a refined value meets its base type inside a
+// covariant container (design.md#refined-types-are-nominal). Nominal refinements
+// are not widened: they are invariant, and their conversion is R.check.
+// Variance is composed through the tree: a function's result keeps the
+// direction and its parameters flip it, and a constructor argument uses its
+// declared variance. An invariant position — Ref's cell, Map's key or value —
+// is not widened, because a mutable cell could still hold the refined fact.
+// A contravariant position — a function parameter, or an Effect requirement —
+// is not widened either: a refinement there is a guarantee the callee reads,
+// not one the caller may drop.
 func widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
 	switch x := t.(type) {
 	case types.Inline:
@@ -936,6 +923,31 @@ func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
 	return nil, false
 }
 
+// unifyCovariantInline is the single subtype step for inline refinements
+// (design.md#refined-types-are-nominal): the subtype rule lives here, and both
+// flow and join call it. A shared top-level Inline is kept. Otherwise a plain
+// Unify runs; on failure, Inline in covariant positions is widened on each
+// side widenLeft / widenRight names, then Unify again.
+func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, right types.Type, widenLeft, widenRight bool) (types.Type, bool) {
+	left, right = c.u.Resolve(left), c.u.Resolve(right)
+	if li, ok := left.(types.Inline); ok {
+		if ri, same := right.(types.Inline); same && types.Equal(li, ri) {
+			return left, true
+		}
+	}
+	if c.u.Unify(left, right) == nil {
+		return c.u.Resolve(left), true
+	}
+	if widenLeft {
+		left = widenInlineRefinements(left, types.Covariant)
+	}
+	if widenRight {
+		right = widenInlineRefinements(right, types.Covariant)
+	}
+	ok := c.unify(span, name, left, right)
+	return c.u.Resolve(left), ok
+}
+
 // join combines the types of two sibling values with no direction between
 // them: two if branches, two match arms, two array elements (design.md#refined-types-are-nominal). It is
 // symmetric: join(a, b) and join(b, a) give the same type and the same
@@ -943,8 +955,8 @@ func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
 // If either side is refined and the two are not the same refined type, the
 // result is the join of their bases: the bases unify, and the result is the
 // base, because a refined value is its base at run time, so widening siblings
-// to their common base is sound. Otherwise the two unify, and the result is
-// the unified type.
+// to their common base is sound. Otherwise unifyCovariantInline joins them,
+// widening both sides so a nested refinement meets a plain sibling.
 func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Type {
 	a, b = c.u.Resolve(a), c.u.Resolve(b)
 	// Symmetric unification, where either side is still unknown, stays unify:
@@ -956,15 +968,6 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 	if _, ok := b.(types.Var); ok {
 		c.unify(span, name, a, b)
 		return c.u.Resolve(a)
-	}
-	if inline, ok := a.(types.Inline); ok {
-		if other, same := b.(types.Inline); same && types.Equal(inline, other) {
-			return a
-		}
-		a = c.u.Resolve(inline.Base)
-	}
-	if inline, ok := b.(types.Inline); ok {
-		b = c.u.Resolve(inline.Base)
 	}
 	if ar, ok := a.(types.Refined); ok {
 		if br, ok := b.(types.Refined); ok && br.Name == ar.Name {
@@ -981,8 +984,8 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 		c.unify(span, name, a, c.u.Resolve(br.Base))
 		return c.u.Resolve(br.Base)
 	}
-	c.unify(span, name, a, b)
-	return c.u.Resolve(a)
+	joined, _ := c.unifyCovariantInline(span, name, a, b, true, true)
+	return joined
 }
 
 // refinementBase reads through a refinement to its base: a refined operand
@@ -4262,6 +4265,9 @@ func findCase(row types.Type, label string) (types.Type, bool) {
 	}
 }
 
+// validMatchScrutinee reports whether t is a matchable scrutinee type. The
+// caller widens an inline refinement first (matchScrutineeType); this does not
+// resolve again.
 func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	if types.Equal(t, types.Bool) || primitiveMatchType(t) {
 		return true
@@ -4276,6 +4282,17 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	// An Array is matchable on its length rather than on a tag (S1), so it is a
 	// scrutinee the exhaustiveness rule can decide.
 	return c.adtNames[constructorID(app.Con)] || constructorID(app.Con) == CoreArrayDeclarationID
+}
+
+// matchScrutineeType is the type patterns and coverage see: an inline
+// refinement widens to its base, because a match arm meets a plain ADT, bool,
+// or literal type (design.md#refinement-types).
+func (c *Checker) matchScrutineeType(t types.Type) types.Type {
+	t = c.u.Resolve(t)
+	if inline, ok := t.(types.Inline); ok {
+		return c.matchScrutineeType(inline.Base)
+	}
+	return t
 }
 
 func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {
@@ -5827,8 +5844,13 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 		var body Expr
 		priorBranches := c.branchFacts
-		if arm.Guard == nil && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.u.Resolve(a), types.Bool) {
+		if arm.Guard == nil && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.matchScrutineeType(a), types.Bool) {
 			c.branchFacts = append(append([]branchFact(nil), priorBranches...), branchFact{expression: n.Value, value: arm.Pattern.Name == "true"})
+			// A true arm on a check binding makes the same facts known as `if v`
+			// (design.md#narrowing): the result fact travels with the binding.
+			if arm.Pattern.Name == "true" {
+				c.knownFacts = c.introduceImplication(n.Value, child, c.knownFacts)
+			}
 		}
 		if arm.Guard != nil {
 			guard := c.infer(arm.Guard, child, types.Bool)
@@ -5854,7 +5876,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		arms[i].ElementRepresentation = c.elementRepresentations(&arms[i].Pattern)
 	}
 	if !isEffect {
-		resolvedScrutinee := c.u.Resolve(a)
+		resolvedScrutinee := c.matchScrutineeType(a)
 		if !c.validMatchScrutinee(resolvedScrutinee) {
 			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, Array, or tuple", nil, resolvedScrutinee)
 		}

@@ -870,6 +870,135 @@ report = (path) -> do {
 	}
 }
 
+// A bool bound from ok(true) keeps its inline refinement for narrowing, and
+// widens to bool where the value meets a plain record field inside an Effect
+// success across if branches (design.md#refinement-types, design.md#narrowing).
+func TestBoundBoolWidensInEffectRecordField(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import "quill/prelude"
+
+f : bool -> Effect<{}, never, { b: bool }>
+f = c -> if c then do { v <- ok(true), ok({ b: v }) } else ok({ b: false })
+
+main = f(true)
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a bound bool must widen in a record field of an Effect success: %v", diagnostics)
+	}
+}
+
+// A bool bound from ok(false) widens to bool as a match scrutinee so true/false
+// arms type-check, while the binding keeps its fact for narrowing
+// (design.md#refinement-types, design.md#narrowing).
+func TestBoundBoolWidensAsMatchScrutinee(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import "quill/prelude"
+
+h : Effect<{}, never, string>
+h = do { v <- ok(false), match v { true -> ok("a"), false -> ok("b") } }
+
+main = h
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a bound bool must widen as a match scrutinee: %v", diagnostics)
+	}
+}
+
+// A bound bool kept as an inline refinement widens inside an array element and
+// a tuple element where a plain bool is expected (design.md#refinement-types).
+func TestBoundBoolWidensInArrayAndTupleElement(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import "quill/prelude"
+
+asArray : Effect<{}, never, Array<bool>>
+asArray = do { v <- ok(true), ok([v, false]) }
+
+asTuple : Effect<{}, never, (bool, int)>
+asTuple = do { v <- ok(false), ok((v, 1)) }
+
+main = do { a <- asArray, t <- asTuple, ok((a, t)) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a bound bool must widen in array and tuple elements: %v", diagnostics)
+	}
+}
+
+// Matching a check result on true makes the same facts known as `if v`
+// (design.md#narrowing); the false arm does not get them.
+func TestBoundBoolMatchTrueArmEstablishesFact(t *testing.T) {
+	trueArm := `
+import "quill/prelude"
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> ok(true)
+read = path -> do {
+  public <- isPublic(path),
+  match public {
+    true -> file.readFile(path),
+    false -> ok("denied")
+  }
+}
+main = do { text <- read("a.txt"), ok(text) }
+`
+	_, diagnostics := checkSource(t, trueArm)
+	if len(diagnostics) != 0 {
+		t.Fatalf("the true match arm must establish the check fact: %v", diagnostics)
+	}
+
+	falseArm := `
+import "quill/prelude"
+service file : { readFile: (path: string) -> string requires isPublic(path) }
+isPublic : string -> Effect<{}, never, bool>
+isPublic = path -> ok(true)
+read = path -> do {
+  public <- isPublic(path),
+  match public {
+    true -> ok("ok"),
+    false -> file.readFile(path)
+  }
+}
+main = do { text <- read("a.txt"), ok(text) }
+`
+	_, diagnostics = checkSource(t, falseArm)
+	if !hasDiagnostic(diagnostics, "call", "readFile requires isPublic(path)") || !hasDiagnostic(diagnostics, "call", "nothing here tests public") {
+		t.Fatalf("the false match arm must not establish the check fact, got %v", diagnostics)
+	}
+}
+
+// Ref and Map are invariant: a refined bool inside them must not widen to plain
+// bool (design.md#refined-types-are-nominal).
+func TestBoundBoolDoesNotWidenInsideRefOrMap(t *testing.T) {
+	_, diagnostics := checkSource(t, `
+import "quill/prelude"
+accept : Ref<bool> -> Effect<{}, never, unit>
+accept = w -> ok(())
+main = do {
+  v <- ok(true),
+  accept(Ref.new(v))
+}
+`)
+	if !hasDiagnostic(diagnostics, "call", "an inline refinement does not unify with bool") {
+		t.Fatalf("Ref must not widen a refined bool cell, got %v", diagnostics)
+	}
+
+	_, diagnostics = checkSource(t, `
+import "quill/prelude"
+accept : Map<int, bool> -> Effect<{}, never, unit>
+accept = m -> ok(())
+main = do {
+  v <- ok(true),
+  {
+    let m = Map.new(());
+    Map.set(m, 0, v);
+    accept(m)
+  }
+}
+`)
+	if !hasDiagnostic(diagnostics, "call", "an inline refinement does not unify with bool") {
+		t.Fatalf("Map must not widen a refined bool value, got %v", diagnostics)
+	}
+}
+
 // composedFactsPrelude provides the shared service surface and mayRead alias
 // for tests that add ensure, canRead, and measure signatures.
 const composedFactsPrelude = `

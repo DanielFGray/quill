@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refine-bound-bool-array-tuple-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types, design.md#arrays. Array and tuple element parameters are covariant and immutable, so a bool bound from ok widens to bool inside Array<bool> and (bool, int).
+
+import "quill/prelude"
+
+asArray : Effect<{}, never, Array<bool>>
+asArray = do { v <- ok(true), ok([v, false]) }
+
+asTuple : Effect<{}, never, (bool, int)>
+asTuple = do { v <- ok(false), ok((v, 1)) }
+
+main = do { a <- asArray, t <- asTuple, ok((a, t)) }

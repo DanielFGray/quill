@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refine-bound-bool-match-scrutinee-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-types, design.md#narrowing. A bool bound from ok(false) keeps its inline refinement for narrowing; the refinement widens to bool as the scrutinee of match, so true/false arms type-check.
+
+import "quill/prelude"
+
+h : Effect<{}, never, string>
+h = do { v <- ok(false), match v { true -> ok("a"), false -> ok("b") } }
+
+main = h

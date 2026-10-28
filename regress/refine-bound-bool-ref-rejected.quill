@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: refine-bound-bool-ref-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: an inline refinement does not unify with bool
+-- note: design.md#refined-types-are-nominal. Ref's cell is invariant: a bool bound from ok(true) keeps its inline refinement inside Ref, and that Ref must not widen to Ref<bool> (a later Ref.set could drop the fact).
+
+import "quill/prelude"
+
+accept : Ref<bool> -> Effect<{}, never, unit>
+accept = w -> do { Ref.set(w, false), ok(()) }
+
+main = do {
+  v <- ok(true),
+  accept(Ref.new(v))
+}

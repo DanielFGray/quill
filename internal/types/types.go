@@ -601,12 +601,14 @@ func (ApplyVar) isType() {}
 // so `Array<int>` is an ordinary applied type (S11) and an array literal, an
 // array pattern and Array's own functions all agree on it.
 //
-// The element argument is invariant: a program can neither put an int into an
-// array of strings nor take one out of it.
+// The element argument is covariant: Array is immutable (design.md#arrays), so
+// a refined element may widen to its base inside the array. A mutable cell such
+// as Ref stays invariant so that widening cannot drop a fact the cell still
+// holds.
 var Array = Con{
 	Module: "<core>",
 	Name:   "Array",
-	Params: []Param{{Name: "a"}},
+	Params: []Param{{Name: "a", Variance: Covariant}},
 }
 
 // ArrayOf builds Array<a>.
@@ -629,18 +631,22 @@ func ArrayElement(t Type) (Type, bool) {
 // the compiler as Array is (design.md#tuples). A tuple holds two or three values
 // by position, so each constructor declares one plain parameter per element and
 // a tuple of four or more is refused by the parser. The element parameters are
-// invariant, as an array's is: a tuple is a fixed-size product whose parts are
-// read by position, not grown or narrowed.
+// covariant, as an array's is: a tuple is an immutable product, so a refined
+// element may widen to its base there.
 var (
 	Tuple2 = Con{
 		Module: "<core>",
 		Name:   "Tuple2",
-		Params: []Param{{Name: "a"}, {Name: "b"}},
+		Params: []Param{{Name: "a", Variance: Covariant}, {Name: "b", Variance: Covariant}},
 	}
 	Tuple3 = Con{
 		Module: "<core>",
 		Name:   "Tuple3",
-		Params: []Param{{Name: "a"}, {Name: "b"}, {Name: "c"}},
+		Params: []Param{
+			{Name: "a", Variance: Covariant},
+			{Name: "b", Variance: Covariant},
+			{Name: "c", Variance: Covariant},
+		},
 	}
 )
 
