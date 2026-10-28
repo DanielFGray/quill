@@ -1082,12 +1082,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	text := e.jsWith(body, &stmts)
 	stmts = append(checks, stmts...)
 	if len(stmts) == 0 {
-		// A leading brace is a block to JavaScript's arrow parser. Inspect the
-		// emitted expression because a name can emit an object literal too.
-		if strings.HasPrefix(strings.TrimSpace(text), "{") {
-			text = "(" + text + ")"
-		}
-		e.str(text)
+		e.str(arrowBody(text))
 		return false
 	}
 	e.str("{\n")
@@ -1718,6 +1713,17 @@ func (e *emitter) effBody(body checker.Expr, checks []string) bool {
 	}
 	e.str("  return " + text + ";\n}")
 	return true
+}
+
+// arrowBody returns expression text that is safe as a concise arrow body. A
+// leading brace is a block to JavaScript's arrow parser, so an object literal is
+// parenthesised. Inspect the emitted text because a name can emit an object
+// literal too.
+func arrowBody(text string) string {
+	if strings.HasPrefix(strings.TrimSpace(text), "{") {
+		return "(" + text + ")"
+	}
+	return text
 }
 
 func indent(text, prefix string) string {

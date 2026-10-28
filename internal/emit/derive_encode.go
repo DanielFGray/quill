@@ -70,7 +70,7 @@ func (en encoder) Array(element encoding) encoding {
 			return v
 		}
 		item := en.fresh("item")
-		return v + ".map((" + item + ") => " + element.value(item) + ")"
+		return v + ".map((" + item + ") => " + arrowBody(element.value(item)) + ")"
 	})
 }
 

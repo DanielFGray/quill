@@ -39,3 +39,24 @@ console.log(JSON.stringify([
 		t.Errorf("encoded output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// An array element that encodes to an object literal is the body of an arrow
+// function. Unparenthesised, `(x) => { a: x.a }` parses as a block whose `a:` is a
+// label, and the encoder returns undefined; with two fields it does not parse at all.
+func TestDerivedEncodeArraysOfInlineRecordsRunInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Bag = { one: Array<{ a: int }>, two: Array<{ a: int, b: string }> } derive (Encode)
+pub writeBag : Bag -> Unknown
+writeBag = b -> Encode.encode(b)
+`)
+	runner := `import * as m from "./program.mjs";
+console.log(JSON.stringify(m.writeBag({ one: [{ a: 1 }], two: [{ a: 2, b: "x" }] })));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if want := `{"one":[{"a":1}],"two":[{"a":2,"b":"x"}]}` + "\n"; string(out) != want {
+		t.Errorf("encoded output:\n%s\nwant:\n%s", out, want)
+	}
+}
