@@ -309,11 +309,12 @@ func fieldRead(v, name string) string {
 	return v + "." + name
 }
 
-// objectMembers are the property names every JavaScript object inherits.
+// objectMembers are the property names every JavaScript object inherits that a Quill
+// field name can spell. A field name is a letter followed by letters and digits
+// (grammar P3), so `__proto__` and the `__define*__` accessors cannot be field names.
 var objectMembers = map[string]bool{
 	"constructor": true, "hasOwnProperty": true, "isPrototypeOf": true, "propertyIsEnumerable": true,
-	"toLocaleString": true, "toString": true, "valueOf": true, "__proto__": true,
-	"__defineGetter__": true, "__defineSetter__": true, "__lookupGetter__": true, "__lookupSetter__": true,
+	"toLocaleString": true, "toString": true, "valueOf": true,
 }
 
 // keyPath is the path of a field of the value at path.
