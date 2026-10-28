@@ -3,6 +3,7 @@ package gen
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // outService is the declaration of the one service the programs use to print.
@@ -14,7 +15,43 @@ const outRow = "{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: str
 // Source prints the program as Quill source. It is the only place that turns a tree
 // into text. Every compound operand is parenthesised, so the printed program does not
 // depend on operator precedence: the precedence rules are not under test here.
-func (p *Program) Source() string {
+func (p *Program) Source() string { return printer{}.program(p) }
+
+// SourceMarking prints the program and finds the byte range of the text printed for
+// node, which must be a node of p. The range is what a checker diagnostic is compared
+// with to see whether it blames the node.
+func (p *Program) SourceMarking(node *Expr) (source string, start, end int) {
+	plain := p.Source()
+	open, close := unusedRunes(plain)
+	marked := printer{mark: node, open: open, close: close}.program(p)
+	start = strings.IndexRune(marked, open)
+	end = strings.IndexRune(marked, close) - utf8.RuneLen(open)
+	if start < 0 || end < start {
+		panic("gen: the marked node is not in the program")
+	}
+	return plain, start, end
+}
+
+// printer prints trees. mark, when set, is wrapped in the runes open and close where
+// it is printed, so a caller can find its text. The caller picks runes the program
+// does not print (unusedRunes), so no printed text can be taken for a mark.
+type printer struct {
+	mark        *Expr
+	open, close rune
+}
+
+// unusedRunes returns two private-use runes that do not occur in source.
+func unusedRunes(source string) (open, close rune) {
+	var found []rune
+	for r := rune(0xE000); len(found) < 2; r++ {
+		if !strings.ContainsRune(source, r) {
+			found = append(found, r)
+		}
+	}
+	return found[0], found[1]
+}
+
+func (pr printer) program(p *Program) string {
 	var b strings.Builder
 	b.WriteString("error " + ErrTag + " { why: string }\n")
 	b.WriteString(outService + "\n")
@@ -23,13 +60,13 @@ func (p *Program) Source() string {
 	}
 	for _, f := range p.Funcs {
 		b.WriteString("\n" + f.Name + " : " + f.signature() + "\n")
-		b.WriteString(f.Name + " = " + f.lambda() + "\n")
+		b.WriteString(f.Name + " = " + pr.lambda(f) + "\n")
 	}
 	for _, e := range p.Entries {
 		b.WriteString("\n" + e.Name + " : " + e.Type.String() + "\n")
-		b.WriteString(e.Name + " = " + expr(e.Body) + "\n")
+		b.WriteString(e.Name + " = " + pr.expr(e.Body) + "\n")
 	}
-	b.WriteString("\nmain : " + effectType(outRow, EffT("", UnitT())) + " = " + mainBody(p.Main) + "\n")
+	b.WriteString("\nmain : " + effectType(outRow, EffT("", UnitT())) + " = " + pr.mainBody(p.Main) + "\n")
 	return b.String()
 }
 
@@ -63,7 +100,7 @@ func (f *Func) signature() string {
 	return "(" + strings.Join(types, ", ") + ") -> " + result
 }
 
-func (f *Func) lambda() string {
+func (pr printer) lambda(f *Func) string {
 	names := make([]string, len(f.Params))
 	for i, p := range f.Params {
 		names[i] = p.Name
@@ -72,22 +109,30 @@ func (f *Func) lambda() string {
 	if len(names) > 1 {
 		params = "(" + params + ")"
 	}
-	return params + " -> " + expr(f.Body)
+	return params + " -> " + pr.expr(f.Body)
 }
 
-func mainBody(steps []*Expr) string {
+func (pr printer) mainBody(steps []*Expr) string {
 	if len(steps) == 1 {
-		return expr(steps[0])
+		return pr.expr(steps[0])
 	}
 	parts := make([]string, len(steps))
 	for i, s := range steps {
-		parts[i] = operand(s)
+		parts[i] = pr.operand(s)
 	}
 	return "do { " + strings.Join(parts, ", ") + " }"
 }
 
 // expr prints e with no surrounding parentheses.
-func expr(e *Expr) string {
+func (pr printer) expr(e *Expr) string {
+	text := pr.form(e)
+	if e == pr.mark {
+		return string(pr.open) + text + string(pr.close)
+	}
+	return text
+}
+
+func (pr printer) form(e *Expr) string {
 	switch e.Tag {
 	case NIntLit:
 		return strconv.FormatInt(e.Int, 10)
@@ -98,45 +143,45 @@ func expr(e *Expr) string {
 	case NVar:
 		return e.Name
 	case NBin:
-		return operand(e.Kids[0]) + " " + e.Name + " " + operand(e.Kids[1])
+		return pr.operand(e.Kids[0]) + " " + e.Name + " " + pr.operand(e.Kids[1])
 	case NNot:
-		return "not " + operand(e.Kids[0])
+		return "not " + pr.operand(e.Kids[0])
 	case NNeg:
-		return "-" + operand(e.Kids[0])
+		return "-" + pr.operand(e.Kids[0])
 	case NIf:
-		return "if " + operand(e.Kids[0]) + " then " + operand(e.Kids[1]) + " else " + operand(e.Kids[2])
+		return "if " + pr.operand(e.Kids[0]) + " then " + pr.operand(e.Kids[1]) + " else " + pr.operand(e.Kids[2])
 	case NMatchBool:
-		return "match " + operand(e.Kids[0]) + " { true -> " + expr(e.Kids[1]) + ", false -> " + expr(e.Kids[2]) + " }"
+		return "match " + pr.operand(e.Kids[0]) + " { true -> " + pr.expr(e.Kids[1]) + ", false -> " + pr.expr(e.Kids[2]) + " }"
 	case NRec:
-		return "{ " + fieldList(e) + " }"
+		return "{ " + pr.fieldList(e) + " }"
 	case NField:
-		return operand(e.Kids[0]) + "." + e.Name
+		return pr.operand(e.Kids[0]) + "." + e.Name
 	case NCtor:
 		if len(e.Kids) == 0 {
 			return e.Name
 		}
-		return e.Name + " { " + fieldList(e) + " }"
+		return e.Name + " { " + pr.fieldList(e) + " }"
 	case NMatch:
-		return matchExpr(e)
+		return pr.matchExpr(e)
 	case NCall:
-		return e.Name + "(" + argList(e.Kids) + ")"
+		return e.Name + "(" + pr.argList(e.Kids) + ")"
 	case NLet:
-		return "let " + e.Bind + " = " + operand(e.Kids[0]) + " in " + expr(e.Kids[1])
+		return "let " + e.Bind + " = " + pr.operand(e.Kids[0]) + " in " + pr.expr(e.Kids[1])
 	case NOk:
-		return "ok(" + argList(e.Kids) + ")"
+		return "ok(" + pr.argList(e.Kids) + ")"
 	case NFail:
-		return "err(" + e.Name + " { why: " + operand(e.Kids[0]) + " })"
+		return "err(" + e.Name + " { why: " + pr.operand(e.Kids[0]) + " })"
 	case NDo:
-		return doExpr(e)
+		return pr.doExpr(e)
 	case NCatch:
-		return "match " + operand(e.Kids[0]) + " { " + e.Name + " { why: " + e.Bind + " } -> " + expr(e.Kids[1]) + " }"
+		return "match " + pr.operand(e.Kids[0]) + " { " + e.Name + " { why: " + e.Bind + " } -> " + pr.expr(e.Kids[1]) + " }"
 	case NOut:
-		return "out." + e.Name + "(" + argList(e.Kids) + ")"
+		return "out." + e.Name + "(" + pr.argList(e.Kids) + ")"
 	}
 	panic("gen: unknown node tag")
 }
 
-func matchExpr(e *Expr) string {
+func (pr printer) matchExpr(e *Expr) string {
 	arms := make([]string, len(e.Arms))
 	for i, a := range e.Arms {
 		pattern := a.Ctor
@@ -147,15 +192,15 @@ func matchExpr(e *Expr) string {
 			}
 			pattern += " { " + strings.Join(parts, ", ") + " }"
 		}
-		arms[i] = pattern + " -> " + expr(a.Body)
+		arms[i] = pattern + " -> " + pr.expr(a.Body)
 	}
-	return "match " + operand(e.Kids[0]) + " { " + strings.Join(arms, ", ") + " }"
+	return "match " + pr.operand(e.Kids[0]) + " { " + strings.Join(arms, ", ") + " }"
 }
 
-func doExpr(e *Expr) string {
+func (pr printer) doExpr(e *Expr) string {
 	parts := make([]string, len(e.Steps))
 	for i, s := range e.Steps {
-		parts[i] = operand(s.Expr)
+		parts[i] = pr.operand(s.Expr)
 		if s.Bind != "" {
 			parts[i] = s.Bind + " <- " + parts[i]
 		}
@@ -163,18 +208,18 @@ func doExpr(e *Expr) string {
 	return "do { " + strings.Join(parts, ", ") + " }"
 }
 
-func fieldList(e *Expr) string {
+func (pr printer) fieldList(e *Expr) string {
 	parts := make([]string, len(e.Kids))
 	for i, k := range e.Kids {
-		parts[i] = e.Names[i] + ": " + operand(k)
+		parts[i] = e.Names[i] + ": " + pr.operand(k)
 	}
 	return strings.Join(parts, ", ")
 }
 
-func argList(kids []*Expr) string {
+func (pr printer) argList(kids []*Expr) string {
 	parts := make([]string, len(kids))
 	for i, k := range kids {
-		parts[i] = operand(k)
+		parts[i] = pr.operand(k)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -182,20 +227,20 @@ func argList(kids []*Expr) string {
 // operand prints e where a larger expression embeds it. A compound form, a negative
 // literal and a brace literal are parenthesised: the first two so no operator binds
 // across them, the last because a brace after a match head would read as its arms.
-func operand(e *Expr) string {
+func (pr printer) operand(e *Expr) string {
 	switch e.Tag {
 	case NIntLit:
 		if e.Int < 0 {
-			return "(" + expr(e) + ")"
+			return "(" + pr.expr(e) + ")"
 		}
 	case NBin, NNot, NNeg, NIf, NMatchBool, NMatch, NLet, NDo, NCatch, NRec:
-		return "(" + expr(e) + ")"
+		return "(" + pr.expr(e) + ")"
 	case NCtor:
 		if len(e.Kids) > 0 {
-			return "(" + expr(e) + ")"
+			return "(" + pr.expr(e) + ")"
 		}
 	}
-	return expr(e)
+	return pr.expr(e)
 }
 
 // quote prints a string literal with the escapes the lexer reads (P10).

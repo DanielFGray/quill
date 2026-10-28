@@ -47,9 +47,7 @@ func show(x *Expr, fresh func() string) *Expr {
 		access := mk(NField, f.Type, mk(NVar, x.Type).named(name)).named(f.Name)
 		steps = append(steps, show(access, fresh))
 	}
-	let := mk(NLet, printed, x, sequence(steps))
-	let.Bind = name
-	return let
+	return mkLet(printed, name, x, sequence(steps))
 }
 
 func printText(s string) *Expr {

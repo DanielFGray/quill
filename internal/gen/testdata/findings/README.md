@@ -34,7 +34,15 @@ expression; unary minus over a binary expression; a comparison inside `==`.
 
 Class `rejected-by-checker`.
 
-- `refinement-of-bound-bool-seed167`: a bool bound from `ok(<bool>)` keeps its
-  inline refinement, which does not unify with `bool`.
 - `ambiguous-append-after-err-seed1741`: `v <- err(..)` leaves the type of `v` to
   inference, and `++` over it is reported as an ambiguous `Append`.
+
+## Checker accepts an ill-typed mutant (ts-398b14)
+
+These are inputs for `FuzzMutantsRejected`: two byte strings, the program and the
+choices that pick the mutation site. Copy one to `testdata/fuzz/FuzzMutantsRejected/`
+when the bug is fixed.
+
+- `handler-success-type-not-unified-bf1aa4e8a6c5494b` (found by the fuzz run), `handler-success-type-not-unified-seed32`, `handler-success-type-not-unified-seed140`, `handler-success-type-not-unified-seed09` (fuzz corpus seed 9 after round 1), `handler-success-type-not-unified-fc97abd24da77aac` (fuzz run, round 1):
+  operator `wrong-type` replaces a payload inside the effect a handler guards, and
+  the checker accepts a handler whose success type differs from the guarded effect's.

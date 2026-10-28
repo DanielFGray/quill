@@ -34,6 +34,11 @@ type Type struct {
 	Fields []Field
 	// Elem is the success type of an Eff.
 	Elem *Type
+	// Chosen marks a type that only the generator picked, for a position the language
+	// leaves open: a let value, the unread field of a record a field is read from, a
+	// do step whose result is bound. Nothing in the language ties such a type to a use,
+	// so a program with another type there can still be well typed. Equal ignores it.
+	Chosen bool
 }
 
 // Field is one named field of a record type or a constructor.
@@ -60,7 +65,22 @@ func RecT(fields ...Field) Type {
 	return Type{Kind: KRec, Fields: sorted}
 }
 
-// Equal is structural equality.
+// chosen returns t with Chosen set throughout, so every type derived from it (a field,
+// an element) is chosen too.
+func chosen(t Type) Type {
+	t.Chosen = true
+	t.Fields = append([]Field(nil), t.Fields...)
+	for i := range t.Fields {
+		t.Fields[i].Type = chosen(t.Fields[i].Type)
+	}
+	if t.Elem != nil {
+		elem := chosen(*t.Elem)
+		t.Elem = &elem
+	}
+	return t
+}
+
+// Equal is structural equality. It ignores Chosen.
 func Equal(a, b Type) bool {
 	if a.Kind != b.Kind || a.Name != b.Name || a.Err != b.Err || len(a.Fields) != len(b.Fields) {
 		return false

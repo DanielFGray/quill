@@ -17,15 +17,24 @@ type rule struct {
 // declaration's node budget bounds its size: at the edge of either the expression is
 // a known inhabitant or a variable in scope.
 func (g *generator) expr(want Type, depth int, env scope) *Expr {
+	e := g.build(want, depth, env)
+	if want.Chosen {
+		// A rule may build its node from a fresh type, which drops the mark.
+		e.Want = chosen(e.Want)
+	}
+	return e
+}
+
+func (g *generator) build(want Type, depth int, env scope) *Expr {
 	g.budget--
 	if depth <= 0 || g.budget <= 0 {
 		g.fire("leaf")
 		return g.leaf(want, env)
 	}
 	rules := g.rules(want, depth-1, env)
-	chosen := rules[g.src.Pick(len(rules))]
-	g.fire(chosen.name)
-	return chosen.build()
+	picked := rules[g.src.Pick(len(rules))]
+	g.fire(picked.name)
+	return picked.build()
 }
 
 // leaf builds an expression with no sub-expression of its own kind: a variable of
@@ -241,9 +250,9 @@ func (g *generator) raising(want Type, d int, env scope) *Expr {
 			return e
 		}})
 	}
-	chosen := rules[g.src.Pick(len(rules))]
-	g.fire(chosen.name)
-	return chosen.build()
+	picked := rules[g.src.Pick(len(rules))]
+	g.fire(picked.name)
+	return picked.build()
 }
 
 // do builds a do block. Every step but the last may fail only with the block's own
@@ -256,7 +265,7 @@ func (g *generator) do(want Type, d int, env scope, last func(scope) *Expr) *Exp
 		if want.Err != "" && g.src.Pick(2) == 1 {
 			err = want.Err
 		}
-		bound := EffT(err, g.simpleType(0))
+		bound := EffT(err, chosen(g.simpleType(0)))
 		step := g.expr(bound, d, env)
 		name := g.fresh()
 		env = env.with(name, *bound.Elem)
@@ -273,12 +282,10 @@ func (g *generator) do(want Type, d int, env scope, last func(scope) *Expr) *Exp
 }
 
 func (g *generator) let(want Type, d int, env scope) *Expr {
-	bound := g.simpleType(1)
+	bound := chosen(g.simpleType(1))
 	value := g.expr(bound, d, env)
 	name := g.fresh()
-	e := mk(NLet, want, value, g.expr(want, d, env.with(name, bound)))
-	e.Bind = name
-	return e
+	return mkLet(want, name, value, g.expr(want, d, env.with(name, bound)))
 }
 
 // field reads a field out of a record that holds a value of the wanted type.
@@ -287,9 +294,12 @@ func (g *generator) field(want Type, d int, env scope) *Expr {
 	fields := []Field{{Name: name, Type: want}}
 	if g.src.Pick(2) == 1 {
 		other := string(rune('a' + (int(name[0]-'a')+1)%3))
-		fields = append(fields, Field{Name: other, Type: g.simpleType(0)})
+		fields = append(fields, Field{Name: other, Type: chosen(g.simpleType(0))})
 	}
-	return mk(NField, want, g.expr(RecT(fields...), d, env)).named(name)
+	// The read field is fixed by the read; the record around it is the generator's pick.
+	record := RecT(fields...)
+	record.Chosen = true
+	return mk(NField, want, g.expr(record, d, env)).named(name)
 }
 
 func (g *generator) matchData(want Type, d int, env scope) *Expr {

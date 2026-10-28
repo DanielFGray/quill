@@ -267,9 +267,7 @@ func (g *generator) foldFunc(d Data) *Func {
 		}
 		body := g.expr(result, bodyDepth-1, env)
 		for i := len(lets) - 1; i >= 0; i-- {
-			let := mk(NLet, result, calls[i], body)
-			let.Bind = lets[i]
-			body = let
+			body = mkLet(result, lets[i], calls[i], body)
 		}
 		arm.Body = body
 		match.Arms = append(match.Arms, arm)
@@ -294,6 +292,15 @@ func (g *generator) armFor(c Ctor, env scope) (Arm, scope) {
 // mk makes a node whose type and obligation are both t.
 func mk(tag Tag, t Type, kids ...*Expr) *Expr {
 	return &Expr{Tag: tag, Type: t, Want: t, Kids: kids}
+}
+
+// mkLet makes `let name = value in body`. The language ties a let value to nothing but
+// the uses of name, so the value's obligation is the generator's pick, never fixed.
+func mkLet(want Type, name string, value, body *Expr) *Expr {
+	value.Want = chosen(value.Want)
+	let := mk(NLet, want, value, body)
+	let.Bind = name
+	return let
 }
 
 func (e *Expr) named(name string) *Expr {
