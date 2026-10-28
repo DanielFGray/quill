@@ -216,3 +216,43 @@ console.log(JSON.stringify([
 		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// A field named like a member of Object.prototype is read only as an own property of
+// the input. An absent Option field decodes to None, not to the inherited function; an
+// absent required field reports undefined as the value found; a present one decodes.
+func TestDerivedDecodeReadsObjectMemberNamesAsOwnProperties(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Loose = { constructor: Option<int>, toString: Option<string> } derive (Decode)
+type Strict = { constructor: int } derive (Decode)
+type Tagged = Item { valueOf: Option<bool> } | Bare derive (Decode)
+pub readLoose : Unknown -> Result<DecodeError, Loose>
+readLoose = u -> Decode.decode(u)
+pub readStrict : Unknown -> Result<DecodeError, Strict>
+readStrict = u -> Decode.decode(u)
+pub readTagged : Unknown -> Result<DecodeError, Tagged>
+readTagged = u -> Decode.decode(u)
+`)
+	runner := `import * as m from "./program.mjs";
+console.log(JSON.stringify([
+  m.readLoose({}),
+  m.readLoose({ constructor: 3, toString: "s" }),
+  m.readStrict({}),
+  m.readStrict({ constructor: 3 }),
+  m.readTagged({ _tag: "Item" }),
+  m.readTagged({ _tag: "Item", valueOf: true }),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[{"_tag":"Ok","value":{"constructor":{"_tag":"None"},"toString":{"_tag":"None"}}},` +
+		`{"_tag":"Ok","value":{"constructor":{"_tag":"Some","value":3},"toString":{"_tag":"Some","value":"s"}}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.constructor","expected":"int","found":"undefined"}]}},` +
+		`{"_tag":"Ok","value":{"constructor":3}},` +
+		`{"_tag":"Ok","value":{"_tag":"Item","valueOf":{"_tag":"None"}}},` +
+		`{"_tag":"Ok","value":{"_tag":"Item","valueOf":{"_tag":"Some","value":true}}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}

@@ -172,10 +172,10 @@ func (g *generator) wireDecl(w *Wire) WDecl {
 }
 
 // wireFieldNames include words a printer or an emitter could mistake for syntax.
-// `constructor` is left out until derived Decode stops reading it through the
-// prototype (testdata/findings/README.md). Successive fields of one record take successive names,
+// `constructor` is a member every object inherits, which derived Decode must not read
+// as a value. Successive fields of one record take successive names,
 // so no record repeats one.
-var wireFieldNames = []string{"a", "type", "items", "fn", "label", "value", "next"}
+var wireFieldNames = []string{"a", "type", "items", "fn", "label", "value", "next", "constructor"}
 
 // wireFields makes one to three fields. direct says a field may hold the
 // declaring type itself.

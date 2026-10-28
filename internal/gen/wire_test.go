@@ -117,7 +117,7 @@ func runWire(dir string, w *Wire) outcome {
 // wireForms says which derived forms a program's declarations and samples use.
 type wireForms struct {
 	record, payloadUnion, enumeration, singleCtor, array, optionSome, optionNone,
-	inlineRecord, namedField, recursive, wrongType, missingField, wrongTag bool
+	inlineRecord, namedField, recursive, wrongType, missingField, wrongTag, objectMember bool
 }
 
 func wireFormsOf(w *Wire) wireForms {
@@ -140,11 +140,18 @@ func wireFormsOf(w *Wire) wireForms {
 			f.recursive = f.recursive || t.Name == self
 		}
 	}
+	member := func(fields []WField) {
+		for _, field := range fields {
+			f.objectMember = f.objectMember || field.Name == "constructor" && field.Type.Kind == WOption
+		}
+	}
 	for _, d := range w.Decls {
+		member(d.Record)
 		for _, field := range d.Record {
 			walk(d.Name, field.Type)
 		}
 		for _, c := range d.Ctors {
+			member(c.Fields)
 			for _, field := range c.Fields {
 				walk(d.Name, field.Type)
 			}
@@ -215,6 +222,7 @@ func TestGeneratedProgramsUseEachDerivedForm(t *testing.T) {
 		{"a recursive type", func(f wireForms) bool { return f.recursive }},
 		{"a wrong-type mutation", func(f wireForms) bool { return f.wrongType }},
 		{"a missing-field mutation", func(f wireForms) bool { return f.missingField }},
+		{"an option field named like an Object member", func(f wireForms) bool { return f.objectMember }},
 		{"a wrong-tag mutation", func(f wireForms) bool { return f.wrongTag }},
 	}
 	for _, form := range forms {

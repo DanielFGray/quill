@@ -1,6 +1,0 @@
-import "quill/prelude"
-
-type R = { a: int, constructor: Option<int>, toString: Option<string> } derive (Decode, Encode)
-
-pub dec : Unknown -> Result<DecodeError, R>
-dec = u -> Decode.decode(u)

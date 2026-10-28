@@ -63,7 +63,7 @@ func (de decoder) Record(fields []Field[decoding]) decoding {
 		check: func(v string) string {
 			conditions := []string{objectTest(v)}
 			for _, field := range fields {
-				conditions = append(conditions, field.Value.check(v+"."+field.Name))
+				conditions = append(conditions, field.Value.check(fieldRead(v, field.Name)))
 			}
 			return "(" + strings.Join(conditions, " && ") + ")"
 		},
@@ -273,7 +273,7 @@ func payloadCheck(fields []Field[decoding], v string) string {
 	}
 	conditions := make([]string, len(fields))
 	for i, field := range fields {
-		conditions[i] = field.Value.check(v + "." + field.Name)
+		conditions[i] = field.Value.check(fieldRead(v, field.Name))
 	}
 	return "(" + strings.Join(conditions, " && ") + ")"
 }
@@ -282,7 +282,7 @@ func payloadCheck(fields []Field[decoding], v string) string {
 func fieldBuilds(fields []Field[decoding], v string) []string {
 	entries := make([]string, len(fields))
 	for i, field := range fields {
-		entries[i] = field.Name + ": " + field.Value.build(v+"."+field.Name)
+		entries[i] = field.Name + ": " + field.Value.build(fieldRead(v, field.Name))
 	}
 	return entries
 }
@@ -292,9 +292,28 @@ func fieldBuilds(fields []Field[decoding], v string) []string {
 func fieldCollects(fields []Field[decoding], v, path string) []string {
 	parts := make([]string, len(fields))
 	for i, field := range fields {
-		parts[i] = "..." + field.Value.collect(v+"."+field.Name, keyPath(path, field.Name))
+		parts[i] = "..." + field.Value.collect(fieldRead(v, field.Name), keyPath(path, field.Name))
 	}
 	return parts
+}
+
+// fieldRead is the expression that reads field name of the decoded value v. A field
+// named like a member of Object.prototype is read only when the value holds it as its
+// own property: `v.constructor` on `{}` is the inherited Object function, not an absent
+// key, and an absent Option field must decode to None. Other names cannot be inherited
+// from a parsed value, so they keep the short form.
+func fieldRead(v, name string) string {
+	if objectMembers[name] {
+		return "(Object.hasOwn(" + v + ", " + strconv.Quote(name) + ") ? " + v + "." + name + " : undefined)"
+	}
+	return v + "." + name
+}
+
+// objectMembers are the property names every JavaScript object inherits.
+var objectMembers = map[string]bool{
+	"constructor": true, "hasOwnProperty": true, "isPrototypeOf": true, "propertyIsEnumerable": true,
+	"toLocaleString": true, "toString": true, "valueOf": true, "__proto__": true,
+	"__defineGetter__": true, "__defineSetter__": true, "__lookupGetter__": true, "__lookupSetter__": true,
 }
 
 // keyPath is the path of a field of the value at path.
