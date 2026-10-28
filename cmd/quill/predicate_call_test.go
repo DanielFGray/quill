@@ -92,7 +92,7 @@ func TestCheckedRunIntArrayElementEqualityInRequires(t *testing.T) {
 	src := t.TempDir()
 	writeFixture(t, filepath.Join(src, "a.quill"), arrayElementsModule("a: Array<int>", "a, i, j"))
 	out := buildChecked(t, filepath.Join(src, "a.quill"))
-	requireEmittedContains(t, out, "a.js", "(a)[i] === (a)[j]")
+	requireEmittedContains(t, out, "a.js", "a[i] === a[j]")
 	result, violation := callUnderNode(t, out, "./a.js", "outer", "[1, 2, 1]", "0", "2")
 	if violation != "" || result != "0" {
 		t.Fatalf("outer([1, 2, 1], 0, 2) = %s, violation %q; want 0 and no violation", result, violation)
@@ -107,7 +107,7 @@ func TestCheckedRunRecordArrayElementEqualityInRequires(t *testing.T) {
 	src := t.TempDir()
 	writeFixture(t, filepath.Join(src, "a.quill"), "type P = { x: int }\n\n"+arrayElementsModule("a: Array<P>", "a, i, j"))
 	out := buildChecked(t, filepath.Join(src, "a.quill"))
-	requireEmittedContains(t, out, "a.js", "DataEqual((a)[i], (a)[j])")
+	requireEmittedContains(t, out, "a.js", "DataEqual(a[i], a[j])")
 	result, violation := callUnderNode(t, out, "./a.js", "outer", "[{ x: 1 }, { x: 2 }, { x: 1 }]", "0", "2")
 	if violation != "" || result != "0" {
 		t.Fatalf("outer([{x: 1}, {x: 2}, {x: 1}], 0, 2) = %s, violation %q; want 0 and no violation", result, violation)

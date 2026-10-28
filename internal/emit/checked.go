@@ -50,68 +50,76 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 		names[name] = params[i]
 	}
 	clause := types.PredicateString(precondition.Predicate, nil)
-	condition := "!(" + e.predicateJS(bind.Requires, names, bind.Name) + ")"
+	text, prec := e.predicateJS(bind.Requires, names, bind.Name)
+	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
 	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
 }
 
-// predicateJS renders a predicate as a JavaScript expression. names maps each
-// binder or parameter name to its JavaScript form. A checked `requires` clause
-// and a derived Decode of an inline refinement both call it. The predicate is
-// the checker's form, so the emitter sees no source text; every form it cannot
-// render is a refusal that names the function.
-func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string, function string) string {
+// predicateJS renders a predicate as a JavaScript expression and reports the
+// precedence of its outermost form, so the caller parenthesises it only where
+// JavaScript would regroup it. names maps each binder or parameter name to its
+// JavaScript form. A checked `requires` clause and a derived Decode of an inline
+// refinement both call it. The predicate is the checker's form, so the emitter
+// sees no source text; every form it cannot render is a refusal that names the
+// function.
+func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string, function string) (string, int) {
 	switch p := pred.(type) {
 	case types.PredName:
 		javascript, ok := names[p.Name]
 		if !ok {
 			refuse("checked build: %s requires names %s, which is not a parameter", function, p.Name)
 		}
-		return javascript
+		return javascript, precPostfix
 	case types.PredInt:
-		return p.Text
+		return p.Text, precPostfix
 	case types.PredString:
-		return strconv.Quote(p.Text)
+		return strconv.Quote(p.Text), precPostfix
 	case types.PredFloat:
-		return p.Text
+		return p.Text, precPostfix
 	case types.PredBool:
-		return strconv.FormatBool(p.Value)
+		return strconv.FormatBool(p.Value), precPostfix
 	case types.PredArray:
 		elements := make([]string, len(p.Elements))
 		for i, element := range p.Elements {
-			elements[i] = e.predicateJS(element, names, function)
+			elements[i], _ = e.predicateJS(element, names, function)
 		}
-		return "[" + strings.Join(elements, ", ") + "]"
+		return "[" + strings.Join(elements, ", ") + "]", precPostfix
 	case types.PredRecord:
 		fields := make([]string, len(p.Fields))
 		for i, field := range p.Fields {
-			fields[i] = field.Name + ": " + e.predicateJS(field.Value, names, function)
+			value, _ := e.predicateJS(field.Value, names, function)
+			fields[i] = field.Name + ": " + value
 		}
 		if p.Constructor == "" {
-			return "{ " + strings.Join(fields, ", ") + " }"
+			return "{ " + strings.Join(fields, ", ") + " }", precPostfix
 		}
 		switch p.Representation {
 		case "tagged":
 			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.TaggedObject)
+				return constructorValue(p.Constructor, checker.TaggedObject), precPostfix
 			}
-			return "{ _tag: " + strconv.Quote(p.Constructor) + ", " + strings.Join(fields, ", ") + " }"
+			return "{ _tag: " + strconv.Quote(p.Constructor) + ", " + strings.Join(fields, ", ") + " }", precPostfix
 		case "plain":
 			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.PlainObject)
+				return constructorValue(p.Constructor, checker.PlainObject), precPostfix
 			}
-			return "{ " + strings.Join(fields, ", ") + " }"
+			return "{ " + strings.Join(fields, ", ") + " }", precPostfix
 		case "string":
 			if len(fields) == 0 {
-				return constructorValue(p.Constructor, checker.StringLiteral)
+				return constructorValue(p.Constructor, checker.StringLiteral), precPostfix
 			}
 		}
 		refuse("checked build: %s requires contains constructor %s, whose resolved representation cannot render its fields", function, p.Constructor)
 	case types.PredUnary:
 		switch p.Op {
 		case "not":
-			return "!(" + e.predicateJS(p.Operand, names, function) + ")"
+			operand, prec := e.predicateJS(p.Operand, names, function)
+			return "!" + e.parenthesizeOperand(operand, prec, precUnary, false), precUnary
 		case "-":
-			return "-(" + e.predicateJS(p.Operand, names, function) + ")"
+			// The parentheses are the emitter's own: a prefix minus followed by a minus
+			// reads as a decrement.
+			operand, prec := e.predicateJS(p.Operand, names, function)
+			return "(-" + e.parenthesizeOperand(operand, prec, precUnary, true) + ")", precPostfix
 		}
 		refuse("checked build: %s requires uses the unary operator %q, which is not emitted", function, p.Op)
 	case types.PredBinary:
@@ -122,15 +130,20 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		if !ok {
 			refuse("checked build: %s requires uses the operator %q, which is not emitted", function, p.Op)
 		}
-		return "(" + e.predicateJS(p.Left, names, function) + " " + operator + " " + e.predicateJS(p.Right, names, function) + ")"
+		left, leftPrec := e.predicateJS(p.Left, names, function)
+		right, rightPrec := e.predicateJS(p.Right, names, function)
+		text := e.parenthesizeOperand(left, leftPrec, operator.prec, false) + " " + operator.js + " " + e.parenthesizeOperand(right, rightPrec, operator.prec, true)
+		return text, operator.prec
 	case types.PredSelect:
 		// The checker already validated that a binder field names a field of the
 		// base record, so the emitter never refuses an unknown field here.
-		return e.predicateJS(p.Value, names, function) + "." + p.Field
+		value, prec := e.predicateJS(p.Value, names, function)
+		return e.parenthesizeOperand(value, prec, precPostfix, false) + "." + p.Field, precPostfix
 	case types.PredCall:
 		if length, isLength := p.Function.(types.PredSelect); isLength && length.Field == "length" && len(p.Arguments) == 1 {
 			if module, isName := length.Value.(types.PredName); isName && module.Name == "Array" {
-				return "(" + e.predicateJS(p.Arguments[0], names, function) + ").length"
+				array, prec := e.predicateJS(p.Arguments[0], names, function)
+				return e.parenthesizeOperand(array, prec, precPostfix, false) + ".length", precPostfix
 			}
 		}
 		if at, isAt := p.Function.(types.PredSelect); isAt && at.Field == "at" && len(p.Arguments) == 2 {
@@ -139,27 +152,32 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 				// its bounds (design.md#predicate-demands). JavaScript `&&` and `||` skip
 				// their right side in that same left-to-right order, so this read
 				// never sees an index out of range.
-				return "(" + e.predicateJS(p.Arguments[0], names, function) + ")[" + e.predicateJS(p.Arguments[1], names, function) + "]"
+				array, prec := e.predicateJS(p.Arguments[0], names, function)
+				index, _ := e.predicateJS(p.Arguments[1], names, function)
+				return e.parenthesizeOperand(array, prec, precPostfix, false) + "[" + index + "]", precPostfix
 			}
 		}
-		return e.callJS(p, names, function)
+		return e.callJS(p, names, function), precPostfix
 	}
 	refuse("checked build: %s requires has a form the emitter does not render: %s", function, types.PredicateString(pred, nil))
-	return ""
+	return "", precPostfix
 }
 
 // equalityJS renders == and != the way the expression emitter does, from the operand
 // type the checker recorded (equality in emit.go). A comparison whose operand type
 // is missing or still open refuses the build, since the emitter cannot pick the
-// operator.
-func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, function string) string {
+// operator. The operands of a scalar === take the same precedence rule as binary.
+func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, function string) (string, int) {
 	if p.Operand == nil || types.HasFreeVariable(p.Operand) {
 		refuse("checked build: %s requires compares %s and %s, whose operand type the checker did not record, so the emitter cannot choose the equality", function, types.PredicateString(p.Left, nil), types.PredicateString(p.Right, nil))
 	}
-	left := e.predicateJS(p.Left, names, function)
-	right := e.predicateJS(p.Right, names, function)
-	text, _ := e.equality(p.Operand, left, right, p.Op == "!=")
-	return "(" + text + ")"
+	left, leftPrec := e.predicateJS(p.Left, names, function)
+	right, rightPrec := e.predicateJS(p.Right, names, function)
+	if isScalarType(p.Operand) {
+		left = e.parenthesizeOperand(left, leftPrec, precCompare, false)
+		right = e.parenthesizeOperand(right, rightPrec, precCompare, true)
+	}
+	return e.equality(p.Operand, left, right, p.Op == "!=")
 }
 
 // callJS renders a call in a `requires` clause to a pure top-level function. The
@@ -205,7 +223,7 @@ func (e *emitter) callJS(call types.PredCall, names map[string]string, function 
 	}
 	arguments := make([]string, len(call.Arguments))
 	for i, argument := range call.Arguments {
-		arguments[i] = e.predicateJS(argument, names, function)
+		arguments[i], _ = e.predicateJS(argument, names, function)
 	}
 	return emitted + "(" + strings.Join(arguments, ", ") + ")"
 }
@@ -265,21 +283,27 @@ func importedFrom(program *checker.Program) map[string]string {
 	return from
 }
 
+// checkedOperator is the JavaScript spelling of a predicate operator and the
+// precedence level of that spelling.
+type checkedOperator struct {
+	js   string
+	prec int
+}
+
 // checkedOperators maps the operators a predicate may use to the JavaScript
-// operator with the same meaning. Division and remainder are absent: Quill's
-// integer division is not JavaScript's, and a clause that uses it is refused.
-var checkedOperators = map[string]string{
-	"and": "&&",
-	"or":  "||",
-	"==":  "===",
-	"!=":  "!==",
-	"<":   "<",
-	"<=":  "<=",
-	">":   ">",
-	">=":  ">=",
-	"+":   "+",
-	"-":   "-",
-	"*":   "*",
+// operator with the same meaning. Equality is absent: equalityJS renders it from
+// the operand type. Division and remainder are absent too: Quill's integer
+// division is not JavaScript's, and a clause that uses it is refused.
+var checkedOperators = map[string]checkedOperator{
+	"and": {"&&", precAnd},
+	"or":  {"||", precOr},
+	"<":   {"<", precCompare},
+	"<=":  {"<=", precCompare},
+	">":   {">", precCompare},
+	">=":  {">=", precCompare},
+	"+":   {"+", precAdd},
+	"-":   {"-", precAdd},
+	"*":   {"*", precMul},
 }
 
 // violation is the JavaScript statement that throws when condition holds. The

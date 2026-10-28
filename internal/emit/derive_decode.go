@@ -36,8 +36,9 @@ type decoder struct {
 	// its predicate.
 	refinement func(name string) checker.Refinement
 	// predicate renders an inline refinement's predicate with the binder bound to a
-	// JavaScript expression of the built base value.
-	predicate func(pred types.PredicateExpr, names map[string]string) string
+	// JavaScript expression of the built base value, as an operand of the position
+	// whose precedence is enclosing.
+	predicate func(pred types.PredicateExpr, names map[string]string, enclosing int) string
 }
 
 func (de decoder) Primitive(t types.Type) decoding {
@@ -164,28 +165,30 @@ func (de decoder) Option(element decoding) decoding {
 // that reaches a refined type from outside enters only here, so a decoder never states a
 // fact its predicate does not hold.
 func (de decoder) Refinement(t types.Type, base decoding) decoding {
-	var holds func(v string) string
+	// holds takes the precedence of the position it fills, since the inline predicate
+	// may need parentheses there.
+	var holds func(v string, enclosing int) string
 	var expected string
 	switch refined := t.(type) {
 	case types.Refined:
 		ref := de.refinement(refined.Name)
-		holds = func(v string) string {
+		holds = func(v string, _ int) string {
 			return refined.Name + ".holds(" + base.build(v) + ")"
 		}
 		expected = refined.Name + " (" + ref.Text + ")"
 	case types.Inline:
-		holds = func(v string) string {
-			return de.predicate(refined.Predicate, map[string]string{refined.Binder: base.build(v)})
+		holds = func(v string, enclosing int) string {
+			return de.predicate(refined.Predicate, map[string]string{refined.Binder: base.build(v)}, enclosing)
 		}
 		expected = inlineBaseAsWritten(refined.Base) + " (" + types.PredicateString(refined.Predicate, nil) + ")"
 	default:
 		refuse("derive: Decode of a refinement met %T, which is neither named nor inline", t)
 	}
 	return decoding{
-		check: func(v string) string { return "(" + base.check(v) + " && " + holds(v) + ")" },
+		check: func(v string) string { return "(" + base.check(v) + " && " + holds(v, precAnd) + ")" },
 		build: base.build,
 		collect: func(v, path string) string {
-			return "(" + base.check(v) + " ? (" + holds(v) + " ? [] : " + failure(path, expected, v) + ") : " + base.collect(v, path) + ")"
+			return "(" + base.check(v) + " ? (" + holds(v, precConditional) + " ? [] : " + failure(path, expected, v) + ") : " + base.collect(v, path) + ")"
 		},
 		identity: base.identity,
 	}
@@ -321,8 +324,9 @@ func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation
 				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", name)
 			}
 			return ref
-		}, predicate: func(pred types.PredicateExpr, names map[string]string) string {
-			return e.predicateJS(pred, names, "derive")
+		}, predicate: func(pred types.PredicateExpr, names map[string]string, enclosing int) string {
+			text, prec := e.predicateJS(pred, names, "derive")
+			return e.parenthesizeOperand(text, prec, enclosing, true)
 		}}
 		body = Walk[decoding](implementation.Derived.Shape, visitor)
 	}

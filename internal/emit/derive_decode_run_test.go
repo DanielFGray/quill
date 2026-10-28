@@ -184,3 +184,35 @@ console.log(JSON.stringify([
 		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// An inline refinement whose predicate is a disjunction sits on the right of the
+// check's `&&` and in the condition of the collect's conditional. Without parentheses
+// around it, JavaScript would group `check && p < 0 || p > 10` as `(check && p < 0) || p > 10`.
+func TestDerivedDecodeDisjunctionRefinementRunsInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Gauge = { level: int where p -> p < 0 or p > 10 } derive (Decode)
+pub readGauge : Unknown -> Result<DecodeError, Gauge>
+readGauge = u -> Decode.decode(u)
+`)
+	runner := `import * as m from "./program.mjs";
+console.log(JSON.stringify([
+  m.readGauge({ level: 5 }),
+  m.readGauge({ level: 11 }),
+  m.readGauge({ level: -1 }),
+  m.readGauge({ level: "x" }),
+  m.readGauge({ level: 11.5 }),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[{"_tag":"Err","cause":{"failures":[{"path":"$.level","expected":"int (p < 0 or p > 10)","found":"5"}]}},` +
+		`{"_tag":"Ok","value":{"level":11}},` +
+		`{"_tag":"Ok","value":{"level":-1}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.level","expected":"int","found":"\"x\""}]}},` +
+		`{"_tag":"Err","cause":{"failures":[{"path":"$.level","expected":"int","found":"11.5"}]}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}
