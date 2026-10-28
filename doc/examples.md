@@ -69,8 +69,7 @@ title = do {
 }
 ```
 
-`title` infers `Effect[string, never, { count: { countChars: string -> int },
-io: { getName: unit -> string }, render: { describe: (string, int) -> string } }]`.
+`title` infers `Effect<{ count: { countChars: (string -> int) }, io: { getName: (unit -> string) }, render: { describe: ((string, int) -> string) } }, never, string>`.
 Each step contributes its requirement; none contributes a typed error.
 The final step supplies the result, with no `return` or unwrapping operation.
 
@@ -136,8 +135,7 @@ measure = path -> do {
 ```
 
 The declarations and bodies are unchanged. Only the two value signatures are
-absent. `size` still infers `Effect<int, never, { file: { readFile: string -> bytes },
-stat: { sizeOf: bytes -> int } }]`. `measure` infers a string parameter followed by
+absent. `size` still infers `Effect<{ file: { readFile: (string -> bytes) }, stat: { sizeOf: (bytes -> int) } }, never, int>`. `measure` infers a string parameter followed by
 that same closed Effect type.
 
 This pair supports design.md#rows-are-inferred's promise at the source level: ordinary composition writes
@@ -218,7 +216,7 @@ makes P26's union syntax visible and checks the inferred type. The service
 returns text. It does not manufacture a typed failure merely by returning an
 error-shaped value; `err` introduces the typed-error channel.
 
-`partial` infers `Effect<{ file: { readFile: string -> string } }, NoSuchFile, string>`.
+`partial` infers `Effect<{ file: { readFile: (string -> string) } }, NoSuchFile, string>`.
 The success path and the recovery arm both produce strings. Handling `ParseError`
 removes that tag; `NoSuchFile` remains under S2. Ignoring `line` is allowed by S6.
 There is no `main`, so S4 does not reject this fragment.
@@ -258,12 +256,11 @@ main = do {
 }
 ```
 
-`parse` infers `string -> Effect<never, (ParseError | NoSuchFile), Text>` from
+`parse` infers `string -> Effect<{}, NoSuchFile | ParseError, Text>` from
 its success and failure branches. No annotation adds imaginary failure tags.
 The service returns a string, matching `parse`'s input.
 
-`main` infers `Effect[unit, never, { file: { readFile: string -> string },
-out: { printLine: string -> unit } }]`. The two recovery arms produce `Text` and
+`main` infers `Effect<{ file: { readFile: (string -> string) }, out: { printLine: (string -> unit) } }, never, unit>`. The two recovery arms produce `Text` and
 name both tags. design.md#checked-error-boundary/design.md#main-error-row-empty makes S4 a static obligation of P17b `MainDecl`, not an
 annotation on a value. The inferred empty error row satisfies it. The host still
 supplies the requirements. Field access is permitted because `Text` has one
@@ -301,8 +298,7 @@ main = do {
 }
 ```
 
-`main` infers `Effect[unit, (ParseError | NoSuchFile),
-{ file: { readFile: string -> string }, out: { printLine: string -> unit } }]`.
+`main` infers `Effect<{ file: { readFile: (string -> string) }, out: { printLine: (string -> unit) } }, NoSuchFile | ParseError, unit>`.
 That non-empty error row violates S4. The file is rejected before execution,
 even when a particular host result might select `parse`'s successful branch.
 
@@ -428,11 +424,11 @@ error Stop { message: string }
 service out : { printLine: string -> unit }
 ```
 
-`work` infers `Effect<{ out: { printLine: string -> unit } }, Stop, unit>`.
+`work` infers `Effect<{ out: { printLine: (string -> unit) } }, Stop, unit>`.
 The failure bypasses its remaining continuation, so the final `printLine` is
 not evaluated. The handler is outside the block and receives the `Stop` value,
 including its message. It removes the only tag, leaving
-`main : Effect<{ out: { printLine: string -> unit } }, never, unit>`.
+`main : Effect<{ out: { printLine: (string -> unit) } }, never, unit>`.
 
 The output trace specified by these operations is:
 
