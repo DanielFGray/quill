@@ -246,7 +246,7 @@ load = path -> match path == "missing" {
   }
 }
 main = match load("missing") {
-  ParseError { message: m } -> out.printLine(m)
+  ParseError { message: m } -> do { out.printLine(m), ok(m) }
 }
 `,
 			wantReject: true,
@@ -266,8 +266,8 @@ load = path -> match path == "missing" {
   }
 }
 main = match load("missing") {
-  ParseError { message: m } -> out.printLine(m),
-  NoSuchFile { path: p } -> out.printLine(p)
+  ParseError { message: m } -> do { out.printLine(m), ok(m) },
+  NoSuchFile { path: p } -> do { out.printLine(p), ok(p) }
 }
 `,
 			wantReject: false,

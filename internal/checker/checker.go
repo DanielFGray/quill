@@ -5784,7 +5784,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	arms := make([]Arm, 0, len(n.Arms))
 	// addBody finishes one arm: it unifies the arm's body with the bodies before
 	// it and grows the match's result type. Every kind of match finishes an arm
-	// here, so the rule for combining two bodies is written once.
+	// here, so the rule for combining two bodies is written once. An Effect
+	// match seeds that result with the guarded effect's success type so each
+	// handler arm must agree with it.
 	addBody := func(arm syntax.Arm, body Expr) {
 		if isEffect {
 			br, be, ba, ok := c.effectRows(body.Info().Type)
@@ -5793,10 +5795,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 				return
 			}
 			if result == nil {
-				result = ba
-			} else {
-				result = c.join(arm.Span, "match result", result, ba)
+				result = a
 			}
+			result = c.join(arm.Span, "match result", result, ba)
 			errRows = append(errRows, be)
 			reqRows = append(reqRows, br)
 			return

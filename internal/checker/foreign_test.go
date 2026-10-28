@@ -234,7 +234,7 @@ import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -
 error ItemFailed { index: int }
 step : int -> Effect<{}, (ItemFailed), int> = item -> err(ItemFailed { index: item })
 main = match forEach([1], step) {
-  ItemFailed { index: i } -> ok(i)
+  ItemFailed { index: i } -> ok([i])
 }`, false},
 	}
 	for _, test := range cases {

@@ -371,7 +371,7 @@ stored = forEach
 main = do {
   mapped <- forEach([1, 2, 3], step, { concurrency: Bounded { limit: 2 } }),
   failed <- match stored([0, 1], failing, { concurrency: Unbounded }) {
-    StepFailed { at: at } -> ok(at)
+    StepFailed { at: at } -> ok([at])
   },
   won <- race(ok(7), ok(7)),
   ok({ mapped, failed, won })
@@ -431,7 +431,7 @@ process.stdout.write(JSON.stringify(value));`
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
-	if got, want := strings.TrimSpace(out), `{"failed":0,"mapped":[10,20,30],"won":7}`; got != want {
+	if got, want := strings.TrimSpace(out), `{"failed":[0],"mapped":[10,20,30],"won":7}`; got != want {
 		t.Errorf("main settled on %s, want %s", got, want)
 	}
 }

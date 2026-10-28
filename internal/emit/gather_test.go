@@ -34,7 +34,7 @@ main = do {
   direct <- apply(all, { count: clock.now(), label: ok("direct"), constructor: ok(true) }, { concurrency: Unbounded }),
   aliased <- stored({ count: clock.now(), label: ok("alias"), constructor: ok(false) }, { concurrency: Unbounded }),
   failed <- match all({ boom: err(Boom { message: "handled" }) }, { concurrency: Unbounded }) {
-    Boom { message: message } -> ok(message)
+    Boom { message: message } -> ok({ boom: message })
   },
   ok({ direct: direct, aliased: aliased, failed: failed })
 }
@@ -93,7 +93,7 @@ process.stdout.write(JSON.stringify(value));`
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
-	want := `{"aliased":{"constructor":false,"count":7,"label":"alias"},"direct":{"constructor":true,"count":7,"label":"direct"},"failed":"handled"}`
+	want := `{"aliased":{"constructor":false,"count":7,"label":"alias"},"direct":{"constructor":true,"count":7,"label":"direct"},"failed":{"boom":"handled"}}`
 	if got := strings.TrimSpace(out); got != want {
 		t.Errorf("main settled on %s, want %s", got, want)
 	}

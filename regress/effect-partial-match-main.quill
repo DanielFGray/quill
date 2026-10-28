@@ -20,5 +20,5 @@ load = path -> match path == "missing" {
 }
 
 main = match load("missing") {
-  ParseError { message: m } -> out.printLine(m)
+  ParseError { message: m } -> do { out.printLine(m), ok(m) }
 }

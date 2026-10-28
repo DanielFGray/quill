@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: effect-match-handler-success-inline-mismatch-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: error-rows
+-- role: must-reject
+-- note: the same success-type agreement holds when the guarded effect is written inline (ts-398b14).
+error Boom { why: string }
+
+bad : Effect<{}, never, string>
+bad = match (if true then err(Boom { why: "" }) else ok(0)) { Boom { why: w } -> ok("s") }

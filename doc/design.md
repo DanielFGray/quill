@@ -992,7 +992,10 @@ Effect matches keep their row-based meaning. An unguarded constructor arm handle
 a whole error tag. A binding name or `_` handles all remaining tags, and an
 or-pattern may combine whole tags. A nested field test, a literal test, or a
 guard cannot remove only some values of an error type from E. Those patterns are
-invalid on an Effect. This preserves S2's result-row rule.
+invalid on an Effect. This preserves S2's result-row rule. Each handler arm's
+success type must unify with the guarded effect's success type: the match result
+is that shared type, not a union of the two. ts-dfb16f will relax the rule to a
+union of success types once value unions exist.
 
 The emitter compiles value patterns to a decision tree in which a constructor tag is tested at most once on any path (["Compiling Pattern Matching to Good Decision Trees", 2008](https://cambium.inria.fr/~maranget/papers/ml05e-maranget.pdf)). It groups tests so a later test does not repeat a tag test already established by an earlier branch. The tree costs both runtime tests and emitted bytes, so its split order follows [speed and size first](#speed-and-size-first), with generated size and execution time measured before a heuristic is preferred. Maranget's paper describes the same trade-off: decision trees can avoid repeated tests, while poor sharing can grow code size.
 
