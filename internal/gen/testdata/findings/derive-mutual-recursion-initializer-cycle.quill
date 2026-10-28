@@ -1,0 +1,7 @@
+import "quill/prelude"
+
+type A = ANil | AC { items: Array<B> } derive (Decode, Encode)
+type B = BNil | BC { a: A } derive (Decode, Encode)
+
+decodeA : Unknown -> Result<DecodeError, A>
+decodeA = u -> Decode.decode(u)

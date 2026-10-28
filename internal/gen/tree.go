@@ -112,6 +112,10 @@ type Program struct {
 	Entries  []*Entry
 	// Main holds one step per observed entry, each an Eff that prints.
 	Main []*Expr
+	// Wire holds the declarations that derive Decode and Encode, with the values and
+	// expected JSON oracle O4 checks (wire.go). It is data beside the program: the
+	// entries and main never read it.
+	Wire *Wire
 }
 
 // Data is an algebraic data type; its constructors are in declaration order.
@@ -260,7 +264,7 @@ func (p *Program) DataNamed(name string) (Data, bool) {
 
 // Clone deep-copies the program, so a caller can edit the copy freely.
 func (p *Program) Clone() *Program {
-	c := &Program{Tags: p.Tags, Datas: append([]Data(nil), p.Datas...)}
+	c := &Program{Tags: p.Tags, Datas: append([]Data(nil), p.Datas...), Wire: p.Wire}
 	for _, s := range p.Services {
 		copied := *s
 		copied.Default = cloneAll(s.Default)

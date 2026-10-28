@@ -1842,9 +1842,11 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   an inline predicate is rendered into the decoder with the same rule-after-fields
   semantics and expected text `{ start: int, end: int } (r.start < r.end)`. The body of a
   derived protocol is written by one walk, `Walk` in `internal/emit/derive.go`, which
-  each derived protocol supplies with its own visitor. Encode writes a record as a
-  plain object, a union as its `_tag` beside its payload fields, a refinement as its
-  base, and an Option field as no key for None. Decode writes four functions for each
+  each derived protocol supplies with its own visitor. Encode writes each value in its
+  [runtime representation](#flat-data): a record or a one-constructor type as a plain
+  object, a union of nullary constructors as the constructor's name, any other union
+  as its `_tag` beside its payload fields; a refinement as its base, and an Option
+  field as no key for None. Decode writes four functions for each
   type: `check` validates before `build`, `build` runs only where `check`
   holds, `collect` lists every failing path, and `decode` joins them. Structural
   checks do not build decoded fields. A record refinement checks the built base;

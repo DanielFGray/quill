@@ -120,6 +120,7 @@ func (g *generator) program() {
 	for _, e := range g.p.Entries {
 		g.p.Main = append(g.p.Main, observe(e, g.fresh))
 	}
+	g.wire()
 }
 
 func (g *generator) fresh() string {

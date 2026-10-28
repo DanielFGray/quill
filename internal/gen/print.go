@@ -57,6 +57,9 @@ func unusedRunes(source string) (open, close rune) {
 func (pr printer) program(p *Program) string {
 	var b strings.Builder
 	pr.services = p.Services
+	if p.Wire != nil {
+		b.WriteString("import \"quill/prelude\"\n\n")
+	}
 	for _, tag := range p.Tags {
 		b.WriteString("error " + tag + " { why: string }\n")
 	}
@@ -74,6 +77,9 @@ func (pr printer) program(p *Program) string {
 	}
 	for _, d := range p.Datas {
 		b.WriteString("\n" + dataDecl(d) + "\n")
+	}
+	if p.Wire != nil {
+		b.WriteString(p.Wire.source())
 	}
 	for _, f := range p.Funcs {
 		b.WriteString("\n" + f.Name + " : " + pr.signature(f) + "\n")

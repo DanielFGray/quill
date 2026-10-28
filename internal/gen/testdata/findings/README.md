@@ -56,3 +56,17 @@ round 1. Round 2 (full effects) changes how bytes become programs, so most of th
 no longer give the program that showed the bug. Each file stays until a fuzz run
 shows it passes; the sections' `.quill` and named files with a source line in the
 section are the reliable records.
+
+## Derived Decode and Encode (ts-55b4c8)
+
+Both are `.quill` files, run with `quill check` or `quill build`.
+
+- `derive-mutual-recursion-initializer-cycle.quill` (ts-0faeba): class `rejected-by-checker`.
+  Two types that refer to each other through an array, both deriving Decode and Encode,
+  give `initializer dependency cycle: Decode<A> -> Decode<B> -> Decode<A>` at `:0:0`. The
+  spike generated this in 3 to 6 of every 150 programs. The generator leaves mutual
+  recursion out until the bug is fixed.
+- `derive-decode-option-field-named-like-object-member.quill` (ts-f50504): class `mismatch`.
+  An `Option` field named `constructor` or `toString` decodes a missing key through the
+  prototype, so `Decode` of `{"a":1}` fails where it must give None. The generator's
+  field names leave `constructor` out until the bug is fixed.

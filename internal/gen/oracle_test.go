@@ -61,35 +61,19 @@ console.log(JSON.stringify(result));
 // check compiles the program in checked mode, runs it under node, and compares the
 // lines it printed with want. It is oracle O2; a rejection by the checker is O1.
 func check(p *Program, want []string) outcome {
-	source := p.Source()
-	runtimePath, err := filepath.Abs(runtimeIndexRelative)
-	if err != nil {
-		return outcome{classGeneratorBug, err.Error()}
-	}
-	files := []inspect.SourceFile{{Name: "program.quill", Source: source}}
-	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
-	if len(result.Diagnostics) > 0 {
-		return classifyDiagnostics(result.Diagnostics)
-	}
-	dir, err := os.MkdirTemp("", "gen-run-")
-	if err != nil {
-		return outcome{classGeneratorBug, err.Error()}
+	dir, failed := build(p)
+	if failed != nil {
+		return *failed
 	}
 	defer os.RemoveAll(dir)
-	for _, f := range result.Files {
-		path := filepath.Join(dir, f.Module)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return outcome{classGeneratorBug, err.Error()}
-		}
-		if err := os.WriteFile(path, []byte(f.Emitted), 0o644); err != nil {
-			return outcome{classGeneratorBug, err.Error()}
-		}
-	}
 	script := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(script, []byte(runner), 0o644); err != nil {
 		return outcome{classGeneratorBug, err.Error()}
 	}
-	return runNode(dir, script, want)
+	if got := runNode(dir, script, want); got.Class != classOK || p.Wire == nil {
+		return got
+	}
+	return runWire(dir, p.Wire)
 }
 
 func classifyDiagnostics(diagnostics []inspect.Diagnostic) outcome {
@@ -173,4 +157,36 @@ func TestOracleAgreesOnAHandWrittenProgram(t *testing.T) {
 	if got := check(p, append(slices.Clone(want), "i 99")); got.Class != classMismatch {
 		t.Fatalf("a wrong expectation must be a mismatch, got %s: %s", got.Class, got.Detail)
 	}
+}
+
+// build compiles the program in checked mode and writes the emitted modules into a
+// new directory, which the caller removes. A non-nil outcome means it did not get
+// that far.
+func build(p *Program) (string, *outcome) {
+	runtimePath, err := filepath.Abs(runtimeIndexRelative)
+	if err != nil {
+		return "", &outcome{classGeneratorBug, err.Error()}
+	}
+	files := []inspect.SourceFile{{Name: "program.quill", Source: p.Source()}}
+	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
+	if len(result.Diagnostics) > 0 {
+		failed := classifyDiagnostics(result.Diagnostics)
+		return "", &failed
+	}
+	dir, err := os.MkdirTemp("", "gen-run-")
+	if err != nil {
+		return "", &outcome{classGeneratorBug, err.Error()}
+	}
+	for _, f := range result.Files {
+		path := filepath.Join(dir, f.Module)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			os.RemoveAll(dir)
+			return "", &outcome{classGeneratorBug, err.Error()}
+		}
+		if err := os.WriteFile(path, []byte(f.Emitted), 0o644); err != nil {
+			os.RemoveAll(dir)
+			return "", &outcome{classGeneratorBug, err.Error()}
+		}
+	}
+	return dir, nil
 }
