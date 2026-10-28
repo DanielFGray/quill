@@ -24,7 +24,7 @@ func (c *Checker) applyCallResult(function types.Func, arguments []syntax.Expr, 
 			repl[name] = c.argumentPredicate(arguments[i], local)
 		}
 	}
-	return types.MapInlines(function.Result(), func(inline types.Inline, bound []string) types.Inline {
+	return types.MapInlines(c.u.Resolve(function.Result()), func(inline types.Inline, bound []string) types.Inline {
 		inline.Predicate = substitutePredNames(inline.Predicate, repl, append(append([]string(nil), bound...), inline.Binder))
 		return inline
 	})

@@ -669,7 +669,9 @@ func (c *Checker) diagnostic(span syntax.Span, name, message string, left, right
 func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types.Type, err error) {
 	m, ok := err.(*types.MismatchError)
 	if !ok {
-		c.report(span, name, message, a, b)
+		// A diagnostic prints its types later, after more unification, so it
+		// keeps them as they resolve now. A mismatch arrives resolved already.
+		c.report(span, name, message, c.u.Resolve(a), c.u.Resolve(b))
 		return
 	}
 	d := c.diagnostic(span, name, message, m.Left, m.Right)
@@ -679,6 +681,12 @@ func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types
 }
 func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 	if err := c.u.Unify(a, b); err != nil {
+		// A caller may pass types with bound variables in them. The failed
+		// Unify rewound to the bindings of this call, so resolving the pair now
+		// names what they stood for, as a caller that resolved first would.
+		if m, ok := err.(*types.MismatchError); ok {
+			m.Left, m.Right = c.u.Resolve(m.Left), c.u.Resolve(m.Right)
+		}
 		c.reportUnify(span, name, err.Error(), a, b, err)
 		return false
 	}
@@ -718,7 +726,10 @@ func (c *Checker) rewriteMismatch(start int, span syntax.Span, sentence string) 
 // the refinement diagnostic, which names the value, the predicate from its
 // source span, and the `R.check` escape.
 func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
-	expected, actual = c.u.Resolve(expected), c.u.Resolve(actual)
+	// Only the top of each type decides the rule. A branch that prints a type or
+	// compares two whole types resolves them there; a unification failure prints
+	// its pair resolved (Checker.unify).
+	expected, actual = c.u.Head(expected), c.u.Head(actual)
 	if _, ok := expected.(types.Var); ok {
 		return c.unify(span, name, expected, actual)
 	}
@@ -741,17 +752,18 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 			}
 			return c.unify(span, name, r.Base, actual)
 		}
-		c.report(span, name, c.refinementMessage(r, actual, value), nil, nil)
+		c.report(span, name, c.refinementMessage(r, c.u.Resolve(actual), value), nil, nil)
 		return false
 	}
 	if a, ok := actual.(types.Refined); ok {
-		return c.unify(span, name, expected, c.u.Resolve(a.Base))
+		return c.unify(span, name, expected, c.u.Head(a.Base))
 	}
 	// An inline refinement is structural and checked by implication, never
 	// unified (design.md#refined-types-are-nominal). A value meets an inline
 	// expected type only when it already carries the same fact, or the fact is
 	// known at this point. A refined actual widens through unifyCovariantInline.
 	if _, ok := expected.(types.Inline); ok {
+		expected, actual = c.u.Resolve(expected), c.u.Resolve(actual)
 		if types.Equal(expected, actual) {
 			return true
 		}
@@ -769,7 +781,7 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	}
 	if _, record := c.u.Head(expected).(types.RecordType); record {
 		if app, ok := c.u.Head(actual).(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
-			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(actual)+" has more than one constructor. Annotate the parameter with its type", nil, nil)
+			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(c.u.Resolve(actual))+" has more than one constructor. Annotate the parameter with its type", nil, nil)
 			return false
 		}
 	}
@@ -918,15 +930,17 @@ func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
 // Unify runs; on failure, Inline in covariant positions is widened on each
 // side widenLeft / widenRight names, then Unify again.
 func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, right types.Type, widenLeft, widenRight bool) (types.Type, bool) {
-	left, right = c.u.Resolve(left), c.u.Resolve(right)
+	left, right = c.u.Head(left), c.u.Head(right)
 	if li, ok := left.(types.Inline); ok {
-		if ri, same := right.(types.Inline); same && types.Equal(li, ri) {
+		if ri, same := right.(types.Inline); same && types.Equal(c.u.Resolve(li), c.u.Resolve(ri)) {
 			return left, true
 		}
 	}
 	if c.u.Unify(left, right) == nil {
-		return c.u.Resolve(left), true
+		return left, true
 	}
+	// Widening rewrites the whole type, so it reads the whole type.
+	left, right = c.u.Resolve(left), c.u.Resolve(right)
 	if widenLeft {
 		left = c.widenInlineRefinements(left, types.Covariant)
 	}
@@ -934,7 +948,7 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 		right = c.widenInlineRefinements(right, types.Covariant)
 	}
 	ok := c.unify(span, name, left, right)
-	return c.u.Resolve(left), ok
+	return left, ok
 }
 
 // join combines the types of two sibling values with no direction between
@@ -947,7 +961,7 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 // to their common base is sound. Otherwise unifyCovariantInline joins them,
 // widening both sides so a nested refinement meets a plain sibling.
 func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Type {
-	a, b = c.u.Resolve(a), c.u.Resolve(b)
+	a, b = c.u.Head(a), c.u.Head(b)
 	// Symmetric unification, where either side is still unknown, stays unify:
 	// the unknown takes the other's type, refinement included.
 	if _, ok := a.(types.Var); ok {
@@ -960,7 +974,7 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 	}
 	if ar, ok := a.(types.Refined); ok {
 		if br, ok := b.(types.Refined); ok && br.Name == ar.Name {
-			return a
+			return c.u.Resolve(a)
 		}
 		other := b
 		if br, ok := b.(types.Refined); ok {
@@ -974,7 +988,7 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 		return c.u.Resolve(br.Base)
 	}
 	joined, _ := c.unifyCovariantInline(span, name, a, b, true, true)
-	return joined
+	return c.u.Resolve(joined)
 }
 
 // refinementBase reads through a refinement to its base: a refined operand
@@ -2182,7 +2196,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 		actual = value
 	}
 	_, unknownActual := c.u.Head(actual).(types.Var)
-	if proofResult(rf.expected) && !proofResult(actual) && !unknownActual {
+	if c.proofResult(rf.expected) && !c.proofResult(actual) && !unknownActual {
 		c.report(tail.Info().Span, rf.name, fmt.Sprintf("declared Proof result (%s) cannot accept body of type %s", types.Print(rf.expected), types.Print(actual)), nil, nil)
 		return
 	}
@@ -2190,7 +2204,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if !flowed {
 		return
 	}
-	if proofResult(rf.expected) {
+	if c.proofResult(rf.expected) {
 		return
 	}
 	fact := c.resultFactSyntax(rf, local, tail)
@@ -2201,19 +2215,20 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	c.report(tail.Info().Span, rf.name, rf.name+"'s result must imply "+types.PredicateString(rf.predicate, nil)+"; in this branch nothing is known of "+types.PredicateString(expanded, nil), nil, nil)
 }
 
-func proofResult(result types.Type) bool {
+func (c *Checker) proofResult(result types.Type) bool {
 	if result == nil {
 		return false
 	}
+	result = c.u.Head(result)
 	if _, _, value, isEffect := types.EffectParts(result); isEffect {
-		result = value
+		result = c.u.Head(value)
 	}
 	proof, ok := result.(types.Inline)
-	return ok && types.Equal(proof.Base, types.Unit)
+	return ok && types.Equal(c.u.Head(proof.Base), types.Unit)
 }
 
-func proofExpected(expected types.Type) types.Type {
-	if proofResult(expected) {
+func (c *Checker) proofExpected(expected types.Type) types.Type {
+	if c.proofResult(expected) {
 		return expected
 	}
 	return nil
@@ -4324,7 +4339,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
 			c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
 		}
-		if rf != nil && proofResult(rf.expected) {
+		if rf != nil && c.proofResult(rf.expected) {
 			c.checkPredicateDemands(rf.predicate, rf.params, child, lambda.Info().Span)
 		}
 		for _, parameterType := range parameterTypes {
@@ -4402,7 +4417,7 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 		if !c.inlineFactKnownAt(proof, local, tail) {
 			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil), nil, nil)
 		}
-		return &Literal{ExprInfo: info(expected), Value: ""}
+		return &Literal{ExprInfo: info(proof), Value: ""}
 	}
 	c.report(name.Span, name.Text, "this proof must establish an expected Proof type", nil, nil)
 	return &Literal{ExprInfo: info(types.Unit), Value: ""}
@@ -4601,9 +4616,9 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 
 func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
 	if expected != nil {
-		expected = c.u.Resolve(expected)
+		expected = c.u.Head(expected)
 	}
-	if proofResult(expected) {
+	if c.proofResult(expected) {
 		if name, ok := x.(*syntax.Name); ok && c.isCoreProofName(name, local) {
 			return c.inferProof(name, local, expected)
 		}
@@ -4695,7 +4710,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		for i, arg := range n.Arguments {
 			lambdaArgs[i], _ = arg.(*syntax.Lambda)
 		}
-		function, knownFunction := c.u.Resolve(fn.Info().Type).(types.Func)
+		function, knownFunction := c.u.Head(fn.Info().Type).(types.Func)
 		if !knownFunction {
 			// The callee is not yet known to be a function: give it the shape of
 			// this call so one path below checks the arity and every argument.
@@ -4722,7 +4737,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			for i, arg := range n.Arguments {
 				args[i] = c.infer(arg, local, nil)
 			}
-			return &Call{ExprInfo: info(function.Result()), Function: fn, Arguments: args}
+			return &Call{ExprInfo: info(c.u.Resolve(function.Result())), Function: fn, Arguments: args}
 		}
 		callee, crosses := c.foreignCallee(n.Function, local)
 		// S19 does not reach an `effect` member: it returns a runtime Effect value,
@@ -4807,8 +4822,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 			checkArgument(i, arg, args[i])
 		}
-		if precondition := function.Precondition(); precondition != nil {
-			c.deferDemand(n, precondition, local)
+		if function.Precondition() != nil {
+			// The demand is checked after the body, so it keeps the whole type now.
+			c.deferDemand(n, c.u.Resolve(function).(types.Func).Precondition(), local)
 		}
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
@@ -4950,7 +4966,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		v := c.infer(n.Value, local, nil)
 		var out types.Type = c.freshType()
-		resolved := c.u.Resolve(v.Info().Type)
+		resolved := c.u.Head(v.Info().Type)
 
 		// A refinement (named or inline) over a record: field access reads the base
 		// record's fields (design.md#refined-types-are-nominal). The result keeps a
@@ -4973,7 +4989,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					row = tail
 				}
 				if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
-					c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
+					c.report(n.Span, n.Field, "S8: record has no such field", nil, c.u.Resolve(resolved))
 					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 				}
 			}
@@ -4994,7 +5010,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					return &Select{ExprInfo: info(c.u.Resolve(ft)), Value: v, Field: n.Field}
 				}
 			}
-			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT field", nil, resolved)
+			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT field", nil, c.u.Resolve(resolved))
 			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 		}
 		if row, ok := resolved.(types.RowExtend); ok {
@@ -5009,11 +5025,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				row = tail
 			}
 			if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
-				c.report(n.Span, n.Field, "S8: record has no such field", nil, resolved)
+				c.report(n.Span, n.Field, "S8: record has no such field", nil, c.u.Resolve(resolved))
 				return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 			}
 		} else if _, variable := resolved.(types.Var); !variable {
-			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
+			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, c.u.Resolve(resolved))
 			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
 		}
 		row := types.Record(types.Member(n.Field, out, c.freshRow()))
@@ -5113,13 +5129,13 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		c.flow(n.Span, "range", types.Int, r.Info().Type, n.Hi)
 		return &Range{ExprInfo: info(c.seqType(types.Int)), Lo: l, Hi: r}
 	case *syntax.DoExpr:
-		return c.inferDo(n, local, proofExpected(expected))
+		return c.inferDo(n, local, c.proofExpected(expected))
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
-		return c.inferLet(n, local, proofExpected(expected))
+		return c.inferLet(n, local, c.proofExpected(expected))
 	case *syntax.IfExpr:
-		return c.inferIf(n, local, proofExpected(expected))
+		return c.inferIf(n, local, c.proofExpected(expected))
 	case *syntax.Array:
 		var element types.Type = c.freshType()
 		// An expected union element type is check mode: each element injects
@@ -5158,7 +5174,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		return &Tuple{ExprInfo: info(types.TupleOf(elementTypes...)), Elements: elements}
 	case *syntax.MatchExpr:
-		return c.inferMatch(n, local, proofExpected(expected))
+		return c.inferMatch(n, local, c.proofExpected(expected))
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}

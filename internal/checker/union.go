@@ -91,6 +91,8 @@ func (c *Checker) valueUnion(u syntax.Union) types.Type {
 func (c *Checker) inject(span syntax.Span, name string, expected types.UnionType, actual types.Type) bool {
 	given := actual
 	if _, ok := actual.(types.UnionType); !ok {
+		// A case is labelled by its printed type, so it is made of the whole type.
+		actual = c.u.Resolve(actual)
 		union, ok := c.union(span, name, types.Case(unionLabel(actual), actual, c.freshRow()))
 		if !ok {
 			return false
