@@ -527,15 +527,19 @@ does (Dolan and Mycroft, ["Polymorphism, subtyping, and type inference in
 MLsub"](https://doi.org/10.1145/3093333.3009882)). Quill's unifier is Rémy row
 unification on a [persistent forest](#pure-unifier), and the row model carries R, E,
 modules and records. Adopting MLstruct would replace that unifier and every rule built
-on it. What Quill gives up: an unannotated heterogeneous literal such as `[1, "s"]` is
-refused, as Roc refuses it, and needs `Array<int | string>`.
+on it. What Quill gives up: principal types with no annotation. A heterogeneous literal such as
+`[1, "s"]` is still typed, as `Array<int | string>`, by the join of
+[#union-joins](#union-joins), which is a rule at each branch merge and not a subtyping
+relation.
 
 <a id="union-joins"></a>
 
 ### A union forms by injection at a known expected type, and at a branch join
 
-Injection and the plain-type rule below are built. The join (item 2) and the set row are
-**accepted, not built** (ts-dfb16f).
+Injection, the plain-type rule below and the join (item 2) are built. The set row is
+**accepted, not built** (ts-dfb16f). The join leaves its tail open: the polarity walk
+that closes it on a positive path is not built, so a joined type prints as
+`(int | string | ?)`.
 
 There is no subtyping relation in the unifier. A union forms in two places:
 
@@ -545,15 +549,7 @@ There is no subtyping relation in the unifier. A union forms in two places:
    flexible, against the expected union. This is check mode in bidirectional typing
    (Dunfield and Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
    Where the expected type is a variable, nothing is injected.
-2. **Join.** Where branches meet, the result is the join: an `if`, a value match and an Effect match each join their branches. For an Effect match, the success type is the join of the guarded success
-   type and each handler arm's success type: each type is injected into
-   `Union((label(τᵢ): τᵢ | ρ))` with one shared fresh ρ, and the rows unify. Equal labels
-   merge and unify their entries, which is the merge
-   [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). At
-   generalisation the tail closes on a positive path, by the polarity walk of
-   [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Arms that agree
-   leave one case, which the singleton rule turns back into the plain type, so every
-   program the agree rule of ts-398b14 accepts keeps its type.
+2. **Join.** Where siblings meet, the result is the join: the branches of an `if`, the arms of a value match and of an Effect match, and the elements of an array literal. The join of two types that do not unify is the union of their case sets: a union operand contributes its cases, a plain operand one case, and the cases go into a new row, so the result does not depend on whether a branch was annotated and no branch's own row is extended. Equal labels merge and unify their entries, which is the merge [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). The tail is an operand's open tail (two open tails unify), a fresh one when both operands are plain, and closed when every operand union is closed. Two Effect values join their success types, and compose their requirements and error rows. For an Effect match, the success type is the join of the guarded success type and each handler arm's. At generalisation the tail closes on a positive path, by the polarity walk of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Siblings that already unify stay that type, so every program the agree rule of ts-398b14 accepts keeps its type. A case with no run-time test (a record, a function, `unit`, a one-constructor `type`) is refused with the [Distinct](#value-unions) message where the siblings meet. So `[1, "s"]` is `Array<int | string>`, and `[A { x: 1 }, B { y: 1 }]`, with `A` and `B` declared tagged types of different declarations, is `Array<A | B>`; `[{ a: 1 }, { b: 2 }]` is refused. Source cannot write a record with a `_tag` field (field names are lower-case), so a tagged value comes only from a declared constructor, an `error` or a `type` of two or more constructors.
 
 One rule joins at every branch merge, as TypeScript does. A branch mismatch is therefore
 reported at the first use of the value that refuses the union, and that diagnostic names
@@ -1438,10 +1434,11 @@ Effect matches keep their row-based meaning. An unguarded constructor arm handle
 a whole error tag. A binding name or `_` handles all remaining tags, and an
 or-pattern may combine whole tags. A nested field test, a literal test, or a
 guard cannot remove only some values of an error type from E. Those patterns are
-invalid on an Effect. This preserves S2's result-row rule. Each handler arm's
-success type must unify with the guarded effect's success type: the match result
-is that shared type, not a union of the two. ts-dfb16f will relax the rule to a
-union of success types once value unions exist.
+invalid on an Effect. This preserves S2's result-row rule. The match's success type
+is the join ([#union-joins](#union-joins)) of the guarded effect's success type and
+each handler arm's: arms that agree keep that type, and a handler of another type
+makes the union of both. A declared plain success type then refuses the union where
+it is declared.
 
 The emitter compiles value patterns to a decision tree in which a constructor tag is tested at most once on any path (["Compiling Pattern Matching to Good Decision Trees", 2008](https://cambium.inria.fr/~maranget/papers/ml05e-maranget.pdf)). It groups tests so a later test does not repeat a tag test already established by an earlier branch. The tree costs both runtime tests and emitted bytes, so its split order follows [speed and size first](#speed-and-size-first), with generated size and execution time measured before a heuristic is preferred. Maranget's paper describes the same trade-off: decision trees can avoid repeated tests, while poor sharing can grow code size.
 

@@ -50,6 +50,8 @@ type Unifier struct {
 	watching    map[string][]int
 	failed      map[int]bool
 	checked     bool
+	// copiedFrom names, for a variable Instantiate made, the variable it copied.
+	copiedFrom map[string]string
 }
 
 // A variable is one metavariable being solved for, or a skolem. row says whether
@@ -852,11 +854,23 @@ func walkPolarizedEffects(t Type, polarity int, visit func(app Apply, polarity i
 
 // freshCopy is one variable of an instantiation, made once per name so that both
 // uses of a variable come back as the same fresh variable.
+// CopiedFrom is the variable that Instantiate copied into the variable called
+// name, so a fact the checker keeps about the source can be read through an
+// instance of it.
+func (u *Unifier) CopiedFrom(name string) (string, bool) {
+	source, ok := u.copiedFrom[name]
+	return source, ok
+}
+
 func (u *Unifier) freshCopy(name string, row bool, lacks []string, fresh map[string]Type) Type {
 	if f, ok := fresh[name]; ok {
 		return f
 	}
 	v := u.fresh(row, lacks)
+	if u.copiedFrom == nil {
+		u.copiedFrom = map[string]string{}
+	}
+	u.copiedFrom[v.name] = name
 	fresh[name] = v.typ()
 	return fresh[name]
 }

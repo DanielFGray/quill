@@ -419,6 +419,9 @@ type Diagnostic struct {
 	// Mismatch is the unifier's error when this diagnostic came from a failed
 	// unification. Its message already names the pair, so Error does not repeat it.
 	Mismatch *types.MismatchError
+	// Note names where each case of a joined union came from, when the refused
+	// type is one (design.md#union-joins), as the suffix already in Message.
+	Note string
 }
 
 func (d Diagnostic) Error() string {
@@ -521,7 +524,8 @@ type Checker struct {
 	predicateAliases    map[string]predicateAliasInfo
 	refinements         map[string]refinementInfo
 	writtenAliases      map[string][]string
-	unionMembers        map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
+	unionMembers        map[DeclarationID][]string        // exported to another module; exhaustiveness reads constructors
+	joinOrigins         map[string]map[string]syntax.Span // where each case of a join came from, by the join's open tail variable and case label
 	// pendingUnions is the value unions of this file not yet bound, by the name of
 	// their placeholder, so a union that names an alias of another builds it first.
 	pendingUnions           map[string]syntax.Union
@@ -677,6 +681,8 @@ func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types
 	}
 	d := c.diagnostic(span, name, message, m.Left, m.Right)
 	d.Mismatch = m
+	d.Note = c.joinOriginNote(m.Left, m.Right)
+	d.Message += d.Note
 	c.diagnostics = append(c.diagnostics, d)
 	c.u.Reported(m)
 }
@@ -711,7 +717,7 @@ func (c *Checker) rewriteMismatch(start int, span syntax.Span, sentence string) 
 	}
 	d := &c.diagnostics[start]
 	d.Span = span
-	d.Message = sentence + d.Mismatch.Detail()
+	d.Message = sentence + d.Mismatch.Detail() + d.Note
 }
 
 // flow checks that the value v, of inferred type actual, meets the expected
@@ -952,8 +958,56 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 	return left, ok
 }
 
+// joinBranches is the join of two siblings: the branches of an `if`, the arms of a
+// match, or two elements of an array literal (design.md#union-joins). Siblings
+// that agree keep their type, and two that cannot unify become a union, each case
+// remembering the span it came from so a later refusal names it. Two Effects join
+// their success types and compose their requirements and errors. What
+// joinAsUnion leaves, such as two instances of one type with different
+// arguments, joins as join does.
+func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, at [2]syntax.Span) types.Type {
+	a, b = c.u.Head(a), c.u.Head(b)
+	_, aVar := a.(types.Var)
+	_, bVar := b.(types.Var)
+	_, aRefined := a.(types.Refined)
+	_, bRefined := b.(types.Refined)
+	if !aVar && !bVar && !aRefined && !bRefined {
+		if c.u.Unify(a, b) == nil {
+			return c.u.Resolve(a)
+		}
+		// A nested inline refinement meets its base by widening, which is a plain
+		// join and no union (design.md#refined-types-are-nominal).
+		widenedA := c.widenInlineRefinements(c.u.Resolve(a), types.Covariant)
+		widenedB := c.widenInlineRefinements(c.u.Resolve(b), types.Covariant)
+		if c.u.Unify(widenedA, widenedB) == nil {
+			return c.u.Resolve(widenedA)
+		}
+		if joined, ok := c.joinEffects(span, name, a, b, at); ok {
+			return joined
+		}
+		if joined, ok := c.joinAsUnion(span, name, a, b, at); ok {
+			return joined
+		}
+	}
+	return c.join(span, name, a, b)
+}
+
+// joinEffects is the join of two Effect values whose types differ: the join of
+// their success types, with their requirements and error rows composed as the
+// arms of an Effect match compose them.
+func (c *Checker) joinEffects(span syntax.Span, name string, a, b types.Type, at [2]syntax.Span) (types.Type, bool) {
+	leftR, leftE, leftA, leftOK := c.effectRows(a)
+	rightR, rightE, rightA, rightOK := c.effectRows(b)
+	if !leftOK || !rightOK {
+		return nil, false
+	}
+	joined := c.joinBranches(span, name, leftA, rightA, at)
+	return types.EffectOf(types.Record(c.composeRows(span, []types.Type{leftR, rightR})), c.composeRows(span, []types.Type{leftE, rightE}), joined), true
+}
+
 // join combines the types of two sibling values with no direction between
-// them: two if branches, two match arms, two array elements (design.md#refined-types-are-nominal). It is
+// them, where joinBranches found nothing to make a union of
+// (design.md#refined-types-are-nominal). It is
 // symmetric: join(a, b) and join(b, a) give the same type and the same
 // diagnostics. Two refined types with the same name give that refined type.
 // If either side is refined and the two are not the same refined type, the
@@ -4568,7 +4622,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.bounds = priorBounds
 	c.branchFacts = priorFacts
 	c.knownFacts = priorKnown
-	joined := c.join(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type)
+	joined := c.joinBranches(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type, [2]syntax.Span{expression.Then.Info().Span, expression.Else.Info().Span})
 	return &If{ExprInfo: ExprInfo{Span: expression.Span, Type: joined}, Condition: condition, Then: thenBranch, Else: elseBranch}
 }
 
@@ -5160,6 +5214,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			element = expectedUnion
 		}
 		values := make([]ArrayElement, 0, len(n.Elements))
+		var elementAt syntax.Span // where the element type so far came from: the first element
 		for _, item := range n.Elements {
 			value := c.infer(item.Value, local, nil)
 			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
@@ -5170,7 +5225,10 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			} else {
 				// Elements are siblings with no direction between them: each
 				// one joins the accumulated element type (design.md#refined-types-are-nominal).
-				element = c.join(item.Value.Info().Span, "array element", element, value.Info().Type)
+				element = c.joinBranches(item.Value.Info().Span, "array element", element, value.Info().Type, [2]syntax.Span{elementAt, item.Value.Info().Span})
+				if elementAt == (syntax.Span{}) {
+					elementAt = item.Value.Info().Span
+				}
 			}
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
@@ -5795,6 +5853,9 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		r = types.RowEmpty{}
 	}
 	var result types.Type
+	// resultAt is where the match result so far came from: the guarded effect for
+	// an Effect match, else the first arm.
+	var resultAt syntax.Span
 	var errRows, reqRows []types.Type
 	seen := map[string]bool{}
 	arms := make([]Arm, 0, len(n.Arms))
@@ -5812,24 +5873,19 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			}
 			if result == nil {
 				result = a
+				resultAt = scrut.Info().Span
 			}
-			result = c.join(arm.Span, "match result", result, ba)
+			result = c.joinBranches(arm.Span, "match result", result, ba, [2]syntax.Span{resultAt, arm.Span})
 			errRows = append(errRows, be)
 			reqRows = append(reqRows, br)
 			return
 		}
 		if result == nil {
 			result = body.Info().Type
+			resultAt = arm.Span
 			return
 		}
-		lr, le, la, leftEffect := c.effectRows(result)
-		rr, re, ra, rightEffect := c.effectRows(body.Info().Type)
-		if leftEffect && rightEffect {
-			joined := c.join(arm.Span, "match result", la, ra)
-			result = types.EffectOf(types.Record(c.composeRows(n.Span, []types.Type{lr, rr})), c.composeRows(n.Span, []types.Type{le, re}), joined)
-			return
-		}
-		result = c.join(arm.Span, "match result", result, body.Info().Type)
+		result = c.joinBranches(arm.Span, "match result", result, body.Info().Type, [2]syntax.Span{resultAt, arm.Span})
 	}
 	patternsValid := true
 	for _, arm := range n.Arms {

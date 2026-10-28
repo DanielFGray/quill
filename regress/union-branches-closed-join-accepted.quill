@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: union-branches-closed-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a join takes the union of the branches' case sets, so two branches of different closed union types, or a closed union beside a plain type, join without extending either branch's row, annotated or not (design.md#union-joins).
+a : (int | string)
+a = 1
+b : (bool | string)
+b = true
+
+both = flag -> if flag then a else b
+
+beside : bool -> (int | string | bool)
+beside = flag -> if flag then a else true
+
+main : Effect<{}, never, unit> = ok(())

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: array-record-elements-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: has no tag at run time
+-- feature: value-unions
+-- role: must-reject
+-- note: array elements join, but a record has no run-time test, so two records of different shapes are refused with the Distinct message (design.md#union-joins).
+xs = [{ a: 1 }, { b: 2 }]

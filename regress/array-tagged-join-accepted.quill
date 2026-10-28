@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: array-tagged-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: array elements built by constructors of two different declared types join into Array<A | B>, and a match takes each element apart by its tag (design.md#union-joins).
+error A { x: int }
+error B { y: int }
+
+tag : (A | B) -> string
+tag = v -> match v { a : A -> "A", b : B -> "B" }
+
+pub objs : (n: int) -> string
+objs = n -> match [A { x: n }, B { y: n }] { [a, b] -> tag(a) ++ tag(b), _ -> "" }
+
+main : Effect<{}, never, unit> = ok(())

@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: design.md#js-error: a host service follows design.md#js-error. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code; the handler arm returns a Handle because an Effect match arm's success type agrees with the guarded effect's. Effect-returning methods keep declared requirements as a row beside the service label — empty, concrete, bare R, and open tails — through direct and first-class selection, so acquireRelease unifies without dropping requirements.
+-- note: design.md#js-error: a host service follows design.md#js-error. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code; the handler arm returns a Handle because Handle has no run-time test, so a join of Handle with string is not a union (design.md#value-unions). Effect-returning methods keep declared requirements as a row beside the service label — empty, concrete, bare R, and open tails — through direct and first-class selection, so acquireRelease unifies without dropping requirements.
 type Handle = MkHandle { path: string }
 service logger : { writeLog: string -> unit }
 service file : {

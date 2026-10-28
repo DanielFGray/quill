@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-match-arms-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the arms of a value match that return different types join into a union, a third arm of a type already present adds nothing (design.md#union-joins).
+describe : int -> (int | string | bool)
+describe = n -> match n { 0 -> "zero", 1 -> true, _ -> n }

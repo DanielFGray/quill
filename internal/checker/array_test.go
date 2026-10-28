@@ -24,7 +24,7 @@ nested : Array<Array<int>> = [[1], [2, 3]]
 	_, diagnostics = checkSource(t, `
 mixed : Array<int> = [1, "two"]
 `)
-	if !hasDiagnostic(diagnostics, "array element", "do not unify") {
+	if !hasDiagnosticContaining(diagnostics, "branches: int from") {
 		t.Fatalf("a string beside an int was accepted: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
@@ -112,7 +112,7 @@ head : Array<int> -> int = xs -> match xs { [x, ...rest] -> x, [] -> 0 }
 	}
 	if _, diagnostics := checkSource(t, `
 bad : Array<int> -> int = xs -> match xs { [x, ...rest] -> rest, [] -> 0 }
-`); !hasDiagnostic(diagnostics, "match result", "do not unify") {
+`); !hasDiagnosticContaining(diagnostics, "do not unify") || !hasDiagnosticContaining(diagnostics, "branches: Array from") {
 		t.Fatalf("a rest binding used as an element was accepted: %v", diagnostics)
 	}
 }

@@ -2,8 +2,8 @@
 -- id: array-mixed-elements-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: do not unify
+-- diagnostic: row labels differ
 -- feature: arrays
 -- role: must-reject
--- note: every element of a literal has one type, so a string beside an int has no element type the literal could build.
+-- note: the elements of a literal join into int | string, and the declared Array<int> refuses that union where it is declared, naming the element each case came from (design.md#union-joins).
 mixed : Array<int> = [1, "two", 3]

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: value-union-array-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the elements of an array literal join like branches: [n, "s"] is Array<int | string> with no annotation, and a match over its elements takes the cases apart (design.md#union-joins).
+label : (int | string) -> string
+label = v -> match v { n : int -> "int", s : string -> s }
+
+pub mixed : (n: int) -> string
+mixed = n -> match [n, "s"] { [a, b] -> label(a) ++ "," ++ label(b), _ -> "" }
+
+main : Effect<{}, never, unit> = ok(())

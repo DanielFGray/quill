@@ -2,7 +2,9 @@ package checker
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -100,6 +102,185 @@ func (c *Checker) inject(span syntax.Span, name string, expected types.UnionType
 		given = union
 	}
 	return c.unify(span, name, expected, given)
+}
+
+// joinAsUnion is the join of two siblings that do not unify
+// (design.md#union-joins): the union of their case sets, in a new row. A union
+// operand contributes its cases and a plain operand one case, so the result does
+// not depend on whether a branch was annotated; no branch's own row is extended.
+// Equal labels merge and unify their entries. The tail is an operand's open tail
+// (two open tails unify), a fresh one when both operands are plain, and closed
+// when every operand union is closed. It leaves nothing bound and reports nothing when
+// two instances of one type differ in their arguments; join then reports the
+// plain mismatch. A case with no run-time test (a record, a function, unit, a
+// one-constructor type) is refused with the Distinct message.
+func (c *Checker) joinAsUnion(span syntax.Span, name string, a, b types.Type, at [2]syntax.Span) (types.Type, bool) {
+	sides := [2]joinSide{c.joinSideOf(a, at[0]), c.joinSideOf(b, at[1])}
+	var distinct error
+	var cases []joinCase
+	var tail types.Type = types.RowEmpty{}
+	var result types.Type
+	err := c.u.Transact(func() error {
+		for _, side := range sides {
+			for _, member := range side.cases {
+				i := slices.IndexFunc(cases, func(have joinCase) bool { return have.label == member.label })
+				if i < 0 {
+					cases = append(cases, member)
+					continue
+				}
+				if err := c.u.Unify(cases[i].typ, member.typ); err != nil {
+					return err
+				}
+			}
+		}
+		switch {
+		case !sides[0].union && !sides[1].union:
+			tail = c.freshRow()
+		case sides[0].open() && sides[1].open():
+			if err := c.u.Unify(sides[0].tail, sides[1].tail); err != nil {
+				return err
+			}
+			tail = sides[0].tail
+		case sides[0].open():
+			tail = sides[0].tail
+		case sides[1].open():
+			tail = sides[1].tail
+		}
+		row := tail
+		for i := len(cases) - 1; i >= 0; i-- {
+			row = types.Case(cases[i].label, cases[i].typ, row)
+		}
+		union, err := c.u.Union(row)
+		result = union
+		distinct = err
+		return err
+	})
+	if distinct != nil {
+		// A case with no run-time test is refused with the Distinct message, where
+		// the branches meet.
+		c.reportUnify(span, name, mismatchReason(distinct), nil, nil, distinct)
+		return c.u.Resolve(a), true
+	}
+	if err != nil {
+		return nil, false
+	}
+	if name, ok := tailName(c.u.Resolve(tail)); ok {
+		origins := c.joinOrigins[name]
+		if origins == nil {
+			origins = map[string]syntax.Span{}
+			if c.joinOrigins == nil {
+				c.joinOrigins = map[string]map[string]syntax.Span{}
+			}
+			c.joinOrigins[name] = origins
+		}
+		for _, member := range cases {
+			if member.at != (syntax.Span{}) {
+				origins[member.label] = member.at
+			}
+		}
+	}
+	return c.u.Resolve(result), true
+}
+
+// A joinCase is one case of a join operand: its label, its type, and the span of
+// the branch it came from.
+type joinCase struct {
+	label string
+	typ   types.Type
+	at    syntax.Span
+}
+
+// A joinSide is a join operand read as a case set.
+type joinSide struct {
+	cases []joinCase
+	tail  types.Type
+	union bool
+}
+
+func (s joinSide) open() bool {
+	_, closed := s.tail.(types.RowEmpty)
+	return s.union && !closed
+}
+
+// joinSideOf reads t as the cases of a join operand. at is the operand's own span,
+// which names a plain operand's case; a union operand's cases keep the spans their
+// join recorded.
+func (c *Checker) joinSideOf(t types.Type, at syntax.Span) joinSide {
+	t = c.u.Resolve(t)
+	union, isUnion := t.(types.UnionType)
+	if !isUnion {
+		return joinSide{cases: []joinCase{{unionLabel(t), t, at}}, tail: types.RowEmpty{}}
+	}
+	row := c.u.Resolve(union.Row())
+	origins := c.originsOf(rowRest(row))
+	side := joinSide{union: true}
+	for {
+		cell, ok := row.(types.RowCase)
+		if !ok {
+			break
+		}
+		// A case whose join recorded no origin came from this operand as a whole.
+		caseAt, known := origins[cell.Label]
+		if !known {
+			caseAt = at
+		}
+		side.cases = append(side.cases, joinCase{cell.Label, cell.Value(), caseAt})
+		row = c.u.Resolve(cell.Tail())
+	}
+	side.tail = row
+	return side
+}
+
+// tailName is the name of an open row's variable.
+func tailName(tail types.Type) (string, bool) {
+	switch v := tail.(type) {
+	case types.RowVar:
+		return v.Name, true
+	case types.Var:
+		return v.Name, true
+	}
+	return "", false
+}
+
+// originsOf is where each case of the join whose open tail is tail came from.
+// An instance of a generalised join's type has copied tail variables, so the
+// search follows each copy back to its source.
+func (c *Checker) originsOf(tail types.Type) map[string]syntax.Span {
+	name, ok := tailName(c.u.Resolve(tail))
+	for ok {
+		if origins, found := c.joinOrigins[name]; found {
+			return origins
+		}
+		name, ok = c.u.CopiedFrom(name)
+	}
+	return nil
+}
+
+// joinOriginNote lists, for each case of a union row among the refused types, the
+// branch it came from, as its join recorded. It is empty when the row is not a
+// join's.
+func (c *Checker) joinOriginNote(sides ...types.Type) string {
+	var parts []string
+	for _, side := range sides {
+		types.ContainsType(side, func(t types.Type) bool {
+			cell, ok := t.(types.RowCase)
+			if !ok {
+				return false
+			}
+			origins := c.originsOf(rowRest(c.u.Resolve(cell)))
+			if at, found := origins[cell.Label]; found {
+				part := fmt.Sprintf("%s from %d:%d", cell.Label, at.Start.Line, at.Start.Column)
+				if !slices.Contains(parts, part) {
+					parts = append(parts, part)
+				}
+			}
+			return false
+		})
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (branches: " + strings.Join(parts, ", ") + ")"
 }
 
 // union makes a union of row, reporting at span a case the row already holds

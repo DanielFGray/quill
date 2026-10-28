@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: if-branches-join-origins-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: branches: bool from
+-- feature: value-unions
+-- role: must-reject
+-- note: the branch origins belong to one join: a later join of other branches does not change what an earlier one names, even through a generalised function (design.md#union-joins).
+first = f -> if f then 1 else "a"
+second = f -> if f then true else 2.5
+need : int -> int
+need = n -> n
+x = need(first(false))
+y = need(second(false))

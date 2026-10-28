@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: if-branches-join-refused-at-use-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: branches: int from
+-- feature: value-unions
+-- role: must-reject
+-- note: an `if` of two types is not an error where it is built; the first use that needs one type refuses it and names the branch each case came from (design.md#union-joins).
+needsInt : int -> int
+needsInt = n -> n
+
+use = flag -> needsInt(if flag then 1 else "one")

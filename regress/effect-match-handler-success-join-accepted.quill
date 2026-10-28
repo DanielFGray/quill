@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: effect-match-handler-success-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: error-rows
+-- role: must-compile
+-- note: an Effect match whose handler succeeds with another type than the guarded effect succeeds with the union of both, inferred with no annotation and accepted where the union is declared (design.md#union-joins).
+error Boom { why: string }
+
+e3 : Effect<{}, (Boom), int>
+e3 = ok(0)
+
+inferred = match e3 { Boom { why: w } -> ok("s") }
+
+declared : Effect<{}, never, (int | string)>
+declared = match e3 { Boom { why: w } -> ok("s") }

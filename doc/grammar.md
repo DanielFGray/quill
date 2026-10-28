@@ -858,7 +858,8 @@ polymorphic schemes for every expression scope. A local value does not carry a
 protocol constraint (design.md#bare-method-binding), just as a top-level value binding does not.
 
 `if condition then yes else no` requires a bool condition and both branches;
-the branches have one type. It is always an expression. Pure conditions emit
+the branches of one type give that type, and branches of different types give
+their union (design.md#union-joins). It is always an expression. Pure conditions emit
 as JavaScript ternaries, and effectful conditions select between effect values.
 The `in`, `if`, `then`, and `else` tokens are reserved words. A call's arguments
 end before these tokens, so `let x = f(a) in g(x)` and `if p(x) then f(a) else g(b)`

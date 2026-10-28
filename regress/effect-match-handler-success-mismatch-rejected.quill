@@ -2,10 +2,10 @@
 -- id: effect-match-handler-success-mismatch-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: do not unify
+-- diagnostic: row labels differ
 -- feature: error-rows
 -- role: must-reject
--- note: an Effect match handler's success type must agree with the guarded effect's; int versus string is rejected (ts-398b14).
+-- note: an Effect match handler of another success type than the guarded effect joins into a union (int | string); declared string refuses it, naming both branches (design.md#union-joins).
 error Boom { why: string }
 service out : { putStr: string -> unit }
 

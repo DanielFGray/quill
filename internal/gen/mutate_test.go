@@ -2,6 +2,8 @@ package gen
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,12 +36,38 @@ func judge(m *Mutant) verdict {
 		case inspect.PhaseParse:
 			return verdict{Unparsed: true, Detail: d.Text}
 		case inspect.PhaseCheck:
-			inside := d.Span.Start.Offset >= start && d.Span.End.Offset <= end
+			inside := d.Span.Start.Offset >= start && d.Span.End.Offset <= end || namesBranchIn(source, d.Message, start, end)
 			return verdict{Rejected: true, Blamed: inside, Detail: firstLine(d.Message)}
 		}
 	}
 	return verdict{}
 }
+
+// namesBranchIn reports whether a join diagnostic names, as the origin of one of
+// its cases, a position inside [start, end). A branch mismatch is reported at the
+// first use that refuses the union (design.md#union-joins), which can lie outside
+// the mutated branch, so the diagnostic blames the branch by its origin.
+func namesBranchIn(source, message string, start, end int) bool {
+	for _, m := range branchOrigin.FindAllStringSubmatch(message, -1) {
+		line, _ := strconv.Atoi(m[1])
+		column, _ := strconv.Atoi(m[2])
+		offset := 0
+		for i := 1; i < line; i++ {
+			next := strings.IndexByte(source[offset:], '\n')
+			if next < 0 {
+				return false
+			}
+			offset += next + 1
+		}
+		offset += column - 1
+		if offset >= start && offset < end {
+			return true
+		}
+	}
+	return false
+}
+
+var branchOrigin = regexp.MustCompile(`\w+ from (\d+):(\d+)`)
 
 // operatorNamed finds an operator by name.
 func operatorNamed(t *testing.T, name string) Operator {

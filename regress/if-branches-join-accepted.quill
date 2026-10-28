@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: if-branches-join-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the branches of an `if` that are different types join into a union with no annotation; branches of one type keep that type (design.md#union-joins).
+pick : bool -> (int | string)
+pick = flag -> if flag then 1 else "one"
+
+inferred = flag -> if flag then 1 else "one"
+
+same : bool -> int
+same = flag -> if flag then 1 else 2

@@ -2,10 +2,10 @@
 -- id: effect-match-handler-success-inline-mismatch-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: do not unify
+-- diagnostic: row labels differ
 -- feature: error-rows
 -- role: must-reject
--- note: the same success-type agreement holds when the guarded effect is written inline (ts-398b14).
+-- note: the same join holds when the guarded effect is written inline; the declared string refuses the union (design.md#union-joins).
 error Boom { why: string }
 
 bad : Effect<{}, never, string>
