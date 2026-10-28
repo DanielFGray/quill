@@ -173,11 +173,7 @@ func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, functi
 	}
 	left, leftPrec := e.predicateJS(p.Left, names, function)
 	right, rightPrec := e.predicateJS(p.Right, names, function)
-	if isScalarType(p.Operand) {
-		left = e.parenthesizeOperand(left, leftPrec, precCompare, false)
-		right = e.parenthesizeOperand(right, rightPrec, precCompare, true)
-	}
-	return e.equality(p.Operand, left, right, p.Op == "!=")
+	return e.equality(p.Operand, left, leftPrec, right, rightPrec, p.Op == "!=")
 }
 
 // callJS renders a call in a `requires` clause to a pure top-level function. The

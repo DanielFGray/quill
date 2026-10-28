@@ -2652,13 +2652,7 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
 	right, rightPrec := e.jsLowered(n.Right, stmts)
 	switch n.Operator {
 	case syntax.Equal, syntax.NotEqual:
-		// Only the scalar === and !== are JavaScript operators whose operands
-		// need the precedence rule; DataEqual takes its operands as arguments.
-		if isScalarType(n.Left.Info().Type) {
-			left = e.parenthesizeOperand(left, leftPrec, precCompare, false)
-			right = e.parenthesizeOperand(right, rightPrec, precCompare, true)
-		}
-		return e.equality(n.Left.Info().Type, left, right, n.Operator == syntax.NotEqual)
+		return e.equality(n.Left.Info().Type, left, leftPrec, right, rightPrec, n.Operator == syntax.NotEqual)
 	case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
 		if text, ok := e.ordComparison(n, left, right); ok {
 			return text, precPostfix
@@ -2769,8 +2763,13 @@ func ordOperandBase(t types.Type) types.Type {
 // `(!a) === b`.
 // equality renders == (or != when negated) over operands of type operand. === compares
 // scalars by value; data needs DataEqual, since === compares it by identity.
-func (e *emitter) equality(operand types.Type, leftText, rightText string, negated bool) (string, int) {
+// equality lowers == and != at one operand type. Scalars use the JavaScript
+// operators, so each operand takes the parentheses its precedence needs.
+// DataEqual takes its operands as arguments, so it needs none.
+func (e *emitter) equality(operand types.Type, leftText string, leftPrec int, rightText string, rightPrec int, negated bool) (string, int) {
 	if isScalarType(operand) {
+		leftText = e.parenthesizeOperand(leftText, leftPrec, precCompare, false)
+		rightText = e.parenthesizeOperand(rightText, rightPrec, precCompare, true)
 		if negated {
 			return leftText + " !== " + rightText, precCompare
 		}
