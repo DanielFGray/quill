@@ -100,15 +100,23 @@ func (u *Unifier) Resolve(t Type) Type {
 // resolved first, so what is replaced is only what is still free.
 //
 // Fresh variables belong to the use's current level, not the declaration's level.
+// Closed Effect rows open only at positive polarity: the product of variances on
+// the path (function parameters, constructor Params, Effect's R, row entries).
+// A consumed position stays closed (design.md#effect-rows-open-at-each-use).
 func (u *Unifier) Instantiate(t Type) Type {
 	t = u.Resolve(t)
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}}
+	m := typeMapper{nodes: map[any]Type{}, polarity: 1}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
 	}
-	m.effect = u.extendEffect
+	m.effect = func(app Apply) Apply {
+		if m.polarity <= 0 {
+			return app
+		}
+		return u.extendEffect(app)
+	}
 	return m.mapType(t)
 }
 
@@ -144,14 +152,21 @@ func SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualifi
 
 // InstantiateQualified freshens a qualified scheme with one shared mapping, so
 // variables that occur in both predicates and the value type remain linked.
+// Closed Effect rows open at positive polarity the same way Instantiate does
+// (design.md#effect-rows-open-at-each-use).
 func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}}
+	m := typeMapper{nodes: map[any]Type{}, polarity: 1}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
 	}
-	m.effect = u.extendEffect
+	m.effect = func(app Apply) Apply {
+		if m.polarity <= 0 {
+			return app
+		}
+		return u.extendEffect(app)
+	}
 	out := Qualified{Type: m.mapType(u.Resolve(scheme.Type)), Predicates: make([]Predicate, len(scheme.Predicates))}
 	for i, predicate := range scheme.Predicates {
 		args := make([]Type, len(predicate.Args))
@@ -335,13 +350,19 @@ type typeMapper struct {
 	// mapped, sorted and without repeats. A name a function declares is its own
 	// parameter inside that function, not a name of an enclosing scope.
 	bound []string
+	// polarity is +1 where the type is produced, -1 where it is consumed, and 0
+	// under an invariant constructor argument. Instantiation opens Effect rows
+	// only at positive polarity (design.md#effect-rows-open-at-each-use).
+	polarity int
 }
 
-// scopedKey is a node's memo key within one set of bound names: one node may be
-// reached under different bindings, and each reach maps it separately.
+// scopedKey is a node's memo key within one set of bound names and one polarity:
+// one node may be reached under different bindings or polarities, and each reach
+// maps it separately.
 type scopedKey struct {
-	node  any
-	bound string
+	node     any
+	bound    string
+	polarity int
 }
 
 // MapInlines rewrites every inline refinement in t with f, leaving the shape of t
@@ -365,20 +386,14 @@ func (m *typeMapper) enterScope(names []string) func() {
 func (m *typeMapper) mapType(t Type) Type {
 	key := nodeKey(t)
 	if key != nil {
-		key = scopedKey{node: key, bound: strings.Join(m.bound, ",")}
+		key = scopedKey{node: key, bound: strings.Join(m.bound, ","), polarity: m.polarity}
 	}
 	if done, ok := m.nodes[key]; key != nil && ok {
 		return done
 	}
-	var source, parts []Type
-	var result Type
 	switch node := t.(type) {
 	case Var, RowVar:
 		return m.variable(t)
-	case Apply:
-		source = node.Args
-		node.Args = make([]Type, len(source))
-		parts, result = node.Args, node
 	case ApplyVar:
 		head := m.variable(node.Head)
 		if app, ok := head.(Apply); ok {
@@ -388,34 +403,45 @@ func (m *typeMapper) mapType(t Type) Type {
 			if key != nil {
 				m.nodes[key] = result
 			}
-			for i, arg := range node.Args {
-				args[len(app.Args)+i] = m.mapType(arg)
+			saved := m.polarity
+			for i, child := range polarizedChildren(ApplyVar{Head: node.Head, Args: node.Args}, saved)[1:] {
+				m.polarity = child.polarity
+				args[len(app.Args)+i] = m.mapType(child.typ)
 			}
+			m.polarity = saved
 			return result
 		}
 		if variable, ok := head.(Var); ok {
 			node.Head = variable
 		}
-		source = node.Args
-		node.Args = make([]Type, len(source))
-		parts, result = node.Args, node
+		out := ApplyVar{Head: node.Head, Args: make([]Type, len(node.Args))}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved)[1:] {
+			m.polarity = child.polarity
+			out.Args[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		return out
 	case Func:
 		defer m.enterScope(node.ParameterNames())()
-		source = node.parts
-		node.parts = make([]Type, len(source))
-		parts, result = node.parts, node
-	case RecordType:
-		source = node.parts
-		node.parts = make([]Type, len(source))
-		parts, result = node.parts, node
-	case RowExtend:
-		source = node.parts
-		node.parts = make([]Type, len(source))
-		parts, result = node.parts, node
-	case RowCase:
-		source = node.parts
-		node.parts = make([]Type, len(source))
-		parts, result = node.parts, node
+		out := Func{
+			parts:        make([]Type, len(node.parts)),
+			names:        append([]string(nil), node.names...),
+			precondition: node.precondition,
+		}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved) {
+			m.polarity = child.polarity
+			out.parts[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		return out
 	case Refined:
 		return Refined{Name: node.Name, Base: m.mapType(node.Base), Module: node.Module}
 	case Inline:
@@ -423,22 +449,166 @@ func (m *typeMapper) mapType(t Type) Type {
 			node = m.inline(node, m.bound)
 		}
 		return Inline{Base: m.mapType(node.Base), Binder: node.Binder, Predicate: node.Predicate}
+	case Apply:
+		out := Apply{Con: node.Con, Args: make([]Type, len(node.Args))}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved) {
+			m.polarity = child.polarity
+			out.Args[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		result := Type(out)
+		if m.effect != nil {
+			result = m.effect(out)
+			if key != nil {
+				m.nodes[key] = result
+			}
+		}
+		return result
+	case RecordType:
+		out := RecordType{parts: make([]Type, len(node.parts))}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved) {
+			m.polarity = child.polarity
+			out.parts[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		return out
+	case RowExtend:
+		out := RowExtend{Label: node.Label, Variance: node.Variance, parts: make([]Type, len(node.parts))}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved) {
+			m.polarity = child.polarity
+			out.parts[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		return out
+	case RowCase:
+		out := RowCase{Label: node.Label, Variance: node.Variance, parts: make([]Type, len(node.parts))}
+		if key != nil {
+			m.nodes[key] = out
+		}
+		saved := m.polarity
+		for i, child := range polarizedChildren(node, saved) {
+			m.polarity = child.polarity
+			out.parts[i] = m.mapType(child.typ)
+		}
+		m.polarity = saved
+		return out
 	default:
 		return t
 	}
-	if key != nil {
-		m.nodes[key] = result
+}
+
+// polarityUnder is the product of a walk's polarity and one declared variance
+// (design.md#effect-rows-open-at-each-use). Invariant freezes the subtree so a
+// closed row there stays closed.
+func polarityUnder(polarity int, v Variance) int {
+	switch v {
+	case Covariant:
+		return polarity
+	case Contravariant:
+		return -polarity
+	default:
+		return 0
 	}
-	for i, child := range source {
-		parts[i] = m.mapType(child)
+}
+
+// a polarizedChild is one direct subtype at the polarity Instantiation and
+// SimplifyEffectRows both use for that position.
+type polarizedChild struct {
+	typ      Type
+	polarity int
+}
+
+// polarizedChildren lists the subtypes of t with the polarity of each position
+// (design.md#effect-rows-open-at-each-use). Function parameters flip; constructor
+// Params and row entries apply their Variance; Effect's R is Contravariant.
+func polarizedChildren(t Type, polarity int) []polarizedChild {
+	switch node := t.(type) {
+	case Func:
+		out := make([]polarizedChild, len(node.parts))
+		for i := 0; i < len(node.parts)-1; i++ {
+			out[i] = polarizedChild{node.parts[i], -polarity}
+		}
+		if len(node.parts) > 0 {
+			out[len(node.parts)-1] = polarizedChild{node.parts[len(node.parts)-1], polarity}
+		}
+		return out
+	case Apply:
+		out := make([]polarizedChild, len(node.Args))
+		for i, arg := range node.Args {
+			v := Invariant
+			if i < len(node.Con.Params) {
+				v = node.Con.Params[i].Variance
+			}
+			out[i] = polarizedChild{arg, polarityUnder(polarity, v)}
+		}
+		return out
+	case ApplyVar:
+		out := make([]polarizedChild, 1+len(node.Args))
+		out[0] = polarizedChild{node.Head, polarity}
+		for i, arg := range node.Args {
+			out[1+i] = polarizedChild{arg, polarity}
+		}
+		return out
+	case RecordType:
+		return []polarizedChild{{node.Row(), polarity}}
+	case RowExtend:
+		return []polarizedChild{
+			{node.Value(), polarityUnder(polarity, node.Variance)},
+			{node.Tail(), polarity},
+		}
+	case RowCase:
+		return []polarizedChild{
+			{node.Value(), polarityUnder(polarity, node.Variance)},
+			{node.Tail(), polarity},
+		}
+	case Refined:
+		return []polarizedChild{{node.Base, polarity}}
+	case Inline:
+		return []polarizedChild{{node.Base, polarity}}
 	}
-	if app, ok := result.(Apply); ok && m.effect != nil {
-		result = m.effect(app)
+	return nil
+}
+
+// walkPolarizedEffects visits every Effect in t with the polarity of its
+// position. Instantiation opens and SimplifyEffectRows closes only where this
+// walk reports positive polarity — one descent for both.
+func walkPolarizedEffects(t Type, polarity int, visit func(app Apply, polarity int)) {
+	seen := map[scopedKey]bool{}
+	var walk func(Type, int)
+	walk = func(t Type, pol int) {
+		if t == nil {
+			return
+		}
+		key := nodeKey(t)
 		if key != nil {
-			m.nodes[key] = result
+			sk := scopedKey{node: key, polarity: pol}
+			if seen[sk] {
+				return
+			}
+			seen[sk] = true
+		}
+		if app, ok := t.(Apply); ok {
+			if _, _, _, isEffect := EffectParts(app); isEffect {
+				visit(app, pol)
+			}
+		}
+		for _, child := range polarizedChildren(t, pol) {
+			walk(child.typ, child.polarity)
 		}
 	}
-	return result
+	walk(t, polarity)
 }
 
 // freshCopy is one variable of an instantiation, made once per name so that both
@@ -605,8 +775,11 @@ func labelsOf(entries []Entry) []string {
 	return labels
 }
 
-// extendEffect follows Koka Type/Operations.hs extend: closed effects become
-// extensible at each use. Record fields and ADT unions are unchanged.
+// extendEffect opens closed R and E rows on an Effect that Instantiation reached
+// at positive polarity (design.md#effect-rows-open-at-each-use). Koka's
+// instantiateEx/extend in src/Type/Operations.hs opens only the outermost
+// function effect (Koka puts effects on arrows); Quill puts Effect in the type,
+// so Instantiation walks polarity and opens every positive occurrence instead.
 func (u *Unifier) extendEffect(t Apply) Apply {
 	r, e, a, ok := EffectParts(t)
 	if !ok {
@@ -619,7 +792,9 @@ func (u *Unifier) extendEffect(t Apply) Apply {
 	return EffectOf(Record(u.OpenEffectRow(record.Row())), u.OpenEffectRow(e), a).(Apply)
 }
 
-// OpenEffectRow extends a closed effect row, preserving its label discipline.
+// OpenEffectRow extends a closed effect row with a fresh tail, preserving its
+// label discipline. Instantiation calls this for Effects at positive polarity;
+// composeRows and other callers open each row independently here.
 func (u *Unifier) OpenEffectRow(row Type) Type {
 	view, err := splitRow(row)
 	if err != nil {
@@ -641,6 +816,9 @@ func (u *Unifier) OpenEffectRow(row Type) Type {
 // nested surface, and so on) means later Instantiate must see the same row, not
 // an unrelated closed-then-reopened copy. Rows reachable from function inputs
 // stay open for the same reason — the caller still instantiates them.
+// Closing uses walkPolarizedEffects — the same polarity descent Instantiation
+// opens with (design.md#effect-rows-open-at-each-use): only positive Effects are
+// closed, so a nested Effect inside a consumed R keeps an open written tail.
 func (u *Unifier) SimplifyEffectRows(t Type) error {
 	t = u.Resolve(t)
 	protected := map[string]bool{}
@@ -660,7 +838,14 @@ func (u *Unifier) SimplifyEffectRows(t Type) error {
 			protected[name] = true
 		}
 	}
-	return u.closeEffectTails(t, protected)
+	var failure error
+	walkPolarizedEffects(t, 1, func(app Apply, polarity int) {
+		if failure != nil || polarity <= 0 {
+			return
+		}
+		failure = u.closeOneEffect(app, protected)
+	})
+	return failure
 }
 
 // rowVarOccurrences distinguishes one occurrence from sharing. Revisit a shared
@@ -700,25 +885,32 @@ func (u *Unifier) CloseEffectRows(t Type) error {
 func (u *Unifier) closeEffectTails(t Type, protected map[string]bool) error {
 	var failure error
 	walkType(t, func(node Type) {
-		r, e, _, ok := EffectParts(node)
-		if !ok || failure != nil {
+		if failure != nil {
 			return
 		}
-		record, ok := r.(RecordType)
-		if !ok {
-			return
-		}
-		for _, row := range []Type{record.Row(), e} {
-			_, tail := collectRow(row)
-			if v, ok := tail.(RowVar); ok && !protected[v.Name] {
-				if err := u.Unify(v, RowEmpty{}); err != nil {
-					failure = err
-					return
-				}
-			}
-		}
+		failure = u.closeOneEffect(node, protected)
 	})
 	return failure
+}
+
+func (u *Unifier) closeOneEffect(node Type, protected map[string]bool) error {
+	r, e, _, ok := EffectParts(node)
+	if !ok {
+		return nil
+	}
+	record, ok := r.(RecordType)
+	if !ok {
+		return nil
+	}
+	for _, row := range []Type{record.Row(), e} {
+		_, tail := collectRow(row)
+		if v, ok := tail.(RowVar); ok && (protected == nil || !protected[v.Name]) {
+			if err := u.Unify(v, RowEmpty{}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // walkType visits each node once, including graph sharing and cycles.

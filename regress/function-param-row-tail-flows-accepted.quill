@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: function-param-row-tail-flows-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: a written open tail e is shared by Instantiation of the type variable; a lambda raising B widens e and the result is handled for A and B.
+
+error A { why: string }
+error B { why: string }
+ap : (int -> Effect<{}, (A | e), int>, int) -> Effect<{}, (A | e), int>
+ap = (f, x) -> f(x)
+e0 = ap(x -> err(B { why: "q" }), 5)
+main = match e0 {
+  A { why: w } -> ok(0),
+  B { why: w } -> ok(1)
+}

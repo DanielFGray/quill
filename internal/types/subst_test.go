@@ -481,3 +481,73 @@ func TestTransactSuccessKeepsBindingsAndNestingRewindsOnlyItsPart(t *testing.T) 
 		t.Fatalf("b resolved to %s, want unresolved", Print(got))
 	}
 }
+
+// TestInstantiateOpensEffectRowsOnlyAtPositivePolarity pins that a produced
+// Effect gains a fresh tail while a consumed one (parameter position) stays
+// closed (design.md#effect-rows-open-at-each-use).
+func TestInstantiateOpensEffectRowsOnlyAtPositivePolarity(t *testing.T) {
+	eff := func() Type {
+		return EffectOf(Record(RowEmpty{}), Case("A", Apply{Con: NewCon("A")}, RowEmpty{}), Int)
+	}
+	// Separate Effect nodes, as a parsed signature has.
+	scheme := Function([]Type{Function([]Type{Int}, eff()), Int}, eff())
+	got := New().Instantiate(scheme)
+	fn, ok := got.(Func)
+	if !ok {
+		t.Fatalf("Instantiate = %s, want a function", Print(got))
+	}
+	outerE := fn.Result().(Apply).Args[1]
+	innerE := fn.Parameters()[0].(Func).Result().(Apply).Args[1]
+	_, outerTail := collectRow(outerE)
+	_, innerTail := collectRow(innerE)
+	if _, ok := outerTail.(RowVar); !ok {
+		t.Fatalf("result Effect E stayed closed: %s (tail %T)", Print(outerE), outerTail)
+	}
+	if innerTail != nil {
+		t.Fatalf("parameter Effect E opened: %s (tail %s)", Print(innerE), Print(innerTail))
+	}
+	outerR := fn.Result().(Apply).Args[0].(RecordType).Row()
+	innerR := fn.Parameters()[0].(Func).Result().(Apply).Args[0].(RecordType).Row()
+	_, outerRTail := collectRow(outerR)
+	_, innerRTail := collectRow(innerR)
+	if _, ok := outerRTail.(RowVar); !ok {
+		t.Fatalf("result Effect R stayed closed: %s (tail %T)", Print(outerR), outerRTail)
+	}
+	if innerRTail != nil {
+		t.Fatalf("parameter Effect R opened: %s (tail %s)", Print(innerR), Print(innerRTail))
+	}
+}
+
+// TestInstantiateRespectsConstructorVariance opens an Effect only under a
+// covariant Param; contravariant and invariant Params keep a closed row closed.
+func TestInstantiateRespectsConstructorVariance(t *testing.T) {
+	eff := EffectOf(Record(RowEmpty{}), Case("A", Apply{Con: NewCon("A")}, RowEmpty{}), Int)
+	box := func(v Variance) Con {
+		return Con{Name: "Box", Params: []Param{{Name: "a", Variance: v}}}
+	}
+	opened := func(t Type) bool {
+		app, ok := t.(Apply)
+		if !ok {
+			return false
+		}
+		_, e, _, ok := EffectParts(app)
+		if !ok {
+			return false
+		}
+		_, tail := collectRow(e)
+		_, isVar := tail.(RowVar)
+		return isVar
+	}
+	cov := New().Instantiate(Apply{Con: box(Covariant), Args: []Type{eff}})
+	if app, ok := cov.(Apply); !ok || !opened(app.Args[0]) {
+		t.Fatalf("covariant Param kept Effect closed: %s", Print(cov))
+	}
+	contra := New().Instantiate(Apply{Con: box(Contravariant), Args: []Type{eff}})
+	if app, ok := contra.(Apply); !ok || opened(app.Args[0]) {
+		t.Fatalf("contravariant Param opened Effect: %s", Print(contra))
+	}
+	inv := New().Instantiate(Apply{Con: box(Invariant), Args: []Type{eff}})
+	if app, ok := inv.(Apply); !ok || opened(app.Args[0]) {
+		t.Fatalf("invariant Param opened Effect: %s", Print(inv))
+	}
+}

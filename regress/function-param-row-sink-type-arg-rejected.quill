@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: function-param-row-sink-type-arg-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-reject
+-- diagnostic: row labels differ
+-- note: a closed Effect in an invariant type argument stays closed at Instantiation; a handler for A cannot be given B through Sink's run.
+
+error A { why: string }
+error B { why: string }
+type Sink<a> = MkSink { run: a -> Effect<{}, never, int> }
+handle : Effect<{}, (A), int> -> Effect<{}, never, int>
+handle = e -> match e { A { why: w } -> ok(0) }
+make : unit -> Sink<Effect<{}, (A), int>>
+make = u -> MkSink { run: handle }
+main = match make(()) { MkSink { run: f } -> f(err(B { why: "escape" })) }

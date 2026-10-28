@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: function-param-row-fitting-lambda-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: a HOF still accepts a lambda whose rows fit the written closed parameter row.
+
+error A { why: string }
+error B { why: string }
+ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>
+ap = (f, x) -> f(x)
+e0 : Effect<{}, (A), int>
+e0 = ap(x -> err(A { why: "q" }), 5)
+main = match e0 { A { why: w } -> ok(0) }

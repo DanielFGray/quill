@@ -49,19 +49,6 @@ when the bug is fixed.
   operator `wrong-type` replaces a payload inside the effect a handler guards, and
   the checker accepts a handler whose success type differs from the guarded effect's.
 
-## Checker takes the rows of a function-typed parameter as a lower bound (ts-ac9dc1)
-
-Class `accepted`, from source files. An argument that raises a tag, uses a service,
-or carries a declared row beyond what the parameter's written type lists is accepted.
-Each file should be rejected.
-
-- `function-param-row-lambda-raises-extra-tag.quill`: the lambda fails with `B`, the parameter says `(A)`
-- `function-param-row-lambda-uses-extra-service.quill`: the lambda prints, the parameter says `{}`
-- `function-param-row-named-function-larger-row.quill`: a function declared `(A | B)` passed for `(A)`
-
-The generator's lambdas stay inside the written rows, and `escaping-error` does not
-edit lambda bodies, so no generated mutant depends on this.
-
 ## Fuzz byte inputs from before the effects generator
 
 The byte inputs listed in the sections above were recorded against the generator of

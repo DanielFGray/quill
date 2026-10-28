@@ -4152,6 +4152,25 @@ func declarationTypes(d syntax.Decl) []types.Type {
 	return nil
 }
 
+// foreignCallbackBodyExpected is the type a foreign callback lambda is inferred
+// against when the written parameter has closed never: the body's error row stays
+// open so S19 can see failures that would be erased at the boundary
+// (design.md#effect-rows-open-at-each-use).
+func (c *Checker) foreignCallbackBodyExpected(parameter types.Type) types.Type {
+	fn, ok := c.u.Resolve(parameter).(types.Func)
+	if !ok {
+		return parameter
+	}
+	r, e, a, ok := types.EffectParts(fn.Result())
+	if !ok {
+		return parameter
+	}
+	if _, empty := c.u.Resolve(e).(types.RowEmpty); !empty {
+		return parameter
+	}
+	return types.NamedFunction(fn.Parameters(), fn.ParameterNames(), types.EffectOf(r, c.freshRow(), a))
+}
+
 // isBuiltinErrCall reports whether the callee resolves to the core err identity.
 func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding) bool {
 	name, ok := fn.(*syntax.Name)
@@ -4775,7 +4794,16 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		checkArgument := func(i int, arg syntax.Expr, av Expr) {
 			args[i] = av
 			if crosses {
-				if hazard, refused := foreignCallbackHazard(c.u.Resolve(av.Info().Type), holdsTag); refused {
+				// A lambda checked against a closed never callback keeps the expected
+				// function type after flow, so the body's inferred failures must be
+				// read from the body itself (design.md#effect-rows-open-at-each-use).
+				hazardType := c.u.Resolve(av.Info().Type)
+				if lam, ok := av.(*Lambda); ok {
+					if fn, isFunc := hazardType.(types.Func); isFunc {
+						hazardType = types.NamedFunction(fn.Parameters(), fn.ParameterNames(), lam.Body.Info().Type)
+					}
+				}
+				if hazard, refused := foreignCallbackHazard(hazardType, holdsTag); refused {
 					c.report(arg.Info().Span, callee.Name, "S19: a function passed to JavaScript cannot leave a typed error, so its Effect must have E never", hazard, nil)
 					return
 				}
@@ -4820,13 +4848,20 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					}
 				}
 			}
+			expectedArg := parameters[i]
+			if crosses {
+				// Infer against an open E so the body's failures remain on the
+				// lambda for S19; closed never stays the real parameter and is
+				// not flowed when S19 refuses the argument.
+				expectedArg = c.foreignCallbackBodyExpected(parameters[i])
+			}
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				previous := c.lambdaBounds
 				c.lambdaBounds = callbackBounds
-				args[i] = c.infer(arg, local, parameters[i])
+				args[i] = c.infer(arg, local, expectedArg)
 				c.lambdaBounds = previous
 			} else {
-				args[i] = c.infer(arg, local, parameters[i])
+				args[i] = c.infer(arg, local, expectedArg)
 			}
 			checkArgument(i, arg, args[i])
 		}

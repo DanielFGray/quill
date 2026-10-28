@@ -1,8 +1,19 @@
+-- quill-regress
+-- id: function-param-row-named-function-larger-row-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-reject
+-- diagnostic: row labels differ
+-- note: a HOF parameter written with closed (A) refuses a named function whose declared row is larger.
+
 error A { why: string }
 error B { why: string }
 service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
 ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>
 ap = (f, x) -> f(x)
+g : int -> Effect<{}, (A | B), int>
+g = x -> ok(x)
 e0 : Effect<{}, (A), int>
-e0 = ap(x -> do { out.putInt(x), ok(x) }, 5)
+e0 = ap(g, 5)
 main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = out.putInt(1)

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: function-param-row-ap2-different-result-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-reject
+-- diagnostic: row labels differ
+-- note: a HOF whose parameter and result Effects differ in A still keeps the parameter row closed; a lambda raising B is refused.
+
+error A { why: string }
+error B { why: string }
+ap2 : (int -> Effect<{}, (A), int>) -> Effect<{}, (A), string>
+ap2 = f -> do { n <- f(1), ok("x") }
+e = ap2(x -> err(B { why: "" }))
+main = match e { A { why: w } -> ok("ok") }

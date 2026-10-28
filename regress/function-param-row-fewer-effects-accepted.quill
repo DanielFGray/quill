@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: function-param-row-fewer-effects-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: a lambda with fewer effects than a closed parameter row still fits; the argument opens its own rows at its use.
+
+error A { why: string }
+error B { why: string }
+ap : (int -> Effect<{}, (A | B), int>, int) -> Effect<{}, (A | B), int>
+ap = (f, x) -> f(x)
+e0 : Effect<{}, (A | B), int>
+e0 = ap(x -> err(A { why: "q" }), 5)
+main = match e0 {
+  A { why: w } -> ok(0),
+  B { why: w } -> ok(1)
+}

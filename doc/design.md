@@ -344,20 +344,43 @@ bindings gave 326 E and R rows identical to the previous rule, 39 that differed 
 variable names, and 11 with an extra open tail.
 
 <a id="rows-open-at-use"></a>
+<a id="effect-rows-open-at-each-use"></a>
 
 ### Effect rows open at each use
 
-When an Effect type is instantiated, a closed R or E row in it gets a fresh tail
-variable. A tail is closed at `main`, in layer dependency graphs, in module requirement
-summaries and in public signatures.
+Opening a closed Effect row at Instantiation is subsumption: an effect with fewer
+failures or requirements may stand where more are allowed. That is sound only where
+every path to the Effect is positive. Polarity is the product of the variances on the
+path: a function parameter flips; a constructor or type parameter applies its declared
+`Param` variance (Covariant keeps, Contravariant flips, Invariant freezes so a closed
+row stays closed); Effect's R follows [#r-contravariant](#r-contravariant); row entries
+follow [#row-entry-variance](#row-entry-variance). A written closed row in a consumed
+position stays closed. The argument's own rows are open at its own use, so a lambda
+with fewer effects still fits a larger closed parameter row, and one with more is
+refused.
 
-Without this rule, a function over two effects that use different services cannot be
-typed. With it, do, acquireRelease, zipWith, race and forEach are ordinary typed
-functions, and only the [record form of `all`](#all-over-records) needs compiler-owned
-`Gather` evidence rather than a source-written instance.
-Measured on 550 corpus bindings: every type kept its structure, and none gained an open
-tail or changed a label. Source: Koka, `src/Type/Operations.hs` instantiateEx and
-extend, and unifyLabels in `src/Type/Unify.hs`.
+So `ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>` instantiates to
+`(int -> Effect<{}, (A), int>, int) -> Effect<{}, (A | r), int>`: the parameter stays
+closed and the result opens. A type argument in an invariant or contravariant
+parameter of a constructor (for example `Sink<a>` with `run: a -> …`) likewise keeps
+a closed Effect closed, so a handler typed for `(A)` cannot be given `B` through that
+hole. Sharing fresh tails by equal printed Effects is not the rule — it ties unrelated
+Effects and still leaves a hole when the parameter and result differ in A or E.
+
+A tail is closed at `main`, in layer dependency graphs, in module requirement
+summaries and in public signatures. Without opening positive Effects, a function over
+two effects that use different services cannot be typed. With it, do, acquireRelease,
+zipWith, race and forEach are ordinary typed functions, and only the
+[record form of `all`](#all-over-records) needs compiler-owned `Gather` evidence rather
+than a source-written instance.
+
+Source: Koka, [`src/Type/Operations.hs`](https://github.com/koka-lang/koka/blob/master/src/Type/Operations.hs)
+`instantiateEx` and `extend`. Koka puts effects on function arrows; `extend` opens only
+the outermost function's effect when its tail is empty, and does not walk into argument
+types. Quill puts `Effect<R,E,A>` in the type, so Instantiation and SimplifyEffectRows
+share one polarity descent (function arguments, constructor variance, Effect's R, row
+entries) and open or close Effects only on positive paths. `unifyLabels` in
+`src/Type/Unify.hs` is the row-unification counterpart.
 
 <a id="row-entry-variance"></a>
 
