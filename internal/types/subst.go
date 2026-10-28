@@ -258,7 +258,17 @@ func (u *Unifier) Instantiate(t Type) Type {
 // shared subterms. Replacement values are not recursively rewritten. Each union
 // the copy makes registers its Distinct constraint (CopiedUnion).
 func (u *Unifier) Substitute(t Type, replacements map[string]Type) Type {
-	m := typeMapper{nodes: map[scopedKey]Type{}, register: u}
+	return u.Substituter(replacements)(t)
+}
+
+// Substituter is Substitute for several types that share subterms, such as a
+// constructor's type and its fields: one memo serves them all, so a shared
+// node is copied once. With no replacements every type is its own substitution.
+func (u *Unifier) Substituter(replacements map[string]Type) func(Type) Type {
+	if len(replacements) == 0 {
+		return func(t Type) Type { return t }
+	}
+	m := &typeMapper{nodes: map[scopedKey]Type{}, register: u}
 	m.variable = func(v Type) Type {
 		name, _, _, _, ok := variableName(v)
 		if ok {
@@ -268,17 +278,18 @@ func (u *Unifier) Substitute(t Type, replacements map[string]Type) Type {
 		}
 		return v
 	}
-	return m.mapType(t)
+	return m.mapType
 }
 
 // SubstituteQualified applies one substitution to the value and every
 // predicate, preserving the relationship between their shared variables.
 func (u *Unifier) SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualified {
-	out := Qualified{Type: u.Substitute(scheme.Type, replacements), Predicates: make([]Predicate, len(scheme.Predicates))}
+	substitute := u.Substituter(replacements)
+	out := Qualified{Type: substitute(scheme.Type), Predicates: make([]Predicate, len(scheme.Predicates))}
 	for i, predicate := range scheme.Predicates {
 		args := make([]Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
-			args[j] = u.Substitute(argument, replacements)
+			args[j] = substitute(argument)
 		}
 		out.Predicates[i] = Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}

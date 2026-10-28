@@ -3901,11 +3901,15 @@ func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[strin
 		}
 		replacements[rigidParamName(con.parent, p.Name)] = c.freshType()
 	}
+	// One substituter for the type and its fields: the fields are the entries of
+	// the type's record, so each is copied once.
+	substitute := c.u.Substituter(replacements)
+	typ := substitute(con.typ)
 	fields := make(map[string]types.Type, len(con.fields))
 	for name, field := range con.fields {
-		fields[name] = c.u.Substitute(field, replacements)
+		fields[name] = substitute(field)
 	}
-	return c.u.Substitute(con.typ, replacements), fields
+	return typ, fields
 }
 func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param) types.Type {
 	if v, ok := t.(types.Var); ok {
