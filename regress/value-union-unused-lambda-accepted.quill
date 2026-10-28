@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: value-union-unused-lambda-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a local function whose union has a case that is its parameter, never called: no caller fixes the case, so Distinct holds for every value it could be given (design.md#value-unions).
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+x = let f = v -> lift(err(v)) in 1
+main : Effect<{}, never, unit> = ok(())

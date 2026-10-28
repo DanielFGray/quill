@@ -1594,10 +1594,10 @@ func (p *parser) readTypeArgument(param types.Param) (types.Type, *Diagnostic) {
 	}
 	if p.token().Kind == Pipe {
 		p.restore(mark)
-		return p.readBareUnion(start)
+		return p.readBareUnion(start, param.Row)
 	}
 	if _, bare := arg.(types.Apply); param.Row && bare {
-		p.unions = append(p.unions, p.newUnion(start, []types.Type{arg}))
+		p.unions = append(p.unions, p.newUnion(start, []types.Type{arg}, true))
 		return p.unions[len(p.unions)-1].Result, nil
 	}
 	if v, bare := arg.(types.Var); param.Record && bare {
@@ -1608,7 +1608,7 @@ func (p *parser) readTypeArgument(param types.Param) (types.Type, *Diagnostic) {
 
 // readBareUnion reads `A | B | ...` in a type argument. Members are simple
 // types, so a following `->` or `where` means the author mixed forms.
-func (p *parser) readBareUnion(start Token) (types.Type, *Diagnostic) {
+func (p *parser) readBareUnion(start Token, row bool) (types.Type, *Diagnostic) {
 	var members []types.Type
 	for {
 		member, err := p.readSimpleType(false)
@@ -1623,7 +1623,7 @@ func (p *parser) readBareUnion(start Token) (types.Type, *Diagnostic) {
 			break
 		}
 	}
-	p.unions = append(p.unions, p.newUnion(start, members))
+	p.unions = append(p.unions, p.newUnion(start, members, row))
 	return p.unions[len(p.unions)-1].Result, nil
 }
 
@@ -1743,16 +1743,21 @@ func (p *parser) readUnionType(row bool) (types.Type, *Diagnostic) {
 	if len(members) == 1 && !row {
 		return members[0], nil
 	}
-	union := p.newUnion(start, members)
+	union := p.newUnion(start, members, row)
 	p.unions = append(p.unions, union)
 	return union.Result, nil
 }
 
 // newUnion makes the hole a union's members will bind, from start to the
-// current token.
-func (p *parser) newUnion(start Token, members []types.Type) Union {
+// current token. In a row slot the hole is a row; in a type slot it is a type,
+// which the checker binds to the value union over that row
+// (design.md#value-unions).
+func (p *parser) newUnion(start Token, members []types.Type, row bool) Union {
 	fresh := p.fresh()
-	return Union{Span: p.span(start), Result: types.RowVar{Name: fresh.Name, Level: fresh.Level}, Members: members}
+	if row {
+		return Union{Span: p.span(start), Result: types.RowVar{Name: fresh.Name, Level: fresh.Level}, Members: members}
+	}
+	return Union{Span: p.span(start), Result: fresh, Members: members}
 }
 
 func (p *parser) readExpr() (Expr, *Diagnostic) {

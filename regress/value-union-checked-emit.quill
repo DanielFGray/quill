@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: value-union-checked-emit
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the emitter specialises a checked program with a unifier that registers no Distinct constraint, so a union in a specialised function builds and runs (design.md#value-unions).
+error A { why: string }
+error B { code: int }
+idUnion : (A | B) -> (A | B) = v -> v
+f = (n, v) -> let u = idUnion(v) in n + n
+x = f(1, A { why: "a" })
+main : Effect<{}, never, unit> = ok(())

@@ -144,7 +144,7 @@ func (c *Checker) implementationSuperclassPredicates(implementation implementati
 	for i, predicate := range predicates {
 		predicates[i].Args = make([]types.Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
-			predicates[i].Args[j] = types.Substitute(argument, replacements)
+			predicates[i].Args[j] = c.u.Substitute(argument, replacements)
 		}
 	}
 	return predicates

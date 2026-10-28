@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-union-primitive-argument-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: int and string have different typeof tests, so (int | string) is admitted, and each argument injects into it (design.md#value-unions).
+f : (int | string) -> string = v -> "s"
+y = f(1)
+z = f("s")
+main : Effect<{}, never, unit> = ok(())

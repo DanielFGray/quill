@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-union-type-head-import-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a type imported without its constructors is still a union case: its run-time test travels with the exported type shape (design.md#value-unions).
+import "./value-union-type-only-import-colors.quill" { Color }
+f : (Color | int) -> int = v -> 1
+n = f(1)
+main : Effect<{}, never, unit> = ok(())

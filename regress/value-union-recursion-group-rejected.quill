@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: value-union-recursion-group-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: are both a number at run time, so no test tells them apart
+-- feature: value-unions
+-- role: must-reject
+-- note: a union made in one member of a recursion group keeps its Distinct constraint on the group's variables, so float arriving through the other member is refused (design.md#value-unions).
+lift : Effect<{}, e, int> -> (int | e) = w -> 1
+f = v -> if true then let u = lift(err(v)) in 1 else g(v)
+g = v -> f(v)
+x = g(1.5)
+main : Effect<{}, never, unit> = ok(())

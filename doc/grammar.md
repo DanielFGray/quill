@@ -159,7 +159,10 @@ higher-order unification problems.
 
 S13 requires a union's members to be named cases and at most one row variable.
 P26 remains a parseable form when that rule is violated. The AST retains all
-members, and the checker validates the rule before building the union row.
+members, and the checker validates the rule before building the union row. In a
+`*` slot a multi-member union is a value union (design.md#value-unions): its cases
+may also be primitives, `Array` and declared types, each must have a run-time test
+that tells it from the others, and a plain type variable is not a case.
 When P26 has one member and occurs where a type is expected, its parentheses
 group that type. Where a row is expected, it remains a one-member union, so
 `(Stop)` in the error-row argument of `Effect` denotes the `Stop` row
@@ -1342,7 +1345,8 @@ S12  No label appears twice in one braced set or one parenthesised union, no
      of its labels is how a row gets two entries under one name. The parser
      retains every member of all three; the checker rejects the repetition.
 S13  A parenthesised union contains named cases and at most one row variable.
-     The parser retains every member; the checker rejects a union that violates
+     In a `*` slot its cases are admissible value-union cases and none is a plain
+     type variable (design.md#value-unions).     The parser retains every member; the checker rejects a union that violates
      this rule before constructing its type value.
 S14  The module import graph is a DAG. An import cycle is rejected.
 S15  Every name in a braced ImportDecl refers to a `pub` declaration of the target

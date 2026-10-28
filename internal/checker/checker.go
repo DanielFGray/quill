@@ -107,17 +107,20 @@ var (
 	CoreIntDeclarationID    = DeclarationID{Module: coreModule, Name: "Int"}
 	CoreOrdDeclarationID    = DeclarationID{Module: coreModule, Name: "Ord"}
 	CoreGatherDeclarationID = DeclarationID{Module: coreModule, Name: "Gather"}
-	CoreAddDeclarationID    = DeclarationID{Module: coreModule, Name: "Add"}
-	CoreSubDeclarationID    = DeclarationID{Module: coreModule, Name: "Sub"}
-	CoreMulDeclarationID    = DeclarationID{Module: coreModule, Name: "Mul"}
-	CoreDivDeclarationID    = DeclarationID{Module: coreModule, Name: "Div"}
-	CoreNegDeclarationID    = DeclarationID{Module: coreModule, Name: "Neg"}
-	CoreAppendDeclarationID = DeclarationID{Module: coreModule, Name: "Append"}
-	CoreTrueDeclarationID   = DeclarationID{Module: coreModule, Name: "true"}
-	CoreFalseDeclarationID  = DeclarationID{Module: coreModule, Name: "false"}
-	PreludeOptionDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
-	PreludeEncodeDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Encode"}
-	PreludeDecodeDeclID     = DeclarationID{Module: syntax.PreludePath, Name: "Decode"}
+	// Distinct is the compiler-owned predicate every value union implies: its cases
+	// can be told apart at run time (design.md#value-unions). No source declares it.
+	CoreDistinctDeclarationID = DeclarationID{Module: coreModule, Name: "Distinct"}
+	CoreAddDeclarationID      = DeclarationID{Module: coreModule, Name: "Add"}
+	CoreSubDeclarationID      = DeclarationID{Module: coreModule, Name: "Sub"}
+	CoreMulDeclarationID      = DeclarationID{Module: coreModule, Name: "Mul"}
+	CoreDivDeclarationID      = DeclarationID{Module: coreModule, Name: "Div"}
+	CoreNegDeclarationID      = DeclarationID{Module: coreModule, Name: "Neg"}
+	CoreAppendDeclarationID   = DeclarationID{Module: coreModule, Name: "Append"}
+	CoreTrueDeclarationID     = DeclarationID{Module: coreModule, Name: "true"}
+	CoreFalseDeclarationID    = DeclarationID{Module: coreModule, Name: "false"}
+	PreludeOptionDeclID       = DeclarationID{Module: syntax.PreludePath, Name: "Option"}
+	PreludeEncodeDeclID       = DeclarationID{Module: syntax.PreludePath, Name: "Encode"}
+	PreludeDecodeDeclID       = DeclarationID{Module: syntax.PreludePath, Name: "Decode"}
 )
 
 // isOrdPrimitive reports the types whose comparisons emit the plain JavaScript
@@ -498,28 +501,31 @@ type resultFactCheck struct {
 }
 
 type Checker struct {
-	file                    string
-	source                  string // the file's text, for value and predicate source spans
-	u                       *types.Unifier
-	fresh                   int
-	env                     map[string]types.Type
-	monomorphic             map[string]bool
-	open                    map[string]bool // group members still being inferred; uses share their type
-	constructors            map[string]constructor
-	namedTypeShapes         map[DeclarationID]*namedTypeShape
-	typeParams              map[DeclarationID][]types.Param
-	typeOwners              map[DeclarationID]string
-	identities              map[string]DeclarationID
-	shadowableCore          map[DeclarationID]bool
-	signatures              map[string]types.Type
-	signaturePredicates     map[string][]types.Predicate
-	publicSigs              map[string]bool
-	ambiguousImports        map[string][]string // names two brace-less imports bring at different identities; unbound here
-	aliases                 map[string]aliasInfo
-	predicateAliases        map[string]predicateAliasInfo
-	refinements             map[string]refinementInfo
-	writtenAliases          map[string][]string
-	unionMembers            map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
+	file                string
+	source              string // the file's text, for value and predicate source spans
+	u                   *types.Unifier
+	fresh               int
+	env                 map[string]types.Type
+	monomorphic         map[string]bool
+	open                map[string]bool // group members still being inferred; uses share their type
+	constructors        map[string]constructor
+	namedTypeShapes     map[DeclarationID]*namedTypeShape
+	typeParams          map[DeclarationID][]types.Param
+	typeOwners          map[DeclarationID]string
+	identities          map[string]DeclarationID
+	shadowableCore      map[DeclarationID]bool
+	signatures          map[string]types.Type
+	signaturePredicates map[string][]types.Predicate
+	publicSigs          map[string]bool
+	ambiguousImports    map[string][]string // names two brace-less imports bring at different identities; unbound here
+	aliases             map[string]aliasInfo
+	predicateAliases    map[string]predicateAliasInfo
+	refinements         map[string]refinementInfo
+	writtenAliases      map[string][]string
+	unionMembers        map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
+	// pendingUnions is the value unions of this file not yet bound, by the name of
+	// their placeholder, so a union that names an alias of another builds it first.
+	pendingUnions           map[string]syntax.Union
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[DeclarationID]bool
@@ -657,8 +663,11 @@ func (c *Checker) diagnostic(span syntax.Span, name, message string, left, right
 	return Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message, Left: left, Right: right}
 }
 
-// reportUnify reports a failed unification. A unifier mismatch keeps its error on
-// the diagnostic, so a caller that rewrites the sentence can keep its detail.
+// reportUnify reports a failed unification, and it is the one way an error from
+// the unifier becomes a diagnostic. A unifier mismatch keeps its error on the
+// diagnostic, so a caller that rewrites the sentence can keep its detail, and the
+// unifier marks a refused Distinct constraint as reported, so a later bind does
+// not report it again.
 func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types.Type, err error) {
 	m, ok := err.(*types.MismatchError)
 	if !ok {
@@ -668,6 +677,7 @@ func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types
 	d := c.diagnostic(span, name, message, m.Left, m.Right)
 	d.Mismatch = m
 	c.diagnostics = append(c.diagnostics, d)
+	c.u.Reported(m)
 }
 func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 	if err := c.u.Unify(a, b); err != nil {
@@ -716,6 +726,9 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	}
 	if _, ok := actual.(types.Var); ok {
 		return c.unify(span, name, expected, actual)
+	}
+	if union, ok := expected.(types.UnionType); ok {
+		return c.inject(span, name, union, actual)
 	}
 	if r, ok := expected.(types.Refined); ok {
 		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
@@ -813,7 +826,7 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 // A contravariant position — a function parameter, or an Effect requirement —
 // is not widened either: a refinement there is a guarantee the callee reads,
 // not one the caller may drop.
-func widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
+func (c *Checker) widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
 	switch x := t.(type) {
 	case types.Inline:
 		if variance == types.Covariant {
@@ -827,34 +840,28 @@ func widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
 			if i < len(x.Con.Params) {
 				declared = x.Con.Params[i].Variance
 			}
-			args[i] = widenInlineRefinements(arg, composeVariance(variance, declared))
+			args[i] = c.widenInlineRefinements(arg, composeVariance(variance, declared))
 		}
 		return types.Apply{Con: x.Con, Args: args}
 	case types.ApplyVar:
 		args := make([]types.Type, len(x.Args))
 		for i, arg := range x.Args {
-			args[i] = widenInlineRefinements(arg, variance)
+			args[i] = c.widenInlineRefinements(arg, variance)
 		}
 		return types.ApplyVar{Head: x.Head, Args: args}
 	case types.Func:
 		params := make([]types.Type, len(x.Parameters()))
 		for i, parameter := range x.Parameters() {
-			params[i] = widenInlineRefinements(parameter, flipVariance(variance))
+			params[i] = c.widenInlineRefinements(parameter, flipVariance(variance))
 		}
-		result := widenInlineRefinements(x.Result(), variance)
+		result := c.widenInlineRefinements(x.Result(), variance)
 		rebuild := types.NamedFunction(params, x.ParameterNames(), result)
 		if precondition := x.Precondition(); precondition != nil {
 			rebuild = rebuild.WithPrecondition(precondition.Params, precondition.Predicate)
 		}
 		return rebuild
-	case types.RecordType:
-		return types.Record(widenInlineRefinements(x.Row(), variance))
-	case types.RowExtend:
-		return types.Member(x.Label, widenInlineRefinements(x.Value(), variance), widenInlineRefinements(x.Tail(), variance))
-	case types.RowCase:
-		return types.Case(x.Label, widenInlineRefinements(x.Value(), variance), widenInlineRefinements(x.Tail(), variance))
 	}
-	return t
+	return c.rebuild(t, func(child types.Type) types.Type { return c.widenInlineRefinements(child, variance) })
 }
 
 // flipVariance returns the polarity of a position nested under a contravariant
@@ -923,10 +930,10 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 		return c.u.Resolve(left), true
 	}
 	if widenLeft {
-		left = widenInlineRefinements(left, types.Covariant)
+		left = c.widenInlineRefinements(left, types.Covariant)
 	}
 	if widenRight {
-		right = widenInlineRefinements(right, types.Covariant)
+		right = c.widenInlineRefinements(right, types.Covariant)
 	}
 	ok := c.unify(span, name, left, right)
 	return c.u.Resolve(left), ok
@@ -2517,6 +2524,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
 	c.collectDeclarations(file.Declarations[len(c.core):])
+	// An alias makes its parameters rigid inside the value unions it writes, so the
+	// unions are known before aliases are collected and bound after.
+	c.pendingUnions = map[string]syntax.Union{}
+	for _, u := range file.Unions {
+		if v, value := u.Result.(types.Var); value {
+			c.pendingUnions[v.Name] = u
+		}
+	}
 	for _, declaration := range file.Declarations {
 		if alias, ok := declaration.(*syntax.AliasDecl); ok {
 			c.collectAlias(alias)
@@ -2682,7 +2697,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
-			c.unionMembers[constructorID(app.Con)] = members
+			c.declareCases(constructorID(app.Con), members)
 		case *syntax.ErrorDecl:
 			fields := map[string]types.Type{}
 			for _, f := range d.Fields {
@@ -2698,7 +2713,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.identities[d.Name], repr: types.TaggedObject}
 			c.env[d.Name] = errType
-			c.unionMembers[c.identities[d.Name]] = []string{d.Name}
+			c.declareCases(c.identities[d.Name], []string{d.Name})
 		}
 	}
 	// S11 and the row portion of S12 are checked while their source declaration
@@ -2787,6 +2802,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
+		if v, value := u.Result.(types.Var); value {
+			c.bindValueUnion(v.Name)
+			continue
+		}
 		var names []string
 		var cases []types.Type
 		var tail types.Type = types.RowEmpty{}
@@ -2797,8 +2816,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			case types.Apply:
 				names = append(names, x.Con.Name)
 			case types.Var:
-				// A bare variable is a case when its other uses make it a plain
-				// type, and a row tail when they make it a row (design.md#one-row-variable-per-union).
+				// In a row slot, a bare variable is a case when its other uses make it
+				// a plain type, and a row tail when they make it a row
+				// (design.md#one-row-variable-per-union). valueUnion reads a * slot.
 				// An unconstrained variable (no other use) defaults to the tail.
 				switch c.u.KindOfVariable(x) {
 				case "*":
@@ -3134,7 +3154,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	}
 	c.env[name] = t
 	c.monomorphic[name] = containsMutableType(t)
-	c.schemes[name] = types.Qualified{Type: t, Predicates: constraints}
+	c.schemes[name] = types.Qualified{Type: t, Predicates: append(slices.Clip(constraints), c.distinctPredicates(t)...)}
 	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
 }
 
@@ -3730,7 +3750,7 @@ func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
 	t = c.expandAliases(t)
 	if err := c.u.DefaultKinds(t); err != nil {
-		c.report(span, "type", "S11: "+err.Error(), t, nil)
+		c.reportUnify(span, "type", "S11: "+err.Error(), t, nil, err)
 		return
 	}
 	c.validateTypeStructure(t, span)
@@ -3742,7 +3762,7 @@ func (c *Checker) validateTypeStructure(t types.Type, span syntax.Span) {
 
 func (c *Checker) validateImplementationType(t types.Type, span syntax.Span) {
 	if err := c.u.DefaultKinds(t); err != nil {
-		c.report(span, "type", "S11: "+err.Error(), t, nil)
+		c.reportUnify(span, "type", "S11: "+err.Error(), t, nil, err)
 		return
 	}
 	c.validateTypeStructureWithArity(t, span, true)
@@ -3805,8 +3825,10 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 	case types.Inline:
 		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
 		c.validatePredicateFieldAccess(x.Base, x.Binder, x.Predicate, span)
-	case types.RecordType:
-		c.validateTypeStructureWithArity(x.Row(), span, allowPartial)
+	case types.RecordType, types.UnionType:
+		for _, row := range typeChildren(x) {
+			c.validateTypeStructureWithArity(row, span, allowPartial)
+		}
 	case types.RowExtend:
 		entries, _ := flattenRecordType(x)
 		seen := map[string]bool{}
@@ -3881,42 +3903,9 @@ func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[strin
 	}
 	fields := make(map[string]types.Type, len(con.fields))
 	for name, field := range con.fields {
-		fields[name] = replaceTypeVars(field, replacements)
+		fields[name] = c.u.Substitute(field, replacements)
 	}
-	return replaceTypeVars(con.typ, replacements), fields
-}
-
-func replaceTypeVars(t types.Type, replacements map[string]types.Type) types.Type {
-	switch x := t.(type) {
-	case types.Var:
-		if replacement, ok := replacements[x.Name]; ok {
-			return replacement
-		}
-	case types.RowVar:
-		if replacement, ok := replacements[x.Name]; ok {
-			return replacement
-		}
-	case types.Apply:
-		args := make([]types.Type, len(x.Args))
-		for i, arg := range x.Args {
-			args[i] = replaceTypeVars(arg, replacements)
-		}
-		x.Args = args
-		return x
-	case types.Func:
-		return x.Map(func(part types.Type) types.Type { return replaceTypeVars(part, replacements) })
-	case types.RecordType:
-		return types.Record(replaceTypeVars(x.Row(), replacements))
-	case types.RowExtend:
-		return types.Member(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
-	case types.RowCase:
-		return types.Case(x.Label, replaceTypeVars(x.Value(), replacements), replaceTypeVars(x.Tail(), replacements))
-	case types.Refined:
-		return types.Refined{Name: x.Name, Base: replaceTypeVars(x.Base, replacements), Module: x.Module}
-	case types.Inline:
-		return types.Inline{Base: replaceTypeVars(x.Base, replacements), Binder: x.Binder, Predicate: x.Predicate}
-	}
-	return t
+	return c.u.Substitute(con.typ, replacements), fields
 }
 func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param) types.Type {
 	if v, ok := t.(types.Var); ok {
@@ -3936,26 +3925,7 @@ func (c *Checker) rigid(t types.Type, owner DeclarationID, params []types.Param)
 			}
 		}
 	}
-	switch x := t.(type) {
-	case types.Apply:
-		for i, a := range x.Args {
-			x.Args[i] = c.rigid(a, owner, params)
-		}
-		return x
-	case types.Func:
-		return x.Map(func(part types.Type) types.Type { return c.rigid(part, owner, params) })
-	case types.RecordType:
-		return types.Record(c.rigid(x.Row(), owner, params))
-	case types.RowExtend:
-		return types.Member(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
-	case types.RowCase:
-		return types.Case(x.Label, c.rigid(x.Value(), owner, params), c.rigid(x.Tail(), owner, params))
-	case types.Refined:
-		return types.Refined{Name: x.Name, Base: c.rigid(x.Base, owner, params), Module: x.Module}
-	case types.Inline:
-		return types.Inline{Base: c.rigid(x.Base, owner, params), Binder: x.Binder, Predicate: x.Predicate}
-	}
-	return t
+	return c.rebuild(t, func(child types.Type) types.Type { return c.rigid(child, owner, params) })
 }
 func containsVarText(name, p string) bool { return len(name) >= len(p) && name[len(name)-len(p):] == p }
 
@@ -4057,33 +4027,11 @@ func (c *Checker) markRowParams(t types.Type, params []types.Param, rows map[str
 
 // walkApplies visits every Apply in t, including inside function and row types.
 func walkApplies(t types.Type, visit func(types.Apply)) {
-	switch x := t.(type) {
-	case types.Apply:
-		for _, arg := range x.Args {
-			walkApplies(arg, visit)
-		}
+	for _, child := range typeChildren(t) {
+		walkApplies(child, visit)
+	}
+	if x, ok := t.(types.Apply); ok {
 		visit(x)
-	case types.ApplyVar:
-		for _, arg := range x.Args {
-			walkApplies(arg, visit)
-		}
-	case types.Func:
-		for _, part := range x.Parameters() {
-			walkApplies(part, visit)
-		}
-		walkApplies(x.Result(), visit)
-	case types.RecordType:
-		walkApplies(x.Row(), visit)
-	case types.RowExtend:
-		walkApplies(x.Value(), visit)
-		walkApplies(x.Tail(), visit)
-	case types.RowCase:
-		walkApplies(x.Value(), visit)
-		walkApplies(x.Tail(), visit)
-	case types.Refined:
-		walkApplies(x.Base, visit)
-	case types.Inline:
-		walkApplies(x.Base, visit)
 	}
 }
 
@@ -4219,16 +4167,14 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 	}
 }
 
-// headName is the label an err's error row takes for its argument's resolved
-// type: the type's own name, or a bare variable's binding name. Types without a
-// name (a primitive or record) keep "unknown", as syntax matching did before the
-// type-driven rule.
+// headName is the label a row case takes for its resolved type: its case label
+// (types.CaseLabel), or a bare variable's binding name. A type with neither (a
+// record or a function) is "unknown".
 func headName(t types.Type) string {
+	if label, ok := types.CaseLabel(t); ok {
+		return label
+	}
 	switch t := t.(type) {
-	case types.Apply:
-		return t.Con.Name
-	case types.Refined:
-		return t.Name
 	case types.Var:
 		if separator := strings.LastIndexByte(t.Name, '/'); separator >= 0 {
 			return t.Name[separator+1:]
@@ -4689,6 +4635,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if t, ok := c.env[n.Text]; ok {
 			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
 				instance := c.u.InstantiateQualified(scheme)
+				instance.Predicates = withoutDistinct(instance.Predicates)
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
 				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
@@ -4966,7 +4913,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					}
 					predicates := []types.Predicate{{Module: c.identities[qualifier.Text].Module, Protocol: protocol.declaration.Name, Args: arguments}}
 					predicates = append(predicates, protocol.constraints[method.Name]...)
-					qualified := types.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
+					qualified := c.u.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
 					instance := c.u.InstantiateQualified(qualified)
 					c.activePredicates = append(c.activePredicates, instance.Predicates...)
 					return &Select{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Field: method.Name, Protocol: protocol.declaration.Name}
@@ -5162,12 +5109,25 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		return c.inferIf(n, local, proofExpected(expected))
 	case *syntax.Array:
 		var element types.Type = c.freshType()
+		// An expected union element type is check mode: each element injects
+		// into it (design.md#union-joins), where siblings alone would refuse.
+		expectedUnion, injecting := types.UnionType{}, false
+		if expected != nil {
+			if want, ok := types.ArrayElement(c.u.Resolve(expected)); ok {
+				expectedUnion, injecting = want.(types.UnionType)
+			}
+		}
+		if injecting {
+			element = expectedUnion
+		}
 		values := make([]ArrayElement, 0, len(n.Elements))
 		for _, item := range n.Elements {
 			value := c.infer(item.Value, local, nil)
 			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
 			if item.Spread {
 				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
+			} else if injecting {
+				c.inject(item.Value.Info().Span, "array element", expectedUnion, value.Info().Type)
 			} else {
 				// Elements are siblings with no direction between them: each
 				// one joins the accumulated element type (design.md#refined-types-are-nominal).
@@ -6366,13 +6326,13 @@ func filterRow(row types.Type, handled map[string]bool) types.Type {
 
 func (c *Checker) closeEffects(span syntax.Span, name string, t types.Type) {
 	if err := c.u.CloseEffectRows(t); err != nil {
-		c.report(span, name, err.Error(), t, nil)
+		c.reportUnify(span, name, err.Error(), t, nil, err)
 	}
 }
 
 func (c *Checker) simplifyEffects(span syntax.Span, name string, t types.Type, constraints []types.Predicate) {
 	if err := c.u.SimplifyEffectRows(t, constraints); err != nil {
-		c.report(span, name, err.Error(), t, nil)
+		c.reportUnify(span, name, err.Error(), t, nil, err)
 	}
 }
 

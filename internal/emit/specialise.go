@@ -13,7 +13,7 @@ import (
 // module. Discovery follows the bodies that will be emitted, so recursive and
 // transitive uses see the same substitutions as their callers.
 func specialiseOperators(program *checker.Program) *checker.Program {
-	s := &operatorSpecialiser{functions: map[string]*specialisedFunction{}}
+	s := &operatorSpecialiser{functions: map[string]*specialisedFunction{}, u: types.New(types.Checked)}
 	for _, bind := range program.Bindings {
 		if bind.Imported || bind.Value == nil || len(bind.Dictionaries) == 0 {
 			continue
@@ -96,13 +96,13 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 			copy.Public = false
 			copy.Value = s.rewrite(bind.Value, bind.Dictionaries, v.choices)
 			replacements := operatorTypeSubstitutions(bind.Dictionaries, v.choices)
-			copy.Type = types.Substitute(bind.Type, replacements)
+			copy.Type = s.u.Substitute(bind.Type, replacements)
 			copy.Dictionaries = nil
 			for i, pred := range bind.Dictionaries {
 				if v.choices[i] == nil {
 					pred.Args = append([]types.Type(nil), pred.Args...)
 					for j := range pred.Args {
-						pred.Args[j] = types.Substitute(pred.Args[j], replacements)
+						pred.Args[j] = s.u.Substitute(pred.Args[j], replacements)
 					}
 					copy.Dictionaries = append(copy.Dictionaries, pred)
 				}
@@ -158,6 +158,8 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 type operatorSpecialiser struct {
 	functions map[string]*specialisedFunction
 	pending   []operatorRequest
+	// u substitutes into checked types, so it registers no Distinct constraint.
+	u *types.Unifier
 }
 type specialisedFunction struct {
 	binding  checker.Binding
@@ -210,7 +212,7 @@ func (s *operatorSpecialiser) rewrite(x checker.Expr, predicates []types.Predica
 	env.rewrite = func(x checker.Expr, scope *renameEnv) checker.Expr {
 		info := x.Info()
 		if len(replacements) > 0 {
-			qualified := types.SubstituteQualified(types.Qualified{Type: info.Type, Predicates: info.Predicates}, replacements)
+			qualified := s.u.SubstituteQualified(types.Qualified{Type: info.Type, Predicates: info.Predicates}, replacements)
 			info.Type, info.Predicates = qualified.Type, qualified.Predicates
 		}
 		info.Dictionaries = substituteOperatorArguments(info.Dictionaries, choices)

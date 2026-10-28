@@ -41,6 +41,15 @@ type Unifier struct {
 	// supply counts the fresh names handed out. It never rewinds, so a name is
 	// never handed out twice even when a failed unification put one back.
 	supply int
+	// cases is the run-time tests of each declared type (cases.go).
+	cases map[declaredType][]string
+	// constraints is the row of every union made so far, by constraint id; watching
+	// is the constraints suspended on each variable; failed is the constraints
+	// already reported; checked turns registration off (cases.go).
+	constraints []Type
+	watching    map[string][]int
+	failed      map[int]bool
+	checked     bool
 }
 
 // A variable is one metavariable being solved for, or a skolem. row says whether
@@ -70,13 +79,21 @@ func (v *variable) typ() Type {
 	return Var{Name: v.name, Level: v.level}
 }
 
-// New makes an unifier whose fresh variables start at level 0.
-func New() *Unifier {
+// New makes an unifier whose fresh variables start at level 0. Each option
+// adjusts it. A program has one unifier that checks it, the checker's own, made
+// with no option: it alone knows the run-time tests of the program's declared
+// types, so it alone can check Distinct. Every other unifier works on types that
+// unifier already checked (the emitter's specialiser, a scratch match of
+// protocol implementations) and is made with Checked.
+func New(options ...func(*Unifier)) *Unifier {
 	u := &Unifier{
 		vars: map[string]*variable{},
 		seen: map[pairKey]bool{},
 	}
 	u.kinds = newKindSolver(u.record, u.mismatch)
+	for _, option := range options {
+		option(u)
+	}
 	return u
 }
 
@@ -197,7 +214,7 @@ func (u *Unifier) Resolve(t Type) Type {
 func (u *Unifier) Instantiate(t Type) Type {
 	t = u.Resolve(t)
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}, polarity: 1}
+	m := typeMapper{nodes: map[any]Type{}, polarity: 1, register: u}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
@@ -212,9 +229,10 @@ func (u *Unifier) Instantiate(t Type) Type {
 }
 
 // Substitute replaces variables by identity in a type graph while preserving
-// shared subterms. Replacement values are not recursively rewritten.
-func Substitute(t Type, replacements map[string]Type) Type {
-	m := typeMapper{nodes: map[any]Type{}}
+// shared subterms. Replacement values are not recursively rewritten. Each union
+// the copy makes registers its Distinct constraint (CopiedUnion).
+func (u *Unifier) Substitute(t Type, replacements map[string]Type) Type {
+	m := typeMapper{nodes: map[any]Type{}, register: u}
 	m.variable = func(v Type) Type {
 		name, _, _, _, ok := variableName(v)
 		if ok {
@@ -229,12 +247,12 @@ func Substitute(t Type, replacements map[string]Type) Type {
 
 // SubstituteQualified applies one substitution to the value and every
 // predicate, preserving the relationship between their shared variables.
-func SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualified {
-	out := Qualified{Type: Substitute(scheme.Type, replacements), Predicates: make([]Predicate, len(scheme.Predicates))}
+func (u *Unifier) SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualified {
+	out := Qualified{Type: u.Substitute(scheme.Type, replacements), Predicates: make([]Predicate, len(scheme.Predicates))}
 	for i, predicate := range scheme.Predicates {
 		args := make([]Type, len(predicate.Args))
 		for j, argument := range predicate.Args {
-			args[j] = Substitute(argument, replacements)
+			args[j] = u.Substitute(argument, replacements)
 		}
 		out.Predicates[i] = Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 	}
@@ -247,7 +265,7 @@ func SubstituteQualified(scheme Qualified, replacements map[string]Type) Qualifi
 // (design.md#effect-rows-open-at-each-use).
 func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}, polarity: 1}
+	m := typeMapper{nodes: map[any]Type{}, polarity: 1, register: u}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
@@ -449,6 +467,10 @@ type typeMapper struct {
 	// under an invariant constructor argument. Instantiation opens Effect rows
 	// only at positive polarity (design.md#effect-rows-open-at-each-use).
 	polarity int
+	// register is the unifier a copy belongs to: each union the copy makes
+	// registers its Distinct constraint there. Resolve leaves it nil, because
+	// following bindings makes no new union.
+	register *Unifier
 }
 
 // scopedKey is a node's memo key within one set of bound names and one polarity:
@@ -575,6 +597,19 @@ func (m *typeMapper) mapType(t Type) Type {
 		}
 		m.polarity = saved
 		return out
+	case UnionType:
+		saved := m.polarity
+		m.polarity = polarizedChildren(node, saved)[0].polarity
+		row := m.mapType(node.Row())
+		m.polarity = saved
+		result := unionOf(row)
+		if _, copied := result.(UnionType); copied && m.register != nil {
+			m.register.CopiedUnion(row)
+		}
+		if key != nil {
+			m.nodes[key] = result
+		}
+		return result
 	case RowExtend:
 		out := RowExtend{Label: node.Label, Variance: node.Variance, parts: make([]Type, len(node.parts))}
 		if key != nil {
@@ -657,6 +692,8 @@ func polarizedChildren(t Type, polarity int) []polarizedChild {
 		}
 		return out
 	case RecordType:
+		return []polarizedChild{{node.Row(), polarity}}
+	case UnionType:
 		return []polarizedChild{{node.Row(), polarity}}
 	case RowExtend:
 		return []polarizedChild{
@@ -1050,6 +1087,8 @@ func typeChildren(t Type) []Type {
 	case Func:
 		return node.parts
 	case RecordType:
+		return node.parts
+	case UnionType:
 		return node.parts
 	case RowExtend:
 		return node.parts

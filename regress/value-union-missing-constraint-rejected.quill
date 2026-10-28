@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: value-union-missing-constraint-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing constraint P<a,(A | B)>
+-- feature: value-unions
+-- role: must-reject
+-- note: the missing-constraint diagnostic matches implementations on a unifier made with types.Checked, which registers no Distinct, so copying the valid union (A | B) there does not fail (design.md#value-unions).
+error A { why: string }
+error B { code: int }
+protocol P<a,b> { use: (a,b) -> int }
+implement P<int,int> { use = (a,b) -> a }
+f : (a, (A | B)) -> int = (n,v) -> P.use(n,v)
+main : Effect<{}, never, unit> = ok(())

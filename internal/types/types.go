@@ -146,6 +146,16 @@ func (RecordType) isType()       {}
 func Record(row Type) RecordType { return RecordType{parts: []Type{row}} }
 func (r RecordType) Row() Type   { return typePart(r.parts, 0) }
 
+// UnionType is a value of one case of a case row (design.md#value-unions). It has
+// kind *, and its row holds RowCase members, as an Effect's E does: a value drawn
+// from E has type Union(E). A closed union of one case resolves to that case.
+// Only the unifier makes one (Unifier.Union, and the copies it makes), so every
+// union registers its Distinct constraint (cases.go).
+type UnionType struct{ parts []Type }
+
+func (UnionType) isType()     {}
+func (u UnionType) Row() Type { return typePart(u.parts, 0) }
+
 // Case builds a union row member: a label, the type the case stands for, and the
 // rest of the row.
 func Case(label string, value, tail Type) RowCase {
@@ -413,22 +423,6 @@ type Entry struct {
 	Label    string
 	Type     Type
 	Variance Variance
-}
-
-// Union builds a closed row of cases from their names, each case standing for
-// the named type. No cases is the empty row, which is `never`.
-//
-// A case that has a shape of its own belongs in a record row instead, where the
-// label and the type are printed together and neither is lost.
-func Union(cases ...string) Type {
-	if len(cases) == 0 {
-		return RowEmpty{}
-	}
-	row := Type(RowEmpty{})
-	for i := len(cases) - 1; i >= 0; i-- {
-		row = Case(cases[i], Apply{Con: NewCon(cases[i])}, row)
-	}
-	return row
 }
 
 // Row builds a closed row of labelled members. No members is the empty row,
@@ -718,35 +712,10 @@ func containsType(t Type, match func(Type) bool, seen map[any]bool) bool {
 	if match(t) {
 		return true
 	}
-	switch t := t.(type) {
-	case Apply:
-		for _, arg := range t.Args {
-			if containsType(arg, match, seen) {
-				return true
-			}
+	for _, child := range typeChildren(t) {
+		if containsType(child, match, seen) {
+			return true
 		}
-	case ApplyVar:
-		for _, arg := range t.Args {
-			if containsType(arg, match, seen) {
-				return true
-			}
-		}
-	case Func:
-		for _, part := range t.parts {
-			if containsType(part, match, seen) {
-				return true
-			}
-		}
-	case RecordType:
-		return containsType(t.Row(), match, seen)
-	case RowExtend:
-		return containsType(t.Value(), match, seen) || containsType(t.Tail(), match, seen)
-	case RowCase:
-		return containsType(t.Value(), match, seen) || containsType(t.Tail(), match, seen)
-	case Refined:
-		return containsType(t.Base, match, seen)
-	case Inline:
-		return containsType(t.Base, match, seen)
 	}
 	return false
 }
@@ -770,31 +739,14 @@ func hasFreeVariable(t Type, seen map[any]bool) bool {
 		}
 		seen[key] = true
 	}
-	switch t := t.(type) {
+	switch t.(type) {
 	case Var, RowVar, ApplyVar:
 		return true
-	case Apply:
-		for _, arg := range t.Args {
-			if hasFreeVariable(arg, seen) {
-				return true
-			}
+	}
+	for _, child := range typeChildren(t) {
+		if hasFreeVariable(child, seen) {
+			return true
 		}
-	case Func:
-		for _, part := range t.parts {
-			if hasFreeVariable(part, seen) {
-				return true
-			}
-		}
-	case RecordType:
-		return hasFreeVariable(t.Row(), seen)
-	case RowExtend:
-		return hasFreeVariable(t.Value(), seen) || hasFreeVariable(t.Tail(), seen)
-	case RowCase:
-		return hasFreeVariable(t.Value(), seen) || hasFreeVariable(t.Tail(), seen)
-	case Refined:
-		return hasFreeVariable(t.Base, seen)
-	case Inline:
-		return hasFreeVariable(t.Base, seen)
 	}
 	return false
 }
@@ -842,6 +794,9 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 		return ok && sameRow(a, o, seen)
 	case RecordType:
 		o, ok := b.(RecordType)
+		return ok && equal(a.Row(), o.Row(), seen)
+	case UnionType:
+		o, ok := b.(UnionType)
 		return ok && equal(a.Row(), o.Row(), seen)
 	case Apply:
 		o, ok := b.(Apply)
@@ -980,6 +935,8 @@ func nodeKey(t Type) any {
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts), names: sliceKey(t.names), precondition: t.precondition}
 	case RecordType:
 		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}
+	case UnionType:
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 7, length: len(t.parts)}
 	case Apply:
 		if len(t.Args) != 0 {
 			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), module: t.Con.Module, label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
@@ -1147,3 +1104,30 @@ const (
 	StringLiteral
 	PlainObject
 )
+
+// unionOf is Union(row) with the singleton rule applied: a closed row of one case
+// is a value of that case, so Union((B)) is B (design.md#value-unions).
+func unionOf(row Type) Type {
+	if only, ok := row.(RowCase); ok {
+		if _, closed := only.Tail().(RowEmpty); closed {
+			return only.Value()
+		}
+	}
+	return UnionType{parts: []Type{row}}
+}
+
+// CaseLabel is the label a type takes as a case of a union row: the name its
+// run-time test reads. An error or a tagged type is named by its declaration, a
+// primitive by its own name, and Array by name. A function or a record has no
+// run-time test, so it has no label.
+func CaseLabel(t Type) (string, bool) {
+	switch t := t.(type) {
+	case Apply:
+		return t.Con.Name, true
+	case Primitive:
+		return Print(t), true
+	case Refined:
+		return t.Name, true
+	}
+	return "", false
+}

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: value-union-one-constructor-error-lift-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Point has one constructor, so its values carry no tag
+-- feature: value-unions
+-- role: must-reject
+-- note: an error row admits a case with no tag, but lifting it into a value union registers Distinct, which refuses it (design.md#value-unions).
+type Point = { x: int }
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+x = lift(err(Point { x: 1 }))
+main : Effect<{}, never, unit> = ok(())

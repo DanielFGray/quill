@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: value-union-one-constructor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Point has one constructor, so its values carry no tag
+-- feature: value-unions
+-- role: must-reject
+-- note: a one-constructor type is a plain object with no _tag, so a union cannot test which case a value is (design.md#value-unions).
+type Point = MkPoint { x: int }
+type Rect = MkRect { w: int }
+f : (Point | Rect) -> string = v -> "s"
+main : Effect<{}, never, unit> = ok(())

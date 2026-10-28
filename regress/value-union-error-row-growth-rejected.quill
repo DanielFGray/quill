@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: value-union-error-row-growth-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: are both a string at run time, so no test tells them apart
+-- feature: value-unions
+-- role: must-reject
+-- note: a union tail shared with an Effect's error row grows when the error row unifies; the bind of the tail wakes the union's Distinct constraint, which refuses the colliding case (design.md#value-unions).
+type Color = Red | Green
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+boom = err(Red)
+x = lift(boom)
+main : Effect<{}, never, unit> = ok(())

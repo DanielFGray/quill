@@ -70,6 +70,6 @@ func (c *Checker) finishRecursiveConstraints(group []int, declarations []syntax.
 	}
 	for _, index := range group {
 		bind := checked[index]
-		c.schemes[bind.Name] = types.Qualified{Type: c.u.Resolve(bind.Type), Predicates: bind.Dictionaries}
+		c.schemes[bind.Name] = types.Qualified{Type: c.u.Resolve(bind.Type), Predicates: append(slices.Clip(bind.Dictionaries), c.distinctPredicates(bind.Type)...)}
 	}
 }

@@ -68,16 +68,16 @@ func TestUnifyRequirementsMismatchRollsBackTheErrorRow(t *testing.T) {
 	result := Var{Name: "a"}
 
 	left := effect(result, errorRow, rec(member("io", named("Io"))))
-	right := effect(Int, Union("ParseError"), rec(member("net", named("Net"))))
+	right := effect(Int, CaseRow("ParseError"), rec(member("net", named("Net"))))
 
 	// A control first: on its own, the same pair of error rows does bind, so a
 	// rollback that left the binding behind would show up as a false pass here.
 	control := New()
 	bound := RowVar{Name: "e"}
-	if err := control.Unify(effect(Int, bound, RowEmpty{}), effect(Int, Union("ParseError"), RowEmpty{})); err != nil {
+	if err := control.Unify(effect(Int, bound, RowEmpty{}), effect(Int, CaseRow("ParseError"), RowEmpty{})); err != nil {
 		t.Fatalf("the error row alone did not unify: %v", err)
 	}
-	if got := control.Resolve(bound); !Equal(got, Union("ParseError")) {
+	if got := control.Resolve(bound); !Equal(got, CaseRow("ParseError")) {
 		t.Fatalf("the error row alone resolved to %s, want (ParseError)", Print(got))
 	}
 
@@ -106,12 +106,12 @@ func TestUnifyEffectMismatchRollsBackEveryBinding(t *testing.T) {
 	}{
 		{
 			name:     "the error row does not unify",
-			right:    effect(Int, Union("IOError"), rec(member("io", named("Io")))),
+			right:    effect(Int, CaseRow("IOError"), rec(member("io", named("Io")))),
 			position: "E",
 		},
 		{
 			name:     "the requirements row does not unify",
-			right:    effect(Int, Union("ParseError"), rec(member("net", named("Net")))),
+			right:    effect(Int, CaseRow("ParseError"), rec(member("net", named("Net")))),
 			position: "R",
 		},
 	}
@@ -120,7 +120,7 @@ func TestUnifyEffectMismatchRollsBackEveryBinding(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			u := New()
 			result := Var{Name: "a"}
-			left := effect(result, Union("ParseError"), rec(member("io", named("Io"))))
+			left := effect(result, CaseRow("ParseError"), rec(member("io", named("Io"))))
 
 			err := u.Unify(left, c.right)
 			if err == nil {
@@ -223,10 +223,10 @@ func TestUnifyConcreteTypes(t *testing.T) {
 func TestUnifyEffectsThatAgree(t *testing.T) {
 	u := New()
 	left := effect(Int,
-		Union("ParseError", "NoSuchFile"),
+		CaseRow("ParseError", "NoSuchFile"),
 		rec(member("io", named("Io")), member("log", named("Log"))))
 	right := effect(Int,
-		Union("NoSuchFile", "ParseError"),
+		CaseRow("NoSuchFile", "ParseError"),
 		rec(member("log", named("Log")), member("io", named("Io"))))
 
 	if err := u.Unify(left, right); err != nil {
@@ -350,7 +350,7 @@ func TestUnifyRowVariableWithConcreteRow(t *testing.T) {
 	}{
 		{"one member", rec(member("io", named("Io"))), rec(member("io", named("Io")))},
 		{"the empty row", RowEmpty{}, RowEmpty{}},
-		{"a union row", Union("ParseError"), Union("ParseError")},
+		{"a union row", CaseRow("ParseError"), CaseRow("ParseError")},
 		{
 			"two members",
 			rec(member("io", named("Io")), member("log", named("Log"))),
@@ -546,24 +546,24 @@ func TestRowInsideABoundApplication(t *testing.T) {
 	u := New()
 	whole := Var{Name: "t"}
 
-	if err := u.Unify(whole, effect(Int, Union("ParseError"), RowVar{Name: "r"})); err != nil {
+	if err := u.Unify(whole, effect(Int, CaseRow("ParseError"), RowVar{Name: "r"})); err != nil {
 		t.Fatalf("Unify(?t, Effect<r, (ParseError), int>) = %v", err)
 	}
 
 	// Forcing the row inside the application must work, and must reach the
 	// variable the application was bound to. The other two arguments are the same
 	// on both sides, so the row is the only thing under test.
-	if err := u.Unify(whole, effect(Int, Union("ParseError"), rec(member("io", named("Io"))))); err != nil {
+	if err := u.Unify(whole, effect(Int, CaseRow("ParseError"), rec(member("io", named("Io"))))); err != nil {
 		t.Fatalf("unifying the row inside a bound application = %v", err)
 	}
-	want := effect(Int, Union("ParseError"), rec(member("io", named("Io"))))
+	want := effect(Int, CaseRow("ParseError"), rec(member("io", named("Io"))))
 	if got := u.Resolve(whole); !Equal(got, want) {
 		t.Errorf("Resolve(?t) = %s, want %s", Print(got), Print(want))
 	}
 
 	// A row that cannot take what it is given must still be refused, and the
 	// refusal must not take back the bindings made before it.
-	if err := u.Unify(whole, effect(Int, Union("ParseError"), rec(member("net", named("Net"))))); err == nil {
+	if err := u.Unify(whole, effect(Int, CaseRow("ParseError"), rec(member("net", named("Net"))))); err == nil {
 		t.Fatal("forcing a row inside a bound application succeeded against a row that cannot unify")
 	}
 	if got := u.Resolve(whole); !Equal(got, want) {
@@ -897,7 +897,7 @@ func TestLacksRollbackWithTwoRows(t *testing.T) {
 	if err := u.Unify(left, right); err == nil {
 		t.Fatal("different requirements rows unified")
 	}
-	if err := u.Unify(e, Union("ParseError")); err != nil {
+	if err := u.Unify(e, CaseRow("ParseError")); err != nil {
 		t.Fatalf("an E constraint survived the R mismatch: %v", err)
 	}
 }
@@ -958,10 +958,10 @@ func TestFreshRowTailsCannotCaptureTheOtherEffectArgument(t *testing.T) {
 	if err := u.Unify(left, right); err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Unify(e, Union("Other", "Third")); err != nil {
+	if err := u.Unify(e, CaseRow("Other", "Third")); err != nil {
 		t.Fatalf("a fresh E tail captured the independent R variable: %v", err)
 	}
-	if !Equal(u.Resolve(r), RowEmpty{}) || !Equal(u.Resolve(e), Union("Other", "Third")) {
+	if !Equal(u.Resolve(r), RowEmpty{}) || !Equal(u.Resolve(e), CaseRow("Other", "Third")) {
 		t.Fatal("the two Effect rows did not retain independent substitutions")
 	}
 }

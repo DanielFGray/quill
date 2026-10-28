@@ -18,20 +18,20 @@ func (c *Checker) localizeImportedExport(ex export) (types.Type, types.Qualified
 	}
 	typ := ex.typ
 	if typ != nil {
-		typ = types.Substitute(typ, replacements)
+		typ = c.u.Substitute(typ, replacements)
 	}
 	qualified := ex.qualified
 	if qualified.Type != nil || len(qualified.Predicates) > 0 {
-		qualified = types.SubstituteQualified(qualified, replacements)
+		qualified = c.u.SubstituteQualified(qualified, replacements)
 	}
 	var ctor *constructor
 	if ex.ctor != nil {
 		localized := *ex.ctor
-		localized.typ = types.Substitute(ex.ctor.typ, replacements)
+		localized.typ = c.u.Substitute(ex.ctor.typ, replacements)
 		if len(ex.ctor.fields) > 0 {
 			fields := make(map[string]types.Type, len(ex.ctor.fields))
 			for label, field := range ex.ctor.fields {
-				fields[label] = types.Substitute(field, replacements)
+				fields[label] = c.u.Substitute(field, replacements)
 			}
 			localized.fields = fields
 		}

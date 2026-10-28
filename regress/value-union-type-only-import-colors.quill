@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-union-type-only-import-colors
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the module the type-only import cases read: an all-nullary type and a function over a union with it.
+pub type Color = Red | Green
+pub keep : (Color | e) -> (Color | e) = v -> v

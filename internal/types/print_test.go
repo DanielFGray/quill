@@ -31,7 +31,7 @@ func TestPrint(t *testing.T) {
 		{"empty record row is never", Row(), "never"},
 		{"empty record type", Record(Row()), "{}"},
 		{"open record without explicit fields", Record(rowVar("r")), "{ | r }"},
-		{"empty union is never", Union(), "never"},
+		{"empty union is never", CaseRow(), "never"},
 		{"row variable", rowVar("r"), "r"},
 
 		{
@@ -46,7 +46,7 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"union row prints its cases in label order",
-			Union("ParseError", "NoSuchFile"),
+			CaseRow("ParseError", "NoSuchFile"),
 			"(NoSuchFile | ParseError)",
 		},
 		{
@@ -67,12 +67,12 @@ func TestPrint(t *testing.T) {
 		},
 		{
 			"union type argument prints bare",
-			EffectOf(Record(RowEmpty{}), Union("B", "A"), Int),
+			EffectOf(Record(RowEmpty{}), CaseRow("B", "A"), Int),
 			"Effect<{}, A | B, int>",
 		},
 		{
 			"one-tag row in a type argument prints bare",
-			EffectOf(Record(RowEmpty{}), Union("A"), Int),
+			EffectOf(Record(RowEmpty{}), CaseRow("A"), Int),
 			"Effect<{}, A, int>",
 		},
 		{
@@ -87,7 +87,7 @@ func TestPrint(t *testing.T) {
 		{"parameter list prints in parentheses", Function([]Type{Int, String}, Bool), "(int, string) -> bool"},
 		{
 			"union parameter is one parameter",
-			Function([]Type{Union("Stop", "Go")}, named("C")),
+			Function([]Type{CaseRow("Stop", "Go")}, named("C")),
 			"(Go | Stop) -> C",
 		},
 		{

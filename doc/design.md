@@ -336,7 +336,9 @@ handles the first form and `main` reports the second unhandled. Whether E should
 a set, as R is, is an open decision. What scoped labels still buy is the handler rule: a handler
 removes ONE occurrence, so a handler that re-raises the tag it caught
 type-checks — the caught occurrence is gone and the re-raised one stands in its
-place. The printer shows E as a set. R keeps its [lacks-set](#r-lacks-set): E
+place. The printer shows E as a set. A case row carries no lacks: E admits any case,
+and whether a value union can tell its cases apart is the Distinct predicate on the union,
+not a constraint on its row ([#value-unions](#value-unions)). R keeps its [lacks-set](#r-lacks-set): E
 records what may go wrong, and R is a set of handles on the world. When do-block composition
 first became unification of open rows (before composition merged a label), 377 corpus
 bindings gave 326 E and R rows identical to the previous rule, 39 that differed only in
@@ -399,23 +401,32 @@ so the union of two open rows is not a row. This follows from [R holds each labe
 once](#r-lacks-set) and the row model it cites. The useful form is named cases plus one
 tail: `(ParseError | f)`.
 
-A bare variable in a union is read by its kind: a variable whose other uses make it a
-row is the tail, and one whose other uses make it a plain type is a case, named by its
-binding. This is what lets [the proof `ensure`](#proof-values) write
+A bare variable in a union is read by its kind. A variable whose other uses make it a
+row is the tail. In a row slot, a variable whose other uses make it a plain type is a
+case, named by its binding. This is what lets [the proof `ensure`](#proof-values) write
 `(check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>` — `e` is the
-tail and `f` is one more case.
+tail and `f` is one more case. In a `*` slot, a plain type variable is refused as a case:
+a [value union](#value-unions) case needs a run-time test, and a variable stands for any
+type, so no test can tell it from the other cases. An error row needs no such test,
+because E carries no Distinct: `err` raises any value, and E keeps scoped labels.
+So in a `*` slot a bare variable is the tail or an error, and an alias reads it as the
+tail: `alias U<e> = (int | e)` makes `e` a row parameter, and `U<e>` expands to
+`(int | e)` with the argument as its tail.
 
 <a id="value-unions"></a>
 
 ### A value union is a value of one case of a case row
 
-**Accepted, not built** (ts-dfb16f). Each slice is a prog task that cites ts-dfb16f.
-
 A value union is one type form: `Union(ρ)`, "a value of one case of the case row ρ".
 It has kind `*`. ρ is the same `RowCase` row an Effect's E slot holds, so the error row
 and the value union are one concept: E holds the row, and a value drawn from E has type
-`Union(E)`. A case's label is the identity of its type, `(Module, Name)`
-(`types.Con`), and its entry is that type. A union is written as it is now, and the
+`Union(E)`. A case's label is its type's name: a declared type's bare name, or `int`,
+`string`, `bool`, `float`, `Array`. Its entry is the type, and the identity `(Module,
+Name)` is the entry's `types.Con`; two different types under one label do not unify.
+How the run time tells cases apart is a separate fact, the case's *tests*: `typeof` for a
+primitive, `Array.isArray` for `Array`, the `_tag` of each constructor for a tagged type
+(an error's one tag, or every constructor's tag of a multi-constructor type), and
+"is a string" for an all-nullary type, whose values are strings. A union is written as it is now, and the
 slot's kind chooses the meaning, as [#singleton-error-row-syntax](#singleton-error-row-syntax)
 already chooses it: `(A | B)` or bare `A | B` in a `*` slot is `Union((A | B))`; in a row
 slot it is the row. A closed union of one case is that case: `Union((B))` is `B`. The
@@ -431,15 +442,64 @@ everywhere ([#speed-and-size-first](#speed-and-size-first)). From [#flat-data](#
 | `error` declaration | `_tag === "Name"` | yes |
 | `string`, `bool` | `typeof` | yes |
 | `int` or `float` | `typeof === "number"` | one of the two per union; `int \| float` is refused |
-| `Array<a>` | `Array.isArray` | yes; two `Array` cases share a label and merge |
+| `Array<a>` | `Array.isArray` | one per union: two `Array` cases share one test, so `Array<int> \| Array<string>` is refused and is written `Array<int \| string>` |
 | a `type` with two or more constructors that carry `_tag` | `_tag` in its constructor set | when no other case shares a constructor name |
 | an all-nullary `type` | its values are strings | not beside `string` or another all-nullary type |
 | a one-constructor `type`, a record, a function, `Unknown` | none | no: the diagnostic says the type has no tag at run time and asks for an `error` or a tagged type |
 
-`_tag` is the bare declaration name, while identity is `(Module, Name)`. Two cases whose
-`_tag` strings are equal (`a.B` and `b.B`) are refused in one union for the same reason.
-The admissibility check runs where a row becomes `Union(ρ)` and again whenever a
-flexible tail is bound, so a union never holds two cases that one test cannot tell apart.
+Two cases are admissible together when no test is shared between them; two cases
+whose `_tag` strings are equal (`a.B` and `b.B`) share one. The check is a qualifier, as
+in Jones's qualified types ([A theory of qualified types](https://web.cecs.pdx.edu/~mpj/pubs/esop92.html),
+ESOP 1992): every `Union(ρ)` implies the compiler-owned predicate `Distinct(ρ)`. It holds
+when every case of ρ has a test (`internal/types/cases.go`) and two entries share a test
+only when they are the same label at equal types. The predicate is on the union, not on
+the row: E shares rows with unions, admits any case, and keeps
+[scoped labels](#e-scoped-labels), so an E row carries no Distinct. Nobody writes it, and
+the printer never shows it (`internal/types/cases.go`).
+
+- **Who owns it.** The unifier (`internal/types/cases.go`). A union is made only by
+  `Unifier.Union`, or by a copy the unifier makes (instantiation, substitution, a
+  rebuild of a type), and each union registers its Distinct constraint there. A
+  constraint is suspended on the variables of its row, and each bind of one of those
+  variables wakes it, as attributed variables wake their goals in constraint logic
+  programming ([Holzbaur, Metastructures vs. attributed variables in the context of
+  extensible unification](https://doi.org/10.1007/3-540-55844-6_141), PLILP 1992) and as
+  OutsideIn(X) keeps a wanted constraint until its variables are known
+  ([Vytiniotis et al., OutsideIn(X)](https://doi.org/10.1017/S0956796811000098), JFP 2011).
+  A woken constraint that fails makes the unification fail, so the refusal points at the
+  expression whose unification brought the case: an injection, an argument, a write to a
+  cell, a member of a recursion group. A union written with cases that already fail is
+  refused where it is written, and the checker replaces it with a fresh type, so every
+  union that exists has passed Distinct and a copy of one cannot fail. Each constraint
+  reports its own fault, so two faults on one line are two diagnostics. A refused
+  constraint is marked failed when the checker reports it (`Unifier.Reported`), and a
+  later bind does not wake it, so one fault is reported once. The mark follows the
+  report, not the failed unification: a unification the checker tries and drops
+  reports nothing. Registrations, suspensions and failed
+  marks are on the unifier's trail, so an aborted transaction undoes them. Every
+  error from the unifier becomes a diagnostic through one checker function
+  (`reportUnify`), which marks the constraint.
+- **Where it is stored.** When a declaration is solved, each constraint still open over a
+  variable of the declaration's type, and stated by no union in that type, is kept in its
+  scheme as a Distinct predicate, beside
+  its protocol predicates, as Jones's qualified schemes keep theirs. The type alone cannot
+  rebuild it: in `bad = v -> let u = lift(err(v)) in 1` the union is local and only its
+  case `v` reaches the type. Instantiating the scheme copies each stored union, and the
+  copy registers the constraint over the caller's variables. The scheme travels with an
+  export, so a caller in another module is checked the same way. A constraint over
+  variables of the environment (a cell's content, a recursion group not yet generalised)
+  is not dropped: it stays suspended on those variables, and a later bind wakes it.
+- **One checking unifier.** Only the checker's own unifier knows the run-time tests of
+  the program's types, so only it checks Distinct. Every other unifier (the emitter's
+  specialiser, a scratch match of protocol implementations) works on checked types and
+  is made with the `Checked` option, which registers nothing.
+- **No evidence.** Gather is stored the same way, but Gather has a dictionary
+  (`GatherRecordDictionary`). Distinct has none: instantiation registers its union again,
+  so it never enters a dictionary list and costs no parameter in the emitted JavaScript.
+
+An error row shared with a union's tail grows the union: the bind of the tail wakes
+Distinct, which sees the new case. The tests of a declared type travel with its exported
+type shape, so an importer knows them whichever constructors it names.
 
 **Reason.** Effect-TS `catchTag` returns `Effect<A | A1 | …, …>`: the handler's success
 type joins the guarded one ([Effect.ts](https://github.com/Effect-TS/effect/blob/main/packages/effect/src/Effect.ts),
@@ -469,13 +529,14 @@ refused, as Roc refuses it, and needs `Array<int | string>`.
 
 ### A union forms by injection at a known expected type, and at a branch join
 
-**Accepted, not built** (ts-dfb16f).
+Injection and the plain-type rule below are built. The join (item 2) and the set row are
+**accepted, not built** (ts-dfb16f).
 
 There is no subtyping relation in the unifier. A union forms in two places:
 
 1. **Injection.** Where a value of an admissible type τ flows into an expected type
    that resolves to `Union(ρ)` (an argument, an annotation, a field: the checker's
-   `flow`), the checker unifies `Union((label(τ): τ | ρ'))`, with ρ' fresh and
+   `flow`; and each element of an array literal whose expected element type is a union), the checker unifies `Union((label(τ): τ | ρ'))`, with ρ' fresh and
    flexible, against the expected union. This is check mode in bidirectional typing
    (Dunfield and Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
    Where the expected type is a variable, nothing is injected.
@@ -542,6 +603,9 @@ In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` 
 - `describe(rest)` with `describe : B -> string`: [#union-joins](#union-joins). With
   `e : Effect<{}, (A | B | f), string>` declared, `f` is rigid in the definition and the
   call is refused; this is the program that showed the tail-dropping fix unsound.
+- `rest` is a value union, so it is a union and carries [Distinct](#value-unions) on ρ − {A}. E admits a case
+  with no run-time test, and two cases that share one; when ρ − {A} holds such a case,
+  binding `rest` is refused, and the program must test that case before the catch-all.
 
 The emitted binder is the caught failure value with no conversion (`const rest = $err`),
 as now.

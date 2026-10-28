@@ -14,7 +14,7 @@ type File struct {
 
 type Union struct {
 	Span    Span
-	Result  types.RowVar
+	Result  types.Type
 	Members []types.Type
 }
 

@@ -283,38 +283,10 @@ func firstOption(t types.Type) types.Type {
 	if isOptionType(t) {
 		return t
 	}
-	switch x := t.(type) {
-	case types.Apply:
-		for _, arg := range x.Args {
-			if found := firstOption(arg); found != nil {
-				return found
-			}
-		}
-	case types.ApplyVar:
-		for _, arg := range x.Args {
-			if found := firstOption(arg); found != nil {
-				return found
-			}
-		}
-	case types.Func:
-		for _, parameter := range x.Parameters() {
-			if found := firstOption(parameter); found != nil {
-				return found
-			}
-		}
-		return firstOption(x.Result())
-	case types.RecordType:
-		return firstOption(x.Row())
-	case types.RowExtend:
-		if found := firstOption(x.Value()); found != nil {
+	for _, child := range typeChildren(t) {
+		if found := firstOption(child); found != nil {
 			return found
 		}
-		return firstOption(x.Tail())
-	case types.RowCase:
-		if found := firstOption(x.Value()); found != nil {
-			return found
-		}
-		return firstOption(x.Tail())
 	}
 	return nil
 }
@@ -326,26 +298,8 @@ func optionSites(t types.Type) int {
 	if isOptionType(t) {
 		count = 1
 	}
-	switch x := t.(type) {
-	case types.Apply:
-		for _, arg := range x.Args {
-			count += optionSites(arg)
-		}
-	case types.ApplyVar:
-		for _, arg := range x.Args {
-			count += optionSites(arg)
-		}
-	case types.Func:
-		for _, parameter := range x.Parameters() {
-			count += optionSites(parameter)
-		}
-		count += optionSites(x.Result())
-	case types.RecordType:
-		count += optionSites(x.Row())
-	case types.RowExtend:
-		count += optionSites(x.Value()) + optionSites(x.Tail())
-	case types.RowCase:
-		count += optionSites(x.Value()) + optionSites(x.Tail())
+	for _, child := range typeChildren(t) {
+		count += optionSites(child)
 	}
 	return count
 }
@@ -395,41 +349,15 @@ func (c *Checker) foreignCallee(function syntax.Expr, local map[string]localBind
 // callback's own parameter is a callback the callee calls, and its result can hold
 // another one.
 func foreignCallbackHazard(t types.Type, isHazard func(errorRow types.Type) bool) (types.Type, bool) {
-	switch x := t.(type) {
-	case types.Func:
+	if x, ok := t.(types.Func); ok {
 		if _, errorRow, _, ok := types.EffectParts(x.Result()); ok && isHazard(errorRow) {
 			return x.Result(), true
 		}
-		for _, parameter := range x.Parameters() {
-			if hazard, found := foreignCallbackHazard(parameter, isHazard); found {
-				return hazard, true
-			}
-		}
-		return foreignCallbackHazard(x.Result(), isHazard)
-	case types.Apply:
-		for _, arg := range x.Args {
-			if hazard, found := foreignCallbackHazard(arg, isHazard); found {
-				return hazard, true
-			}
-		}
-	case types.ApplyVar:
-		for _, arg := range x.Args {
-			if hazard, found := foreignCallbackHazard(arg, isHazard); found {
-				return hazard, true
-			}
-		}
-	case types.RecordType:
-		return foreignCallbackHazard(x.Row(), isHazard)
-	case types.RowExtend:
-		if hazard, found := foreignCallbackHazard(x.Value(), isHazard); found {
+	}
+	for _, child := range typeChildren(t) {
+		if hazard, found := foreignCallbackHazard(child, isHazard); found {
 			return hazard, true
 		}
-		return foreignCallbackHazard(x.Tail(), isHazard)
-	case types.RowCase:
-		if hazard, found := foreignCallbackHazard(x.Value(), isHazard); found {
-			return hazard, true
-		}
-		return foreignCallbackHazard(x.Tail(), isHazard)
 	}
 	return nil, false
 }
@@ -602,7 +530,7 @@ func (c *Checker) producesProof(declared types.Type) bool {
 						}
 						active[key] = true
 						for _, field := range shape.fields {
-							if walk(types.Substitute(field, replacements), shape) {
+							if walk(c.u.Substitute(field, replacements), shape) {
 								delete(active, key)
 								return true
 							}
@@ -659,7 +587,7 @@ func (c *Checker) foreignResultRefinement(member syntax.ForeignMember) (types.Ty
 					}
 					active[identity] = true
 					for _, field := range shape.fields {
-						if walk(types.Substitute(field, replacements), shape) {
+						if walk(c.u.Substitute(field, replacements), shape) {
 							delete(active, identity)
 							return true
 						}

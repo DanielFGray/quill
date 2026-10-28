@@ -62,7 +62,7 @@ func (u *Unifier) UnifyTypes(left, right []Type) error {
 		if err != nil {
 			u.rewind(mark)
 			if m, ok := err.(*MismatchError); ok {
-				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason}
+				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason, constraint: m.constraint}
 			}
 			return err
 		}
@@ -110,6 +110,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		parts = node.parts
 	case RecordType:
 		parts = node.parts
+	case UnionType:
+		parts = node.parts
 	case RowExtend:
 		parts = node.parts
 	case RowCase:
@@ -127,6 +129,9 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	_, variableApp := t.(ApplyVar)
 	expectedParts := 2
 	if _, ok := t.(RecordType); ok {
+		expectedParts = 1
+	}
+	if _, ok := t.(UnionType); ok {
 		expectedParts = 1
 	}
 	if _, ok := t.(Func); ok {
@@ -162,6 +167,9 @@ type MismatchError struct {
 	Left, Right Type
 	Path        []string
 	Reason      string
+	// constraint is the id of the Distinct constraint whose failure this is, and
+	// nil for any other failure (cases.go).
+	constraint *int
 }
 
 func (e *MismatchError) Error() string {
@@ -221,6 +229,15 @@ func (u *Unifier) unify(left, right Type) error {
 		return u.unifyVar(v, left)
 	case RowVar:
 		return u.unifyRowVar(v, left)
+	}
+	if union, ok := left.(UnionType); ok {
+		if other, ok := right.(UnionType); ok {
+			return u.unifyRows(union.Row(), other.Row())
+		}
+		return u.unifyCase(right, union)
+	}
+	if union, ok := right.(UnionType); ok {
+		return u.unifyCase(left, union)
 	}
 	if app, ok := left.(Apply); ok {
 		if other, ok := right.(Apply); ok {
@@ -704,7 +721,7 @@ func (u *Unifier) bind(target *variable, right Type) error {
 	}
 	u.record(func() { target.bound = nil })
 	target.bound = right
-	return nil
+	return u.wake(target.name)
 }
 
 // bindRow binds a row variable to a row.
@@ -739,7 +756,7 @@ func (u *Unifier) bindRow(target *variable, row Type) error {
 	}
 	u.record(func() { target.bound = nil })
 	target.bound = row
-	return nil
+	return u.wake(target.name)
 }
 
 // bindRowVarToVar binds one row variable to another: the younger to the older, so
@@ -779,7 +796,7 @@ func (u *Unifier) bindRowVarToVar(left, right RowVar) error {
 	old.lacks = unionLabels(old.lacks, young.lacks)
 	young.level = old.level
 	young.bound = old.typ()
-	return nil
+	return u.wake(young.name)
 }
 
 // addLacks retains every constraint declared for a variable, including aliases.
@@ -867,6 +884,8 @@ func (u *Unifier) adjustSeen(target *variable, t Type, seen map[any]bool) error 
 	case RowVar:
 		return u.adjustVar(target, t, seen)
 	case RecordType:
+		return u.adjustSeen(target, t.Row(), seen)
+	case UnionType:
 		return u.adjustSeen(target, t.Row(), seen)
 	case RowExtend:
 		return u.adjustRow(target, t, seen)
@@ -997,6 +1016,8 @@ func kindName(t Type) string {
 		return "a function"
 	case RecordType:
 		return "a record"
+	case UnionType:
+		return "a union"
 	case Refined:
 		return "a refined type"
 	case Inline:
@@ -1047,16 +1068,6 @@ func positionName(con Con, i int) string {
 	return "argument " + strconv.Itoa(i+1)
 }
 
-// Case rows represent only Effect's E position and S13 error unions today.
-// That invariant lets notation select E's scoped labels versus R/record lacks.
-// A future general union type must choose its label discipline explicitly.
-func rowLacks(view rowView) []string {
-	if view.notation == unionNotation {
-		return nil
-	}
-	return labelsOf(view.entries)
-}
-
 // rigidMismatch is the error for a binding of a skolem. The variable stands for
 // whatever type the caller chooses, so the definition that declares it cannot
 // fix it to one.
@@ -1069,4 +1080,27 @@ func (u *Unifier) rigidMismatch(v *variable) error {
 // declares it.
 func (u *Unifier) escapeMismatch(skolem, older *variable) error {
 	return u.mismatch(Print(skolem.typ()) + " is declared by an inner definition and cannot escape into " + Print(older.typ()))
+}
+
+// unifyCase unifies a plain type with a union: the union's row closes to the one
+// case the type is (design.md#union-joins). A flexible tail closes to the empty
+// row; a rigid tail refuses, because the caller chose it.
+// Whether the case may be in the union at all is the checker's Distinct predicate.
+func (u *Unifier) unifyCase(t Type, union UnionType) error {
+	label, ok := CaseLabel(t)
+	if !ok {
+		return u.mismatch(Print(t) + " has no tag at run time, so it cannot be a case of " + Print(union))
+	}
+	return u.unifyRows(union.Row(), Case(label, t, RowEmpty{}))
+}
+
+// rowLacks is the labels a row's members hold, which its tail must lack. A case
+// row has none: E keeps scoped labels (design.md#e-scoped-labels), and whether a
+// union's cases can be told apart is the checker's Distinct predicate
+// (design.md#value-unions), not a constraint on the row.
+func rowLacks(view rowView) []string {
+	if view.notation == unionNotation {
+		return nil
+	}
+	return labelsOf(view.entries)
 }

@@ -39,7 +39,7 @@ func TestSubstituteQualifiedKeepsPredicateAndTypeVariableLinked(t *testing.T) {
 		Type:       Function([]Type{argument}, ApplyVar{Head: parameter, Args: []Type{argument}}),
 	}
 	array := Apply{Con: NewCon("Array")}
-	got := SubstituteQualified(scheme, map[string]Type{"f": array})
+	got := New().SubstituteQualified(scheme, map[string]Type{"f": array})
 	if printed := Print(got.Type); printed != "a -> Array<a>" {
 		t.Fatalf("substituted type = %q", printed)
 	}
@@ -120,7 +120,7 @@ func TestEqual(t *testing.T) {
 		{"never is never", RowEmpty{}, RowEmpty{}, true},
 		{"never is not a row variable", RowEmpty{}, RowVar{Name: "r"}, false},
 		{"row variable is not a type variable", RowVar{Name: "a"}, Var{Name: "a"}, false},
-		{"empty union is never", Union(), RowEmpty{}, true},
+		{"empty union is never", CaseRow(), RowEmpty{}, true},
 		{"empty record is never", Row(), RowEmpty{}, true},
 
 		{"row ignores member order", rows, rowsOtherOrder, true},
@@ -163,7 +163,7 @@ func TestEqual(t *testing.T) {
 		},
 		{
 			"union row is not a record row",
-			Union("io"),
+			CaseRow("io"),
 			Row(Entry{Label: "io", Type: named("io")}),
 			false,
 		},
@@ -221,8 +221,8 @@ func TestEqual(t *testing.T) {
 // lose nothing: a case's type is the named type its label names.
 func TestUnionDerivesCaseTypes(t *testing.T) {
 	want := Case("ParseError", named("ParseError"), Case("NoSuchFile", named("NoSuchFile"), RowEmpty{}))
-	if got := Union("ParseError", "NoSuchFile"); !Equal(got, want) {
-		t.Errorf("Union() = %s, want %s", Print(got), Print(want))
+	if got := CaseRow("ParseError", "NoSuchFile"); !Equal(got, want) {
+		t.Errorf("CaseRow() = %s, want %s", Print(got), Print(want))
 	}
 }
 
@@ -283,7 +283,7 @@ func TestIsRow(t *testing.T) {
 		{"empty row", RowEmpty{}, true},
 		{"row variable", RowVar{Name: "r"}, true},
 		{"record row", Row(Entry{Label: "io", Type: named("Io")}), true},
-		{"union row", Union("ParseError"), true},
+		{"union row", CaseRow("ParseError"), true},
 		{"primitive", Int, false},
 		{"type variable", Var{Name: "a"}, false},
 		{"application", EffectOf(Record(RowEmpty{}), RowEmpty{}, Int), false},
@@ -297,4 +297,14 @@ func TestIsRow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// CaseRow builds a closed row of cases from their names, each case standing for
+// the named type. No cases is the empty row, which is `never`.
+func CaseRow(cases ...string) Type {
+	row := Type(RowEmpty{})
+	for i := len(cases) - 1; i >= 0; i-- {
+		row = Case(cases[i], Apply{Con: NewCon(cases[i])}, row)
+	}
+	return row
 }

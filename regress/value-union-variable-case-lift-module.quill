@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-union-variable-case-lift-module
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the module the cross-module variable-case case reads: a function whose union has a case that is a type variable.
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+pub bad = v -> lift(err(v))

@@ -1520,17 +1520,17 @@ func describeForeignMember(member syntax.ForeignMember, file *syntax.File) strin
 }
 
 func describeType(typ types.Type, file *syntax.File) string {
+	for _, union := range file.Unions {
+		if types.Equal(union.Result, typ) {
+			var parts []string
+			for _, member := range union.Members {
+				parts = append(parts, describeType(member, file))
+			}
+			return "union(" + strings.Join(parts, ",") + ")"
+		}
+	}
 	switch node := typ.(type) {
 	case types.RowVar:
-		for _, union := range file.Unions {
-			if union.Result.Name == node.Name {
-				var parts []string
-				for _, member := range union.Members {
-					parts = append(parts, describeType(member, file))
-				}
-				return "union(" + strings.Join(parts, ",") + ")"
-			}
-		}
 		return "row(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"
 	case types.Var:
 		return "var(" + node.Name[strings.LastIndexByte(node.Name, '/')+1:] + ")"

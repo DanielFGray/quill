@@ -96,12 +96,12 @@ func TestResolveIsStable(t *testing.T) {
 	if err := u.Unify(Var{Name: "a"}, Int); err != nil {
 		t.Fatalf("Unify(?a, int) = %v", err)
 	}
-	if err := u.Unify(RowVar{Name: "e"}, Union("ParseError")); err != nil {
+	if err := u.Unify(RowVar{Name: "e"}, CaseRow("ParseError")); err != nil {
 		t.Fatalf("Unify(e, (ParseError)) = %v", err)
 	}
 
 	first := u.Resolve(typ)
-	want := effect(Int, Union("ParseError"), rec(member("io", named("Io"))))
+	want := effect(Int, CaseRow("ParseError"), rec(member("io", named("Io"))))
 	if !Equal(first, want) {
 		t.Fatalf("Resolve = %s, want %s", Print(first), Print(want))
 	}
@@ -214,7 +214,7 @@ func TestInstantiateRespectsLevels(t *testing.T) {
 func TestInstantiateCarriesLacks(t *testing.T) {
 	u := New()
 	scheme := Function([]Type{
-		effect(Int, Union("ParseError"), RowVar{Name: "r"}),
+		effect(Int, CaseRow("ParseError"), RowVar{Name: "r"}),
 	}, RowVar{Name: "s", Lacks: []string{"log", "io"}})
 	got := u.Instantiate(scheme)
 

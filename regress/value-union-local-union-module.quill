@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-union-local-union-module
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: the module the exported local-union case reads: an exported function whose type holds no union and whose body makes one over its parameter.
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+pub bad = v -> let u = lift(err(v)) in 1

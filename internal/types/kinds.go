@@ -190,12 +190,9 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 	case RowCase:
 		result, err = u.rowKindSeen(t.Value(), t.Tail(), seen)
 	case RecordType:
-		row, e := u.typeKindSeen(t.Row(), seen)
-		if e == nil {
-			e = u.kinds.unify(row, rowKind())
-		}
-		err = e
-		result = starKind()
+		result, err = u.rowWrapperKind(t.Row(), seen)
+	case UnionType:
+		result, err = u.rowWrapperKind(t.Row(), seen)
 	case Refined:
 		base, e := u.typeKindSeen(t.Base, seen)
 		if e == nil {
@@ -379,6 +376,8 @@ func (u *Unifier) DefaultKinds(t Type) error {
 			}
 		case RecordType:
 			return walk(t.Row())
+		case UnionType:
+			return walk(t.Row())
 		case Refined:
 			return walk(t.Base)
 		case Inline:
@@ -397,4 +396,14 @@ func (u *Unifier) DefaultKinds(t Type) error {
 		return nil
 	}
 	return walk(t)
+}
+
+// rowWrapperKind is the kind of a record or a union: its row has row kind, and
+// the type itself has kind *.
+func (u *Unifier) rowWrapperKind(row Type, seen map[any]*kindTerm) (*kindTerm, error) {
+	got, err := u.typeKindSeen(row, seen)
+	if err == nil {
+		err = u.kinds.unify(got, rowKind())
+	}
+	return starKind(), err
 }

@@ -57,14 +57,14 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				}
 			}
 			if err := c.u.DefaultKinds(method.Type); err != nil {
-				c.report(method.Span, method.Name, err.Error(), nil, nil)
+				c.reportUnify(method.Span, method.Name, err.Error(), nil, nil, err)
 			}
 			c.validateProtocolConstraints(method.Constraints)
 		}
 		c.validateProtocolConstraints(protocol.Requires)
 		for _, parameter := range protocol.Params {
 			if err := c.u.DefaultKinds(parameter); err != nil {
-				c.report(protocol.Span, protocol.Name, "protocol: cannot infer parameter kind: "+err.Error(), nil, nil)
+				c.reportUnify(protocol.Span, protocol.Name, "protocol: cannot infer parameter kind: "+err.Error(), nil, nil, err)
 			}
 		}
 		info := c.protocols[c.identities[protocol.Name]]
@@ -122,7 +122,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				validHead = false
 			}
 			if err := c.u.DefaultKinds(kindArgument); err != nil {
-				c.report(implementation.Span, implementation.Protocol, "protocol: implementation head kind mismatch: "+err.Error(), argument, nil)
+				c.reportUnify(implementation.Span, implementation.Protocol, "protocol: implementation head kind mismatch: "+err.Error(), argument, nil, err)
 				validHead = false
 				continue
 			}
@@ -188,24 +188,8 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 		}
 		t.Args = args
 		return t
-	case types.ApplyVar:
-		args := make([]types.Type, len(t.Args))
-		for i, arg := range t.Args {
-			args[i] = c.completeTypeConstructors(arg)
-		}
-		t.Args = args
-		return t
-	case types.Func:
-		return t.Map(c.completeTypeConstructors)
-	case types.RecordType:
-		return types.Record(c.completeTypeConstructors(t.Row()))
-	case types.RowExtend:
-		return types.Member(t.Label, c.completeTypeConstructors(t.Value()), c.completeTypeConstructors(t.Tail()))
-	case types.RowCase:
-		return types.Case(t.Label, c.completeTypeConstructors(t.Value()), c.completeTypeConstructors(t.Tail()))
-	default:
-		return t
 	}
+	return c.rebuild(t, c.completeTypeConstructors)
 }
 
 func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConstraint) {
@@ -232,7 +216,7 @@ func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 			for i, argument := range constraint.Args {
 				argument = c.expandAliases(argument)
 				if err := c.u.DefaultKinds(argument); err != nil {
-					c.report(constraint.Span, constraint.Protocol, "protocol: constraint kind mismatch: "+err.Error(), argument, nil)
+					c.reportUnify(constraint.Span, constraint.Protocol, "protocol: constraint kind mismatch: "+err.Error(), argument, nil, err)
 					continue
 				}
 				c.validateTypeStructure(argument, constraint.Span)
@@ -416,7 +400,7 @@ func (c *Checker) superclassPath(source, wanted types.Predicate, seen []types.Pr
 	for _, required := range protocol.requires {
 		args := make([]types.Type, len(required.Args))
 		for i, argument := range required.Args {
-			args[i] = c.u.Resolve(types.Substitute(argument, replacements))
+			args[i] = c.u.Resolve(c.u.Substitute(argument, replacements))
 		}
 		parent := types.Predicate{Module: required.Module, Protocol: required.Protocol, Args: args}
 		if predicateEqual(c.u, parent, wanted) {
@@ -595,37 +579,12 @@ func typeVariableNames(t types.Type) []string {
 	var names []string
 	var walk func(types.Type)
 	walk = func(t types.Type) {
-		switch t := t.(type) {
-		case types.Var:
-			if !seen[t.Name] {
-				seen[t.Name] = true
-				names = append(names, t.Name)
-			}
-		case types.ApplyVar:
-			if !seen[t.Head.Name] {
-				seen[t.Head.Name] = true
-				names = append(names, t.Head.Name)
-			}
-			for _, a := range t.Args {
-				walk(a)
-			}
-		case types.Apply:
-			for _, a := range t.Args {
-				walk(a)
-			}
-		case types.Func:
-			for _, p := range t.Parameters() {
-				walk(p)
-			}
-			walk(t.Result())
-		case types.RecordType:
-			walk(t.Row())
-		case types.RowExtend:
-			walk(t.Value())
-			walk(t.Tail())
-		case types.RowCase:
-			walk(t.Value())
-			walk(t.Tail())
+		if v, ok := t.(types.Var); ok && !seen[v.Name] {
+			seen[v.Name] = true
+			names = append(names, v.Name)
+		}
+		for _, child := range typeChildren(t) {
+			walk(child)
 		}
 	}
 	walk(t)
@@ -696,7 +655,7 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 	}
 	methodTypes := map[string]types.Qualified{}
 	for _, method := range protocol.declaration.Methods {
-		methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: c.expandAliases(types.Substitute(method.Type, replacements)), Predicates: registered.context})
+		methodTypes[method.Name] = c.u.InstantiateQualified(types.Qualified{Type: c.expandAliases(c.u.Substitute(method.Type, replacements)), Predicates: registered.context})
 	}
 	var methods []CheckedMethod
 	for _, method := range implementation.Methods {
@@ -824,37 +783,13 @@ func headVariable(t types.Type) (string, bool) {
 }
 
 func typeMentionsVar(t types.Type, name string) bool {
-	switch t := t.(type) {
-	case types.Var:
-		return t.Name == name
-	case types.Apply:
-		for _, arg := range t.Args {
-			if typeMentionsVar(arg, name) {
-				return true
-			}
-		}
-	case types.ApplyVar:
-		if t.Head.Name == name {
+	if v, ok := t.(types.Var); ok {
+		return v.Name == name
+	}
+	for _, child := range typeChildren(t) {
+		if typeMentionsVar(child, name) {
 			return true
 		}
-		for _, arg := range t.Args {
-			if typeMentionsVar(arg, name) {
-				return true
-			}
-		}
-	case types.Func:
-		for _, p := range t.Parameters() {
-			if typeMentionsVar(p, name) {
-				return true
-			}
-		}
-		return typeMentionsVar(t.Result(), name)
-	case types.RecordType:
-		return typeMentionsVar(t.Row(), name)
-	case types.RowExtend:
-		return typeMentionsVar(t.Value(), name) || typeMentionsVar(t.Tail(), name)
-	case types.RowCase:
-		return typeMentionsVar(t.Value(), name) || typeMentionsVar(t.Tail(), name)
 	}
 	return false
 }

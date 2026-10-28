@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-union-annotated-array-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: an expected Array<int | string> checks each element by injection, so the heterogeneous literal that siblings refuse is accepted when annotated (design.md#value-unions).
+xs : Array<int | string> = [1, "s"]
+main : Effect<{}, never, unit> = ok(())

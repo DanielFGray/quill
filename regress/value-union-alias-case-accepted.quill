@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: value-union-alias-case-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a case written as an alias is its target, and an alias of a union contributes its cases, whichever is declared first (design.md#value-unions).
+alias Text = string
+f : (Text | int) -> int = v -> 1
+n = f("s")
+g : (Num | bool) -> int = v -> 1
+a = g(1)
+b = g(true)
+alias Num = (int | string)
+main : Effect<{}, never, unit> = ok(())

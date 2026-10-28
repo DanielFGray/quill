@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: value-union-refused-once-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: the union has two cases of type string, and no test tells them apart
+-- feature: value-unions
+-- role: must-reject
+-- note: a refused Distinct constraint is marked failed, so the second take(v) does not report it again; internal/checker TestDistinctDiagnosticCount pins the count (design.md#value-unions).
+lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+take : string -> int = v -> 1
+bad = v -> let u = lift(err(v)) in let a = take(v) in take(v)
+main : Effect<{}, never, unit> = ok(())

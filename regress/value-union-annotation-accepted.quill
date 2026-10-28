@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-union-annotation-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a union in a type slot is a value of one case, and a value of a case flows into it by injection (design.md#value-unions, design.md#union-joins).
+error A { why: string }
+error B { code: int }
+x : (A | B) = A { why: "a" }
+main : Effect<{}, never, unit> = ok(())

@@ -31,7 +31,7 @@ func (c *Checker) constraintDiagnostic(reason string, predicate types.Predicate)
 		if key.Protocol != predicateID(predicate) {
 			continue
 		}
-		u := types.New()
+		u := types.New(types.Checked)
 		pattern := u.Instantiate(types.Function(instance.args, types.Unit)).(types.Func)
 		wanted := u.Instantiate(types.Function(predicate.Args, types.Unit)).(types.Func)
 		if u.UnifyTypes(pattern.Parameters(), wanted.Parameters()) == nil {
@@ -89,7 +89,7 @@ func (c *Checker) improvePredicates(predicates []types.Predicate, span syntax.Sp
 				}
 				if equal {
 					if err := c.u.UnifyTypes(outputsLeft, outputsRight); err != nil {
-						c.report(span, left.Protocol, "protocol: conflicting determined types for "+c.constraintDisplay(left), nil, nil)
+						c.reportUnify(span, left.Protocol, "protocol: conflicting determined types for "+c.constraintDisplay(left)+": "+err.Error(), nil, nil, err)
 					}
 				}
 			}
@@ -104,7 +104,7 @@ func fundepConflict(protocol *syntax.ProtocolDecl, left, right implementationInf
 		return false
 	}
 	for _, dependency := range protocol.Fundeps {
-		u := types.New()
+		u := types.New(types.Checked)
 		l := u.Instantiate(types.Function(left.args, types.Unit)).(types.Func).Parameters()
 		r := u.Instantiate(types.Function(right.args, types.Unit)).(types.Func).Parameters()
 		var lp, rp, lo, ro []types.Type
@@ -292,7 +292,7 @@ func (c *Checker) improveDependencyInstances(predicate types.Predicate, protocol
 			}
 			selected := make([]types.Type, len(outputs))
 			for i, index := range outputs {
-				selected[i] = types.Substitute(instance.args[index], replacements)
+				selected[i] = c.u.Substitute(instance.args[index], replacements)
 			}
 			if projection == nil {
 				projection = selected

@@ -133,6 +133,8 @@ func (p *printer) typeString(t Type, need int) string {
 		return p.rowString(t, unionLayout, need, false)
 	case RecordType:
 		return p.rowString(t.Row(), recordLayout, need, false)
+	case UnionType:
+		return p.rowString(t.Row(), unionLayout, need, false)
 	case Apply:
 		return p.applyString(t, need)
 	case ApplyVar:
@@ -242,8 +244,11 @@ func OpenRecordVariable(t Type) (RowVar, bool) {
 // typeArgString renders a type in a constructor argument. Unions print bare
 // there (including a one-tag row); every other position keeps union parentheses.
 func (p *printer) typeArgString(t Type) string {
-	if _, ok := t.(RowCase); ok {
+	switch t := t.(type) {
+	case RowCase:
 		return p.rowString(t, unionLayout, precApply, true)
+	case UnionType:
+		return p.rowString(t.Row(), unionLayout, precApply, true)
 	}
 	return p.typeString(t, precApply)
 }

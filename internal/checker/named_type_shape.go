@@ -7,9 +7,13 @@ import (
 // namedTypeShape carries a nominal type's fields and the identities of named
 // types in those fields. It does not grant access to constructor values.
 type namedTypeShape struct {
-	identity     DeclarationID
-	params       []types.Param
-	fields       []types.Type
+	identity DeclarationID
+	params   []types.Param
+	fields   []types.Type
+	// tests is the run-time tests that pick out a value of the type as a union
+	// case (types.Unifier.DeclareCases). It travels with the shape so an importer
+	// knows them whichever constructors it imports.
+	tests        []string
 	dependencies map[DeclarationID]*namedTypeShape
 }
 
@@ -24,6 +28,7 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, shapes map[Declara
 		identity:     identity,
 		params:       append([]types.Param(nil), c.typeParams[identity]...),
 		dependencies: map[DeclarationID]*namedTypeShape{},
+		tests:        c.caseTests(identity),
 	}
 	shapes[identity] = shape
 	for _, constructor := range c.constructors {
@@ -51,6 +56,7 @@ func (c *Checker) importNamedTypeShape(shape *namedTypeShape) {
 		return
 	}
 	c.namedTypeShapes[shape.identity] = shape
+	c.u.DeclareCases(types.Con{Module: shape.identity.Module, Name: shape.identity.Name}, shape.tests)
 	for identity, dependency := range shape.dependencies {
 		if c.namedTypeShapes[identity] == nil {
 			c.importNamedTypeShape(dependency)

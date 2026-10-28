@@ -4,6 +4,8 @@
 package checker
 
 import (
+	"slices"
+
 	"strings"
 
 	"quill/internal/syntax"
@@ -25,7 +27,7 @@ func (c *Checker) collectAlias(d *syntax.AliasDecl) {
 		identity: c.identities[d.Name],
 		params:   d.Params,
 		target:   c.aliasTarget(d),
-		rows:     aliasRowParams(d.Target, d.Params),
+		rows:     c.aliasRowParams(d.Target, d.Params),
 		span:     d.Span,
 	}
 }
@@ -105,18 +107,34 @@ func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
 	owner := c.identities[d.Name]
 	var rigid func(types.Type) types.Type
 	rigid = func(t types.Type) types.Type {
+		if placeholder, ok := t.(types.Var); ok {
+			if u, pending := c.pendingUnions[placeholder.Name]; pending {
+				u.Members = slices.Clone(u.Members)
+				for i, member := range u.Members {
+					// A bare variable in a value union is its row tail
+					// (design.md#one-row-variable-per-union).
+					if v, bare := member.(types.Var); bare {
+						member = types.RowVar{Name: v.Name, Level: v.Level}
+					}
+					u.Members[i] = rigid(member)
+				}
+				c.pendingUnions[placeholder.Name] = u
+				return t
+			}
+		}
 		for _, param := range d.Params {
 			if isParameter(t, param.Name) {
 				return c.aliasVariable(t, rigidParamName(owner, param.Name))
 			}
 		}
-		return rebuild(t, rigid)
+		return c.rebuild(t, rigid)
 	}
 	return rigid(d.Target)
 }
 
-// aliasRowParams marks parameters used as row tails by the alias target.
-func aliasRowParams(target types.Type, params []types.Param) map[string]bool {
+// aliasRowParams marks parameters used as row tails by the alias target,
+// including the tails of the value unions it writes.
+func (c *Checker) aliasRowParams(target types.Type, params []types.Param) map[string]bool {
 	rows := map[string]bool{}
 	var walk func(types.Type)
 	walk = func(t types.Type) {
@@ -127,6 +145,11 @@ func aliasRowParams(target types.Type, params []types.Param) map[string]bool {
 				}
 			}
 			return
+		}
+		if placeholder, ok := t.(types.Var); ok {
+			for _, member := range c.pendingUnions[placeholder.Name].Members {
+				walk(member)
+			}
 		}
 		for _, child := range typeChildren(t) {
 			walk(child)
@@ -159,18 +182,18 @@ func (c *Checker) aliasUses(target types.Type) []string {
 func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 	x, ok := t.(types.Apply)
 	if !ok {
-		return rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
+		return c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
 	if x.Con.Module != "" {
 		x.Con = c.resolveConstructor(x.Con)
-		return rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
+		return c.rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
 	if ref, isRefined := c.refinements[x.Con.Name]; isRefined {
 		return types.Refined{Name: x.Con.Name, Base: c.expand(ref.base, expanding), Module: ref.module}
 	}
 	info, isAlias := c.aliases[x.Con.Name]
 	if !isAlias || len(x.Args) != len(info.params) {
-		typ := rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
+		typ := c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 		if applied, ok := typ.(types.Apply); ok {
 			applied.Con = c.resolveConstructor(applied.Con)
 			return applied
@@ -197,7 +220,7 @@ func (c *Checker) expandAlias(x types.Apply, info aliasInfo, expanding map[strin
 		nested[name] = true
 	}
 	nested[x.Con.Name] = true
-	return c.expand(types.Substitute(info.target, replacements), nested)
+	return c.expand(c.u.Substitute(c.boundUnions(info.target), replacements), nested)
 }
 
 // asRow reads a bare name as the row it stands for where the alias's target puts
@@ -255,6 +278,8 @@ func typeChildren(t types.Type) []types.Type {
 		return append(x.Parameters(), x.Result())
 	case types.RecordType:
 		return []types.Type{x.Row()}
+	case types.UnionType:
+		return []types.Type{x.Row()}
 	case types.RowExtend:
 		return []types.Type{x.Value(), x.Tail()}
 	case types.RowCase:
@@ -269,7 +294,7 @@ func typeChildren(t types.Type) []types.Type {
 
 // rebuild copies each composite type with its children expanded. A type alias
 // can occur at any position, including a function side or a row value.
-func rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
+func (c *Checker) rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
 	children := typeChildren(t)
 	switch x := t.(type) {
 	case types.Apply:
@@ -280,6 +305,8 @@ func rebuild(t types.Type, with func(types.Type) types.Type) types.Type {
 		return x.Map(with)
 	case types.RecordType:
 		return types.Record(with(x.Row()))
+	case types.UnionType:
+		return c.u.CopiedUnion(with(x.Row()))
 	case types.RowExtend:
 		return types.Member(x.Label, with(x.Value()), with(x.Tail()))
 	case types.RowCase:
