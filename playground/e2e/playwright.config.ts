@@ -5,6 +5,10 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   fullyParallel: false,
   reporter: "list",
+  // Both browsers wait past the 5 s default when the machine is loaded: the page
+  // compiles the example before Run enables. A wait that passes returns as soon as
+  // its element appears, so a longer limit costs nothing at idle.
+  expect: { timeout: 15_000 },
   use: { baseURL: "http://127.0.0.1:4173" },
   projects: [
     {
@@ -29,9 +33,6 @@ export default defineConfig({
     {
       name: "firefox",
       testIgnore: "runaway.spec.ts",
-      // Firefox waits past the 5 s default when the machine is loaded. A wait that passes
-      // returns as soon as its element appears, so a longer limit costs nothing at idle.
-      expect: { timeout: 15_000 },
       use: {
         ...devices["Desktop Firefox"],
         launchOptions: { firefoxUserPrefs: { "fission.webContentIsolationStrategy": 1 } },
