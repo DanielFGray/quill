@@ -3,6 +3,7 @@
 //	quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill
 //	quill check [-json] <entry.quill>...
 //	quill test -runtime <path> <entry.quill>...
+//	quill dump-syntax <entry.quill>
 //
 // It compiles the entry and every module it imports, found by file name beside
 // it, and writes <name>.js and <name>.js.map for each into the output directory.
@@ -26,9 +27,20 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test") {
-		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>...")
+	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test" && os.Args[1] != "dump-syntax") {
+		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>... | quill dump-syntax <entry.quill>")
 		os.Exit(2)
+	}
+	if os.Args[1] == "dump-syntax" {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: quill dump-syntax <entry.quill>")
+			os.Exit(2)
+		}
+		if err := dumpSyntax(os.Args[2], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if os.Args[1] == "test" {
 		flags := flag.NewFlagSet("test", flag.ExitOnError)
