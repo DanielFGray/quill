@@ -10,7 +10,7 @@ import (
 // Diagnostics enumerate matches without improving the caller's unknown operands.
 // Choosing one while inferring a generic function would amount to defaulting.
 func (c *Checker) constraintDiagnostic(reason string, predicate types.Predicate) string {
-	predicate = resolvePredicate(c.u, predicate)
+	predicate = resolvePredicate(c.u.Resolve, predicate)
 	protocol := c.protocols[predicateID(predicate)].declaration
 	unknown := false
 	for _, index := range determiningParameters(protocol) {

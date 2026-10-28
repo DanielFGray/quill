@@ -2861,7 +2861,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		info := c.refinements[refined.Name]
 		if info.checked != nil {
-			c.resolveTypes(info.checked)
+			c.resolveTypes(info.checked, c.u.Resolver())
 		}
 		program.RefinedTypes = append(program.RefinedTypes, RefinedType{Name: refined.Name, Base: info.base, Binder: info.binder, Predicate: info.checked})
 		program.Refinements[refined.Name] = Refinement{Module: c.file, Text: info.text}
@@ -2901,7 +2901,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	for i := range program.Bindings {
 		b := &program.Bindings[i]
 		b.Dictionaries = normalizePredicates(c.u, b.Dictionaries)
-		c.resolveTypes(b.Value)
+		c.resolveTypes(b.Value, c.u.Resolver())
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
 	}
 	// Implementation methods use the same finalized top-level schemes as other
@@ -2921,10 +2921,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
 			method := &program.Implementations[i].Methods[j]
-			c.resolveTypes(method.Value)
+			c.resolveTypes(method.Value, c.u.Resolver())
 			method.Type = c.u.Resolve(method.Type)
 			for k, predicate := range method.Dictionaries {
-				method.Dictionaries[k] = resolvePredicate(c.u, predicate)
+				method.Dictionaries[k] = resolvePredicate(c.u.Resolve, predicate)
 			}
 			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
@@ -2933,14 +2933,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		if program.Tests[i].Value == nil {
 			continue
 		}
-		c.resolveTypes(program.Tests[i].Value)
+		c.resolveTypes(program.Tests[i].Value, c.u.Resolver())
 		c.elaborateDictionaries(program.Tests[i].Value, nil)
 	}
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}
 	if program.Main != nil {
-		c.resolveTypes(program.Main.Value)
+		c.resolveTypes(program.Main.Value, c.u.Resolver())
 		c.elaborateDictionaries(program.Main.Value, nil)
 		mainSpan = program.Main.Value.Info().Span
 		if requirements, _, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok {
@@ -3373,8 +3373,6 @@ func hasExplicitBindingType(declaration syntax.Decl) bool {
 	}
 }
 
-// resolveTypes replaces every node's type with its final form. Inference leaves
-// a node holding the variable that was current when it was visited, so a later
 // rangePositions rejects every range that is not the first argument of
 // Seq.fold. A closed range is a loop form — the lazy-sequence round
 // (design.md#range-folds) adds take, map and the pull interface — so until
@@ -3592,84 +3590,88 @@ func (c *Checker) auditResidualTypes(file *syntax.File, program *Program) {
 	}
 }
 
-// consumer reading Info().Type would otherwise see an unresolved variable.
-func (c *Checker) resolveTypes(x Expr) {
+// resolveTypes replaces every node's type with its final form. Inference leaves
+// a node holding the variable that was current when it was visited, so a later
+// consumer reading Info().Type would otherwise see an unresolved variable. One
+// resolve serves the whole pass: no binding changes during it, so a type node
+// that many expressions share is resolved once.
+func (c *Checker) resolveTypes(x Expr, resolve func(types.Type) types.Type) {
 	switch n := x.(type) {
 	case nil:
 		return
 	case *Range:
-		c.resolveTypes(n.Lo)
-		c.resolveTypes(n.Hi)
+		c.resolveTypes(n.Lo, resolve)
+		c.resolveTypes(n.Hi, resolve)
 	case *Lambda:
-		c.resolveTypes(n.Body)
+		c.resolveTypes(n.Body, resolve)
 	case *Call:
-		c.resolveTypes(n.Function)
+		c.resolveTypes(n.Function, resolve)
 		for _, a := range n.Arguments {
-			c.resolveTypes(a)
+			c.resolveTypes(a, resolve)
 		}
 	case *Construct:
 		for _, f := range n.Fields {
-			c.resolveTypes(f.Value)
+			c.resolveTypes(f.Value, resolve)
 		}
 	case *Record:
 		for _, f := range n.Fields {
-			c.resolveTypes(f.Value)
+			c.resolveTypes(f.Value, resolve)
 		}
 	case *Update:
-		c.resolveTypes(n.Base)
+		c.resolveTypes(n.Base, resolve)
 		for _, f := range n.Fields {
-			c.resolveTypes(f.Value)
+			c.resolveTypes(f.Value, resolve)
 		}
 	case *Select:
-		c.resolveTypes(n.Value)
+		c.resolveTypes(n.Value, resolve)
 	case *Unary:
-		c.resolveTypes(n.Operand)
+		c.resolveTypes(n.Operand, resolve)
 	case *Binary:
-		c.resolveTypes(n.Left)
-		c.resolveTypes(n.Right)
+		c.resolveTypes(n.Left, resolve)
+		c.resolveTypes(n.Right, resolve)
 	case *Let:
 		for _, binding := range n.Bindings {
-			c.resolveTypes(binding.Value)
+			c.resolveTypes(binding.Value, resolve)
 		}
-		c.resolveTypes(n.Body)
+		c.resolveTypes(n.Body, resolve)
 	case *If:
-		c.resolveTypes(n.Condition)
-		c.resolveTypes(n.Then)
-		c.resolveTypes(n.Else)
+		c.resolveTypes(n.Condition, resolve)
+		c.resolveTypes(n.Then, resolve)
+		c.resolveTypes(n.Else, resolve)
 	case *Array:
 		for _, element := range n.Elements {
-			c.resolveTypes(element.Value)
+			c.resolveTypes(element.Value, resolve)
 		}
 	case *Tuple:
 		for _, element := range n.Elements {
-			c.resolveTypes(element)
+			c.resolveTypes(element, resolve)
 		}
 	case *Match:
-		c.resolveTypes(n.Value)
+		c.resolveTypes(n.Value, resolve)
 		for _, arm := range n.Arms {
-			c.resolveTypes(arm.Body)
+			c.resolveTypes(arm.Body, resolve)
 		}
 	case *Do:
 		for _, s := range n.Steps {
-			c.resolveTypes(s.Value)
+			c.resolveTypes(s.Value, resolve)
 		}
 	case *Provide:
-		c.resolveTypes(n.LayersExpr)
-		c.resolveTypes(n.Body)
+		c.resolveTypes(n.LayersExpr, resolve)
+		c.resolveTypes(n.Body, resolve)
 		for i := range n.Layers {
-			n.Layers[i].Type = c.u.Resolve(n.Layers[i].Type)
+			n.Layers[i].Type = resolve(n.Layers[i].Type)
 			for j := range n.Layers[i].Needs {
-				n.Layers[i].Needs[j].Type = c.u.Resolve(n.Layers[i].Needs[j].Type)
+				n.Layers[i].Needs[j].Type = resolve(n.Layers[i].Needs[j].Type)
 			}
 			for j := range n.Layers[i].Provides {
-				n.Layers[i].Provides[j].Type = c.u.Resolve(n.Layers[i].Provides[j].Type)
+				n.Layers[i].Provides[j].Type = resolve(n.Layers[i].Provides[j].Type)
 			}
 		}
 	}
 	if info := x.Info(); info != nil && info.Type != nil {
-		info.Type = c.u.Resolve(info.Type)
+		info.Type = resolve(info.Type)
 		for i, predicate := range info.Predicates {
-			info.Predicates[i] = resolvePredicate(c.u, predicate)
+			info.Predicates[i] = resolvePredicate(resolve, predicate)
 		}
 	}
 }

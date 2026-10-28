@@ -348,9 +348,9 @@ func (c *Checker) resolvePredicates(predicates []types.Predicate, span syntax.Sp
 }
 
 func (c *Checker) dictionaryFor(assumptions []types.Predicate, wanted types.Predicate) DictionaryArgument {
-	wanted = resolvePredicate(c.u, wanted)
+	wanted = resolvePredicate(c.u.Resolve, wanted)
 	for index, assumption := range assumptions {
-		assumption = resolvePredicate(c.u, assumption)
+		assumption = resolvePredicate(c.u.Resolve, assumption)
 		if predicateEqual(c.u, assumption, wanted) {
 			return ParameterDictionary{Index: index}
 		}
@@ -494,7 +494,7 @@ func (c *Checker) reportMissingDictionary(span syntax.Span, predicate types.Pred
 	if len(c.diagnostics) > 0 {
 		return
 	}
-	key := c.constraintDisplay(resolvePredicate(c.u, predicate))
+	key := c.constraintDisplay(resolvePredicate(c.u.Resolve, predicate))
 	message := "protocol: no dictionary source for " + key
 	c.report(span, predicate.Protocol, message, nil, nil)
 }
@@ -515,10 +515,10 @@ func (c *Checker) predicateEntailed(assumptions []types.Predicate, wanted types.
 	return c.dictionaryFor(assumptions, wanted) != nil
 }
 
-func resolvePredicate(unifier *types.Unifier, predicate types.Predicate) types.Predicate {
+func resolvePredicate(resolve func(types.Type) types.Type, predicate types.Predicate) types.Predicate {
 	args := make([]types.Type, len(predicate.Args))
 	for i, argument := range predicate.Args {
-		args[i] = unifier.Resolve(argument)
+		args[i] = resolve(argument)
 	}
 	return types.Predicate{Module: predicate.Module, Protocol: predicate.Protocol, Args: args}
 }

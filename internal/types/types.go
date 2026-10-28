@@ -922,30 +922,39 @@ func byLabel(a, b Entry) int { return strings.Compare(a.Label, b.Label) }
 // This is the one place identity is taken from a type, and both the printer and
 // the unifier read it, so they agree on what one node is.
 func nodeKey(t Type) any {
+	if id, ok := identity(t); ok {
+		return id
+	}
+	return nil
+}
+
+// identity is nodeKey as a value, for a walk that compares or stores keys per
+// node: boxing the key in an any allocates on each call.
+func identity(t Type) (nodeIdentity, bool) {
 	switch t := t.(type) {
 	case RowExtend:
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 1, label: t.Label, variance: t.Variance, length: len(t.parts)}
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 1, label: t.Label, variance: t.Variance, length: len(t.parts)}, true
 	case RowCase:
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 2, label: t.Label, variance: t.Variance, length: len(t.parts)}
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 2, label: t.Label, variance: t.Variance, length: len(t.parts)}, true
 	case Func:
 		// A function is its parts and what a walk must carry with them: the
 		// parameter names and the `requires` demand (design.md#preconditions). Both are
 		// fields a clone can change, so a key of the parts alone names one
 		// function by another and the walk returns the wrong one.
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts), names: sliceKey(t.names), precondition: t.precondition}
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 3, length: len(t.parts), names: sliceKey(t.names), precondition: t.precondition}, true
 	case RecordType:
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 6, length: len(t.parts)}, true
 	case UnionType:
-		return nodeIdentity{parts: sliceKey(t.parts), kind: 7, length: len(t.parts)}
+		return nodeIdentity{parts: sliceKey(t.parts), kind: 7, length: len(t.parts)}, true
 	case Apply:
 		if len(t.Args) != 0 {
-			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), module: t.Con.Module, label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}
+			return nodeIdentity{parts: sliceKey(t.Args), kind: 4, length: len(t.Args), module: t.Con.Module, label: t.Con.Name, params: sliceKey(t.Con.Params), arity: len(t.Con.Params)}, true
 		}
 	case ApplyVar:
-		return nodeIdentity{parts: sliceKey(t.Args), kind: 5, length: len(t.Args), label: t.Head.Name}
+		return nodeIdentity{parts: sliceKey(t.Args), kind: 5, length: len(t.Args), label: t.Head.Name}, true
 	}
 	// A primitive, a row variable, and the empty row hold nothing to walk into.
-	return nil
+	return nodeIdentity{}, false
 }
 
 // A nodeIdentity is one node: the storage its children live in, the kind that

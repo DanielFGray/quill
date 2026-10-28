@@ -76,7 +76,7 @@ func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
 	for len(pending) > 0 {
 		before := make([]string, len(pending))
 		for i, predicate := range pending {
-			before[i] = constraintKey(resolvePredicate(c.u, predicate))
+			before[i] = constraintKey(resolvePredicate(c.u.Resolve, predicate))
 		}
 		var open []types.Predicate
 		for _, predicate := range pending {
@@ -87,7 +87,7 @@ func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
 		}
 		changed := false
 		for i, predicate := range pending {
-			changed = changed || before[i] != constraintKey(resolvePredicate(c.u, predicate))
+			changed = changed || before[i] != constraintKey(resolvePredicate(c.u.Resolve, predicate))
 		}
 		if !changed {
 			return
@@ -99,7 +99,7 @@ func (c *Checker) improveKnownInstances(predicates []types.Predicate) {
 // Reduction follows the Haskell 98 context rule: each recursive requirement
 // selects a variable from the head, removing that head's constructor.
 func (c *Checker) reducePredicate(predicate types.Predicate) ([]types.Predicate, *types.Predicate) {
-	predicate = resolvePredicate(c.u, predicate)
+	predicate = resolvePredicate(c.u.Resolve, predicate)
 	if predicateID(predicate) == CoreGatherDeclarationID {
 		reduced, failed, _ := c.reduceGather(predicate)
 		return reduced, failed

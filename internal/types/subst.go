@@ -198,9 +198,17 @@ func (u *Unifier) PrintDeclared(t Type) string {
 // because a function that can fail has to be checked for it by every caller, and
 // the unifier is the one component that can say what to do with such a row.
 func (u *Unifier) Resolve(t Type) Type {
-	m := typeMapper{nodes: map[any]Type{}}
+	return u.Resolver()(t)
+}
+
+// Resolver is Resolve for a pass over many types, such as writing the resolved
+// type of every node of a checked program: a node shared by two of the types is
+// resolved once. Its answers are right only while the bindings stay as they are,
+// so a caller drops it before it unifies again.
+func (u *Unifier) Resolver() func(Type) Type {
+	m := &typeMapper{nodes: map[scopedKey]Type{}}
 	m.variable = func(v Type) Type { return u.resolve(v, m.mapType) }
-	return m.mapType(t)
+	return m.mapType
 }
 
 // Head is t's outermost node with its bindings followed: Resolve without
@@ -232,7 +240,7 @@ func (u *Unifier) Head(t Type) Type {
 func (u *Unifier) Instantiate(t Type) Type {
 	t = u.Resolve(t)
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}, polarity: 1, register: u}
+	m := typeMapper{nodes: map[scopedKey]Type{}, polarity: 1, register: u}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
@@ -250,7 +258,7 @@ func (u *Unifier) Instantiate(t Type) Type {
 // shared subterms. Replacement values are not recursively rewritten. Each union
 // the copy makes registers its Distinct constraint (CopiedUnion).
 func (u *Unifier) Substitute(t Type, replacements map[string]Type) Type {
-	m := typeMapper{nodes: map[any]Type{}, register: u}
+	m := typeMapper{nodes: map[scopedKey]Type{}, register: u}
 	m.variable = func(v Type) Type {
 		name, _, _, _, ok := variableName(v)
 		if ok {
@@ -283,7 +291,7 @@ func (u *Unifier) SubstituteQualified(scheme Qualified, replacements map[string]
 // (design.md#effect-rows-open-at-each-use).
 func (u *Unifier) InstantiateQualified(scheme Qualified) Qualified {
 	fresh := map[string]Type{}
-	m := typeMapper{nodes: map[any]Type{}, polarity: 1, register: u}
+	m := typeMapper{nodes: map[scopedKey]Type{}, polarity: 1, register: u}
 	m.variable = func(v Type) Type {
 		name, row, _, lacks, _ := variableName(v)
 		return u.freshCopy(name, row, lacks, fresh)
@@ -473,7 +481,7 @@ func (u *Unifier) resolve(t Type, mapBound func(Type) Type) Type {
 // and instantiation must preserve sharing. The copy enters the memo before its
 // children, so even a representable cycle remains readable rather than recursing.
 type typeMapper struct {
-	nodes    map[any]Type
+	nodes    map[scopedKey]Type
 	variable func(Type) Type
 	effect   func(Apply) Apply
 	inline   func(Inline, []string) Inline
@@ -481,6 +489,9 @@ type typeMapper struct {
 	// mapped, sorted and without repeats. A name a function declares is its own
 	// parameter inside that function, not a name of an enclosing scope.
 	bound []string
+	// boundKey is bound joined, the form a memo key holds. It changes only when
+	// the scope does, so it is joined there, not once per node.
+	boundKey string
 	// polarity is +1 where the type is produced, -1 where it is consumed, and 0
 	// under an invariant constructor argument. Instantiation opens Effect rows
 	// only at positive polarity (design.md#effect-rows-open-at-each-use).
@@ -495,7 +506,7 @@ type typeMapper struct {
 // one node may be reached under different bindings or polarities, and each reach
 // maps it separately.
 type scopedKey struct {
-	node     any
+	node     nodeIdentity
 	bound    string
 	polarity int
 }
@@ -504,27 +515,44 @@ type scopedKey struct {
 // as it is. f receives the parameter names of the function types that enclose the
 // refinement. A checker uses it to substitute names inside the predicates of a Proof.
 func MapInlines(t Type, f func(in Inline, bound []string) Inline) Type {
-	m := typeMapper{nodes: map[any]Type{}, inline: f}
+	m := typeMapper{nodes: map[scopedKey]Type{}, inline: f}
 	m.variable = func(v Type) Type { return v }
 	return m.mapType(t)
 }
 
 // enterScope adds names to the bound set and returns the function that restores it.
 func (m *typeMapper) enterScope(names []string) func() {
-	saved := m.bound
+	if len(names) == 0 {
+		return func() {}
+	}
+	saved, savedKey := m.bound, m.boundKey
 	bound := append(append([]string(nil), saved...), names...)
 	slices.Sort(bound)
 	m.bound = slices.Compact(bound)
-	return func() { m.bound = saved }
+	m.boundKey = strings.Join(m.bound, ",")
+	return func() { m.bound, m.boundKey = saved, savedKey }
 }
 
+// mapType rewrites t bottom up. A node whose children all come back as the same
+// nodes comes back itself, not as a copy: most of a resolved type has no bound
+// variable left, and rebuilding it allocates a graph equal to the one handed in.
 func (m *typeMapper) mapType(t Type) Type {
-	key := nodeKey(t)
-	if key != nil {
-		key = scopedKey{node: key, bound: strings.Join(m.bound, ","), polarity: m.polarity}
+	id, keyed := identity(t)
+	var key scopedKey
+	if keyed {
+		key = scopedKey{node: id, bound: m.boundKey, polarity: m.polarity}
+		if done, ok := m.nodes[key]; ok {
+			return done
+		}
 	}
-	if done, ok := m.nodes[key]; key != nil && ok {
-		return done
+	// memo records what key maps to. A node is recorded before its children are
+	// mapped, so a child that reaches the node again gets the copy; once the
+	// children are known, the node itself replaces the copy if none changed.
+	memo := func(result Type) Type {
+		if keyed {
+			m.nodes[key] = result
+		}
+		return result
 	}
 	switch node := t.(type) {
 	case Var, RowVar:
@@ -534,10 +562,7 @@ func (m *typeMapper) mapType(t Type) Type {
 		if app, ok := head.(Apply); ok {
 			args := make([]Type, len(app.Args)+len(node.Args))
 			copy(args, app.Args)
-			result := Apply{Con: app.Con, Args: args}
-			if key != nil {
-				m.nodes[key] = result
-			}
+			result := memo(Apply{Con: app.Con, Args: args})
 			saved := m.polarity
 			for i, child := range polarizedChildren(ApplyVar{Head: node.Head, Args: node.Args}, saved)[1:] {
 				m.polarity = child.polarity
@@ -546,20 +571,21 @@ func (m *typeMapper) mapType(t Type) Type {
 			m.polarity = saved
 			return result
 		}
-		if variable, ok := head.(Var); ok {
-			node.Head = variable
-		}
 		out := ApplyVar{Head: node.Head, Args: make([]Type, len(node.Args))}
-		if key != nil {
-			m.nodes[key] = out
+		if variable, ok := head.(Var); ok {
+			out.Head = variable
 		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved)[1:] {
 			m.polarity = child.polarity
 			out.Args[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		return out
+		if out.Head == node.Head && sameAll(out.Args, node.Args) {
+			return memo(t)
+		}
+		return copied
 	case Func:
 		defer m.enterScope(node.ParameterNames())()
 		out := Func{
@@ -567,94 +593,147 @@ func (m *typeMapper) mapType(t Type) Type {
 			names:        append([]string(nil), node.names...),
 			precondition: node.precondition,
 		}
-		if key != nil {
-			m.nodes[key] = out
-		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
 			out.parts[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		return out
+		if sameAll(out.parts, node.parts) {
+			return memo(t)
+		}
+		return copied
 	case Refined:
-		return Refined{Name: node.Name, Base: m.mapType(node.Base), Module: node.Module}
+		base := m.mapType(node.Base)
+		if same(base, node.Base) {
+			return t
+		}
+		return Refined{Name: node.Name, Base: base, Module: node.Module}
 	case Inline:
 		if m.inline != nil {
 			node = m.inline(node, m.bound)
 		}
-		return Inline{Base: m.mapType(node.Base), Binder: node.Binder, Predicate: node.Predicate}
+		base := m.mapType(node.Base)
+		if m.inline == nil && same(base, node.Base) {
+			return t
+		}
+		return Inline{Base: base, Binder: node.Binder, Predicate: node.Predicate}
 	case Apply:
 		out := Apply{Con: node.Con, Args: make([]Type, len(node.Args))}
-		if key != nil {
-			m.nodes[key] = out
-		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
 			out.Args[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		result := Type(out)
-		if m.effect != nil {
-			result = m.effect(out)
-			if key != nil {
-				m.nodes[key] = result
-			}
+		result := copied
+		if sameAll(out.Args, node.Args) {
+			out, result = node, t
 		}
-		return result
+		if m.effect != nil {
+			return memo(m.effect(out))
+		}
+		return memo(result)
 	case RecordType:
 		out := RecordType{parts: make([]Type, len(node.parts))}
-		if key != nil {
-			m.nodes[key] = out
-		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
 			out.parts[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		return out
+		if sameAll(out.parts, node.parts) {
+			return memo(t)
+		}
+		return copied
 	case UnionType:
 		saved := m.polarity
 		m.polarity = polarizedChildren(node, saved)[0].polarity
 		row := m.mapType(node.Row())
 		m.polarity = saved
+		if same(row, node.Row()) {
+			// The row has no variable this mapper renamed, so the union is the
+			// one already made, and its Distinct constraint is registered.
+			return memo(t)
+		}
 		result := unionOf(row)
 		if _, copied := result.(UnionType); copied && m.register != nil {
 			m.register.CopiedUnion(row)
 		}
-		if key != nil {
-			m.nodes[key] = result
-		}
-		return result
+		return memo(result)
 	case RowExtend:
 		out := RowExtend{Label: node.Label, Variance: node.Variance, parts: make([]Type, len(node.parts))}
-		if key != nil {
-			m.nodes[key] = out
-		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
 			out.parts[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		return out
+		if sameAll(out.parts, node.parts) {
+			return memo(t)
+		}
+		return copied
 	case RowCase:
 		out := RowCase{Label: node.Label, Variance: node.Variance, parts: make([]Type, len(node.parts))}
-		if key != nil {
-			m.nodes[key] = out
-		}
+		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
 			out.parts[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		return out
+		if sameAll(out.parts, node.parts) {
+			return memo(t)
+		}
+		return copied
 	default:
 		return t
 	}
+}
+
+// same reports whether a and b are one node: the same storage for a node with
+// children, the same fields for a leaf. It is identity, not equality, so a
+// mapper can tell a child it left alone from one it rebuilt.
+func same(a, b Type) bool {
+	if id, ok := identity(a); ok {
+		other, ok := identity(b)
+		return ok && id == other
+	}
+	switch x := a.(type) {
+	case Var:
+		y, ok := b.(Var)
+		return ok && x == y
+	case RowVar:
+		y, ok := b.(RowVar)
+		return ok && x.Name == y.Name && x.Level == y.Level && len(x.Lacks) == len(y.Lacks) && sliceKey(x.Lacks) == sliceKey(y.Lacks)
+	case Primitive:
+		y, ok := b.(Primitive)
+		return ok && x == y
+	case RowEmpty:
+		_, ok := b.(RowEmpty)
+		return ok
+	case Apply:
+		y, ok := b.(Apply)
+		return ok && len(y.Args) == 0 && x.Con.Module == y.Con.Module && x.Con.Name == y.Con.Name &&
+			len(x.Con.Params) == len(y.Con.Params) && sliceKey(x.Con.Params) == sliceKey(y.Con.Params)
+	case Refined:
+		y, ok := b.(Refined)
+		return ok && x.Name == y.Name && x.Module == y.Module && same(x.Base, y.Base)
+	}
+	return false
+}
+
+func sameAll(a, b []Type) bool {
+	for i := range a {
+		if !same(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // polarityUnder is the product of a walk's polarity and one declared variance
@@ -741,9 +820,8 @@ func walkPolarizedEffects(t Type, polarity int, visit func(app Apply, polarity i
 		if t == nil {
 			return
 		}
-		key := nodeKey(t)
-		if key != nil {
-			sk := scopedKey{node: key, polarity: pol}
+		if id, ok := identity(t); ok {
+			sk := scopedKey{node: id, polarity: pol}
 			if seen[sk] {
 				return
 			}
@@ -1154,7 +1232,7 @@ func NormalizeRowVariables(t Type) Type {
 	if len(rows) == 0 {
 		return t
 	}
-	m := typeMapper{nodes: map[any]Type{}}
+	m := typeMapper{nodes: map[scopedKey]Type{}}
 	m.variable = func(v Type) Type {
 		if variable, ok := v.(Var); ok {
 			if row, found := rows[variable.Name]; found {

@@ -115,6 +115,29 @@ func TestHeadFollowsOnlyTheTop(t *testing.T) {
 	}
 }
 
+// TestResolveKeepsUnchangedNodes checks that Resolve hands back the nodes it was
+// given where no variable below them is bound, and rebuilds only the path to a
+// bound one: a resolved type shares every subtree that did not change.
+func TestResolveKeepsUnchangedNodes(t *testing.T) {
+	u := New()
+	a := Var{Name: "a"}
+	ground := Function([]Type{Apply{Con: Array, Args: []Type{String}}}, Int)
+	whole := Function([]Type{ground, a}, String)
+	if got := u.Resolve(whole); !same(got, whole) {
+		t.Fatalf("Resolve of a type with nothing bound made a copy: %s", Print(got))
+	}
+	if err := u.Unify(a, Bool); err != nil {
+		t.Fatalf("Unify(?a, bool) = %v", err)
+	}
+	got, ok := u.Resolve(whole).(Func)
+	if !ok || same(got, whole) || !Equal(got, Function([]Type{ground, Bool}, String)) {
+		t.Fatalf("Resolve after binding ?a = %s, want a new (%s, bool) -> string", Print(got), Print(ground))
+	}
+	if !same(got.Parameters()[0], ground) {
+		t.Errorf("Resolve copied the parameter %s, which holds no bound variable", Print(ground))
+	}
+}
+
 // TestResolveIsStable checks that resolving gives the same answer twice. A
 // resolver that rewrites the substitution as it reads could give a second
 // different answer, and a caller cannot tell that from a type that changed.
