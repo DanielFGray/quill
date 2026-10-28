@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: opaque-type-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for the opaque-* cases. It builds and reads a Viewer, which the declaring module may do (design.md#opaque-types).
+pub type UserId = { value: string }
+pub opaque type Viewer = { id: UserId, session: string }
+pub signIn : UserId -> Viewer
+signIn = id -> Viewer { id, session: "s" }
+pub sessionOf : Viewer -> string
+sessionOf = viewer -> viewer.session
+pub ownerOf : Viewer -> UserId
+ownerOf = viewer -> match viewer {
+  Viewer { id } -> id
+}

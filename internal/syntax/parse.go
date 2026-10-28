@@ -105,6 +105,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		p.pos++
 	}
 	start := p.token()
+	if start.Kind == LowerName && start.Text == opaqueKeyword && p.peek(1).Kind == Type {
+		return p.readOpaqueTypeDecl(public, pubTok)
+	}
 	switch start.Kind {
 	case Import:
 		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
@@ -303,6 +306,10 @@ const rejectsKeyword = "rejects"
 // deriveKeyword is the word P14j reads. It is a LowerName everywhere else, and a `(`
 // after it is what makes it a clause, so no declaration that begins `derive (` is lost.
 const deriveKeyword = "derive"
+
+// opaqueKeyword is the word P14 reads before `type`. It is a LowerName everywhere else, and a
+// `type` after it is what makes it a modifier, so a value may still be named `opaque`.
+const opaqueKeyword = "opaque"
 
 const (
 	foreignKeyword  = "foreign"
@@ -806,6 +813,26 @@ func declaredConstructors(tokens []Token) map[string][]types.Param {
 		i = next
 	}
 	return declared
+}
+
+// P14: `opaque type` is a type declaration whose constructors only the declaring
+// module may use. It takes a record or a constructor list; a refined type has no
+// constructor to hide.
+func (p *parser) readOpaqueTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
+	opaqueTok := p.take()
+	decl, err := p.readTypeDecl(public, pubTok)
+	if err != nil {
+		return nil, err
+	}
+	declared, ok := decl.(*TypeDecl)
+	if !ok {
+		return nil, p.fail("P14 TypeDecl", "opaque applies to a record or a constructor list, not a refined type")
+	}
+	declared.Opaque = true
+	if !public {
+		declared.Span.Start = opaqueTok.Span.Start
+	}
+	return declared, nil
 }
 
 // P14 and P14a. The parameter list is read before the constructors because a

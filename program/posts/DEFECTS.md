@@ -49,9 +49,9 @@ checker has not read these files past them.
 
 ### P4 — `opaque type`, `fact` and `assume`
 
-- `schema.quill:52` `opaque type Viewer = …` — `expected P17 ValueDecl: use = here`.
-- `schema.quill:61`, `:63`, `:68` `fact canSee(who, post) = …` — the same message.
-- `schema.quill:114`, `:144` `assume postgresStores : …` — the same message.
+- ~~`schema.quill:52` `opaque type Viewer = …`~~ — closed: it parses and checks (design.md#opaque-types).
+- `schema.quill:61`, `:63`, `:68` `fact canSee(who, post) = …` — `expected P17 ValueDecl: use = here`.
+- `schema.quill:114`, `:144` `assume postgresStores : …` — `expected P17 ValueDecl: use = here`.
 - **Needs:** the three forms of that task.
 
 ### P5 — A record update with two spreads

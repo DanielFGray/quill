@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: opaque-type-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Another module names an opaque type and passes its values to the functions of the declaring module. design.md#opaque-types.
+import "opaque-type-lib.quill" { UserId, Viewer, signIn, sessionOf }
+session : UserId -> string
+session = id -> sessionOf(signIn(id))
+keep : Viewer -> Viewer
+keep = viewer -> viewer
+main = ok(())

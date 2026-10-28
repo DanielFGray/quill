@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: opaque-construct-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: modules
+-- role: must-reject
+-- diagnostic: Viewer is opaque: only opaque-type-lib builds or reads it
+-- note: design.md#opaque-types. Only the declaring module builds a Viewer.
+import "opaque-type-lib.quill" { UserId, Viewer }
+forge : UserId -> Viewer
+forge = id -> Viewer { id, session: "x" }
+main = ok(())

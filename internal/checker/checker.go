@@ -434,6 +434,7 @@ type constructor struct {
 	fields map[string]types.Type
 	order  []string // field names in declaration order
 	parent DeclarationID
+	opaque bool                 // the parent type is `opaque type`: only parent.Module uses this constructor
 	repr   types.Representation // decided once for the whole declaring type, so an import of one constructor still knows it
 }
 
@@ -813,7 +814,7 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 		return nil, false
 	}
 	constructors := c.constructorsOf(constructorID(app.Con))
-	if len(constructors) != 1 {
+	if len(constructors) != 1 || c.foreignOpaque(constructors[0]) {
 		return nil, false
 	}
 	_, fields := c.instantiateConstructor(constructors[0])
@@ -2706,7 +2707,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], repr: typeRepresentation(d)}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], opaque: d.Opaque, repr: typeRepresentation(d)}
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
@@ -4633,6 +4634,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.Name:
 		if n.Kind == syntax.UpperName {
 			if con, ok := c.constructors[n.Text]; ok {
+				if c.refuseOpaque(n.Span, con) {
+					return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
+				}
 				typ, _ := c.instantiateConstructor(con)
 				return &Name{ExprInfo: info(typ), Text: n.Text, Declaration: c.identities[n.Text], Representation: con.repr}
 			}
@@ -4841,6 +4845,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.report(n.Span, name.Text, "unknown constructor", nil, nil)
 			return &Construct{ExprInfo: info(c.freshType())}
 		}
+		if c.refuseOpaque(n.Span, con) {
+			return &Construct{ExprInfo: info(c.freshType())}
+		}
 		fields := map[string]Expr{}
 		result, ctorFields := c.instantiateConstructor(con)
 		seenFields := map[string]bool{}
@@ -5000,6 +5007,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		if app, ok := resolved.(types.Apply); ok {
 			if constructors := c.constructorsOf(constructorID(app.Con)); len(constructors) == 1 {
+				if c.refuseOpaque(n.Span, constructors[0]) {
+					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
+				}
 				ct, fields := c.instantiateConstructor(constructors[0])
 				result := ct
 				if f, ok := result.(types.Func); ok {
@@ -6231,6 +6241,9 @@ func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child 
 	con, known := c.constructors[pattern.Name]
 	if !known {
 		c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, element)
+		return
+	}
+	if c.refuseOpaque(pattern.Span, con) {
 		return
 	}
 	patternType, fields := c.instantiateConstructor(con)

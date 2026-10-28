@@ -517,7 +517,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			continue
 		}
 		isTypeHead := ctor.parent == c.identities[name]
-		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead}
+		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, opaque: ctor.opaque, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
 		}

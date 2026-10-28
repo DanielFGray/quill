@@ -164,6 +164,9 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 			c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, expected)
 			return false
 		}
+		if c.refuseOpaque(pattern.Span, con) {
+			return false
+		}
 		constructorType, fields := c.instantiateConstructor(con)
 		if function, ok := constructorType.(types.Func); ok {
 			constructorType = function.Result()
@@ -249,6 +252,10 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 			con, known := c.constructors[pattern.Name]
 			if !found || !known {
 				c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, row)
+				valid = false
+				continue
+			}
+			if c.refuseOpaque(pattern.Span, con) {
 				valid = false
 				continue
 			}

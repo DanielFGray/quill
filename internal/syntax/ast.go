@@ -248,6 +248,10 @@ type TypeDecl struct {
 	// A type written with P15's `| Constructor` list has Record false, and S7 applies
 	// to it as to every other pair of names.
 	Record bool
+	// Opaque says the declaration was written `opaque type`: only the declaring
+	// module builds or reads the type's values, in an expression or a pattern
+	// (design.md#opaque-types).
+	Opaque bool
 	// Derives are the implementations its trailing `derive (…)` clause stands for,
 	// one per protocol named. The parser appends each to the file after this
 	// declaration, so the checker reads a derived implementation as it reads a

@@ -286,7 +286,7 @@ P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | Alias
                     | RecDecl | BoundedDecl | TestDecl | RejectsDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
-P14  TypeDecl      ::= [ "pub" ] "type" UpperName [ TypeParams ] "="
+P14  TypeDecl      ::= [ "pub" ] [ "opaque"~ ] "type" UpperName [ TypeParams ] "="
                     ( ( BracedFields | "|" Constructor { "|" Constructor }
                     | Constructor { "|" Constructor } ) [ DeriveClause ]
                     | RefinedDecl )
@@ -341,6 +341,13 @@ P19j ForeignAlias  ::= "as" StringLit
 A function is a value binding whose right side is a lambda (P17, P31). There is
 no `def` and no separate function declaration, because a function has no other
 property.
+
+**`opaque type`** (P14) is a modifier only before `type`, so a value may still be
+named `opaque`. It takes a record or a constructor list, not a refined type. `pub
+opaque type Viewer = { … }` exports the type; another module that imports `Viewer`
+names the type and passes its values, and the checker refuses a constructor use, a
+field access and a pattern of the type there (design.md#opaque-types). A type that is
+not `pub` is private to its module, opaque or not.
 
 ### Modules: import brings names, and brings a row
 

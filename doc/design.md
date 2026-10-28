@@ -1220,7 +1220,7 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 
 ### Opaque types, module-owned facts and assume
 
-**Authorised 2026-10-28 (ts-513d24); not built.** The build slices are filed in order:
+**Authorised 2026-10-28 (ts-513d24); `opaque type` is built, the rest is not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
 program is `program/posts` (`schema.quill` and `posts.quill`), which does not parse
@@ -1230,9 +1230,21 @@ one.
 
 1. <a id="opaque-types"></a>**Opaque types.** `opaque type Viewer = { id: UserId, role: Role, session: string }`
    declares a type whose constructor and fields only the declaring module may use, in an
-   expression or a pattern (`Viewer { id: user.id, … }`, `v.id`). Other modules name the type and pass its values. A value is
+   expression or a pattern (`Viewer { id: user.id, … }`, `v.id`). Other modules name the type and pass its values.
+   `pub opaque type` exports the type, as `pub type` does; there is no export list, so
+   `pub` is the only export form. An import of the name brings the type and its
+   constructor flagged opaque, so a use of the constructor outside the declaring module
+   reports "Viewer is opaque: only schema builds or reads it" for a construction, a
+   pattern, a constructor named as a function value and a field access. A function that
+   asks for a structural record (`{ id: UserId } -> …`) does not accept the type outside
+   its module either, because that view would read the hidden fields. `opaque` takes a
+   record or a constructor list, not a refined type. A value is
    the same JavaScript value as a plain type's, so an opaque type costs nothing at run
-   time. Holding a `Viewer` therefore means that the declaring module built it, for
+   time. It is not erased to its field: erasing a one-field wrapper (ts-5cc054 part 3)
+   changes the representation of every type and stays a separate decision. A `derive
+   (Decode)` clause or an `implement Decode<Viewer>` in the declaring module is the
+   author's choice to let any module build a value by decoding; the checker does not
+   forbid it. Holding a `Viewer` otherwise means that the declaring module built it, for
    example after verifying a session. Ids stay one-constructor types and are not opaque,
    so a test builds them. This is the abstract type of Gleam's `pub opaque type`, Elm's
    exposed `Type` without `Type(..)`, and OCaml's signature-hidden types. It is not the
