@@ -1857,7 +1857,12 @@ than `not`, so `0..n+1` is `0..(n+1)`.
   A failure names the type and its predicate, as `Port (p >= 0 and p < 65536)` or
   `Range (r.start < r.end)`. When the base is a record, the rule runs only after every
   field is valid; a broken field skips the record rule, and a broken rule reports at the
-  record's path. A derive over a type parameter is refused for now. The shape of each
+  record's path. Types that derive and refer to each other are not an initializer
+  cycle: a derived function names its fields' dictionaries only inside its body, so
+  defining a derived dictionary depends on none of them, and code that runs a derived
+  function while the module loads depends on every dictionary the function reaches. A
+  cycle of written implementations is still refused, with the position of one of their
+  methods. A derive over a type parameter is refused for now. The shape of each
   type comes from `types.Describe`, which the checker and the walk both read. The emitter
   inlines primitives, arrays and options where the type is known. A dictionary is called
   only where a type parameter stands in for the type. No prelude primitive implementations

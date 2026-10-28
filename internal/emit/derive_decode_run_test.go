@@ -256,3 +256,43 @@ console.log(JSON.stringify([
 		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// Types that derive and refer to each other are not an initializer cycle: a derived
+// function names its fields' dictionaries only inside its body. Module-level values that
+// run the derived functions while the module loads still find every dictionary defined,
+// whatever order the declarations are written in.
+func TestDerivedMutuallyRecursiveTypesRunInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+loaded : Unknown
+loaded = Encode.encode(Node { kids: [Edge { label: "a", to: Leaf }] })
+decodedAtLoad : Result<DecodeError, Tree>
+decodedAtLoad = Decode.decode(loaded)
+type Tree = Leaf | Node { kids: Array<Edge> } derive (Decode, Encode)
+type Edge = { label: string, to: Tree } derive (Decode, Encode)
+pub readTree : Unknown -> Result<DecodeError, Tree>
+readTree = u -> Decode.decode(u)
+pub writeTree : Tree -> Unknown
+writeTree = t -> Encode.encode(t)
+pub atLoad : unit -> Result<DecodeError, Tree>
+atLoad = u -> decodedAtLoad
+`)
+	runner := `import * as m from "./program.mjs";
+const json = { _tag: "Node", kids: [{ label: "a", to: { _tag: "Leaf" } }, { label: "b", to: { _tag: "Node", kids: [] } }] };
+const read = m.readTree(json);
+console.log(JSON.stringify([
+  read._tag,
+  JSON.stringify(m.writeTree(read.value)) === JSON.stringify(json),
+  m.atLoad()._tag,
+  m.readTree({ _tag: "Node", kids: [{ label: 1, to: { _tag: "Nope" } }] }),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `["Ok",true,"Ok",{"_tag":"Err","cause":{"failures":[{"path":"$.kids[0].label","expected":"string","found":"1"},` +
+		`{"path":"$.kids[0].to","expected":"one of \"Leaf\", \"Node\"","found":"\"Nope\""}]}}]` + "\n"
+	if string(out) != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}

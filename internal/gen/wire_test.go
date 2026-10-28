@@ -117,7 +117,7 @@ func runWire(dir string, w *Wire) outcome {
 // wireForms says which derived forms a program's declarations and samples use.
 type wireForms struct {
 	record, payloadUnion, enumeration, singleCtor, array, optionSome, optionNone,
-	inlineRecord, namedField, recursive, wrongType, missingField, wrongTag, objectMember bool
+	inlineRecord, namedField, recursive, wrongType, missingField, wrongTag, objectMember, mutual bool
 }
 
 func wireFormsOf(w *Wire) wireForms {
@@ -167,6 +167,7 @@ func wireFormsOf(w *Wire) wireForms {
 			f.payloadUnion = true
 		}
 	}
+	f.mutual = hasMutualReference(w)
 	for _, s := range w.Samples {
 		for _, m := range s.Mutations {
 			f.wrongType = f.wrongType || m.Kind == "wrong-type"
@@ -223,6 +224,7 @@ func TestGeneratedProgramsUseEachDerivedForm(t *testing.T) {
 		{"a wrong-type mutation", func(f wireForms) bool { return f.wrongType }},
 		{"a missing-field mutation", func(f wireForms) bool { return f.missingField }},
 		{"an option field named like an Object member", func(f wireForms) bool { return f.objectMember }},
+		{"two types that refer to each other", func(f wireForms) bool { return f.mutual }},
 		{"a wrong-tag mutation", func(f wireForms) bool { return f.wrongTag }},
 	}
 	for _, form := range forms {
@@ -274,4 +276,57 @@ func TestWireOracleRejectsAWrongEncoding(t *testing.T) {
 			}
 		})
 	}
+}
+
+// hasMutualReference reports whether two different declarations each reach the other
+// through their fields.
+func hasMutualReference(w *Wire) bool {
+	refs := map[string][]string{}
+	var names func(t WType) []string
+	names = func(t WType) []string {
+		switch t.Kind {
+		case WArray, WOption:
+			return names(*t.Elem)
+		case WRecord:
+			var out []string
+			for _, f := range t.Fields {
+				out = append(out, names(f.Type)...)
+			}
+			return out
+		case WNamed:
+			return []string{t.Name}
+		}
+		return nil
+	}
+	for _, d := range w.Decls {
+		for _, f := range d.Record {
+			refs[d.Name] = append(refs[d.Name], names(f.Type)...)
+		}
+		for _, c := range d.Ctors {
+			for _, f := range c.Fields {
+				refs[d.Name] = append(refs[d.Name], names(f.Type)...)
+			}
+		}
+	}
+	reaches := func(from, to string) bool {
+		seen := map[string]bool{}
+		var walk func(string) bool
+		walk = func(n string) bool {
+			for _, next := range refs[n] {
+				if next == to || !seen[next] && next != n && func() bool { seen[next] = true; return walk(next) }() {
+					return true
+				}
+			}
+			return false
+		}
+		return walk(from)
+	}
+	for _, a := range w.Decls {
+		for _, b := range w.Decls {
+			if a.Name != b.Name && reaches(a.Name, b.Name) && reaches(b.Name, a.Name) {
+				return true
+			}
+		}
+	}
+	return false
 }

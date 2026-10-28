@@ -135,7 +135,12 @@ func (w *Wire) decl(name string) *WDecl {
 func (g *generator) wire() {
 	w := &Wire{}
 	for i := g.src.Pick(3) + 1; i > 0; i-- {
-		w.Decls = append(w.Decls, g.wireDecl(w))
+		w.Decls = append(w.Decls, WDecl{Name: fmt.Sprintf("W%d", len(w.Decls))})
+	}
+	// Every name is declared before any body is written, so a field can name a later
+	// type and two types can refer to each other.
+	for i := range w.Decls {
+		w.Decls[i] = g.wireDecl(w, w.Decls[i].Name)
 	}
 	for i, d := range w.Decls {
 		for n := g.src.Pick(2) + 1; n > 0; n-- {
@@ -151,11 +156,11 @@ func (g *generator) wire() {
 	g.fire("wire")
 }
 
-func (g *generator) wireDecl(w *Wire) WDecl {
-	d := WDecl{Name: fmt.Sprintf("W%d", len(w.Decls))}
+func (g *generator) wireDecl(w *Wire, name string) WDecl {
+	d := WDecl{Name: name}
 	if g.src.Pick(2) == 0 {
 		g.fire("wire.record")
-		d.Record = g.wireFields(w, d.Name, 2, false)
+		d.Record = g.wireFields(w, d.Name, 2, false, false)
 		return d
 	}
 	g.fire("wire.union")
@@ -164,7 +169,7 @@ func (g *generator) wireDecl(w *Wire) WDecl {
 	for i := g.src.Pick(3) + 1; i > 0; i-- {
 		c := WCtor{Name: fmt.Sprintf("%sC%d", d.Name, len(d.Ctors))}
 		if g.src.Pick(4) != 0 {
-			c.Fields = g.wireFields(w, d.Name, 2, len(d.Ctors) > 0)
+			c.Fields = g.wireFields(w, d.Name, 2, len(d.Ctors) > 0, false)
 		}
 		d.Ctors = append(d.Ctors, c)
 	}
@@ -177,20 +182,23 @@ func (g *generator) wireDecl(w *Wire) WDecl {
 // so no record repeats one.
 var wireFieldNames = []string{"a", "type", "items", "fn", "label", "value", "next", "constructor"}
 
-// wireFields makes one to three fields. direct says a field may hold the
-// declaring type itself.
-func (g *generator) wireFields(w *Wire, self string, depth int, direct bool) []WField {
+// wireFields makes one to three fields. direct says a field may hold the declaring
+// type itself; guarded says the fields sit under an array or option.
+func (g *generator) wireFields(w *Wire, self string, depth int, direct, guarded bool) []WField {
 	var fields []WField
 	start := g.src.Pick(len(wireFieldNames))
 	for i := g.src.Pick(3) + 1; i > 0; i-- {
-		fields = append(fields, WField{Name: wireFieldNames[(start+len(fields))%len(wireFieldNames)], Type: g.wireType(w, self, depth, direct, true)})
+		fields = append(fields, WField{Name: wireFieldNames[(start+len(fields))%len(wireFieldNames)], Type: g.wireType(w, self, depth, direct, guarded, true)})
 	}
 	return fields
 }
 
 // wireType picks a field type. optionOK is false in an array element and inside an
-// option.
-func (g *generator) wireType(w *Wire, self string, depth int, direct, optionOK bool) WType {
+// option. A field names an earlier type directly, since a value then needs only values
+// of earlier types. It names itself only where direct is set, and a later type only
+// where guarded is set: under an array or option a value can end the recursion with an
+// empty array or a None.
+func (g *generator) wireType(w *Wire, self string, depth int, direct, guarded, optionOK bool) WType {
 	type option func() WType
 	options := []option{
 		func() WType { return WType{Kind: WInt} },
@@ -202,22 +210,25 @@ func (g *generator) wireType(w *Wire, self string, depth int, direct, optionOK b
 		options = append(options,
 			func() WType {
 				g.fire("wire.array")
-				elem := g.wireType(w, self, depth-1, true, false)
+				elem := g.wireType(w, self, depth-1, true, true, false)
 				return WType{Kind: WArray, Elem: &elem}
 			},
 			func() WType {
 				g.fire("wire.inline")
-				return WType{Kind: WRecord, Fields: g.wireFields(w, self, depth-1, direct)}
+				return WType{Kind: WRecord, Fields: g.wireFields(w, self, depth-1, direct, guarded)}
 			})
 		if optionOK {
 			options = append(options, func() WType {
 				g.fire("wire.option")
-				elem := g.wireType(w, self, depth-1, true, false)
+				elem := g.wireType(w, self, depth-1, true, true, false)
 				return WType{Kind: WOption, Elem: &elem}
 			})
 		}
 	}
 	for _, d := range w.Decls {
+		if d.Name == self || !guarded && !wireBefore(w, d.Name, self) {
+			continue
+		}
 		options = append(options, func() WType { g.fire("wire.named"); return WType{Kind: WNamed, Name: d.Name} })
 	}
 	if direct {
@@ -585,4 +596,17 @@ func negative(s string) string {
 		return "(" + s + ")"
 	}
 	return s
+}
+
+// wireBefore reports whether the declaration named a comes before the one named b.
+func wireBefore(w *Wire, a, b string) bool {
+	for _, d := range w.Decls {
+		if d.Name == a {
+			return d.Name != b
+		}
+		if d.Name == b {
+			return false
+		}
+	}
+	return false
 }

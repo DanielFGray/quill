@@ -68,11 +68,35 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 			item.dependencies = append(item.dependencies, dependency)
 		}
 	}
-	addDictionaryDependency := func(item *initializer, source checker.DictionaryArgument) {
-		for _, dependency := range dictionaryDependencies(source) {
-			if dependency != item.key && items[dependency] != nil {
-				item.dependencies = append(item.dependencies, dependency)
+	// A derived body names the dictionaries of its fields' declared types, but only
+	// inside its functions, which run after every dictionary exists. Defining a derived
+	// dictionary therefore needs none of them, and types that derive and refer to each
+	// other are not a cycle. Code that RUNS a derived function while the module
+	// initializes does need the whole set the function can reach, so a dependency on a
+	// derived dictionary also depends on that set.
+	var addDictionaryDependency func(item *initializer, source checker.DictionaryArgument)
+	var addReached func(item *initializer, identity string, seen map[string]bool)
+	addReached = func(item *initializer, identity string, seen map[string]bool) {
+		if seen[identity] || items[identity] == nil {
+			return
+		}
+		seen[identity] = true
+		if identity != item.key {
+			item.dependencies = append(item.dependencies, identity)
+		}
+		dependency := items[identity].implementation
+		if dependency == nil || dependency.Derived == nil {
+			return
+		}
+		for _, named := range derivedNamedTypes(dependency.Derived.Shape) {
+			if module, key, ok := derivedDictionaryKey(dependency.Key.Protocol, named); ok {
+				addReached(item, dictionaryIdentity(module, key), seen)
 			}
+		}
+	}
+	addDictionaryDependency = func(item *initializer, source checker.DictionaryArgument) {
+		for _, dependency := range dictionaryDependencies(source) {
+			addReached(item, dependency, map[string]bool{})
 		}
 	}
 	addExecutedDictionaries := func(owner *initializer, body checker.Expr) {
@@ -112,19 +136,10 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 			for _, superclass := range implementation.Superclasses {
 				addDictionaryDependency(item, superclass)
 			}
-			if implementation.Derived != nil {
-				// A derived body has no methods to scan, so its dependencies are the
-				// dictionaries of the declared types its fields name.
-				for _, named := range derivedNamedTypes(implementation.Derived.Shape) {
-					module, key, ok := derivedDictionaryKey(implementation.Key.Protocol, named)
-					if !ok {
-						continue
-					}
-					if identity := dictionaryIdentity(module, key); identity != item.key && items[identity] != nil {
-						item.dependencies = append(item.dependencies, identity)
-					}
-				}
-			}
+			// A derived implementation has no methods to scan. Its functions name the
+			// dictionaries of its fields' declared types only inside their bodies, which run
+			// after every dictionary exists, so a derived body adds no dependency and
+			// types that derive and refer to each other are not a cycle.
 			for _, method := range implementation.Methods {
 				if _, deferred := method.Value.(*checker.Lambda); deferred {
 					continue
@@ -242,6 +257,10 @@ func (e *emitter) initializerOrder(program *checker.Program, bindings map[string
 				item := items[member]
 				if item.implementation != nil {
 					members[i] = fmt.Sprintf("%s<%s>", item.implementation.Key.Protocol.Name, types.Print(item.implementation.Head))
+					if file == "" && len(item.implementation.Methods) > 0 {
+						span = item.implementation.Methods[0].Value.Info().Span
+						file = span.Start.File
+					}
 					continue
 				}
 				members[i] = strings.Join(item.bindings, ", ")

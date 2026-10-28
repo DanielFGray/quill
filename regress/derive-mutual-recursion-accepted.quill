@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: derive-mutual-recursion-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: Two types that refer to each other can both derive Decode and Encode. A derived function names its fields' dictionaries only inside its body, so deriving is not an initializer cycle (design.md#derived-and-automatic-protocols).
+import "quill/prelude"
+
+type Tree = Leaf | Node { kids: Array<Edge> } derive (Decode, Encode)
+type Edge = { label: string, to: Tree } derive (Decode, Encode)
+
+pub read : Unknown -> Result<DecodeError, Tree>
+read = u -> Decode.decode(u)
