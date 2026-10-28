@@ -74,11 +74,11 @@ var coreKernels = map[checker.DeclarationID]map[string]coreKernel{
 		// the safe-integer range (design.md#int-parse). fromNumeral reads the int a
 		// numeral names; the checker proves isNumeral before the runtime reads it,
 		// as Array.at's bound is proved before the runtime reads the array.
-		"isNumeral":   {"/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s))", 1},
+		"isNumeral":   {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)))", 1},
 		"fromNumeral": {"Number(%[1]s)", 1},
 		// parse is a prelude member over isNumeral and fromNumeral, merged in when
 		// a file imports the prelude, emitted inline for the same reason as head.
-		"parse": {"/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) } : { _tag: \"None\" }", 1},
+		"parse": {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) } : { _tag: \"None\" })", 1},
 	},
 }
 

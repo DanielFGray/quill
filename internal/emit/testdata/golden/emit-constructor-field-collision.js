@@ -18,7 +18,7 @@ export const table = /* @__PURE__ */ $MapNew();
 
 export const stored = /* @__PURE__ */ $MapSet(table, round, 5);
 
-export const work = (n) => (n === 0) ? (($Fail({ _tag: "Clash", tag: "Other", fields: "Other" }))) : (((n === 1) ? (($Fail({ _tag: "Other", why: "other" }))) : (($Succeed("fine")))));
+export const work = (n) => n === 0 ? $Fail({ _tag: "Clash", tag: "Other", fields: "Other" }) : n === 1 ? $Fail({ _tag: "Other", why: "other" }) : $Succeed("fine");
 
 export const failed = work(0);
 

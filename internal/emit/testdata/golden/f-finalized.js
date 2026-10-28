@@ -1,7 +1,7 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
 import { CatchTag as $CatchTag, Fail as $Fail, FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
-export const parse = (text) => (text === "") ? (($Fail({ _tag: "ParseError", message: "empty input", line: 1 }))) : (((text === "missing") ? (($Fail({ _tag: "NoSuchFile", path: "in.txt" }))) : (($Succeed({ number: 1, text: text })))));
+export const parse = (text) => text === "" ? $Fail({ _tag: "ParseError", message: "empty input", line: 1 }) : text === "missing" ? $Fail({ _tag: "NoSuchFile", path: "in.txt" }) : $Succeed({ number: 1, text: text });
 
 export const main = $gen(function* () {
   const raw = yield* $FlatMap($Service("file"), ($cap) => $Succeed($cap.readFile("in.txt")));

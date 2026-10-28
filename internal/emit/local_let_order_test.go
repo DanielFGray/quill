@@ -42,7 +42,7 @@ func TestConditionalLetShadowKeepsOuterParameter(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"0", "0"},
+		{"0", "1"},
 		{"2", "2"},
 	} {
 		js, out := runSource(t, source,

@@ -1704,7 +1704,7 @@ func (e *emitter) effBody(body checker.Expr, checks []string) bool {
 	text := e.effWith(body, &stmts)
 	stmts = append(checks, stmts...)
 	if len(stmts) == 0 {
-		e.str(text)
+		e.str(arrowBody(text))
 		return false
 	}
 	e.str("{\n")
@@ -2054,14 +2054,30 @@ func (e *emitter) js(x checker.Expr) string {
 // bindings to consts of the enclosing body where evaluation order allows (a
 // straight-line stretch, never out of a conditional branch).
 func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
+	text, _ := e.jsLowered(x, stmts)
+	return text
+}
+
+// jsLowered emits x and reports the JavaScript precedence of the text it wrote.
+// Every case states the precedence of its own form, so an operand site asks the
+// form that was emitted and no other, and a position that does not bind (an
+// argument, a branch) ignores it.
+func (e *emitter) jsLowered(x checker.Expr, stmts *[]string) (string, int) {
 	e.w.at(x.Info().Span)
-	if rewritten, ok := x.(*rewrittenName); ok {
-		return rewritten.text
-	}
 	// A value position may hold an Effect: a do block or a layer passed as a
 	// value is a description, and a description is a value (design.md#plain-js-for-pure-code).
 	if isEffectType(x.Info().Type) {
-		return e.effWith(x, nil)
+		return e.effLowered(x, nil)
+	}
+	return e.pureLowered(x, stmts)
+}
+
+// pureLowered emits a pure expression. jsLowered sends Effect-typed values to
+// effLowered first, which falls back here for the shapes it does not own, so this
+// switch sees Effect-typed values only as plain data.
+func (e *emitter) pureLowered(x checker.Expr, stmts *[]string) (string, int) {
+	if rewritten, ok := x.(*rewrittenName); ok {
+		return rewritten.text, precPostfix
 	}
 	switch n := x.(type) {
 	case *checker.Literal:
@@ -2069,43 +2085,45 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 	case *checker.Name:
 		return e.name(n)
 	case *checker.Lambda:
-		return e.lambda(n)
+		return e.lambda(n), precConditional
 	case *checker.Call:
 		return e.call(n, stmts)
 	case *checker.Construct:
-		return e.construct(n, stmts)
+		return e.construct(n, stmts), precPostfix
 	case *checker.Record:
-		return e.record(n, stmts)
+		return e.record(n, stmts), precPostfix
 	case *checker.Update:
-		return e.update(n, stmts)
+		return e.update(n, stmts), precPostfix
 	case *checker.Select:
 		if n.ServiceLabel != "" {
 			return e.serviceValue(n)
 		}
 		if n.Protocol != "" {
 			if primitive := primitiveMethodValue(n); primitive != nil {
-				return e.lambda(primitive)
+				return e.lambda(primitive), precConditional
 			}
 			if len(n.Info().Dictionaries) == 0 {
 				refuse("a checked protocol method has no selected dictionary: %s.%s", n.Protocol, n.Field)
 			}
-			return e.dictionaryValue(n.Info().Dictionaries[0]) + "." + n.Field
+			return e.dictionaryValue(n.Info().Dictionaries[0]) + "." + n.Field, precPostfix
 		}
 		if n.Value == nil {
 			refuse("a checked selection has no receiver: %s", n.Field)
 		}
 		if text, ok := e.kernelValue(n); ok {
-			return text
+			return text, precConditional
 		}
-		return e.parenthesize(e.jsOperand(n.Value, stmts)) + "." + n.Field
+		receiver, receiverPrec := e.jsLowered(n.Value, stmts)
+		return e.parenthesizeOperand(receiver, receiverPrec, precPostfix, false) + "." + n.Field, precPostfix
 	case *checker.Unary:
 		if n.Operator == syntax.Not {
-			return "!" + e.parenthesize(e.jsOperand(n.Operand, stmts))
+			operand, prec := e.jsLowered(n.Operand, stmts)
+			return "!" + e.parenthesizeOperand(operand, prec, precUnary, false), precUnary
 		}
-		operand := e.jsOperand(n.Operand, stmts)
+		operand, operandPrec := e.jsLowered(n.Operand, stmts)
 		if e.checkInt && n.Operator == syntax.Minus && types.Equal(n.Info().Type, types.Int) {
 			e.intChecksUsed = true
-			return "$checkInt(\"unary -\", " + operand + ", 0)"
+			return "$checkInt(\"unary -\", " + operand + ", 0)", precPostfix
 		}
 		// Unary minus at int and float is the plain operator; any other type
 		// calls its Neg dictionary (design.md#operator-protocols).
@@ -2113,9 +2131,11 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 			if len(n.Info().Dictionaries) == 0 {
 				refuse("a checked Neg operator has no selected dictionary")
 			}
-			return e.dictionaryValue(n.Info().Dictionaries[0]) + ".neg(" + operand + ")"
+			return e.dictionaryValue(n.Info().Dictionaries[0]) + ".neg(" + operand + ")", precPostfix
 		}
-		return "(-" + e.parenthesize(operand) + ")"
+		// The parentheses are the emitter's own: a prefix minus followed by a minus
+		// reads as a decrement.
+		return "(-" + e.parenthesizeOperand(operand, operandPrec, precUnary, true) + ")", precPostfix
 	case *checker.Binary:
 		return e.binary(n, stmts)
 	case *checker.Match:
@@ -2123,14 +2143,14 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 	case *checker.Let:
 		return e.jsLet(n, stmts)
 	case *checker.If:
-		condition := e.jsWith(n.Condition, stmts)
+		condition, conditionPrec := e.jsLowered(n.Condition, stmts)
 		then := e.jsWith(n.Then, nil)
 		otherwise := e.jsWith(n.Else, nil)
-		return condition + " ? " + then + " : " + otherwise
+		return e.conditional(condition, conditionPrec, then, otherwise)
 	case *checker.Array:
-		return e.array(n, stmts)
+		return e.array(n, stmts), precPostfix
 	case *checker.Tuple:
-		return e.tuple(n, stmts)
+		return e.tuple(n, stmts), precPostfix
 	case *checker.Do:
 		return e.doBlock(n, stmts)
 	case *checker.Provide:
@@ -2138,11 +2158,6 @@ func (e *emitter) jsWith(x checker.Expr, stmts *[]string) string {
 		panic("emit: impure node in pure position")
 	}
 	panic(fmt.Sprintf("emit: unhandled expression %T", x))
-}
-
-// jsOperand emits an operand of an operator or a field selection.
-func (e *emitter) jsOperand(x checker.Expr, stmts *[]string) string {
-	return e.jsWith(x, stmts)
 }
 
 // lambda emits a function value at its definition arity. The arity is the
@@ -2172,7 +2187,9 @@ func (e *emitter) lambdaWithPrefix(n *checker.Lambda, prefix []string) string {
 }
 
 // call emits one direct call with every checked argument.
-func (e *emitter) call(n *checker.Call, stmts *[]string) string {
+// call emits a call. Every form it writes is postfix except a partial application
+// of a foreign member, which is an arrow (foreignUse reports that).
+func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
 		if len(e.stack) > 0 {
@@ -2192,19 +2209,19 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 				if loop.output != "" {
 					callArgs = append(callArgs, loop.output)
 				}
-				return loop.worker + "(" + strings.Join(callArgs, ", ") + ")"
+				return loop.worker + "(" + strings.Join(callArgs, ", ") + ")", precPostfix
 			}
 		}
 		if name.Intrinsic != checker.NoIntrinsic {
 			if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
-				return text
+				return text, precPostfix
 			}
 		}
 		if binding, isForeign := e.foreignMember(name.Text); isForeign {
 			return e.foreignUse(n, binding, args, stmts)
 		}
 		if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
-			return text
+			return text, precPostfix
 		}
 		if len(name.Info().Dictionaries) > 0 {
 			values := make([]string, 0, len(name.Info().Dictionaries)+len(args))
@@ -2212,39 +2229,41 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 				values = append(values, e.dictionaryValue(source))
 			}
 			values = append(values, e.callArgs(args, stmts)...)
-			return e.referenceName(name) + "(" + strings.Join(values, ", ") + ")"
+			return e.referenceName(name) + "(" + strings.Join(values, ", ") + ")", precPostfix
 		}
 	}
 	if selected, ok := head.(*checker.Select); ok {
 		if selected.ServiceLabel != "" {
-			return e.serviceCall(selected, args, stmts)
+			return e.serviceCall(selected, args, stmts), precPostfix
 		}
 		if base, isName := selected.Value.(*checker.Name); isName {
 			if text, ok := e.kernelCall(base, selected.Field, args, stmts); ok {
-				return text
+				return text, precPostfix
 			}
 			if base.Declaration == checker.CoreArrayDeclarationID && selected.Field == "at" && len(args) == 2 {
-				values := e.callArgs(args, stmts)
-				return e.parenthesize(values[0]) + "[" + values[1] + "]"
+				receiver, receiverPrec := e.jsLowered(args[0], stmts)
+				index := e.jsWith(args[1], stmts)
+				return e.parenthesizeOperand(receiver, receiverPrec, precPostfix, false) + "[" + index + "]", precPostfix
 			}
 			if base.Declaration == checker.CoreRefDeclarationID {
 				if text, ok := e.refCall(selected.Field, args, stmts); ok {
-					return text
+					return text, precPostfix
 				}
 			}
 			if base.Declaration == checker.CoreMapDeclarationID {
 				if text, ok := e.mapCall(selected.Field, args, stmts); ok {
-					return text
+					return text, precPostfix
 				}
 			}
 			if base.Declaration == checker.CoreSeqDeclarationID {
 				if text, ok := e.seqCall(selected.Field, args, stmts); ok {
-					return text
+					return text, precPostfix
 				}
 			}
 		}
 	}
-	fn := e.jsOperand(head, stmts)
+	fn, fnPrec := e.jsLowered(head, stmts)
+	fn = e.parenthesizeOperand(fn, fnPrec, precPostfix, false)
 	values := make([]string, 0, len(args))
 	if selected, ok := head.(*checker.Select); ok && selected.Protocol != "" {
 		for _, source := range selected.Info().Dictionaries[1:] {
@@ -2252,7 +2271,7 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) string {
 		}
 	}
 	values = append(values, e.callArgs(args, stmts)...)
-	return fmt.Sprintf("%s(%s)", fn, strings.Join(values, ", "))
+	return fmt.Sprintf("%s(%s)", fn, strings.Join(values, ", ")), precPostfix
 }
 
 // foreignBindingUse emits a function-typed binding whose value is a USE of a
@@ -2278,7 +2297,8 @@ func (e *emitter) foreignBindingUse(bind checker.Binding) (string, bool) {
 	if !isForeign {
 		return "", false
 	}
-	return e.foreignUse(bind.Value, member, args, nil), true
+	text, _ := e.foreignUse(bind.Value, member, args, nil)
+	return text, true
 }
 
 func applySingly(values []string) string {
@@ -2320,8 +2340,9 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 		}
 	case checker.DivIntrinsic, checker.RemIntrinsic:
 		if len(args) == 2 {
-			values := e.callArgs(args, stmts)
-			return intExpression(intrinsic, e.parenthesize(values[0]), e.parenthesize(values[1])), true
+			left, leftPrec := e.jsLowered(args[0], stmts)
+			right, rightPrec := e.jsLowered(args[1], stmts)
+			return intExpression(intrinsic, e.parenthesizeOperand(left, leftPrec, precMul, false), e.parenthesizeOperand(right, rightPrec, precMul, true)), true
 		}
 	case checker.ExpectIntrinsic:
 		// args are the condition and its message (S25). The failure is the
@@ -2385,7 +2406,7 @@ func (e *emitter) seqCall(field string, args []checker.Expr, stmts *[]string) (s
 	lo := e.js(rang.Lo)
 	hi := e.js(rang.Hi)
 	init := e.js(args[1])
-	step := e.jsOperand(args[2], stmts)
+	step := e.jsWith(args[2], stmts)
 	acc := e.temp("acc")
 	i := e.temp("i")
 	*stmts = append(*stmts,
@@ -2424,7 +2445,7 @@ func (e *emitter) mapCall(field string, args []checker.Expr, stmts *[]string) (s
 // that reads the capability and applies the method at its declared arity. The
 // method always sits behind the runtime boundary, which expects an Effect
 // back, so a plain result is lifted through Succeed.
-func (e *emitter) serviceValue(n *checker.Select) string {
+func (e *emitter) serviceValue(n *checker.Select) (string, int) {
 	domains := funcDomains(serviceCallType(n.Info().Type))
 	args := make([]string, len(domains))
 	for i := range domains {
@@ -2442,9 +2463,9 @@ func (e *emitter) serviceValue(n *checker.Select) string {
 	e.w.at(n.Info().Span)
 	inner := e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(n.ServiceLabel) + "), ($cap) => " + body + ")"
 	if len(args) == 0 {
-		return inner
+		return inner, precPostfix
 	}
-	return "(" + strings.Join(args, ", ") + ") => " + inner
+	return "(" + strings.Join(args, ", ") + ") => " + inner, precConditional
 }
 
 // serviceCall emits a call whose head is a service method selection.
@@ -2638,16 +2659,17 @@ func (e *emitter) hoistLet(n *checker.Let, stmts *[]string, emitValue func(check
 // fresh temp name, so it never collides with a declaration already there or with
 // a sibling binding. Without a buffer (inside a conditional branch) the bindings
 // belong to the branch, so the let stays an IIFE.
-func (e *emitter) jsLet(n *checker.Let, stmts *[]string) string {
+func (e *emitter) jsLet(n *checker.Let, stmts *[]string) (string, int) {
 	if stmts == nil {
-		return e.letIIFE(n)
+		return e.letIIFE(n), precPostfix
 	}
 	body, names := e.hoistLet(n, stmts, e.js)
 	var out string
+	var prec int
 	e.withLocals(names, func() {
-		out = e.jsWith(body, stmts)
+		out, prec = e.jsLowered(body, stmts)
 	})
-	return out
+	return out, prec
 }
 
 // letIIFE emits a let in expression position, where its bindings cannot become
@@ -2673,35 +2695,29 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 // constructor and literal matches use the decision tree, and array or tuple
 // matches use the existing IIFE over length tests.
 //
-// effect says the arms hold Effect values. They are parenthesised in the ternary,
-// because a branch may be a ternary itself, and a missing arm is Succeed(null)
-// rather than the null a pure match produces.
-func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) string {
+// effect says the arms hold Effect values. A missing arm is Succeed(null) rather
+// than the null a pure match produces.
+func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (string, int) {
 	if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
 	if isBoolMatch(n.Arms) && !hasGuardedArm(n.Arms) {
 		e.refuseUnsupportedMatch(n)
 		absent := "null"
-		wrap := func(text string) string { return text }
 		if effect {
 			absent = e.use("Succeed") + "(null)"
-			wrap = func(text string) string { return "(" + text + ")" }
 		}
-		condition := e.jsWith(n.Value, stmts)
+		condition, conditionPrec := e.jsLowered(n.Value, stmts)
 		whenTrue, whenFalse := absent, absent
 		for _, arm := range n.Arms {
-			text := wrap(e.armValue(arm.Body, effect))
+			text, _ := e.armValue(arm.Body, effect)
 			if arm.Pattern.Name == "true" {
 				whenTrue = text
 			} else {
 				whenFalse = text
 			}
 		}
-		if effect {
-			return "(" + condition + ") ? (" + whenTrue + ") : (" + whenFalse + ")"
-		}
-		return condition + " ? " + whenTrue + " : " + whenFalse
+		return e.conditional(condition, conditionPrec, whenTrue, whenFalse)
 	}
 	if isArrayMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
@@ -2713,7 +2729,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 		b.WriteString("(() => {\n")
 		b.WriteString(e.tupleMatchBody(n, scrutinee))
 		b.WriteString("\n})()")
-		return b.String()
+		return b.String(), precPostfix
 	}
 	if isLiteralValueMatch(n) {
 		return e.constructorMatchExpr(n, stmts, effect)
@@ -2727,7 +2743,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) stri
 	b.WriteString("(() => {\n")
 	b.WriteString(e.switchBody(n, scrutinee, "return "))
 	b.WriteString("\n})()")
-	return b.String()
+	return b.String(), precPostfix
 }
 
 // isArrayMatch reports whether a match dispatches on a length rather than on a
@@ -2760,7 +2776,7 @@ func (e *emitter) tupleMatchBody(n *checker.Match, scrutinee string) string {
 	for _, line := range e.tupleMatch(n, target, func(arm checker.Arm) []string {
 		var lines []string
 		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			value := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
+			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
 			lines = append(e.patternBindings(arm.Pattern, target, arm.Body), "return "+value+";")
 		})
 		return lines
@@ -2772,11 +2788,11 @@ func (e *emitter) tupleMatchBody(n *checker.Match, scrutinee string) string {
 
 // armValue emits an arm body in expression position: through the effect form when
 // effect says so, because an Effect value stays a value (design.md#plain-js-for-pure-code).
-func (e *emitter) armValue(body checker.Expr, effect bool) string {
+func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
 	if effect {
-		return e.eff(body)
+		return e.effLowered(body, nil)
 	}
-	return e.js(body)
+	return e.jsLowered(body, nil)
 }
 
 // switchBody writes the switch over a value match's arms; each arm body is
@@ -2797,7 +2813,8 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 			if len(arm.Pattern.Fields) > 0 {
 				b.WriteString(e.armBindings(arm, target) + "\n")
 			}
-			b.WriteString(resultPrefix + e.armValue(arm.Body, isEffectType(arm.Body.Info().Type)) + ";")
+			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
+			b.WriteString(resultPrefix + value + ";")
 		})
 		return b.String()
 	}
@@ -2812,7 +2829,8 @@ func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix st
 			if len(arm.Pattern.Fields) > 0 {
 				b.WriteString("    " + e.armBindings(arm, target) + "\n")
 			}
-			b.WriteString(indent(resultPrefix+e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))+";", "    "))
+			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
+			b.WriteString(indent(resultPrefix+value+";", "    "))
 		})
 		b.WriteString("  }\n")
 	}
@@ -2840,17 +2858,24 @@ func caseHead(arm checker.Arm) string {
 // Arithmetic at int and float is the plain JavaScript operator; any other type
 // calls its dictionary (design.md#operator-protocols). `++` at string is `+`,
 // at Array a spread of both sides, and otherwise an Append dictionary call.
-func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
-	left := e.jsWith(n.Left, stmts)
-	right := e.jsWith(n.Right, stmts)
+// binary emits an operator. Only the plain JavaScript operators (scalar equality,
+// ordering on primitives, and arithmetic or string concatenation) produce text
+// whose precedence is the operator's own; each other lowering is a call.
+func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
+	left, leftPrec := e.jsLowered(n.Left, stmts)
+	right, rightPrec := e.jsLowered(n.Right, stmts)
 	switch n.Operator {
-	case syntax.Equal:
-		return e.equality(n.Left.Info().Type, left, right, false)
-	case syntax.NotEqual:
-		return e.equality(n.Left.Info().Type, left, right, true)
+	case syntax.Equal, syntax.NotEqual:
+		// Only the scalar === and !== are JavaScript operators whose operands
+		// need the precedence rule; DataEqual takes its operands as arguments.
+		if isScalarType(n.Left.Info().Type) {
+			left = e.parenthesizeOperand(left, leftPrec, precCompare, false)
+			right = e.parenthesizeOperand(right, rightPrec, precCompare, true)
+		}
+		return e.equality(n.Left.Info().Type, left, right, n.Operator == syntax.NotEqual)
 	case syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
 		if text, ok := e.ordComparison(n, left, right); ok {
-			return text
+			return text, precPostfix
 		}
 	case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
 		// The result type does not pick the lowering: an implementation whose
@@ -2858,27 +2883,25 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) string {
 		// object + 2 (design.md#operator-protocols). The checker attaches no
 		// dictionary only to primitive int/float operands, so an empty list is
 		// the plain operator; any selected dictionary must be the primitive one.
-		if len(n.Info().Dictionaries) > 0 {
-			if _, ok := primitiveOperatorKey(n.Info().Dictionaries[0]); !ok {
-				return e.operatorDictionaryCall(n, left, right)
-			}
+		if dictionaryCalled(n) {
+			return e.operatorDictionaryCall(n, left, right), precPostfix
 		}
 	case syntax.Concat:
 		if _, isArray := types.ArrayElement(n.Info().Type); isArray {
-			return "[..." + left + ", ..." + right + "]"
+			return "[..." + left + ", ..." + right + "]", precPostfix
 		}
 		if !types.Equal(n.Info().Type, types.String) {
-			return e.operatorDictionaryCall(n, left, right)
+			return e.operatorDictionaryCall(n, left, right), precPostfix
 		}
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
-	text := e.parenthesizeOperand(left, n.Left, prec, false) + " " + op + " " + e.parenthesizeOperand(right, n.Right, prec, true)
 	if e.checkInt && types.Equal(n.Info().Type, types.Int) &&
 		(n.Operator == syntax.Plus || n.Operator == syntax.Minus || n.Operator == syntax.Star) {
 		e.intChecksUsed = true
-		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")"
+		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")", precPostfix
 	}
-	return text
+	text := e.parenthesizeOperand(left, leftPrec, prec, false) + " " + op + " " + e.parenthesizeOperand(right, rightPrec, prec, true)
+	return text, prec
 }
 
 // operatorDictionaryCall emits a call to the dictionary of the protocol an
@@ -2960,18 +2983,18 @@ func ordOperandBase(t types.Type) types.Type {
 // `(!a) === b`.
 // equality renders == (or != when negated) over operands of type operand. === compares
 // scalars by value; data needs DataEqual, since === compares it by identity.
-func (e *emitter) equality(operand types.Type, leftText, rightText string, negated bool) string {
+func (e *emitter) equality(operand types.Type, leftText, rightText string, negated bool) (string, int) {
 	if isScalarType(operand) {
 		if negated {
-			return leftText + " !== " + rightText
+			return leftText + " !== " + rightText, precCompare
 		}
-		return leftText + " === " + rightText
+		return leftText + " === " + rightText, precCompare
 	}
 	call := e.use("DataEqual") + "(" + leftText + ", " + rightText + ")"
 	if negated {
-		return "!" + call
+		return "!" + call, precUnary
 	}
-	return call
+	return call, precPostfix
 }
 
 func isScalarType(t types.Type) bool {
@@ -2979,80 +3002,93 @@ func isScalarType(t types.Type) bool {
 		types.Equal(t, types.String) || types.Equal(t, types.Bool)
 }
 
-// parenthesizeOperand adds parentheses around an operand whose own operator
-// binds looser than the enclosing one. Left operands also parenthesize at
-// equal precedence for the non-associative operators.
-func (e *emitter) parenthesizeOperand(text string, operand checker.Expr, enclosingPrec int, rightSide bool) string {
-	nested, ok := operand.(*checker.Binary)
-	if !ok {
-		return text
-	}
-	_, prec, _ := jsBinaryOperator(nested.Operator)
-	if prec < enclosingPrec || (prec == enclosingPrec && rightSide) {
-		return "(" + text + ")"
-	}
-	if prec == enclosingPrec && !rightSide && nested.Operator != syntax.Plus && nested.Operator != syntax.Star && nested.Operator != syntax.Concat {
+// JavaScript precedence levels of emitted text, lowest first. An operand is
+// parenthesised when its level is below the level of the position it fills.
+const (
+	precConditional = iota // a ? b : c, and arrow functions
+	precOr                 // ||
+	precAnd                // &&
+	precCompare            // === !== < <= > >=; Quill does not chain these
+	precAdd                // + -
+	precMul                // * /
+	precUnary              // ! and prefix -, and a negative literal
+	precPostfix            // member access, calls, indexing, and atoms
+)
+
+// parenthesizeOperand is the one place an operand gets parentheses. text is the
+// operand as emitted, with prec the precedence of its outermost operator. The
+// operand is wrapped when it binds looser than the position needs. At equal level
+// it is wrapped on the right side. On the left it is wrapped only for a
+// comparison: JavaScript groups the other left-nested operators as Quill does, and
+// a comparison written bare reads as a chain.
+func (e *emitter) parenthesizeOperand(text string, prec, enclosingPrec int, rightSide bool) string {
+	if prec < enclosingPrec || (prec == enclosingPrec && (rightSide || prec == precCompare)) {
 		return "(" + text + ")"
 	}
 	return text
 }
 
-// jsBinaryOperator maps a Quill operator to its JS spelling and precedence
-// level (higher binds tighter).
+// dictionaryCalled reports whether an arithmetic or ordering operator calls its
+// selected dictionary instead of the JavaScript operator. Only the primitive
+// dictionary keeps the operator.
+func dictionaryCalled(n *checker.Binary) bool {
+	if len(n.Info().Dictionaries) == 0 {
+		return false
+	}
+	_, primitive := primitiveOperatorKey(n.Info().Dictionaries[0])
+	return !primitive
+}
+
+// jsBinaryOperator maps a Quill operator to its JavaScript spelling and the
+// precedence level of that spelling.
 func jsBinaryOperator(op syntax.Kind) (string, int, bool) {
 	switch op {
 	case syntax.Star:
-		return "*", 3, true
+		return "*", precMul, true
 	case syntax.Slash:
-		return "/", 3, true
+		return "/", precMul, true
 	case syntax.Plus, syntax.Concat:
-		return "+", 2, true
+		return "+", precAdd, true
 	case syntax.Minus:
-		return "-", 2, true
+		return "-", precAdd, true
 	case syntax.Less:
-		return "<", 1, true
+		return "<", precCompare, true
 	case syntax.LessEqual:
-		return "<=", 1, true
+		return "<=", precCompare, true
 	case syntax.Greater:
-		return ">", 1, true
+		return ">", precCompare, true
 	case syntax.GreaterEqual:
-		return ">=", 1, true
+		return ">=", precCompare, true
 	case syntax.And:
-		return "&&", 0, true
+		return "&&", precAnd, true
 	case syntax.Or:
-		return "||", -1, true
+		return "||", precOr, true
 	}
 	return "", 0, false
 }
 
-func (e *emitter) parenthesize(text string) string {
-	if strings.HasPrefix(text, "(") || strings.HasPrefix(text, "{") || isAtomText(text) {
-		return text
-	}
-	return "(" + text + ")"
+// conditional writes a JavaScript conditional expression. The condition is an
+// operand, so a conditional or an arrow function there is parenthesised; a branch
+// takes any expression, since JavaScript parses it without parentheses.
+func (e *emitter) conditional(condition string, conditionPrec int, then, otherwise string) (string, int) {
+	return e.parenthesizeOperand(condition, conditionPrec, precConditional, true) + " ? " + then + " : " + otherwise, precConditional
 }
 
-func isAtomText(text string) bool {
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if c == ' ' || c == '(' || c == '?' || c == ':' {
-			return false
-		}
-	}
-	return len(text) > 0
-}
-
-func (e *emitter) literal(n *checker.Literal) string {
+// literal emits a literal. A negative numeral is a prefix minus, so it binds at the
+// unary level and an operator that takes an operand of its own parenthesises it.
+func (e *emitter) literal(n *checker.Literal) (string, int) {
 	t := n.Info().Type
 	switch {
 	case n.Value == "" && types.Equal(t, types.Unit):
-		return "null"
+		return "null", precPostfix
 	case types.Equal(t, types.String):
-		return strconv.Quote(n.Value)
+		return strconv.Quote(n.Value), precPostfix
 	case types.Equal(t, types.Unit), n.Value == "":
-		return "null"
+		return "null", precPostfix
+	case strings.HasPrefix(n.Value, "-"):
+		return n.Value, precUnary
 	default:
-		return n.Value
+		return n.Value, precPostfix
 	}
 }
 
@@ -3084,34 +3120,34 @@ func (e *emitter) tuple(n *checker.Tuple, stmts *[]string) string {
 // name emits a reference. Constructors of all-nullary types are strings; the
 // prelude namespaces map to the emitter helpers; the value forms of the Effect
 // constructors are plain functions returning runtime nodes.
-func (e *emitter) name(n *checker.Name) string {
+func (e *emitter) name(n *checker.Name) (string, int) {
 	if rewritten, ok := any(n).(*rewrittenName); ok {
-		return rewritten.text
+		return rewritten.text, precPostfix
 	}
 	switch n.Declaration {
 	case checker.PreludeOptionDeclID:
-		return e.useEmitter("option", "Option")
+		return e.useEmitter("option", "Option"), precPostfix
 	case checker.CoreArrayDeclarationID:
-		return e.useEmitter("array", "Array")
+		return e.useEmitter("array", "Array"), precPostfix
 	case checker.CoreTrueDeclarationID, checker.CoreFalseDeclarationID:
-		return n.Text
+		return n.Text, precPostfix
 	}
 	switch n.Intrinsic {
 	case checker.OkIntrinsic:
-		return "($v) => " + e.use("Succeed") + "($v)"
+		return "($v) => " + e.use("Succeed") + "($v)", precConditional
 	case checker.ErrIntrinsic:
 		e.w.at(n.Info().Span)
-		return "($v) => " + e.use("Fail") + "($v)"
+		return "($v) => " + e.use("Fail") + "($v)", precConditional
 	case checker.AcquireReleaseIntrinsic:
-		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)"
+		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)", precConditional
 	case checker.DivIntrinsic, checker.RemIntrinsic:
-		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b")
+		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b"), precConditional
 	}
 	if e.locals[n.Text] {
 		return e.applyNameDictionaries(e.localName(n.Text), n.Info().Dictionaries, n.Info().Type)
 	}
 	if n.Representation != checker.NotData && !isFunc(n.Info().Type) {
-		return constructorValue(n.Text, n.Representation)
+		return constructorValue(n.Text, n.Representation), precPostfix
 	}
 	if binding, isForeign := e.foreignMember(n.Text); isForeign {
 		return e.foreignUse(n, binding, nil, nil)
@@ -3126,9 +3162,9 @@ func (e *emitter) referenceName(n *checker.Name) string {
 	return n.Text
 }
 
-func (e *emitter) applyNameDictionaries(name string, sources []checker.DictionaryArgument, typ types.Type) string {
+func (e *emitter) applyNameDictionaries(name string, sources []checker.DictionaryArgument, typ types.Type) (string, int) {
 	if len(sources) == 0 {
-		return name
+		return name, precPostfix
 	}
 	arguments := make([]string, len(sources))
 	for i, source := range sources {
@@ -3139,7 +3175,7 @@ func (e *emitter) applyNameDictionaries(name string, sources []checker.Dictionar
 		params[i] = e.fresh("arg")
 	}
 	forwarded := append(arguments, params...)
-	return "(" + strings.Join(params, ", ") + ") => " + name + "(" + strings.Join(forwarded, ", ") + ")"
+	return "(" + strings.Join(params, ", ") + ") => " + name + "(" + strings.Join(forwarded, ", ") + ")", precConditional
 }
 
 // --- Effect expressions -----------------------------------------------------
@@ -3152,19 +3188,27 @@ func (e *emitter) eff(x checker.Expr) string {
 }
 
 func (e *emitter) effWith(x checker.Expr, stmts *[]string) string {
+	text, _ := e.effLowered(x, stmts)
+	return text
+}
+
+// effLowered emits an Effect-typed expression and reports the precedence of the
+// text it wrote. Calls and IIFEs bind tightest; a conditional and an arrow do not.
+func (e *emitter) effLowered(x checker.Expr, stmts *[]string) (string, int) {
 	e.w.at(x.Info().Span)
 	switch n := x.(type) {
 	case *checker.Name:
 		return e.name(n)
 	case *checker.Lambda:
-		return e.lambda(n)
+		return e.lambda(n), precConditional
 	case *checker.Call:
 		return e.effCall(n, stmts)
 	case *checker.Select:
 		if n.ServiceLabel != "" {
 			return e.serviceValue(n)
 		}
-		return e.parenthesize(e.jsWith(n.Value, stmts)) + "." + n.Field
+		receiver, receiverPrec := e.jsLowered(n.Value, stmts)
+		return e.parenthesizeOperand(receiver, receiverPrec, precPostfix, false) + "." + n.Field, precPostfix
 	case *checker.Match:
 		return e.effMatch(n, stmts)
 	case *checker.Do:
@@ -3172,30 +3216,30 @@ func (e *emitter) effWith(x checker.Expr, stmts *[]string) string {
 	case *checker.Let:
 		return e.effLet(n, stmts)
 	case *checker.If:
-		condition := e.jsWith(n.Condition, stmts)
+		condition, conditionPrec := e.jsLowered(n.Condition, stmts)
 		then := e.effWith(n.Then, nil)
 		otherwise := e.effWith(n.Else, nil)
-		return condition + " ? " + then + " : " + otherwise
+		return e.conditional(condition, conditionPrec, then, otherwise)
 	case *checker.Provide:
-		return e.provide(n)
+		return e.provide(n), precPostfix
 	default:
 		// An Effect-typed value of a pure shape (a constructor literal, a
 		// record): plain data, emitted as such.
-		return e.jsWith(x, stmts)
+		return e.pureLowered(x, stmts)
 	}
 }
 
 // effCall emits a call whose type is Effect. The call itself is plain JS: the
 // callee returns the Effect value.
-func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
+func (e *emitter) effCall(n *checker.Call, stmts *[]string) (string, int) {
 	head, args := n.Function, n.Arguments
 	if name, ok := head.(*checker.Name); ok {
 		if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
-			return text
+			return text, precPostfix
 		}
 	}
 	if selected, ok := head.(*checker.Select); ok && selected.ServiceLabel != "" {
-		return e.serviceCall(selected, args, stmts)
+		return e.serviceCall(selected, args, stmts), precPostfix
 	}
 	// A call to a Quill function whose result type is Effect: plain JS call.
 	return e.call(n, stmts)
@@ -3205,16 +3249,17 @@ func (e *emitter) effCall(n *checker.Call, stmts *[]string) string {
 // enclosing body exactly as in pure code, Effect-typed values included, because
 // an Effect value is a plain value (design.md#plain-js-for-pure-code). Every binding lifts under a temp
 // name, as in jsLet.
-func (e *emitter) effLet(n *checker.Let, stmts *[]string) string {
+func (e *emitter) effLet(n *checker.Let, stmts *[]string) (string, int) {
 	if stmts == nil {
-		return e.effLetFrom(n, 0, nil)
+		return e.effLetFrom(n, 0, nil), precPostfix
 	}
 	body, names := e.hoistLet(n, stmts, e.effValue)
 	var out string
+	var prec int
 	e.withLocals(names, func() {
-		out = e.effWith(body, stmts)
+		out, prec = e.effLowered(body, stmts)
 	})
-	return out
+	return out, prec
 }
 
 // effLetFrom emits the IIFE form of an effect let, one nested closure per binding.
@@ -3247,9 +3292,9 @@ func (e *emitter) effValue(x checker.Expr) string {
 
 // effMatch emits a match whose type is Effect. An Effect scrutinee is caught
 // by tag; a pure scrutinee is a switch or ternary whose arms are Effects.
-func (e *emitter) effMatch(n *checker.Match, stmts *[]string) string {
+func (e *emitter) effMatch(n *checker.Match, stmts *[]string) (string, int) {
 	if isEffectType(n.Value.Info().Type) {
-		return e.effectMatch(n)
+		return e.effectMatch(n), precPostfix
 	}
 	return e.matchExpr(n, stmts, true)
 }
@@ -3297,23 +3342,23 @@ func armSpan(arm checker.Arm) syntax.Span {
 	return syntax.Span{Start: arm.Pattern.Span.Start, End: arm.Body.Info().Span.End}
 }
 
-func (e *emitter) doBlock(n *checker.Do, stmts *[]string) string {
+func (e *emitter) doBlock(n *checker.Do, stmts *[]string) (string, int) {
 	if len(n.Info().Predicates) > 0 {
 		return e.monadBlock(n)
 	}
 	if !isEffectType(n.Info().Type) {
-		return e.pureBlock(n.Steps)
+		return e.pureBlock(n.Steps), precPostfix
 	}
 	if len(n.Steps) == 0 {
-		return e.use("Succeed") + "(null)"
+		return e.use("Succeed") + "(null)", precPostfix
 	}
-	return e.doSteps(n.Steps)
+	return e.doSteps(n.Steps), precPostfix
 }
 
 // monadBlock lowers a checked generic block through its resolved Monad dictionary.
 // Pure steps run inside flatMap callbacks so a deferred monad does not evaluate
 // later block work before its earlier action completes.
-func (e *emitter) monadBlock(n *checker.Do) string {
+func (e *emitter) monadBlock(n *checker.Do) (string, int) {
 	dictionary := ""
 	for index, predicate := range n.Info().Predicates {
 		if predicate.Protocol != "Monad" {
@@ -3329,42 +3374,47 @@ func (e *emitter) monadBlock(n *checker.Do) string {
 		refuse("a checked Monad block has no Monad predicate")
 	}
 	if len(n.Steps) == 0 {
-		return dictionary + ".of(null)"
+		return dictionary + ".of(null)", precPostfix
 	}
 
-	var lower func(int) string
-	lower = func(index int) string {
+	// Every step but the last is a flatMap call. The last step's text is the
+	// block's value, so it keeps its own precedence: an Effect step is written as
+	// it is, which may be a conditional.
+	var lower func(int) (string, int)
+	lower = func(index int) (string, int) {
 		step := n.Steps[index]
 		if index == len(n.Steps)-1 {
-			value := e.jsWith(step.Value, nil)
+			value, prec := e.jsLowered(step.Value, nil)
 			if step.Kind == syntax.EffectStep {
-				return value
+				return value, prec
 			}
-			return dictionary + ".of(" + value + ")"
+			return dictionary + ".of(" + value + ")", precPostfix
 		}
 
 		ignored := e.fresh("ignored")
 		switch step.Kind {
 		case syntax.ValueStep:
-			value := e.jsWith(step.Value, nil)
+			value, _ := e.jsLowered(step.Value, nil)
 			var next string
-			e.withLocals([]string{step.Name}, func() { next = lower(index + 1) })
-			return dictionary + ".flatMap((" + ignored + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + dictionary + ".of(null))"
+			e.withLocals([]string{step.Name}, func() { next, _ = lower(index + 1) })
+			return dictionary + ".flatMap((" + ignored + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + dictionary + ".of(null))", precPostfix
 		case syntax.EffectStep:
-			action := e.jsWith(step.Value, nil)
+			action, _ := e.jsLowered(step.Value, nil)
 			if step.Name == "" {
-				return dictionary + ".flatMap((" + ignored + ") => " + lower(index+1) + ", " + action + ")"
+				next, _ := lower(index + 1)
+				return dictionary + ".flatMap((" + ignored + ") => " + next + ", " + action + ")", precPostfix
 			}
 			value := e.fresh("value")
 			var next string
-			e.withLocals([]string{step.Name}, func() { next = lower(index + 1) })
-			return dictionary + ".flatMap((" + value + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + action + ")"
+			e.withLocals([]string{step.Name}, func() { next, _ = lower(index + 1) })
+			return dictionary + ".flatMap((" + value + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + action + ")", precPostfix
 		case syntax.DiscardStep:
-			value := e.jsWith(step.Value, nil)
-			return dictionary + ".flatMap((" + ignored + ") => { " + value + "; return " + lower(index+1) + "; }, " + dictionary + ".of(null))"
+			value, _ := e.jsLowered(step.Value, nil)
+			next, _ := lower(index + 1)
+			return dictionary + ".flatMap((" + ignored + ") => { " + value + "; return " + next + "; }, " + dictionary + ".of(null))", precPostfix
 		default:
 			refuse("a checked Monad block has unknown step kind %d", step.Kind)
-			return ""
+			return "", precPostfix
 		}
 	}
 	return lower(0)

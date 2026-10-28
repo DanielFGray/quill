@@ -30,7 +30,7 @@ main = ok(Result { atInt: sum(2, 3), atFloat: sum(1.5, 2.5), x: sum(Vec2 { x: 2,
 			"export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);",
 			"export const sum$float = (a, b) => a + b;",
 			"export const sum$int = (a, b) => a + b;",
-			"atInt: sum$int(2, 3)", "atFloat: sum$float(1.5, 2.5)", "x: (sum($dict0,",
+			"atInt: sum$int(2, 3)", "atFloat: sum$float(1.5, 2.5)", "x: sum($dict0,",
 		}},
 		{"partial chain and parameter order", `
 protocol Read<a> { read: a -> int }

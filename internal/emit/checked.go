@@ -158,7 +158,8 @@ func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, functi
 	}
 	left := e.predicateJS(p.Left, names, function)
 	right := e.predicateJS(p.Right, names, function)
-	return "(" + e.equality(p.Operand, left, right, p.Op == "!=") + ")"
+	text, _ := e.equality(p.Operand, left, right, p.Op == "!=")
+	return "(" + text + ")"
 }
 
 // callJS renders a call in a `requires` clause to a pure top-level function. The

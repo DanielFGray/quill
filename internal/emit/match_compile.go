@@ -111,7 +111,7 @@ func (e *emitter) constructorMatchStmts(n *checker.Match, loop *tailContext) ([]
 	return append(before, body...), converted
 }
 
-func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect bool) string {
+func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect bool) (string, int) {
 	e.refuseUnsupportedConstructorMatch(n)
 	scrutinee := e.jsWith(n.Value, stmts)
 	target := scrutinee
@@ -120,9 +120,9 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 		target = e.temp("v")
 		before = append(before, "const "+target+" = "+scrutinee+";")
 	}
-	expression := e.emitConstructorTreeExpr(buildConstructorTree(n, target, noOffset, false), effect)
+	expression, prec := e.emitConstructorTreeExpr(buildConstructorTree(n, target, noOffset, false), effect)
 	if len(before) == 0 {
-		return expression
+		return expression, prec
 	}
 	var b strings.Builder
 	b.WriteString("(() => {\n")
@@ -130,7 +130,7 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 		b.WriteString(line + "\n")
 	}
 	b.WriteString("return " + expression + ";\n})()")
-	return b.String()
+	return b.String(), precPostfix
 }
 
 func buildConstructorTree(match *checker.Match, target string, offset arrayOffset, linearArray bool) constructorNode {
@@ -908,23 +908,31 @@ func constructorBodyTerminates(body []string) bool {
 	return strings.HasPrefix(last, "return ") || strings.HasPrefix(last, "throw ") || last == "continue;"
 }
 
-func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) string {
+// emitConstructorTreeExpr emits a decision tree and reports the precedence of its
+// text. A switch is a chain of parenthesised ternaries, and a branch of a ternary
+// takes any expression, so only a leaf or a single-case passthrough carries the
+// precedence of an arm body.
+func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) (string, int) {
+	const noMatch = `(()=>{ throw new Error("non-exhaustive match"); })()`
 	switch current := node.(type) {
 	case constructorLeaf:
 		var expression string
+		var prec int
 		e.withPatternLocals(current.row.arm.Pattern.BoundNames(), func() {
 			if current.row.arm.Guard == nil && e.readsNestedFieldsDirectly(current.row.arm) {
-				expression = e.armValue(armBodyThrough(current.row.arm, current.row.target), effect)
+				expression, prec = e.armValue(armBodyThrough(current.row.arm, current.row.target), effect)
 				return
 			}
 			bindings := e.patternBindings(current.row.arm.Pattern, current.row.target, current.row.arm.Body)
-			value := e.armValue(current.row.arm.Body, effect)
+			value, valuePrec := e.armValue(current.row.arm.Body, effect)
 			if current.row.arm.Guard != nil {
 				guard := e.jsWith(current.row.arm.Guard, nil)
-				value = "(" + guard + " ? " + value + " : " + e.emitConstructorTreeExpr(current.next, effect) + ")"
+				next, _ := e.emitConstructorTreeExpr(current.next, effect)
+				value = "(" + guard + " ? " + value + " : " + next + ")"
+				valuePrec = precPostfix
 			}
 			if len(bindings) == 0 {
-				expression = value
+				expression, prec = value, valuePrec
 				return
 			}
 			var b strings.Builder
@@ -933,21 +941,21 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) str
 				b.WriteString(binding + "\n")
 			}
 			b.WriteString("return " + value + ";\n})()")
-			expression = b.String()
+			expression, prec = b.String(), precPostfix
 		})
-		return expression
+		return expression, prec
 	case constructorFailure:
-		return `(()=>{ throw new Error("non-exhaustive match"); })()`
+		return noMatch, precPostfix
 	case constructorSwitch:
 		if current.plain {
 			if len(current.cases) == 0 {
-				return `(()=>{ throw new Error("non-exhaustive match"); })()`
+				return noMatch, precPostfix
 			}
 			return e.emitConstructorTreeExpr(current.cases[0].body, effect)
 		}
-		fallback := `(()=>{ throw new Error("non-exhaustive match"); })()`
+		fallback := noMatch
 		if current.other != nil {
-			fallback = e.emitConstructorTreeExpr(current.other, effect)
+			fallback, _ = e.emitConstructorTreeExpr(current.other, effect)
 		}
 		for i := len(current.cases) - 1; i >= 0; i-- {
 			c := current.cases[i]
@@ -959,31 +967,35 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) str
 			if c.boolean {
 				literal = c.name
 			}
-			fallback = "(" + target + " === " + literal + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
+			body, _ := e.emitConstructorTreeExpr(c.body, effect)
+			fallback = "(" + target + " === " + literal + " ? " + body + " : " + fallback + ")"
 		}
-		return fallback
+		return fallback, precPostfix
 	case literalSwitch:
-		fallback := `(()=>{ throw new Error("non-exhaustive match"); })()`
+		fallback := noMatch
 		if current.other != nil {
-			fallback = e.emitConstructorTreeExpr(current.other, effect)
+			fallback, _ = e.emitConstructorTreeExpr(current.other, effect)
 		}
 		for i := len(current.cases) - 1; i >= 0; i-- {
 			c := current.cases[i]
-			fallback = "(" + current.column.target + " === " + literalPatternValue(c.kind, c.value) + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
+			body, _ := e.emitConstructorTreeExpr(c.body, effect)
+			fallback = "(" + current.column.target + " === " + literalPatternValue(c.kind, c.value) + " ? " + body + " : " + fallback + ")"
 		}
-		return fallback
+		return fallback, precPostfix
 	case arraySwitch:
-		fallback := e.emitConstructorTreeExpr(current.other, effect)
+		fallback, prec := e.emitConstructorTreeExpr(current.other, effect)
 		start := len(current.cases) - 1
 		if start >= 0 && current.cases[start].test == "" {
-			fallback = e.emitConstructorTreeExpr(current.cases[start].body, effect)
+			fallback, prec = e.emitConstructorTreeExpr(current.cases[start].body, effect)
 			start--
 		}
 		for i := start; i >= 0; i-- {
 			c := current.cases[i]
-			fallback = "(" + c.test + " ? " + e.emitConstructorTreeExpr(c.body, effect) + " : " + fallback + ")"
+			body, _ := e.emitConstructorTreeExpr(c.body, effect)
+			fallback = "(" + c.test + " ? " + body + " : " + fallback + ")"
+			prec = precPostfix
 		}
-		return fallback
+		return fallback, prec
 	default:
 		panic(fmt.Sprintf("emit: unknown constructor decision node %T", node))
 	}

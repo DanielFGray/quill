@@ -144,7 +144,8 @@ func (e *emitter) emitPublicForeignExports(program *checker.Program, separated b
 		wrote = true
 		mark := &checker.Name{Text: binding.Name}
 		e.str(e.bindingHead(binding.Name))
-		e.str(e.foreignUse(mark, binding, nil, nil))
+		use, _ := e.foreignUse(mark, binding, nil, nil)
+		e.str(use)
 		e.str(";\n")
 	}
 }
@@ -273,13 +274,14 @@ func (e *emitter) foreignLocal(binding checker.ForeignBinding) string {
 
 // foreignUse emits a member operation with its full declared parameter list. A member value
 // with parameters is represented by a function of that full arity.
-func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, given []checker.Expr, stmts *[]string) string {
+func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, given []checker.Expr, stmts *[]string) (string, int) {
 	declared := checker.DeclaredParams(binding.Type)
 	arity := len(declared)
 	if len(given) > arity {
 		// The member's result is a function, so the later call applies to that result.
 		extra := e.callArgs(given[arity:], stmts)
-		return e.foreignUse(mark, binding, given[:arity], stmts) + applySingly(extra)
+		saturated, _ := e.foreignUse(mark, binding, given[:arity], stmts)
+		return saturated + applySingly(extra), precPostfix
 	}
 	// Host members that take Effect-returning callbacks need CurrentDispatcher so the
 	// host's later call runs as a fiber (design.md#effect-callbacks). An `effect` member
@@ -322,10 +324,12 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		operation = "(" + dispatch + ") => " + operation
 		operation = e.marked(e.use("FlatMap"), mark) + "(" + e.use("CurrentDispatcher") + "(), " + operation + ")"
 	}
+	// A partial application is an arrow over the arguments the call does not supply;
+	// every other form is a call, so it binds tightest.
 	if len(rest) > 0 {
-		return "(" + strings.Join(rest, ", ") + ") => " + operation
+		return "(" + strings.Join(rest, ", ") + ") => " + operation, precConditional
 	}
-	return operation
+	return operation, precPostfix
 }
 
 // deferredResult reports whether a member's result is a runtime Effect, which is
