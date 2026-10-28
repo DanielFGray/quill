@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-match-typed-pattern-not-union-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a typed pattern takes a case out of a value union, and this scrutinee is not one
+-- feature: value-unions
+-- role: must-reject
+-- note: a typed pattern is a test on a union's case; on a scrutinee that is not a union it tests nothing, and on one not yet known to be a union it would make the scrutinee's type depend on the order of the arms (design.md#union-narrowing).
+f : int -> int = v -> match v { n : int -> n }

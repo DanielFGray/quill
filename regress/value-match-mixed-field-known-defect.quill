@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: value-match-mixed-field-known-defect
+-- outcome: REJECTED
+-- phase: emit
+-- diagnostic: a string constructor and a tagged constructor need a run-time type test per case
+-- feature: value-unions
+-- role: known-defect
+-- note: a union in a constructor field is a column of its own: Color's values are strings and A's are tagged objects, so no one switch on the field tells them apart, and the emitter refuses it as it refuses the scrutinee (design.md#union-narrowing).
+type Color = Red | Green
+error A { why: string }
+type Box = Wrap { value: (Color | A) }
+f : Box -> int = b -> match b { Wrap { value: Red } -> 1, Wrap { value: Green } -> 2, Wrap { value: A { why: w } } -> 3 }
+a = f(Wrap { value: A { why: "x" } })

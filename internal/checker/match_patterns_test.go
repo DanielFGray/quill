@@ -110,7 +110,7 @@ value = match Left {value: 1} { Left {value: x} | Right {other: y} -> x }`)
 	}
 }
 
-func TestOrPatternMatchCarriesScrutineeRepresentation(t *testing.T) {
+func TestOrPatternAlternativesCarryRepresentation(t *testing.T) {
 	program, diagnostics := checkSource(t, `
 type Choice = Left { value: int } | Right { other: int }
 value = match Left { value: 7 } { Left { value: x } | Right { other: x } -> x }
@@ -128,8 +128,11 @@ value = match Left { value: 7 } { Left { value: x } | Right { other: x } -> x }
 	if match == nil {
 		t.Fatal("checked value binding does not contain a match")
 	}
-	if match.Representation != types.TaggedObject {
-		t.Fatalf("or-pattern scrutinee representation = %v, want types.TaggedObject", match.Representation)
+	arm := match.Arms[0]
+	for i := range arm.Pattern.Alternatives {
+		if got := arm.ElementRepresentation[&arm.Pattern.Alternatives[i]]; got != types.TaggedObject {
+			t.Fatalf("or-pattern alternative %d representation = %v, want types.TaggedObject", i, got)
+		}
 	}
 }
 

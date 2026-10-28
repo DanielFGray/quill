@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-match-case-not-in-union-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: (A | B) cannot hold the case int this pattern matches
+-- feature: value-unions
+-- role: must-reject
+-- note: a typed pattern takes out a case the union holds; a closed union has no int case to take (design.md#union-narrowing).
+error A { why: string }
+error B { code: int }
+f : (A | B) -> int = v -> match v { n : int -> n, _ -> 0 }

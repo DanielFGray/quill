@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: value-match-rigid-tail-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing _
+-- feature: value-unions
+-- role: must-reject
+-- note: a tail declared in the signature stands for cases the caller chooses, so a match on it needs a catch-all arm (design.md#union-narrowing).
+error A { why: string }
+f : (A | e) -> int = v -> match v { A { why: w } -> 1 }

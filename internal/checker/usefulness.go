@@ -49,11 +49,22 @@ type matchRow []*syntax.Pattern
 
 // matchColumn is what one remaining column holds: the cases it can be split into,
 // which a closed ADT's constructors and bool's two name, or a sequence, whose cases
-// are lengths.
+// are lengths, or a value union, whose cases are its own.
 type matchColumn struct {
 	typ   types.Type
 	slice bool
 	tuple bool
+	// union marks a value union: its cases are the union's cases, each a column
+	// of its own type below it.
+	union bool
+}
+
+// columnOf is the column a value of type t stands in. t is resolved.
+func columnOf(t types.Type) matchColumn {
+	_, slice := types.ArrayElement(t)
+	_, tuple := types.TupleElements(t)
+	_, union := t.(types.UnionType)
+	return matchColumn{typ: t, slice: slice, tuple: tuple, union: union}
 }
 
 // matchCase is one case of a column: a constructor of a closed ADT or of bool, or a
@@ -70,6 +81,12 @@ type matchCase struct {
 	names        []string
 	other        bool
 	tuple        bool
+	// member is set on a case of a value union: it reports whether a pattern that
+	// is not irrefutable matches this case, which only the checker can tell from a
+	// constructor's name. caseType is that case's type, and the case states one
+	// column of it; an open tail is a case with no type that only a catch-all matches.
+	member   func(*syntax.Pattern) bool
+	caseType types.Type
 }
 
 // useful reports whether q matches a value that no row matches, and returns that
@@ -116,6 +133,10 @@ func (c *Checker) useful(rows []matchRow, q []*syntax.Pattern, cols []matchColum
 func refuted(head matchColumn, rows []matchRow, cases []matchCase) bool {
 	if len(cases) == 0 {
 		return false
+	}
+	if head.union {
+		// Every pattern that is not a name or `_` takes one case out of a union.
+		return slices.ContainsFunc(rows, func(row matchRow) bool { return !irrefutable(patternAt(row, 0)) })
 	}
 	for _, row := range rows {
 		pattern := patternAt(row, 0)
@@ -174,14 +195,12 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 	// A position of a length case holds an element of the column's own type, so
 	// an array of arrays puts a sequence column below, an array of tuples a tuple
 	// column, and an array of ints a column with no cases.
-	if k.name != "" || k.tuple {
+	if k.name != "" || k.tuple || k.member != nil {
 		columns := append(append([]matchColumn(nil), k.fields...), cols[1:]...)
 		return matched, append(k.positions(q[0], len(k.fields)), q[1:]...), columns
 	}
 	element, _ := types.ArrayElement(cols[0].typ)
-	_, elementIsArray := types.ArrayElement(element)
-	_, elementIsTuple := types.TupleElements(element)
-	position := matchColumn{typ: element, slice: elementIsArray, tuple: elementIsTuple}
+	position := columnOf(element)
 	columns := make([]matchColumn, 0, k.width()+len(cols)-1)
 	for range k.width() {
 		columns = append(columns, position)
@@ -196,6 +215,9 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 	if irrefutable(pattern) {
 		return true
+	}
+	if k.member != nil {
+		return k.member(pattern)
 	}
 	if pattern.Kind == syntax.ConstructorPattern {
 		return k.name != "" && pattern.Name == k.name
@@ -224,6 +246,14 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Pattern {
 	out := make([]*syntax.Pattern, width)
 	if pattern == nil {
+		return out
+	}
+	if k.member != nil {
+		// A typed pattern takes its whole case, so it states nothing below it; any
+		// other pattern of the case is a pattern of the case's own type.
+		if width == 1 && pattern.Kind != syntax.TypedPattern {
+			out[0] = pattern
+		}
 		return out
 	}
 	if k.name != "" && pattern.Kind == syntax.ConstructorPattern {
@@ -260,7 +290,7 @@ func (k matchCase) positions(pattern *syntax.Pattern, width int) []*syntax.Patte
 // case above the split, which stands for the shortest array in that region. A
 // column of constructors states none, because a constructor's fields bind names.
 func (k matchCase) width() int {
-	if k.name != "" || k.tuple {
+	if k.name != "" || k.tuple || k.member != nil {
 		return len(k.fields)
 	}
 	if k.literal != "" || k.other {
@@ -271,6 +301,17 @@ func (k matchCase) width() int {
 
 // pattern is the case as a pattern, with the elements the columns below it found.
 func (k matchCase) pattern(elements []syntax.Pattern) syntax.Pattern {
+	if k.member != nil {
+		if k.other {
+			return anyValue()
+		}
+		if elements[0].Kind == syntax.VariablePattern {
+			// No arm states anything of the case, so the witness names the case by
+			// its type.
+			return syntax.Pattern{Kind: syntax.TypedPattern, Type: k.caseType}
+		}
+		return elements[0]
+	}
 	if k.name != "" {
 		pattern := syntax.Pattern{Kind: syntax.ConstructorPattern, Name: k.name}
 		for i, name := range k.fieldNames() {
@@ -320,6 +361,9 @@ func (c *Checker) columnCases(head matchColumn, rows []matchRow, query *syntax.P
 	if head.tuple {
 		return tupleCases(head)
 	}
+	if head.union {
+		return c.unionColumnCases(head)
+	}
 	if primitiveMatchType(head.typ) {
 		seen := map[string]bool{}
 		var cases []matchCase
@@ -342,6 +386,31 @@ func primitiveMatchType(t types.Type) bool {
 	return types.Equal(t, types.Int) || types.Equal(t, types.Float) || types.Equal(t, types.String)
 }
 
+// unionColumnCases are the cases of a value union, one per case of its row, each stating
+// one column of the case's type. A row whose tail is not closed can hold cases no
+// arm names, so it has one more case that only a catch-all arm matches
+// (design.md#union-narrowing).
+func (c *Checker) unionColumnCases(head matchColumn) []matchCase {
+	union := head.typ.(types.UnionType)
+	var cases []matchCase
+	for _, entry := range unionCases(c.u.Resolve(union.Row())) {
+		caseType := c.u.Resolve(entry)
+		label := unionLabel(caseType)
+		cases = append(cases, matchCase{
+			caseType: caseType,
+			fields:   []matchColumn{columnOf(caseType)},
+			member: func(pattern *syntax.Pattern) bool {
+				patternType, ok := c.patternCase(*pattern)
+				return ok && unionLabel(c.u.Resolve(patternType)) == label
+			},
+		})
+	}
+	if _, closed := rowRest(c.u.Resolve(union.Row())).(types.RowEmpty); !closed {
+		cases = append(cases, matchCase{other: true, member: func(*syntax.Pattern) bool { return false }})
+	}
+	return cases
+}
+
 // tupleCases are the single case a tuple column splits into: the tuple itself,
 // stating one element column per position. A tuple has a fixed arity, so there
 // is exactly one case and it brings as many element columns as the type has
@@ -350,9 +419,7 @@ func tupleCases(head matchColumn) []matchCase {
 	elements, _ := types.TupleElements(head.typ)
 	fields := make([]matchColumn, len(elements))
 	for i, element := range elements {
-		_, isArray := types.ArrayElement(element)
-		_, isTuple := types.TupleElements(element)
-		fields[i] = matchColumn{typ: element, slice: isArray, tuple: isTuple}
+		fields[i] = columnOf(element)
 	}
 	return []matchCase{{tuple: true, fields: fields}}
 }
@@ -427,11 +494,8 @@ func (c *Checker) constructorCase(typ types.Type, name string) matchCase {
 	}
 	_ = c.u.Unify(typ, constructorType)
 	for _, fieldName := range sortedFieldNames(fields) {
-		fieldType := c.u.Resolve(fields[fieldName])
-		_, array := types.ArrayElement(fieldType)
-		_, tuple := types.TupleElements(fieldType)
 		k.names = append(k.names, fieldName)
-		k.fields = append(k.fields, matchColumn{typ: fieldType, slice: array, tuple: tuple})
+		k.fields = append(k.fields, columnOf(c.u.Resolve(fields[fieldName])))
 	}
 	return k
 }
@@ -559,6 +623,12 @@ func patternText(pattern syntax.Pattern) string {
 		return "_"
 	case syntax.RestPattern:
 		return "..."
+	case syntax.TypedPattern:
+		name := "_"
+		if pattern.Binding != nil {
+			name = pattern.Binding.Name
+		}
+		return name + " : " + types.Print(pattern.Type)
 	case syntax.ArrayPattern:
 		elements := make([]string, len(pattern.Elements))
 		for i, element := range pattern.Elements {
@@ -592,9 +662,7 @@ func (c *Checker) checkMatchCoverage(span syntax.Span, scrutinee types.Type, arm
 		// nothing for this rule to decide.
 		return
 	}
-	_, isArray := types.ArrayElement(scrutinee)
-	_, isTuple := types.TupleElements(scrutinee)
-	cols := []matchColumn{{typ: scrutinee, slice: isArray, tuple: isTuple}}
+	cols := []matchColumn{columnOf(scrutinee)}
 	var rows []matchRow
 	armRows := make([][]matchRow, len(arms))
 	for i := range arms {

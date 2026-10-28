@@ -502,6 +502,10 @@ const (
 	// It states one sub-pattern per element, no more, so a tuple is a fixed
 	// product rather than a length the way an array pattern is (design.md#tuples).
 	TuplePattern
+	// TypedPattern matches the case of a value union whose type is Type, `n : int`,
+	// and binds it to Binding at that type; `_ : int` binds nothing
+	// (design.md#union-narrowing).
+	TypedPattern
 )
 
 // Pattern is one match pattern. Array elements and constructor fields can hold
@@ -524,6 +528,8 @@ type Pattern struct {
 	// Elements are an ArrayPattern's parts in source order: its fixed shapes,
 	// then its RestPattern when it has one.
 	Elements []Pattern
+	// Type is the case type a TypedPattern matches.
+	Type types.Type
 }
 
 type PatternField struct {
@@ -564,7 +570,7 @@ func (p Pattern) BoundNames() []string {
 				names = append(names, field.Binding.Name)
 			}
 		}
-	case VariablePattern:
+	case VariablePattern, TypedPattern:
 		if p.Binding != nil {
 			names = append(names, p.Binding.Name)
 		}

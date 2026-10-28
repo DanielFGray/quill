@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-match-mixed-tuple-known-defect
+-- outcome: REJECTED
+-- phase: emit
+-- diagnostic: a string constructor and a tagged constructor need a run-time type test per case
+-- feature: value-unions
+-- role: known-defect
+-- note: a tuple element of a union type is a column of its own, refused like the scrutinee when its cases need different tests (design.md#union-narrowing).
+type Color = Red | Green
+error A { why: string }
+f : (((Color | A), int)) -> int = p -> match p { (Red, n) -> 1, (Green, n) -> 2, (A { why: w }, n) -> 3 }

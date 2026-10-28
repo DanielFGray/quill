@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-match-partial-case-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing Blue
+-- feature: value-unions
+-- role: must-reject
+-- note: a case's own patterns are checked like a match on its type, so a union case that is an ADT needs all its constructors (design.md#union-narrowing).
+type Color = Red | Green | Blue
+error A { why: string }
+f : (Color | A) -> int = v -> match v { Red -> 1, Green -> 2, A { why: w } -> 3 }

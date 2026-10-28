@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-match-missing-case-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: non-exhaustive match: missing _ : B
+-- feature: value-unions
+-- role: must-reject
+-- note: a closed union is a finite set of cases, and a match must cover each one; the witness names the missing case by its type (design.md#union-narrowing).
+error A { why: string }
+error B { code: int }
+f : (A | B) -> int = v -> match v { A { why: w } -> 1 }

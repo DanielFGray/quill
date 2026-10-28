@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-match-typed-pattern-no-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a typed pattern picks a case out of a union by its run-time test, and int -> int has none
+-- feature: value-unions
+-- role: must-reject
+-- note: a typed pattern names a case by its run-time test, and a function has none (design.md#union-narrowing).
+f : (int | string) -> int = v -> match v { g : (int -> int) -> 1, _ -> 0 }

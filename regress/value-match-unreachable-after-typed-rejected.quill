@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-match-unreachable-after-typed-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unreachable arm
+-- feature: value-unions
+-- role: must-reject
+-- note: a typed pattern covers its whole case, so a literal of that case after it matches nothing new (design.md#union-narrowing).
+f : (int | string) -> int = v -> match v { n : int -> n, 5 -> 5, _ -> 0 }

@@ -352,11 +352,13 @@ var productionCases = []productionCase{
 	{"P58", "x=match a{-1|-2.0|\"s\"->b}", "value x=match(name(a),int(-1)|float(-2.0)|string(\"s\"):name(b))"},
 	{"P59", "x=match a{(p, q)->p}", "value x=match(name(a),(p,q):name(p))"},
 	{"P59", "x=match a{(p, q, r)->p}", "value x=match(name(a),(p,q,r):name(p))"},
+	{"P60", "x=match a{n : int->n, _ : string->0}", "value x=match(name(a),n:int:name(n),_:string:int(0))"},
+	{"P60", "x=match a{n : int | n : Array<int> if g->b}", "value x=match(name(a),n:int|n:Array<int> if name(g):name(b))"},
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 128 {
-		t.Fatalf("have %d cases, want 128", len(productionCases))
+	if len(productionCases) != 130 {
+		t.Fatalf("have %d cases, want 130", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1704,6 +1706,12 @@ func describePattern(p syntax.Pattern) string {
 		return strings.Join(parts, "|")
 	case syntax.VariablePattern:
 		return p.Binding.Name
+	case syntax.TypedPattern:
+		name := "_"
+		if p.Binding != nil {
+			name = p.Binding.Name
+		}
+		return name + ":" + types.Print(p.Type)
 	case syntax.RestPattern:
 		if p.Binding == nil {
 			return "..._"

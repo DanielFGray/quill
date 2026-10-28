@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: value-match-format-known-defect
+-- outcome: REJECTED
+-- phase: emit
+-- diagnostic: typed patterns need a run-time type test per case, which is not built
+-- feature: value-unions
+-- role: known-defect
+-- note: typed patterns take an (int | string) apart and the checker accepts the match (design.md#union-narrowing); the emitter has no typeof dispatch yet, so it refuses instead of emitting a _tag switch.
+format : (int | string) -> string = v -> match v {
+  n : int -> "a number",
+  s : string -> s
+}

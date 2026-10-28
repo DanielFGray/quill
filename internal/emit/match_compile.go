@@ -21,9 +21,8 @@ type constructorRow struct {
 }
 
 type constructorColumn struct {
-	target         string
-	representation types.Representation
-	arrayOffset    arrayOffset
+	target      string
+	arrayOffset arrayOffset
 }
 
 type constructorCase struct {
@@ -38,10 +37,11 @@ type constructorNode interface {
 }
 
 type constructorSwitch struct {
-	column constructorColumn
-	cases  []constructorCase
-	other  constructorNode
-	plain  bool
+	column         constructorColumn
+	representation types.Representation
+	cases          []constructorCase
+	other          constructorNode
+	plain          bool
 }
 
 func (constructorSwitch) isConstructorNode() {}
@@ -106,7 +106,7 @@ func (e *emitter) constructorMatchStmts(n *checker.Match, loop *tailContext) ([]
 			}()
 		}
 	}
-	tree := buildConstructorTree(n, target, matchOffset, linearArray)
+	tree := e.buildConstructorTree(n, target, matchOffset, linearArray)
 	body, converted := e.emitConstructorTreeStmts(tree, loop, 0)
 	return append(before, body...), converted
 }
@@ -120,7 +120,7 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 		target = e.temp("v")
 		before = append(before, "const "+target+" = "+scrutinee+";")
 	}
-	expression, prec := e.emitConstructorTreeExpr(buildConstructorTree(n, target, noOffset, false), effect)
+	expression, prec := e.emitConstructorTreeExpr(e.buildConstructorTree(n, target, noOffset, false), effect)
 	if len(before) == 0 {
 		return expression, prec
 	}
@@ -133,7 +133,7 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 	return b.String(), precPostfix
 }
 
-func buildConstructorTree(match *checker.Match, target string, offset arrayOffset, linearArray bool) constructorNode {
+func (e *emitter) buildConstructorTree(match *checker.Match, target string, offset arrayOffset, linearArray bool) constructorNode {
 	rows := make([]constructorRow, 0, len(match.Arms))
 	_, scrutineeIsName := match.Value.(*checker.Name)
 	for i := range match.Arms {
@@ -144,8 +144,8 @@ func buildConstructorTree(match *checker.Match, target string, offset arrayOffse
 		}
 		rows = append(rows, expandConstructorRow(row)...)
 	}
-	column := constructorColumn{target: target, representation: match.Representation, arrayOffset: offset}
-	return buildConstructorMatrix(rows, []constructorColumn{column})
+	column := constructorColumn{target: target, arrayOffset: offset}
+	return e.buildConstructorMatrix(rows, []constructorColumn{column})
 }
 
 type expandedPattern struct {
@@ -226,6 +226,13 @@ func expandPatternAlternatives(pattern *syntax.Pattern, representations map[*syn
 				combined.Elements = append([]syntax.Pattern(nil), partial.pattern.Elements...)
 				combined.Elements[i] = *choice.pattern
 				reps := mergePatternRepresentations(partial.representations, choice.representations)
+				// The copy gives every element a new address, so each element's entry
+				// moves to it, not only the one this choice sets.
+				for j := range combined.Elements {
+					if representation, ok := partial.representations[&partial.pattern.Elements[j]]; ok && j != i {
+						reps[&combined.Elements[j]] = representation
+					}
+				}
 				if representation, ok := choice.representations[choice.pattern]; ok {
 					reps[&combined.Elements[i]] = representation
 				}
@@ -285,7 +292,7 @@ func hasOrPattern(arms []checker.Arm) bool {
 	return false
 }
 
-func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) constructorNode {
+func (e *emitter) buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) constructorNode {
 	if len(rows) == 0 {
 		return constructorFailure{}
 	}
@@ -304,22 +311,23 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	if columnIndex < 0 {
 		leaf := constructorLeaf{row: rows[0]}
 		if rows[0].arm.Guard != nil {
-			leaf.next = buildConstructorMatrix(rows[1:], columns)
+			leaf.next = e.buildConstructorMatrix(rows[1:], columns)
 		}
 		return leaf
 	}
+	representation := e.columnRepresentation(rows, columnIndex)
 	if hasLiteralPattern(rows, columnIndex) {
-		return buildLiteralMatrix(rows, columns, columnIndex)
+		return e.buildLiteralMatrix(rows, columns, columnIndex)
 	}
 	if hasArrayPattern(rows, columnIndex) {
-		return buildArrayMatrix(rows, columns, columnIndex)
+		return e.buildArrayMatrix(rows, columns, columnIndex)
 	}
 	if hasTuplePattern(rows, columnIndex) {
-		return buildTupleMatrix(rows, columns, columnIndex)
+		return e.buildTupleMatrix(rows, columns, columnIndex)
 	}
 
 	cases := constructorCases(rows, columnIndex)
-	plain := columns[columnIndex].representation == types.PlainObject
+	plain := representation == types.PlainObject
 	if plain && len(cases) != 1 {
 		panic("emit: plain-object constructor column has multiple constructors")
 	}
@@ -328,12 +336,11 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 		fieldColumns := make([]constructorColumn, len(caseValue.fields))
 		for fieldIndex, fieldName := range caseValue.fields {
 			fieldTarget := columns[columnIndex].target + "." + fieldName
-			fieldRepresentation := constructorFieldRepresentation(rows, columnIndex, caseValue.name, fieldName)
-			fieldColumns[fieldIndex] = constructorColumn{target: fieldTarget, representation: fieldRepresentation}
+			fieldColumns[fieldIndex] = constructorColumn{target: fieldTarget}
 		}
 		caseRows := specializeConstructorRows(rows, columnIndex, caseValue.name, caseValue.fields)
 		caseColumns := spliceConstructorColumns(columns, columnIndex, fieldColumns)
-		caseValue.body = buildConstructorMatrix(caseRows, caseColumns)
+		caseValue.body = e.buildConstructorMatrix(caseRows, caseColumns)
 	}
 	var other constructorNode
 	var otherRows []constructorRow
@@ -351,12 +358,12 @@ func buildConstructorMatrix(rows []constructorRow, columns []constructorColumn) 
 	}
 	if len(otherRows) > 0 && !plain {
 		otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
-		other = buildConstructorMatrix(otherRows, otherColumns)
+		other = e.buildConstructorMatrix(otherRows, otherColumns)
 	}
-	return constructorSwitch{column: columns[columnIndex], cases: cases, other: other, plain: plain}
+	return constructorSwitch{column: columns[columnIndex], representation: representation, cases: cases, other: other, plain: plain}
 }
 
-func buildLiteralMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+func (e *emitter) buildLiteralMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
 	type key struct {
 		kind  syntax.Kind
 		value string
@@ -378,7 +385,7 @@ func buildLiteralMatrix(rows []constructorRow, columns []constructorColumn, colu
 	for i := range cases {
 		caseRows := specializeLiteralRows(rows, columnIndex, cases[i].kind, cases[i].value)
 		caseColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
-		cases[i].body = buildConstructorMatrix(caseRows, caseColumns)
+		cases[i].body = e.buildConstructorMatrix(caseRows, caseColumns)
 	}
 	var otherRows []constructorRow
 	for _, row := range rows {
@@ -390,7 +397,7 @@ func buildLiteralMatrix(rows []constructorRow, columns []constructorColumn, colu
 	var other constructorNode
 	if len(otherRows) > 0 {
 		otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
-		other = buildConstructorMatrix(otherRows, otherColumns)
+		other = e.buildConstructorMatrix(otherRows, otherColumns)
 	}
 	return literalSwitch{column: columns[columnIndex], cases: cases, other: other}
 }
@@ -404,7 +411,7 @@ func hasLiteralPattern(rows []constructorRow, columnIndex int) bool {
 	return false
 }
 
-func buildArrayMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+func (e *emitter) buildArrayMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
 	column := columns[columnIndex]
 	exactLengths := map[int]bool{}
 	restThresholds := map[int]bool{}
@@ -430,7 +437,7 @@ func buildArrayMatrix(rows []constructorRow, columns []constructorColumn, column
 		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, length, false)
 		cases = append(cases, arrayCase{
 			test: arrayLengthCondition(column, "===", length),
-			body: buildConstructorMatrix(caseRows, caseColumns),
+			body: e.buildConstructorMatrix(caseRows, caseColumns),
 		})
 	}
 	var thresholds []int
@@ -442,7 +449,7 @@ func buildArrayMatrix(rows []constructorRow, columns []constructorColumn, column
 		caseRows, caseColumns := specializeArrayRows(rows, columns, columnIndex, threshold, true)
 		cases = append(cases, arrayCase{
 			test: arrayLengthCondition(column, ">=", threshold),
-			body: buildConstructorMatrix(caseRows, caseColumns),
+			body: e.buildConstructorMatrix(caseRows, caseColumns),
 		})
 	}
 	var otherRows []constructorRow
@@ -456,7 +463,7 @@ func buildArrayMatrix(rows []constructorRow, columns []constructorColumn, column
 		other = constructorFailure{}
 	} else {
 		otherColumns := append(append([]constructorColumn(nil), columns[:columnIndex]...), columns[columnIndex+1:]...)
-		other = buildConstructorMatrix(otherRows, otherColumns)
+		other = e.buildConstructorMatrix(otherRows, otherColumns)
 	}
 	if len(cases) > 0 && len(otherRows) == 0 {
 		cases[len(cases)-1].test = ""
@@ -489,8 +496,7 @@ func specializeArrayRows(rows []constructorRow, columns []constructorColumn, col
 	fieldColumns := make([]constructorColumn, fieldCount)
 	for i := range fieldColumns {
 		fieldColumns[i] = constructorColumn{
-			target:         columns[columnIndex].target + "[" + columns[columnIndex].arrayOffset.advance(i).value() + "]",
-			representation: arrayElementRepresentation(rows, columnIndex, i),
+			target: columns[columnIndex].target + "[" + columns[columnIndex].arrayOffset.advance(i).value() + "]",
 		}
 	}
 	specialized := make([]constructorRow, 0, len(candidates))
@@ -520,7 +526,7 @@ func arrayLengthCondition(column constructorColumn, operator string, length int)
 	return actual + " " + operator + " " + strconv.Itoa(length)
 }
 
-func buildTupleMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
+func (e *emitter) buildTupleMatrix(rows []constructorRow, columns []constructorColumn, columnIndex int) constructorNode {
 	arity := -1
 	for _, row := range rows {
 		if pattern := row.patterns[columnIndex]; isTuplePattern(pattern) {
@@ -531,8 +537,7 @@ func buildTupleMatrix(rows []constructorRow, columns []constructorColumn, column
 	fieldColumns := make([]constructorColumn, arity)
 	for i := range fieldColumns {
 		fieldColumns[i] = constructorColumn{
-			target:         columns[columnIndex].target + "[" + strconv.Itoa(i) + "]",
-			representation: tupleElementRepresentation(rows, columnIndex, i),
+			target: columns[columnIndex].target + "[" + strconv.Itoa(i) + "]",
 		}
 	}
 	var specialized []constructorRow
@@ -556,33 +561,7 @@ func buildTupleMatrix(rows []constructorRow, columns []constructorColumn, column
 		combined = append(combined, row.patterns[columnIndex+1:]...)
 		specialized = append(specialized, rowWithPatterns(row, combined))
 	}
-	return buildConstructorMatrix(specialized, spliceConstructorColumns(columns, columnIndex, fieldColumns))
-}
-
-func arrayElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) types.Representation {
-	for _, row := range rows {
-		pattern := row.patterns[columnIndex]
-		if !isArrayPattern(pattern) || elementIndex >= len(pattern.Elements) || pattern.Elements[elementIndex].Kind == syntax.RestPattern {
-			continue
-		}
-		if representation, ok := row.arm.ElementRepresentation[&pattern.Elements[elementIndex]]; ok {
-			return representation
-		}
-	}
-	return types.NotData
-}
-
-func tupleElementRepresentation(rows []constructorRow, columnIndex, elementIndex int) types.Representation {
-	for _, row := range rows {
-		pattern := row.patterns[columnIndex]
-		if !isTuplePattern(pattern) || elementIndex >= len(pattern.Elements) {
-			continue
-		}
-		if representation, ok := row.arm.ElementRepresentation[&pattern.Elements[elementIndex]]; ok {
-			return representation
-		}
-	}
-	return types.NotData
+	return e.buildConstructorMatrix(specialized, spliceConstructorColumns(columns, columnIndex, fieldColumns))
 }
 
 func rowWithPatterns(row constructorRow, patterns []*syntax.Pattern) constructorRow {
@@ -665,29 +644,6 @@ func constructorCases(rows []constructorRow, columnIndex int) []constructorCase 
 		}
 	}
 	return cases
-}
-
-func constructorFieldRepresentation(rows []constructorRow, columnIndex int, constructor, field string) types.Representation {
-	for _, row := range rows {
-		pattern := row.patterns[columnIndex]
-		if !isConstructorPattern(pattern) || pattern.Name != constructor {
-			continue
-		}
-		for _, patternField := range pattern.Fields {
-			if patternField.Name != field || !isConstructorPattern(patternField.Pattern) {
-				continue
-			}
-			if patternField.Pattern.Name == "true" || patternField.Pattern.Name == "false" {
-				return types.NotData
-			}
-			representation, ok := row.arm.ElementRepresentation[patternField.Pattern]
-			if !ok {
-				panic("emit: checked arm has no nested constructor representation")
-			}
-			return representation
-		}
-	}
-	return types.NotData
 }
 
 func specializeConstructorRows(rows []constructorRow, columnIndex int, constructor string, fields []string) []constructorRow {
@@ -798,7 +754,7 @@ func (e *emitter) emitConstructorTreeStmts(node constructorNode, loop *tailConte
 			return e.emitConstructorTreeStmts(current.cases[0].body, loop, depth)
 		}
 		target := current.column.target
-		if current.column.representation != types.StringLiteral && current.column.representation != types.NotData {
+		if current.representation != types.StringLiteral && current.representation != types.NotData {
 			target += "._tag"
 		}
 		out := []string{indent + "switch (" + target + ") {"}
@@ -960,7 +916,7 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) (st
 		for i := len(current.cases) - 1; i >= 0; i-- {
 			c := current.cases[i]
 			target := current.column.target
-			if current.column.representation != types.StringLiteral && current.column.representation != types.NotData {
+			if current.representation != types.StringLiteral && current.representation != types.NotData {
 				target += "._tag"
 			}
 			literal := strconv.Quote(c.name)
@@ -1153,6 +1109,9 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 				e.refuseMatchAt(arm.Pattern.Span, "literal, wildcard, and binding patterns")
 			}
 		}
+		if arm.Pattern.Kind == syntax.TypedPattern {
+			e.refuseMatchAt(arm.Pattern.Span, typedPatternRefusal)
+		}
 		if arm.Pattern.Kind != syntax.ConstructorPattern {
 			e.refuseMatchAt(arm.Pattern.Span, "constructor patterns")
 		}
@@ -1189,4 +1148,54 @@ func isConstructorValueMatch(match *checker.Match) bool {
 
 func constructorPatternIrrefutable(pattern *syntax.Pattern) bool {
 	return pattern == nil || pattern.Kind == syntax.WildcardPattern || pattern.Kind == syntax.VariablePattern
+}
+
+// typedPatternRefusal is the reason a typed pattern is not lowered: it names its
+// case by a run-time type test, and no lowering makes one (design.md#union-narrowing).
+const typedPatternRefusal = "typed patterns need a run-time type test per case, which is not built"
+
+// columnRepresentation is how the values of one pattern column look at run time,
+// read from every constructor pattern the rows put in it. One type's
+// constructors share a representation, so a column of one type has one. A column
+// of a value union can hold patterns of several types: their constructors may
+// disagree (a string beside a tagged object), or a constructor may stand beside a
+// literal or an array. One switch cannot tell those apart, and a run-time type
+// test per case is not built (design.md#union-narrowing), so such a column is
+// refused wherever the match compiler opens it: the scrutinee, a field, an
+// element.
+func (e *emitter) columnRepresentation(rows []constructorRow, columnIndex int) types.Representation {
+	var first *syntax.Pattern
+	var shared types.Representation
+	for _, row := range rows {
+		pattern := row.patterns[columnIndex]
+		if pattern == nil || pattern.Kind == syntax.WildcardPattern || pattern.Kind == syntax.VariablePattern {
+			continue
+		}
+		representation := row.arm.ElementRepresentation[pattern]
+		if first == nil {
+			first, shared = pattern, representation
+			continue
+		}
+		if pattern.Kind != first.Kind || representation != shared {
+			e.refuseMatchAt(pattern.Span, "a match on a value union lowers only cases that one test tells apart; %s and %s need a run-time type test per case, which is not built", patternKindText(first, shared), patternKindText(pattern, representation))
+		}
+	}
+	return shared
+}
+
+// patternKindText names what a pattern tests, in a refusal.
+func patternKindText(pattern *syntax.Pattern, representation types.Representation) string {
+	switch {
+	case pattern.Kind == syntax.ConstructorPattern && representation == types.TaggedObject:
+		return "a tagged constructor"
+	case pattern.Kind == syntax.ConstructorPattern && representation == types.StringLiteral:
+		return "a string constructor"
+	case pattern.Kind == syntax.ConstructorPattern:
+		return "a boolean"
+	case pattern.Kind == syntax.LiteralPattern:
+		return "a literal"
+	case pattern.Kind == syntax.ArrayPattern:
+		return "an array"
+	}
+	return "a tuple"
 }

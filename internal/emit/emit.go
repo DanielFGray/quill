@@ -1425,9 +1425,10 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		// Each arm's own pattern bindings shadow the substitution in that arm's
 		// body only. Every name the pattern binds participates: stopping at the
 		// first would rewrite a reference the pattern rebinds.
-		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Arms: n.Arms, Representation: n.Representation}
+		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Arms: n.Arms}
 		out.Arms = make([]checker.Arm, len(n.Arms))
-		for i, arm := range n.Arms {
+		for i := range n.Arms {
+			arm := &n.Arms[i]
 			inner := shadowed
 			for _, name := range arm.Pattern.BoundNames() {
 				inner = extended(inner, name)
@@ -1435,9 +1436,9 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 			// Whole-node copy: an arm carries metadata beside its body
 			// (ElementRepresentation), and rebuilding it field by field
 			// dropped that metadata and miscompiled tag tests.
-			copied := arm
-			copied.Body = rewriteAt(arm.Body, inner, at)
-			out.Arms[i] = copied
+			out.Arms[i] = *arm
+			out.Arms[i].Body = rewriteAt(arm.Body, inner, at)
+			out.Arms[i].ElementRepresentation = checker.RemapRepresentations(&arm.Pattern, &out.Arms[i].Pattern, arm.ElementRepresentation)
 		}
 		return out
 	case *checker.Do:
@@ -2555,12 +2556,7 @@ func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (str
 		return e.constructorMatchExpr(n, stmts, effect)
 	}
 	e.refuseUnsupportedMatch(n)
-	scrutinee := e.jsWith(n.Value, stmts)
-	var b strings.Builder
-	b.WriteString("(() => {\n")
-	b.WriteString(e.switchBody(n, scrutinee, "return "))
-	b.WriteString("\n})()")
-	return b.String(), precPostfix
+	panic("emit: a value match the checker accepted reached no lowering")
 }
 
 // isArrayMatch reports whether a match dispatches on a length rather than on a
@@ -2587,61 +2583,6 @@ func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
 		return e.effLowered(body, nil)
 	}
 	return e.jsLowered(body, nil)
-}
-
-// switchBody writes the switch over a value match's arms inside an expression's
-// IIFE; each arm body is emitted with the given result prefix ("return " for
-// expression value).
-func (e *emitter) switchBody(n *checker.Match, scrutinee string, resultPrefix string) string {
-	var b strings.Builder
-	target := scrutinee
-	if n.Representation == types.PlainObject {
-		if _, simple := n.Value.(*checker.Name); !simple {
-			target = e.temp("v")
-			b.WriteString("const " + target + " = " + scrutinee + ";\n")
-		}
-		arm := n.Arms[0]
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			if len(arm.Pattern.Fields) > 0 {
-				b.WriteString(e.armBindings(arm, target) + "\n")
-			}
-			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
-			b.WriteString(resultPrefix + value + ";")
-		})
-		return b.String()
-	}
-	if _, simple := n.Value.(*checker.Name); !simple {
-		target = "$v"
-		b.WriteString("const $v = " + scrutinee + ";\n")
-	}
-	b.WriteString(switchHead(n, target) + "\n")
-	for _, arm := range n.Arms {
-		b.WriteString("  " + caseHead(arm) + " {\n")
-		e.withPatternLocals(arm.Pattern.BoundNames(), func() {
-			if len(arm.Pattern.Fields) > 0 {
-				b.WriteString("    " + e.armBindings(arm, target) + "\n")
-			}
-			value, _ := e.armValue(arm.Body, isEffectType(arm.Body.Info().Type))
-			b.WriteString(indent(resultPrefix+value+";", "    "))
-		})
-		b.WriteString("  }\n")
-	}
-	b.WriteString("}")
-	return b.String()
-}
-
-func switchHead(n *checker.Match, target string) string {
-	if n.Representation == types.StringLiteral {
-		return "switch (" + target + ") {"
-	}
-	return "switch (" + target + "._tag) {"
-}
-
-// caseHead opens one arm of a switch. The caller writes the bindings, the body
-// and the closing brace, because a statement-position arm may need several
-// statements and an expression-position arm exactly one.
-func caseHead(arm checker.Arm) string {
-	return "case " + strconv.Quote(arm.Pattern.Name) + ":"
 }
 
 // binary emits an infix operation with the parentheses JS precedence demands
@@ -3454,6 +3395,8 @@ func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
 		switch pattern.Kind {
 		case syntax.LiteralPattern:
 			return "literal match patterns"
+		case syntax.TypedPattern:
+			e.refuseMatchAt(pattern.Span, typedPatternRefusal)
 		case syntax.WildcardPattern:
 			if root {
 				return "wildcard match patterns"

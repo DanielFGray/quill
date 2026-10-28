@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: value-match-tagged-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: constructor patterns take a union of tagged types apart in every column the match compiler opens (the scrutinee, a constructor field, an array element, a tuple element), and a _tag switch dispatches each; a match with no catch-all closes a tail still open to inference (design.md#union-narrowing). internal/emit TestDataProgramsRunUnderNode runs this file under node.
+error A { why: string }
+error B { code: int }
+
+type Box = Wrap { value: (A | B) }
+
+type Report = Codes { root: int, field: int, element: int, tuple: int, closed: int }
+
+lift : B -> (A | B) = b -> b
+widen : A -> (A | e) = a -> a
+
+root : (A | B) -> int = v -> match v { A { why: w } -> 1, B { code: c } -> c }
+field : Box -> int = b -> match b { Wrap { value: A { why: w } } -> 1, Wrap { value: B { code: c } } -> c }
+element : Array<(A | B)> -> int = xs -> match xs { [] -> 0, [A { why: w }, ...r] -> 1, [B { code: c }, ...r] -> c }
+tuple : (((A | B), int)) -> int = p -> match p { (A { why: w }, n) -> n, (B { code: c }, n) -> c }
+closed = a -> match widen(a) { A { why: w } -> 6 }
+
+main = ok(Codes {
+  root: root(lift(B { code: 2 })),
+  field: field(Wrap { value: lift(B { code: 3 }) }),
+  element: element([lift(B { code: 4 })]),
+  tuple: tuple((lift(B { code: 5 }), 0)),
+  closed: closed(A { why: "a" })
+})

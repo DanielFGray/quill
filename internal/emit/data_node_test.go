@@ -51,6 +51,12 @@ console.log(JSON.stringify([m.area({ _tag: 'Square', side: 4 }), m.area({ _tag: 
 			want:   `{"discriminated":"round,flat","caught":"Other","same":true,"different":true,"keyed":5}`,
 		},
 		{
+			name:   "value-match-tagged-accepted",
+			source: "../../regress/value-match-tagged-accepted.quill",
+			driver: resultDriver,
+			want:   `{"root":2,"field":3,"element":4,"tuple":5,"closed":6}`,
+		},
+		{
 			name:   "emit-string-union",
 			source: "../../regress/emit-string-union.quill",
 			driver: resultDriver,

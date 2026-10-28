@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: value-match-pattern-grows-union-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: float and int are both a number at run time
+-- feature: value-unions
+-- role: must-reject
+-- note: a pattern on a union whose tail is open to inference adds its case to the union, and Distinct checks the case where it arrives (design.md#value-unions).
+widen : int -> (int | e) = n -> n
+f = n -> match widen(n) { x : float -> 1, _ -> 2 }

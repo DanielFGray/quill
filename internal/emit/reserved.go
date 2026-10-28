@@ -5,7 +5,6 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
-	"quill/internal/types"
 )
 
 // A Quill binding name that is a JavaScript reserved word reaches the emitted
@@ -272,10 +271,10 @@ func renameExprChildren(x checker.Expr, env *renameEnv, reserved map[string]bool
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, reserved, fresh)
 			arms[i] = checker.Arm{Pattern: pattern, Guard: renameExpr(arm.Guard, inner, reserved, fresh),
-				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
-				Body:                  renameExpr(arm.Body, inner, reserved, fresh)}
+				Body: renameExpr(arm.Body, inner, reserved, fresh)}
+			arms[i].ElementRepresentation = checker.RemapRepresentations(&arm.Pattern, &arms[i].Pattern, arm.ElementRepresentation)
 		}
-		return &checker.Match{ExprInfo: n.ExprInfo, Value: value, Arms: arms, Representation: n.Representation}
+		return &checker.Match{ExprInfo: n.ExprInfo, Value: value, Arms: arms}
 	case *checker.Do:
 		steps := make([]checker.Step, len(n.Steps))
 		inner := env
@@ -325,35 +324,6 @@ func renameBindings(env *renameEnv, names []string, reserved map[string]bool, fr
 		emitted[i] = out
 	}
 	return env, emitted
-}
-
-// remapRepresentations rekeys a per-pattern representation map from an old
-// pattern tree to its renamed copy. Renaming changes binding names, never shape,
-// so the two trees walk in lockstep.
-func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
-	if len(repr) == 0 {
-		return repr
-	}
-	out := make(map[*syntax.Pattern]types.Representation, len(repr))
-	var walk func(old, new *syntax.Pattern)
-	walk = func(old, new *syntax.Pattern) {
-		if r, ok := repr[old]; ok {
-			out[new] = r
-		}
-		for i := range old.Fields {
-			if old.Fields[i].Pattern != nil && new.Fields[i].Pattern != nil {
-				walk(old.Fields[i].Pattern, new.Fields[i].Pattern)
-			}
-		}
-		for i := range old.Elements {
-			walk(&old.Elements[i], &new.Elements[i])
-		}
-		for i := range old.Alternatives {
-			walk(&old.Alternatives[i], &new.Alternatives[i])
-		}
-	}
-	walk(&old, &new)
-	return out
 }
 
 // renamePattern returns the arm's scope extended with the pattern's bindings,

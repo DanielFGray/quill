@@ -21,16 +21,27 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 		return true
 	}
 	expected = c.matchScrutineeType(expected)
+	if union, ok := expected.(types.UnionType); ok && pattern.Kind != syntax.OrPattern {
+		// A pattern on a union takes its own case out (design.md#union-narrowing),
+		// so the union's row must hold that case. Unifying the whole union with
+		// the case type would instead put the case into a union.
+		caseType, ok := c.takeCase(pattern, union)
+		if pattern.Kind == syntax.TypedPattern {
+			// The name is bound even when the case is refused, so its uses do not
+			// report again as unbound.
+			if pattern.Binding != nil && caseType != nil {
+				c.bindName(bound, child, pattern.Binding, caseType)
+			}
+			return ok
+		}
+		if !ok {
+			return false
+		}
+		expected = caseType
+	}
 	switch pattern.Kind {
 	case syntax.LiteralPattern:
-		literalType := types.Int
-		switch pattern.Value.Kind {
-		case syntax.FloatLit:
-			literalType = types.Float
-		case syntax.StringLit:
-			literalType = types.String
-		}
-		c.unifyRule(pattern.Span, pattern.Value.Value, "S5", expected, literalType)
+		c.unifyRule(pattern.Span, pattern.Value.Value, "S5", expected, literalPatternType(pattern))
 		return true
 	case syntax.OrPattern:
 		if len(pattern.Alternatives) == 0 {
@@ -133,6 +144,12 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 			c.bindMatchPattern(part, elements[i], child, bound)
 		}
 		return true
+	case syntax.TypedPattern:
+		c.report(pattern.Span, "typed pattern", "S5: a typed pattern takes a case out of a value union, and this scrutinee is not one", nil, expected)
+		if pattern.Binding != nil {
+			c.bindName(bound, child, pattern.Binding, c.expandAliases(pattern.Type))
+		}
+		return false
 	case syntax.ConstructorPattern:
 		if pattern.Name == "true" || pattern.Name == "false" {
 			c.unifyRule(pattern.Span, pattern.Name, "S5", expected, types.Bool)
@@ -310,4 +327,83 @@ func literalPatternKey(pattern *syntax.Pattern) string {
 		}
 	}
 	return strconv.Itoa(int(pattern.Value.Kind)) + ":" + value
+}
+
+// takeCase checks that a union holds the case a pattern matches, and returns
+// the case's type, which is known even when the union refuses the case. The union's row is unified with that case and a fresh tail:
+// a closed row without the case refuses it, a declared tail cannot take it, and
+// an open tail gains it, which wakes the union's Distinct constraint.
+func (c *Checker) takeCase(pattern syntax.Pattern, union types.UnionType) (types.Type, bool) {
+	caseType, ok := c.patternCase(pattern)
+	if !ok {
+		c.report(pattern.Span, "pattern", "S5: this pattern matches no case of a value union; match a case with a constructor, a literal, an array or a typed pattern", nil, union)
+		return nil, false
+	}
+	if pattern.Kind == syntax.TypedPattern {
+		if variable, ok := writtenVariable(caseType); ok {
+			c.report(pattern.Span, "typed pattern", "S5: a typed pattern's type names the type variable "+variable+", and no rule scopes a type variable inside a body; write the case's type without one, or match an Array case with an array pattern", nil, nil)
+			return caseType, false
+		}
+		if _, tested := c.u.CaseTests(caseType); !tested {
+			c.report(pattern.Span, "typed pattern", "S5: a typed pattern picks a case out of a union by its run-time test, and "+types.Print(caseType)+" has none", nil, nil)
+			return caseType, false
+		}
+	}
+	if err := c.u.Unify(union.Row(), types.Case(unionLabel(caseType), caseType, c.freshRow())); err != nil {
+		c.reportUnify(pattern.Span, "pattern", "S5: "+types.Print(union)+" cannot hold the case "+types.Print(caseType)+" this pattern matches: "+mismatchReason(err), union, caseType, err)
+		return caseType, false
+	}
+	return caseType, true
+}
+
+// patternCase is the type of the union case a pattern matches: a typed
+// pattern's type, a constructor's type, a literal's type or an Array. Other
+// patterns match no single case. It reports nothing, so coverage can ask it too.
+func (c *Checker) patternCase(pattern syntax.Pattern) (types.Type, bool) {
+	switch pattern.Kind {
+	case syntax.TypedPattern:
+		return c.boundUnions(c.expandAliases(pattern.Type)), true
+	case syntax.LiteralPattern:
+		return literalPatternType(pattern), true
+	case syntax.ArrayPattern:
+		return types.ArrayOf(c.freshType()), true
+	case syntax.ConstructorPattern:
+		if pattern.Name == "true" || pattern.Name == "false" {
+			return types.Bool, true
+		}
+		con, ok := c.constructors[pattern.Name]
+		if !ok {
+			return nil, false
+		}
+		constructorType, _ := c.instantiateConstructor(con)
+		if function, ok := constructorType.(types.Func); ok {
+			constructorType = function.Result()
+		}
+		return constructorType, true
+	}
+	return nil, false
+}
+
+// literalPatternType is the type of the literal a literal pattern matches.
+func literalPatternType(pattern syntax.Pattern) types.Type {
+	switch pattern.Value.Kind {
+	case syntax.FloatLit:
+		return types.Float
+	case syntax.StringLit:
+		return types.String
+	}
+	return types.Int
+}
+
+// writtenVariable is the first type or row variable a written type names.
+func writtenVariable(t types.Type) (string, bool) {
+	var name string
+	types.ContainsType(t, func(node types.Type) bool {
+		switch v := node.(type) {
+		case types.Var, types.RowVar:
+			name = types.Print(v)
+		}
+		return name != ""
+	})
+	return name, name != ""
 }

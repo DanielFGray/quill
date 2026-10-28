@@ -2651,9 +2651,15 @@ func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
 	case LowerName:
 		p.pos++
 		binding := p.binding(token)
+		if p.token().Kind == Colon {
+			return p.readTypedPattern(token, &binding)
+		}
 		return Pattern{Span: p.span(token), Kind: VariablePattern, Name: token.Text, Binding: &binding}, nil
 	case Discard:
 		p.pos++
+		if p.token().Kind == Colon {
+			return p.readTypedPattern(token, nil)
+		}
 		return Pattern{Span: p.span(token), Kind: WildcardPattern}, nil
 	case IntLit, FloatLit, StringLit, Minus:
 		return p.readLiteralPattern()
@@ -3029,3 +3035,23 @@ func (p *parser) enter(production string) *Diagnostic {
 	return nil
 }
 func (p *parser) leave() { p.depth-- }
+
+// readTypedPattern reads P60 after its name or `_`: a colon, then a SimpleType.
+// A SimpleType has no arrow and no bare union, so the arm's `->`, an
+// or-pattern's `|` and a guard's `if` each end the pattern.
+func (p *parser) readTypedPattern(start Token, binding *Binding) (Pattern, *Diagnostic) {
+	if err := p.enter("P60 TypedPattern"); err != nil {
+		return Pattern{}, err
+	}
+	defer p.leave()
+	p.pos++
+	typ, err := p.readSimpleType(false)
+	if err != nil {
+		return Pattern{}, err
+	}
+	pattern := Pattern{Kind: TypedPattern, Binding: binding, Type: typ, Span: p.span(start)}
+	if binding != nil {
+		pattern.Name = binding.Name
+	}
+	return pattern, nil
+}

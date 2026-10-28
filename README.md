@@ -96,6 +96,8 @@ license.
 ### Pattern matching exhaustiveness ([exhaustiveness](doc/design.md#exhaustiveness))
 - **Maranget, ["Warnings for pattern matching" (JFP 2007)](https://pauillac.inria.fr/~maranget/papers/warn/index.html)** — usefulness algorithm for exhaustiveness checking.
 - **Rust's [`rustc_pattern_analysis`](https://doc.rust-lang.org/stable/nightly-rustc/rustc_pattern_analysis/index.html)** — splits slice patterns for exhaustiveness.
+- **Garrigue, ["Programming with polymorphic variants" (ML Workshop 1998)](https://caml.inria.fr/pub/papers/garrigue-polymorphic_variants-ml98.pdf)** — a match with no catch-all closes an inferred union to the cases it names ([union-narrowing](doc/design.md#union-narrowing)).
+- **Scala's [typed patterns](https://scala-lang.org/files/archive/spec/2.13/08-pattern-matching.html#typed-patterns)** — `n : int` takes the case of its type out of a union ([union-narrowing](doc/design.md#union-narrowing)).
 
 ### Stack-safe recursion ([stack-safe-recursion](doc/design.md#stack-safe-recursion))
 - **[Stopify (Baxter et al., PLDI 2018)](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html)** — depth counter and capture at limit.

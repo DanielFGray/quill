@@ -224,8 +224,6 @@ type Match struct {
 	ExprInfo
 	Value Expr
 	Arms  []Arm
-	// Representation is the scrutinee type's; types.NotData for a Bool or an Effect scrutinee.
-	Representation types.Representation
 }
 type Arm struct {
 	Pattern syntax.Pattern
@@ -4214,6 +4212,9 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	if types.Equal(t, types.Bool) || primitiveMatchType(t) {
 		return true
 	}
+	if _, isUnion := t.(types.UnionType); isUnion {
+		return true
+	}
 	if _, isTuple := types.TupleElements(t); isTuple {
 		return true
 	}
@@ -5854,9 +5855,10 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		arms[i].ElementRepresentation = c.elementRepresentations(&arms[i].Pattern)
 	}
 	if !isEffect {
+		c.closeMatchedUnion(a, n.Arms)
 		resolvedScrutinee := c.matchScrutineeType(a)
 		if !c.validMatchScrutinee(resolvedScrutinee) {
-			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, Array, or tuple", nil, resolvedScrutinee)
+			c.report(n.Span, "match", "S3: scrutinee must be a closed ADT, bool, int, float, string, Array, tuple, or value union", nil, resolvedScrutinee)
 		}
 		if patternsValid {
 			c.checkMatchCoverage(n.Span, resolvedScrutinee, n.Arms)
@@ -5870,37 +5872,10 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		// Unhandled tags stay errors. Requirements are the scrutinee's plus every arm's.
 		result = types.EffectOf(types.Record(c.composeRows(n.Span, append(reqRows, r))), c.composeRows(n.Span, append(errRows, residual)), result)
 	}
-	var representation types.Representation
-	if !isEffect {
-		for _, arm := range n.Arms {
-			if con, ok := c.constructors[constructorNameOf(arm.Pattern)]; ok {
-				representation = con.repr
-				break
-			}
-		}
-	}
 	if result == nil {
 		result = c.freshType()
 	}
-	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms, Representation: representation}
-}
-
-// constructorNameOf is the constructor a pattern names, recursing into an
-// or-pattern's alternatives to reach one. A wildcard, a binding, a literal or
-// an array pattern names none.
-func constructorNameOf(pattern syntax.Pattern) string {
-	if pattern.Kind == syntax.OrPattern {
-		for _, alternative := range pattern.Alternatives {
-			if name := constructorNameOf(alternative); name != "" {
-				return name
-			}
-		}
-		return ""
-	}
-	if pattern.Kind == syntax.ConstructorPattern {
-		return pattern.Name
-	}
-	return ""
+	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }
 
 // matchScrutineeTerm returns the match value only when the decider can name it

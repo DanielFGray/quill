@@ -760,7 +760,7 @@ P52  Array         ::= "[" [ Element { "," Element } [ "," ] ] "]"
 P52a Element       ::= Expr | "..." Expr
 P46  Pattern       ::= OrPattern
 P47  OrPattern     ::= PatternAtom { "|" PatternAtom }
-P48  PatternAtom   ::= CtorPattern | LiteralPattern | "_" | LowerName | ArrayPattern | TuplePattern
+P48  PatternAtom   ::= CtorPattern | LiteralPattern | TypedPattern | "_" | LowerName | ArrayPattern | TuplePattern
 P49  CtorPattern   ::= PatternName [ BracedPattern ]
 P50  PatternName   ::= UpperName | "true" | "false"
 P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
@@ -770,6 +770,7 @@ P56  BracedPattern ::= "{" [ FieldPattern { "," FieldPattern } [ "," ] ] "}"
 P57  FieldPattern  ::= FieldName ":" Pattern | LowerName
 P58  LiteralPattern ::= IntLit | FloatLit | StringLit | "-" IntLit | "-" FloatLit
 P59  TuplePattern  ::= "(" Pattern "," Pattern [ "," Pattern ] ")"
+P60  TypedPattern  ::= ( LowerName | "_" ) ":" SimpleType
 ```
 
 Expression precedence, tightest first:
@@ -964,7 +965,7 @@ area = shape ->
 A match has two rules, and they differ because its scrutinee differs.
 
 **On a value.** The scrutinee may have a closed ADT type, a boolean, an integer,
-a float, a string, or an Array (S3). Its arms must cover every value of the
+a float, a string, an Array, a tuple, or a value union (S3). Its arms must cover every value of the
 scrutinee (S1). A constructor pattern covers its constructor, and nested field
 patterns constrain that constructor's fields. An array pattern covers the
 lengths and element patterns it states. A literal pattern uses equality with
@@ -998,6 +999,33 @@ A float match therefore needs a binding or wildcard arm to cover NaN.
 A nullary ADT such as `Stage` uses constructor patterns such as `Load`. A quoted
 string pattern matches a `string` scrutinee. It does not replace the constructor
 pattern for a nullary ADT.
+
+**On a value union.** A scrutinee of a union type such as `(int | string)` is a value
+of one of its cases (design.md#union-narrowing). A constructor, literal or array
+pattern matches its own case. A typed pattern (P60), `n : int`, matches the whole case
+of its type and binds the value at that type; `_ : int` binds nothing. A typed pattern
+is valid only where the scrutinee is a union. Its type must be a case with a run-time
+test, and it names no type variable.
+
+```quill
+format : (int | string) -> string = v -> match v {
+  n : int -> "a number",
+  s : string -> s
+}
+```
+
+The arms cover a union when they cover each of its cases. A union with a closed row
+has a finite set of cases. A union whose tail is a declared type variable can hold
+more, so the match needs a binding or `_` arm. A union whose tail is still open to
+inference is closed by a match with no binding or `_` arm: the match fixes the cases.
+
+P60 reads a SimpleType (P23), not a Type, after `:`. A SimpleType has no arrow, no
+bare union and no `where`, so each token that can follow a pattern ends it: in
+`n : int -> e` the arrow is the arm's, in `n : int | m : float` the bar separates
+alternatives, in `n : int if g -> e` the guard begins, and in `[n : int, ...r]` or
+`(n : int, s)` the comma ends the element. In a field pattern `{ value: n : int }`
+the first colon is the field's (P57), and the pattern after it is the typed pattern.
+A union in a typed pattern is written in parentheses, as a SimpleType writes it.
 
 **On an Effect.** The scrutinee is an Effect, the arm bodies must be Effects, and
 the result's error row is the union of the arms' error rows (S2). Handling one
@@ -1300,8 +1328,8 @@ S1   A match whose scrutinee is a value covers every value of its type, or the
      covers NaN. A non-exhaustive match reports one witness as a pattern.
 S2   A match whose scrutinee is an Effect produces the union of its arms' error
      rows. Unhandled tags remain in the result. Partial handling is not an error.
-S3   A value match scrutinee has a closed ADT type, bool, int, float, string, or
-     Array type. An Effect match scrutinee has an Effect type. A record is not
+S3   A value match scrutinee has a closed ADT type, bool, int, float, string, Array,
+     tuple or value union type. An Effect match scrutinee has an Effect type. A record is not
      matchable.
 S4   If a file declares main, its type is an Effect whose error row is empty. Each
      requirement is supplied by a surrounding provide, by the service's own

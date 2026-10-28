@@ -569,23 +569,54 @@ the label back. This rewrites [#e-scoped-labels](#e-scoped-labels) when the slic
 
 ### A union is taken apart by match, and only by match
 
-**Accepted, not built** (ts-dfb16f).
+**Checked; emitted for tagged cases only** (ts-59d2df). Dispatch by `typeof` and
+`Array.isArray` is the emitter slice of ts-dfb16f.
 
-A value match accepts a `Union(ρ)` scrutinee (S3 grows by one form). A constructor
-pattern covers its constructor of its case. A case of a primitive or `Array` type is
-matched by a typed binding pattern, `n : int -> …`, as Scala's `case n: Int`; it emits
-the `typeof` test of the table above. The typed pattern is a grammar change and is
-derived before it is applied ([#derive-before-apply](#derive-grammar-changes)). There is
-no `typeof` expression and no flow-sensitive narrowing of a variable by an `if`:
-[#narrowing](#narrowing) is about checks, and a second narrowing mechanism would be a
-second channel.
+A value match accepts a `Union(ρ)` scrutinee (S3). Each arm takes one case out of the
+union:
+
+- A constructor pattern takes the case of its constructor's type, a literal the case of
+  its literal's type, and an array pattern the `Array` case.
+- A typed pattern (P60), `n : int -> …`, takes the whole case of its type and binds the
+  value at that type, as Scala's [typed pattern](https://scala-lang.org/files/archive/spec/2.13/08-pattern-matching.html#typed-patterns)
+  `case n: Int` does. `_ : int` binds nothing. Its type is any case type with a run-time
+  test, the same test [Distinct](#value-unions) compares, so a typed pattern can also take
+  a whole ADT case: `c : Color`.
+
+Taking a case out unifies the union's row with `(T | fresh)`, where `T` is the case's
+type. Unifying the whole union with `T` would instead put `T` into a union. So a closed
+row without `T` refuses the pattern, a declared tail cannot take `T`, and a tail open to
+inference gains `T`, which wakes Distinct where the case arrives.
+
+A typed pattern needs a scrutinee already known to be a union. If an unannotated
+scrutinee became a union by its typed patterns, `match v { Red -> …, n : int -> … }`
+would give `v` a type that depends on the order of the arms. A typed pattern's type names
+no type variable: Quill has no type annotation inside a body, so no rule yet scopes a
+variable written there. An `Array<b>` case is matched with array patterns instead.
+
+There is no `typeof` expression and no flow-sensitive narrowing of a variable by an
+`if`: [#narrowing](#narrowing) is about checks, and a second narrowing mechanism would be
+a second channel.
 
 Exhaustiveness runs through the existing usefulness checker
-([#exhaustiveness](#exhaustiveness)): a closed ρ is a finite signature of the cases'
-constructors and typed patterns; a rigid tail is an incomplete signature, so the match
-needs `_` or a binding. A flexible tail with no catch-all arm is closed to the empty row
-by the match, which is OCaml's inference of a closed upper bound for a match on
-polymorphic variants.
+([#exhaustiveness](#exhaustiveness)). A union column splits into one case per case of ρ,
+and each case states one column of the case's own type. A typed pattern covers that
+column whole; a constructor, literal or array pattern stands in it and is split there by
+its own type's rule, so a partial `Color` case names the missing `Blue`. A closed ρ is a
+finite signature. A tail that is not closed adds one case that only a catch-all arm
+covers, so a rigid tail needs `_` or a binding. A flexible tail with no unguarded
+catch-all arm is closed to the empty row by the match, as OCaml infers a closed upper
+bound for a match on [polymorphic variants](https://caml.inria.fr/pub/papers/garrigue-polymorphic_variants-ml98.pdf).
+A missing case with no pattern of its own is named by its type: `missing _ : B`.
+
+The emitter reads each pattern column's representation from every constructor pattern
+in it, wherever the match compiler opens a column: the scrutinee, a constructor field,
+an array element, a tuple element. One type's constructors share one representation. A
+column of a union whose patterns need different tests (a string constructor beside a
+tagged one, a constructor beside a literal) is refused, so a union of tagged types is
+lowered with a `_tag` switch and every other union match waits for a run-time type test
+per case. Today the emitter also refuses a catch-all arm after constructor arms on any
+scrutinee, so a match on a rigid-tail union is checked but not built.
 
 <a id="catch-all-binder"></a>
 
@@ -1859,6 +1890,11 @@ job"](https://discourse.purescript.org/t/what-is-the-state-of-the-art-minificati
   declaration form keeps types.
 - The lexer's vocabulary is separate from the operator grammar. Binary operators are an
   explicit set, which excludes `->`.
+- A typed pattern (P60) reads a SimpleType after its colon, not a Type. A Type would take
+  the arm's `->` as a function arrow in `s : string -> s`. A SimpleType has no arrow, no
+  bare union and no `where`, so the arm's `->`, an or-pattern's `|`, a guard's `if` and an
+  element's `,` each end the pattern, and a union in it is written in parentheses
+  ([#union-narrowing](#union-narrowing)).
 - [`main` is reserved](#main-is-reserved) and [a union holds at most one row
   variable](#one-row-variable-per-union) were also found this way.
 

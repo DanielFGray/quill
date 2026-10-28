@@ -55,7 +55,8 @@ pick = c -> match c { Dim -> 0, Lit -> 1 }
 			t.Errorf("%s: fields %v, want declaration order %v", name, got, order)
 		}
 	}
-	if got := values["pick"].(*Lambda).Body.(*Match).Representation; got != types.StringLiteral {
+	pick := values["pick"].(*Lambda).Body.(*Match)
+	if got := pick.Arms[0].ElementRepresentation[&pick.Arms[0].Pattern]; got != types.StringLiteral {
 		t.Errorf("match on Tone: representation %v, want types.StringLiteral", got)
 	}
 }

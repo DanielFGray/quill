@@ -374,11 +374,11 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 			arm := &n.Arms[i]
 			inner, pattern := renamePattern(env, arm.Pattern, protected, fresh)
 			arms[i] = Arm{Pattern: pattern,
-				Guard:                 uniquify(arm.Guard, inner, protected, fresh),
-				ElementRepresentation: remapRepresentations(arm.Pattern, pattern, arm.ElementRepresentation),
-				Body:                  uniquify(arm.Body, inner, protected, fresh)}
+				Guard: uniquify(arm.Guard, inner, protected, fresh),
+				Body:  uniquify(arm.Body, inner, protected, fresh)}
+			arms[i].ElementRepresentation = RemapRepresentations(&arm.Pattern, &arms[i].Pattern, arm.ElementRepresentation)
 		}
-		return &Match{ExprInfo: n.ExprInfo, Value: value, Arms: arms, Representation: n.Representation}
+		return &Match{ExprInfo: n.ExprInfo, Value: value, Arms: arms}
 	case *Do:
 		steps := make([]Step, len(n.Steps))
 		inner := env
@@ -420,11 +420,13 @@ func uniquify(x Expr, env *renamer, protected map[string]bool, fresh func(string
 	return x
 }
 
-// remapRepresentations rekeys a per-pattern representation map from an old
-// pattern tree to its renamed copy. Renaming changes binding names, never
-// shape, so the two trees walk in lockstep; copying the patterns without
-// rekeying would silently drop every entry and miscompile tag tests.
-func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
+// RemapRepresentations rekeys a per-pattern representation map from an arm's
+// pattern to its copy in a rebuilt arm. The map is keyed by pattern address, and
+// an Arm holds its pattern by value, so every rebuild of an arm moves the root
+// pattern: old and new must point at the patterns in their arms, not at
+// copies. A rebuild changes binding names, never shape, so the two trees walk in
+// lockstep.
+func RemapRepresentations(old, new *syntax.Pattern, repr map[*syntax.Pattern]types.Representation) map[*syntax.Pattern]types.Representation {
 	if len(repr) == 0 {
 		return repr
 	}
@@ -446,7 +448,7 @@ func remapRepresentations(old, new syntax.Pattern, repr map[*syntax.Pattern]type
 			walk(&old.Alternatives[i], &new.Alternatives[i])
 		}
 	}
-	walk(&old, &new)
+	walk(old, new)
 	return out
 }
 
@@ -594,11 +596,13 @@ func resolveAliases(x Expr, scope *Scope, members map[string]bool) Expr {
 			Then: resolveAliases(n.Then, scope, members), Else: resolveAliases(n.Else, scope, members)}
 	case *Match:
 		arms := make([]Arm, len(n.Arms))
-		for i, arm := range n.Arms {
-			arms[i] = Arm{Pattern: arm.Pattern, Guard: resolveAliases(arm.Guard, scope.Extend(arm.Pattern.BoundNames()), members), ElementRepresentation: arm.ElementRepresentation,
+		for i := range n.Arms {
+			arm := &n.Arms[i]
+			arms[i] = Arm{Pattern: arm.Pattern, Guard: resolveAliases(arm.Guard, scope.Extend(arm.Pattern.BoundNames()), members),
 				Body: resolveAliases(arm.Body, scope.Extend(arm.Pattern.BoundNames()), members)}
+			arms[i].ElementRepresentation = RemapRepresentations(&arm.Pattern, &arms[i].Pattern, arm.ElementRepresentation)
 		}
-		return &Match{ExprInfo: n.ExprInfo, Value: resolveAliases(n.Value, scope, members), Arms: arms, Representation: n.Representation}
+		return &Match{ExprInfo: n.ExprInfo, Value: resolveAliases(n.Value, scope, members), Arms: arms}
 	case *Do:
 		steps := make([]Step, len(n.Steps))
 		inner := scope

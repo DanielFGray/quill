@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: value-match-typed-pattern-variable-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a typed pattern's type names the type variable a
+-- feature: value-unions
+-- role: must-reject
+-- note: no rule scopes a type variable written inside a body, so a typed pattern's type names none; an Array case is matched by its run-time test with an array pattern instead (design.md#union-narrowing).
+f : (Array<int> | string) -> int = v -> match v { xs : Array<a> -> 1, _ -> 0 }

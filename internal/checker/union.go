@@ -219,3 +219,30 @@ func (c *Checker) bindValueUnion(placeholder string) {
 	delete(c.pendingUnions, placeholder)
 	c.unify(u.Span, "S13", u.Result, c.valueUnion(u))
 }
+
+// closeMatchedUnion closes the row of a union scrutinee whose tail is still open
+// to inference when no arm catches every value: the match fixes the cases, as
+// OCaml infers a closed upper bound for a match on polymorphic variants
+// (design.md#union-narrowing). A declared tail cannot be closed, so the try
+// fails without a report and coverage asks for a catch-all arm.
+func (c *Checker) closeMatchedUnion(scrutinee types.Type, arms []syntax.Arm) {
+	union, ok := c.matchScrutineeType(scrutinee).(types.UnionType)
+	if !ok {
+		return
+	}
+	for _, arm := range arms {
+		if arm.Guard == nil && catchesAll(arm.Pattern) {
+			return
+		}
+	}
+	_ = c.u.Unify(rowRest(c.u.Resolve(union.Row())), types.RowEmpty{})
+}
+
+// catchesAll reports whether a pattern matches every value: a binding, `_`, or
+// an or-pattern with such an alternative.
+func catchesAll(pattern syntax.Pattern) bool {
+	if pattern.Kind == syntax.OrPattern {
+		return slices.ContainsFunc(pattern.Alternatives, catchesAll)
+	}
+	return irrefutable(&pattern)
+}
