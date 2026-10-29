@@ -1615,7 +1615,7 @@ coherent surface, and adding a function does not add a capability.
 
 ### One service declaration, and the host or Quill may give a default
 
-    service clock  : { now: unit -> Instant }
+    service clock  : { now: unit -> int }
     service logger : { log: string -> unit } default consoleLogger
 
 1. A service declaration states a label and its [record
@@ -1641,9 +1641,10 @@ coherent surface, and adding a function does not add a capability.
    MemoMap in Effect 4.0.0's Layer.ts does. A default has no borrowers: a reader is a
    fiber that owns nothing, so interrupting a reader neither releases nor rebuilds the
    build, which belongs to the run root. Effect's MemoMap also counts the observers of an
-   entry, to release it and build it again across scopes; no target program needs that.
-   Quill has no build shared by scopes that do not nest. Dependents share a build when
-   they sit inside the `provide` that made it, as in `program/posts` and `program/tasks`.
+   entry, to release it and build it again across scopes; a default does not. Dependents
+   share a default's build when they sit inside the `provide` that made it, as in
+   `program/posts` and `program/tasks`. A build shared by scopes that do not nest, with a
+   count of borrowers, is a [cache entry](#layer-resources), not a default.
    Effect's `Context.Reference` default is a synchronous `() => Shape`, which cannot
    read services, fail or hold a resource.
 6. <a id="defaults-cannot-fail"></a>**A service default cannot fail.** The
@@ -1658,9 +1659,97 @@ coherent surface, and adding a function does not add a capability.
 
 ### Time is a clock capability
 
-`now`, `sleep` and timeouts need `clock` in R. The host provides a real clock by
-default. A test provides a controlled clock and runs timeouts deterministically, as
-with Effect's Clock and TestClock.
+`now`, `sleep` and timeouts need `clock` in R. The service is
+
+    service clock : { now: unit -> int, sleep: int -> Effect<{}, never, unit> }
+
+with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
+once.
+
+1. **The real clock is a Quill default** ([services](#services) item 3), a layer over
+   two runtime members: `Now`, and `Sleep`, a host timer that an interrupt cancels. A
+   Promise returned from a plain service member cannot cancel its timer, because an
+   interrupted fiber only stops waiting ([sync or async](#sync-or-async)), so the sleep
+   is a runtime effect member.
+2. **The test clock is Quill library code** over Ref and Deferred (`testClock` and its
+   layer, in the standard library). Time starts at 0. `sleep` registers a latch at
+   `now + ms`. `adjust(ms)` and `setTime(t)` first wait until no fiber is runnable, then
+   take sleepers in `(deadline, registration order)` order, set `now` to each deadline,
+   complete its latch, and wait for quiescence again. Quiescence means no runnable
+   fiber, so a fiber that a woken fiber forked has registered its own sleep before the
+   next sleeper wakes. It says nothing of a fiber parked on a host operation. Concurrent
+   `adjust` calls are serialised by a one-permit semaphore.
+3. **A sleeper no `adjust` wakes is a reported deadlock only when nothing else is
+   outstanding.** A latch is a machine wait. The run reports `PARKED_FOREVER` when main
+   has not finished, nothing is runnable and no host operation is outstanding;
+   with a host operation outstanding the run waits. Effect's TestClock instead logs a
+   warning after one real second.
+
+Sources: Effect's [`TestClock.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/testing/TestClock.ts)
+(Effect 4.0.2, revision f9f7a5a), from which `adjust`'s wake order and the
+yield after each wake are taken; Quill's quiescence wait replaces the single
+`yieldNow`, which does not reach a descendant that a woken fiber forks.
+**Unsourced.** No program uses `sleep` yet; the first program with an idle timeout
+shows whether integer milliseconds are enough or a duration type is wanted.
+
+<a id="layer-resources"></a>
+
+### A reference-counted cache holds a layer's build, and a Scope is a value
+
+**Provisional. UNVALIDATED:** no program in `program/` needs a keyed or refreshable
+cache. A multi-tenant program, with one pool or file handle per key and an idle
+timeout, would validate or remove this entry
+([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+
+1. **A Scope is an explicit handle, and it is not in R.** The standard library exposes
+   make, close, run-in-scope, add-finalizer and fork-in on a `Scope` value, and a
+   bracket, `usingScope`. Like `scoped` and `acquireRelease`, these leave R unchanged:
+   the run installs a root Scope, so an ambient scope always exists, and a borrow made
+   there lasts until `main` ends without the type saying so. Closing a scope runs its
+   finalizers. The types do not stop later use of a value that escaped the scope, and a
+   finalizer added to a closed scope runs at once. A scope made by hand is attached to
+   nothing and is not closed when `main` ends, so the code that makes it closes it on
+   every exit. **Unsourced:** whether a Scope should appear in R; Effect's `Scope.Scope`
+   does. A program that leaks a root-scope borrow would show it.
+2. **One cache, `RcMap<k, a, e>`.** `get(map, key)` borrows the entry for a key in the
+   ambient scope: the first borrower builds it, concurrent borrowers share the build,
+   and each borrower's scope close drops one reference. An entry has an idle policy,
+   `Release | After { millis } | Forever`: at the last release it closes at once, after
+   the delay, or never. `invalidate` detaches an entry; borrowers keep it valid, and the
+   last release closes it. `RcRef` is an `RcMap` with the key fixed to `unit`; the two
+   state machines have the same observable behaviour for zero, finite and infinite idle
+   time, invalidation, shared first build, and close of the owner.
+3. **The idle timer is one fiber per idle entry.** A borrow does not cancel it. At each
+   pass it sleeps a positive remainder, or, when the deadline has passed, closes the
+   entry if nobody borrows it and the entry is still attached, or ends if somebody does.
+   It clears its own record in the step that decides, and the next release that brings
+   the count to zero starts a new one with a deadline counted from that release.
+4. **The cache runs under the services of `make`.** `make` keeps the lookup's
+   requirements in its own R, captures the services in force, and runs every lookup and
+   the idle timer under them. `get` has an empty R. A shared build therefore does not
+   depend on which borrower arrived first. Effect overlays the first borrower's services
+   on the make-time ones.
+5. **A layer is an effect, so a `LayerMap` is an `RcMap` of layer results.** Effect's
+   `get(key)` (a layer) and `contextEffect(key)` (an effect) are one Quill value, `use`.
+   A service declaration takes no type parameters, so a program declares a concrete
+   service whose surface is `use`, `useOption` and `invalidate`, and `surface(map)`
+   builds the value. A layer makes the map and provides it; the map closes with the
+   `provide` that built it. `LayerRef` is the same over `RcRef`.
+6. **A cache build that can fail is supplied with `provide`.** `make` cannot fail.
+   Preloading is a second step, `preload(map, keys)`, whose error is the lookup's, so a
+   failed preload fails the layer that calls it and enters the type of the `provide`
+   ([defaults cannot fail](#defaults-cannot-fail)). Quill has no conditional error
+   type, so Effect's `preloadKeys` option, which types `make`'s error by its presence,
+   becomes the second step. A keyed lookup over a union of cases is a `match`; a
+   `fromRecord` that indexes a record by a key variable does not exist, since
+   [indexing has no syntax](#no-index-syntax).
+
+Sources: Effect's
+[`RcMap.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/RcMap.ts),
+[`internal/rcRef.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/internal/rcRef.ts),
+[`LayerMap.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/LayerMap.ts) and
+[`LayerRef.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/LayerRef.ts)
+(Effect 4.0.2, revision f9f7a5a), whose tests are the contract.
 
 <a id="no-linear-types"></a>
 
@@ -1758,10 +1847,13 @@ Effect by name, not by line number.
 
 The runtime keeps `callback` (which parks a fiber and hands out resume, and whose
 registration may return a cleanup Effect that runs on interruption), Ref, masks, fork,
-Scope and Deferred. Deferred is native because the lowering of [lazy
-defaults](#memoized-defaults) needs it before a standard library exists. Semaphore,
-Latch and Queue are written in Quill, as a standard library that the Go compiler
-compiles. The tests and conformance cases of the native versions are their
+Scope and Deferred, the clock members `Now` and `Sleep`, `YieldNow` (which orders two
+ready fibers), `Settle` (which parks a fiber until no fiber is runnable) and `Captured`
+(which copies a fiber's services so that an effect can run under them later).
+Deferred is native because the lowering of [lazy defaults](#memoized-defaults) needs
+it before a standard library exists. Semaphore, Latch, Queue, the test clock and the
+[resource caches](#layer-resources) are written in Quill, as a standard library that
+the Go compiler compiles. The tests and conformance cases of the native versions are their
 specification. Effect 4.0.0 writes `Semaphore.ts` and `Queue.ts` the same way, as
 library modules over a few internals.
 
@@ -3717,7 +3809,11 @@ General library modules live in `stdlib/`. The first is
 `stdlib/ordered_map.quill`. Concurrent combinators live in
 `stdlib/concurrency.quill` (`forEach`, `race`, `all`, `allArray`, `withConcurrency`, and the `Concurrency` constructors);
 they privately bind native scheduler members through
-[`quill/runtime`](#import-javascript). A program imports either module by its path
+[`quill/runtime`](#import-javascript). Resources live in `stdlib/resource.quill` (the
+Scope handle), `stdlib/semaphore.quill`, `stdlib/clock.quill`, `stdlib/test_clock.quill`,
+`stdlib/rcmap.quill`, `stdlib/rcref.quill`, `stdlib/layer_map.quill` and
+`stdlib/layer_ref.quill` ([clock](#clock-capability),
+[caches](#layer-resources)). A program imports a module by its path
 relative to that program, for example
 `import "../../stdlib/ordered_map.quill" { lookup, insert }` or
 `import "../../stdlib/concurrency.quill" { forEach, race, Bounded }`.
