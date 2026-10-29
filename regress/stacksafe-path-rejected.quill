@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: stacksafe-path-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a function on a call path between let stacksafe functions restarts the depth count, so path member helper must be let stacksafe too
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. The unmarked helper sits between a marked group and a marked function. It cannot carry the depth, so the callee would restart the count at 0.
+
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+helper = n -> leaf(n)
+let stacksafe top = n -> if n <= 0 then 0 else helper(n - 1) + top(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

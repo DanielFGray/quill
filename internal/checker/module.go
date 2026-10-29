@@ -281,6 +281,12 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				names = append(names, n.Text)
 				typ, qualified, ctor := c.localizeImportedExport(ex)
+				if ex.marked {
+					if c.importedMarked == nil {
+						c.importedMarked = map[string]bool{}
+					}
+					c.importedMarked[n.Text] = true
+				}
 				importedBindings = append(importedBindings, Binding{Name: n.Text, Type: typ, Imported: true})
 				c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
 				c.env[n.Text] = typ
@@ -412,6 +418,9 @@ type export struct {
 	// parameters names the variables in the export that are declaration parameters
 	// (skolems of the producing module). They keep their names on import, because
 	// instantiateConstructor and expandAlias replace them by those names.
+	// marked says the export is a `let stacksafe` function: an importer calls it with the
+	// depth argument (design.md#stacksafe-exports).
+	marked     bool
 	parameters map[string]bool
 }
 
@@ -511,7 +520,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !ok {
 			qualified = types.Qualified{Type: b.Type, Predicates: b.Dictionaries}
 		}
-		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true}
+		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true, marked: program.Marked[b.Name]}
 	}
 	// A pub foreign block exports its value members as Quill values. Types are
 	// exported by the type-head loop below from identities and inferred params

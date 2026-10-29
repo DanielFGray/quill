@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: stacksafe-value-path-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a value cannot be let stacksafe, and a call path between let stacksafe functions through a value restarts the depth count, so path value tbl must be a function
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. A top-level value cannot carry the mark, so marking it is no fix; the author routes the path through a function.
+
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+tbl = { go: leaf }
+let stacksafe top = n -> if n <= 0 then 0 else tbl.go(n - 1) + top(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

@@ -345,12 +345,17 @@ type Program struct {
 	// cannot hold it, so the emitter runs them as one driver loop and must not
 	// emit a group here as plain calls (design.md#stack-safe-recursion).
 	BoundedGroups map[string]bool
-	PublicRow     types.Type // inferred capabilities of this module's pub surface
-	Requirements  types.Type // PublicRow plus imported modules' PublicRows (and main's R)
-	Imports       []ImportRef
-	Foreign       []ForeignBinding // every `import foreign` member, in source order
-	DefaultLayers []Layer
-	HostServices  []HostService
+	// Marked names every `let stacksafe` function of this module, when the marking rules
+	// hold (design.md#stacksafe-rules). ImportedMarked names the imported bindings whose
+	// interface carries the marked bit (design.md#stacksafe-exports).
+	Marked         map[string]bool
+	ImportedMarked map[string]bool
+	PublicRow      types.Type // inferred capabilities of this module's pub surface
+	Requirements   types.Type // PublicRow plus imported modules' PublicRows (and main's R)
+	Imports        []ImportRef
+	Foreign        []ForeignBinding // every `import foreign` member, in source order
+	DefaultLayers  []Layer
+	HostServices   []HostService
 	// RefinedTypes are the named refined types this module declares. The emitter
 	// writes a `check` function for each, in declaration order.
 	RefinedTypes []RefinedType
@@ -529,6 +534,7 @@ type Checker struct {
 	signaturePredicates map[string][]types.Predicate
 	publicSigs          map[string]bool
 	ambiguousImports    map[string][]string // names two brace-less imports bring at different identities; unbound here
+	importedMarked      map[string]bool     // imported bindings whose interface carries the stacksafe mark
 	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
 	facts               map[string]factInfo
@@ -3028,6 +3034,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	program.Implementations = c.checkImplementationMethods(file.Declarations)
 	c.auditResidualTypes(file, program)
 	c.auditBounded(file, program)
+	c.auditStacksafe(file, program)
 	// Tests come after the production audits, so a test body cannot be the use
 	// that decides a production type the audit should have reported.
 	for _, d := range file.Declarations {
