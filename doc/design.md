@@ -198,9 +198,12 @@ size.
   candidate is kernels that [mutate local state](#local-mutation).
 - <a id="js-callers-get-plain-functions"></a>An exported pure function stays a plain
   JavaScript function at [its type's arity](#arity-from-type), and it returns a plain
-  value.
-- [Bounded stack](#stack-safe-recursion): a `let bounded` binding runs in constant
-  stack; other recursion is proportional to depth, as in OCaml.
+  value. A [`stacksafe` export](#stacksafe-exports) keeps this: JavaScript sees the
+  plain-arity `f`, and Quill importers call the hidden deep entry `f$d`.
+- [Stack safety](#stack-safe-recursion) is opt-in, and unmarked code pays nothing. A
+  `let bounded` binding runs in constant stack. A `let stacksafe` group does not
+  overflow the host stack, at +36.5% gzip on the unifier and parser together
+  ([measured](#stacksafe-cost)). Other recursion is proportional to depth, as in OCaml.
 
 ---
 
@@ -1315,6 +1318,10 @@ one.
    record braces, and no `Layer` alias. A bare label in a record type is the label with
    the surface of the service of that name in scope: `Effect<{ sql }, never, { postStore }>`
    ([#r-is-a-record](#r-is-a-record)).
+
+A module's checked interface also carries the *marked* bit of each [`stacksafe`
+export](#stacksafe-exports): it is a fact the importing module's checker reads, as it
+reads an opaque type's owner.
 
 **What the decisions replace.**
 
@@ -2646,6 +2653,17 @@ the conversion.
     Haskell's `let ?gl = v in`).
 13. <a id="services-are-declared"></a>**Service declarations are not inferred.** The
     declaration is what makes `gl.clear` a service read rather than a misspelled name.
+14. <a id="foreign-host-type"></a>**A function a foreign call returns is a `Host` value.**
+    A foreign import whose declared result type contains a function type has the type
+    `Host (a -> b)`. A `Host` value is a JavaScript function whose real arity the
+    declaration cannot check (`makeParse = () => parseInt` is declared arity 1, real
+    arity 2). Unmarked code calls it as any function. [`stacksafe`
+    code](#stacksafe-rules) does not call it and does not pass it to a marked function,
+    because a depth argument appended to it would reach the host function as data. No
+    conversion form exists: an unmarked named Quill function that calls the value is
+    the way across. A foreign import used as a value is not a `Host` value; the emitter
+    wraps it at its declared arity. The spelling of the type and its place in the
+    checker's types are decided in its build slice.
 
 A combined block for foreign members and a service has no named type and allows no
 reuse. A record service that wraps each member duplicated about 80 lines in the WebGL
@@ -2817,6 +2835,9 @@ targets stay unchanged.
 4. A foreign `global` target reads properties of `globalThis`, not lexical source
    bindings. Every path segment is a property lookup, including a string-named root.
    The allocator protects the name `globalThis` itself through the same local aliases.
+5. [`stacksafe`](#stacksafe-mechanism) reserves the depth parameter `$d`, the value
+   `$S`, the driver `$deep`, the suffix `$g` for a generator copy and the suffix `$d`
+   for a deep entry (`f$d`). Source names cannot contain `$`, so none of them clashes.
 
 `cmd/quill/foreign_pub_export_test.go` owns the executable contract. Its binding
 module exports `Perform` and `run`, and its importer calls them through ordinary
@@ -2851,7 +2872,9 @@ a code generator for TypeScript.
 2. <a id="arity-from-type"></a>**Arity from the type.** `f = (a, b) -> body` emits
    `(a, b) => body`, and the call `f(a, b)` emits `f(a, b)`, whether f is a definition,
    a parameter or a field. No arity is tested at run time. A callback that crosses to
-   JavaScript has its type's arity, so no adapter is needed at the boundary. Sources:
+   JavaScript has its type's arity, so no adapter is needed at the boundary. One
+   exception: a call from a [`stacksafe` function](#stacksafe-calls) to a Quill function
+   value passes one more argument, the depth `$d`; a `Host` value is never called there. Sources:
    [ReScript 11's uncurried mode](https://www.rescript-lang.org/docs/manual/migrate-to-v11/), [Gleam](https://gleam.run/), and [OCaml's `caml_call1`..`caml_callN`](https://ocsigen.org/js_of_ocaml/).
 3. Data: see [section 7](#flat-data).
 4. <a id="do-as-generator"></a>An Effect block emits as a generator,
@@ -2880,12 +2903,26 @@ a code generator for TypeScript.
 calls on the JavaScript stack. A self tail call becomes a loop, and the [linear rest
 rewrites](#arrays) make builders into loops: constant stack, no marker, no size cost. Any
 other recursive call is emitted as a call. The stack limit differs by host, Safari's is
-the smallest, and a programmer cannot know it, so deep recursion overflows. This is the
-language as it ships; OCaml ships the same fragment behind an opt-in, and its own manual
-says it "is not necessary for basic correctness" (below), so Quill does not promise what
-OCaml does not keep either.
+the smallest, and a programmer cannot know it, so unmarked deep recursion overflows. This
+is the language as it ships; OCaml ships the same fragment behind an opt-in, and its own
+manual says it "is not necessary for basic correctness" (below), so Quill does not promise
+what OCaml does not keep either.
 
-**The promise.** `let bounded f` (P17d) promises that f and every member of its recursive
+**Two opt-in words, two promises.** A binding carries one marker, and each marker
+promises one fact:
+
+| Marker | Promise | The checker rejects |
+|---|---|---|
+| `let bounded` (P17d) | constant stack and no heap growth: the group is a tail-call loop | post-work, a call whose result the caller uses |
+| `let stacksafe` (P17g) | the host stack does not overflow; the depth is limited by the heap | the escapes of [the stacksafe rules](#stacksafe-rules) |
+
+Unmarked code is byte-identical to what the emitter wrote before `stacksafe` existed, and
+pays nothing. The two words stay separate because `f(n - 1) + 1` keeps the second promise
+and breaks the first. If `bounded` also meant the second, its post-work diagnostic would
+turn into a silent switch to generator copies and their size, and an author who wrote
+`bounded` for constant space would get linear heap with no message.
+
+**The `bounded` promise.** `let bounded f` (P17d) promises that f and every member of its recursive
 group run in constant stack: every call from a member to a member is in tail position, so
 the group runs as one loop. The checker verifies the promise and rejects the binding when it
 cannot hold. The promise covers the whole group, not the one binding, because the group is
@@ -2930,9 +2967,10 @@ The measured candidates (`bench/RESULTS.md`, and `bench/recursion/`):
 | Candidate | Speed against plain recursion | Size | Status |
 |---|---|---|---|
 | `let bounded`, a tail group as one driver | 1.00 times | mutual driver +5.9% gzip on `types.quill` for its two groups, opt-in | never overflows where the checker accepted; TMC not accepted yet |
+| [`let stacksafe`](#stacksafe), a depth argument and a generator copy past LIMIT | 0.93 to 1.17 times below LIMIT on the unifier and parser | +36.5% gzip on the unifier and parser together, opt-in | chosen; the unifier's deep cases pass at full depth in the prototype |
 | Hand-optimised state machine (`c-cps.mjs`) | faster at depths 300 and 2,000 | 304 bytes per group; the corpus impact was never measured | the target shape; not a translation an emitter makes yet |
 | Mechanical state machine (`c-machine.mjs`) | 0.77 to 1.00 times | `types.quill` gzip 12,815 to 27,407 bytes | rejected: compressed size doubles |
-| Plain code, retried on overflow | 0.94 to 1.17 times | a fallback machine per group | the catch is reliable in Chromium, Firefox and WebKit |
+| Plain code, retried on overflow | 0.94 to 1.17 times | a fallback machine per group | the catch is reliable in Chromium, Firefox and WebKit; unsound for this language, because pure code mutates (`Ref` and `Map` writes), so a rerun repeats the writes |
 | Depth counter (Stopify, PLDI 2018) | 0.77 to 1.20 times | +345% per group | its `try`/`finally` was unsound in Firefox |
 | Closure trampolines | 1.6 to 26 times slower | — | rejected on speed |
 | Pure recursion on the effect runtime | the 13.1 s oracle | — | rejected on speed |
@@ -2941,8 +2979,9 @@ The measured candidates (`bench/RESULTS.md`, and `bench/recursion/`):
 Measured on the emit corpus (`bench/RESULTS.md`): 39 of 50 recursive groups emit with no
 self call, and of the 11 that still do, 9 are in `program/compiler/types/types.quill`.
 The target program's deep groups (unify, resolve, print, entriesMatch, adjust, freshRow)
-are post-work recursion, so the promise does not make them constant-stack: the program
-rewrites them (an explicit worklist) or pays for a frame stack.
+are post-work recursion, so the `bounded` promise does not make them constant-stack: the
+program marks them [`let stacksafe`](#stacksafe) and pays for the depth argument and the
+generator copy.
 
 The checker walks the syntax tree and the emitter walks the checked tree it is about to
 write, so a group the checker accepts is planned a second time on the emitter's side. The two
@@ -2953,6 +2992,182 @@ WebAssembly tail calls cover tail calls only, and Wasm stack switching (WasmFX) 
 yet standard. Sources: [Stopify (Baxter et al., PLDI 2018)](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html); [js_of_ocaml](https://ocsigen.org/js_of_ocaml/)'s double
 translation; [Reynolds 1972](https://doi.org/10.1145/800194.805852), defunctionalised continuations.
 
+<a id="stacksafe"></a>
+
+#### `let stacksafe`: a marked group does not overflow
+
+**Authorised 2026-10-28 (ts-20e116).** The owner's decisions: the mechanism is opt-in,
+unmarked code pays nothing; the author writes the marks and the checker checks them; the
+keyword is `stacksafe`; a foreign function is a `Host` type that marked code cannot call
+or pass on; a recursion cycle through a protocol instance method is rejected; a marked
+export keeps a plain-arity JavaScript entry. The depth argument, the generator copy, the
+rule names and LIMIT are the delegate's design, accepted with these decisions. The build
+slices are filed in order under ts-20e116.
+
+<a id="stacksafe-mechanism"></a>
+
+1. **The mechanism.** A *marked group* is a set of top-level functions the author marks
+   `let stacksafe`. Each marked function takes a trailing depth argument `$d` and has a
+   generator copy. Its prologue is `if ($d > LIMIT) return $d === $S ? F$g(args) :
+   $deep(F$g(args));`. Below LIMIT it runs as plain JavaScript and pays one integer
+   compare and one `$d + 1 | 0` per call. At LIMIT it switches to the generator copy
+   under one driver, `$deep`, which keeps the nesting in the heap as an array stack.
+   `$S` (the value `Infinity`) tells a callee "return your generator, do not run it".
+   The plain form and the generator copy are generated from one lowered representation
+   in the emitter, so they cannot drift apart. The technique is js_of_ocaml's double
+   translation with a depth counter; the argument, and not a global counter, carries the
+   depth because it is per call and survives generators and re-entry.
+2. <a id="stacksafe-calls"></a>**Which calls get the convention.** Inside a marked
+   function:
+
+   | Call | Convention |
+   |---|---|
+   | to a marked top-level function | `callee(args, $d + 1 \| 0)`; in the copy, `yield callee$g(args)` |
+   | to a parameter, local, field or dictionary method | `f(args, $d + 1 \| 0)`; in the copy, `yield f(args, $S)` |
+   | to a Quill import marked in its interface | the same |
+   | to `foldD`, `mapD`, `flatMapD` | the helper takes `$d` |
+   | to an unmarked top-level function, a foreign import or a native | unchanged |
+
+   A lambda made inside a marked function is a deep function when it contains a call that
+   takes the convention, and is left alone otherwise. `Array.fold`, `map` and `flatMap`
+   in the runtime are unchanged. Marked code calls `foldD`, `mapD` and `flatMapD`, the
+   same loop with a `$d` and a generator twin. An unmarked callee ignores the extra
+   argument and does not break, but it cannot carry the depth, so a path that leaves a
+   marked group and returns to one would restart the count at 0. The path rule removes
+   that case.
+3. <a id="stacksafe-rules"></a>**The author marks, and the checker checks.** The compiler
+   does not infer the closure of a group: the mark is a promise about cost, and the
+   author should see it. Marking one member, or leaving out a function on a path between
+   two marked ones, is a rejection that lists every missing name.
+   - **Group rule.** Every member of a recursion cycle (a strongly connected component of
+     the top-level call graph) that holds a marked function is marked. A generated worker
+     (`$linearN`) takes the mark of the binding it came from, so a diagnostic never names
+     a function the author cannot mark. A compiler dictionary (`$dict…`) is never in a
+     user group.
+   - **Path rule.** Every top-level function on a call path from a marked function to a
+     marked function is marked, computed to a fixed point (marking one helper can expose
+     the next). Without it, an unmarked helper between two marked groups restarts the
+     count: a chain probe overflowed at depth 1000 on the default stack with unmarked
+     helpers, and passed under one driver with them marked.
+   - **Callback rule.** Marked code passes no function value to a foreign import: the
+     host would call it, which is Quill to JavaScript to Quill recursion. The owner
+     excludes it.
+   - **Value rules.** Marked code passes a function value that can reach a marked
+     function to no unmarked callee that is resolved, and an unmarked named or lambda
+     value that reaches a marked callee to no marked function. Either drops `$d`, and
+     the callee restarts at depth 0 on every level. A marked function named as a value in
+     unmarked code enters through the plain-arity entry of
+     [item 6](#stacksafe-exports), so it is an unmarked value under the second rule.
+   - **Host rule.** A foreign import whose declared result type contains a function type
+     has type `Host (a -> b)` ([item 13 of the foreign entries](#foreign-host-type)).
+     Marked code does not call a `Host` value and does not pass it to a marked function.
+   - **Instance rule.** A recursion cycle from a marked function through a protocol
+     instance method and back into a marked group is rejected, and the diagnostic names
+     the instance. The author routes the recursion through a marked top-level function,
+     which the instance method calls. A probe confirmed the escape: a method that calls a
+     marked named function passes at depth 100000, while `Eq` on a deep tree through the
+     method overflows. An instance method cannot carry a mark; allowing one is open and
+     is revisited after the first program uses the rule.
+
+   The rules are written against the call graph and the types, not against the syntax of
+   one call. A shape rule on call syntax is not complete: probes of a let-bound
+   `makeParse()` and a record-held `makeParse()` returned a wrong number with no
+   diagnostic (5 and 6, where the plain build gives 12). The `Host` type exists because
+   of that result.
+4. <a id="stacksafe-foreign"></a>**The foreign edge stays strict.** A foreign call
+   returning a function is the hazard: `makeParse = () => parseInt` is declared arity 1
+   and has real arity 2, and a depth argument appended to it reaches `parseInt` as a
+   radix. A foreign import used as a value is already wrapped at its declared arity by
+   the emitter, so a global or a non-global name is safe as a value. The escape across
+   the edge needs no wrapper: an unmarked named Quill function
+   `parseOne = s -> makeParse()(s)`, outside every marked group, is an ordinary unmarked
+   callee that marked code may call. An unmarked Quill function may be registered with the
+   host as a callback and may call into a marked group: a probe ran such a callback on a
+   depth-100000 input with a 100 KB stack. A marked group may not call out to the host and
+   get called back (the callback rule), and may not hand the host a foreign function.
+5. <a id="stacksafe-methods"></a>**Protocol instance methods.** A call to a protocol
+   method takes the convention in the table of [item 2](#stacksafe-calls), and an
+   instance method is an unmarked callee, so a path that does not return to a marked group
+   is safe. The instance rule covers a cycle the checker can resolve at the call site.
+   A cycle through a dictionary parameter of a polymorphic function is not resolved by
+   the checker today. That case is unvalidated, and the build slice for the instance rule
+   decides how much of it the rule can state.
+6. <a id="stacksafe-exports"></a>**Exports and the module interface.** A marked function
+   `f` emits two names: `f$d(args, $d)`, the deep entry that Quill callers use, and a
+   plain-arity `export const f = (args) => f$d(args, 0)`, which JavaScript callers use. A
+   marked export that was only `f(args, $d)` would have `.length` 2 and return a
+   Generator for `$d = Infinity`, and `xs.map(f)` would put the index in `$d`. This is a
+   wrapper on a Quill export, not on a function that a foreign call returned.
+   The checked interface carries one bit per export: *marked*. It is a checker fact and
+   a [module-owned fact](#module-facts) of the interface, not an optimisation hint. An
+   importer reads it to choose `f$d`, and the value rules read it. The bit is mandatory:
+   an importer that passes `$d` to an unmarked callee with no bit overflows with no
+   diagnostic. Where an importer assumes a callee is marked and the library was built
+   without the mark, the ES module link fails at load, because the named import `f$d` is
+   missing.
+7. <a id="stacksafe-limit"></a>**LIMIT is 1000.** The sweep (a marked unifier and a
+   marked parser, LIMIT 1000 to 64000, cold and warm runs) found:
+
+   | Engine | Plain recursion reached | Passes at LIMIT | Fails from |
+   |---|---|---|---|
+   | Chromium 156 | about 1950 to 2250 frames | 1000, 2000, 4000 | 8000 |
+   | Firefox 157 | about 2340 to 4200 | 1000 to 8000 | 16000 (`too much recursion`) |
+   | WebKit (Safari 27.2) | about 3500 to 13000 | 1000 to 8000 | 16000 (one cell), 32000 |
+
+   LIMIT 1000 is about half the lowest plain depth seen and has a margin of 4 to 8 times
+   on the engine with the lowest ceiling. The plain depths vary by 40% between runs on the
+   same bundle, so the figures are a range and not a threshold. The host stack that a path
+   of marked segments joined by unmarked code can use is bounded by LIMIT times the
+   number of such segments. The path rule makes that number 1 for a path inside Quill.
+8. <a id="stacksafe-cost"></a>**Measured cost** (prototype outside the repository,
+   `bun build --minify`, `gzip -9`, with the unifier and parser groups of
+   `program/compiler/types` marked and the six-builder test set left out; the unifier
+   rewrite is `transform3.mjs` in the delegate's scratch directory, not a repository
+   file). Build slice 7 re-measures the shipped emitter and records the figures in
+   `bench/RESULTS.md`.
+
+   | Build | gzip, plain | gzip, marked | Change |
+   |---|---:|---:|---:|
+   | unifier (57 deep functions) | 11,235 | 14,848 | +32.2% |
+   | parser (9 + 2 lambdas) | 1,283 | 2,113 | +64.7% (+830 bytes) |
+   | both | 11,891 | 16,226 | +36.5% |
+
+   The depth argument alone is +6.5%; the generator copies are the rest. Below LIMIT the
+   marked unifier runs 1.02 to 1.17 times the plain time and the marked parser 0.93 to
+   1.06 times (load average 6, noise of 10%). A parser input nested 900 levels (past
+   LIMIT in calls) takes 4.25 times as long: it runs the generator path. A marked function
+   that calls an unmarked callee through a value runs 1.45 and 1.36 times the plain time
+   below LIMIT and 8.33 times at depth 5000, timing the whole marked function. The oracle
+   of 31 cases gives 29 identical results and 2 that now pass in the release build
+   (`TestDeepChainUnifies`, `TestPathologicalDoesNotHang`). The cost of the `f` entry
+   over `f$d` for a JavaScript caller is not measured.
+9. <a id="stacksafe-prior-art"></a>**Prior art.** js_of_ocaml's
+   [effects](https://ocsigen.org/js_of_ocaml/latest/js_of_ocaml/effects.html) and
+   [tail calls](https://ocsigen.org/js_of_ocaml/latest/js_of_ocaml/tailcall.html): double
+   translation and a depth counter. Kotlin
+   [`DeepRecursiveFunction`](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-deep-recursive-function/).
+   PureScript [`MonadRec`](https://github.com/purescript/purescript-tailrec/blob/master/src/Control/Monad/Rec/Class.purs).
+   Racket [Guide 2.3.4](https://docs.racket-lang.org/guide/Lists__Iteration__and_Recursion.html)
+   and Chez segmented stacks, Hieb, Dybvig and Bruggeman, ["Representing control in the
+   presence of first-class continuations" (PLDI 1990)](https://doi.org/10.1145/93542.93554).
+   Scala.js [semantics](https://www.scala-js.org/doc/semantics.html): inherits the host
+   overflow. [Stopify](https://khoury.northeastern.edu/~arjunguha/main/papers/baxter-stopify.html)
+   (Baxter et al., PLDI 2018) and [Reynolds 1972](https://doi.org/10.1145/800194.805852).
+
+**What this replaces.**
+
+| Earlier text | Where it stood | Winner |
+|---|---|---|
+| "Every other recursive call is a call, and deep recursion overflows" | the rule above, before this change | the two-marker rule: it holds for unmarked code and is false for a marked group |
+| The unifier's deep groups are rewritten as a worklist or pay for a frame stack | [Full-depth unifier restoration](#full-depth-unifier-restoration) and the candidate table's last notes | `stacksafe`: the groups are marked; the worklist is an alternative that was not chosen |
+| "Such support is missing" (a compact opt-in emitter) | the same section | `stacksafe` is that support, at the cost of item 8 |
+| "Compiler work required": extend `mutual.go` with return states | the same section | the depth argument and generator copy; `mutual.go` serves `bounded` only |
+| `bench/RESULTS.md` "overflow is a programmer bug" | its recursion section | this entry, for marked code; the section stays as history |
+| An exported function's `.length` is its type's arity | [js-callers-get-plain-functions](#js-callers-get-plain-functions) | kept: the marked export has a plain `f` and a hidden `f$d` |
+| Arity is the declared arity at every call | [arity-from-type](#arity-from-type) | kept for every function except a call from marked code to a Quill function value, which has one more argument |
+
+<a id="full-depth-unifier-restoration"></a>
+
 #### Full-depth unifier restoration
 
 The current oracle table executes 29 of its 31 cases. It skips
@@ -2962,19 +3177,17 @@ case modules fail with `RangeError`: the pathological case in `deepType`, before
 binding its depth-20000 type, and the depth-2000 case in input registration.
 Neither measurement reaches a successful depth-20000, 2000-binding result.
 
-**Restoration design, proposed by the delegate.** Use accumulator loops for
-builders. An accumulator holds the result constructed so far. Preserve the
-recursive algorithms for graph walks only if a compact opt-in emitter can run
-their work after recursive returns without host-stack growth. Such support is
-missing. This is a requirement to investigate, not an extension of the current
-`let bounded` contract or approval of the previously rejected mechanical machine.
-Typed source worklists remain an alternative to measure before that choice.
-A worklist stores pending visits and completion actions as data and processes
-them in a tail loop. No whole-program measurement of that alternative was made
-in this investigation.
+**Restoration design.** Use accumulator loops for builders. An accumulator holds
+the result constructed so far. Keep the recursive algorithms for graph walks and mark
+their groups [`let stacksafe`](#stacksafe), which runs their work after recursive returns
+without host-stack growth. This is not an extension of the `let bounded` contract or
+approval of the rejected mechanical machine. A typed source worklist (pending visits and
+completion actions as data, processed in a tail loop) was not measured on the whole
+program and is not chosen.
 
-Each walk needs the following treatment. These requirements apply to arbitrary
-input graphs, not just the direction of one test's function chain.
+The table lists what each walk must preserve, whichever form it takes. These
+requirements apply to arbitrary input graphs, not just the direction of one test's
+function chain.
 
 | Walk | Required form and preserved behavior |
 |---|---|
@@ -3026,23 +3239,20 @@ It reports the plain builder's first overflow at 8576, structural descent at
 describe this Node process, not portable language limits. Reproduction commands
 and scratch logs for this investigation are recorded in the restoration task.
 
-**Compiler work required by the proposed recursive design.**
-`internal/emit/mutual.go` accepts only saturated tail calls. A compact extension
-needs ordered return states and storage for live values across non-tail calls,
-including result matches, node updates, and both constructor children.
-`internal/checker/bounded.go` must accept exactly the call plan the emitter can
-run. Scope resolution, aliases, captured values, and refusal of unsupported
-calls retain their current constraints. The array-specific linear rewrite in
-`internal/emit/linear.go` does not supply this graph traversal mechanism.
+**Compiler work required.** `internal/emit/mutual.go` accepts only saturated tail
+calls and serves `let bounded`; `stacksafe` does not extend it. The marked group
+is emitted by the [mechanism](#stacksafe-mechanism), and the build slices under
+ts-20e116 add the keyword, the checker rules, the emitter and the program that uses
+them. The array-specific linear rewrite in `internal/emit/linear.go` does not supply
+this graph traversal mechanism.
 
 The earlier whole-program machine remains rejected: `bench/RESULTS.md` records
 12,815 to 27,407 gzip bytes on `types.quill`, despite execution near parity.
-That result fails [speed and size first](#speed-and-size-first). The follow-up
-must measure a compact emitted plan against source worklists on the whole
-unchanged program before choosing either. It must then execute all 31 cases
-without skips and measure the original pathological case at depth 20000 and
-2000 bindings. Constructor support alone cannot close this gap. The proposed
-follow-up is tracked in prog; the restoration task remains open.
+That result fails [speed and size first](#speed-and-size-first); the marked groups
+cost +36.5% gzip on the unifier and parser together, and only where the author
+writes the marker. The restoration is done when all 31 cases execute without skips
+and the original pathological case passes at depth 20000 and 2000 bindings in
+release and `-checked` builds.
 
 <a id="operator-protocols"></a>
 
