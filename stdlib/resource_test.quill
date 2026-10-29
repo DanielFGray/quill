@@ -1,0 +1,101 @@
+-- Tests for stdlib/resource.quill. Run them with: quill test stdlib/resource_test.quill
+import "resource.quill" { Scope, scoped, newScope, currentScope, closeScope, inScope, scopeAddFinalizer, addFinalizer, usingScope, captured, withCaptured, exitSucceed, exitHasInterrupts, makeDeferred, awaitDeferred, succeedDeferred, doneDeferred, forkIn, interruptAll, uninterruptibleMask, unmask, onExit }
+import "concurrency.quill" { forEach, Unbounded }
+
+service tag : { name: unit -> string }
+
+layerA : Effect<{}, never, { tag: { name: unit -> string } }>
+layerA = ok({ tag: { name: () -> "A" } })
+
+layerB : Effect<{}, never, { tag: { name: unit -> string } }>
+layerB = ok({ tag: { name: () -> "B" } })
+
+-- note appends to a log kept in a Ref.
+note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note = (log, entry) -> do {
+  ok(Ref.set(log, [...Ref.get(log), entry])),
+  ok(())
+}
+
+test "a scope closed by hand runs its finalizers last-in first-out" = do {
+  log <- ok(Ref.new([])),
+  scope <- newScope(()),
+  scopeAddFinalizer(scope, (exit) -> note(log, 1)),
+  scopeAddFinalizer(scope, (exit) -> note(log, 2)),
+  scopeAddFinalizer(scope, (exit) -> note(log, 3)),
+  before <- ok(Ref.get(log)),
+  closeScope(scope, exitSucceed(0)),
+  expect(before == [] and Ref.get(log) == [3, 2, 1])
+}
+
+test "a finalizer added to a closed scope runs at once" = do {
+  log <- ok(Ref.new([])),
+  scope <- newScope(()),
+  closeScope(scope, exitSucceed(0)),
+  scopeAddFinalizer(scope, (exit) -> note(log, 1)),
+  expect(Ref.get(log) == [1])
+}
+
+test "inScope puts finalizers on the given scope and leaves it open" = do {
+  log <- ok(Ref.new([])),
+  scope <- newScope(()),
+  inScope(addFinalizer((exit) -> note(log, 1)), scope),
+  open <- ok(Ref.get(log)),
+  closeScope(scope, exitSucceed(0)),
+  expect(open == [] and Ref.get(log) == [1])
+}
+
+test "the current scope is the scope a finalizer registers on" = do {
+  log <- ok(Ref.new([])),
+  scoped(do {
+    here <- currentScope(()),
+    scopeAddFinalizer(here, (exit) -> note(log, 1)),
+    addFinalizer((exit) -> note(log, 2)),
+    ok(())
+  }),
+  expect(Ref.get(log) == [2, 1])
+}
+
+test "a provide's finalizer runs when its body ends, and a borrow in the body lands on its scope" = do {
+  log <- ok(Ref.new([])),
+  layerWithFinalizer <- ok(do {
+    addFinalizer((exit) -> note(log, 1)),
+    ok({ tag: { name: () -> "A" } })
+  }),
+  provide { layerWithFinalizer } in do {
+    here <- currentScope(()),
+    scopeAddFinalizer(here, (exit) -> note(log, 2)),
+    ok(())
+  },
+  expect(Ref.get(log) == [2, 1])
+}
+
+test "usingScope closes its scope with the exit of its body" = do {
+  log <- ok(Ref.new([])),
+  usingScope((scope) -> scopeAddFinalizer(scope, (exit) -> note(log, 1))),
+  expect(Ref.get(log) == [1])
+}
+
+test "a body interrupted inside usingScope still closes the scope with an interrupt exit" = do {
+  seen <- ok(Ref.new([])),
+  gate <- makeDeferred(()),
+  started <- makeDeferred(()),
+  scope <- currentScope(()),
+  fiber <- forkIn(usingScope((inner) -> do {
+    scopeAddFinalizer(inner, (exit) -> note(seen, if exitHasInterrupts(exit) then 1 else 0)),
+    succeedDeferred(started, ()),
+    awaitDeferred(gate)
+  }), scope),
+  awaitDeferred(started),
+  interruptAll([fiber]),
+  expect(Ref.get(seen) == [1])
+}
+
+-- The capture and its use sit in one block because a Captured<r> cannot yet leave the
+-- provide that made it: the provide cannot take a label out of a row still unknown.
+test "a capture under one provide runs under that provide from a nested one" = provide { layerA } in do {
+  held <- captured(()),
+  name <- provide { layerB } in withCaptured(held, tag.name(())),
+  here <- provide { layerB } in tag.name(()),
+  expect(name == "A" and here == "B")
+}

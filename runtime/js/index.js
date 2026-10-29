@@ -32,6 +32,7 @@ export {
   CombineCause,
   Succeeded,
   Failed,
+  ExitHasInterrupts,
   Ok,
   Err,
 } from './cause.js';
@@ -68,12 +69,12 @@ export { Now, Sleep, YieldNow, Settle } from './clock.js';
 
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual } from './data.js';
-export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
+export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues } from './value_map.js';
 
 // The bracket and the row it holds.
-export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey } from './scope.js';
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, CurrentScope, InScope, Captured, WithCaptured } from './scope.js';
 export { Restore, Unmask, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
-export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, CurrentDispatcher } from './fork.js';
+export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, InterruptFibers, CurrentDispatcher } from './fork.js';
 export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed } from './deferred.js';
 export {
   Sequential,

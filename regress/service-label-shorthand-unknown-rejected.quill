@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: service-label-shorthand-unknown-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S11
+-- feature: service-declarations
+-- role: must-reject
+probe : Effect<{ nosuch }, never, int>
+probe = ok(1)

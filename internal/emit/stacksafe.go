@@ -29,6 +29,13 @@ const (
 	callClose = "\x03"
 	iifeOpen  = "\x04" // iifeOpen body iifeClose: an arrow the emitter calls at once
 	iifeClose = "\x05"
+
+	// valueOpen callee valueSep arguments valueClose: a call to a target the
+	// emitter cannot name (a parameter, local, field, dictionary method or a deep
+	// helper). The callee text is written as it is in both forms.
+	valueOpen  = "\x06"
+	valueSep   = "\x07"
+	valueClose = "\x08"
 )
 
 // stacksafeNames maps each marked top-level function of the program to the local
@@ -82,10 +89,95 @@ func (e *emitter) markedCall(name *checker.Name, args []checker.Expr, stmts *[]s
 // generator delegated to with `yield*` in the copy, because `yield` is not legal
 // inside an arrow; the token lets renderDeep write that form.
 func (e *emitter) iife(inner string) string {
-	if e.deepFrame && strings.Contains(inner, callOpen) {
+	if e.deepFrame && hasDeepCall(inner) {
 		return iifeOpen + inner + iifeClose
 	}
 	return "(() => {" + inner + "})()"
+}
+
+// hasDeepCall reports whether lowered text holds a call that takes the depth.
+func hasDeepCall(text string) bool {
+	return strings.ContainsAny(text, callOpen+valueOpen)
+}
+
+// valueCall writes a call to a target the emitter cannot name. The plain form
+// passes `$d + 1 | 0`; the copy yields the callee's result, and passes `$S` so a
+// deep callee returns its generator to the driver and an unmarked one returns
+// its value, which the driver hands straight back.
+func valueCall(callee string, values []string) string {
+	return valueOpen + callee + valueSep + strings.Join(values, ", ") + valueClose
+}
+
+// takesDepth reports whether a call head that is not a marked function is a
+// target the checker cannot name, so the call carries the depth: a local, a
+// field, a dictionary method, or a computed function. Top-level functions that
+// are not marked, foreign imports and core natives run host code or code that
+// cannot carry the depth, so they are called as they were.
+func (e *emitter) takesDepth(head checker.Expr) bool {
+	switch h := head.(type) {
+	case *checker.Name:
+		return e.locals[h.Text]
+	case *checker.Select:
+		if base, ok := h.Value.(*checker.Name); ok && h.Protocol == "" && !e.locals[base.Text] && isNamespace(base.Declaration) {
+			return deepNativeHead(head)
+		}
+	}
+	return true
+}
+
+// isNamespace reports whether a declaration is a core or prelude namespace
+// (Array, Option) and not a value of the program.
+func isNamespace(id checker.DeclarationID) bool {
+	return id.Module == checker.CoreArrayDeclarationID.Module || id.Module == checker.PreludeOptionDeclID.Module
+}
+
+// deepNativeHead reports whether a call head is a native that runs a callback:
+// `Array.fold`, `map` and `flatMap`, and `Option.map` and `andThen`. Marked code
+// calls the helper that takes the depth instead. Every other core native takes
+// no callback, or is refused one by the checker's callback rule.
+func deepNativeHead(head checker.Expr) bool {
+	selected, ok := head.(*checker.Select)
+	if !ok || selected.Protocol != "" {
+		return false
+	}
+	base, ok := selected.Value.(*checker.Name)
+	if !ok {
+		return false
+	}
+	switch base.Declaration {
+	case checker.CoreArrayDeclarationID:
+		return slices.Contains([]string{"fold", "map", "flatMap"}, selected.Field)
+	case checker.PreludeOptionDeclID:
+		return slices.Contains([]string{"map", "andThen"}, selected.Field)
+	}
+	return false
+}
+
+// plainFrame leaves a marked function's frame while an Effect or a monad block is
+// lowered, and returns the call that re-enters it. The closure runs after the
+// frame returns, so a call in it has no depth to pass.
+func (e *emitter) plainFrame() func() {
+	saved := e.deepFrame
+	e.deepFrame = false
+	return func() { e.deepFrame = saved }
+}
+
+// deepLambda writes a lambda made inside a marked function that holds a call
+// taking the depth. The plain form carries a trailing `$d`; the copy is built on
+// the first call past LIMIT, so a closure that never goes deep allocates no
+// generator function. lowered is the body text with tokens, and block reports
+// whether it is a block or a concise expression.
+func (e *emitter) deepLambda(params []string, lowered string, block bool) string {
+	if !block {
+		lowered = "{\n  return " + lowered + ";\n}"
+	}
+	list := strings.Join(params, ", ")
+	e.stacksafeUsed = true
+	e.useEmitter("deep", "deep")
+	e.useEmitter("deepWrap", "deepWrap")
+	deep := "if ($d > " + depthLimit + ") {\n  const $g = function* (" + list + ") " + renderDeep(lowered, true) + ";\n" +
+		"  return $d === $S ? $deepWrap($g(" + list + ")) : $deep($g(" + list + "));\n}\n"
+	return "(" + strings.Join(append(slices.Clone(params), "$d"), ", ") + ") => {\n" + deep + strings.TrimPrefix(renderDeep(lowered, false), "{\n")
 }
 
 // markedFunction emits a marked top-level function: the plain form with a
@@ -131,8 +223,9 @@ func (e *emitter) markedFunction(bind checker.Binding) {
 // body's text goes to, and the writer to restore. A nil deepLowering is an
 // unmarked body, which writes where it always did.
 type deepLowering struct {
-	e     *emitter
-	saved *writer
+	e          *emitter
+	saved      *writer
+	savedScope bool
 }
 
 // beginDeepLowering redirects output into a scratch writer and enters the marked
@@ -142,9 +235,10 @@ func (e *emitter) beginDeepLowering(marked bool) *deepLowering {
 	if !marked {
 		return nil
 	}
-	l := &deepLowering{e: e, saved: e.w}
+	l := &deepLowering{e: e, saved: e.w, savedScope: e.markedScope}
 	e.w = newWriter(nil)
 	e.deepFrame = true
+	e.markedScope = true
 	return l
 }
 
@@ -152,6 +246,7 @@ func (e *emitter) beginDeepLowering(marked bool) *deepLowering {
 // blockBody's report of whether it wrote a block or a concise expression.
 func (l *deepLowering) finish(block bool) string {
 	l.e.deepFrame = false
+	l.e.markedScope = l.savedScope
 	lowered := l.e.w.text.String()
 	l.e.w = l.saved
 	if !block {
@@ -174,20 +269,20 @@ func (e *emitter) deepForms(name string, params []string, lowered string) (plain
 	return plain, generatorCopy
 }
 
-// refuseMarkedClosures stops a marked call that sits inside a function the
-// marked function makes, or inside an Effect. A closure runs later and outside
-// the frame that holds the depth, so it needs the deep-function convention of
-// the closure slice (design.md#stacksafe-calls); emitting a plain call there would
-// restart the count at 0 on every level.
+// refuseMarkedClosures stops a marked call that sits inside an Effect or a monad
+// block. That closure runs after the frame that holds the depth returns, and
+// unlike a lambda it has no `$d` of its own, so a plain call there would restart
+// the count at 0 on every level. A lambda is a deep function and carries the
+// depth itself (design.md#stacksafe-calls).
 func (e *emitter) refuseMarkedClosures(function string, body checker.Expr) {
 	walk(body, func(n checker.Expr) bool {
-		if !isClosure(n) {
+		if !isEffectClosure(n) {
 			return true
 		}
 		walk(n, func(inner checker.Expr) bool {
 			if call, ok := inner.(*checker.Call); ok {
 				if name, isMarked := e.markedCallee(call.Function); isMarked {
-					refuse("stacksafe: %s calls the marked function %s inside a closure or an Effect; the closure slice has not been built", function, name.Text)
+					refuse("stacksafe: %s calls the marked function %s inside an Effect or a monad block, which runs after the frame that holds the depth returns", function, name.Text)
 				}
 			}
 			return true
@@ -196,11 +291,14 @@ func (e *emitter) refuseMarkedClosures(function string, body checker.Expr) {
 	})
 }
 
-// isClosure reports whether an expression is emitted as a function that runs
-// after its enclosing frame returns: a lambda, an Effect, or a monad block.
-func isClosure(x checker.Expr) bool {
+// isEffectClosure reports whether an expression is emitted as a function that
+// runs after its enclosing frame returns and is not a lambda: an Effect, or a
+// monad block.
+func isEffectClosure(x checker.Expr) bool {
 	switch x.(type) {
-	case *checker.Lambda, *checker.Do, *checker.Provide:
+	case *checker.Lambda:
+		return false
+	case *checker.Do, *checker.Provide:
 		return true
 	}
 	t := x.Info().Type
@@ -240,6 +338,26 @@ func renderDeep(text string, generator bool) string {
 			default:
 				out.WriteString("$d + 1 | 0)")
 			}
+		case valueOpen:
+			if generator {
+				out.WriteString("(yield ")
+			}
+			stack = append(stack, frame{})
+		case valueSep:
+			out.WriteByte('(')
+			stack[len(stack)-1].argsStart = out.Len()
+		case valueClose:
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			depth := "$d + 1 | 0"
+			closing := ")"
+			if generator {
+				depth, closing = "$S", "))"
+			}
+			if out.Len() > top.argsStart {
+				out.WriteString(", ")
+			}
+			out.WriteString(depth + closing)
 		case iifeOpen:
 			stack = append(stack, frame{})
 			if generator {

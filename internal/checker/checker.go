@@ -2494,6 +2494,8 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "has", Type: types.Function([]types.Type{table, key}, types.Bool)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{table, key, value}, value)},
 		types.Entry{Label: "set", Type: types.Function([]types.Type{table, key, value}, types.Unit)},
+		types.Entry{Label: "remove", Type: types.Function([]types.Type{table, key}, types.Bool)},
+		types.Entry{Label: "values", Type: types.Function([]types.Type{table}, types.ArrayOf(value))},
 	))
 	// Array is immutable, so its operations do not need a mutable-value restriction.
 	arrayElement, mapped := c.freshType(), c.freshType()
@@ -3930,7 +3932,9 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		if slices.Contains(builtinTypeNames, name) {
 			known = true
 		}
-		if !known {
+		if x.Con.Module == types.ServiceLabelModule {
+			c.report(span, name, c.notServiceMessage(name), nil, nil)
+		} else if !known {
 			c.report(span, name, c.unboundMessage(name, "S11: type "+name+" is undeclared", c.typeNamesInScope()), nil, nil)
 		} else {
 			if (!allowPartial && len(x.Args) != len(params)) || (allowPartial && len(x.Args) > len(params)) {

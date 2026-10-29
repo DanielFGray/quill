@@ -1748,12 +1748,18 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err = p.expect(Colon, "P21 LabelType"); err != nil {
-			return nil, err
-		}
-		value, err := p.readType(false)
-		if err != nil {
-			return nil, err
+		var value types.Type
+		if kind := p.token().Kind; kind == Comma || kind == RBrace || kind == Pipe {
+			// A bare label stands for the service of that name (design.md#label-shorthand).
+			value = types.ServiceLabel(label.Text)
+		} else {
+			if _, err = p.expect(Colon, "P21 LabelType"); err != nil {
+				return nil, err
+			}
+			value, err = p.readType(false)
+			if err != nil {
+				return nil, err
+			}
 		}
 		entries = append(entries, types.Entry{Label: label.Text, Type: value})
 		if !p.match(Comma) || p.token().Kind == RBrace || p.token().Kind == Pipe {

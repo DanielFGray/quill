@@ -1769,6 +1769,23 @@ timeout, would validate or remove this entry
    becomes the second step. A keyed lookup over a union of cases is a `match`; a
    `fromRecord` that indexes a record by a key variable does not exist, since
    [indexing has no syntax](#no-index-syntax).
+7. **The bindings are in `stdlib/resource.quill`, and two forms were tried on compiled
+   programs.** A foreign `method` member binds a runtime class when its arguments are
+   plain values: `Deferred` await, succeed and done, and `Scope` close, run under
+   `quill test`. A `method` that takes a Quill function does not bind a class whose method
+   returns an Effect, because the emitter passes a host a dispatcher for the function and
+   a dispatcher answers with a promise (`Scope.addFinalizer` failed this way), so
+   `scopeAddFinalizer` is a function-form export. `Captured<r>` works as a foreign type
+   with a row parameter when the row is a variable: `captured : unit -> Effect<r, never,
+   Captured<r>>` and `withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a>`
+   check, build, and run, in the declaring module and in an importer. Two limits: a
+   written closed row as the argument, `Captured<{ tag: ... }>`, is refused
+   (`kind mismatch: found *, expected Row`), because a braced type in an argument
+   position is a record; and a `Captured` that leaves the `provide` that made it, to be
+   used under a sibling `provide`, fails to check: the outer R keeps the label. A
+   capture is therefore used inside the `provide` that made it, under a nested one.
+   **Unvalidated** for a stored `Captured` (`RcMap`'s own field): a field type must name
+   the row by a variable.
 
 Sources: Effect's
 [`RcMap.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/RcMap.ts),

@@ -288,6 +288,7 @@ var productionCases = []productionCase{
 	{"P23b", "x:(int, string, bool)", "signature x=(int, string, bool)"},
 	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
+	{"P25a", "x:{sql, file:bytes}", "signature x={sql:sql|{file:bytes|never}}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
 	{"P24a", "x:Effect<{}, ParseError|NoSuchFile, int>", "signature x=Effect({},union(ParseError,NoSuchFile),int)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
@@ -361,8 +362,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 134 {
-		t.Fatalf("have %d cases, want 134", len(productionCases))
+	if len(productionCases) != 135 {
+		t.Fatalf("have %d cases, want 135", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {

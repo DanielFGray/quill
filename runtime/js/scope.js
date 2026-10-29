@@ -1,5 +1,5 @@
-import { CombineCause, Succeeded, Failed } from './cause.js';
-import { FlatMap, fromProgram, stepProgram, valueProgram, failureProgram, pushService, popService, bind, Service, Succeed } from './effect.js';
+import { CombineCause, Succeeded, Failed, Ok } from './cause.js';
+import { FlatMap, fromProgram, stepProgram, valueProgram, failureProgram, pushService, popService, bind, Service, Succeed, Sync } from './effect.js';
 import { Uninterruptible, UninterruptibleMask, masked } from './mask.js';
 import { NewDeferred } from './deferred.js';
 import { ForkIn } from './fork.js';
@@ -180,17 +180,56 @@ function readDefault(fiber, key) {
   return FlatMap(deferred.await(), (record) => picked(record)).program;
 }
 
-// Install restoration and cleanup before entering the body, including bodies
-// whose program access fails. The caller owns whether the scope is fresh or shared.
-function enterScope(fiber, self, scope) {
+// installScope makes scope the current Scope for self and restores the row on every
+// outcome. It does not close the scope: closing belongs to whoever made it.
+function installScope(fiber, self, scope) {
   const previous = fiber.provided;
   fiber.provided = [...previous, { key: ScopeKey, value: scope }];
   fiber.onLeave((outcome) => {
     fiber.provided = previous;
-    const exit = outcome.tag === 'failure' ? Failed(outcome.cause) : Succeeded(outcome.value);
-    return releaseThen(() => scope.closeProgram(exit), outcome);
+    return outcome;
   });
   return self.program;
 }
+// enterScope also closes the scope when self leaves, with self's exit, after the
+// row is restored. It is registered first, so it runs after the restoring frame.
+// The caller owns whether the scope is fresh or shared.
+function enterScope(fiber, self, scope) {
+  fiber.onLeave((outcome) => {
+    const exit = outcome.tag === 'failure' ? Failed(outcome.cause) : Succeeded(outcome.value);
+    return releaseThen(() => scope.closeProgram(exit), outcome);
+  });
+  return installScope(fiber, self, scope);
+}
 
-export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, readDefault, withScope };
+// MakeScope allocates a Scope that nothing closes but a call to its close.
+function MakeScope() { return Sync(() => Ok(NewScope())); }
+// ScopeAddFinalizer is the function form of Scope.addFinalizer. A method binding would
+// hand the host a dispatcher for a Quill callback, which answers with a promise, and
+// the finalizer must answer with an Effect.
+function ScopeAddFinalizer(scope, finalizer) { return scope.addFinalizer(finalizer); }
+// CurrentScope reads the Scope the running code registers finalizers on.
+function CurrentScope() { return Service(ScopeKey); }
+// InScope runs self with scope as the current Scope and leaves the scope open, so
+// its finalizers wait for a close by hand (design.md#layer-resources).
+function InScope(self, scope) {
+  return fromProgram(stepProgram((fiber) => installScope(fiber, self, scope)));
+}
+
+// A Captured holds the services a fiber had when it was made: its row and its host.
+// WithCaptured runs an effect under them in place of the caller's row, wherever the
+// caller is, so an effect built under one provide reads that provide's services when
+// it runs under another. Effect 4.0.0 packages/effect/src/internal/effect.ts provideContext.
+class CapturedServices {
+  constructor(services, host) { this.services = services; this.host = host; }
+}
+function Captured() {
+  return fromProgram(stepProgram((fiber) => valueProgram(new CapturedServices([...fiber.provided], fiber.host))));
+}
+// The row is copied on each run: a provide inside self pushes and pops on it, and
+// two runs of one Captured must not share that stack.
+function WithCaptured(captured, self) {
+  return fromProgram(withServices(stepProgram(() => self.program), [...captured.services], captured.host));
+}
+
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, CurrentScope, InScope, Captured, WithCaptured, readDefault, withScope };

@@ -185,6 +185,13 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 	if !ok {
 		return c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
+	if x.Con.Module == types.ServiceLabelModule {
+		// An unresolved label stays in place; validateTypeStructure reports it.
+		if service, declared := c.services[x.Con.Name]; declared {
+			return service.typ
+		}
+		return x
+	}
 	if x.Con.Module != "" {
 		x.Con = c.resolveConstructor(x.Con)
 		return c.rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
@@ -674,4 +681,26 @@ func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, func
 		return inline
 	})
 	return reported
+}
+
+// notServiceMessage is the diagnostic for a bare label in a record type that names
+// no service in scope (design.md#label-shorthand). A name bound as a value gets its
+// own wording, because the author wrote a value where a service goes.
+func (c *Checker) notServiceMessage(name string) string {
+	if _, isValue := c.env[name]; isValue {
+		return "S11: " + name + " is a value, not a service name"
+	}
+	if _, isValue := c.signatures[name]; isValue {
+		return "S11: " + name + " is a value, not a service name"
+	}
+	return c.unboundMessage(name, "S11: "+name+" is not a service in scope", c.serviceNamesInScope())
+}
+
+func (c *Checker) serviceNamesInScope() []string {
+	names := make([]string, 0, len(c.services))
+	for name := range c.services {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }

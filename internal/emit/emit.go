@@ -166,7 +166,14 @@ type emitter struct {
 	// deepFrame is set while a marked function's own frame is lowered; its calls to
 	// marked functions are tokens (see stacksafe.go). generatorCopy holds the copy
 	// markedFunction wrote, for binding to place after the plain form's line.
-	deepFrame     bool
+	deepFrame bool
+	// markedScope is set while any part of a marked function is lowered, including
+	// the lambdas it makes: a lambda there is a deep function when it holds a call
+	// that takes the depth convention (design.md#stacksafe-calls).
+	markedScope bool
+	// callHead is the head of the call being lowered, so a native that takes a
+	// callback can tell a call from a use as a value.
+	callHead      checker.Expr
 	generatorCopy string
 	stacksafeUsed bool
 	w             *writer
@@ -1981,6 +1988,9 @@ func (e *emitter) pureLowered(x checker.Expr, stmts *[]string) (string, int) {
 		if text, ok := e.kernelValue(n); ok {
 			return text, precConditional
 		}
+		if e.deepFrame && deepNativeHead(n) && checker.Expr(n) != e.callHead {
+			refuse("stacksafe: %s is named as a value in a marked function; call it directly, so the call can pass the depth to its callback (design.md#stacksafe-calls)", n.Value.(*checker.Name).Text+"."+n.Field)
+		}
 		receiver, receiverPrec := e.jsLowered(n.Value, stmts)
 		return e.parenthesizeOperand(receiver, receiverPrec, precPostfix, false) + "." + n.Field, precPostfix
 	case *checker.Unary:
@@ -2043,13 +2053,18 @@ func (e *emitter) lambdaWithPrefix(n *checker.Lambda, prefix []string) string {
 	e.withLocals(allParams, func() {
 		saved := e.stack
 		e.stack = nil // a nested lambda ends the enclosing tail-call loop
-		savedW := e.w
+		savedW, savedFrame := e.w, e.deepFrame
 		e.w = newWriter(nil)
-		e.blockBody(body)
+		e.deepFrame = e.markedScope
+		block := e.blockBody(body)
 		text := e.w.text.String()
-		e.w = savedW
+		e.w, e.deepFrame = savedW, savedFrame
 		e.stack = saved
-		out = "(" + strings.Join(allParams, ", ") + ") => " + text
+		if hasDeepCall(text) {
+			out = e.deepLambda(allParams, text, block)
+		} else {
+			out = "(" + strings.Join(allParams, ", ") + ") => " + text
+		}
 	})
 	return out
 }
@@ -2103,6 +2118,9 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 				values = append(values, e.dictionaryValue(source))
 			}
 			values = append(values, e.callArgs(args, stmts)...)
+			if e.deepFrame && e.takesDepth(head) {
+				return valueCall(e.referenceName(name), values), precPostfix
+			}
 			return e.referenceName(name) + "(" + strings.Join(values, ", ") + ")", precPostfix
 		}
 	}
@@ -2136,7 +2154,9 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 			}
 		}
 	}
+	e.callHead = head
 	fn, fnPrec := e.jsLowered(head, stmts)
+	e.callHead = nil
 	fn = e.parenthesizeOperand(fn, fnPrec, precPostfix, false)
 	values := make([]string, 0, len(args))
 	if selected, ok := head.(*checker.Select); ok && selected.Protocol != "" {
@@ -2145,6 +2165,14 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 		}
 	}
 	values = append(values, e.callArgs(args, stmts)...)
+	if e.deepFrame {
+		if deepNativeHead(head) {
+			fn += "D"
+		}
+		if e.takesDepth(head) {
+			return valueCall(fn, values), precPostfix
+		}
+	}
 	return fmt.Sprintf("%s(%s)", fn, strings.Join(values, ", ")), precPostfix
 }
 
@@ -2250,7 +2278,7 @@ func title(name string) string {
 func runtimeIntrinsic(namespace, field string) (string, bool) {
 	functions := map[string]map[string]string{
 		"Ref": {"new": "RefNew", "get": "RefGet", "set": "RefSet", "eq": "RefEq"},
-		"Map": {"new": "MapNew", "has": "MapHas", "get": "MapGet", "set": "MapSet"},
+		"Map": {"new": "MapNew", "has": "MapHas", "get": "MapGet", "set": "MapSet", "remove": "MapRemove", "values": "MapValues"},
 	}
 	members, known := functions[namespace]
 	if !known {
@@ -2283,9 +2311,13 @@ func (e *emitter) seqCall(field string, args []checker.Expr, stmts *[]string) (s
 	step := e.jsWith(args[2], stmts)
 	acc := e.temp("acc")
 	i := e.temp("i")
+	apply := "(" + step + ")(" + acc + ", " + i + ")"
+	if e.deepFrame {
+		apply = valueCall("("+step+")", []string{acc, i})
+	}
 	*stmts = append(*stmts,
 		"let "+acc+" = "+init+";",
-		"for (let "+i+" = "+lo+"; "+i+" < "+hi+"; "+i+"++) { "+acc+" = ("+step+")("+acc+", "+i+"); }",
+		"for (let "+i+" = "+lo+"; "+i+" < "+hi+"; "+i+"++) { "+acc+" = "+apply+"; }",
 	)
 	return acc, true
 }
@@ -2303,8 +2335,7 @@ func (e *emitter) refCall(field string, args []checker.Expr, stmts *[]string) (s
 // nullary intrinsic: its unit argument is a source-level call token and is
 // erased, matching the golden convention.
 func (e *emitter) mapCall(field string, args []checker.Expr, stmts *[]string) (string, bool) {
-	functions := map[string]string{"new": "MapNew", "has": "MapHas", "get": "MapGet", "set": "MapSet"}
-	runtimeFunction, known := functions[field]
+	runtimeFunction, known := runtimeIntrinsic("Map", field)
 	if !known {
 		return "", false
 	}
@@ -3272,11 +3303,13 @@ func patternBindingsOf(arm checker.Arm, src string) string {
 
 func (e *emitter) doBlock(n *checker.Do, stmts *[]string) (string, int) {
 	if len(n.Info().Predicates) > 0 {
+		defer e.plainFrame()()
 		return e.monadBlock(n)
 	}
 	if !isEffectType(n.Info().Type) {
 		return e.pureBlock(n.Steps), precPostfix
 	}
+	defer e.plainFrame()()
 	if len(n.Steps) == 0 {
 		return e.use("Succeed") + "(null)", precPostfix
 	}
@@ -3430,6 +3463,7 @@ func (e *emitter) stepValueWith(x checker.Expr, stmts *[]string) string {
 }
 
 func (e *emitter) provide(n *checker.Provide) string {
+	defer e.plainFrame()()
 	var body string
 	body = e.eff(n.Body)
 	var wired strings.Builder

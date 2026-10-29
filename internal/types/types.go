@@ -556,6 +556,17 @@ type Apply struct {
 
 func (Apply) isType() {}
 
+// ServiceLabelModule marks the placeholder the parser writes for a bare label in a
+// record type, `{ sql }` (design.md#label-shorthand). The parser cannot resolve a
+// name, so the checker replaces the placeholder with the surface of the service of
+// that name before any check reads the type.
+const ServiceLabelModule = "<service>"
+
+// ServiceLabel is the placeholder for the bare label name in a record type.
+func ServiceLabel(name string) Type {
+	return Apply{Con: Con{Module: ServiceLabelModule, Name: name}}
+}
+
 // Refined is a nominal refined type (design.md#refined-types-are-nominal): a name the checker gives a base
 // type guarded by a predicate, `type Port = int where p -> p >= 0`. A value of a
 // refined type is its base at run time, and the only run-time check is inside

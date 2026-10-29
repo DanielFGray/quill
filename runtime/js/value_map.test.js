@@ -122,3 +122,24 @@ test('data equality and map keys treat class instances and host errors as opaque
   assert.equal(rt.MapGet(table, first, 'absent'), 'opaque');
   assert.equal(rt.MapHas(table, second), false);
 });
+
+test('remove reports presence, drops the entry and its emptied bucket', () => {
+  const table = rt.MapNew();
+  const key = { tag: 'Pair', left: 1, right: 'x' };
+  assert.equal(rt.MapRemove(table, key), false);
+  rt.MapSet(table, key, 7);
+  assert.equal(rt.MapRemove(table, { right: 'x', left: 1, tag: 'Pair' }), true);
+  assert.equal(rt.MapHas(table, key), false);
+  assert.equal(rt.MapRemove(table, key), false);
+  assert.equal(table.buckets.size, 0);
+});
+
+test('values lists first-insertion order, across hash collisions too', () => {
+  const table = rt.MapNew();
+  const keys = Array.from({ length: 50 }, (_, n) => ({ tag: 'K', n }));
+  keys.forEach((key, n) => rt.MapSet(table, key, n));
+  rt.MapSet(table, keys[0], 'again');
+  rt.MapRemove(table, keys[1]);
+  rt.MapSet(table, keys[1], 'back');
+  assert.deepEqual(rt.MapValues(table), ['again', ...keys.slice(2).map((_, n) => n + 2), 'back']);
+});

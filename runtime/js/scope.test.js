@@ -17,6 +17,19 @@ import {
   AcquireRelease,
   ForkScoped,
   Scoped,
+  Provide,
+  Service,
+  CurrentScope,
+  InScope,
+  MakeScope,
+  ScopeAddFinalizer,
+  Captured,
+  WithCaptured,
+  ExitHasInterrupts,
+  Succeeded,
+  Failed,
+  InterruptCause,
+  FailCause,
 } from './index.js';
 import { invalid, eventLog, value, cause, mustExit, endingEffect } from './fixture.js';
 
@@ -240,4 +253,62 @@ test('a scoped fork inside a bracket use outlives the bracket and dies with the 
   assert.equal(value(assert, mustExit(assert, fiber)), 'used');
   assert.equal(childDoneAtRelease, false, 'the release ran after the scoped child finished');
   assert.ok(cause(assert, mustExit(assert, child)).isInterrupted(), 'the outer scope did not interrupt the scoped child');
+});
+
+// A scope made by hand is attached to nothing: finalizers run when the code that made
+// it closes it, last registered first, and one added after the close runs at once.
+test('a scope closed by hand runs its finalizers last-in first-out, and a late one at once', async () => {
+  const log = new eventLog();
+  const note = (name) => () => Sync(() => { log.note(name); return Ok(null); });
+  const exit = await Run(FlatMap(MakeScope(), (scope) => FlatMap(ScopeAddFinalizer(scope, note('first')), () =>
+    FlatMap(ScopeAddFinalizer(scope, note('second')), () => FlatMap(Sync(() => { log.note('open'); return Ok(null); }), () =>
+      FlatMap(scope.close(Succeeded(0)), () => ScopeAddFinalizer(scope, note('late'))))))));
+  assert.equal(value(assert, exit), null);
+  assert.equal(log.order(), 'open,second,first,late');
+});
+
+// CurrentScope reads the scope Scoped installed, and InScope installs another without
+// closing it: the finalizer waits for the close.
+test('InScope runs a body on the given scope and leaves it open', async () => {
+  const log = new eventLog();
+  const exit = await Run(FlatMap(MakeScope(), (scope) =>
+    FlatMap(InScope(FlatMap(CurrentScope(), (inner) => Succeed(inner === scope)), scope), (same) =>
+      FlatMap(ScopeAddFinalizer(scope, () => Sync(() => { log.note('closed'); return Ok(null); })), () =>
+        FlatMap(Sync(() => { log.note('after body'); return Ok(null); }), () =>
+          FlatMap(scope.close(Succeeded(0)), () => Succeed(same)))))));
+  assert.equal(value(assert, exit), true);
+  assert.equal(log.order(), 'after body,closed');
+});
+
+test('a finalizer on the current scope of Scoped runs when the body ends', async () => {
+  const log = new eventLog();
+  const exit = await Run(Scoped(FlatMap(CurrentScope(), (scope) =>
+    ScopeAddFinalizer(scope, () => Sync(() => { log.note('closed'); return Ok(null); })))));
+  assert.equal(value(assert, exit), null);
+  assert.equal(log.order(), 'closed');
+});
+
+// Captured copies the row where it is made. WithCaptured runs under that copy, so a
+// capture under one Provide reads that Provide's service from under another.
+test('WithCaptured reads the services of the provide it was captured under', async () => {
+  const read = Service('name');
+  const exit = await Run(Provide(FlatMap(Captured(), (held) =>
+    Provide(FlatMap(WithCaptured(held, read), (captured) => FlatMap(read, (here) => Succeed([captured, here]))), 'name', 'B')),
+  'name', 'A'));
+  assert.deepEqual(value(assert, exit), ['A', 'B']);
+});
+
+test('two runs of one Captured do not share a row', async () => {
+  const read = Service('name');
+  const inner = Provide(read, 'name', 'inner');
+  const exit = await Run(Provide(FlatMap(Captured(), (held) =>
+    FlatMap(WithCaptured(held, inner), (first) => FlatMap(WithCaptured(held, read), (second) => Succeed([first, second])))),
+  'name', 'A'));
+  assert.deepEqual(value(assert, exit), ['inner', 'A']);
+});
+
+test('ExitHasInterrupts is true for an interruption alone', () => {
+  assert.equal(ExitHasInterrupts(Succeeded(1)), false);
+  assert.equal(ExitHasInterrupts(Failed(FailCause('no'))), false);
+  assert.equal(ExitHasInterrupts(Failed(InterruptCause(1))), true);
 });

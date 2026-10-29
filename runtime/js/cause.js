@@ -131,8 +131,16 @@ function Failed(cause) {
   return new Exit(EXIT_BUILT, undefined, cause);
 }
 
+// ExitHasInterrupts reports whether a failed exit holds an interruption. A success
+// holds none. Effect 4.0.0 packages/effect/src/Exit.ts hasInterrupt.
+function ExitHasInterrupts(exit) {
+  const [cause, failed] = exit.cause();
+  return failed && cause.isInterrupted();
+}
+
 export {
   Cause,
+  ExitHasInterrupts,
   Exit,
   FailCause,
   DieCause,

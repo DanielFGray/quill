@@ -29,8 +29,13 @@ import {
   RaceAll,
   RaceFirst,
   OrDie,
+  Sync,
+  Ok,
+  ForkDetach,
+  YieldNow,
+  InterruptFibers,
 } from './index.js';
-import { invalid, value, cause, mustExit } from './fixture.js';
+import { invalid, value, cause, mustExit, eventLog } from './fixture.js';
 
 test('forEach of Succeed completes without forking or parking', async () => {
   const values = value(assert, await Run(ForEach(Bounded(2), [1, 2, 3, 4], (n) => Succeed(n * 10))));
@@ -277,4 +282,13 @@ test('orDie moves every typed failure reason to defects', async () => {
   const converted = cause(assert, await Run(OrDie(effect)));
   assert.deepEqual(converted.reasons().map((reason) => reason.tag), ['Die', 'Die', 'Interrupt']);
   assert.deepEqual(converted.reasons().map((reason) => reason.tag === 'Die' ? reason.defect : reason.by), ['first', 'second', 9]);
+});
+
+test('InterruptFibers interrupts every fiber of an array and waits for their cleanup', async () => {
+  const log = new eventLog();
+  const parked = (name) => OnInterrupt(Callback(() => undefined), () => Sync(() => { log.note(name); return Ok(null); }));
+  const exit = await Run(FlatMap(ForkDetach(parked('a')), (a) => FlatMap(ForkDetach(parked('b')), (b) =>
+    FlatMap(YieldNow(), () => FlatMap(InterruptFibers([a, b]), () => Sync(() => { log.note('after'); return Ok(null); }))))));
+  assert.equal(value(assert, exit), null);
+  assert.equal(log.order(), 'a,b,after');
 });

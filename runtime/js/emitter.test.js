@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { array, deep, deepGen } from './emitter.js';
+import { array, option, deep, deepGen, deepWrap } from './emitter.js';
 import { stackDepth, MAX_STACK_DEPTH } from './fixture.js';
 
 // The conformance corpus holds shared runtime contracts. These direct helper
@@ -91,4 +91,81 @@ test('deep lets an exception leave the driver', () => {
     return yield boom();
   });
   assert.throws(() => deep(outer()), /boom/);
+});
+
+// The D forms take the depth and hand it on. A callback that is a deep function
+// returns its generator for $S, as a marked function does; each helper must give
+// the driver a generator then, and the same answer as the plain form otherwise.
+const INF = Infinity;
+
+test('foldD, mapD and flatMapD match fold, map and flatMap below the limit', () => {
+  const add = (acc, x) => acc + x;
+  assert.equal(array.foldD([1, 2, 3], 10, add, 0), array.fold([1, 2, 3], 10, add));
+  assert.deepEqual(array.mapD([1, 2], (x) => x * 3, 0), [3, 6]);
+  assert.deepEqual(array.flatMapD([1, 2], (x, i) => [x, i], 0), [1, 0, 2, 1]);
+});
+
+test('the D forms pass the next depth to each callback', () => {
+  const seen = [];
+  array.foldD([1, 2], 0, (acc, x, d) => (seen.push(d), acc), 7);
+  array.mapD([1], (x, d) => seen.push(d), 7);
+  array.flatMapD([1], (x, i, d) => (seen.push(d), []), 7);
+  assert.deepEqual(seen, [8, 8, 8, 8]);
+});
+
+test('the D forms continue under the driver past the limit', () => {
+  // A deep callback: a generator for $S, a value otherwise.
+  const twice = deepGen(function* (x) { return x * 2; });
+  const callback = (x, d) => (d === INF ? twice(x) : x * 2);
+  assert.deepEqual(array.mapD([1, 2, 3], callback, 5000), [2, 4, 6]);
+  assert.equal(array.foldD([1, 2, 3], 0, (acc, x, d) => acc + x, 5000), 6);
+  assert.deepEqual(array.flatMapD([1, 2], (x, i, d) => [x, i], 5000), [1, 0, 2, 1]);
+});
+
+test('a D form called with $S returns a generator for the driver to run', () => {
+  const generator = array.mapD([1, 2], (x) => x + 1, INF);
+  assert.equal(typeof generator.next, 'function');
+  assert.deepEqual(deep(generator), [2, 3]);
+});
+
+test('foldD over a chain nested 100000 deep stays in constant host stack', () => {
+  // As a marked function and a deep lambda would write them: the plain form below
+  // the limit, a generator copy past it.
+  const depth = (n, d) => {
+    if (d > 1000) return d === INF ? depthGen(n) : deep(depthGen(n));
+    return n === 0 ? 0 : 1 + array.foldD([n - 1], 0, (acc, k, d2) => step(acc, k, d2), d + 1 | 0);
+  };
+  const depthGen = deepGen(function* (n) {
+    if (n === 0) return 0;
+    return 1 + (yield array.foldD([n - 1], 0, (acc, k, d2) => step(acc, k, d2), INF));
+  });
+  const step = (acc, k, d) => {
+    if (d > 1000) return d === INF ? stepGen(acc, k) : deep(stepGen(acc, k));
+    return acc + depth(k, d + 1 | 0);
+  };
+  const stepGen = deepGen(function* (acc, k) {
+    return acc + (yield depth(k, INF));
+  });
+  assert.equal(depth(100000, 0), 100000);
+});
+
+test('deepWrap forwards the yields and result of the generator it wraps', () => {
+  const inner = function* () { return (yield 5) + 1; };
+  assert.equal(deep(deepWrap(inner())), 6);
+});
+
+test('Option mapD and andThenD match map and andThen below the limit and pass the next depth', () => {
+  const seen = [];
+  const f = (x, d) => (seen.push(d), { _tag: 'Some', value: x + 1 });
+  assert.deepEqual(option.mapD({ _tag: 'Some', value: 1 }, (x) => x + 1, 0), option.map({ _tag: 'Some', value: 1 }, (x) => x + 1));
+  assert.deepEqual(option.andThenD({ _tag: 'Some', value: 1 }, f, 7), { _tag: 'Some', value: 2 });
+  assert.deepEqual(option.mapD({ _tag: 'None' }, f, 7), { _tag: 'None' });
+  assert.deepEqual(seen, [8]);
+});
+
+test('Option mapD and andThenD continue under the driver past the limit', () => {
+  const some = { _tag: 'Some', value: 1 };
+  assert.deepEqual(option.mapD(some, (x) => x + 1, 5000), { _tag: 'Some', value: 2 });
+  assert.deepEqual(option.andThenD(some, (x) => ({ _tag: 'Some', value: x + 1 }), 5000), { _tag: 'Some', value: 2 });
+  assert.deepEqual(deep(option.mapD(some, (x) => x + 1, INF)), { _tag: 'Some', value: 2 });
 });

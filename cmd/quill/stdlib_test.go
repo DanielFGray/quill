@@ -17,6 +17,16 @@ func TestStdlibQuillTests(t *testing.T) {
 			"an interrupted waiter leaves the queue, so the next release is not lost",
 			"a holder that is interrupted releases its permit",
 		},
+		"../../stdlib/resource_test.quill": {
+			"a scope closed by hand runs its finalizers last-in first-out",
+			"a finalizer added to a closed scope runs at once",
+			"inScope puts finalizers on the given scope and leaves it open",
+			"the current scope is the scope a finalizer registers on",
+			"a provide's finalizer runs when its body ends, and a borrow in the body lands on its scope",
+			"usingScope closes its scope with the exit of its body",
+			"a body interrupted inside usingScope still closes the scope with an interrupt exit",
+			"a capture under one provide runs under that provide from a nested one",
+		},
 		"../../stdlib/test_clock_test.quill": {
 			"a sleeper wakes at its deadline and not a millisecond before",
 			"sleepers wake in deadline order, then registration order",

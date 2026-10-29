@@ -109,8 +109,9 @@ P23a RefinedDecl  ::= SimpleType "where" LowerName "->" Expr
 P23b TupleType    ::= "(" Type "," Type [ "," Type ] ")"
 P24  AppType     ::= (TypeName | VarName) "<" [ TypeArg { "," TypeArg } [ "," ] ] ">"
 P24a TypeArg     ::= Type | SimpleType "|" SimpleType { "|" SimpleType }
-P25  BracedType  ::= "{" [ LabelType { "," LabelType } [ "," ] ]
+P25  BracedType  ::= "{" [ Entry { "," Entry } [ "," ] ]
                              [ "|" VarName ] "}"
+P25a Entry       ::= LabelType | FieldName
 P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
 P28  TypeName    ::= UpperName | ReservedType

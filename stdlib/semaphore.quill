@@ -6,15 +6,8 @@
 --
 -- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/Semaphore.ts.
 -- The notice is in THIRD_PARTY_NOTICES.md.
+import "resource.quill" { Deferred, Restore, makeDeferred, awaitDeferred, succeedDeferred, uninterruptibleMask, unmask, onExit }
 import foreign js "quill/runtime" {
-  type Deferred<a>,
-  type Restore,
-  effect MakeDeferred : unit -> Effect<{}, never, Deferred<a>>,
-  effect DeferredAwait : Deferred<a> -> Effect<{}, never, a>,
-  effect DeferredSucceed : (Deferred<a>, a) -> Effect<{}, never, bool>,
-  effect UninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a>,
-  effect Unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a>,
-  effect OnExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a>,
   effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
 }
 
@@ -29,9 +22,9 @@ make = permits -> ok(Permits { state: Ref.new({ free: permits, next: 0, waiters:
 -- withPermit runs self while holding one permit and releases it however self
 -- ends. Waiting for the permit is the only interruptible step before self runs.
 pub withPermit : (Semaphore, Effect<r, e, a>) -> Effect<r, e, a>
-withPermit = (sem, self) -> UninterruptibleMask(restore -> do {
+withPermit = (sem, self) -> uninterruptibleMask(restore -> do {
   take(sem, restore),
-  OnExit(Unmask(restore, self), exit -> release(sem))
+  onExit(unmask(restore, self), exit -> release(sem))
 })
 
 take : (Semaphore, Restore) -> Effect<r, never, unit>
@@ -41,9 +34,9 @@ take = (sem, restore) -> do {
     ok(Ref.set(cell(sem), { free: s.free - 1, next: s.next, waiters: s.waiters })),
     ok(())
   } else do {
-    latch <- MakeDeferred(()),
+    latch <- makeDeferred(()),
     ok(Ref.set(cell(sem), { free: s.free, next: s.next + 1, waiters: [...s.waiters, { id: s.next, latch: latch }] })),
-    OnInterrupt(Unmask(restore, DeferredAwait(latch)), () -> abandon(sem, s.next))
+    OnInterrupt(unmask(restore, awaitDeferred(latch)), () -> abandon(sem, s.next))
   }
 }
 
@@ -69,7 +62,7 @@ release = sem -> do {
     },
     [first, ...rest] -> do {
       ok(Ref.set(cell(sem), { free: s.free, next: s.next, waiters: rest })),
-      DeferredSucceed(first.latch, ()),
+      succeedDeferred(first.latch, ()),
       ok(())
     }
   }

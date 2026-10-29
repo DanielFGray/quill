@@ -13,11 +13,8 @@
 -- The notice is in THIRD_PARTY_NOTICES.md.
 import "semaphore.quill" { make, withPermit }
 import "clock.quill" { ClockSurface }
+import "resource.quill" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
 import foreign js "quill/runtime" {
-  type Deferred<t>,
-  effect MakeDeferred : unit -> Effect<{}, never, Deferred<t>>,
-  effect DeferredAwait : Deferred<t> -> Effect<{}, never, t>,
-  effect DeferredSucceed : (Deferred<t>, t) -> Effect<{}, never, bool>,
   effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
   effect Settle : unit -> Effect<{}, never, unit>
 }
@@ -59,10 +56,10 @@ testClockLayer = do {
 sleep : (Ref<Schedule>, int) -> Effect<{}, never, unit>
 sleep = (state, ms) -> if ms <= 0 then ok(()) else do {
   s <- ok(Ref.get(state)),
-  latch <- MakeDeferred(()),
+  latch <- makeDeferred(()),
   entry <- ok({ at: s.now + ms, seq: s.next, latch: latch }),
   ok(Ref.set(state, { now: s.now, next: s.next + 1, sleepers: insert(s.sleepers, entry) })),
-  OnInterrupt(DeferredAwait(latch), () -> forget(state, entry.seq))
+  OnInterrupt(awaitDeferred(latch), () -> forget(state, entry.seq))
 }
 
 -- insert keeps the schedule ordered by deadline, then by registration.
@@ -101,7 +98,7 @@ let rec wake = (state, target) -> do {
     [first, ...rest] ->
       if first.at <= target then do {
         ok(Ref.set(state, { now: first.at, next: s.next, sleepers: rest })),
-        DeferredSucceed(first.latch, ()),
+        succeedDeferred(first.latch, ()),
         Settle(),
         wake(state, target)
       } else arrive(state, target)

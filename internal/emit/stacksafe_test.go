@@ -154,23 +154,23 @@ func TestStacksafeCallInsideAnArrowTheEmitterMade(t *testing.T) {
 	}
 }
 
-// TestStacksafeRefusesWhatItCannotCarry: a marked call inside a closure, an
-// Effect-typed marked function and a marked function used as a value each need a
-// later slice. The emitter says so rather than writing a call that restarts the
-// depth count.
+// TestStacksafeRefusesWhatItCannotCarry: a marked function used as a value needs
+// the export slice. The emitter says so rather than writing a call that restarts
+// the depth count.
 func TestStacksafeRefusesWhatItCannotCarry(t *testing.T) {
 	cases := map[string]struct{ source, want string }{
-		"closure": {
-			`pub run : int -> int
-let stacksafe f = (n) -> if n == 0 then 0 else (x -> f(x))(n - 1) + 1
-run = (n) -> f(n)
-`, "inside a closure"},
 		"value": {
 			`pub run : int -> int
 let stacksafe f = (n) -> if n == 0 then 0 else 1 + f(n - 1)
 apply = (g, x) -> g(x)
 run = (n) -> apply(f, n)
 `, "used as a value"},
+		"native with a callback named as a value": {
+			`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> int
+let stacksafe depth = t -> match t { Leaf -> 0, Branch { kids: ks } -> 1 + (let f = Array.fold in f(ks, 0, (acc, k) -> acc + depth(k))) }
+run = n -> depth(Leaf)
+`, "named as a value in a marked function"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -261,5 +261,103 @@ func TestStacksafeLinearWorkerMatchesTheUnmarkedWorker(t *testing.T) {
 	}
 	if !strings.Contains(base, "const $linear0 = (xs, $offset1) =>") {
 		t.Errorf("the unmarked program is not a linear worker, so the comparison proves nothing\n%s", base)
+	}
+}
+
+// stacksafeValues holds recursion that goes through values: a closure made at each
+// nesting level (the shape of a recursive-descent parser's continuations), a fold
+// over a deep tree, a map and a flatMap whose callback recurses, and a call through
+// a record field.
+var stacksafeValues = map[string]struct{ source, call, want string }{
+	"closure per level": {`pub run : int -> int
+let stacksafe nest = (n, k) -> if n == 0 then k(0) else nest(n - 1, (v) -> k(v + 1)) + 0
+run = n -> nest(n, (v) -> v)
+`, "run(100000)", "100000"},
+	"fold over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> int
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe depth = t -> match t { Leaf -> 0, Branch { kids: ks } -> 1 + Array.fold(ks, 0, (acc, k) -> acc + depth(k)) }
+run = n -> depth(build(n))
+`, "run(100000)", "100000"},
+	"map over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> int
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe depth = t -> match t { Leaf -> 0, Branch { kids: ks } -> 1 + Array.fold(Array.map(ks, k -> depth(k)), 0, (a, b) -> a + b) }
+run = n -> depth(build(n))
+`, "run(100000)", "100000"},
+	"flatMap over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> int
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe depth = t -> match t { Leaf -> 0, Branch { kids: ks } -> 1 + Array.fold(Array.flatMap(ks, (k, i) -> [depth(k)]), 0, (a, b) -> a + b) }
+run = n -> depth(build(n))
+`, "run(100000)", "100000"},
+	"local polymorphic function by name": {`pub run : int -> int
+let stacksafe walk = n -> let plus = (a, b) -> a + b in if n == 0 then 0 else plus(1, walk(n - 1))
+run = n -> walk(n)
+`, "run(100000)", "100000"},
+	"returned nested lambdas": {`pub run : int -> int
+let stacksafe adder = n -> (a) -> (b) -> a + b + n
+let stacksafe walk = n -> if n == 0 then 0 else adder(n)(1)(0) - n + 1 + walk(n - 1)
+run = n -> walk(n)
+`, "run(100000)", "200000"},
+	"call through a field": {`type Stepper = Go { go: int -> int }
+pub run : int -> int
+let stacksafe down = (s, n) -> if n == 0 then 0 else 1 + s.go(n - 1)
+let stacksafe start = n -> down(Go { go: (m) -> start(m) }, n)
+run = n -> start(n)
+`, "run(100000)", "100000"},
+	"returned lambda that recurses": {`pub run : int -> int
+let stacksafe chain = (n) -> (a) -> if n == 0 then a else chain(n - 1)(a + 1)
+run = n -> chain(n)(0)
+`, "run(100000)", "100000"},
+	"Option.map over a deep chain": {`import "quill/prelude"
+type Chain = End | Link { next: Option<Chain> }
+pub run : int -> int
+let stacksafe build = n -> if n == 0 then End else Link { next: Some { value: build(n - 1) } }
+let stacksafe depth = t -> match t { End -> 0, Link { next: k } -> 1 + Option.getOrElse(Option.map(k, c -> depth(c)), 0) }
+run = n -> depth(build(n))
+`, "run(100000)", "100000"},
+	"Option.andThen over a deep chain": {`import "quill/prelude"
+type Chain = End | Link { next: Option<Chain> }
+pub run : int -> int
+let stacksafe build = n -> if n == 0 then End else Link { next: Some { value: build(n - 1) } }
+let stacksafe depth = t -> match t { End -> 0, Link { next: k } -> 1 + Option.getOrElse(Option.andThen(k, c -> Some { value: depth(c) }), 0) }
+run = n -> depth(build(n))
+`, "run(100000)", "100000"},
+}
+
+// TestStacksafeRecursionThroughValuesRunsAtDepth runs each shape past LIMIT in a
+// release and a checked build on the default stack.
+func TestStacksafeRecursionThroughValuesRunsAtDepth(t *testing.T) {
+	for name, tc := range stacksafeValues {
+		t.Run(name, func(t *testing.T) {
+			for build, js := range emitBoth(t, tc.source) {
+				out, err := runNodeOn(t, js, "import { run } from \"./program.mjs\";\nconsole.log(String("+tc.call+"));\n")
+				if err != nil || strings.TrimSpace(string(out)) != tc.want {
+					t.Fatalf("%s: got %q, err %v, want %s\n%s", build, out, err, tc.want, js)
+				}
+			}
+		})
+	}
+}
+
+// TestStacksafeForeignFunctionInARecordNeverReceivesTheDepth: a foreign member used
+// as a value is wrapped in an arrow of its declared arity, so the call through the
+// record field passes `$d` to the arrow and the arrow drops it. A function a foreign
+// call returns (a Host value) is rejected by the checker instead
+// (regress/stacksafe-host-record-rejected.quill).
+func TestStacksafeForeignFunctionInARecordNeverReceivesTheDepth(t *testing.T) {
+	source := `import foreign js "host-kit" {
+  parse : string -> int
+}
+type R = { p: string -> int }
+pub run : int -> int
+let stacksafe walk = (n) -> let r = R { p: parse } in if n == 0 then 0 else r.p("1") + walk(n - 1)
+run = n -> walk(n)
+`
+	for build, js := range emitBoth(t, source) {
+		if !strings.Contains(js, "{ p: ($p1) => parse($p1) }") || strings.Contains(js, "parse($p1,") {
+			t.Errorf("%s: the foreign member is not wrapped at its declared arity\n%s", build, js)
+		}
 	}
 }

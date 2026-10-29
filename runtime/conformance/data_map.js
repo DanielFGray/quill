@@ -43,6 +43,25 @@ function dataMapResult(operation, depth = 0) {
       return rt.DataEqual(key, { tag: 'Key', x: NaN, rest: [NaN] }) && !rt.DataEqual(key, { tag: 'Key', x: 0, rest: [NaN] }) &&
         rt.MapGet(table, { tag: 'Key', x: NaN, rest: [NaN] }, -1) === 7;
     }
+    case 'remove': {
+      const key = { tag: 'Key', left: 1, right: 'x' }, equal = { right: 'x', left: 1, tag: 'Key' }, other = { tag: 'Key', left: 2, right: 'x' };
+      rt.MapSet(table, key, 7);
+      rt.MapSet(table, other, 8);
+      const missing = rt.MapRemove(table, { tag: 'Key', left: 3, right: 'x' });
+      const removed = rt.MapRemove(table, equal);
+      const again = rt.MapRemove(table, key);
+      return !missing && removed && !again && !rt.MapHas(table, key) && rt.MapGet(table, other, -1) === 8 && rt.MapGet(table, key, -1) === -1;
+    }
+    case 'values': {
+      // Values come back in the order their keys were first inserted: an overwrite keeps its place, a removed key leaves, a re-added key goes last.
+      const keys = [0, 1, 2, 3].map((n) => ({ tag: 'Key', n }));
+      keys.forEach((key, n) => rt.MapSet(table, key, n));
+      rt.MapSet(table, keys[1], 10);
+      rt.MapRemove(table, keys[2]);
+      rt.MapSet(table, keys[2], 20);
+      const values = rt.MapValues(table);
+      return values.length === 4 && values.join() === '0,10,3,20' && rt.MapValues(rt.MapNew()).length === 0;
+    }
     default: throw new Error(`unknown dataMap operation ${operation}`);
   }
 }

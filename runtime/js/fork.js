@@ -121,6 +121,8 @@ function InterruptAll(...fibers) {
     return awaitFibers(fibers, null);
   }));
 }
+// InterruptFibers is InterruptAll over an array, the form a Quill program holds.
+function InterruptFibers(fibers) { return InterruptAll(...fibers); }
 function awaitFibers(fibers, except) {
   let wait = valueProgram(null);
   for (let i = fibers.length - 1; i >= 0; i--) {
@@ -130,4 +132,4 @@ function awaitFibers(fibers, except) {
   }
   return wait;
 }
-export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, CurrentDispatcher, awaitFibers, startChild, startChildNow };
+export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, InterruptFibers, CurrentDispatcher, awaitFibers, startChild, startChildNow };

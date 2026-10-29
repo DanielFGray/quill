@@ -7,6 +7,16 @@ const option = {
   getOrElse: (opt, fallback) => opt._tag === "Some" ? opt.value : fallback,
   map: (opt, f) => opt._tag === "Some" ? { _tag: "Some", value: f(opt.value) } : { _tag: "None" },
   andThen: (opt, f) => opt._tag === "Some" ? f(opt.value) : { _tag: "None" },
+  // The D forms are what marked code calls in place of map and andThen
+  // (design.md#stacksafe-calls); see the array namespace.
+  mapD: (opt, f, $d) => {
+    if ($d > LIMIT) return $d === S ? optionMapGen(opt, f) : deep(optionMapGen(opt, f));
+    return opt._tag === "Some" ? { _tag: "Some", value: f(opt.value, $d + 1 | 0) } : { _tag: "None" };
+  },
+  andThenD: (opt, f, $d) => {
+    if ($d > LIMIT) return $d === S ? optionAndThenGen(opt, f) : deep(optionAndThenGen(opt, f));
+    return opt._tag === "Some" ? f(opt.value, $d + 1 | 0) : { _tag: "None" };
+  },
 };
 
 // The array namespace. A Quill array is a plain JavaScript array that a program
@@ -30,6 +40,33 @@ const array = {
     const out = [];
     for (let i = 0; i < xs.length; i++) {
       const items = f(xs[i], i);
+      for (let j = 0; j < items.length; j++) out.push(items[j]);
+    }
+    return out;
+  },
+  // The D forms are what marked code calls in place of fold, map and flatMap
+  // (design.md#stacksafe-calls). They run the same loops, hand each callback the
+  // depth, and continue as a generator under the driver past the limit.
+  foldD: (xs, init, f, $d) => {
+    if ($d > LIMIT) return $d === S ? foldGen(xs, init, f) : deep(foldGen(xs, init, f));
+    const next = $d + 1 | 0;
+    let acc = init;
+    for (let i = 0; i < xs.length; i++) acc = f(acc, xs[i], next);
+    return acc;
+  },
+  mapD: (xs, f, $d) => {
+    if ($d > LIMIT) return $d === S ? mapGen(xs, f) : deep(mapGen(xs, f));
+    const next = $d + 1 | 0;
+    const out = [];
+    for (let i = 0; i < xs.length; i++) out.push(f(xs[i], next));
+    return out;
+  },
+  flatMapD: (xs, f, $d) => {
+    if ($d > LIMIT) return $d === S ? flatMapGen(xs, f) : deep(flatMapGen(xs, f));
+    const next = $d + 1 | 0;
+    const out = [];
+    for (let i = 0; i < xs.length; i++) {
+      const items = f(xs[i], i, next);
       for (let j = 0; j < items.length; j++) out.push(items[j]);
     }
     return out;
@@ -95,3 +132,51 @@ const deep = (root) => {
 };
 
 export { deep, deepGen };
+
+// LIMIT and S are the depth limit and the "return your generator" value the
+// emitter writes (internal/emit/stacksafe.go: depthLimit, and `$S`).
+const LIMIT = 1000;
+const S = Infinity;
+
+// The generator copies of the D forms in `array`. Each yields the callback's
+// result: a deep callback returns its generator, which the driver runs, and any
+// other callback returns its value, which the driver hands back.
+const foldGen = deepGen(function* (xs, init, f) {
+  let acc = init;
+  for (let i = 0; i < xs.length; i++) acc = yield f(acc, xs[i], S);
+  return acc;
+});
+
+const mapGen = deepGen(function* (xs, f) {
+  const out = [];
+  for (let i = 0; i < xs.length; i++) out.push(yield f(xs[i], S));
+  return out;
+});
+
+const flatMapGen = deepGen(function* (xs, f) {
+  const out = [];
+  for (let i = 0; i < xs.length; i++) {
+    const items = yield f(xs[i], i, S);
+    for (let j = 0; j < items.length; j++) out.push(items[j]);
+  }
+  return out;
+});
+
+const optionMapGen = deepGen(function* (opt, f) {
+  return opt._tag === "Some" ? { _tag: "Some", value: yield f(opt.value, S) } : { _tag: "None" };
+});
+
+const optionAndThenGen = deepGen(function* (opt, f) {
+  return opt._tag === "Some" ? yield f(opt.value, S) : { _tag: "None" };
+});
+
+// deepWrap marks a generator for the driver without touching its prototype. A lambda
+// made inside a marked function builds its generator copy on each call past the
+// limit, and deepGen's setPrototypeOf on a fresh function is too costly to repeat
+// per call (it exhausted the heap at depth 100000). The wrapper forwards every
+// yield and every resumed value, so the driver sees the lambda's own yields.
+const deepWrap = deepGen(function* (g) {
+  return yield* g;
+});
+
+export { deepWrap };
