@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: service-pub-import-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A pub service is exported like any other pub name, so another module imports it and reads it.
+import "service-pub-lib.quill" { ticker }
+
+main = do {
+  n <- ticker.tick(()),
+  ok(n)
+}

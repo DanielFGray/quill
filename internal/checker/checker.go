@@ -3348,7 +3348,7 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 		if binding.Value != nil {
 			refSpan = binding.Value.Info().Span
 		}
-		ref := &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(binding.Type), Span: refSpan}, Text: service.defaultLayer}
+		ref := &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(binding.Type), Span: refSpan}, Text: service.defaultLayer, Declaration: c.identities[service.defaultLayer]}
 		specs = append(specs, layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: ref, span: service.span})
 		byLayer[service.defaultLayer] = true
 		defaults[label] = service.defaultLayer

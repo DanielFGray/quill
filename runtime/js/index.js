@@ -64,15 +64,17 @@ export {
 // caught, passed and lookup events. See observe.js.
 export { Observe } from './observe.js';
 
+export { Now, Sleep, YieldNow, Settle } from './clock.js';
+
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet } from './value_map.js';
 
 // The bracket and the row it holds.
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey } from './scope.js';
-export { Restore, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
+export { Restore, Unmask, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
 export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, CurrentDispatcher } from './fork.js';
-export { Deferred, NewDeferred, MakeDeferred } from './deferred.js';
+export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed } from './deferred.js';
 export {
   Sequential,
   Bounded,

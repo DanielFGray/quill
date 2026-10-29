@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: service-pub-default-import-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A pub service's default layer lives in the exporting module. Importing the service brings the default along, so main reads it with no provide.
+import "service-pub-default-lib.quill" { gauge }
+
+main = do {
+  n <- gauge.read(()),
+  ok(n)
+}

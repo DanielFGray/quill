@@ -11,6 +11,10 @@ This file lists projects whose code was copied or translated into Quill, with th
 **Borrowed test source:** Effect 4.0.2, revision `f9f7a5a16e1f7685b6653a71cd0265ad027c69df`,
 [`packages/effect/test/Layer.test.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts).
 Each translated case names its original test through the corpus's source metadata.
+**Borrowed library source:** Effect 4.0.2, revision `f9f7a5a16e1f7685b6653a71cd0265ad027c69df`:
+[`packages/effect/src/Semaphore.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Semaphore.ts)
+and
+[`packages/effect/src/testing/TestClock.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/testing/TestClock.ts).
 **License:** MIT
 **Copyright:** Copyright (c) 2023 Effectful Technologies Inc
 
@@ -25,6 +29,8 @@ Each translated case names its original test through the corpus's source metadat
 - runtime/js/mask.js
 - runtime/js/scope.js
 - runtime/js/scope.test.js
+- stdlib/semaphore.quill, adapted from Semaphore.ts (waiter queue, hand-off of a permit, release on exit)
+- stdlib/test_clock.quill, adapted from TestClock.ts (wake order of sleepers, a yield after each wake)
 - runtime/conformance/cases.json, translated Layer test scenarios
 
 **License text:**

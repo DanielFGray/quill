@@ -34,6 +34,13 @@ Case metadata names the original tests and revision, and separates translations
 from native tests inspired by them. `THIRD_PARTY_NOTICES.md` includes their MIT
 license.
 
+The standard library translates two modules from Effect 4.0.2 (revision f9f7a5a):
+[`Semaphore.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Semaphore.ts)
+into `stdlib/semaphore.quill`, and
+[`TestClock.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/testing/TestClock.ts)
+into `stdlib/test_clock.quill` ([clock-capability](doc/design.md#clock-capability)).
+The notices file includes their MIT license.
+
 ### Rows and effects
 - **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
 - **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — composing error rows merges a label; a handler removes one occurrence, so it may re-raise the tag it caught ([e-scoped-labels](doc/design.md#e-scoped-labels)).

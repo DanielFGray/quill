@@ -324,3 +324,9 @@ test('an interrupted adoption drops the late settle and lowers the count', async
   assert.ok(cause(assert, mustExit(assert, fiber)).isInterrupted(), 'a late settle reopened a cancelled adoption');
   assert.equal(scheduler.hostOperations, 0, 'a late settle counted as a host operation again');
 });
+
+test('Adopt runs a runtime Effect as the answer, as a service implemented in Quill gives one', async () => {
+  const answer = FlatMap(Succeed(20), (n) => Sync(() => Ok(n + 1)));
+  assert.equal(value(assert, await Run(Adopt(answer))), 21);
+  assert.equal(value(assert, await Run(Perform(() => answer, false))), 21);
+});

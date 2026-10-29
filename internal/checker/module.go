@@ -234,6 +234,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			if !imp.Braced {
 				listed = brings[imp]
 			}
+			listed = withServiceDefaults(listed, dep)
 			names := make([]string, 0, len(listed))
 			for _, n := range listed {
 				ex, found := dep.exports[n.Text]
@@ -245,6 +246,18 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if found && ex.protocol != nil {
 					c.protocols[ex.identity] = *ex.protocol
 					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
+					continue
+				}
+				if found && ex.public && ex.service {
+					service := dep.checker.services[n.Text]
+					if layer := service.defaultLayer; layer != "" && !dep.exports[layer].public {
+						diagnostics = append(diagnostics, Diagnostic{
+							File: path, Span: n.Span, Name: n.Text,
+							Message: "S15: a pub service's default layer " + layer + " is not pub, so " + n.Text + " cannot be imported",
+						})
+						continue
+					}
+					c.services[n.Text] = service
 					continue
 				}
 				if !found || !ex.public {
@@ -422,6 +435,9 @@ type export struct {
 	// depth argument (design.md#stacksafe-exports).
 	marked     bool
 	parameters map[string]bool
+	// service says the export is a `pub service`. It has no value: the importer
+	// reads its declaration from the exporting module's services.
+	service bool
 }
 
 // roots is every type in the export that can hold a variable.
@@ -493,6 +509,10 @@ func publicNames(file *syntax.File) map[string]bool {
 			if d.Public {
 				public[d.Name] = true
 			}
+		case *syntax.ServiceDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
 		case *syntax.ProtocolDecl:
 			if d.Public {
 				public[d.Name] = true
@@ -539,6 +559,11 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 	}
 	for name, protocol := range collectProtocolExports(file, c) {
 		out[name] = export{public: true, protocol: &protocol}
+	}
+	for name := range c.services {
+		if public[name] {
+			out[name] = export{public: true, service: true}
+		}
 	}
 	for name, ctor := range c.constructors {
 		if !public[name] {
@@ -775,4 +800,24 @@ func implementationSignature(implementations map[ImplementationKey]implementatio
 		signature.WriteByte(0)
 	}
 	return signature.String()
+}
+
+// withServiceDefaults adds the default layer of each imported pub service to the
+// import list. The importer builds the default from the layer's own binding
+// (serviceLayerSpecs), so the binding must come across with the service. A default
+// that is not pub is left out and reported at the service by the import loop.
+func withServiceDefaults(listed []syntax.ImportedName, dep *moduleState) []syntax.ImportedName {
+	out := slices.Clone(listed)
+	for _, n := range listed {
+		ex, found := dep.exports[n.Text]
+		if !found || !ex.service {
+			continue
+		}
+		layer := dep.checker.services[n.Text].defaultLayer
+		if layer == "" || !dep.exports[layer].public || slices.ContainsFunc(out, func(m syntax.ImportedName) bool { return m.Text == layer }) {
+			continue
+		}
+		out = append(out, syntax.ImportedName{Text: layer, Span: n.Span})
+	}
+	return out
 }

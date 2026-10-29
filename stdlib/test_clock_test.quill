@@ -1,0 +1,76 @@
+-- Tests for stdlib/test_clock.quill. Run them with: quill test stdlib/test_clock_test.quill
+import "clock.quill" { clock }
+import "test_clock.quill" { testClockLayer, testClock }
+import "concurrency.quill" { forEach, Unbounded }
+
+note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note = (log, entry) -> do {
+  ok(Ref.set(log, [...Ref.get(log), entry])),
+  ok(())
+}
+
+test "a sleeper wakes at its deadline and not a millisecond before" = provide { testClockLayer } in do {
+  log <- ok(Ref.new([])),
+  forEach([0, 1], (i) ->
+    if i == 0 then do { clock.sleep(1000), note(log, 1000) }
+    else do {
+      testClock.adjust(999),
+      note(log, Array.length(Ref.get(log))),
+      testClock.adjust(1),
+      n <- clock.now(()),
+      note(log, n)
+    },
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [0, 1000, 1000])
+}
+
+test "sleepers wake in deadline order, then registration order" = provide { testClockLayer } in do {
+  log <- ok(Ref.new([])),
+  forEach([0, 1, 2, 3], (i) ->
+    if i == 0 then do { clock.sleep(20), note(log, 0) }
+    else if i == 1 then do { clock.sleep(10), note(log, 1) }
+    else if i == 2 then do { clock.sleep(10), note(log, 2) }
+    else testClock.adjust(30),
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [1, 2, 0])
+}
+
+test "a fiber forked by a woken sleeper is woken by the same adjust" = provide { testClockLayer } in do {
+  log <- ok(Ref.new([])),
+  forEach([0, 1], (i) ->
+    if i == 0 then do {
+      clock.sleep(10),
+      forEach([0], (j) -> do { clock.sleep(5), n <- clock.now(()), note(log, n) }, { concurrency: Unbounded }),
+      ok(())
+    }
+    else testClock.adjust(15),
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [15])
+}
+
+test "two concurrent adjusts wake the sleepers in one order and end at the later time" = provide { testClockLayer } in do {
+  log <- ok(Ref.new([])),
+  forEach([0, 1, 2, 3], (i) ->
+    if i == 0 then do { clock.sleep(10), note(log, 1) }
+    else if i == 1 then do { clock.sleep(20), note(log, 2) }
+    else testClock.adjust(10),
+    { concurrency: Unbounded }),
+  n <- clock.now(()),
+  expect(Ref.get(log) == [1, 2] and n == 20)
+}
+
+test "setTime wakes the sleepers due by that time" = provide { testClockLayer } in do {
+  log <- ok(Ref.new([])),
+  forEach([0, 1], (i) ->
+    if i == 0 then do { clock.sleep(50), note(log, 1) }
+    else do { testClock.setTime(50), n <- clock.now(()), note(log, n) },
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [1, 50])
+}
+
+test "a sleep of zero or less completes without an adjust" = provide { testClockLayer } in do {
+  clock.sleep(0),
+  clock.sleep(-3),
+  n <- clock.now(()),
+  expect(n == 0)
+}

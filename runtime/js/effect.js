@@ -292,9 +292,9 @@ function Callback(operation) {
         if (cleanup === null || cleanup === undefined) return ended;
         // A cleanup of its own still ends the operation, whether it returns or
         // fails: the wait is over either way, so nothing is outstanding after it.
-        return bind(cleanup,
-          () => ended,
-          () => bind(ended, () => cleanup));
+        return fromProgram(bind(cleanup.program,
+          () => ended.program,
+          (cause) => bind(ended.program, () => failureProgram(cause), null)));
       }, () => {
         // The fiber parked, so the host owes the run an answer and the run waits.
         pending.open = true;
@@ -337,11 +337,13 @@ function isThenable(value) {
     && typeof value.then === 'function';
 }
 
-// Adopt waits for a host answer: a value that is already in hand is a success and
+// Adopt waits for a host answer: a runtime Effect is the answer to run, because a
+// service implemented in Quill answers with one; a value that is already in hand is a success and
 // costs nothing, and a thenable is a Callback. It registers no cleanup, because a
 // promise cannot be cancelled and there is nothing to release; an interruption
 // ends the wait and the generation in Callback drops the late answer. design.md#sync-or-async.
 function Adopt(value, typed = true) {
+  if (IsEffect(value)) return value;
   if (!isThenable(value)) {
     return Succeed(value);
   }

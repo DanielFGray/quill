@@ -1,0 +1,49 @@
+-- Tests for stdlib/semaphore.quill. Run them with: quill test stdlib/semaphore_test.quill
+import "semaphore.quill" { make, withPermit }
+import "concurrency.quill" { forEach, race, Unbounded }
+import foreign js "quill/runtime" {
+  type Deferred<t>,
+  effect MakeDeferred : unit -> Effect<{}, never, Deferred<t>>,
+  effect DeferredAwait : Deferred<t> -> Effect<{}, never, t>,
+  effect DeferredSucceed : (Deferred<t>, t) -> Effect<{}, never, bool>
+}
+
+-- note appends to a log kept in a Ref.
+note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note = (log, entry) -> do {
+  ok(Ref.set(log, [...Ref.get(log), entry])),
+  ok(())
+}
+
+test "waiters get the permit in the order they arrived" = do {
+  sem <- make(1),
+  gate <- MakeDeferred(()),
+  log <- ok(Ref.new([])),
+  forEach([0, 1, 2, 3, 4], (i) ->
+    if i == 0 then withPermit(sem, do { note(log, 0), DeferredAwait(gate), ok(()) })
+    else if i == 4 then do { DeferredSucceed(gate, ()), ok(()) }
+    else withPermit(sem, note(log, i)),
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [0, 1, 2, 3])
+}
+
+test "an interrupted waiter leaves the queue, so the next release is not lost" = do {
+  sem <- make(1),
+  gate <- MakeDeferred(()),
+  log <- ok(Ref.new([])),
+  forEach([0, 1, 2], (i) ->
+    if i == 0 then withPermit(sem, do { note(log, 0), DeferredAwait(gate), ok(()) })
+    else if i == 1 then race(withPermit(sem, note(log, 1)), ok(()))
+    else do { DeferredSucceed(gate, ()), withPermit(sem, note(log, 2)) },
+    { concurrency: Unbounded }),
+  expect(Ref.get(log) == [0, 2])
+}
+
+test "a holder that is interrupted releases its permit" = do {
+  sem <- make(1),
+  forever <- MakeDeferred(()),
+  log <- ok(Ref.new([])),
+  race(withPermit(sem, do { note(log, 0), DeferredAwait(forever), ok(()) }), ok(())),
+  withPermit(sem, note(log, 1)),
+  expect(Ref.get(log) == [0, 1])
+}

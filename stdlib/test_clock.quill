@@ -1,0 +1,115 @@
+-- A clock a test moves by hand. Time starts at 0 and passes only in adjust and
+-- setTime: both wait until no fiber is runnable, then wake the sleepers whose
+-- deadline has come, earliest first and in order of registration among equal
+-- deadlines, and wait again after each one. A fiber that a woken sleeper forks has
+-- therefore registered its own sleep before the next sleeper wakes
+-- (design.md#clock-capability).
+--
+-- Quiescence means no runnable fiber. It says nothing of a fiber parked on a host
+-- operation, which the host may still wake, so a test that mixes this clock with a
+-- real Promise or a real sleep cannot assume adjust waited for it.
+--
+-- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/testing/TestClock.ts.
+-- The notice is in THIRD_PARTY_NOTICES.md.
+import "semaphore.quill" { make, withPermit }
+import "clock.quill" { ClockSurface }
+import foreign js "quill/runtime" {
+  type Deferred<t>,
+  effect MakeDeferred : unit -> Effect<{}, never, Deferred<t>>,
+  effect DeferredAwait : Deferred<t> -> Effect<{}, never, t>,
+  effect DeferredSucceed : (Deferred<t>, t) -> Effect<{}, never, bool>,
+  effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
+  effect Settle : unit -> Effect<{}, never, unit>
+}
+
+alias Sleeper = { at: int, seq: int, latch: Deferred<unit> }
+alias Schedule = { now: int, next: int, sleepers: Array<Sleeper> }
+
+pub alias TestClockSurface = {
+  adjust: int -> Effect<{}, never, unit>,
+  setTime: int -> Effect<{}, never, unit>
+}
+
+pub service testClock : TestClockSurface
+
+-- Provide it with `provide { testClockLayer } in body`. Each provide makes a new
+-- clock at time 0. One adjust or setTime runs at a time, so two concurrent calls
+-- wake the sleepers in one total order.
+pub testClockLayer : Effect<{}, never, { clock: ClockSurface, testClock: TestClockSurface }>
+testClockLayer = do {
+  gate <- make(1),
+  state <- ok(Ref.new({ now: 0, next: 0, sleepers: [] })),
+  ok({
+    clock: {
+      now: ignored -> Ref.get(state).now,
+      sleep: ms -> sleep(state, ms)
+    },
+    testClock: {
+      adjust: ms -> withPermit(gate, do {
+        s <- ok(Ref.get(state)),
+        runTo(state, s.now + ms)
+      }),
+      setTime: target -> withPermit(gate, runTo(state, target))
+    }
+  })
+}
+
+-- A sleeper that is interrupted leaves the schedule, so a later adjust does not
+-- complete a latch nobody waits on.
+sleep : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+sleep = (state, ms) -> if ms <= 0 then ok(()) else do {
+  s <- ok(Ref.get(state)),
+  latch <- MakeDeferred(()),
+  entry <- ok({ at: s.now + ms, seq: s.next, latch: latch }),
+  ok(Ref.set(state, { now: s.now, next: s.next + 1, sleepers: insert(s.sleepers, entry) })),
+  OnInterrupt(DeferredAwait(latch), () -> forget(state, entry.seq))
+}
+
+-- insert keeps the schedule ordered by deadline, then by registration.
+insert : (Array<Sleeper>, Sleeper) -> Array<Sleeper>
+let rec insert = (sleepers, entry) -> match sleepers {
+  [] -> [entry],
+  [first, ...rest] ->
+    if first.at <= entry.at then [first, ...insert(rest, entry)]
+    else [entry, first, ...rest]
+}
+
+forget : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+forget = (state, seq) -> do {
+  s <- ok(Ref.get(state)),
+  ok(Ref.set(state, {
+    now: s.now,
+    next: s.next,
+    sleepers: Array.flatMap(s.sleepers, (sleeper, i) -> if sleeper.seq == seq then [] else [sleeper])
+  }))
+}
+
+runTo : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+runTo = (state, target) -> do {
+  Settle(),
+  wake(state, target)
+}
+
+-- wake completes the earliest sleeper due by target and waits for the fibers that
+-- wake runs, then looks again: a sleeper that one of them registered with a deadline
+-- up to target is due too.
+wake : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+let rec wake = (state, target) -> do {
+  s <- ok(Ref.get(state)),
+  match s.sleepers {
+    [] -> arrive(state, target),
+    [first, ...rest] ->
+      if first.at <= target then do {
+        ok(Ref.set(state, { now: first.at, next: s.next, sleepers: rest })),
+        DeferredSucceed(first.latch, ()),
+        Settle(),
+        wake(state, target)
+      } else arrive(state, target)
+  }
+}
+
+arrive : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+arrive = (state, target) -> do {
+  s <- ok(Ref.get(state)),
+  ok(Ref.set(state, { now: target, next: s.next, sleepers: s.sleepers }))
+}

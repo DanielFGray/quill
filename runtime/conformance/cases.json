@@ -6113,6 +6113,379 @@
         "kind": "success",
         "value": 42
       }
+    },
+    {
+      "name": "YieldNow runs a fiber that is already queued before the yielder continues",
+      "why": "The forked child is queued behind main. Main yields, so the child runs first. Without the yield main would note first.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "c",
+          "of": {
+            "tag": "note",
+            "name": "child"
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "note",
+                  "name": "main"
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "c"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "child",
+          "main"
+        ]
+      }
+    },
+    {
+      "name": "YieldNow alternates two ready fibers",
+      "why": "Each fiber re-queues behind the other at its yield, so their notes interleave.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "a",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "note",
+              "name": "a1"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "yieldNow"
+                },
+                "then": {
+                  "return": {
+                    "tag": "note",
+                    "name": "a2"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkChild",
+              "name": "b",
+              "of": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "note",
+                  "name": "b1"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "yieldNow"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "note",
+                        "name": "b2"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "join",
+                  "name": "a"
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "b"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "a1",
+          "b1",
+          "a2",
+          "b2"
+        ]
+      }
+    },
+    {
+      "name": "Settle returns only after a grandchild forked by a child has parked",
+      "why": "A single yield would resume main between the child and the grandchild it forks. Settle waits for an empty run queue, so the grandchild has registered its wait before main goes on.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "c",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkChild",
+              "name": "g",
+              "of": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "note",
+                  "name": "grandchild registered"
+                },
+                "then": {
+                  "return": {
+                    "tag": "deferred",
+                    "completion": "await",
+                    "name": "never"
+                  }
+                }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "note",
+                  "name": "child forked"
+                },
+                "then": {
+                  "return": {
+                    "tag": "deferred",
+                    "completion": "await",
+                    "name": "childNever"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "settle"
+            },
+            "then": {
+              "return": {
+                "tag": "note",
+                "name": "settled"
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "child forked",
+          "grandchild registered",
+          "settled"
+        ]
+      }
+    },
+    {
+      "name": "Two settlers wake in the order they began waiting",
+      "why": "Run wakes one settler at a time, oldest first, each when the queue is empty.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "s1",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "settle"
+            },
+            "then": {
+              "return": {
+                "tag": "note",
+                "name": "first"
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkChild",
+              "name": "s2",
+              "of": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "settle"
+                },
+                "then": {
+                  "return": {
+                    "tag": "note",
+                    "name": "second"
+                  }
+                }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "join",
+                  "name": "s1"
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "s2"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "first",
+          "second"
+        ]
+      }
+    },
+    {
+      "name": "A settler is woken while a host operation is outstanding",
+      "why": "Settle waits for no runnable fiber. It does not wait for the host: the settler runs before the host answers, and the run is not reported as a deadlock.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "h",
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "lateCallback",
+              "value": 1
+            },
+            "then": {
+              "return": {
+                "tag": "note",
+                "name": "host answered"
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "settle"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "note",
+                  "name": "settled"
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "h"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "settled",
+          "host answered"
+        ]
+      }
+    },
+    {
+      "name": "A lone settler in an otherwise idle run is woken, not reported as parked forever",
+      "why": "The only fiber waits for settle, so the queue empties with a settler waiting. Run wakes it before it reads the idle machine as a deadlock.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "settle"
+        },
+        "then": {
+          "return": {
+            "tag": "note",
+            "name": "alone"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "alone"
+        ]
+      }
+    },
+    {
+      "name": "Sleep of zero completes at once",
+      "why": "A sleep of 0 or less starts no timer and does not park, as TestClock.sleep does.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "sleep",
+          "ms": 0
+        },
+        "then": {
+          "return": {
+            "tag": "note",
+            "name": "after sleep"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "after sleep"
+        ]
+      }
     }
   ]
 }

@@ -75,6 +75,9 @@ class Scheduler {
     // onIdle hears the machine come to rest with nothing queued. Run reads that
     // as main's exit or as a deadlock; nothing else has an opinion about it.
     this.onIdle = null;
+    // settlers are the callers of Settle, waiting for a moment with nothing
+    // runnable. Run wakes them one at a time, in the order they began waiting.
+    this.settlers = [];
   }
 
   // spawn builds a fiber that has not been queued or run. Concurrent combinators
@@ -105,15 +108,22 @@ class Scheduler {
     if (this.running) return;
     this.running = true;
     try {
-      while (this.head < this.queue.length) {
-        const fiber = this.queue[this.head];
-        this.queue[this.head] = null;
-        this.head++;
-        fiber.queued = false;
-        fiber.run();
-      }
-      this.queue = [];
-      this.head = 0;
+      do {
+        while (this.head < this.queue.length) {
+          const fiber = this.queue[this.head];
+          this.queue[this.head] = null;
+          this.head++;
+          fiber.queued = false;
+          fiber.run();
+        }
+        this.queue = [];
+        this.head = 0;
+        // The queue is empty, so nothing is runnable: this is the moment a settler
+        // waits for. Waking one refills the queue and runs the loop again, and the
+        // next settler waits for that fiber to settle too. This happens before
+        // onIdle, or an idle machine holding a settler would read as a deadlock.
+        this.settlers.shift()?.();
+      } while (this.head < this.queue.length);
     } finally {
       this.running = false;
     }
@@ -360,6 +370,11 @@ class Fiber {
           return program.self;
         case 'park':
           this.resume = program.resume;
+          return null;
+        // A yield leaves the fiber runnable, behind every fiber already queued.
+        case 'yield':
+          this.current = valueProgram(null);
+          this.scheduler.enqueue(this);
           return null;
       }
       // A program that is none of the four is a bug: a step that returned nothing,

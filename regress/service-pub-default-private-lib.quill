@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: service-pub-default-private-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for service-pub-default-private-rejected. Its pub service has a private default layer.
+pub service quiet : { read: unit -> int } default quietDefault
+
+quietDefault : Effect<{}, never, { quiet: { read: unit -> int } }>
+quietDefault = ok({ quiet: { read: ignored -> 7 } })

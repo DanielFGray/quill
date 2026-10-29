@@ -65,4 +65,9 @@ function NewDeferred() { return new Deferred(); }
 // Effect 4.0.0 packages/effect/src/Deferred.ts make.
 function MakeDeferred() { return Sync(() => Ok(NewDeferred())); }
 
-export { Deferred, NewDeferred, MakeDeferred };
+// The function forms a Quill program binds: a method returning an Effect would be
+// adopted by the boundary as a value instead of run.
+function DeferredAwait(deferred) { return deferred.await(); }
+function DeferredSucceed(deferred, value) { return deferred.succeed(value); }
+
+export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed };

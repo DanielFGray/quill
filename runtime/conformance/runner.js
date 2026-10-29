@@ -180,6 +180,12 @@ function build(ctx, node, arg) {
           throw new Error(`the ref node names unknown operation ${JSON.stringify(node.name)}`);
       }
     }
+    // yieldNow, settle and sleep are the clock's runtime members: yieldNow orders two
+    // ready fibers, settle waits for a moment with nothing runnable, and sleep waits
+    // ms milliseconds.
+    case 'yieldNow': return rt.YieldNow();
+    case 'settle': return rt.Settle();
+    case 'sleep': return rt.Sleep(node.ms);
     case 'succeed':
       return rt.Succeed(buildValue(node.value));
     case 'fail':

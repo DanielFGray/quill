@@ -1,0 +1,19 @@
+-- Time is a capability. now is milliseconds since the epoch, and sleep completes
+-- after that many milliseconds; a sleep of 0 or less completes at once
+-- (design.md#clock-capability). The default is the host clock, so a program that
+-- provides nothing reads real time. stdlib/test_clock.quill provides a clock a test
+-- advances by hand.
+import foreign js "quill/runtime" {
+  Now : unit -> int,
+  effect Sleep : int -> Effect<{}, never, unit>
+}
+
+pub alias ClockSurface = {
+  now: unit -> int,
+  sleep: int -> Effect<{}, never, unit>
+}
+
+pub service clock : ClockSurface default hostClock
+
+pub hostClock : Effect<{}, never, { clock: ClockSurface }>
+hostClock = ok({ clock: { now: Now, sleep: Sleep } })

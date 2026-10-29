@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: service-pub-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for service-pub-import-accepted. It declares one pub service.
+pub service ticker : { tick: unit -> int }

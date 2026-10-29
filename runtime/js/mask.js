@@ -21,6 +21,10 @@ function UninterruptibleMask(body) {
     return masked(stepProgram(() => body(restore).program), false);
   }));
 }
+// Unmask runs self at the interruptibility its Restore recorded. A Quill program
+// holds a Restore as an opaque value, so this function form is what its binding
+// calls; a method on the class would return an Effect the boundary adopts as a value.
+function Unmask(restore, self) { return restore.apply(self); }
 function masked(body, interruptible) {
   return stepProgram((fiber) => {
     const previous = fiber.masked;
@@ -34,4 +38,4 @@ function masked(body, interruptible) {
     return fiber.deliverInterrupt(body);
   });
 }
-export { Restore, Uninterruptible, Interruptible, UninterruptibleMask, masked };
+export { Restore, Unmask, Uninterruptible, Interruptible, UninterruptibleMask, masked };

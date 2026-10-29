@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: service-pub-default-private-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S15: a pub service's default layer quietDefault is not pub, so quiet cannot be imported
+-- feature: modules
+-- role: must-reject
+-- note: A pub service whose default layer is private cannot be imported: the importer could not build the default.
+import "service-pub-default-private-lib.quill" { quiet }
+
+main = do {
+  n <- quiet.read(()),
+  ok(n)
+}

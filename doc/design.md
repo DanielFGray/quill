@@ -1654,41 +1654,67 @@ coherent surface, and adding a function does not add a capability.
    default's failure on every read would charge reads that a provide never routes to
    the default. **Unsourced.** No program yet has a default that can fail; one would
    show whether `orDie` or a provide is what its author wants.
+7. <a id="pub-service-default"></a>**A `pub` service's default layer is `pub`.** An
+   importer builds the default from the layer's own binding, so importing a service
+   imports its default layer with it, and the layer's name enters the importer's scope
+   (a local declaration of that name is S7). A default that is not `pub` makes the
+   service impossible to import, and the import reports S15 at the service name. The
+   service and its default are one interface, so the module exports both or neither.
+   **Unsourced.** A hidden alias would keep the name out of scope but needs a second
+   naming scheme in emission; the first library with two services that share a default
+   name shows whether that is worth it.
 
 <a id="clock-capability"></a>
 
 ### Time is a clock capability
 
-`now`, `sleep` and timeouts need `clock` in R. The service is
+`now`, `sleep` and timeouts need `clock` in R. `stdlib/clock.quill` declares
 
-    service clock : { now: unit -> int, sleep: int -> Effect<{}, never, unit> }
+    pub alias ClockSurface = { now: unit -> int, sleep: int -> Effect<{}, never, unit> }
+    pub service clock : ClockSurface default hostClock
 
 with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
-once.
+once. A program imports `clock` from that module, and the [default](#pub-service-default)
+comes with it.
 
-1. **The real clock is a Quill default** ([services](#services) item 3), a layer over
-   two runtime members: `Now`, and `Sleep`, a host timer that an interrupt cancels. A
-   Promise returned from a plain service member cannot cancel its timer, because an
-   interrupted fiber only stops waiting ([sync or async](#sync-or-async)), so the sleep
-   is a runtime effect member.
-2. **The test clock is Quill library code** over Ref and Deferred (`testClock` and its
-   layer, in the standard library). Time starts at 0. `sleep` registers a latch at
-   `now + ms`. `adjust(ms)` and `setTime(t)` first wait until no fiber is runnable, then
-   take sleepers in `(deadline, registration order)` order, set `now` to each deadline,
-   complete its latch, and wait for quiescence again. Quiescence means no runnable
-   fiber, so a fiber that a woken fiber forked has registered its own sleep before the
-   next sleeper wakes. It says nothing of a fiber parked on a host operation. Concurrent
-   `adjust` calls are serialised by a one-permit semaphore.
-3. **A sleeper no `adjust` wakes is a reported deadlock only when nothing else is
+1. **The real clock is a Quill default** ([services](#services) item 3): `hostClock`, a
+   layer over two runtime members, `Now` and `Sleep`. `Sleep` is a runtime effect member
+   that sets a timer in its registration and clears it in its cleanup, so an interrupt
+   cancels the timer. A Promise returned from a plain service member cannot cancel its
+   timer, because an interrupted fiber only stops waiting ([sync or
+   async](#sync-or-async)).
+2. **The test clock is Quill library code** (`stdlib/test_clock.quill`) over Ref,
+   Deferred and `stdlib/semaphore.quill`. `testClockLayer` provides both `clock` and
+   `testClock : { adjust, setTime }`, and each `provide` makes a new clock at time 0.
+   `sleep` registers a latch at `now + ms`, and a sleeper that is interrupted removes
+   itself from the schedule. `adjust(ms)` and `setTime(t)` hold a one-permit semaphore,
+   so concurrent calls wake sleepers in one total order. Each first waits with `Settle`,
+   then takes sleepers in `(deadline, registration order)` order, sets `now` to the
+   deadline, completes the latch, and settles again.
+3. **`Settle` waits for quiescence, which means no runnable fiber.** The scheduler wakes
+   settlers only when its queue is empty, and wakes one settler per pass, then drains the
+   queue again before it wakes the next or reports idle. Waking all at once would let a
+   second settler run while the first still forks fibers. A fiber that a woken sleeper
+   forked has therefore registered its own sleep before the next sleeper wakes. A fiber
+   parked on a host operation is not runnable, so quiescence says nothing of it: a test
+   that mixes this clock with a real Promise or a real timer cannot assume `adjust`
+   waited for it. `YieldNow` re-queues the calling fiber behind the queued ones and
+   orders two ready fibers.
+4. **A sleeper no `adjust` wakes is a reported deadlock only when nothing else is
    outstanding.** A latch is a machine wait. The run reports `PARKED_FOREVER` when main
-   has not finished, nothing is runnable and no host operation is outstanding;
-   with a host operation outstanding the run waits. Effect's TestClock instead logs a
-   warning after one real second.
+   has not finished, nothing is runnable, no settler waits and no host operation is
+   outstanding; with a host operation outstanding the run waits. A lone settler is woken,
+   not parked forever. Effect's TestClock instead logs a warning after one real second.
+5. **The host default has no Quill-side test.** A `test` body must have an empty R, so it
+   cannot read a defaulted service; `runtime/js/clock.test.js` covers `Now` and `Sleep`
+   with stubbed timers, and the cross-module default is covered by an emit test.
 
 Sources: Effect's [`TestClock.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/testing/TestClock.ts)
-(Effect 4.0.2, revision f9f7a5a), from which `adjust`'s wake order and the
-yield after each wake are taken; Quill's quiescence wait replaces the single
-`yieldNow`, which does not reach a descendant that a woken fiber forks.
+and [`Semaphore.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Semaphore.ts)
+(Effect 4.0.2, revision f9f7a5a), adapted in `stdlib/test_clock.quill` and
+`stdlib/semaphore.quill`; `adjust`'s wake order and the settle after each wake are
+taken from the first. Quill's quiescence wait replaces its single `yieldNow`, which
+does not reach a descendant that a woken fiber forks.
 **Unsourced.** No program uses `sleep` yet; the first program with an idle timeout
 shows whether integer milliseconds are enough or a duration type is wanted.
 
@@ -1848,7 +1874,7 @@ Effect by name, not by line number.
 The runtime keeps `callback` (which parks a fiber and hands out resume, and whose
 registration may return a cleanup Effect that runs on interruption), Ref, masks, fork,
 Scope and Deferred, the clock members `Now` and `Sleep`, `YieldNow` (which orders two
-ready fibers), `Settle` (which parks a fiber until no fiber is runnable) and `Captured`
+ready fibers), `Settle` (which parks a fiber until the queue is empty; one settler wakes per pass) and `Captured`
 (which copies a fiber's services so that an effect can run under them later).
 Deferred is native because the lowering of [lazy defaults](#memoized-defaults) needs
 it before a standard library exists. Semaphore, Latch, Queue, the test clock and the
@@ -2719,7 +2745,11 @@ the conversion.
    [`tryPromise`](https://effect.website/docs/v4/getting-started/creating-effects), and [wasm-bindgen's `catch`](https://wasm-bindgen.github.io/wasm-bindgen/reference/attributes/on-js-imports/catch.html).
 5. <a id="sync-or-async"></a>**Sync or async.** An Effect type does not say which, so
    the boundary tests the result for a thenable once per call, as `await` does. An
-   interrupted fiber stops waiting on a Promise and discards its result.
+   interrupted fiber stops waiting on a Promise and discards its result. A runtime
+   Effect that the member answers with is run, not bound: a service member implemented
+   in Quill answers with one. The call of a service member declared to return Effect
+   goes through this boundary (`Perform`); a member declared with a plain result is
+   lifted whole (`Succeed`).
 6. <a id="nullable-option"></a>**Nullable values.** Option stays tagged,
    `{ _tag: "Some", value }`, as Effect 4's Option is. A declared `Option<T>` at the
    boundary converts from null and undefined. A nullable Option would break on

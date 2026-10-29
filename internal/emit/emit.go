@@ -2326,13 +2326,7 @@ func (e *emitter) serviceValue(n *checker.Select) (string, int) {
 		args[i] = e.temp("a")
 	}
 	result := "$cap." + n.Field + "(" + strings.Join(args, ", ") + ")"
-	if _, _, _, isEffect := types.EffectParts(serviceCallType(n.Info().Type)); !isEffect {
-		if typedChannel(n.Info().Type) {
-			result = e.use("Perform") + "(() => " + result + ", true)"
-		} else {
-			result = e.use("Succeed") + "(" + result + ")"
-		}
-	}
+	result = e.serviceResult(n.ServiceLabel, n.Field, n.Info().Type, result)
 	body := result
 	e.w.at(n.Info().Span)
 	inner := e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(n.ServiceLabel) + "), ($cap) => " + body + ")"
@@ -2342,6 +2336,57 @@ func (e *emitter) serviceValue(n *checker.Select) (string, int) {
 	return "(" + strings.Join(args, ", ") + ") => " + inner, precConditional
 }
 
+// serviceResult lifts the value a service member returns into an Effect. A member
+// declared to return Effect may answer with a runtime Effect, a Promise or a plain
+// value, and the boundary runs, awaits or lifts each; a member declared with a plain
+// result is lifted whole. The call's own type cannot say which: the checker folds an
+// Effect result into the service read, so the declared member is read back from the
+// service surface that the call's requirements carry.
+func (e *emitter) serviceResult(label, field string, callType types.Type, result string) string {
+	declared, found := serviceMemberType(callType, label, field)
+	if found {
+		if _, _, _, returnsEffect := types.EffectParts(checker.DeclaredResult(declared)); returnsEffect {
+			return e.use("Perform") + "(() => " + result + ", " + strconv.FormatBool(typedChannel(declared)) + ")"
+		}
+	}
+	return e.use("Succeed") + "(" + result + ")"
+}
+
+// serviceMemberType finds a member's declared type in the requirements of the Effect
+// that a service call has. The requirements hold the label's whole surface.
+func serviceMemberType(callType types.Type, label, field string) (types.Type, bool) {
+	requirements, _, _, isEffect := types.EffectParts(checker.DeclaredResult(callType))
+	if !isEffect {
+		return nil, false
+	}
+	requirementsRecord, isRecord := requirements.(types.RecordType)
+	if !isRecord {
+		return nil, false
+	}
+	surface, found := rowEntry(requirementsRecord.Row(), label)
+	if !found {
+		return nil, false
+	}
+	record, isSurface := surface.(types.RecordType)
+	if !isSurface {
+		return nil, false
+	}
+	return rowEntry(record.Row(), field)
+}
+
+func rowEntry(row types.Type, label string) (types.Type, bool) {
+	for {
+		extend, ok := row.(types.RowExtend)
+		if !ok {
+			return nil, false
+		}
+		if extend.Label == label {
+			return extend.Value(), true
+		}
+		row = extend.Tail()
+	}
+}
+
 // serviceCall emits a call whose head is a service method selection.
 func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stmts *[]string) string {
 	label := selected.ServiceLabel
@@ -2349,13 +2394,7 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 	values := e.callArgs(args, stmts)
 	apply := func(callArgs []string) string {
 		result := "$cap." + method + "(" + strings.Join(callArgs, ", ") + ")"
-		if _, _, _, isEffect := types.EffectParts(serviceCallType(selected.Info().Type)); !isEffect {
-			if typedChannel(selected.Info().Type) {
-				result = e.use("Perform") + "(() => " + result + ", true)"
-			} else {
-				result = e.use("Succeed") + "(" + result + ")"
-			}
-		}
+		result = e.serviceResult(selected.ServiceLabel, selected.Field, selected.Info().Type, result)
 		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(label) + "), ($cap) => " + result + ")"
 	}
 	return apply(values)

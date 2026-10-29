@@ -1,0 +1,80 @@
+-- A counting semaphore. Waiters queue in arrival order, and a release hands its
+-- permit straight to the first waiter, so a permit is never free while a fiber
+-- waits. A waiter that is interrupted leaves the queue, or gives back the permit
+-- it was handed: the scheduler runs one fiber at a time, so the state is read and
+-- written without a lock between two parks.
+--
+-- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/Semaphore.ts.
+-- The notice is in THIRD_PARTY_NOTICES.md.
+import foreign js "quill/runtime" {
+  type Deferred<a>,
+  type Restore,
+  effect MakeDeferred : unit -> Effect<{}, never, Deferred<a>>,
+  effect DeferredAwait : Deferred<a> -> Effect<{}, never, a>,
+  effect DeferredSucceed : (Deferred<a>, a) -> Effect<{}, never, bool>,
+  effect UninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a>,
+  effect Unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a>,
+  effect OnExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a>,
+  effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
+}
+
+alias Waiter = { id: int, latch: Deferred<unit> }
+alias State = { free: int, next: int, waiters: Array<Waiter> }
+
+pub type Semaphore = Permits { state: Ref<State> }
+
+pub make : int -> Effect<{}, never, Semaphore>
+make = permits -> ok(Permits { state: Ref.new({ free: permits, next: 0, waiters: [] }) })
+
+-- withPermit runs self while holding one permit and releases it however self
+-- ends. Waiting for the permit is the only interruptible step before self runs.
+pub withPermit : (Semaphore, Effect<r, e, a>) -> Effect<r, e, a>
+withPermit = (sem, self) -> UninterruptibleMask(restore -> do {
+  take(sem, restore),
+  OnExit(Unmask(restore, self), exit -> release(sem))
+})
+
+take : (Semaphore, Restore) -> Effect<r, never, unit>
+take = (sem, restore) -> do {
+  s <- ok(Ref.get(cell(sem))),
+  if s.free > 0 then do {
+    ok(Ref.set(cell(sem), { free: s.free - 1, next: s.next, waiters: s.waiters })),
+    ok(())
+  } else do {
+    latch <- MakeDeferred(()),
+    ok(Ref.set(cell(sem), { free: s.free, next: s.next + 1, waiters: [...s.waiters, { id: s.next, latch: latch }] })),
+    OnInterrupt(Unmask(restore, DeferredAwait(latch)), () -> abandon(sem, s.next))
+  }
+}
+
+-- abandon runs when a waiter is interrupted. A waiter still in the queue just
+-- leaves it. A waiter that is gone was handed a permit that nothing will use.
+abandon : (Semaphore, int) -> Effect<r, never, unit>
+abandon = (sem, id) -> do {
+  s <- ok(Ref.get(cell(sem))),
+  kept <- ok(Array.flatMap(s.waiters, (w, i) -> if w.id == id then [] else [w])),
+  if Array.length(kept) == Array.length(s.waiters) then release(sem) else do {
+    ok(Ref.set(cell(sem), { free: s.free, next: s.next, waiters: kept })),
+    ok(())
+  }
+}
+
+release : Semaphore -> Effect<r, never, unit>
+release = sem -> do {
+  s <- ok(Ref.get(cell(sem))),
+  match s.waiters {
+    [] -> do {
+      ok(Ref.set(cell(sem), { free: s.free + 1, next: s.next, waiters: [] })),
+      ok(())
+    },
+    [first, ...rest] -> do {
+      ok(Ref.set(cell(sem), { free: s.free, next: s.next, waiters: rest })),
+      DeferredSucceed(first.latch, ()),
+      ok(())
+    }
+  }
+}
+
+cell = sem -> match sem {
+  Permits { state: state } -> state
+}
