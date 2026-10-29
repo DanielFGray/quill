@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-unbound-state-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name isOwnerOf
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact the module did not import is unbound in a service result refinement, as it is in a requires.
+import "fact-lib.quill" { guarded }
+
+service orgs : { isOwner: (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org) }
+
+main = ok(())

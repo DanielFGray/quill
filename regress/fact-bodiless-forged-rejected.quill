@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-bodiless-forged-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: isOwnerOf has no body: only fact-lib introduces it
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A module other than the owner cannot state a bodiless fact for a value of its own making.
+import "fact-lib.quill" { isOwnerOf }
+
+forge : (who: int, org: int) -> Effect<r, never, Proof<isOwnerOf(who, org)>>
+forge = (who, org) -> ok(proof)
+main = ok(())

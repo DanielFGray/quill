@@ -359,6 +359,10 @@ type Program struct {
 	// for a type it imports goes through an import of the declaring module, so the
 	// predicate is emitted once, where it is declared.
 	Refinements map[string]Refinement
+	// BodilessFacts names every bodiless fact this module declares or imports. A checked
+	// build cannot test one at run time, so it leaves a `requires` conjunct naming one
+	// unchecked (design.md#module-facts-two-kinds).
+	BodilessFacts map[FactKey]bool
 }
 
 // RefinedType is one named refined type this module declares: its name, its
@@ -522,6 +526,8 @@ type Checker struct {
 	ambiguousImports    map[string][]string // names two brace-less imports bring at different identities; unbound here
 	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
+	facts               map[string]factInfo
+	allFacts            map[FactKey]factInfo
 	refinements         map[string]refinementInfo
 	writtenAliases      map[string][]string
 	unionMembers        map[DeclarationID][]string        // exported to another module; exhaustiveness reads constructors
@@ -630,7 +636,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Check
 	c := &Checker{
 		file: file, config: config, core: core, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
@@ -1799,7 +1805,7 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		if arg, ok := args[predBindingKey(p)]; ok {
 			return arg
 		}
-		return &syntax.Name{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Text: p.Name}
+		return &syntax.Name{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Text: p.Name, Module: p.Module}
 	case types.PredInt:
 		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.IntLit, Value: p.Text}
 	case types.PredString:
@@ -2267,7 +2273,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 		return
 	}
 	expanded := c.expandPredicateAliasExpr(rf.predicate)
-	c.report(tail.Info().Span, rf.name, rf.name+"'s result must imply "+types.PredicateString(rf.predicate, nil)+"; in this branch nothing is known of "+types.PredicateString(expanded, nil), nil, nil)
+	c.report(tail.Info().Span, rf.name, rf.name+"'s result must imply "+types.PredicateString(rf.predicate, nil)+"; in this branch nothing is known of "+types.PredicateString(expanded, nil)+c.ownerNote(rf.predicate), nil, nil)
 }
 
 func (c *Checker) proofResult(result types.Type) bool {
@@ -2608,7 +2614,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.collectPredicateAlias(predicate)
 			c.validateIntPredicate(predicate.Body, predicate.Span)
 		}
+		if fact, ok := declaration.(*syntax.FactDecl); ok {
+			c.collectFact(fact)
+		}
 	}
+	c.qualifyFactBodies()
 	for _, declaration := range file.Declarations {
 		if d, ok := declaration.(*syntax.RefinedDecl); ok {
 			c.refinements[d.Name] = refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span, module: c.file}
@@ -2652,6 +2662,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 		case *syntax.PredicateAliasDecl:
+			seenParams := map[string]bool{}
+			for _, name := range d.Params {
+				if seenParams[name] {
+					c.report(d.Span, name, "S12: duplicate predicate parameter", nil, nil)
+				}
+				seenParams[name] = true
+			}
+		case *syntax.FactDecl:
 			seenParams := map[string]bool{}
 			for _, name := range d.Params {
 				if seenParams[name] {
@@ -2817,6 +2835,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.checkRefinedDecl(d)
 		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
+			if methods, ok := serviceSurface(c.expandAliases(d.Type)); ok {
+				for _, method := range methods {
+					c.checkResultFacts(d.Span, d.Name+"."+method.Label, method.Type)
+				}
+			}
 		case *syntax.ForeignDecl:
 			for _, member := range d.Members {
 				c.checkForeignMember(member)
@@ -2923,7 +2946,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, c.makeUnion(names, cases, tail))
 	}
-	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}}
+	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}}
+	for key, fact := range c.allFacts {
+		if fact.body == nil {
+			program.BodilessFacts[key] = true
+		}
+	}
 	for _, d := range file.Declarations {
 		refined, ok := d.(*syntax.RefinedDecl)
 		if !ok {
@@ -3786,7 +3814,7 @@ func (c *Checker) serviceMethodType(label string, method, surface types.Type) ty
 			errorRow = err
 			resultType = value
 		}
-		result := types.Function(function.Parameters(), types.EffectOf(types.Record(types.Member(label, surface, serviceRow)), errorRow, resultType))
+		result := types.NamedFunction(function.Parameters(), function.ParameterNames(), types.EffectOf(types.Record(types.Member(label, surface, serviceRow)), errorRow, resultType))
 		if precondition := function.Precondition(); precondition != nil {
 			result = result.WithPrecondition(precondition.Params, precondition.Predicate)
 		}
@@ -4470,7 +4498,7 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 			tail = name
 		}
 		if !c.inlineFactKnownAt(proof, local, tail) {
-			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil), nil, nil)
+			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.ownerNote(proof.Predicate), nil, nil)
 		}
 		return &Literal{ExprInfo: info(proof), Value: ""}
 	}
@@ -4723,6 +4751,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				t = c.u.Instantiate(t)
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
+		}
+		if name, ok := c.inferFactName(n, info); ok {
+			return name
 		}
 		c.report(n.Span, n.Text, c.unboundMessage(n.Text, "unbound name "+n.Text, c.valueNamesInScope(local)), nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}

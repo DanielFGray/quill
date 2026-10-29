@@ -222,7 +222,10 @@ type PredicateExpr interface {
 type PredName struct {
 	Name string
 	ID   int
-	At   Span
+	// Module is the module that declares the fact this name calls, or empty for any other
+	// name. Two facts of one name in different modules are different facts.
+	Module string
+	At     Span
 }
 
 // PredInt is an integer literal, kept as written.

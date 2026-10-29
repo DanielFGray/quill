@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: fact-foreign-state-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cannot state isOwnerOf in its result: isOwnerOf has no body, so only fact-lib introduces it
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A foreign declaration outside the owning module cannot state a bodiless fact in a result: the JavaScript host would introduce it unchecked.
+import "fact-lib.quill" { isOwnerOf }
+
+import foreign js "./foreign-fixture.mjs" {
+  isOwner : (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org)
+}
+
+main = ok(())

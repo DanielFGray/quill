@@ -225,6 +225,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.services[label] = service
 				}
 			}
+			// The facts a signature of dep names may be declared in a module this one does not
+			// import by name, so the whole registry comes along (design.md#module-facts-two-kinds).
+			for key, fact := range dep.checker.allFacts {
+				c.allFacts[key] = fact
+			}
 			listed := imp.Names
 			if !imp.Braced {
 				listed = brings[imp]
@@ -257,6 +262,15 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.env[n.Text] = typ
 					names = append(names, n.Text)
 					refinedImports[n.Text] = Refinement{Module: target, Text: ex.refinement.text}
+					continue
+				}
+				if ex.fact != nil {
+					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
+					c.facts[n.Text] = *ex.fact
+					c.allFacts[FactKey{ex.fact.owner, n.Text}] = *ex.fact
+					if ex.fact.body != nil {
+						c.predicateAliases[n.Text] = predicateAliasInfo{name: n.Text, params: ex.fact.params, body: ex.fact.body}
+					}
 					continue
 				}
 				if ex.alias != nil {
@@ -379,6 +393,7 @@ type export struct {
 	public       bool
 	protocol     *protocolInfo
 	alias        *aliasInfo
+	fact         *factInfo
 	shapes       []*namedTypeShape
 	// refinement is set on a public refined type: the importer rebuilds the type's
 	// refinement from it, and reads the predicate from it (design.md#checked-run).
@@ -454,6 +469,10 @@ func publicNames(file *syntax.File) map[string]bool {
 				public[ctor.Name] = true
 			}
 		case *syntax.AliasDecl:
+			if d.Public {
+				public[d.Name] = true
+			}
+		case *syntax.FactDecl:
 			if d.Public {
 				public[d.Name] = true
 			}
@@ -550,6 +569,13 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			continue
 		}
 		out[name] = export{typ: types.Apply{Con: c.namedConstructor(name)}, typeParams: params, public: true, owner: c.file, typeHead: true}
+	}
+	for name, fact := range c.facts {
+		if !public[name] || fact.owner != c.file {
+			continue
+		}
+		info := fact
+		out[name] = export{fact: &info, public: true, owner: c.file}
 	}
 	for name, alias := range c.aliases {
 		if !public[name] {

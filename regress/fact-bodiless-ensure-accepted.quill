@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: fact-bodiless-ensure-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#module-facts-two-kinds. The declaring module introduces its own bodiless fact: a service check states isOwnerOf, ensure's Proof makes it known, and the next call demands it.
+error Denied { action: string }
+
+fact isOwnerOf(who, org)
+
+service orgs : { isOwner: (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org) }
+service billing : { portal: (who: int, org: int) -> string requires isOwnerOf(who, org) }
+
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
+}
+
+portal = (who, org) -> {
+  ensure(orgs.isOwner(who, org), Denied { action: "billing" });
+  billing.portal(who, org)
+}
+main = ok(())

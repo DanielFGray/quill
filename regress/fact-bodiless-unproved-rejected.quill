@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: fact-bodiless-unproved-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: portal requires isOwnerOf(who, org), which is not known here
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A call that demands a bodiless fact with no check before it is refused.
+import "fact-lib.quill" { isOwnerOf }
+
+service billing : { portal: (who: int, org: int) -> string requires isOwnerOf(who, org) }
+
+portal = (who, org) -> billing.portal(who, org)
+main = ok(())

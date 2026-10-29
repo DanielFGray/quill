@@ -4,6 +4,7 @@
 package checker
 
 import (
+	"path"
 	"slices"
 
 	"strings"
@@ -18,7 +19,7 @@ import (
 // reported, and expansion stops at an alias that takes part in one, so the type
 // it returns is the one as written with kinds made consistent for Instantiation.
 func (c *Checker) expandAliases(t types.Type) types.Type {
-	return types.NormalizeRowVariables(c.expand(t, map[string]bool{}))
+	return c.qualifyFacts(types.NormalizeRowVariables(c.expand(t, map[string]bool{})))
 }
 
 // collectAlias records an alias before checking uses, including uses that appear earlier.
@@ -348,23 +349,23 @@ func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
 // A recursive alias stops expanding at the revisit. Arguments keep their own
 // binding identities, so the decider compares names by binding, not spelling.
 func (c *Checker) expandPredicateAlias(expr syntax.Expr) syntax.Expr {
-	return c.expandPredicateAliasSeen(expr, map[string]bool{})
+	return c.expandPredicateAliasSeen(expr, map[FactKey]bool{})
 }
 
-func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[string]bool) syntax.Expr {
+func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[FactKey]bool) syntax.Expr {
 	switch n := expr.(type) {
 	case *syntax.Call:
 		if name, ok := n.Function.(*syntax.Name); ok {
-			if info, ok := c.predicateAliases[name.Text]; ok && !seen[name.Text] && len(n.Arguments) == len(info.params) {
+			if info, ok := c.aliasFor(name.Text, name.Module); ok && !seen[FactKey{name.Module, name.Text}] && len(n.Arguments) == len(info.params) {
 				args := make(map[string]syntax.Expr, len(info.params))
 				for i, param := range info.params {
 					args[param] = c.expandPredicateAliasSeen(n.Arguments[i], seen)
 				}
 				// seen guards the current expansion path only, so a sibling use of
 				// the same alias with other arguments still expands.
-				seen[name.Text] = true
+				seen[FactKey{name.Module, name.Text}] = true
 				expanded := c.expandPredicateAliasSeen(predicateToSyntax(info.body, args), seen)
-				delete(seen, name.Text)
+				delete(seen, FactKey{name.Module, name.Text})
 				return expanded
 			}
 		}
@@ -379,7 +380,7 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[string]boo
 	return expr
 }
 
-func expandExprs(args []syntax.Expr, seen map[string]bool, walk func(syntax.Expr, map[string]bool) syntax.Expr) []syntax.Expr {
+func expandExprs(args []syntax.Expr, seen map[FactKey]bool, walk func(syntax.Expr, map[FactKey]bool) syntax.Expr) []syntax.Expr {
 	out := make([]syntax.Expr, len(args))
 	for i, arg := range args {
 		out[i] = walk(arg, seen)
@@ -391,22 +392,22 @@ func expandExprs(args []syntax.Expr, seen map[string]bool, walk func(syntax.Expr
 // printing the expanded form in a diagnostic. The alias body's parameter names
 // are replaced by the application's argument predicates.
 func (c *Checker) expandPredicateAliasExpr(pred types.PredicateExpr) types.PredicateExpr {
-	return c.expandPredicateAliasExprSeen(pred, map[string]bool{})
+	return c.expandPredicateAliasExprSeen(pred, map[FactKey]bool{})
 }
 
-func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen map[string]bool) types.PredicateExpr {
+func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen map[FactKey]bool) types.PredicateExpr {
 	switch p := pred.(type) {
 	case types.PredCall:
 		if name, ok := p.Function.(types.PredName); ok {
-			if info, ok := c.predicateAliases[name.Name]; ok && !seen[name.Name] && len(p.Arguments) == len(info.params) {
+			if info, ok := c.aliasFor(name.Name, name.Module); ok && !seen[FactKey{name.Module, name.Name}] && len(p.Arguments) == len(info.params) {
 				repl := make(map[string]types.PredicateExpr, len(info.params))
 				for i, param := range info.params {
 					repl[param] = c.expandPredicateAliasExprSeen(p.Arguments[i], seen)
 				}
 				// seen guards the current expansion path only, as in expandPredicateAliasSeen.
-				seen[name.Name] = true
+				seen[FactKey{name.Module, name.Name}] = true
 				expanded := c.expandPredicateAliasExprSeen(substitutePredicate(info.body, repl), seen)
-				delete(seen, name.Name)
+				delete(seen, FactKey{name.Module, name.Name})
 				return expanded
 			}
 		}
@@ -433,7 +434,7 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 	return pred
 }
 
-func expandPreds(args []types.PredicateExpr, seen map[string]bool, walk func(types.PredicateExpr, map[string]bool) types.PredicateExpr) []types.PredicateExpr {
+func expandPreds(args []types.PredicateExpr, seen map[FactKey]bool, walk func(types.PredicateExpr, map[FactKey]bool) types.PredicateExpr) []types.PredicateExpr {
 	out := make([]types.PredicateExpr, len(args))
 	for i, arg := range args {
 		out[i] = walk(arg, seen)
@@ -481,4 +482,196 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 		return p
 	}
 	return pred
+}
+
+// factInfo is one collected `fact` (design.md#module-facts-two-kinds). A fact with a
+// body is also a predicate alias, so the checker expands it where a demand or a known
+// fact names it. A bodiless fact (body nil) stays an atom no expansion removes, and
+// owner is the only module that introduces it.
+type FactKey struct{ Module, Name string }
+
+type factInfo struct {
+	name   string
+	params []string
+	body   types.PredicateExpr
+	owner  string
+}
+
+// collectFact records a fact before checking uses. The body of a fact is validated as an
+// alias body is, and expands through the same code.
+func (c *Checker) collectFact(d *syntax.FactDecl) {
+	fact := factInfo{name: d.Name, params: d.Params, body: d.Body, owner: c.file}
+	c.facts[d.Name] = fact
+	c.allFacts[FactKey{c.file, d.Name}] = fact
+	if d.Body == nil {
+		return
+	}
+	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+	c.validateIntPredicate(d.Body, d.Span)
+}
+
+// inferFactName types a fact named in a predicate as a function from its parameters to
+// bool, so a call with the wrong number of arguments is an ordinary arity error. A fact
+// outside a predicate has no value to read: it emits nothing.
+func (c *Checker) inferFactName(n *syntax.Name, info func(types.Type) ExprInfo) (Expr, bool) {
+	fact, ok := c.facts[n.Text]
+	if !ok {
+		return nil, false
+	}
+	if !c.readingPredicate {
+		c.report(n.Span, n.Text, n.Text+" is a fact: name it in requires, in a result refinement or in a Proof, not as a value", nil, nil)
+		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}, true
+	}
+	params := make([]types.Type, len(fact.params))
+	for i := range params {
+		params[i] = c.freshType()
+	}
+	return &Name{ExprInfo: info(types.Function(params, types.Bool)), Text: n.Text, Declaration: c.identities[n.Text]}, true
+}
+
+// ownerNote explains an unestablished goal that names a bodiless fact another module
+// owns: this module has no body to prove it from and no right to state it, so the
+// owner's exported check is its only source (design.md#module-facts-two-kinds). It
+// returns "" when the goal names no such fact.
+func (c *Checker) ownerNote(goal types.PredicateExpr) string {
+	note := ""
+	mapPredNames(goal, func(name types.PredName) types.PredicateExpr {
+		fact, ok := c.allFacts[FactKey{name.Module, name.Name}]
+		if ok && note == "" && fact.body == nil && fact.owner != c.file {
+			owner := strings.TrimSuffix(path.Base(fact.owner), ".quill")
+			note = ". " + fact.name + " has no body: only " + owner + " introduces it"
+		}
+		return name
+	})
+	return note
+}
+
+// qualifyFacts tags each fact a written type names with the module that declares it, so
+// the name keeps its meaning when the type reaches another module. Two modules may each
+// declare `isOwnerOf`; a demand of one is not met by the other's fact. A name a function
+// parameter shadows is not a fact.
+func (c *Checker) qualifyFacts(t types.Type) types.Type {
+	if len(c.facts) == 0 {
+		return t
+	}
+	return types.MapPredicates(t, func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
+		return mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
+			fact, ok := c.facts[name.Name]
+			if !ok || name.Module != "" || name.ID != 0 || slices.Contains(bound, name.Name) {
+				return name
+			}
+			name.Module = fact.owner
+			return name
+		})
+	})
+}
+
+// aliasFor finds the predicate alias a name stands for. A fact name carries its declaring
+// module, and a fact with a body expands to its own body even when the module in hand
+// declares another fact of that name.
+func (c *Checker) aliasFor(name, module string) (predicateAliasInfo, bool) {
+	if module != "" {
+		fact, ok := c.allFacts[FactKey{module, name}]
+		if !ok || fact.body == nil {
+			return predicateAliasInfo{}, false
+		}
+		return predicateAliasInfo{name: name, params: fact.params, body: fact.body}, true
+	}
+	info, ok := c.predicateAliases[name]
+	return info, ok
+}
+
+// checkResultFacts checks the predicates a service or foreign member states in its result. A name
+// that resolves to nothing is reported as `requires` reports it. Then it reports a declaration that states, in what a member returns, a
+// bodiless fact another module owns. A service layer or a JavaScript host would introduce
+// that fact with nothing in Quill to check it, and only the owning module may introduce a
+// bodiless fact (design.md#module-facts-two-kinds). A `requires` is a demand and passes.
+func (c *Checker) checkResultFacts(span syntax.Span, member string, declared types.Type) (refused bool) {
+	function, ok := c.u.Resolve(declared).(types.Func)
+	if !ok {
+		return false
+	}
+	refused = c.reportUnboundResultNames(span, member, function)
+	seen := map[FactKey]bool{}
+	var visit func(pred types.PredicateExpr)
+	visit = func(pred types.PredicateExpr) {
+		mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
+			key := FactKey{name.Module, name.Name}
+			fact, ok := c.allFacts[key]
+			if !ok || seen[key] {
+				return name
+			}
+			seen[key] = true
+			switch {
+			case fact.body != nil:
+				visit(fact.body)
+			case fact.owner != c.file:
+				owner := strings.TrimSuffix(path.Base(fact.owner), ".quill")
+				c.report(span, member, member+" cannot state "+fact.name+" in its result: "+fact.name+" has no body, so only "+owner+" introduces it", nil, nil)
+				refused = true
+			}
+			return name
+		})
+	}
+	types.MapInlines(function.Result(), func(inline types.Inline, _ []string) types.Inline {
+		visit(inline.Predicate)
+		return inline
+	})
+	return refused
+}
+
+// qualifyFactBodies tags the fact names in each body this module declares with their
+// declaring module. The body is exported as it stands, so an importer expanding it must not
+// resolve a name in it against the importer's own facts. A fact's parameters are not facts.
+// It runs once every fact of the module is collected, so a body may name a later fact.
+func (c *Checker) qualifyFactBodies() {
+	for name, fact := range c.facts {
+		if fact.body == nil || fact.owner != c.file {
+			continue
+		}
+		fact.body = mapPredNames(fact.body, func(n types.PredName) types.PredicateExpr {
+			if other, ok := c.facts[n.Name]; ok && n.Module == "" && n.ID == 0 && !slices.Contains(fact.params, n.Name) {
+				n.Module = other.owner
+			}
+			return n
+		})
+		c.facts[name] = fact
+		c.allFacts[FactKey{c.file, name}] = fact
+		alias := c.predicateAliases[name]
+		alias.body = fact.body
+		c.predicateAliases[name] = alias
+	}
+}
+
+// reportUnboundResultNames reports each name in a function's result refinements that is
+// neither a parameter, the refinement's own binder, nor a fact, predicate alias or value in
+// scope. Without it a mistyped or unimported fact in a service result would check silently.
+func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, function types.Func) (reported bool) {
+	reportedNames := map[string]bool{}
+	parameters := function.ParameterNames()
+	types.MapInlines(function.Result(), func(inline types.Inline, bound []string) types.Inline {
+		mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
+			if name.Module != "" || name.ID != 0 || name.Name == inline.Binder || slices.Contains(bound, name.Name) || slices.Contains(parameters, name.Name) || reportedNames[name.Name] {
+				return name
+			}
+			if _, ok := c.env[name.Name]; ok {
+				return name
+			}
+			if _, ok := c.constructors[name.Name]; ok {
+				return name
+			}
+			if _, ok := c.predicateAliases[name.Name]; ok {
+				return name
+			}
+			if _, ok := c.facts[name.Name]; ok {
+				return name
+			}
+			reportedNames[name.Name] = true
+			c.report(span, member, c.unboundMessage(name.Name, "unbound name "+name.Name, c.valueNamesInScope(nil)), nil, nil)
+			reported = true
+			return name
+		})
+		return inline
+	})
+	return reported
 }

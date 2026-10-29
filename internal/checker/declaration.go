@@ -56,6 +56,8 @@ func declaredNames(declaration syntax.Decl) []declaredName {
 		return []declaredName{{name: d.Name, span: d.Span, isType: true, params: d.Params}}
 	case *syntax.PredicateAliasDecl:
 		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.FactDecl:
+		return []declaredName{{name: d.Name, span: d.Span}}
 	case *syntax.ValueDecl:
 		return []declaredName{{name: d.Name, span: d.Span}}
 	case *syntax.RecDecl:

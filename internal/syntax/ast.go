@@ -283,6 +283,19 @@ type PredicateAliasDecl struct {
 	Body   types.PredicateExpr
 }
 
+// FactDecl is `fact canSee(who, post) = P` or the bodiless `fact isOwnerOf(who, org)`
+// (design.md#module-facts-two-kinds). A fact with a body is a predicate any module
+// proves by ordinary checking and expands as a predicate alias does. A bodiless
+// fact (Body nil) is an uninterpreted predicate: only its declaring module
+// introduces it. Both name a predicate for the checker and emit nothing.
+type FactDecl struct {
+	Span   Span
+	Public bool
+	Name   string
+	Params []string
+	Body   types.PredicateExpr
+}
+
 // RefinedDecl is a named refined type: `type Port = int where p -> p >= 0`, or
 // over a record base `type Range = { start: int, end: int } where r -> r.start < r.end`.
 // The base, binder and predicate are the refined type's own; the checker binds the
@@ -326,6 +339,7 @@ func (*ServiceDecl) declaration()        {}
 func (*TypeDecl) declaration()           {}
 func (*AliasDecl) declaration()          {}
 func (*PredicateAliasDecl) declaration() {}
+func (*FactDecl) declaration()           {}
 func (*RefinedDecl) declaration()        {}
 func (*ErrorDecl) declaration()          {}
 func (*ImportDecl) declaration()         {}
@@ -351,6 +365,9 @@ type Name struct {
 	ExprInfo
 	Text string
 	Kind Kind
+	// Module is the declaring module of the fact this name calls, copied from the predicate
+	// it came from; empty for any other name. Facts of one name in two modules differ.
+	Module string
 }
 type Literal struct {
 	ExprInfo

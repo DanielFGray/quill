@@ -142,6 +142,9 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	}
 	c.validateType(member.Type, member.Span)
 	member.Type = c.expandAliases(member.Type)
+	if c.checkResultFacts(member.Span, member.Name, member.Type) {
+		return
+	}
 	// A foreign signature cannot state an effectful fact in what it returns:
 	// only running the check makes it true, and a foreign body runs none that the
 	// compiler can see (design.md#no-forged-facts).

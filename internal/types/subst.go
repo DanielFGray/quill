@@ -498,6 +498,9 @@ type typeMapper struct {
 	variable func(Type) Type
 	effect   func(Apply) Apply
 	inline   func(Inline, []string) Inline
+	// precondition rewrites the `requires` demand of each function type, with the parameter
+	// names of that function and of those around it as bound.
+	precondition func(*Precondition, []string) *Precondition
 	// bound is the parameter names of the function types around the node being
 	// mapped, sorted and without repeats. A name a function declares is its own
 	// parameter inside that function, not a name of an enclosing scope.
@@ -606,6 +609,9 @@ func (m *typeMapper) mapType(t Type) Type {
 			names:        append([]string(nil), node.names...),
 			precondition: node.precondition,
 		}
+		if m.precondition != nil && node.precondition != nil {
+			out.precondition = m.precondition(node.precondition, m.bound)
+		}
 		copied := memo(out)
 		saved := m.polarity
 		for i, child := range polarizedChildren(node, saved) {
@@ -613,7 +619,7 @@ func (m *typeMapper) mapType(t Type) Type {
 			out.parts[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved
-		if sameAll(out.parts, node.parts) {
+		if sameAll(out.parts, node.parts) && out.precondition == node.precondition {
 			return memo(t)
 		}
 		return copied
@@ -1265,6 +1271,23 @@ func NormalizeRowVariables(t Type) Type {
 			}
 		}
 		return v
+	}
+	return m.mapType(t)
+}
+
+// MapPredicates rewrites every predicate a type states, in an inline refinement and in
+// the `requires` demand of a function type, and leaves the shape of t as it is. f receives
+// the parameter names of the function types that enclose the predicate. A demand's own
+// parameters are in that set.
+func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateExpr) Type {
+	m := typeMapper{nodes: map[scopedKey]Type{}}
+	m.variable = func(v Type) Type { return v }
+	m.inline = func(in Inline, bound []string) Inline {
+		in.Predicate = f(in.Predicate, bound)
+		return in
+	}
+	m.precondition = func(p *Precondition, bound []string) *Precondition {
+		return &Precondition{Params: p.Params, Predicate: f(p.Predicate, bound)}
 	}
 	return m.mapType(t)
 }

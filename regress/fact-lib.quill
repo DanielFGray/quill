@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: fact-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for the fact-* cases. It declares one fact with a body and one without (design.md#module-facts-two-kinds).
+pub type Privacy = Public | Private
+pub type Post = { owner: int, privacy: Privacy }
+pub fact canSee(who, post) = post.privacy == Public or post.owner == who
+pub fact isOwnerOf(who, org)
+
+pub guarded : (who: int, org: int) -> int requires isOwnerOf(who, org)
+pub guarded = (who, org) -> who + org
+
+pub fact admin(who, org) = isOwnerOf(who, org)
+pub adminOnly : (who: int, org: int) -> int requires admin(who, org)
+pub adminOnly = (who, org) -> who + org

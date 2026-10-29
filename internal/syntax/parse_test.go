@@ -249,6 +249,7 @@ var productionCases = []productionCase{
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
 	{"P14i", "alias Name<a>=a", "alias Name<a>=var(a)"},
+	{"P14m", "pub fact seen(who,post)=post.n>0", "pub fact seen(who,post)=post.n > 0"},
 	{"P14j", "type Flag=|On derive(Decode,Encode)", "adt Flag=On{};implement Decode<Flag>{};implement Encode<Flag>{}"},
 	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
 	{"P15", "type Shape=|Circle{radius:float}", "adt Shape=Circle{radius:float}"},
@@ -357,8 +358,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 130 {
-		t.Fatalf("have %d cases, want 130", len(productionCases))
+	if len(productionCases) != 131 {
+		t.Fatalf("have %d cases, want 131", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1408,6 +1409,16 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub alias "
 			}
 			parts = append(parts, prefix+d.Name+"("+strings.Join(d.Params, ",")+")="+types.PredicateString(d.Body, nil))
+		case *syntax.FactDecl:
+			prefix := "fact "
+			if d.Public {
+				prefix = "pub fact "
+			}
+			fact := prefix + d.Name + "(" + strings.Join(d.Params, ",") + ")"
+			if d.Body != nil {
+				fact += "=" + types.PredicateString(d.Body, nil)
+			}
+			parts = append(parts, fact)
 		case *syntax.RefinedDecl:
 			prefix := "refined "
 			if d.Public {

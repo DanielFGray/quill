@@ -283,7 +283,7 @@ Two consequences, and both shrink the grammar instead of growing it:
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
-                    | RecDecl | BoundedDecl | TestDecl | RejectsDecl
+                    | FactDecl | RecDecl | BoundedDecl | TestDecl | RejectsDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] [ "opaque"~ ] "type" UpperName [ TypeParams ] "="
@@ -307,6 +307,8 @@ P14f ImplementMethod ::= LowerName "=" Expr
 P14g ProtocolMethods ::= "{" [ ProtocolMethod { "," ProtocolMethod } [ "," ] ] "}"
 P14h ProtocolMethod ::= LowerName Annotation
 P14i AliasDecl     ::= [ "pub" ] "alias" UpperName [ TypeParams ] "=" Type
+P14m FactDecl      ::= [ "pub" ] "fact"~ LowerName "(" [ LowerName { "," LowerName } [ "," ] ] ")"
+                    [ "=" Expr ]
 P15  Constructor   ::= UpperName [ BracedFields ]
 P16  ErrorDecl     ::= [ "pub" ] "error" UpperName BracedFields
 P17  ValueDecl     ::= [ "pub" ] LowerName [ Annotation ] "=" Expr
@@ -348,6 +350,13 @@ opaque type Viewer = { … }` exports the type; another module that imports `Vie
 names the type and passes its values, and the checker refuses a constructor use, a
 field access and a pattern of the type there (design.md#opaque-types). A type that is
 not `pub` is private to its module, opaque or not.
+
+**`fact`** (P14m) names a predicate over value parameters. `fact canSee(who, post) = P`
+has a body: any module that imports it proves it by ordinary checking, and the checker
+expands it as it expands a predicate alias. `fact isOwnerOf(who, org)` has no body: it is
+an uninterpreted predicate that only its declaring module introduces. Both are checker
+names and emit nothing, `fact` is a word only before a name and `(`, and `pub fact`
+exports it (design.md#module-facts-two-kinds).
 
 ### Modules: import brings names, and brings a row
 

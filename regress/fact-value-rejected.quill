@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: fact-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: isOwnerOf is a fact: name it in requires
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact has no run-time value: a bodiless one cannot be tested, so it is not callable.
+import "fact-lib.quill" { isOwnerOf }
+
+asValue = (who, org) -> isOwnerOf(who, org)
+main = ok(())

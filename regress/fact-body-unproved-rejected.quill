@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: fact-body-unproved-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: send requires canSee(reader, post), which is not known here
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact with a body is still a demand: with no test of the post, canSee is not known.
+import "fact-lib.quill" { Post, canSee }
+
+service email : { send: (to: int, post: Post) -> unit requires canSee(to, post) }
+
+notify : (reader: int, post: Post) -> Effect<{ email: { send: (to: int, post: Post) -> unit requires canSee(to, post) } | r }, never, unit>
+notify = (reader, post) -> email.send(reader, post)
+main = ok(())

@@ -77,6 +77,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		checked:           options.Checked,
 		checkInt:          options.CheckInt,
 		refinements:       program.Refinements,
+		bodilessFacts:     program.BodilessFacts,
 		signatures:        sourceSignatures,
 		importedFrom:      importedFrom(program),
 		renamedTop:        renamedTop,
@@ -100,6 +101,8 @@ type emitter struct {
 	// refinements maps each refined type this module can name to its declaring
 	// module and predicate text (checker.Program.Refinements).
 	refinements map[string]checker.Refinement
+	// bodilessFacts names the facts a checked build cannot test (checker.Program.BodilessFacts).
+	bodilessFacts map[checker.FactKey]bool
 	// signatures maps each top-level name the module declares or imports to its
 	// type. A requires clause in a checked build calls only the pure functions
 	// among them.

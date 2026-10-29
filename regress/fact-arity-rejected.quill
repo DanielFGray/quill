@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-arity-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing argument 2
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact with a body used with the wrong number of arguments is refused.
+import "fact-lib.quill" { canSee }
+
+check : (who: int) -> Effect<r, never, Proof<canSee(who)>>
+check = who -> ok(proof)
+main = ok(())

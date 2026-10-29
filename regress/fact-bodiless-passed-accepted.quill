@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: fact-bodiless-passed-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#module-facts-two-kinds. A module that did not declare a bodiless fact names it in a requires and passes it along; it never introduces it.
+import "fact-lib.quill" { isOwnerOf }
+
+inner : (who: int, org: int) -> int requires isOwnerOf(who, org)
+inner = (who, org) -> who + org
+
+outer : (who: int, org: int) -> int requires isOwnerOf(who, org)
+outer = (who, org) -> inner(who, org)
+
+main = ok(())

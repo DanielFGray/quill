@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-body-narrowed-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#module-facts-two-kinds. Another module proves a fact with a body by ordinary narrowing: a Public post meets canSee.
+import "fact-lib.quill" { Post, Public, canSee }
+
+service email : { send: (to: int, post: Post) -> unit requires canSee(to, post) }
+
+notify : (reader: int, post: Post) -> Effect<{ email: { send: (to: int, post: Post) -> unit requires canSee(to, post) } | r }, never, unit>
+notify = (reader, post) -> if post.privacy == Public then email.send(reader, post) else ok(())
+main = ok(())

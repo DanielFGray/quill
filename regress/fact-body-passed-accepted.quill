@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: fact-body-passed-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#module-facts-two-kinds. The body of an imported fact names fact-lib's own isOwnerOf, so a caller that holds fact-lib's isOwnerOf through its requires meets the demand of admin.
+import "fact-lib.quill" { adminOnly, isOwnerOf }
+
+relay : (who: int, org: int) -> int requires isOwnerOf(who, org)
+relay = (who, org) -> adminOnly(who, org)
+
+main = ok(())

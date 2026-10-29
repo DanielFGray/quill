@@ -387,7 +387,7 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 	switch a := left.(type) {
 	case *syntax.Name:
 		b, ok := right.(*syntax.Name)
-		return ok && a.Text == b.Text && bindings[a] == bindings[b]
+		return ok && a.Text == b.Text && a.Module == b.Module && bindings[a] == bindings[b]
 	case *syntax.Literal:
 		b, ok := right.(*syntax.Literal)
 		return ok && a.Kind == b.Kind && a.Value == b.Value

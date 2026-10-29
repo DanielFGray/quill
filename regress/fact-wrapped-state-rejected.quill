@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: fact-wrapped-state-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cannot state isOwnerOf in its result: isOwnerOf has no body, so only fact-lib introduces it
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact with a body that names a bodiless fact is no way around the owner rule: stating admin in a service result would let a host introduce fact-lib's isOwnerOf unchecked.
+import "fact-lib.quill" { admin }
+
+service orgs : { isAdmin: (who: int, org: int) -> bool where b -> b => admin(who, org) }
+
+main = ok(())

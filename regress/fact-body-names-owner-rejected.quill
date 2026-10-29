@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: fact-body-names-owner-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: adminOnly requires admin(who, org)
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. The body of an imported fact names the fact of its own module. This module's isOwnerOf has the same name and does not satisfy the demand.
+import "fact-lib.quill" { adminOnly }
+
+fact isOwnerOf(who, org)
+
+service local : { isOwner: (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org) }
+
+caller = (who, org) -> do {
+  checked <- local.isOwner(who, org),
+  if checked then ok(adminOnly(who, org)) else ok(0)
+}
+main = ok(())

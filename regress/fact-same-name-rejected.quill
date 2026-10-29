@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: fact-same-name-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: guarded requires isOwnerOf(who, org)
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts-two-kinds. A fact is identified by its declaring module and its name. This module's own isOwnerOf does not satisfy the isOwnerOf that fact-lib declares and guarded demands.
+import "fact-lib.quill" { guarded }
+
+fact isOwnerOf(who, org)
+
+service local : { isOwner: (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org) }
+
+caller = (who, org) -> do {
+  checked <- local.isOwner(who, org),
+  if checked then ok(guarded(who, org)) else ok(0)
+}
+main = ok(())

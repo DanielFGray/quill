@@ -108,6 +108,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 	if start.Kind == LowerName && start.Text == opaqueKeyword && p.peek(1).Kind == Type {
 		return p.readOpaqueTypeDecl(public, pubTok)
 	}
+	if start.Kind == LowerName && start.Text == factKeyword && p.peek(1).Kind == LowerName && p.peek(2).Kind == LParen {
+		return p.readFactDecl(public, pubTok)
+	}
 	switch start.Kind {
 	case Import:
 		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
@@ -310,6 +313,10 @@ const deriveKeyword = "derive"
 // opaqueKeyword is the word P14 reads before `type`. It is a LowerName everywhere else, and a
 // `type` after it is what makes it a modifier, so a value may still be named `opaque`.
 const opaqueKeyword = "opaque"
+
+// factKeyword is the word P14m reads before a fact name. A name and a `(` after it are what make
+// it a declaration, so a value may still be named `fact`.
+const factKeyword = "fact"
 
 const (
 	foreignKeyword  = "foreign"
@@ -1049,6 +1056,45 @@ func (p *parser) readPredicateAliasDecl(public bool, pubTok, start Token) (Decl,
 	if _, err = p.expect(Assign, "P14i PredicateAlias"); err != nil {
 		return nil, err
 	}
+	predicate, err := p.readPredicateBody("P14i PredicateAlias", "an alias body must be a predicate")
+	if err != nil {
+		return nil, err
+	}
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &PredicateAliasDecl{Span: span, Public: public, Name: name.Text, Params: params, Body: predicate}, nil
+}
+
+// readFactDecl reads P14m: `fact canSee(who, post) = P` or the bodiless `fact
+// isOwnerOf(who, org)`.
+func (p *parser) readFactDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(LowerName, "P14m FactDecl")
+	if err != nil {
+		return nil, err
+	}
+	params, err := p.readPredicateParams()
+	if err != nil {
+		return nil, err
+	}
+	var body types.PredicateExpr
+	if p.match(Assign) {
+		if body, err = p.readPredicateBody("P14m FactDecl", "a fact body must be a predicate"); err != nil {
+			return nil, err
+		}
+	}
+	span := p.span(start)
+	if public {
+		span.Start = pubTok.Span.Start
+	}
+	return &FactDecl{Span: span, Public: public, Name: name.Text, Params: params, Body: body}, nil
+}
+
+// readPredicateBody reads the expression after `=` in an alias or fact and takes it as a
+// predicate.
+func (p *parser) readPredicateBody(production, message string) (types.PredicateExpr, *Diagnostic) {
 	body, err := p.readExpr()
 	if err != nil {
 		return nil, err
@@ -1056,15 +1102,11 @@ func (p *parser) readPredicateAliasDecl(public bool, pubTok, start Token) (Decl,
 	predicate, ok := PredicateFromExpr(body)
 	if !ok {
 		if operator, found := p.tokenInSpan(DotDot, body.Info().Span); found {
-			return nil, p.failAt(operator, "P14i PredicateAlias", "an alias body must be a predicate")
+			return nil, p.failAt(operator, production, message)
 		}
-		return nil, p.fail("P14i PredicateAlias", "an alias body must be a predicate")
+		return nil, p.fail(production, message)
 	}
-	span := p.span(start)
-	if public {
-		span.Start = pubTok.Span.Start
-	}
-	return &PredicateAliasDecl{Span: span, Public: public, Name: name.Text, Params: params, Body: predicate}, nil
+	return predicate, nil
 }
 
 // readPredicateParams reads `(user, path)` after a predicate alias name: a list of

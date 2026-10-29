@@ -1216,7 +1216,7 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 
 ### Opaque types, module-owned facts and assume
 
-**Authorised 2026-10-28 (ts-513d24); `opaque type` is built, the rest is not.** The build slices are filed in order:
+**Authorised 2026-10-28 (ts-513d24); `opaque type` and `fact` are built, `assume` and the label shorthand are not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
 program is `program/posts` (`schema.quill` and `posts.quill`), which does not parse
@@ -1258,6 +1258,33 @@ one.
    [gdp-fact-lifetime](research/gdp-fact-lifetime.md)). A database library uses it to
    create facts on rows it fetched with a rule in the `WHERE` clause, while schema
    introspection, policy translation and query building stay out of the core.
+   - **Grammar.** `[pub] fact Name(params) [= predicate]`. `fact` is a word only before a
+     name and `(`. The parameters are untyped names the predicate reads, as in a
+     [predicate alias](#predicate-aliases).
+   - **With a body** a fact is a predicate alias that `pub` exports: an importing module
+     expands it where a demand or a known fact names it, so narrowing proves it with no
+     new rule. The expansion compares constructors by name, so a proof by narrowing imports the
+     constructors it narrows on.
+   - **Bodiless** a fact is an uninterpreted predicate: an atom the checker compares by
+     name and argument identity and never expands.
+   - **As a value.** A fact named outside `requires`, a result refinement and a `Proof` is
+     refused, because it has no run-time value. The call form `canSee(reader, post)` in an
+     `if` is not built.
+   - **Owner.** A claim to establish a bodiless fact in a module that does not declare it
+     (a `Proof`, a result refinement whose body proves nothing, or a service or foreign
+     declaration that states the fact in a result) reports "only the owner introduces it".
+     A service or foreign declaration outside the owner may name the fact in a `requires`,
+     which only demands it. `assume` is the owner's one other source.
+   - **Identity.** A fact is its declaring module and its name. Two modules may each declare
+     `isOwnerOf`; a `requires` of one is not met by the other. Each type the checker
+     elaborates tags the fact names in its refinements and `requires` with the declaring
+     module, and the decider compares that tag with the name. A fact body is tagged in its
+     own module before export, an owner check on a service or foreign result looks through
+     body facts to the bodiless facts under them, and a checked build keys the facts it
+     cannot test by module and name.
+   - **Checked run.** `quill build -checked` tests the body of a fact where a `requires`
+     names it and leaves untested each top-level conjunct that names a bodiless fact
+     ([`assume`](#assume) states the limit).
 3. <a id="assume"></a>**`assume`.** `assume` states a fact the checker cannot prove.
    - **Where it is legal.** `assume` of a fact F is legal only in F's owning module, in
      a declaration (`assume postgresStores : …`) or in an expression
@@ -1276,7 +1303,7 @@ one.
      is a stated limit: for it the list is the whole audit.
 4. <a id="any-implementation-valid"></a>**Any implementation that satisfies a service's
    surface is valid.** A service whose surface states a fact needs no owning module for
-   its layers. A fake cannot forge the fact, because its body must produce the refined
+   its layers. A bodiless fact is the exception: only its declaring module may state it in a service result ([item 2, Owner](#module-facts-two-kinds)). A fake cannot forge the fact, because its body must produce the refined
    result by a source in [item 12](#no-forged-facts). Three probes against the checker
    record that a fake cannot reach a fact through a type variable either: (a) a layer
    typed `unit -> int` is refused for a service member `unit -> int where n -> n > 0`

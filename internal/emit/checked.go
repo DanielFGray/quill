@@ -49,8 +49,12 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	for i, name := range precondition.Params {
 		names[name] = params[i]
 	}
-	clause := types.PredicateString(precondition.Predicate, nil)
-	text, prec := e.predicateJS(bind.Requires, names, bind.Name)
+	tested := e.testableConjuncts(bind.Requires)
+	if len(tested) == 0 {
+		return checks
+	}
+	clause := types.PredicateString(conjoin(tested), nil)
+	text, prec := e.predicateJS(conjoin(tested), names, bind.Name)
 	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
 	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
 }
@@ -295,4 +299,52 @@ var checkedOperators = map[string]checkedOperator{
 // caller matches on (design.md#checked-run).
 func violation(condition, message, arguments string) string {
 	return "if (" + condition + ") throw Object.assign(new Error(" + message + " + " + arguments + "), { name: \"RefinementViolation\" });"
+}
+
+// testableConjuncts is the top-level conjuncts of a requires clause that a checked build
+// can test. A conjunct naming a bodiless fact is left out: no body decides it at run time,
+// so the checker's proof and the module's obligation list are the whole audit
+// (design.md#assume).
+func (e *emitter) testableConjuncts(clause types.PredicateExpr) []types.PredicateExpr {
+	var tested []types.PredicateExpr
+	for _, conjunct := range splitConjuncts(clause) {
+		if !e.namesBodilessFact(conjunct) {
+			tested = append(tested, conjunct)
+		}
+	}
+	return tested
+}
+
+func (e *emitter) namesBodilessFact(pred types.PredicateExpr) bool {
+	switch p := pred.(type) {
+	case types.PredCall:
+		if name, ok := p.Function.(types.PredName); ok && e.bodilessFacts[checker.FactKey{Module: name.Module, Name: name.Name}] {
+			return true
+		}
+		for _, argument := range p.Arguments {
+			if e.namesBodilessFact(argument) {
+				return true
+			}
+		}
+	case types.PredBinary:
+		return e.namesBodilessFact(p.Left) || e.namesBodilessFact(p.Right)
+	case types.PredUnary:
+		return e.namesBodilessFact(p.Operand)
+	}
+	return false
+}
+
+func splitConjuncts(pred types.PredicateExpr) []types.PredicateExpr {
+	if binary, ok := pred.(types.PredBinary); ok && binary.Op == "and" {
+		return append(splitConjuncts(binary.Left), splitConjuncts(binary.Right)...)
+	}
+	return []types.PredicateExpr{pred}
+}
+
+func conjoin(parts []types.PredicateExpr) types.PredicateExpr {
+	joined := parts[0]
+	for _, part := range parts[1:] {
+		joined = types.PredBinary{Op: "and", Left: joined, Right: part}
+	}
+	return joined
 }
