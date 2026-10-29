@@ -20,7 +20,7 @@ import "./schema.quill" {
   session, postStore, orgStore,
   signedIn, signedInAs, postgresStores, memoryStores
 }
-import "quill/sql" { eq, all, postgres }
+import "./sql.quill" { eq, all, postgres }
 
 error Denied { action: string }
 error PostNotFound { id: PostId }
@@ -116,14 +116,14 @@ main = provide { postgresStores, sql: postgres("postgres://localhost/app") } in 
 -- Tests. Every service is in memory, so these are deterministic and need no
 -- database (design.md#determinism-by-type).
 
-ana = { id: UserId { value: "ana" }, username: "ana", role: Member, isVerified: true }
-bo = { id: UserId { value: "bo" }, username: "bo", role: Member, isVerified: true }
+ana = { id: UserIdOf { value: "ana" }, username: "ana", role: Member, isVerified: true }
+bo = { id: UserIdOf { value: "bo" }, username: "bo", role: Member, isVerified: true }
 
 fixture : Fixture = {
   users: [ana, bo],
   posts: [
-    { id: PostId { value: 1 }, author: Some { value: ana.id }, body: "hello", privacy: Public },
-    { id: PostId { value: 2 }, author: Some { value: ana.id }, body: "notes", privacy: Private }
+    { id: PostIdOf { value: 1 }, author: Some { value: ana.id }, body: "hello", privacy: Public },
+    { id: PostIdOf { value: 2 }, author: Some { value: ana.id }, body: "notes", privacy: Private }
   ],
   memberships: []
 }
@@ -145,21 +145,21 @@ recording = () -> {
 test "a private post is hidden from other members" = {
   out <- recording();
   provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in listPosts(None);
-  expect(Array.map(Ref.get(out.replies), rows -> Array.map(rows, p -> p.id)) == [[PostId { value: 1 }]])
+  expect(Array.map(Ref.get(out.replies), rows -> Array.map(rows, p -> p.id)) == [[PostIdOf { value: 1 }]])
 }
 
 test "editing another member's post is not found" = {
   out <- recording();
   result <- provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in
-    match editPost(PostId { value: 1 }, { body: "mine now", privacy: Public }) {
+    match editPost(PostIdOf { value: 1 }, { body: "mine now", privacy: Public }) {
       PostNotFound { id: missing } -> ok(missing)
     };
-  expect(result == PostId { value: 1 })
+  expect(result == PostIdOf { value: 1 })
 }
 
 test "a reader who lost access gets no email" = {
   out <- recording();
-  provide { stores: memoryStores(fixture), fakes: out.layer } in notifyCommenters(PostId { value: 2 }, ana.id);
+  provide { stores: memoryStores(fixture), fakes: out.layer } in notifyCommenters(PostIdOf { value: 2 }, ana.id);
   expect(Ref.get(out.sent) == [])
 }
 

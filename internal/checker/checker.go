@@ -4594,7 +4594,7 @@ func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBindi
 // result is a let that binds the overlay once and an Update that reads each field from it.
 func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
 	overlay := c.infer(n.Overlay, local, nil)
-	overlayType := c.u.Resolve(overlay.Info().Type)
+	overlayType := c.u.Resolve(c.expandAliases(c.u.Resolve(overlay.Info().Type)))
 	entries := coreRecordEntries(overlayType)
 	if len(entries) == 0 {
 		c.report(n.Overlay.Info().Span, "record update", "record update: the second spread must be a record with fields", nil, nil)

@@ -1,0 +1,48 @@
+-- showcase: blocked
+-- A stand-in for the userland library quill/sql, which does not exist yet: a
+-- query builder, the sql service and a Postgres layer. This module holds only
+-- the surface program/posts uses, and answers every statement from memory, so
+-- schema.quill and posts.quill check and test with no database.
+--
+-- A column carries a reader because nothing here can look a field up by its
+-- name; the real library sends the name to Postgres instead.
+
+import "quill/prelude"
+
+pub error SqlError { message: string }
+
+pub type Column<row, value> = ColumnOf { name: string, read: row -> value }
+pub type Where<row> = WhereOf { test: row -> bool }
+
+pub column : (string, row -> value) -> Column<row, value>
+column = (name, read) -> ColumnOf { name: name, read: read }
+
+pub eq : (Column<row, value>, value) -> Where<row>
+eq = (col, expected) -> WhereOf { test: row -> col.read(row) == expected }
+
+pub all : Where<row>
+all = WhereOf { test: row -> true }
+
+pub matches : (Where<row>, row) -> bool
+matches = (filter, row) -> filter.test(row)
+
+-- Every statement the Postgres layers in schema.quill send. `table` and
+-- `procedure` name the SQL object; the stand-in ignores them.
+pub service sql : {
+  call: (string, string, input) -> output,
+  callAsOwner: (string, input) -> output,
+  select: (string, string, Where<row>) -> Array<row>,
+  insert: (string, string, values) -> row,
+  update: (string, string, Where<row>, values) -> int,
+  delete: (string, string, Where<row>) -> int
+}
+
+pub postgres : string -> Effect<{}, never, { sql }>
+postgres = url -> ok({ sql: {
+  call: (session, procedure, input) -> unreachable,
+  callAsOwner: (procedure, input) -> unreachable,
+  select: (session, table, filter) -> [],
+  insert: (session, table, values) -> unreachable,
+  update: (session, table, filter, values) -> 0,
+  delete: (session, table, filter) -> 0
+} })

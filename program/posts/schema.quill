@@ -22,20 +22,20 @@
 
 import "quill/prelude"
 
-import "quill/sql" { Where, SqlError, column, matches }
+import "./sql.quill" { Where, SqlError, Column, column, matches, sql }
 
 -- Ids. One constructor each, so a PostId is never passed where a UserId is
 -- wanted. Tests build them, so they are not opaque.
-type UserId = UserId { value: string }
-type PostId = PostId { value: int }
-type OrgId = OrgId { value: string }
+type UserId = UserIdOf { value: string }
+type PostId = PostIdOf { value: int }
+type OrgId = OrgIdOf { value: string }
 
 -- users.role: check (role in ('user', 'admin'))
 type Role = Member | Admin
 -- enum app_public.privacy
 type Privacy = Private | Secret | Public
 -- posts.body: check (length(body) between 1 and 1500)
-type Body = string where s -> length(s) >= 1 and length(s) <= 1500
+type Body = string where s -> String.length(s) >= 1 and String.length(s) <= 1500
 
 -- Tables. A nullable column is an Option.
 type User = { id: UserId, username: string, role: Role, isVerified: bool }
@@ -67,7 +67,8 @@ fact canEdit(who, post) = post.author == Some { value: who.id }
 -- this module's fake of it) decides it.
 fact isOwnerOf(who, org)
 
-pub posts = { id: column("id"), author: column("user_id"), privacy: column("privacy") }
+pub posts : { id: Column<Post, PostId>, author: Column<Post, Option<UserId>>, privacy: Column<Post, Privacy> }
+pub posts = { id: column("id", p -> p.id), author: column("user_id", p -> p.author), privacy: column("privacy", p -> p.privacy) }
 
 -- ---------------------------------------------------------------------------
 -- Services. Application code depends on these surfaces, never on a
@@ -151,7 +152,7 @@ memoryStores = fixture -> {
     postStore: {
       select: visible,
       insert: (viewer, values) -> {
-        let post = { ...values, id: PostId { value: Ref.get(nextId) }, author: Some { value: viewer.id } };
+        let post = { ...values, id: PostIdOf { value: Ref.get(nextId) }, author: Some { value: viewer.id } };
         Ref.set(nextId, Ref.get(nextId) + 1);
         Ref.set(rows, [...Ref.get(rows), post]);
         post

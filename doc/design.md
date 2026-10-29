@@ -1222,8 +1222,9 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 **Authorised 2026-10-28 (ts-513d24); `opaque type`, `fact` and `assume` are built, the label shorthand is not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
-program is `program/posts` (`schema.quill` and `posts.quill`), which checks end to end
-once the label shorthand and the second record spread are built. The threat model is mistakes in the application's own code, not
+program is `program/posts` (`schema.quill` and `posts.quill`), which parses end to end
+and does not yet check: the label shorthand and the second record spread are built, and the remaining
+gaps are in `program/posts/DEFECTS.md` (P8 to P13), each a prog task. The threat model is mistakes in the application's own code, not
 untrusted code, so a test constructor such as `signedInAs` may stay beside the production
 one.
 
