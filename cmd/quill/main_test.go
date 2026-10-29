@@ -53,10 +53,13 @@ func TestCoreDiagnosticUsesItsEditedSourceInTextAndJSON(t *testing.T) {
 	if err := writeCheck(checked, true, &jsonOut, &jsonErr); err != nil {
 		t.Fatal(err)
 	}
-	var jsonDiagnostics []inspect.Diagnostic
-	if err := json.Unmarshal(jsonOut.Bytes(), &jsonDiagnostics); err != nil {
+	var report struct {
+		Diagnostics []inspect.Diagnostic `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(jsonOut.Bytes(), &report); err != nil {
 		t.Fatalf("invalid JSON diagnostics: %v\n%s", err, jsonOut.String())
 	}
+	jsonDiagnostics := report.Diagnostics
 	if len(jsonDiagnostics) != 1 || jsonDiagnostics[0].File != syntax.CoreFileName || !strings.Contains(jsonDiagnostics[0].Text, "name: string, name: string, message:") {
 		t.Fatalf("JSON diagnostics = %+v, want one diagnostic in %s", jsonDiagnostics, syntax.CoreFileName)
 	}

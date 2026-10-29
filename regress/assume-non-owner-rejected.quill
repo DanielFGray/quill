@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: assume-non-owner-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: assume of isOwnerOf is legal only in the module that owns it. fact-lib declares it.
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. A module other than the owner cannot assume a fact, on a declaration of its own.
+import "fact-lib.quill" { isOwnerOf }
+
+assume isOwner : (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org)
+isOwner = (who, org) -> true
+
+main = ok(())

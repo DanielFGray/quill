@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: assume-foreign-other-module-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: assume of isOwnerOf is legal only in the module that owns it. fact-lib declares it.
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. A foreign declaration may assume a fact its own module owns, and no other.
+import "fact-lib.quill" { isOwnerOf }
+
+import foreign js "./foreign-fixture.mjs" {
+  assume isOwner : (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org)
+}
+
+main = ok(())

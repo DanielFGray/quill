@@ -83,6 +83,9 @@ type TypeSig struct {
 	Name        string
 	Type        types.Type
 	Constraints []ProtocolConstraint
+	// Assume marks `assume name : Type`: the module states the result facts of Type that
+	// the body does not prove (design.md#assume).
+	Assume bool
 }
 type ServiceDecl struct {
 	Span    Span
@@ -223,6 +226,9 @@ type ForeignMember struct {
 	Params []types.Param
 	Type   types.Type
 	JSName string
+	// Assume marks `assume name : Type` in a foreign block: the module states the facts of
+	// the result, because the host cannot be checked (design.md#assume).
+	Assume bool
 }
 
 // TypeDecl is P14 and may declare type parameters (design.md#type-parameters). Params holds them in

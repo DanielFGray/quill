@@ -94,6 +94,9 @@ type SourceFile struct {
 type Result struct {
 	Files       []FileResult `json:"files"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
+	// Obligations lists every result fact a module states by `assume`, in file order
+	// (design.md#assume).
+	Obligations []Obligation `json:"obligations,omitempty"`
 }
 
 // FileResult is everything known about one module.
@@ -217,6 +220,9 @@ func compile(in Input) Result {
 		spans := declarationSpans(file)
 		fr.Checked = checkedTree(file, program, spans)
 		fr.Bindings = bindingsOf(program, spans)
+		for _, o := range program.Obligations {
+			result.Obligations = append(result.Obligations, Obligation{File: file.Name, Binding: o.Binding, Member: o.Member, Fact: o.Fact, Span: spanOf(o.Span)})
+		}
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		if len(diags) == 0 {

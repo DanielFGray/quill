@@ -179,6 +179,10 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		}
 		return p.readValueDecl(false, pubTok)
 	case LowerName:
+		if p.startsAssumedSignature() {
+			p.pos++
+			return p.readAssumedSignature(public, pubTok)
+		}
 		if isKeywordHead(start, testKeyword, p.peek(1)) {
 			if public {
 				return nil, p.fail("P17e TestDecl", "test cannot be marked pub")
@@ -318,6 +322,11 @@ const opaqueKeyword = "opaque"
 // it a declaration, so a value may still be named `fact`.
 const factKeyword = "fact"
 
+// assumeKeyword is the word P17h and P19l read before a signature. A name and a `:` after it
+// are what make it a modifier, so a value may still be named `assume`, and `assume(value, P)`
+// stays a call the checker reads (design.md#assume).
+const assumeKeyword = "assume"
+
 const (
 	foreignKeyword  = "foreign"
 	globalKeyword   = "global"
@@ -380,6 +389,12 @@ func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
 	if start.Kind == Type {
 		return p.readForeignTypeMember()
 	}
+	// P19l: `assume` before a member states the facts of its result without proof. A member
+	// may still be named assume: `assume :` has no name after it.
+	assumed := start.Text == assumeKeyword && p.peek(1).Kind != Colon
+	if assumed {
+		p.pos++
+	}
 	kind := p.foreignValueKind()
 	if kind != ForeignValue {
 		p.pos++
@@ -405,6 +420,7 @@ func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
 		}
 		member.JSName = escapes.Replace(alias.Text[1 : len(alias.Text)-1])
 	}
+	member.Assume = assumed
 	member.Span = p.span(start)
 	return member, nil
 }
@@ -445,6 +461,27 @@ func (p *parser) foreignValueKind() ForeignKind {
 		return ForeignEffect
 	}
 	return ForeignValue
+}
+
+// startsAssumedSignature reports whether the next tokens are `assume name :`.
+func (p *parser) startsAssumedSignature() bool {
+	word, name, colon := p.token(), p.peek(1), p.peek(2)
+	return word.Text == assumeKeyword && name.Kind == LowerName && colon.Kind == Colon
+}
+
+// P17h AssumedSignature. `assume name : Type` is a signature whose result facts the module
+// states without proof; the binding follows as an ordinary value declaration.
+func (p *parser) readAssumedSignature(public bool, pubTok Token) (Decl, *Diagnostic) {
+	decl, err := p.readValueDecl(public, pubTok)
+	if err != nil {
+		return nil, err
+	}
+	signature, ok := decl.(*TypeSig)
+	if !ok {
+		return nil, p.fail("P17h AssumedSignature", "assume stands before a signature, `assume name : Type`, and the value follows on its own line")
+	}
+	signature.Assume = true
+	return signature, nil
 }
 
 // P17 and P17b: a name, an optional annotation, an equals sign and a body. The

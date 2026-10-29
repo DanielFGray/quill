@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: assume-callee-demand-forged-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: an inline refinement does not unify with int
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. An assume states the declared result only where the body returns it. A refinement a call inside the body demands of its argument is not stated, even when it prints like a declared one.
+fact canEdit(who, post) = post == who
+
+keep : (r: { v: int where p -> canEdit(1, p) }) -> { v: int where p -> canEdit(1, p) }
+keep = r -> r
+
+assume f : { a: int, b: { v: int where p -> canEdit(1, p) } }
+f = { a: 0, b: keep({ v: 9 }) }
+
+main = ok(())

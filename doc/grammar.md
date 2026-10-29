@@ -316,6 +316,7 @@ P17a TypeSig       ::= [ "pub" ] LowerName Annotation
 P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
 P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
 P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Expr
+P17h AssumedSignature ::= [ "pub" ] "assume"~ LowerName Annotation
 P17e TestDecl      ::= "test"~ StringLit "=" Expr
 P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
 P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
@@ -334,7 +335,8 @@ P19d ForeignDecl   ::= [ "pub" ] "import" "foreign" ForeignHost ForeignTarget
                     "{" [ ForeignMember { "," ForeignMember } [ "," ] ] "}"
 P19e ForeignHost   ::= LowerName
 P19f ForeignTarget ::= StringLit | "global"
-P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember
+P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember | AssumedMember
+P19l AssumedMember ::= "assume"~ ForeignValueMember
 P19h ForeignValueMember ::= [ ForeignKind ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 P19i ForeignKind   ::= "method" | "property" | "effect" | "default"
 P19j ForeignAlias  ::= "as" StringLit
@@ -357,6 +359,13 @@ expands it as it expands a predicate alias. `fact isOwnerOf(who, org)` has no bo
 an uninterpreted predicate that only its declaring module introduces. Both are checker
 names and emit nothing, `fact` is a word only before a name and `(`, and `pub fact`
 exports it (design.md#module-facts-two-kinds).
+
+**`assume`** (P17h, P19l) is a word before a signature, `assume postgresStores : T`, or
+before a foreign member, and the value follows as an ordinary declaration. It states the
+result facts of `T` that the body does not prove, in the module that owns each fact
+(design.md#assume). It is a LowerName elsewhere: a name and a `:` after it make it the
+modifier, so a value may still be named `assume`. `assume(value, P)` is an ordinary call
+whose callee the checker reads when no declaration named `assume` is in scope.
 
 ### Modules: import brings names, and brings a row
 

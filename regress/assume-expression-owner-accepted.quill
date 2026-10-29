@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: assume-expression-owner-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. In the module that owns the fact, assume(value, P) gives the value the fact P and lists one obligation.
+fact isOwnerOf(who, org)
+
+owned : (who: int, org: int) -> int
+owned = (who, org) -> assume(org, isOwnerOf(who, org))
+
+main = ok(())

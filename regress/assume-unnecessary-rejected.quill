@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: assume-unnecessary-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: assume plain is unnecessary: the checker proves every result fact its type states
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. An assume whose result facts the checker proves on its own is refused, so the listing holds only what the checker took on trust.
+fact positive(n) = n > 0
+
+assume plain : (n: int) -> int where r -> r > 0
+plain = n -> 1
+
+main = ok(())

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: assume-fake-layer-type-variable-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: not known here
+-- feature: service-declarations
+-- role: must-reject
+-- note: design.md#any-implementation-valid probe (c). A member declared with a type variable has its result chosen by the caller, so it carries no fact and a later requires reports it.
+service source : { get: unit -> a }
+positive : (n: int) -> int requires n > 0
+positive = n -> n
+main = do {
+  n <- source.get(()),
+  ok(positive(n))
+}

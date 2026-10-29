@@ -1219,11 +1219,11 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 
 ### Opaque types, module-owned facts and assume
 
-**Authorised 2026-10-28 (ts-513d24); `opaque type` and `fact` are built, `assume` and the label shorthand are not.** The build slices are filed in order:
+**Authorised 2026-10-28 (ts-513d24); `opaque type`, `fact` and `assume` are built, the label shorthand is not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
 program is `program/posts` (`schema.quill` and `posts.quill`), which does not parse
-until they land. The threat model is mistakes in the application's own code, not
+until the label shorthand and a second record spread land. The threat model is mistakes in the application's own code, not
 untrusted code, so a test constructor such as `signedInAs` may stay beside the production
 one.
 
@@ -1292,15 +1292,26 @@ one.
    - **Where it is legal.** `assume` of a fact F is legal only in F's owning module, in
      a declaration (`assume postgresStores : …`) or in an expression
      (`assume(value, P)`) alike. In any other module a foreign declaration may assume
-     only a plain refinement of its own result, or a fact its own module owns.
+     only a plain refinement of its own result, or a fact its own module owns. A foreign
+     member is written `assume name : Type` inside the block, and the member counts as one
+     obligation. A check atom, such as an alias over a service's check, is no fact of the
+     module, so `assume` of it is refused. The expression `assume(value, P)` gives the
+     value the fact P (a bool value states P only when true).
    - **What it accepts.** It accepts only the result facts the checker cannot prove, and
-     it reports which. The in-memory layer proves `canSee` by filtering, because the fact
-     has a body, and assumes only `isOwnerOf`.
+     it reports which: the declared type is checked against the body once, and a result
+     refinement the body does not carry is taken as stated and listed. An `assume` with
+     nothing to state is refused as unnecessary. A refinement a call inside the body
+     demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. Today the body of a
+     layer proves no member fact, because the record argument of `ok(...)` is not given the
+     expected type and the checker cannot call a fact as a value to prove it by filtering;
+     so the in-memory layer lists `select` and `insert` as well as `isOwner`.
    - **The obligation list.** The compiler lists every unproved result obligation with its
      location, one per obligation and not per keyword: an `assume postgresStores` counts
-     once for each method of the layer whose result states a fact. `quill check` prints the
-     list. `program/posts` has four today (`SIGNATURES.md` there): three in the Postgres
-     layer (`select`, `insert`, `isOwner`) and `isOwner` in the memory layer.
+     once for each method of the layer whose result states a fact. A clean `quill check`
+     prints the list, one line per obligation with its location (`-json` prints one object, `{"diagnostics": [...], "obligations": [...]}`). `program/posts` is designed for four
+     (`SIGNATURES.md` there): three in the Postgres layer (`select`, `insert`, `isOwner`)
+     and `isOwner` in the memory layer. A layer of this shape lists all three members today, so
+     `program/posts` would list six, for the reason above.
    - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
      pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
      is a stated limit: for it the list is the whole audit.
@@ -1328,7 +1339,7 @@ reads an opaque type's owner.
 | Rule | Which wins | Where the losing text stood |
 |---|---|---|
 | [#no-forged-facts](#no-forged-facts) said a pure fact comes only from narrowing, the decider or a lemma | the module-owned fact and `assume` ([item 12](#no-forged-facts)) | item 12 before this change |
-| It also said a foreign member cannot return a refined value | `assume` on the result of a foreign declaration, for a plain refinement or a fact its module owns | item 12; `internal/checker/foreign.go` still rejects every refined foreign result until the `assume` slice lands |
+| It also said a foreign member cannot return a refined value | `assume` on the result of a foreign declaration, for a plain refinement or a fact its module owns | item 12; `internal/checker/foreign.go` rejected every refined foreign result before the `assume` slice, and now rejects one with no `assume` |
 | It also said a service member cannot state an effectful fact | a service's own check atom, with the unproved obligation on the layer | item 12; `program/facts/TARGET.md` diagnostic 5 |
 | The round-1 decision of ts-7ccee5, that foreign refined results enter only through a derived decoder | `assume` | the ts-7ccee5 log of 2026-10-11 |
 | "No constructors private to a module" in the sources paragraph of [refinement types](#no-forged-facts) | opaque types | that paragraph, now corrected |

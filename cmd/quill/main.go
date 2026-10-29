@@ -137,6 +137,7 @@ type entryCheck struct {
 	entry       string
 	files       []inspect.SourceFile
 	diagnostics []inspect.Diagnostic
+	obligations []inspect.Obligation
 }
 
 // check compiles each unique entry as its own program and returns every entry's
@@ -155,7 +156,7 @@ func checkWithConfig(entries []string, config checker.Config) ([]entryCheck, err
 			return nil, err
 		}
 		result := inspect.Compile(inspect.Input{Files: files, CheckerConfig: config})
-		results = append(results, entryCheck{entry: entry, files: files, diagnostics: result.Diagnostics})
+		results = append(results, entryCheck{entry: entry, files: files, diagnostics: result.Diagnostics, obligations: result.Obligations})
 	}
 	return results, nil
 }
@@ -169,23 +170,44 @@ func allDiagnostics(results []entryCheck) []inspect.Diagnostic {
 	return all
 }
 
-// writeCheck prints a check's diagnostics at the edge of the command: one JSON array
-// on stdout, or the text rendering on stderr. A clean check writes nothing.
+// writeCheck prints a check at the edge of the command. With -json, stdout is one object
+// holding the diagnostics and the obligations; otherwise diagnostics go to stderr as text and
+// the obligations of a clean check go to stdout. A clean check with no obligation writes
+// nothing.
 func writeCheck(results []entryCheck, jsonOutput bool, stdout, stderr io.Writer) error {
 	diagnostics := allDiagnostics(results)
-	if len(diagnostics) == 0 {
-		return nil
-	}
+	obligations := allObligations(results)
 	if jsonOutput {
-		data, err := json.Marshal(diagnostics)
+		if len(diagnostics) == 0 && len(obligations) == 0 {
+			return nil
+		}
+		report := struct {
+			Diagnostics []inspect.Diagnostic `json:"diagnostics"`
+			Obligations []inspect.Obligation `json:"obligations"`
+		}{Diagnostics: diagnostics, Obligations: obligations}
+		if report.Diagnostics == nil {
+			report.Diagnostics = []inspect.Diagnostic{}
+		}
+		if report.Obligations == nil {
+			report.Obligations = []inspect.Obligation{}
+		}
+		data, err := json.Marshal(report)
 		if err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(stdout, "%s\n", data)
 		return err
 	}
-	_, err := fmt.Fprintln(stderr, checkText(results))
-	return err
+	if len(diagnostics) > 0 {
+		_, err := fmt.Fprintln(stderr, checkText(results))
+		return err
+	}
+	for _, obligation := range obligations {
+		if _, err := fmt.Fprintln(stdout, obligation.Text()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkText renders the diagnostics as text, one block per rejected entry. With
@@ -245,4 +267,14 @@ func withImports(entry string) ([]inspect.SourceFile, error) {
 		files[i] = inspect.SourceFile{Name: module.Name, Source: module.Source}
 	}
 	return files, nil
+}
+
+// allObligations returns every entry's obligations, in entry order: each result fact a module
+// states by `assume` (design.md#assume).
+func allObligations(results []entryCheck) []inspect.Obligation {
+	var all []inspect.Obligation
+	for _, result := range results {
+		all = append(all, result.obligations...)
+	}
+	return all
 }

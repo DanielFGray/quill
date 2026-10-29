@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: assume-foreign-check-atom-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: assume of mayRead is legal only in the module that owns it.
+-- feature: proof-values
+-- role: must-reject
+-- note: design.md#assume. A foreign member may assume a fact its module owns, and no service check: a check atom beside an owned fact is still refused.
+service policy : { isPublic: (path: string) -> bool }
+
+fact owns(who)
+alias mayRead(path) = policy.isPublic(path)
+
+import foreign js global {
+  assume canRead : (path: string, who: int) -> bool where b -> b => owns(who) and mayRead(path) as "canRead"
+}

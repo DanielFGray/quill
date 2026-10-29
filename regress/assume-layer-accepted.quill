@@ -1,0 +1,28 @@
+-- quill-regress
+-- id: assume-layer-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. A layer states the result facts its body cannot prove, in the module that owns each fact. The listing has one entry per member whose result states a fact.
+type Privacy = Public | Private
+type Pst = MkPst { owner: int, privacy: Privacy }
+type Og = MkOg { id: int }
+fact canSee(who, post) = post.privacy == Public or post.owner == who
+fact canEdit(who, post) = post.owner == who
+fact isOwnerOf(who, org)
+
+service postStore : {
+  select: (who: int) -> Array<Pst where p -> canSee(who, p)>,
+  insert: (who: int) -> Pst where p -> canEdit(who, p)
+}
+service orgStore : { isOwner: (who: int, org: Og) -> bool where b -> b => isOwnerOf(who, org) }
+
+assume stores : Effect<{}, never, { postStore: { select: (who: int) -> Array<Pst where p -> canSee(who, p)>, insert: (who: int) -> Pst where p -> canEdit(who, p) }, orgStore: { isOwner: (who: int, org: Og) -> bool where b -> b => isOwnerOf(who, org) } }>
+stores = ok({
+  postStore: {
+    select: who -> [MkPst { owner: who, privacy: Public }],
+    insert: who -> MkPst { owner: who, privacy: Public }
+  },
+  orgStore: { isOwner: (who, org) -> true }
+})
+main = ok(())

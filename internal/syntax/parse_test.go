@@ -256,6 +256,7 @@ var productionCases = []productionCase{
 	{"P16", "error ParseError{message:string}", "error ParseError{message:string}"},
 	{"P17", "size=1", "value size=int(1)"},
 	{"P17a", "size:int", "signature size=int"},
+	{"P17h", "assume size:int", "assume signature size=int"},
 	{"P17b", "main:Foldable<f> => f<int>=xs->1", "main=[Foldable<var(f)>]=>lambda(xs,int(1))"},
 	{"P17c", "let rec go:Foldable<f> => f<int>=x->go(x)", "rec go=[Foldable<var(f)>]=>lambda(x,call(name(go),name(x)))"},
 	{"P17d", "let bounded count=n->if n==0 then 0 else count(n-1)", "bounded count=lambda(n,if(==(name(n),int(0)),int(0),call(name(count),-(name(n),int(1)))))"},
@@ -270,6 +271,7 @@ var productionCases = []productionCase{
 	{"P19d", `pub import foreign js "date-fns" { format : Date -> string }`, `pub foreign js "date-fns"{format:(Date -> string)}`},
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
+	{"P19l", "import foreign js global { assume size : string -> int where n -> n >= 0 }", "foreign js global{assume size:(string -> int where n -> n >= 0)}"},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
 	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(row(r),row(e),var(a)) -> Effect(row(r),never,var(a))),default parse:(string -> Date)}"},
 	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
@@ -358,8 +360,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 131 {
-		t.Fatalf("have %d cases, want 131", len(productionCases))
+	if len(productionCases) != 133 {
+		t.Fatalf("have %d cases, want 133", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1366,6 +1368,9 @@ func describeFile(file *syntax.File) string {
 			if d.Public {
 				prefix = "pub signature "
 			}
+			if d.Assume {
+				prefix = "assume " + prefix
+			}
 			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeType(d.Type, file))
 		case *syntax.TestDecl:
 			parts = append(parts, "test "+strconv.Quote(d.Name)+"="+describeExpr(d.Body))
@@ -1509,6 +1514,9 @@ func describeParams(params []types.Param) string {
 // or the `type` head, the name, the signature, and the alias when there is one.
 func describeForeignMember(member syntax.ForeignMember, file *syntax.File) string {
 	var b strings.Builder
+	if member.Assume {
+		b.WriteString("assume ")
+	}
 	switch member.Kind {
 	case syntax.ForeignType:
 		b.WriteString("type " + member.Name + describeParams(member.Params))

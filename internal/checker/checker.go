@@ -363,6 +363,9 @@ type Program struct {
 	// build cannot test one at run time, so it leaves a `requires` conjunct naming one
 	// unchecked (design.md#module-facts-two-kinds).
 	BodilessFacts map[FactKey]bool
+	// Obligations lists every result fact this module states by `assume`, with its location
+	// (design.md#assume).
+	Obligations []Obligation
 }
 
 // RefinedType is one named refined type this module declares: its name, its
@@ -504,6 +507,7 @@ type resultFactCheck struct {
 	binder    string              // the result name in a value refinement
 	params    []string            // the function's parameter names, which P reads
 	expected  types.Type          // the type every returned tail must meet
+	assumed   bool                // the function is the body of an `assume`d binding
 }
 
 type Checker struct {
@@ -573,6 +577,11 @@ type Checker struct {
 	knownFacts []fact
 	// resultFact is set while a function body is held to its declared result fact.
 	resultFact *resultFactCheck
+	// assumed names the `assume`d bindings of the module; assumption is the one being checked; obligations
+	// lists every result fact the module states without proof (design.md#assume).
+	assumed     map[string]bool
+	assumption  *assumption
+	obligations []Obligation
 	// resultFactTail says the current expression is a tail path of the function
 	// whose result fact is being enforced.
 	resultFactTail bool
@@ -635,7 +644,7 @@ func newChecker(file string) *Checker {
 func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Checker {
 	c := &Checker{
 		file: file, config: config, core: core, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
+		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
@@ -739,6 +748,10 @@ func (c *Checker) rewriteMismatch(start int, span syntax.Span, sentence string) 
 // the refinement diagnostic, which names the value, the predicate from its
 // source span, and the `R.check` escape.
 func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
+	return c.comparingReturned(value, func() bool { return c.flowValue(span, name, expected, actual, value) })
+}
+
+func (c *Checker) flowValue(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
 	// Only the top of each type decides the rule. A branch that prints a type or
 	// compares two whole types resolves them there; a unification failure prints
 	// its pair resolved (Checker.unify).
@@ -2272,6 +2285,9 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if c.entails(fact, c.knownFactsAt(tail)) {
 		return
 	}
+	if c.assumeTail(tail, rf) {
+		return
+	}
 	expanded := c.expandPredicateAliasExpr(rf.predicate)
 	c.report(tail.Info().Span, rf.name, rf.name+"'s result must imply "+types.PredicateString(rf.predicate, nil)+"; in this branch nothing is known of "+types.PredicateString(expanded, nil)+c.ownerNote(rf.predicate), nil, nil)
 }
@@ -2708,6 +2724,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.services[d.Name] = serviceInfo{defaultLayer: d.Default, typ: serviceType, span: d.Span}
 		case *syntax.TypeSig:
 			c.signatures[d.Name] = d.Type
+			if d.Assume {
+				c.assumed[d.Name] = true
+			}
 			c.rememberWrittenAliases(d.Name, d.Type)
 			c.signaturePredicates[d.Name] = c.elaboratePredicates(syntaxPredicates(d.Constraints))
 			if d.Public {
@@ -3062,6 +3081,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	if len(c.demands) != 0 {
 		panic("checker: a requires demand was queued after the module's demands were discharged")
 	}
+	program.Obligations = sortedObligations(c.obligations)
 	return program, c.diagnostics
 }
 
@@ -3208,7 +3228,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
 	var resolved []types.Predicate
 	solve := func() {
-		check()
+		c.checkAssumed(name, span, body, t, check)
 		declared = c.resolvePredicates(declared, span)
 		resolved = c.resolvePredicates(c.activePredicates, span)
 		if hasSignature {
@@ -4403,6 +4423,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	rf := c.resultFactOf(bodyExpected)
 	if rf != nil {
 		rf.name = c.currentBindingName
+		rf.assumed = c.assumption != nil && c.assumption.body == syntax.Expr(lambda)
 		if function, ok := c.u.Resolve(expected).(types.Func); ok {
 			rf.params = function.ParameterNames()
 		}
@@ -4760,6 +4781,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.Lambda:
 		return c.inferLambda(n, local, expected, nil)
 	case *syntax.Call:
+		if c.isAssumeCall(n, local) {
+			return c.inferAssumeCall(n, local, info)
+		}
 		if expected != nil && c.isBuiltinOKCall(n.Function, local) && len(n.Arguments) == 1 {
 			if result, ok := c.inferOKExpected(n, local, expected); ok {
 				return result

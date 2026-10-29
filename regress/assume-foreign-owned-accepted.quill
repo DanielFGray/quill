@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: assume-foreign-owned-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. A foreign declaration states a fact its own module owns, and a plain refinement of its own result, by assume.
+fact isOwnerOf(who, org)
+
+import foreign js "./foreign-fixture.mjs" {
+  assume isOwner : (who: int, org: int) -> bool where b -> b => isOwnerOf(who, org),
+  assume port : (name: string) -> int where p -> p >= 0
+}
+
+main = ok(())

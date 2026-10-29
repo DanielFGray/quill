@@ -266,6 +266,9 @@ func (u *Unifier) unify(left, right Type) error {
 		if ok && Equal(inline, other) {
 			return nil
 		}
+		if !ok && u.assumeGap != nil && u.assumeGap(slices.Clone(u.pos), inline, right) {
+			return u.unify(inline.Base, right)
+		}
 		return u.mismatch("an inline refinement does not unify with " + Print(right))
 	}
 	if _, ok := right.(Inline); ok {

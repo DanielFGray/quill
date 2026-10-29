@@ -37,7 +37,11 @@ type Unifier struct {
 	// pair that unified under one set of bindings says nothing about another.
 	seen  map[pairKey]bool
 	level int
-	kinds kindSolver
+	// assumeGap, while set, is asked about each inline refinement that meets a value
+	// carrying no refinement. It answers true to take the refinement as stated, so
+	// unification continues on the bases (design.md#assume).
+	assumeGap func(path []string, expected Inline, actual Type) bool
+	kinds     kindSolver
 	// supply counts the fresh names handed out. It never rewinds, so a name is
 	// never handed out twice even when a failed unification put one back.
 	supply int
@@ -1290,4 +1294,13 @@ func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateE
 		return &Precondition{Params: p.Params, Predicate: f(p.Predicate, bound)}
 	}
 	return m.mapType(t)
+}
+
+// AssumingGaps runs check with gap deciding each refinement the checked value does not
+// carry. The path names the record labels the unifier has entered.
+func (u *Unifier) AssumingGaps(gap func(path []string, expected Inline, actual Type) bool, check func()) {
+	previous := u.assumeGap
+	u.assumeGap = gap
+	defer func() { u.assumeGap = previous }()
+	check()
 }

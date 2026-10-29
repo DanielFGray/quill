@@ -1,6 +1,8 @@
 package inspect
 
 import (
+	"fmt"
+
 	"quill/internal/checker"
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -85,4 +87,23 @@ func checkDiagnostic(d checker.Diagnostic) Diagnostic {
 		out.Right = types.Print(d.Right)
 	}
 	return out
+}
+
+// Obligation is one result fact a module states by `assume` without proof
+// (design.md#assume): where, in which binding and member, and which fact.
+type Obligation struct {
+	File    string `json:"file"`
+	Binding string `json:"binding"`
+	Member  string `json:"member,omitempty"`
+	Fact    string `json:"fact"`
+	Span    Span   `json:"span"`
+}
+
+// Text is the obligation as `quill check` lists it: the location, then the stated result.
+func (o Obligation) Text() string {
+	what := o.Binding
+	if o.Member != "" {
+		what += "." + o.Member
+	}
+	return fmt.Sprintf("%s:%d:%d: assumed: %s states %s", o.File, o.Span.Start.Line, o.Span.Start.Col, what, o.Fact)
 }

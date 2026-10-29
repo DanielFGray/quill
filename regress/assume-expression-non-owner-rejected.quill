@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: assume-expression-non-owner-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: assume of isOwnerOf is legal only in the module that owns it. fact-lib declares it.
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. The expression form assume(value, P) is legal only in the module that owns the facts of P.
+import "fact-lib.quill" { isOwnerOf, guarded }
+
+forged = (who, org) -> guarded(who, assume(org, isOwnerOf(who, org)))
+
+main = ok(())

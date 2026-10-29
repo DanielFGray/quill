@@ -142,22 +142,28 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	}
 	c.validateType(member.Type, member.Span)
 	member.Type = c.expandAliases(member.Type)
-	if c.checkResultFacts(member.Span, member.Name, member.Type) {
-		return
-	}
-	// A foreign signature cannot state an effectful fact in what it returns:
-	// only running the check makes it true, and a foreign body runs none that the
-	// compiler can see (design.md#no-forged-facts).
-	if fact, found := c.effectfulResultFact(member); found {
-		c.report(member.Span, member.Name, "a foreign signature cannot state "+types.PredicateString(fact, nil)+" in what it returns: only running the check makes it true", nil, nil)
-		return
+	// An assumed member states its result facts itself (design.md#assume). Any other member
+	// cannot state a fact in what it returns: the host runs no check that the compiler can see
+	// (design.md#no-forged-facts).
+	if member.Assume {
+		if !c.checkAssumedForeign(member) {
+			return
+		}
+	} else {
+		if c.checkResultFacts(member.Span, member.Name, member.Type) {
+			return
+		}
+		if fact, found := c.effectfulResultFact(member, false); found {
+			c.report(member.Span, member.Name, "a foreign signature cannot state "+types.PredicateString(fact, nil)+" in what it returns unless it is assumed: only running the check makes it true. If the host answers it, write assume on the result; the compiler lists every assume.", nil, nil)
+			return
+		}
 	}
 	if c.producesProof(member.Type) {
 		c.report(member.Span, member.Name, "a foreign function cannot produce a fact", nil, nil)
 		return
 	}
-	if result, found := c.foreignResultRefinement(member); found {
-		c.report(member.Span, member.Name, "a foreign member cannot return a refined value that Quill has not checked: "+types.Print(result), result, nil)
+	if result, found := c.foreignResultRefinement(member); found && !member.Assume {
+		c.report(member.Span, member.Name, "a foreign member cannot return a refined value that Quill has not checked: "+types.Print(result)+". Write assume on the member to state it.", result, nil)
 		return
 	}
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
@@ -660,10 +666,14 @@ func foreignMemberResult(declared types.Type) types.Type {
 // predicate, after predicate-alias expansion, names a call, or names a parameter
 // whose type is an Effect returning bool. It returns the first such fact's
 // predicate and whether one exists.
-func (c *Checker) effectfulResultFact(member syntax.ForeignMember) (types.PredicateExpr, bool) {
+func (c *Checker) effectfulResultFact(member syntax.ForeignMember, factsStated bool) (types.PredicateExpr, bool) {
 	// A fact naming a parameter of Effect<..., bool> type is effectful: only
 	// running that parameter makes it true.
 	effectParams := map[string]bool{}
+	var skip func(types.PredCall) bool
+	if factsStated {
+		skip = c.callsFact
+	}
 	if function, ok := member.Type.(types.Func); ok {
 		names := function.ParameterNames()
 		for i, parameter := range function.Parameters() {
@@ -677,7 +687,7 @@ func (c *Checker) effectfulResultFact(member syntax.ForeignMember) (types.Predic
 	var walk func(types.Type) bool
 	walk = func(t types.Type) bool {
 		if inline, ok := t.(types.Inline); ok {
-			if fact, ok := inlineFactPred(inline); ok && predicateHasCheck(c.expandPredicateAliasExpr(fact), effectParams) {
+			if fact, ok := inlineFactPred(inline); ok && predicateHasCheck(c.expandPredicateAliasExpr(fact), effectParams, skip) {
 				found = fact
 				return true
 			}
@@ -698,32 +708,32 @@ func (c *Checker) effectfulResultFact(member syntax.ForeignMember) (types.Predic
 // predicateHasCheck reports whether a predicate names a check atom: a call, or a
 // name that stands for an Effect-returning parameter (design.md#fact-atoms). Only running
 // the check makes either true.
-func predicateHasCheck(pred types.PredicateExpr, effectParams map[string]bool) bool {
+func predicateHasCheck(pred types.PredicateExpr, effectParams map[string]bool, skip func(types.PredCall) bool) bool {
 	switch p := pred.(type) {
 	case types.PredCall:
-		return true
+		return skip == nil || !skip(p)
 	case types.PredName:
 		return effectParams[p.Name]
 	case types.PredUnary:
-		return predicateHasCheck(p.Operand, effectParams)
+		return predicateHasCheck(p.Operand, effectParams, skip)
 	case types.PredBinary:
-		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
+		return predicateHasCheck(p.Left, effectParams, skip) || predicateHasCheck(p.Right, effectParams, skip)
 	case types.PredSelect:
-		return predicateHasCheck(p.Value, effectParams)
+		return predicateHasCheck(p.Value, effectParams, skip)
 	case types.PredRecord:
 		for _, field := range p.Fields {
-			if predicateHasCheck(field.Value, effectParams) {
+			if predicateHasCheck(field.Value, effectParams, skip) {
 				return true
 			}
 		}
 	case types.PredArray:
 		for _, element := range p.Elements {
-			if predicateHasCheck(element, effectParams) {
+			if predicateHasCheck(element, effectParams, skip) {
 				return true
 			}
 		}
 	case types.PredImplies:
-		return predicateHasCheck(p.Left, effectParams) || predicateHasCheck(p.Right, effectParams)
+		return predicateHasCheck(p.Left, effectParams, skip) || predicateHasCheck(p.Right, effectParams, skip)
 	}
 	return false
 }

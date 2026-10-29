@@ -162,6 +162,9 @@ func mutateSource(source string) ([]stringMutant, error) {
 	} else if first.Kind == syntax.LowerName && len(tokens) > 1 && tokens[1].Kind == syntax.Colon {
 		// The parser rejects a second annotation for the same binding name.
 		duplicateDerivation = ""
+	} else if assumedSignature(tokens) {
+		// `assume name : T` repeated is a second annotation for the same binding name.
+		duplicateDerivation = ""
 	}
 	insertDerivation := ""
 	if first.Kind == syntax.LowerName && len(tokens) > 1 && tokens[1].Kind == syntax.Colon {
@@ -180,6 +183,8 @@ func mutateSource(source string) ([]stringMutant, error) {
 	deleteSource := source[:start] + source[end:]
 	if first.Kind == syntax.Pub {
 		deleteDerivation = "removing optional pub leaves the same declaration production"
+	} else if assumedSignature(tokens) {
+		deleteDerivation = "removing the assume word leaves P17a TypeSig"
 	} else if first.Kind == syntax.Service && len(tokens) > 2 && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon {
 		deleteDerivation = "removing the service keyword and optional supply clause leaves P17a TypeSig"
 		for i, token := range tokens {
@@ -197,4 +202,9 @@ func mutateSource(source string) ([]stringMutant, error) {
 		{name: "duplicate-first-line", source: duplicateLine, derivation: duplicateDerivation},
 		{name: "truncate-mid-token", source: source[:start+1]},
 	}, nil
+}
+
+// assumedSignature reports whether the tokens begin `assume name :` (P17h).
+func assumedSignature(tokens []syntax.Token) bool {
+	return len(tokens) > 2 && tokens[0].Kind == syntax.LowerName && tokens[0].Text == "assume" && tokens[1].Kind == syntax.LowerName && tokens[2].Kind == syntax.Colon
 }
