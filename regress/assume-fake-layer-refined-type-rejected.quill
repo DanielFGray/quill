@@ -2,7 +2,7 @@
 -- id: assume-fake-layer-refined-type-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: an inline refinement does not unify with int
+-- diagnostic: fake's result must imply n > 0
 -- feature: service-declarations
 -- role: must-reject
 -- note: design.md#any-implementation-valid probe (b). A layer typed with the refined result and a body that proves nothing is refused without an assume.

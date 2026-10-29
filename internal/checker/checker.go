@@ -507,7 +507,8 @@ type resultFactCheck struct {
 	binder    string              // the result name in a value refinement
 	params    []string            // the function's parameter names, which P reads
 	expected  types.Type          // the type every returned tail must meet
-	assumed   bool                // the function is the body of an `assume`d binding
+	assumed   bool                // the function is returned by an `assume`d binding, as its body or a member
+	lambda    syntax.Expr         // the function; the key of the assumption's returned members
 }
 
 type Checker struct {
@@ -4423,7 +4424,8 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	rf := c.resultFactOf(bodyExpected)
 	if rf != nil {
 		rf.name = c.currentBindingName
-		rf.assumed = c.assumption != nil && c.assumption.body == syntax.Expr(lambda)
+		rf.lambda = lambda
+		_, rf.assumed = c.returnedByAssumption(lambda)
 		if function, ok := c.u.Resolve(expected).(types.Func); ok {
 			rf.params = function.ParameterNames()
 		}
@@ -5000,12 +5002,20 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			fields := make([]RecordField, 0, len(n.Fields))
 			entries := make([]types.Entry, 0, len(n.Fields))
 			seen := map[string]bool{}
+			expectedFields := map[string]types.Type{}
+			if n.Base == nil && expected != nil {
+				for _, entry := range coreRecordEntries(c.u.Resolve(expected)) {
+					expectedFields[entry.Label] = entry.Type
+				}
+			}
 			for _, field := range n.Fields {
 				if seen[field.Name] {
 					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
 				}
 				seen[field.Name] = true
-				value := c.infer(field.Value, local, nil)
+				// A field of a record literal checked against a record type is checked against that
+				// field's type, so a member lambda proves the result facts its type states.
+				value := c.infer(field.Value, local, expectedFields[field.Name])
 				fields = append(fields, RecordField{Label: field.Name, Value: value})
 				entries = append(entries, types.Entry{Label: field.Name, Type: value.Info().Type})
 			}

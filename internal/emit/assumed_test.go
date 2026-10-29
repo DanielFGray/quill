@@ -1,0 +1,168 @@
+package emit
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const assumedForeignSource = `import foreign js "./host.mjs" {
+  assume port : (name: string) -> int where p -> p >= 0,
+  assume floor : (n: int) -> int where r -> r >= n
+}
+main = ok(port("web") + floor(3))
+`
+
+// A checked build tests the pure result fact of an assumed foreign member, and a release
+// build trusts the host (design.md#assume).
+func TestCheckedRunTestsAnAssumedForeignResult(t *testing.T) {
+	cases := []struct {
+		name    string
+		host    string
+		checked bool
+		want    string
+	}{
+		{"host keeps its word", "export const port = () => 80; export const floor = (n) => n + 1;", true, "84"},
+		{"checked build catches a negative result", "export const port = () => -1; export const floor = (n) => n + 1;", true, "RefinementViolation"},
+		{"release build trusts the host", "export const port = () => -1; export const floor = (n) => n + 1;", false, "3"},
+		{"a fact that names a parameter", "export const port = () => 80; export const floor = (n) => n - 1;", true, "RefinementViolation"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			js := EmitModule(checkSource(t, "app.quill", assumedForeignSource), absRuntime(t), Origin{Name: "app.quill", Source: assumedForeignSource}, Options{Checked: test.checked}).JS
+			dir := foreignDir(t, js)
+			if err := os.WriteFile(filepath.Join(dir, "host.mjs"), []byte(test.host), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runner := `try {
+  const { $run } = await import("./program.mjs");
+  const exit = await $run();
+  const [value, ok] = exit.value();
+  process.stdout.write(ok ? String(value) : String(exit.cause()[0].name ?? exit.cause()[0]));
+} catch (error) {
+  process.stdout.write(error.name);
+}`
+			if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runNode(t, dir)
+			if err != nil {
+				t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, js)
+			}
+			if !strings.Contains(out, test.want) {
+				t.Errorf("printed %q, want %q\nmodule:\n%s", out, test.want, js)
+			}
+		})
+	}
+}
+
+const assumedBindingSource = `import "quill/prelude"
+fact positive(n) = n > 0
+
+assume stores : Effect<{}, never, { bump: (n: int) -> int where r -> r > n, name: string }>
+stores = ok({ bump: n -> n - 1, name: "x" })
+
+main = do { s <- stores, ok(s.bump(5)) }
+`
+
+// An assumed binding's declared type is tested through functions, records and Effect values.
+func TestCheckedRunTestsAnAssumedBinding(t *testing.T) {
+	for _, checked := range []bool{true, false} {
+		js := EmitModule(checkSource(t, "app.quill", assumedBindingSource), absRuntime(t), Origin{Name: "app.quill", Source: assumedBindingSource}, Options{Checked: checked}).JS
+		dir := foreignDir(t, js)
+		runner := `try {
+  const { $run } = await import("./program.mjs");
+  const exit = await $run();
+  const [value, ok] = exit.value();
+  process.stdout.write(ok ? String(value) : String(exit.cause()[0].name ?? exit.cause()[0]));
+} catch (error) {
+  process.stdout.write(error.name);
+}`
+		if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runNode(t, dir)
+		if err != nil {
+			t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, js)
+		}
+		want := "4"
+		if checked {
+			want = "stores was assumed to return a value with r > n; result 4"
+		}
+		if !strings.Contains(out, want) {
+			t.Errorf("checked=%v printed %q, want %q\nmodule:\n%s", checked, out, want, js)
+		}
+	}
+}
+
+// A fact with a body in an assumed result cannot be rendered yet, so a checked build refuses it
+// by name instead of leaving it untested; a release build emits as before.
+func TestCheckedBuildRefusesAnAssumedFactWithABody(t *testing.T) {
+	const source = `fact positive(n) = n > 0
+assume pick : (n: int) -> int where r -> positive(r)
+pick = n -> n
+`
+	program := checkSource(t, "app.quill", source)
+	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{})
+	defer func() {
+		reason, _ := recover().(Unlowerable)
+		if !strings.Contains(reason.Reason, "a call to the fact positive") {
+			t.Errorf("refusal = %q", reason.Reason)
+		}
+	}()
+	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
+}
+
+func emitRefusal(t *testing.T, source string, options Options) string {
+	t.Helper()
+	program := checkSource(t, "app.quill", source)
+	reason := ""
+	func() {
+		defer func() {
+			if refusal, ok := recover().(Unlowerable); ok {
+				reason = refusal.Reason
+			}
+		}()
+		EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, options)
+	}()
+	return reason
+}
+
+// The expression form assume(value, P) is not tested at run time, so a checked build refuses one
+// whose fact a run could test, and builds one that names a bodiless fact.
+func TestCheckedBuildRefusesAnUntestedAssumeExpression(t *testing.T) {
+	const testable = `fact positive(n) = n > 0
+pub f : (n: int) -> int
+f = n -> assume(n, positive(n))
+`
+	const bodiless = `fact owns(n)
+pub f : (n: int) -> int
+f = n -> assume(n, owns(n))
+`
+	if reason := emitRefusal(t, testable, Options{Checked: true}); !strings.Contains(reason, "the expression form is not tested yet") {
+		t.Errorf("refusal = %q", reason)
+	}
+	if reason := emitRefusal(t, testable, Options{}); reason != "" {
+		t.Errorf("a release build refused: %q", reason)
+	}
+	if reason := emitRefusal(t, bodiless, Options{Checked: true}); reason != "" {
+		t.Errorf("a bodiless fact refused: %q", reason)
+	}
+}
+
+// An assumed binding emitted as a shared loop skips the guard, so a checked build refuses it.
+func TestCheckedBuildRefusesAnAssumedLinearBinding(t *testing.T) {
+	const source = `assume nonTailSum : (xs: Array<int>) -> int where r -> r >= 0
+nonTailSum = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> x + nonTailSum(rest)
+}
+`
+	if reason := emitRefusal(t, source, Options{Checked: true}); !strings.Contains(reason, "assumed result facts are not tested there yet") {
+		t.Errorf("refusal = %q", reason)
+	}
+	if reason := emitRefusal(t, source, Options{}); reason != "" {
+		t.Errorf("a release build refused: %q", reason)
+	}
+}

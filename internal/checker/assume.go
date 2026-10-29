@@ -19,6 +19,12 @@ type Obligation struct {
 	Member string
 	Fact   string
 	Span   syntax.Span
+	// Declaration is true when an `assume name : Type` declaration states the fact, a binding or
+	// a foreign member: its declared type is then the contract a checked build tests. The expression
+	// `assume(value, P)` leaves it false.
+	Declaration bool
+	// Predicate is the typed fact of an expression-form obligation, which a checked build would have to test.
+	Predicate types.PredicateExpr
 }
 
 // assumption is the `assume name : Type` declaration being checked. While it is set, a
@@ -35,9 +41,12 @@ type assumption struct {
 	// lambda's body, and the argument of a returned `ok`. Only a comparison made there may take a
 	// declared refinement as stated; an argument to a call inside the body is a demand and needs a
 	// proof, whatever its refinement prints like.
-	returned map[syntax.Expr]bool
-	// comparing counts the open comparisons of a returned value with its declared type.
+	returned map[syntax.Expr][]string
+	// comparing counts the open comparisons of a returned value with its declared type, and
+	// compared is the innermost one, with the record members that lead to it.
 	comparing int
+	compared  syntax.Expr
+	members   []string
 }
 
 // checkAssumed runs check for a binding. A binding that is not `assume`d runs as it is. An
@@ -56,15 +65,17 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 	})
 	c.assumption = a
 	defer func() { c.assumption = nil }()
+	reported := len(c.diagnostics)
 	c.u.AssumingGaps(func(at []string, expected types.Inline, _ types.Type) bool {
 		if a.comparing == 0 || !slices.Contains(a.declared, types.Print(expected)) {
 			return false
 		}
-		members, span := obligationMember(body, at)
-		c.statedResult(name, members, span, expected.Predicate)
+		members, span := obligationMember(a.compared, at)
+		c.statedResult(name, append(slices.Clone(a.members), members...), span, expected.Predicate)
 		return true
 	}, check)
-	if len(a.found) == 0 {
+	// A body that failed its check may have stopped before it reached the obligations.
+	if len(a.found) == 0 && len(c.diagnostics) == reported {
 		c.report(span, name, "assume "+name+" is unnecessary: the checker proves every result fact its type states", nil, nil)
 	}
 }
@@ -76,7 +87,8 @@ func (c *Checker) assumeTail(tail syntax.Expr, rf *resultFactCheck) bool {
 	if c.assumption == nil || !rf.assumed {
 		return false
 	}
-	c.statedResult(rf.name, nil, tail.Info().Span, rf.predicate)
+	members, _ := c.returnedByAssumption(rf.lambda)
+	c.statedResult(rf.name, resultMembers(members), tail.Info().Span, rf.predicate)
 	return true
 }
 
@@ -98,7 +110,7 @@ func (c *Checker) statedResult(binding string, at []string, span syntax.Span, pr
 	if !c.ownsStatedFacts(span, binding, predicate) {
 		return
 	}
-	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: binding, Member: member, Fact: fact, Span: span})
+	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: binding, Member: member, Fact: fact, Span: span, Declaration: true})
 }
 
 // ownsStatedFacts reports whether this module owns every fact the predicate names, and
@@ -184,7 +196,7 @@ func (c *Checker) inferAssumeCall(n *syntax.Call, local map[string]localBinding,
 		refined.Predicate = types.PredImplies{Left: types.PredName{Name: "b"}, Right: predicate}
 	}
 	value.Info().Type = refined
-	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span})
+	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span, Predicate: predicate})
 	return value
 }
 
@@ -250,10 +262,10 @@ func (c *Checker) checkAssumedForeign(member syntax.ForeignMember) bool {
 		if implies, ok := predicate.(types.PredImplies); ok {
 			predicate = implies.Right
 		}
-		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.PredicateString(predicate, nil), Span: member.Span})
+		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.PredicateString(predicate, nil), Span: member.Span, Declaration: true})
 	}
 	if result, found := c.foreignResultRefinement(member); found && len(stated) == 0 {
-		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.Print(result), Span: member.Span})
+		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.Print(result), Span: member.Span, Declaration: true})
 	}
 	return true
 }
@@ -294,28 +306,41 @@ func (c *Checker) tagLocalNames(predicate types.PredicateExpr, local map[string]
 	})
 }
 
-// returnedValues is the set of expressions whose value a binding's body returns, through
-// lambdas, `ok(...)` and `let`. It stops at a record literal: a field of the record is
-// compared as part of the record.
-func returnedValues(body syntax.Expr) map[syntax.Expr]bool {
-	returned := map[syntax.Expr]bool{}
-	for node := body; node != nil; {
-		returned[node] = true
-		switch n := node.(type) {
-		case *syntax.Lambda:
-			node = n.Body
-		case *syntax.LetExpr:
-			node = n.Body
-		case *syntax.Call:
-			name, isName := n.Function.(*syntax.Name)
-			if !isName || name.Text != "ok" || len(n.Arguments) != 1 {
-				return returned
+// returnedValues maps each expression whose value a binding's body returns to the labels of
+// the record members that lead to it. A value is returned through lambdas, `ok(...)`, `let`
+// and the fields of a record literal. A field is checked against its declared member type (a
+// layer member proves its own facts), so it is a returned value as well as part of the record.
+func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
+	returned := map[syntax.Expr][]string{}
+	var collect func(node syntax.Expr, members []string)
+	collect = func(node syntax.Expr, members []string) {
+		for node != nil {
+			returned[node] = members
+			switch n := node.(type) {
+			case *syntax.Lambda:
+				node, members = n.Body, resultMembers(members)
+			case *syntax.LetExpr:
+				node = n.Body
+			case *syntax.RecordExpr:
+				if n.Base != nil {
+					return
+				}
+				for _, field := range n.Fields {
+					collect(field.Value, append(slices.Clone(members), field.Name))
+				}
+				return
+			case *syntax.Call:
+				name, isName := n.Function.(*syntax.Name)
+				if !isName || name.Text != "ok" || len(n.Arguments) != 1 {
+					return
+				}
+				node = n.Arguments[0]
+			default:
+				return
 			}
-			node = n.Arguments[0]
-		default:
-			return returned
 		}
 	}
+	collect(body, nil)
 	return returned
 }
 
@@ -323,11 +348,17 @@ func returnedValues(body syntax.Expr) map[syntax.Expr]bool {
 // assumption take declared refinements as stated during it when value is a returned value.
 func (c *Checker) comparingReturned(value syntax.Expr, compare func() bool) bool {
 	a := c.assumption
-	if a == nil || !a.returned[value] {
+	if a == nil {
+		return compare()
+	}
+	members, isReturned := a.returned[value]
+	if !isReturned {
 		return compare()
 	}
 	a.comparing++
-	defer func() { a.comparing-- }()
+	savedCompared, savedMembers := a.compared, a.members
+	a.compared, a.members = value, members
+	defer func() { a.comparing--; a.compared, a.members = savedCompared, savedMembers }()
 	return compare()
 }
 
@@ -345,4 +376,26 @@ func (c *Checker) callsFact(call types.PredCall) bool {
 	}
 	_, isFact := c.facts[name.Name]
 	return isFact
+}
+
+// returnedByAssumption reports whether the assumed binding being checked returns value, and
+// the record members that lead to it.
+func (c *Checker) returnedByAssumption(value syntax.Expr) ([]string, bool) {
+	if c.assumption == nil {
+		return nil, false
+	}
+	members, ok := c.assumption.returned[value]
+	return members, ok
+}
+
+// resultMembers names the result of the function at the end of members, so a listed obligation
+// reads as a fact about what the member returns: `postStore.insert(result)`. The binding's own
+// function has no member and keeps the binding's name.
+func resultMembers(members []string) []string {
+	if len(members) == 0 {
+		return members
+	}
+	named := slices.Clone(members)
+	named[len(named)-1] += "(result)"
+	return named
 }

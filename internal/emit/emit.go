@@ -78,6 +78,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		checkInt:          options.CheckInt,
 		refinements:       program.Refinements,
 		bodilessFacts:     program.BodilessFacts,
+		assumed:           assumedNames(program),
 		signatures:        sourceSignatures,
 		importedFrom:      importedFrom(program),
 		renamedTop:        renamedTop,
@@ -103,6 +104,9 @@ type emitter struct {
 	refinements map[string]checker.Refinement
 	// bodilessFacts names the facts a checked build cannot test (checker.Program.BodilessFacts).
 	bodilessFacts map[checker.FactKey]bool
+	// assumed names the bindings and foreign members the module declares with `assume`; a checked
+	// build tests the result facts of their declared types (design.md#assume).
+	assumed map[string]bool
 	// signatures maps each top-level name the module declares or imports to its
 	// type. A requires clause in a checked build calls only the pure functions
 	// among them.
@@ -474,6 +478,7 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 }
 
 func (e *emitter) file(program *checker.Program, withTests bool) {
+	e.refuseUntestedExpressions(program)
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	e.valueReferences = map[checker.DeclarationID]bool{}
 	for _, imp := range program.Imports {
@@ -854,18 +859,30 @@ func (e *emitter) binding(bind checker.Binding) {
 // (golden convention). Recursive groups need no wrapper: the hazard order never
 // reads a const before its line (design.md#top-level-order).
 func (e *emitter) initializer(bind checker.Binding) {
+	// An assumed binding's value passes through the test of its declared result facts in a
+	// checked build (design.md#assume).
+	guard, guarded := e.assumedGuard(bind.Name, bind.Type, nil)
+	if guarded {
+		defer e.str(")")
+	}
+	head := func() {
+		e.str(e.bindingHead(bind.Name))
+		if guarded {
+			e.str("(" + guard + ")(")
+		}
+	}
 	switch {
 	case isEffectType(bind.Type):
-		e.str(e.bindingHead(bind.Name))
+		head()
 		e.str(e.eff(bind.Value))
 	case arrowArity(bind.Type) > 0:
-		e.str(e.bindingHead(bind.Name))
+		head()
 		e.topFunction(bind)
 	default:
 		var stmts []string
 		text := e.jsWith(bind.Value, &stmts)
 		e.writeStatements(stmts)
-		e.str(e.bindingHead(bind.Name))
+		head()
 		if _, isCall := bind.Value.(*checker.Call); isCall {
 			e.str("/* @__PURE__ */ ")
 		}

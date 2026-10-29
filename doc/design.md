@@ -1314,7 +1314,7 @@ one.
      `program/posts` would list six, for the reason above.
    - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
      pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
-     is a stated limit: for it the list is the whole audit.
+     is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value). A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
 4. <a id="any-implementation-valid"></a>**Any implementation that satisfies a service's
    surface is valid.** A service whose surface states a fact needs no owning module for
    its layers. A bodiless fact is the exception: only its declaring module may state it in a service result ([item 2, Owner](#module-facts-two-kinds)). A fake cannot forge the fact, because its body must produce the refined

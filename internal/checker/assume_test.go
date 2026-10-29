@@ -43,12 +43,26 @@ func TestAssumedLayerListsOneObligationPerStatedMember(t *testing.T) {
 	for _, o := range program.Obligations {
 		listed = append(listed, o.Member+" "+o.Fact)
 	}
-	want := []string{"postStore.select canSee(who, p)", "postStore.insert canEdit(who, p)", "orgStore.isOwner isOwnerOf(who, org)"}
+	want := []string{"postStore.select(result) canSee(who, p)", "orgStore.isOwner(result) isOwnerOf(who, org)"}
 	if !slices.Equal(listed, want) {
 		t.Fatalf("obligations = %q, want %q", listed, want)
 	}
 	if line := program.Obligations[0].Span.Start.Line; line != 12 {
 		t.Fatalf("select obligation at line %d, want the member's line 12", line)
+	}
+}
+
+// A layer member whose body proves the fact its declared type states is not listed: the record
+// literal passes each field the member type it is checked against.
+func TestLayerMemberProvesItsOwnFact(t *testing.T) {
+	program, diagnostics := checkAssumed(t, "schema.quill", assumeLayer)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	for _, o := range program.Obligations {
+		if o.Member == "postStore.insert(result)" {
+			t.Fatalf("insert proves canEdit(who, p) and must not be listed: %+v", o)
+		}
 	}
 }
 
@@ -203,5 +217,22 @@ import foreign js global {
 	_, diagnostics := checkAssumed(t, "a.quill", source)
 	if !hasMessage(diagnostics, "assume of mayRead is legal only in the module that owns it.") {
 		t.Fatalf("diagnostics = %v", diagnostics)
+	}
+}
+
+func TestAssumeUnnecessaryIsNotReportedBesideABodyError(t *testing.T) {
+	source := `
+fact owns(who)
+assume f : (who: int) -> int where r -> owns(who)
+f = who -> missing
+`
+	_, diagnostics := checkAssumed(t, "a.quill", source)
+	if len(diagnostics) == 0 {
+		t.Fatal("the unbound name must be reported")
+	}
+	for _, d := range diagnostics {
+		if strings.Contains(d.Message, "is unnecessary") {
+			t.Fatalf("a body that failed its check is not proved to need no assume: %s", d.Message)
+		}
 	}
 }

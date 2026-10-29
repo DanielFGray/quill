@@ -304,7 +304,28 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 	for i := range rest {
 		rest[i] = e.temp("p")
 	}
-	operation := e.foreignOperation(binding, e.foreignArgs(append(values, rest...), declared, dispatch), declared, deferredResult(binding))
+	// An assumed member's result passes through the test of its declared facts in a checked
+	// build. The facts may name the parameters, so the given arguments are bound once, to the
+	// names the test reads (design.md#assume).
+	names := map[string]string{}
+	supplied := values
+	boundArguments := append([]string(nil), values...)
+	for i, name := range declaredParameterNames(binding.Type) {
+		if name == "" {
+			continue
+		}
+		if i < len(values) {
+			boundArguments[i] = e.temp("g")
+			names[name] = boundArguments[i]
+		} else if i-len(values) < len(rest) {
+			names[name] = rest[i-len(values)]
+		}
+	}
+	guard, guarded := e.assumedGuard(binding.Name, checker.DeclaredResult(binding.Type), names)
+	if guarded {
+		values = boundArguments
+	}
+	operation := e.foreignOperation(binding, e.foreignArgs(append(append([]string(nil), values...), rest...), declared, dispatch), declared, deferredResult(binding))
 	performs := binding.Kind != syntax.ForeignEffect && checker.IsEffectResult(checker.DeclaredResult(binding.Type))
 	if performs {
 		// Both boundary steps on one call: a throw captured on the channel the
@@ -314,6 +335,12 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		// An `effect` member returns a runtime Effect value and a pure member returns
 		// its own, so neither is wrapped (design.md#effect-members).
 		operation = e.foreignConversion(binding, operation)
+	}
+	if guarded {
+		operation = "(" + guard + ")(" + operation + ")"
+		if len(supplied) > 0 {
+			operation = "((" + strings.Join(values, ", ") + ") => " + operation + ")(" + strings.Join(supplied, ", ") + ")"
+		}
 	}
 	if dispatch != "" {
 		// The dispatcher read goes OUTSIDE the boundary, and that order is the whole
@@ -415,4 +442,12 @@ func typedChannel(declared types.Type) bool {
 		return false
 	}
 	return checker.HoldsCase(errorRow, "JsError")
+}
+
+// declaredParameterNames are the names a member's written signature gives its parameters.
+func declaredParameterNames(declared types.Type) []string {
+	if fn, isFunction := declared.(types.Func); isFunction {
+		return fn.ParameterNames()
+	}
+	return nil
 }
