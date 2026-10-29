@@ -3860,6 +3860,831 @@
       }
     },
     {
+      "name": "Effect Layer: interrupting a fiber that is building a provide closes the layers it acquired",
+      "why": "The building fiber owns its scope. Interrupting it while the second layer is under construction releases the first layer once, and the second never acquires. The build is parked at the interruption point; the upstream test interrupts immediately and checks only that whatever was acquired was released.",
+      "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["interruption with provide"] },
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "build",
+          "of": {
+            "tag": "scoped",
+            "of": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "acquireRelease",
+                "acquire": {
+                  "tag": "note",
+                  "name": "acquire1",
+                  "then": {
+                    "tag": "succeed",
+                    "value": 1
+                  }
+                },
+                "release": {
+                  "tag": "note",
+                  "name": "release1"
+                }
+              },
+              "then": {
+                "return": {
+                  "tag": "provide",
+                  "key": "k1",
+                  "value": 1,
+                  "of": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "flatMap",
+                      "of": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "service",
+                          "key": "k1"
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "callback",
+                            "name": "construct2"
+                          }
+                        }
+                      },
+                      "then": {
+                        "return": {
+                          "tag": "acquireRelease",
+                          "acquire": {
+                            "tag": "note",
+                            "name": "acquire2",
+                            "then": {
+                              "tag": "succeed",
+                              "value": 2
+                            }
+                          },
+                          "release": {
+                            "tag": "note",
+                            "name": "release2"
+                          }
+                        }
+                      }
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "provide",
+                        "key": "k2",
+                        "value": 2,
+                        "of": {
+                          "tag": "succeed",
+                          "value": null
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "callback",
+              "name": "gate"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "interruptFiber",
+                  "name": "build"
+                },
+                "then": {
+                  "return": {
+                    "tag": "succeed",
+                    "value": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "gate",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "acquire1",
+          "release1"
+        ],
+        "releases": {
+          "acquire1": 1,
+          "release1": 1,
+          "acquire2": 0,
+          "release2": 0
+        },
+        "releasesAfterEachRun": {
+          "acquire1": [
+            1,
+            1
+          ],
+          "release1": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "interrupting the first reader does not hang a waiting or a later reader of a default",
+      "why": "Two readers wait on one default build and the first is interrupted; a reader forked after the interruption joins the same build. Both complete with the one built value. The build belongs to the run root, so a reader never owns it.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["interrupting a build does not hang current or later requesters"], "difference": "The first requester builds inside its own fiber upstream, so interrupting it interrupts the build. A Quill build is a child of the run root. The upstream sweep over MaxOpsBeforeYield has no counterpart: the scheduler is deterministic, and a reader can be interrupted only unstarted or parked on the build (the next case)." },
+      "defaults": [
+        {
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "callback",
+                "name": "layer"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": {
+                    "tag": "Clock",
+                    "hour": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "first",
+          "of": {
+            "tag": "map",
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "forkChild",
+              "name": "waiter",
+              "of": {
+                "tag": "map",
+                "of": {
+                  "tag": "service",
+                  "key": "clock"
+                },
+                "with": {
+                  "tag": "field",
+                  "of": {
+                    "tag": "arg"
+                  },
+                  "name": "hour"
+                }
+              }
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "callback",
+                  "name": "gate"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "interruptFiber",
+                      "name": "first"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "forkChild",
+                          "name": "later",
+                          "of": {
+                            "tag": "map",
+                            "of": {
+                              "tag": "service",
+                              "key": "clock"
+                            },
+                            "with": {
+                              "tag": "field",
+                              "of": {
+                                "tag": "arg"
+                              },
+                              "name": "hour"
+                            }
+                          }
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "all",
+                            "concurrency": "sequential",
+                            "effects": [
+                              {
+                                "tag": "join",
+                                "name": "waiter"
+                              },
+                              {
+                                "tag": "join",
+                                "name": "later"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "gate",
+            "value": null
+          }
+        },
+        {
+          "wake": {
+            "name": "layer",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": [
+          4,
+          4
+        ],
+        "order": [
+          "build"
+        ],
+        "releases": {
+          "build": 1
+        }
+      }
+    },
+    {
+      "name": "a reader interrupted before it starts leaves a later reader to build the default",
+      "why": "The other state in which a reader can be interrupted. A reader that never ran made no build, so the later reader makes the one build and receives it.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["interrupting a build does not hang current or later requesters"], "difference": "Pairs with the case above to enumerate the states in which a Quill reader can be interrupted; upstream sweeps a step budget instead." },
+      "defaults": [
+        {
+          "key": "clock",
+          "program": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "callback",
+                "name": "layer"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": {
+                    "tag": "Clock",
+                    "hour": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "forkChild",
+          "name": "first",
+          "of": {
+            "tag": "map",
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "with": {
+              "tag": "field",
+              "of": {
+                "tag": "arg"
+              },
+              "name": "hour"
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "interruptFiber",
+              "name": "first"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "forkChild",
+                  "name": "later",
+                  "of": {
+                    "tag": "map",
+                    "of": {
+                      "tag": "service",
+                      "key": "clock"
+                    },
+                    "with": {
+                      "tag": "field",
+                      "of": {
+                        "tag": "arg"
+                      },
+                      "name": "hour"
+                    }
+                  }
+                },
+                "then": {
+                  "return": {
+                    "tag": "join",
+                    "name": "later"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "wake": {
+            "name": "layer",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": 4,
+        "order": [
+          "build"
+        ],
+        "releases": {
+          "build": 1
+        }
+      }
+    },
+    {
+      "name": "nested provides of one layer build it again, each in its own scope",
+      "why": "Quill has no fresh: a layer is built again by providing it again. The inner provide acquires its own instance and releases it before the outer one releases.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["fresh with merge", "fresh with provide"], "difference": "Upstream marks a layer value fresh inside one graph. A graph names each service once, so the same layer twice in one provide is a compile error; the second build is a nested provide." },
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "note",
+              "name": "acquire1",
+              "then": {
+                "tag": "succeed",
+                "value": 1
+              }
+            },
+            "release": {
+              "tag": "note",
+              "name": "release1"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "provide",
+              "key": "k1",
+              "value": 1,
+              "of": {
+                "tag": "scoped",
+                "of": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "acquireRelease",
+                    "acquire": {
+                      "tag": "note",
+                      "name": "acquire1",
+                      "then": {
+                        "tag": "succeed",
+                        "value": 1
+                      }
+                    },
+                    "release": {
+                      "tag": "note",
+                      "name": "release1"
+                    }
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "provide",
+                      "key": "k1",
+                      "value": 1,
+                      "of": {
+                        "tag": "succeed",
+                        "value": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "acquire1",
+          "acquire1",
+          "release1",
+          "release1"
+        ],
+        "releases": {
+          "acquire1": 2,
+          "release1": 2
+        }
+      }
+    },
+    {
+      "name": "a dependent layer provided twice inside its provider is built and released twice, the provider once",
+      "why": "Two sibling provides of the second layer inside one provide of the first: the second layer reads the first from the row, is released when each inner scope ends, and the first outlives both.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["memoizes layer across builds"], "difference": "Upstream reaches this trace through a MemoMap entry shared by two scopes, evicted and rebuilt. Quill has no map: the provider stays alive because the dependent provides are lexically inside it." },
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "note",
+              "name": "acquire1",
+              "then": {
+                "tag": "succeed",
+                "value": 1
+              }
+            },
+            "release": {
+              "tag": "note",
+              "name": "release1"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "provide",
+              "key": "k1",
+              "value": 1,
+              "of": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "scoped",
+                  "of": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "flatMap",
+                      "of": {
+                        "tag": "service",
+                        "key": "k1"
+                      },
+                      "then": {
+                        "return": {
+                          "tag": "acquireRelease",
+                          "acquire": {
+                            "tag": "note",
+                            "name": "acquire2",
+                            "then": {
+                              "tag": "succeed",
+                              "value": 2
+                            }
+                          },
+                          "release": {
+                            "tag": "note",
+                            "name": "release2"
+                          }
+                        }
+                      }
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "provide",
+                        "key": "k2",
+                        "value": 2,
+                        "of": {
+                          "tag": "succeed",
+                          "value": null
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "return": {
+                    "tag": "scoped",
+                    "of": {
+                      "tag": "flatMap",
+                      "of": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "service",
+                          "key": "k1"
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "acquireRelease",
+                            "acquire": {
+                              "tag": "note",
+                              "name": "acquire2",
+                              "then": {
+                                "tag": "succeed",
+                                "value": 2
+                              }
+                            },
+                            "release": {
+                              "tag": "note",
+                              "name": "release2"
+                            }
+                          }
+                        }
+                      },
+                      "then": {
+                        "return": {
+                          "tag": "provide",
+                          "key": "k2",
+                          "value": 2,
+                          "of": {
+                            "tag": "succeed",
+                            "value": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "acquire1",
+          "acquire2",
+          "release2",
+          "acquire2",
+          "release2",
+          "release1"
+        ],
+        "releases": {
+          "acquire1": 1,
+          "release1": 1,
+          "acquire2": 2,
+          "release2": 2
+        }
+      }
+    },
+    {
+      "name": "a service read that is described and never run builds no default",
+      "why": "Reading a service is a description. The default is looked up when the read runs, so a read that never runs acquires nothing and releases nothing.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["does not memoize a build before its Effect executes"], "difference": "Upstream reads the private size of a MemoMap. Quill has no get effect with a scope; the observable is that no acquire ran." },
+      "effects": {
+        "read": {
+          "tag": "service",
+          "key": "clock"
+        }
+      },
+      "defaults": [
+        {
+          "key": "clock",
+          "program": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "note",
+              "name": "acquire1",
+              "then": {
+                "tag": "succeed",
+                "value": 1
+              }
+            },
+            "release": {
+              "tag": "note",
+              "name": "release1"
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "succeed",
+        "value": 7
+      },
+      "expected": {
+        "kind": "success",
+        "value": 7,
+        "order": [],
+        "releases": {
+          "acquire1": 0,
+          "release1": 0
+        }
+      }
+    },
+    {
+      "name": "one described service read run twice builds the default once and releases it when main ends",
+      "why": "The same read description runs twice. The second run finds the first build, and the release follows the end of main, not the end of either read.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["running a get effect twice does not release the shared layer early"], "difference": "Upstream calls MemoMap.get with a second scope and closes it. A Quill reader has no scope; the shared build is released by the run root." },
+      "effects": {
+        "read": {
+          "tag": "service",
+          "key": "k1"
+        }
+      },
+      "defaults": [
+        {
+          "key": "k1",
+          "program": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "note",
+              "name": "acquire1",
+              "then": {
+                "tag": "succeed",
+                "value": 1
+              }
+            },
+            "release": {
+              "tag": "note",
+              "name": "release1"
+            }
+          }
+        }
+      ],
+      "program": {
+        "tag": "all",
+        "concurrency": "sequential",
+        "effects": [
+          {
+            "tag": "effect",
+            "name": "read"
+          },
+          {
+            "tag": "effect",
+            "name": "read"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          1,
+          1
+        ],
+        "order": [
+          "acquire1",
+          "release1"
+        ],
+        "releases": {
+          "acquire1": 1,
+          "release1": 1
+        }
+      }
+    },
+    {
+      "name": "a defect in main is the result while a default build is still pending",
+      "why": "Main reads a default whose build never answers, and a sibling dies. The run ends on the defect; the pending build, owned by the run root, is cancelled with it and masks nothing.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["preserves a failure when a shared layer build is interrupted"], "difference": "Upstream has two owners of one build, one interrupted while the other fails. A Quill build has one owner, the run root." },
+      "defaults": [
+        {
+          "key": "blocked",
+          "program": {
+            "tag": "callback",
+            "name": "blocked"
+          }
+        }
+      ],
+      "program": {
+        "tag": "all",
+        "concurrency": "unbounded",
+        "effects": [
+          {
+            "tag": "service",
+            "key": "blocked"
+          },
+          {
+            "tag": "die",
+            "defect": "layer defect"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "layer defect"
+      }
+    },
+    {
+      "name": "catching a failure to observe it and failing again leaves the same typed failure",
+      "why": "Observing a failure without recovering is a catch whose handler records the event and fails with the same value. The handler runs once and the failure keeps its channel and value.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["tapError - executes effect and preserves original error"], "difference": "Quill has no tapError. A layer is an effect, and this is the catch the operator would be built from." },
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "failed!"
+          }
+        },
+        "then": {
+          "note": "tapError",
+          "return": {
+            "tag": "fail",
+            "error": {
+              "tag": "Invalid",
+              "why": "failed!"
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "typed-failure",
+        "value": {
+          "tag": "Invalid",
+          "why": "failed!"
+        },
+        "order": [
+          "tapError"
+        ],
+        "releases": {
+          "tapError": 1
+        }
+      }
+    },
+    {
+      "name": "onExit observes a defect once and leaves the defect",
+      "why": "Observing a cause without recovering is an onExit whose finalizer records the event. The defect passes through unchanged; a defect is observed, never caught.",
+      "source": { "suite": "effect-layer", "relationship": "inspired-by", "tests": ["tapCause - executes effect and preserves original cause"], "difference": "Quill has no tapCause. The finalizer receives the Exit; the case checks that it ran once and that the defect survived, not the cause the finalizer saw." },
+      "program": {
+        "tag": "onExit",
+        "of": {
+          "tag": "die",
+          "defect": "boom"
+        },
+        "finalizer": {
+          "tag": "note",
+          "name": "tapCause"
+        }
+      },
+      "expected": {
+        "kind": "defect",
+        "message": "boom",
+        "order": [
+          "tapCause"
+        ],
+        "releases": {
+          "tapCause": 1
+        }
+      }
+    },
+    {
       "name": "one default layer that provides two services builds once",
       "why": "Both service bindings point at the same layer identity, so the MemoMap builds it once and each lookup picks its own field.",
       "effects": {

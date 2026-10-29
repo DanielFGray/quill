@@ -1638,8 +1638,14 @@ coherent surface, and adding a function does not add a capability.
 5. <a id="memoized-defaults"></a>**A Quill default is a memoized layer, built on the
    first read.** It is built once per run, the first time a fiber reads the service,
    and released when `main` ends. Concurrent first reads wait on one Deferred, as the
-   MemoMap in Effect 4.0.0's Layer.ts does. Effect's `Context.Reference` default is a
-   synchronous `() => Shape`, which cannot read services, fail or hold a resource.
+   MemoMap in Effect 4.0.0's Layer.ts does. A default has no borrowers: a reader is a
+   fiber that owns nothing, so interrupting a reader neither releases nor rebuilds the
+   build, which belongs to the run root. Effect's MemoMap also counts the observers of an
+   entry, to release it and build it again across scopes; no target program needs that.
+   Quill has no build shared by scopes that do not nest. Dependents share a build when
+   they sit inside the `provide` that made it, as in `program/posts` and `program/tasks`.
+   Effect's `Context.Reference` default is a synchronous `() => Shape`, which cannot
+   read services, fail or hold a resource.
 6. <a id="defaults-cannot-fail"></a>**A service default cannot fail.** The
    checker rejects a default whose error row is not empty. The author handles the error
    inside the default, makes it a defect with `orDie`, or supplies the service with
