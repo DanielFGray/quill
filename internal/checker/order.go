@@ -261,6 +261,7 @@ func referencesAt(x syntax.Expr, bound map[string]bool, deferred bool) []referen
 		return out
 	case *syntax.RecordExpr:
 		out := referencesAt(n.Base, bound, deferred)
+		out = append(out, referencesAt(n.Overlay, bound, deferred)...)
 		for _, field := range n.Fields {
 			out = append(out, referencesAt(field.Value, bound, deferred)...)
 		}

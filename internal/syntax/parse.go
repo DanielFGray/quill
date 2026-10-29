@@ -2380,7 +2380,7 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			return p.readBlock()
 		}
 		p.pos++
-		var base Expr
+		var base, overlay Expr
 		if p.token().Kind == Ellipsis {
 			p.pos++
 			var err *Diagnostic
@@ -2390,6 +2390,17 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 			}
 			if _, err = p.expect(Comma, "P45a Record"); err != nil {
 				return nil, err
+			}
+			if p.match(Ellipsis) {
+				overlay, err = p.readExpr()
+				if err != nil {
+					return nil, err
+				}
+				p.match(Comma)
+				if _, err = p.expect(RBrace, "P45a Record"); err != nil {
+					return nil, err
+				}
+				return &RecordExpr{ExprInfo: p.info(token.Span.Start, p.previous().Span.End), Base: base, Overlay: overlay}, nil
 			}
 		}
 		fields, err := readItems(p, RBrace, "P45a Record", p.readRecordField)

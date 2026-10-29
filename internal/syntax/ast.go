@@ -387,8 +387,11 @@ type Construct struct {
 }
 type RecordExpr struct {
 	ExprInfo
-	Base   Expr
-	Fields []PayloadField
+	Base Expr
+	// Overlay is the second spread of `{ ...base, ...overlay }`; its fields replace
+	// the base's (design.md#record-update). A record has Fields or an Overlay, never both.
+	Overlay Expr
+	Fields  []PayloadField
 }
 type Select struct {
 	ExprInfo

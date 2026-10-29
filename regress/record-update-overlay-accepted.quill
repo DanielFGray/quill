@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: record-update-overlay-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-update
+-- role: must-compile
+-- note: A second spread replaces the base fields it names, and may change their type (design.md#record-update).
+base = { x: 1, y: 2 }
+patch = { x: "changed" }
+updated = { ...base, ...patch }
+viaCall = rows -> { ...rows, ...{ y: 3 } }

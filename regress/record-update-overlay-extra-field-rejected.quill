@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: record-update-overlay-extra-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: record update
+-- feature: record-update
+-- role: must-reject
+-- note: The second spread replaces fields; a field the base lacks would add one, which an update refuses (design.md#record-update).
+base = { x: 1 }
+patch = { x: 2, y: 3 }
+updated = { ...base, ...patch }

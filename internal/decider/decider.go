@@ -418,6 +418,9 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 		return true
 	case *syntax.RecordExpr:
 		b, ok := right.(*syntax.RecordExpr)
+		if !ok || (a.Overlay == nil) != (b.Overlay == nil) || (a.Overlay != nil && !SameExpr(a.Overlay, b.Overlay, bindings)) {
+			return false
+		}
 		if !ok || (a.Base == nil) != (b.Base == nil) || len(a.Fields) != len(b.Fields) {
 			return false
 		}
@@ -1234,7 +1237,7 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 		c.byKey[key] = i
 		return i
 	case *syntax.RecordExpr:
-		if n.Base != nil {
+		if n.Base != nil || n.Overlay != nil {
 			return c.opaqueTerm(x)
 		}
 		fields := append([]syntax.PayloadField(nil), n.Fields...)

@@ -228,6 +228,21 @@ updated = { ...base, x: "changed" }
 	}
 }
 
+func TestClosedRecordUpdateFromRecordEmitsCanonicalLiteral(t *testing.T) {
+	program := checkSource(t, "record-update-overlay.quill", `
+base = { y: 2, x: 1 }
+patch = { x: "changed" }
+updated = { ...base, ...patch }
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, `x: "changed"`) && !strings.Contains(src, ".x") {
+		t.Fatalf("overlay update lost the replaced field:\n%s", src)
+	}
+	if strings.Contains(src, "...base") || strings.Contains(src, "...patch") {
+		t.Fatalf("closed update from a record emitted a spread:\n%s", src)
+	}
+}
+
 // Fields of one record type share one canonical order, so the literal reads
 // them in that order; the values themselves are still evaluated in source
 // order, which the temporaries here prove.

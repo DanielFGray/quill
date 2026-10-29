@@ -801,7 +801,7 @@ bare `r`, so a printed type reads as the author wrote it.
 A record type may name a service by its bare label: `Effect<{ sql }, never, { postStore }>`
 is `Effect<{ sql: <surface of sql> }, never, { postStore: <surface of postStore> }>`, where
 each surface is that of the service of that name in scope, found by ordinary name
-resolution. `{ schema.postStore }` names a service of another module. The shorthand adds
+resolution. A label stays bare; it is never qualified. The shorthand adds
 no type form: it expands before checking, R stays a record type, and a service surface is
 written once ([layer-is-an-effect](#layer-is-an-effect), `program/posts`).
 
@@ -1222,8 +1222,8 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 **Authorised 2026-10-28 (ts-513d24); `opaque type`, `fact` and `assume` are built, the label shorthand is not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
-program is `program/posts` (`schema.quill` and `posts.quill`), which does not parse
-until the label shorthand and a second record spread land. The threat model is mistakes in the application's own code, not
+program is `program/posts` (`schema.quill` and `posts.quill`), which checks end to end
+once the label shorthand and the second record spread are built. The threat model is mistakes in the application's own code, not
 untrusted code, so a test constructor such as `signedInAs` may stay beside the production
 one.
 
@@ -1590,10 +1590,13 @@ Substitution in tests needs the set of layers to be a value, as ZIO 2's `provide
 takes its layers as values. Wiring by label is a
 checker rule whatever the syntax, so a special form is honest about being special.
 
-<a id="record-update"></a>Record update is `{ ...base, f: e }`. An update replaces
+<a id="record-update"></a>Record update is `{ ...base, f: e }` or `{ ...base, ...other }`. An update replaces
 fields that exist and may change their type. It does not add a field, as in
-PureScript's record update. A closed row emits an explicit literal,
-`{ a: base.a, b: base.b, f: e }`, with one shape and no iteration over properties. Only
+PureScript's record update. In the second form, `other` is a record whose fields are a
+subset of the base's, and each one replaces the base's field of that name; a field the
+base lacks is refused, as in the first form. A closed row emits an explicit literal,
+`{ a: base.a, b: base.b, f: e }`, with one shape and no iteration over properties; the
+second form binds `other` once and reads each of its fields. Only
 an open row copies.
 
 <a id="service-keys"></a>

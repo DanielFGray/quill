@@ -12,6 +12,7 @@
 -- the line that uses it.
 
 import "quill/prelude"
+import "../../stdlib/concurrency.quill" { forEach, Sequential }
 
 import "./schema.quill" {
   Viewer, Post, PostId, UserId, OrgId, User, Fixture, Member, Admin, Private, Public,
@@ -94,10 +95,11 @@ notifyCommenters = (postId, commentAuthor) -> {
     None -> ok(()),
     Some { value: post } -> {
       readers <- postStore.commentersAsOwner(postId);
-      Effect.forEach(readers, reader ->
+      forEach(readers, reader ->
         if reader.id != commentAuthor and canSee(reader, post)
         then email.newComment(reader, post)
-        else ok(()))
+        else ok(()),
+        { concurrency: Sequential })
     }
   }
 }
@@ -149,8 +151,10 @@ test "a private post is hidden from other members" = {
 test "editing another member's post is not found" = {
   out <- recording();
   result <- provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in
-    Effect.either(editPost(PostId { value: 1 }, { body: "mine now", privacy: Public }));
-  expect(result == Left(PostNotFound { id: PostId { value: 1 } }))
+    match editPost(PostId { value: 1 }, { body: "mine now", privacy: Public }) {
+      PostNotFound { id: missing } -> ok(missing)
+    };
+  expect(result == PostId { value: 1 })
 }
 
 test "a reader who lost access gets no email" = {

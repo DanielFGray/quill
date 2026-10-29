@@ -1431,7 +1431,11 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 		if n.Base != nil {
 			base = c.constructorTerms(n.Base)
 		}
-		return &syntax.RecordExpr{ExprInfo: n.ExprInfo, Base: base, Fields: fields}
+		var overlay syntax.Expr
+		if n.Overlay != nil {
+			overlay = c.constructorTerms(n.Overlay)
+		}
+		return &syntax.RecordExpr{ExprInfo: n.ExprInfo, Base: base, Overlay: overlay, Fields: fields}
 	case *syntax.Array:
 		// A spread array here comes from an array pattern fact. Keep that shape as
 		// written; it describes a prefix and a rest binding, not an array literal.
@@ -4584,6 +4588,43 @@ func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBindi
 	return &Call{ExprInfo: ExprInfo{Span: call.Info().Span, Type: c.u.Resolve(function.Result())}, Function: functionValue, Arguments: []Expr{argument}}, true
 }
 
+// inferOverlayUpdate checks `{ ...base, ...overlay }` (design.md#record-update). The
+// overlay's fields replace the base's, so the base must hold every one of them: the
+// base is unified with the same row a literal update of those fields demands. The
+// result is a let that binds the overlay once and an Update that reads each field from it.
+func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
+	overlay := c.infer(n.Overlay, local, nil)
+	overlayType := c.u.Resolve(overlay.Info().Type)
+	entries := coreRecordEntries(overlayType)
+	if len(entries) == 0 {
+		c.report(n.Overlay.Info().Span, "record update", "record update: the second spread must be a record with fields", nil, nil)
+		return &Record{ExprInfo: info(c.freshType())}
+	}
+	slices.SortFunc(entries, func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) })
+	labels := make([]string, len(entries))
+	for i, entry := range entries {
+		labels[i] = entry.Label
+	}
+	tail := c.freshRow()
+	tail.Lacks = labels
+	inputRow := types.Type(tail)
+	for _, label := range labels {
+		inputRow = types.Member(label, c.freshType(), inputRow)
+	}
+	base := c.infer(n.Base, local, nil)
+	c.unify(n.Span, "record update", base.Info().Type, types.Record(inputRow))
+	name := fmt.Sprintf("$overlay%d", n.Span.Start.Offset)
+	bound := &Name{ExprInfo: ExprInfo{Span: n.Overlay.Info().Span, Type: overlayType}, Text: name}
+	fields := make([]RecordField, len(entries))
+	output := types.Type(tail)
+	for i, entry := range entries {
+		fields[i] = RecordField{Label: entry.Label, Value: &Select{ExprInfo: ExprInfo{Span: n.Overlay.Info().Span, Type: entry.Type}, Value: bound, Field: entry.Label}}
+		output = types.Member(entry.Label, entry.Type, output)
+	}
+	update := &Update{ExprInfo: info(types.Record(output)), Base: base, Fields: fields}
+	return &Let{ExprInfo: update.ExprInfo, Bindings: []LetBinding{{Name: name, Value: overlay}}, Body: update}
+}
+
 func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBinding, expected types.Type) Expr {
 	child := copyEnv(local)
 	savedKnown := c.knownFacts
@@ -5044,6 +5085,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if n.Base == nil {
 			fields, entries := inferFields()
 			return &Record{ExprInfo: info(types.Record(types.Row(entries...))), Fields: fields}
+		}
+		if n.Overlay != nil {
+			return c.inferOverlayUpdate(n, local, info)
 		}
 		labels := make([]string, 0, len(n.Fields))
 		for _, field := range n.Fields {
@@ -5639,6 +5683,9 @@ func (c *Checker) mutableCandidateExpr(expression syntax.Expr, candidates map[st
 		}
 	case *syntax.RecordExpr:
 		if c.mutableCandidateExpr(expression.Base, candidates) {
+			return true
+		}
+		if c.mutableCandidateExpr(expression.Overlay, candidates) {
 			return true
 		}
 		for _, field := range expression.Fields {

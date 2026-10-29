@@ -49,6 +49,7 @@ func syntaxChildren(expression syntax.Expr) []syntax.Expr {
 		}
 	case *syntax.RecordExpr:
 		add(n.Base)
+		add(n.Overlay)
 		for _, field := range n.Fields {
 			add(field.Value)
 		}
@@ -143,6 +144,7 @@ func writeExprKey(key *strings.Builder, expression syntax.Expr, bindings decider
 	case *syntax.RecordExpr:
 		key.WriteByte('r')
 		writeExprKey(key, n.Base, bindings)
+		writeExprKey(key, n.Overlay, bindings)
 		writeFieldsKey(key, n.Fields, bindings)
 	case *syntax.Select:
 		key.WriteByte('s')

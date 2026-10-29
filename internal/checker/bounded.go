@@ -151,6 +151,7 @@ func (c *Checker) boundedIn(x syntax.Expr, member string, members map[string]boo
 		}
 	case *syntax.RecordExpr:
 		c.boundedIn(n.Base, member, members, arities, false, scope)
+		c.boundedIn(n.Overlay, member, members, arities, false, scope)
 		for _, f := range n.Fields {
 			c.boundedIn(f.Value, member, members, arities, false, scope)
 		}
