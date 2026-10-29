@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: grammar-p17g-stacksafe
+-- outcome: ACCEPTED
+-- feature: stacksafe
+-- role: must-compile
+-- note: design.md#stacksafe — let stacksafe is a recursive binding that carries the marker
+let stacksafe go = x -> go(x)

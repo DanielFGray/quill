@@ -35,7 +35,7 @@ func (c *Checker) auditBounded(file *syntax.File, program *Program) {
 		}
 		spans[d.Name] = d.Span
 		bodies[d.Name] = d.Body
-		bounded[d.Name] = d.Bounded
+		bounded[d.Name] = d.Promise == syntax.PromiseBounded
 	}
 	arities := map[string]int{}
 	for name, body := range bodies {

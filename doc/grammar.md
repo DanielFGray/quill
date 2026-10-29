@@ -57,6 +57,7 @@ Reserved type words retain their type meanings.
 do        provide   match     true      false
 type      alias     error     service   default  main
 let       rec       bounded   import    pub       where    and      or       not
+stacksafe
 Effect    never     int       string   bool   float   unit   bytes
 ```
 
@@ -68,7 +69,8 @@ parameters and local bindings keep their existing name rules.
 `where` is a reserved word and the refinement operator (P23a). `and`, `or` and
 `not` are reserved words and the boolean operators (P37a, P38). `bounded` is a
 reserved word whose binding marker is read by P17d, the way `rec` marks P17c.
-Both may also name fields through P19k.
+`stacksafe` is a reserved word whose binding marker is read by P17g, the same way.
+All three may also name fields through P19k.
 
 `foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
 reserved words. Each is a LowerName token that one production reads by its
@@ -283,7 +285,8 @@ Two consequences, and both shrink the grammar instead of growing it:
 P11  File          ::= { Decl }
 P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
-                    | FactDecl | RecDecl | BoundedDecl | TestDecl | RejectsDecl
+                    | FactDecl | RecDecl | BoundedDecl | StackSafeDecl | TestDecl
+                    | RejectsDecl
 P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] [ "opaque"~ ] "type" UpperName [ TypeParams ] "="
@@ -316,6 +319,7 @@ P17a TypeSig       ::= [ "pub" ] LowerName Annotation
 P17b MainDecl      ::= "main" [ Annotation ] "=" Expr
 P17c RecDecl       ::= [ "pub" ] "let" "rec" LowerName [ Annotation ] "=" Expr
 P17d BoundedDecl   ::= [ "pub" ] "let" "bounded" LowerName [ Annotation ] "=" Expr
+P17g StackSafeDecl ::= [ "pub" ] "let" "stacksafe" LowerName [ Annotation ] "=" Expr
 P17h AssumedSignature ::= [ "pub" ] "assume"~ LowerName Annotation
 P17e TestDecl      ::= "test"~ StringLit "=" Expr
 P17f RejectsDecl   ::= "rejects"~ StringLit "{" Expr "}"
@@ -323,8 +327,8 @@ P18  BracedFields  ::= "{" [ Field { "," Field } [ "," ] ] "}"
 P19  Field         ::= FieldName ":" Type
 P19a PayloadField  ::= FieldName ":" Expr | LowerName
 P19k FieldName     ::= LowerName | "service" | "default" | "type" | "alias"
-                    | "error" | "main" | "let" | "rec" | "bounded" | "in"
-                    | "if" | "then" | "else" | "import" | "pub" | "protocol"
+                    | "error" | "main" | "let" | "rec" | "bounded" | "stacksafe"
+                    | "in" | "if" | "then" | "else" | "import" | "pub" | "protocol"
                     | "implement" | "requires" | "do" | "provide" | "match"
                     | "where" | "and" | "or" | "not" | "true" | "false"
                     | "never" | "int" | "string" | "bool" | "float" | "unit" | "bytes"
@@ -530,6 +534,16 @@ where it runs, and nothing outside the fragment pays for it. P17d is a distinct
 production and not a flag on P17c because the two words promise different facts,
 and a declaration that carries two optional words invites a reader to wonder
 which one is in force.
+
+`let stacksafe` (P17g) is the same declaration with a third kind of promise: the name
+is bound inside its own body, and the host stack does not overflow for the binding's
+group, because the emitter gives each member a depth argument and a generator copy
+(design.md#stacksafe). It keeps the in-body scope of P17c and carries a promise different
+from `bounded`: `bounded` promises constant stack and rejects post-work, and `stacksafe`
+accepts post-work and pays for it in heap and code size. One word cannot state both facts,
+so P17g is a distinct production and not a mode of P17d. The author writes the marker on
+each member. The checker rejects a group or call path with an unmarked member and lists
+the names (design.md#stacksafe-rules); the grammar encodes none of that.
 
 A type declaration is a type name plus a list of constructors, and an error
 declaration is a name plus its fields. Both take named fields (P18, P19): a
@@ -1642,6 +1656,27 @@ promise; the grammar does not encode "every call inside the group is a saturated
 tail call", because that is a fact about a call graph and not about the shape of
 one expression. Section 14 records the derivation for `let rec`, and this entry
 is the same argument applied to the second word.
+
+### `let stacksafe`
+
+**P17g introduces no ambiguity, for the reason P17d does.** `let` is reserved and
+already read by three declarations, so P17g is a fourth reading of a token the grammar
+owns. `stacksafe` was an ordinary lowercase name, so these two derived before the
+amendment and neither derives now:
+
+    stacksafe = 1        value stacksafe=int(1)
+    x = stacksafe        value x=name(stacksafe)
+
+A search of the repository for the word `stacksafe` (`rg -w`, every file outside the
+design record and this grammar) found no hit, so nothing in `examples/`, `program/` or
+`regress/` moves. The label list of P19k gains `"stacksafe"`, so a record field named
+`stacksafe` still parses (`{ stacksafe: true }`), as `{ bounded: true }` does.
+
+**A stacksafe binding is a recursive binding and nothing more at the grammar level.**
+The checker gives it the in-body scope of P17c and then checks the marking rules. The
+grammar does not encode that every member of a group, or every function on a call path
+between marked functions, carries the marker: those are facts about a call graph and not
+about the shape of one expression.
 
 ### The claim that failed
 

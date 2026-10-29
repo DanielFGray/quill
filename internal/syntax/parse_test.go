@@ -260,6 +260,7 @@ var productionCases = []productionCase{
 	{"P17b", "main:Foldable<f> => f<int>=xs->1", "main=[Foldable<var(f)>]=>lambda(xs,int(1))"},
 	{"P17c", "let rec go:Foldable<f> => f<int>=x->go(x)", "rec go=[Foldable<var(f)>]=>lambda(x,call(name(go),name(x)))"},
 	{"P17d", "let bounded count=n->if n==0 then 0 else count(n-1)", "bounded count=lambda(n,if(==(name(n),int(0)),int(0),call(name(count),-(name(n),int(1)))))"},
+	{"P17g", "let stacksafe count=n->if n==0 then 0 else 1+count(n-1)", "stacksafe count=lambda(n,if(==(name(n),int(0)),int(0),+(int(1),call(name(count),-(name(n),int(1))))))"},
 	{"P17e", `test "alerts post" = 1`, `test "alerts post"=int(1)`},
 	{"P17f", `rejects "lacks mayRead" { 1 }`, `rejects "lacks mayRead"{int(1)}`},
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
@@ -360,8 +361,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 133 {
-		t.Fatalf("have %d cases, want 133", len(productionCases))
+	if len(productionCases) != 134 {
+		t.Fatalf("have %d cases, want 134", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1354,8 +1355,11 @@ func describeFile(file *syntax.File) string {
 			parts = append(parts, prefix+d.Name+"="+describeConstraintPrefix(d.Constraints, file)+describeExpr(d.Body))
 		case *syntax.RecDecl:
 			prefix := "rec "
-			if d.Bounded {
+			switch d.Promise {
+			case syntax.PromiseBounded:
 				prefix = "bounded "
+			case syntax.PromiseStacksafe:
+				prefix = "stacksafe "
 			}
 			if d.Public {
 				prefix = "pub " + prefix
@@ -1855,5 +1859,40 @@ func TestBareUnionStaysParenthesisedOutsideTypeArguments(t *testing.T) {
 		file, diagnostics := syntax.Parse("outside.quill", source)
 		_ = file
 		_ = diagnostics
+	}
+}
+
+// P17g reads `let stacksafe` as a recursive binding that carries the marker. The word is
+// reserved, so it is no longer a value name, and it stays a field label through P19k.
+func TestStackSafeDeclaration(t *testing.T) {
+	for _, test := range []struct {
+		source string
+		public bool
+		typed  bool
+	}{
+		{"let stacksafe f = x -> f(x)", false, false},
+		{"pub let stacksafe f = x -> f(x)", true, false},
+		{"let stacksafe f: int -> int = x -> f(x)", false, true},
+		{"pub let stacksafe f: int -> int = x -> f(x)", true, true},
+	} {
+		file, diagnostics := syntax.Parse("stacksafe.quill", test.source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("%q: %v", test.source, diagnostics)
+		}
+		rec, ok := file.Declarations[0].(*syntax.RecDecl)
+		if !ok {
+			t.Fatalf("%q parsed as %T, want a RecDecl", test.source, file.Declarations[0])
+		}
+		if rec.Promise != syntax.PromiseStacksafe || rec.Name != "f" || rec.Public != test.public || (rec.Type != nil) != test.typed {
+			t.Fatalf("%q: promise=%v name=%q public=%v typed=%v", test.source, rec.Promise, rec.Name, rec.Public, rec.Type != nil)
+		}
+	}
+	if _, diagnostics := syntax.Parse("label.quill", "x = Box{ stacksafe: true }"); len(diagnostics) != 0 {
+		t.Fatalf("stacksafe as a field label: %v", diagnostics)
+	}
+	for _, source := range []string{"stacksafe = 1", "x = stacksafe"} {
+		if _, diagnostics := syntax.Parse("reserved.quill", source); len(diagnostics) == 0 {
+			t.Fatalf("%q parsed, but stacksafe is reserved", source)
+		}
 	}
 }

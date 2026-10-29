@@ -225,6 +225,8 @@ func enumName(t reflect.Type, n uint64) string {
 		names = []string{"Constructor", "Array", "Variable", "Rest", "Literal", "Wildcard", "Or", "Tuple", "Typed"}
 	case "StepKind":
 		names = []string{"Effect", "Value", "Discard"}
+	case "Promise":
+		names = []string{"None", "Bounded", "Stacksafe"}
 	case "Variance":
 		names = []string{"Invariant", "Covariant", "Contravariant"}
 	default:

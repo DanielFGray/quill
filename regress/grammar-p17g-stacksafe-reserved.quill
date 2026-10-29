@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: grammar-p17g-stacksafe-reserved
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P12 Decl
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe — stacksafe is reserved, so it is not a value name
+stacksafe = 1

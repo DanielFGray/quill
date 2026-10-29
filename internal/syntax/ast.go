@@ -29,25 +29,15 @@ type ValueDecl struct {
 	Body        Expr
 }
 
-// RecDecl is P17c, the recursive binding of design.md#let-rec. It is a distinct node and not
-// a ValueDecl carrying a flag, so a checker that switches over declarations
-// cannot omit the case where the name is bound inside its own body - which is
-// the whole difference between this binding and a ValueDecl.
-//
-// Type is the binding's own annotation, or nil when it is absent (design.md#parser-produces-types). The
-// checker creates the inferred type variable. How a checker uses it is
-// stated and not implemented here: assume Name : Type, infer Body, then unify
-// with Type. The binding is monomorphic, so it is never generalised.
-// RecDecl is P17c (`let rec`) and P17d (`let bounded`). The two productions differ
-// in one fact - Bounded carries the constant-stack promise - so they are one node
-// with a flag rather than two nodes with the same fields (design.md#stack-safe-recursion).
+// RecDecl is P17c (`let rec`), P17d (`let bounded`) and P17g (`let stacksafe`). The three
+// productions differ in one fact, the Promise the binding carries, so they are one node and
+// not three nodes with the same fields (design.md#stack-safe-recursion, design.md#stacksafe).
 type RecDecl struct {
 	Span   Span
 	Public bool
-	// Bounded is set by P17d. It changes no scope rule: a bounded binding is bound
-	// inside its own body exactly as a recursive one is, and the promise is checked
-	// by the checker, not by the grammar.
-	Bounded     bool
+	// Promise changes no scope rule: every RecDecl is bound inside its own body. The checker
+	// checks the promise, not the grammar.
+	Promise     Promise
 	Name        string
 	Type        types.Type
 	Constraints []ProtocolConstraint
@@ -661,3 +651,14 @@ func (*LetExpr) expression()     {}
 func (*IfExpr) expression()      {}
 func (*Array) expression()       {}
 func (*Tuple) expression()       {}
+
+// Promise is the marker a recursive binding carries. The three values are mutually
+// exclusive: `let rec` promises nothing, `let bounded` (P17d) promises constant stack and
+// `let stacksafe` (P17g) promises that the host stack does not overflow.
+type Promise int
+
+const (
+	PromiseNone Promise = iota
+	PromiseBounded
+	PromiseStacksafe
+)
