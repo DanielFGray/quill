@@ -189,6 +189,11 @@ type Func struct {
 	// function type, so an alias inherits it and two function types unify only
 	// when their preconditions do.
 	precondition *Precondition
+	// host marks a function a foreign call returned, which Quill spells `Host (a -> b)`
+	// (design.md#foreign-host-type). Unification ignores it, so unmarked code calls and
+	// passes the value as any function; a type that carries the function, such as a
+	// let-bound name or a record field, carries the mark with it.
+	host bool
 }
 
 func (Func) isType() {}
@@ -394,7 +399,7 @@ func (f Func) WithPrecondition(params []string, predicate PredicateExpr) Func {
 func (f Func) WithResult(result Type) Func {
 	parts := append([]Type(nil), f.parts...)
 	parts[len(parts)-1] = result
-	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition}
+	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition, host: f.host}
 }
 
 // Precondition returns the function's `requires` demand, or nil when it has none.
@@ -408,7 +413,7 @@ func (f Func) Map(with func(Type) Type) Func {
 	for i, part := range f.parts {
 		parts[i] = with(part)
 	}
-	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition}
+	return Func{parts: parts, names: append([]string(nil), f.names...), precondition: f.precondition, host: f.host}
 }
 
 // Parameters returns the parameter types in declaration order.

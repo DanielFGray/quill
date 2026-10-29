@@ -35,6 +35,9 @@ var pureGoldens = []struct {
 	{"operator-specialise-sum.js", "../../regress/operator-specialise-sum.quill"},
 	{"operator-primitive-multiply.js", "../../regress/operator-primitive-multiply.quill"},
 	{"emit-tuples.js", "../../regress/emit-tuples.quill"},
+	// Recursion without `stacksafe` emits no depth argument, generator copy or driver; the golden
+	// was written by the emitter before stacksafe existed.
+	{"unmarked-mutual.js", "testdata/unmarked-mutual.quill"},
 }
 
 // goldenRuntimeSpecifier is the specifier the goldens' import lines are written

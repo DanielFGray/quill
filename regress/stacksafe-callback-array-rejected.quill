@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: stacksafe-callback-array-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: which holds a function value that reaches a let stacksafe function
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. A array that holds a marked function is still a callback once the host receives it; a holder whose functions reach nothing marked is accepted (stacksafe-callback-array-accepted).
+import foreign js "host-kit" {
+  on : (string, Array<int -> int>) -> unit
+}
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+let stacksafe register = n -> if n <= 0 then 0 else (let u = on("depth", [leaf]) in register(n - 1))
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

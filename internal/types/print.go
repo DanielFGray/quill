@@ -181,6 +181,9 @@ func (p *printer) typeString(t Type, need int) string {
 		if precondition := t.Precondition(); precondition != nil {
 			form += " requires " + PredicateString(precondition.Predicate, nil)
 		}
+		if t.host {
+			return parenthesise("Host ("+form+")", precApply, need)
+		}
 		return parenthesise(form, precArrow, need)
 	}
 	// Type is closed, so no other case exists. The printer still has to return

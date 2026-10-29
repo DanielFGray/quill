@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: stacksafe-instance-escape-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: stacksafe
+-- role: must-compile
+-- note: design.md#stacksafe-methods. The escape: the recursion runs in a marked function that does not use the instance, and the instance method calls it.
+type Tree = Leaf | Node { left: Tree, right: Tree }
+protocol Size<a> { size: a -> int }
+implement Size<Tree> {
+  size = t -> total(t)
+}
+let stacksafe total = t -> match t { Leaf -> 0, Node { left, right } -> 1 + total(left) + total(right) }
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

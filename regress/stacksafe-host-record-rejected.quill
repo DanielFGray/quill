@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: stacksafe-host-record-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a Host value
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. The same value held in a record field is still a Host value.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+let stacksafe viaRecord = n -> if n <= 0 then 0 else { p: makeParse(()) }.p("1") + viaRecord(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

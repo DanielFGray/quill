@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: stacksafe-host-union-foreign-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: holds a function in a field of a declared type
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. A foreign result that holds a function in a declared type's field would be a Host value no type shows; the member is refused, and the escape is to return the function and build the type in Quill.
+type Box = Empty | Has { f: string -> int }
+import foreign js "host-kit" {
+  makeOpt : unit -> Box
+}
+let stacksafe run = n -> if n <= 0 then 0 else (match makeOpt(()) { Has { f } -> f("1") + run(n - 1), Empty -> 0 })
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

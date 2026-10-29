@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-instance-mono-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: the instance Size Tree is in a recursion cycle with let stacksafe total
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-methods. The marked function reaches the instance at a named type, and the instance method calls back into it.
+type Tree = Leaf | Node { left: Tree, right: Tree }
+protocol Size<a> { size: a -> int }
+implement Size<Tree> {
+  size = t -> match t { Leaf -> 0, Node { left, right } -> 1 + total(left) + total(right) }
+}
+let stacksafe total = t -> Size.size(t)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

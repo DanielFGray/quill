@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-callback-path-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: marking it would not help, so move the call into an unmarked named Quill function
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. A named function that marked code hands to the host is on a path to a marked function; the advice is to move the host call out, not to mark the callback.
+import foreign js "host-kit" {
+  on : (string, int -> int) -> unit
+}
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+cb = x -> leaf(x)
+let stacksafe register = n -> if n <= 0 then 0 else (let u = on("depth", cb) in register(n - 1))
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

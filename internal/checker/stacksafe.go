@@ -33,9 +33,8 @@ import (
 // emitter gives a worker its source binding's mark and keeps dictionaries out of
 // user groups (design.md#stacksafe-rules).
 //
-// Not here: the instance rule (a cycle through a protocol instance method), the
-// callback rule, the value rules for function arguments and the Host rule belong to
-// the slice that adds the Host type (design.md#stacksafe-rules).
+// The call-site rules (callback, value, Host) and the instance rule run once these hold,
+// in stacksafe_values.go and stacksafe_instances.go.
 func (c *Checker) auditStacksafe(file *syntax.File, program *Program) {
 	program.ImportedMarked = c.importedMarked
 	marked := map[string]bool{}
@@ -99,12 +98,22 @@ func (c *Checker) auditStacksafe(file *syntax.File, program *Program) {
 			valueMissing[name] = true
 		}
 	}
+	// A path member that marked code hands to the host cannot be fixed by marking it.
+	callbacks := c.hostCallbackPaths(program, marked, pathMissing)
+	for name := range callbacks {
+		delete(pathMissing, name)
+	}
 	found := []missingNames{
 		{groupMissing, "let stacksafe promises its whole recursive group, so group member", "must be let stacksafe too"},
 		{pathMissing, "a function on a call path between let stacksafe functions restarts the depth count, so path member", "must be let stacksafe too"},
 		{valueMissing, "a value cannot be let stacksafe, and a call path between let stacksafe functions through a value restarts the depth count, so path value", "must be a function"},
 	}
 	var diagnostics []missingDiagnostic
+	for _, name := range names {
+		if host, ok := callbacks[name]; ok {
+			diagnostics = append(diagnostics, missingDiagnostic{spans[name], "`" + name + "` is on a call path between let stacksafe functions because let stacksafe code passes it to " + host + ", which runs host code and would call it back; marking it would not help, so" + escapeHatch[1:]})
+		}
+	}
 	for _, f := range found {
 		if d, ok := f.diagnose(names, spans); ok {
 			diagnostics = append(diagnostics, d)
@@ -115,6 +124,11 @@ func (c *Checker) auditStacksafe(file *syntax.File, program *Program) {
 		c.report(d.span, "stacksafe", d.message, nil, nil)
 	}
 	if len(diagnostics) > 0 {
+		return
+	}
+	before := len(c.diagnostics)
+	c.auditStacksafeCalls(program, marked, to)
+	if len(c.diagnostics) > before {
 		return
 	}
 	program.Marked = declared

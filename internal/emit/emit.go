@@ -83,6 +83,8 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		importedFrom:      importedFrom(program),
 		renamedTop:        renamedTop,
 	}
+	e.stacksafe = stacksafeNames(program, renamedTop)
+	e.importedMarked = program.ImportedMarked
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap()}
@@ -156,7 +158,18 @@ type emitter struct {
 	// emitterImports maps each compiler-only local to the emitter-module export
 	// it aliases (design.md#emitted-compiler-names).
 	emitterImports map[string]string
-	w              *writer
+	// stacksafe names the marked top-level functions of this module
+	// (checker.Program.Marked, by emitted name); importedMarked names the imported
+	// bindings whose interface carries the mark.
+	stacksafe      map[string]bool
+	importedMarked map[string]bool
+	// deepFrame is set while a marked function's own frame is lowered; its calls to
+	// marked functions are tokens (see stacksafe.go). generatorCopy holds the copy
+	// markedFunction wrote, for binding to place after the plain form's line.
+	deepFrame     bool
+	generatorCopy string
+	stacksafeUsed bool
+	w             *writer
 }
 
 type dictionaryImport struct {
@@ -642,6 +655,9 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	if len(e.imports) > 0 || len(program.Imports) > 0 || len(e.emitterImports) > 0 || len(e.runtimeImports) > 0 {
 		e.str("\n")
 	}
+	if e.stacksafeUsed {
+		e.str("const $S = Infinity;\n\n")
+	}
 	if e.intChecksUsed {
 		e.str(`const $checkInt = (op, a, b) => {
   const value = op === "unary -" ? -a : op === "+" ? a + b : op === "-" ? a - b : a * b;
@@ -848,6 +864,10 @@ func (e *emitter) binding(bind checker.Binding) {
 	// The declaration owns the first generated column, so restore that mapping.
 	e.w.replaceAtLineColumn(declaration, line, col)
 	e.str(";\n")
+	if e.generatorCopy != "" {
+		e.str(e.generatorCopy)
+		e.generatorCopy = ""
+	}
 }
 
 // initializer emits `export const name = <expr>` for a binding. A function-typed
@@ -910,7 +930,12 @@ func (e *emitter) writeStatements(stmts []string) {
 
 // topFunction emits a top-level function binding with the parameter list in its type.
 func (e *emitter) topFunction(bind checker.Binding) {
-	if plan, ok := e.linear[bind.Name]; ok {
+	plan, linear := e.linear[bind.Name]
+	if e.stacksafe[bind.Name] && !linear {
+		e.markedFunction(bind)
+		return
+	}
+	if linear {
 		e.refuseUncheckedLoop(bind)
 		e.linearFunction(bind, plan)
 		return
@@ -2052,8 +2077,14 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 				if loop.output != "" {
 					callArgs = append(callArgs, loop.output)
 				}
+				if e.deepFrame {
+					return callOpen + loop.worker + callSep + strings.Join(callArgs, ", ") + callClose, precPostfix
+				}
 				return loop.worker + "(" + strings.Join(callArgs, ", ") + ")", precPostfix
 			}
+		}
+		if name, isMarked := e.markedCallee(head); isMarked {
+			return e.markedCall(name, args, stmts), precPostfix
 		}
 		if name.Intrinsic != checker.NoIntrinsic {
 			if text, ok := e.intrinsicCall(name.Intrinsic, n, args, stmts, n.Info().Type); ok {
@@ -2528,16 +2559,16 @@ func (e *emitter) jsLet(n *checker.Let, stmts *[]string) (string, int) {
 // fresh temp name, so sequential scope holds here too.
 func (e *emitter) letIIFE(n *checker.Let) string {
 	var b strings.Builder
-	b.WriteString("(() => { ")
+	b.WriteString(" ")
 	var stmts []string
 	body, names := e.hoistLet(n, &stmts, e.js)
 	for _, stmt := range stmts {
 		b.WriteString(stmt + " ")
 	}
 	e.withLocals(names, func() {
-		b.WriteString("return " + e.js(body) + "; })()")
+		b.WriteString("return " + e.js(body) + "; ")
 	})
-	return b.String()
+	return e.iife(b.String())
 }
 
 // matchExpr emits a match in expression position. Bool matches remain ternaries,
@@ -2549,7 +2580,7 @@ func (e *emitter) letIIFE(n *checker.Let) string {
 func (e *emitter) matchExpr(n *checker.Match, stmts *[]string, effect bool) (string, int) {
 	if isIrrefutableMatch(n) {
 		body, _ := e.irrefutableStmts(n, nil)
-		return "(() => {\n" + strings.Join(body, "\n") + "\n})()", precPostfix
+		return e.iife("\n" + strings.Join(body, "\n") + "\n"), precPostfix
 	}
 	if hasGuardedArm(n.Arms) || hasOrPattern(n.Arms) {
 		return e.constructorMatchExpr(n, stmts, effect)
@@ -2909,6 +2940,9 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 	}
 	if binding, isForeign := e.foreignMember(n.Text); isForeign {
 		return e.foreignUse(n, binding, nil, nil)
+	}
+	if e.stacksafe[n.Text] {
+		refuse("stacksafe: marked function %s is used as a value; its plain-arity entry for unmarked callers is not built yet (design.md#stacksafe-exports)", n.Text)
 	}
 	return e.applyNameDictionaries(e.referenceName(n), n.Info().Dictionaries, n.Info().Type)
 }

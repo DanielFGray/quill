@@ -57,3 +57,41 @@ function fromNullable(value) {
 }
 
 export { option, array, fromNullable };
+
+// The deep driver of `let stacksafe` (design.md#stacksafe-mechanism). A marked
+// function past the depth limit continues as a generator copy, and each marked call
+// in the copy yields the callee's generator. One driver runs the whole chain: the
+// nesting lives in an array on the heap, so the host stack stays one frame deep
+// however long the chain is.
+//
+// A generator is deep when its prototype chain holds DeepGenerator, which deepGen
+// puts there for each copy. The driver treats any other yielded value as the
+// callee's finished result and resumes the caller with it.
+const DeepGenerator = Object.create(Object.getPrototypeOf(function* () {}).prototype);
+
+const deepGen = (copy) => {
+  Object.setPrototypeOf(copy.prototype, DeepGenerator);
+  return copy;
+};
+
+const deep = (root) => {
+  const stack = [];
+  let top = root;
+  let input;
+  for (;;) {
+    const step = top.next(input);
+    if (step.done) {
+      if (stack.length === 0) return step.value;
+      top = stack.pop();
+      input = step.value;
+    } else if (DeepGenerator.isPrototypeOf(step.value)) {
+      stack.push(top);
+      top = step.value;
+      input = undefined;
+    } else {
+      input = step.value;
+    }
+  }
+};
+
+export { deep, deepGen };

@@ -612,6 +612,7 @@ func (m *typeMapper) mapType(t Type) Type {
 			parts:        make([]Type, len(node.parts)),
 			names:        append([]string(nil), node.names...),
 			precondition: node.precondition,
+			host:         node.host,
 		}
 		if m.precondition != nil && node.precondition != nil {
 			out.precondition = m.precondition(node.precondition, m.bound)

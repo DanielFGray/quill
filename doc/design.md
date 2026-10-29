@@ -2771,8 +2771,15 @@ the conversion.
     because a depth argument appended to it would reach the host function as data. No
     conversion form exists: an unmarked named Quill function that calls the value is
     the way across. A foreign import used as a value is not a `Host` value; the emitter
-    wraps it at its declared arity. The spelling of the type and its place in the
-    checker's types are decided in its build slice.
+    wraps it at its declared arity. The type prints as `Host (a -> b)`. It is a mark on
+    `types.Func`, not a second type constructor: unification and `types.Equal` ignore it,
+    so unmarked code calls and passes the value as any function, and the substitution
+    carries the mark through a `let`, a record field, an array and a call. The checker marks
+    every function inside the result type of a foreign signature (not the callbacks in its
+    parameters, and not the requirements or error rows of an `Effect`), and carries the
+    mark past a written type on a binding, because that type cannot say `Host`, and past
+    the join of `if` and `match` branches, because unification keeps the type of the first
+    branch. A foreign member whose result holds a function in a field of a declared type is refused, and so is a constructor that stores a Host value in such a field, because a written field type cannot say `Host`; a type parameter takes the Host type and needs no escape.
 
 A combined block for foreign members and a service has no named type and allows no
 reuse. A record service that wraps each member duplicated about 80 lines in the WebGL
@@ -3178,6 +3185,16 @@ slices are filed in order under ts-20e116.
      method overflows. An instance method cannot carry a mark; allowing one is open and
      is revisited after the first program uses the rule.
 
+   The checker reads the callee of each call in marked code. A foreign import, a service
+   method and a core native other than `Array` and `Seq` `fold`, `map` and `flatMap` run host
+   code. A top-level or imported function that is not marked is an unmarked callee. A call
+   through a parameter, a field or a dictionary has no callee the checker can name, so
+   no value rule reads its arguments. An argument "can reach a marked function" when it names
+   one, holds a lambda that does, or is a local bound to such a value. The second value rule
+   (an unmarked named value that reaches a marked callee, passed to a marked function) has
+   no case the path rule leaves open: a named function that marked code references and that
+   reaches marked code is already a path member and must be marked.
+
    The rules are written against the call graph and the types, not against the syntax of
    one call. A shape rule on call syntax is not complete: probes of a let-bound
    `makeParse()` and a record-held `makeParse()` returned a wrong number with no
@@ -3199,8 +3216,18 @@ slices are filed in order under ts-20e116.
    instance method is an unmarked callee, so a path that does not return to a marked group
    is safe. The instance rule covers a cycle the checker can resolve at the call site.
    A cycle through a dictionary parameter of a polymorphic function is not resolved by
-   the checker today. That case is unvalidated, and the build slice for the instance rule
-   decides how much of it the rule can state.
+   the checker at the definition. The rule states the part it can see. It builds one graph
+   of the module's bindings and instances: a binding has an edge to each binding and each
+   instance its body names, and a binding that takes a dictionary has an edge to every
+   instance a call site passes it. A cycle in that graph that holds a marked function and an
+   instance is rejected, so the mono case (`Size.size(t)` on a named type) and the
+   polymorphic case (a helper `sized` with a `Size<a>` dictionary, called with the instance
+   at one site) are both rejected, and the diagnostic names the instance. A dictionary that
+   no call site of the module names (one a value carries, or one that an imported function
+   receives) adds no edge. A self-recursive instance with no marked function in the cycle is
+   not the rule's concern: the prototype's overflow on `Eq` over a deep tree is that case, and
+   only a marked instance method would fix it. The escape is a marked function that holds the
+   recursion and does not use the instance, which the instance method calls.
 6. <a id="stacksafe-exports"></a>**Exports and the module interface.** A marked function
    `f` emits two names: `f$d(args, $d)`, the deep entry that Quill callers use, and a
    plain-arity `export const f = (args) => f$d(args, 0)`, which JavaScript callers use. A

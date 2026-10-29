@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-host-union-wrap-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: is a plain function type, so it cannot keep
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. Storing a Host value in a declared constructor field loses the mark; the escape is an unmarked named Quill function that calls the value.
+type Box = Empty | Has { f: string -> int }
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int)
+}
+wrap = u -> Has { f: makeParse(u) }
+let stacksafe run = n -> if n <= 0 then 0 else (match wrap(()) { Has { f } -> f("1") + run(n - 1), Empty -> 0 })
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

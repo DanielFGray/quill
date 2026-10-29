@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { array } from './emitter.js';
+import { array, deep, deepGen } from './emitter.js';
+import { stackDepth, MAX_STACK_DEPTH } from './fixture.js';
 
 // The conformance corpus holds shared runtime contracts. These direct helper
 // tests also cover host argument and stack limits without large literal fixtures.
@@ -59,4 +60,35 @@ test('fold over a million elements finishes in constant stack', () => {
   const million = new Array(1000000);
   for (let i = 0; i < million.length; i++) million[i] = i;
   assert.equal(array.fold(million, 0, (a, x) => a + x), 999999 * 1000000 / 2);
+});
+// The deep driver runs a chain of marked generators with the nesting on a heap
+// array. Each level adds its own work after the callee returns, so the sum is
+// wrong if a parent resumes with a stale value or twice. The stack depth is
+// measured at the deepest level only, because reading it is slow: a driver that recursed would show the chain.
+test('deep runs a chain of generators in constant host stack', () => {
+  let deepest = 0;
+  const count = deepGen(function* (n) {
+    if (n === 0) deepest = stackDepth();
+    return n === 0 ? 0 : 1 + (yield count(n - 1));
+  });
+  assert.equal(deep(count(100000)), 100000);
+  assert.ok(deepest <= MAX_STACK_DEPTH, `host stack reached ${deepest} frames`);
+});
+
+test('deep resumes a caller with an unbranded yielded value as it is', () => {
+  const plain = function* () {
+    const value = yield 41;
+    return value + 1;
+  };
+  assert.equal(deep(plain()), 42);
+});
+
+test('deep lets an exception leave the driver', () => {
+  const boom = deepGen(function* () {
+    throw new Error('boom');
+  });
+  const outer = deepGen(function* () {
+    return yield boom();
+  });
+  assert.throws(() => deep(outer()), /boom/);
 });

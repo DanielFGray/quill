@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: stacksafe-value-callee-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: which is not let stacksafe
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. A marked function named as a value reaches an unmarked callee, which cannot pass the depth on.
+apply = (f, x) -> f(x)
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+let stacksafe viaApply = n -> if n <= 0 then 0 else apply(leaf, n) + viaApply(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: stacksafe-host-let-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: cannot call `p`, a Host value
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. A call-syntax rule missed makeParse() bound by let; the Host type follows the value through the binding.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+let stacksafe viaLet = n -> if n <= 0 then 0 else (let p = makeParse(()) in p("1") + viaLet(n - 1))
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

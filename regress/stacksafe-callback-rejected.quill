@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-callback-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: which runs host code
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules. Marked code hands the host no function value: the host would call it back and the depth count would restart.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+let stacksafe register = n -> if n <= 0 then 0 else (let u = on("depth", leaf) in register(n - 1))
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

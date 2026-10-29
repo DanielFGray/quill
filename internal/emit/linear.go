@@ -96,8 +96,17 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 		output = e.temp("out")
 	}
 	allParams := append(append([]string(nil), dictionaryParams...), plan.params...)
+	marked := e.stacksafe[bind.Name]
+	if marked {
+		e.refuseMarkedClosures(bind.Name, plan.body)
+	}
+	lowering := e.beginDeepLowering(marked)
 	e.withLocals(allParams, func() {
-		e.f("(%s) => {\n", strings.Join(allParams, ", "))
+		if marked {
+			e.str("{\n")
+		} else {
+			e.f("(%s) => {\n", strings.Join(allParams, ", "))
+		}
 		for _, param := range plan.arrayParams {
 			e.f("  let %s = %s;\n", paramOffsets[param].value(), noOffset.value())
 		}
@@ -139,6 +148,11 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 		}
 		e.str("}")
 	})
+	if marked {
+		plain, generatorCopy := e.deepForms(bind.Name, allParams, lowering.finish(true))
+		e.str(plain)
+		e.generatorCopy = generatorCopy
+	}
 }
 
 // linearTopBinding emits a module-level worker and a wrapper that calls it. The
@@ -167,7 +181,16 @@ func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 		output = e.temp("out")
 		workerParams = append(workerParams, output)
 	}
-	e.f("const %s = (%s) => ", worker, strings.Join(workerParams, ", "))
+
+	marked := e.stacksafe[bind.Name]
+	if marked {
+		e.refuseMarkedClosures(bind.Name, plan.body)
+		e.f("const %s = ", worker)
+	} else {
+		e.f("const %s = (%s) => ", worker, strings.Join(workerParams, ", "))
+	}
+	lowering := e.beginDeepLowering(marked)
+	var block bool
 	e.withLocals(append(append([]string(nil), dictionaryParams...), plan.params...), func() {
 		context := tailContext{
 			name: bind.Name, params: plan.params, dictionaries: dictionaryParams, linear: true, worker: worker, output: output,
@@ -175,17 +198,31 @@ func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 			paramOffsets: paramOffsets, restArrays: map[string]string{},
 		}
 		e.stack = append(e.stack, context)
-		e.blockBody(plan.body)
+		block = e.blockBody(plan.body)
 		e.stack = e.stack[:len(e.stack)-1]
 	})
-	e.str(";\n")
+	if marked {
+		plain, generatorCopy := e.deepForms(worker, workerParams, lowering.finish(block))
+		e.str(plain)
+		e.str(";\n" + generatorCopy)
+	} else {
+		e.str(";\n")
+	}
 	e.str(e.bindingHead(bind.Name))
-	e.f("(%s) => %s(%s", strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "), worker, strings.Join(append(append([]string(nil), dictionaryParams...), plan.params...), ", "))
+	wrapperParams := append(append([]string(nil), dictionaryParams...), plan.params...)
+	callArgs := strings.Join(wrapperParams, ", ")
+	if marked {
+		wrapperParams = append(wrapperParams, "$d")
+	}
+	e.f("(%s) => %s(%s", strings.Join(wrapperParams, ", "), worker, callArgs)
 	for range plan.arrayParams {
 		e.str(", " + noOffset.value())
 	}
 	if output != "" {
 		e.str(", []")
+	}
+	if marked {
+		e.str(", $d")
 	}
 	e.str(");\n")
 }

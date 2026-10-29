@@ -27,8 +27,10 @@ import (
 // list does not name and on a listed entry that now runs, so the list stays exact
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
-	"../../regress/assume-layer-accepted.quill": "whose body the checker does not hand over",
-	"../../regress/emit-foreign-members.quill":  "host-kit",
+	"../../regress/assume-layer-accepted.quill":             "whose body the checker does not hand over",
+	"../../regress/emit-foreign-members.quill":              "host-kit",
+	"../../regress/stacksafe-callback-array-accepted.quill": "host-kit",
+	"../../regress/stacksafe-sdk-callback.quill":            "host-kit",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the

@@ -1,0 +1,4 @@
+pub down : int -> int
+pub up : int -> int
+let rec down = (n) -> if n == 0 then 0 else 1 + up(n - 1)
+let rec up = (n) -> if n == 0 then 0 else 2 + down(n - 1)

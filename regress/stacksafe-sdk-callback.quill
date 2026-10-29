@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: stacksafe-sdk-callback
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: stacksafe
+-- role: must-compile
+-- note: design.md#stacksafe-foreign. An unmarked named callback may call into a marked group and be registered with the host, and an unmarked named function is the way across a Host value: marked code calls parseOne, and parseOne calls the Host value.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+let stacksafe depth = n -> if n <= 0 then 0 else 1 + depth(n - 1)
+callback = n -> depth(n)
+parseOne = s -> makeParse(())(s)
+let stacksafe useParse = n -> if n <= 0 then 0 else parseOne("1") + useParse(n - 1)
+register = on("depth", callback)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

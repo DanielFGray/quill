@@ -132,12 +132,12 @@ func (e *emitter) constructorMatchExpr(n *checker.Match, stmts *[]string, effect
 		return expression, prec
 	}
 	var b strings.Builder
-	b.WriteString("(() => {\n")
+	b.WriteString("\n")
 	for _, line := range before {
 		b.WriteString(line + "\n")
 	}
-	b.WriteString("return " + expression + ";\n})()")
-	return b.String(), precPostfix
+	b.WriteString("return " + expression + ";\n")
+	return e.iife(b.String()), precPostfix
 }
 
 func (e *emitter) buildConstructorTree(match *checker.Match, target string, offset arrayOffset, linearArray bool) constructorNode {
@@ -906,12 +906,12 @@ func (e *emitter) emitConstructorTreeExpr(node constructorNode, effect bool) (st
 				return
 			}
 			var b strings.Builder
-			b.WriteString("(() => {\n")
+			b.WriteString("\n")
 			for _, binding := range bindings {
 				b.WriteString(binding + "\n")
 			}
-			b.WriteString("return " + value + ";\n})()")
-			expression, prec = b.String(), precPostfix
+			b.WriteString("return " + value + ";\n")
+			expression, prec = e.iife(b.String()), precPostfix
 		})
 		return expression, prec
 	case constructorFailure:

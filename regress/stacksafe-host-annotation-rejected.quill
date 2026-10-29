@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-host-annotation-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a Host value
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. A written type cannot say Host, and the mark survives the annotation.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+parse : string -> int = makeParse(())
+let stacksafe viaAnnotation = n -> if n <= 0 then 0 else parse("1") + viaAnnotation(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

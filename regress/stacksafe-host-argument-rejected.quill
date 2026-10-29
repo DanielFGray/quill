@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: stacksafe-host-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: it is a Host value
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#foreign-host-type. A Host value passed to a marked function would receive the depth argument as data.
+import foreign js "host-kit" {
+  makeParse : unit -> (string -> int),
+  on : (string, int -> int) -> unit
+}
+let stacksafe applyTo = (f, n) -> if n <= 0 then 0 else applyTo(f, n - 1)
+let stacksafe run = n -> applyTo(makeParse(()), n)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

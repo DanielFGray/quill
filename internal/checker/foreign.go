@@ -117,6 +117,10 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		}
 		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public}
 		typ := c.expandAliases(member.Type)
+		if signature, ok := typ.(types.Func); ok {
+			// A function the host returns is a Host value (design.md#foreign-host-type).
+			typ = signature.WithResult(types.MarkHost(signature.Result()))
+		}
 		id := DeclarationID{Module: origin, Name: member.Name}
 		if id != coreErr {
 			c.env[member.Name] = typ
@@ -142,6 +146,9 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 	}
 	c.validateType(member.Type, member.Span)
 	member.Type = c.expandAliases(member.Type)
+	if signature, ok := member.Type.(types.Func); ok {
+		c.rejectHostBehindDeclaredType(member, signature)
+	}
 	// An assumed member states its result facts itself (design.md#assume). Any other member
 	// cannot state a fact in what it returns: the host runs no check that the compiler can see
 	// (design.md#no-forged-facts).

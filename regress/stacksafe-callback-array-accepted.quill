@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: stacksafe-callback-array-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: stacksafe
+-- role: must-compile
+-- note: design.md#stacksafe-rules. The callback rule bars a function value, not any type that mentions one: an array of functions passed to a foreign length call is not a callback.
+import foreign js "host-kit" {
+  makeArr : unit -> Array<string -> int>,
+  count : Array<string -> int> -> int
+}
+let stacksafe run = n -> if n <= 0 then 0 else count(makeArr(())) + run(n - 1)
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

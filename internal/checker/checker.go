@@ -3035,6 +3035,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.auditResidualTypes(file, program)
 	c.auditBounded(file, program)
 	c.auditStacksafe(file, program)
+	c.auditHostFields(program)
 	// Tests come after the production audits, so a test body cannot be the use
 	// that decides a production type the audit should have reported.
 	for _, d := range file.Declarations {
@@ -3054,6 +3055,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.elaborateDictionaries(method.Value, method.Dictionaries)
 		}
 	}
+	// The instance rule reads the dictionaries these bodies hold, so it follows their elaboration.
+	c.auditStacksafeInstances(program)
 	for i := range program.Tests {
 		if program.Tests[i].Value == nil {
 			continue
@@ -3275,6 +3278,11 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 				c.report(span, name, c.constraintDiagnostic("ambiguous constraint", predicate), nil, nil)
 			}
 		}
+	}
+	// A written type cannot say Host, so a body that returns a Host value would drop the
+	// mark at the annotation (design.md#foreign-host-type).
+	if body := c.u.Resolve(e.Info().Type); types.ContainsHost(body) {
+		t = types.CarryHost(t, body)
 	}
 	c.env[name] = t
 	c.monomorphic[name] = containsMutableType(t)
@@ -4681,6 +4689,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.branchFacts = priorFacts
 	c.knownFacts = priorKnown
 	joined := c.joinBranches(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type, [2]syntax.Span{expression.Then.Info().Span, expression.Else.Info().Span})
+	joined = c.carryHost(joined, thenBranch, elseBranch)
 	return &If{ExprInfo: ExprInfo{Span: expression.Span, Type: joined}, Condition: condition, Then: thenBranch, Else: elseBranch}
 }
 
@@ -6041,6 +6050,11 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	if result == nil {
 		result = c.freshType()
 	}
+	bodies := make([]Expr, len(arms))
+	for i := range arms {
+		bodies[i] = arms[i].Body
+	}
+	result = c.carryHost(result, bodies...)
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }
 
@@ -6517,4 +6531,16 @@ func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 		}
 		row = extend.Tail()
 	}
+}
+
+// carryHost keeps the Host mark of any branch on the type that joins the branches:
+// unification ignores the mark, so the join has the type of whichever branch came
+// first (design.md#foreign-host-type).
+func (c *Checker) carryHost(joined types.Type, branches ...Expr) types.Type {
+	for _, branch := range branches {
+		if t := c.u.Resolve(branch.Info().Type); types.ContainsHost(t) {
+			joined = types.CarryHost(c.u.Resolve(joined), t)
+		}
+	}
+	return joined
 }
