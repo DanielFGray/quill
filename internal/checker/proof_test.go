@@ -198,17 +198,16 @@ widened : (make: unit -> unit) -> unit = consume
 	}
 }
 
-// A foreign member must not state an effectful fact that names a parameter of
-// Effect type: Proof<check> claims the check ran, and a foreign body runs none
+// A foreign member must not state a fact that names a parameter: Proof<check> claims the check ran, and a foreign body runs none
 // (design.md#no-forged-facts).
 func TestForeignForgedFactNamesParameter(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import foreign js global {
-  forge : (check: Effect<r, e, bool>) -> Effect<r, e, Proof<check>> as "forge"
+  forge : (check: bool) -> Proof<check> as "forge"
 }
 `)
-	if !hasDiagnostic(diagnostics, "forge", "cannot state check") {
-		t.Fatalf("a foreign fact naming an Effect parameter must be rejected: %v", diagnostics)
+	if !hasDiagnostic(diagnostics, "forge", "cannot produce a fact") {
+		t.Fatalf("a foreign fact naming a parameter must be rejected: %v", diagnostics)
 	}
 }
 

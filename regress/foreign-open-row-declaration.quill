@@ -3,10 +3,9 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: One declaration with open R and E, used at two requirements rows and two error rows. A binding that was not generalised could satisfy neither pair.
-import foreign js global {
-  effect fork : Effect<r, e, a> -> Effect<r, never, a>
-}
+-- note: One declaration with open R and E (forkIn, in the runtime block of quill/resource), used at two requirements rows and two error rows. A binding that was not generalised could satisfy neither pair.
+import "quill/resource" { newScope, forkIn }
+
 service io : { read: string -> int }
 service net : { fetch: string -> int }
 error ReadFailed { }
@@ -20,7 +19,8 @@ readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = d
   err(FetchFailed { })
 }
 main = do {
-  n <- fork(readLeft),
-  s <- fork(readRight),
+  scope <- newScope(()),
+  n <- forkIn(readLeft, scope),
+  s <- forkIn(readRight, scope),
   ok(s)
 }

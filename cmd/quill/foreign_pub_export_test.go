@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -29,26 +28,19 @@ func TestPublicForeignExportRunsUnderNode(t *testing.T) {
 pub import foreign js "./foreign-fixture.mjs" {
   type Bag,
   newBag : int -> Bag,
-  method bump : Bag -> Effect<{}, never, int>,
-  property size : Bag -> Effect<{}, never, int>,
+  method bump : Bag -> int,
+  property size : Bag -> int,
   add : (int, int) -> int,
-  readText : string -> Effect<{}, (JsError), string>,
-  record : string -> Effect<{}, never, unit>,
-  watchAwait : (string -> Effect<{}, never, unit>) -> Effect<{}, (JsError), int>
-}
-pub import foreign js `+strconv.Quote(runtime)+` {
-  type Concurrency,
-  Sequential : Concurrency,
-  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
+  readText : string -> string
 }
 pub import foreign js global {
   public : int -> int as "Math.abs",
-  Perform : int -> Effect<{}, never, int> as "Math.abs",
+  Perform : int -> int as "Math.abs",
   run : int -> int as "Math.abs",
   Error : int -> int as "Math.abs",
   pi : float as "Math.PI",
   parseInt : int -> int as "Math.abs",
-  parseValue : string -> Effect<{}, never, int> as "parseInt",
+  parseValue : string -> int as "parseInt",
   globalThis : int -> int as "Math.abs"
 }
 pub import foreign js "./foreign-fixture.mjs" {
@@ -61,35 +53,24 @@ pub mixed : int -> int = n -> Math(n, 3) + div(n, 2)
 `)
 	writeFixture(t, filepath.Join(src, "app.quill"), `
 import "bindings/lib.quill" {
-  Bag, newBag, bump, size, add, readText, record, watchAwait,
-  Concurrency, Sequential, ForEach, public, Perform, run, Error, pi, greet, mixed,
+  Bag, newBag, bump, size, add, readText, public, Perform, run, Error, pi, greet, mixed,
   parseInt, parseValue, globalThis
 }
 service out : { print: int -> unit }
-error StepFailed { at: int }
 bag : Bag = newBag(0)
-step : (int, int) -> Effect<{}, never, int> = (item, index) -> ok(item + index)
-failing : (int, int) -> Effect<{}, (StepFailed), int> = (item, index) -> err(StepFailed { at: index })
-note : string -> Effect<{}, never, unit> = tag -> record(tag)
-storedBump : Bag -> Effect<{}, never, int> = bump
-storedSize : Bag -> Effect<{}, never, int> = size
-storedForEach = ForEach
-read : string -> Effect<{}, never, string> = path -> match readText(path) {
+storedBump : Bag -> int = bump
+storedSize : Bag -> int = size
+read : string -> Effect<{}, never, string> = path -> match trySync(() -> readText(path)) {
   JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
 main = do {
-  once <- storedBump(bag),
-  twice <- bump(bag),
-  n <- storedSize(bag),
+  once <- sync(() -> storedBump(bag)),
+  twice <- sync(() -> bump(bag)),
+  n <- sync(() -> storedSize(bag)),
   present <- read("quill.txt"),
   absent <- read("missing"),
-  summed <- storedForEach(Sequential, [10, 20], step),
-  failed <- match ForEach(Sequential, [9], failing) {
-    StepFailed { at: at } -> ok([at])
-  },
-  count <- match watchAwait(note) { JsError { message: why } -> ok(0) },
-  abs <- Perform(-7),
-  parsed <- parseValue("42tail"),
+  abs <- sync(() -> Perform(-7)),
+  parsed <- sync(() -> parseValue("42tail")),
   out.print(abs),
   ok(if present == "text:quill.txt"
       and absent == "ENOENT: no such file: missing"
@@ -98,7 +79,6 @@ main = do {
       and n == 2
       and public(-5) == 5
       and add(2, 3) == 5
-      and count == 2
       and abs == 7
       and run(-4) == 4
       and Error(-3) == 3
@@ -108,8 +88,8 @@ main = do {
       and parsed == 42
       and parseInt(-6) == 6
       and globalThis(-8) == 8
-    then { summed, failed }
-    else { summed: [], failed: [] })
+    then 1
+    else 0)
 }
 `)
 	fixture, err := os.ReadFile("../../regress/foreign-fixture.mjs")
@@ -132,7 +112,6 @@ main = do {
 		t.Skip("node is not on the PATH")
 	}
 	driver := `import { $run } from "./app.js";
-import { ran } from "./bindings/foreign-fixture.mjs";
 let missing = false;
 try { await $run(); } catch (error) {
   missing = error instanceof Error && error.message === "run: the host did not supply out";
@@ -141,14 +120,14 @@ const printed = [];
 const exit = await $run(new Map([["out", {print: (value) => printed.push(value)}]]));
 const [value, ok] = exit.value();
 if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
-process.stdout.write(JSON.stringify({value, callbacks: ran, missing, printed}));
+process.stdout.write(JSON.stringify({value, missing, printed}));
 `
 	writeFixture(t, filepath.Join(out, "drive.mjs"), driver)
 	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "drive.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, stdout)
 	}
-	want := `{"value":{"failed":[0],"summed":[10,21]},"callbacks":["first","second"],"missing":true,"printed":[7]}`
+	want := `{"value":1,"missing":true,"printed":[7]}`
 	if got := strings.TrimSpace(string(stdout)); got != want {
 		t.Fatalf("settled on %s, want %s", got, want)
 	}

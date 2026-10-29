@@ -340,7 +340,6 @@ const (
 	globalKeyword   = "global"
 	methodKeyword   = "method"
 	propertyKeyword = "property"
-	effectKeyword   = "effect"
 	aliasKeyword    = "as"
 )
 
@@ -413,8 +412,7 @@ func (p *parser) readRuntimeDecl(public bool, pubTok Token) (Decl, *Diagnostic) 
 // P19g. One member signature is one scope for type variables, exactly as one
 // declaration is: two members may each write `a` and mean unrelated types, so the
 // scope advances per member rather than per block. A runtime member takes no
-// marker and no assume, and its value kind is ForeignEffect: the runtime's own
-// value is used as it stands.
+// marker and no assume.
 func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 	p.scope++
 	start := p.token()
@@ -435,7 +433,6 @@ func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 		if kind != ForeignValue || assumed {
 			return ForeignMember{}, p.fail("P19m RuntimeMember", "a runtime member is a function or a type with no marker and no assume")
 		}
-		kind = ForeignEffect
 	}
 	name := p.token()
 	if name.Kind != LowerName && name.Kind != UpperName {
@@ -495,8 +492,6 @@ func (p *parser) foreignValueKind() ForeignKind {
 		return ForeignMethod
 	case propertyKeyword:
 		return ForeignProperty
-	case effectKeyword:
-		return ForeignEffect
 	}
 	return ForeignValue
 }

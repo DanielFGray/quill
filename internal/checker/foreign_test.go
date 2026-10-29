@@ -16,7 +16,6 @@ import foreign js "date-fns" {
   format : (Date, string) -> string,
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
-  effect fork : Effect<r, e, a> -> Effect<r, never, a>,
   default parse : string -> Date,
   cosh : float -> float as "Math.cosh"
 }
@@ -30,7 +29,7 @@ main = ok(epochMillis(stamped))
 	for _, binding := range program.Foreign {
 		byName[binding.Name] = binding
 	}
-	// Every core member reaches the program, and the file's own seven are the
+	// Every core member reaches the program, and the file's own six are the
 	// only others. The core's members are counted where they are declared rather
 	// than written down here, so a core that grows does not leave this stale.
 	core := map[string]bool{}
@@ -48,7 +47,7 @@ main = ok(epochMillis(stamped))
 			t.Errorf("core foreign declaration %s is missing from the program", name)
 		}
 	}
-	if len(program.Foreign) != len(core)+7 {
+	if len(program.Foreign) != len(core)+6 {
 		t.Fatalf("program records %d foreign members, want the core and date-fns declarations: %+v", len(program.Foreign), program.Foreign)
 	}
 	for _, want := range []struct {
@@ -61,7 +60,6 @@ main = ok(epochMillis(stamped))
 		{"format", syntax.ForeignValue, "date-fns", "", "(Date, string) -> string"},
 		{"stamp", syntax.ForeignMethod, "date-fns", "", "Date -> Date"},
 		{"epochMillis", syntax.ForeignProperty, "date-fns", "", "Date -> int"},
-		{"fork", syntax.ForeignEffect, "date-fns", "", "Effect<r, e, a> -> Effect<r, never, a>"},
 		{"parse", syntax.ForeignDefault, "date-fns", "", "string -> Date"},
 		{"cosh", syntax.ForeignValue, "date-fns", "Math.cosh", "float -> float"},
 	} {
@@ -114,14 +112,12 @@ main = ok(cosh(0.5))
 }
 
 // A member signature's free type variables are generalised as a declaration's are,
-// and an open row in Effect's R or E stays open at each use. One declaration of fork
-// used at two requirements rows and two error rows is the case that proves it: a
+// and an open row in Effect's R or E stays open at each use. One declaration of forkIn,
+// in the runtime block of quill/resource, used at two requirements rows and two error rows is the case that proves it: a
 // monomorphic binding could satisfy neither pair.
 func TestForeignDeclarationIsGeneralisedAtEachUse(t *testing.T) {
 	program, diagnostics := checkSource(t, `
-import foreign js global {
-  effect fork : Effect<r, e, a> -> Effect<r, never, a>
-}
+import "quill/resource" { newScope, forkIn }
 service io : { read: string -> int }
 service net : { fetch: string -> int }
 error ReadFailed { }
@@ -135,8 +131,9 @@ readRight : Effect<{ net: { fetch: string -> int } }, (FetchFailed), string> = d
   err(FetchFailed { })
 }
 main = do {
-  n <- fork(readLeft),
-  s <- fork(readRight),
+  scope <- newScope(()),
+  n <- forkIn(readLeft, scope),
+  s <- forkIn(readRight, scope),
   ok(s)
 }
 `)
@@ -167,157 +164,6 @@ main = do {
 // Two members of one block are two scopes: the same spelling in each is two
 // variables, so a name that means a type in one and a row in the other is not a
 // kind conflict.
-func TestForeignMembersHaveSeparateTypeVariableScopes(t *testing.T) {
-	_, diagnostics := checkSource(t, `
-import foreign js global {
-  first : Effect<r, e, a> -> a,
-  second : Effect<{}, never, e> -> e
-}
-main = ok(1)
-`)
-	if len(diagnostics) != 0 {
-		t.Fatalf("two members reusing a spelling for two kinds were rejected: %v", diagnostics)
-	}
-}
-
-// S19: a function JavaScript calls cannot leave a typed error. It is checked both
-// where a signature promises it and where a call hands it over, because the two
-// are promises made by different authors.
-func TestForeignCallbackErrorBoundary(t *testing.T) {
-	cases := []struct {
-		name   string
-		source string
-		reject bool
-	}{
-		{"a declared callback with a typed error", `
-import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }
-error ParseError { }
-main = ok(())`, true},
-		{"a declared callback with an open error row", `
-import foreign js global { onData : (bytes -> Effect<{}, e, unit>) -> Effect<{}, never, unit> }
-main = ok(())`, true},
-		{"a declared callback that cannot fail", `
-import foreign js global { onData : (bytes -> Effect<{}, never, unit>) -> Effect<{}, never, unit> }
-main = ok(())`, false},
-		{"a member whose own result is an Effect with a typed error", `
-import foreign js global { readFile : string -> Effect<{}, (JsError), bytes> }
-contents = readFile("x")
-main = ok(())`, false},
-		{"a member whose own result carries a typed error after two parameters", `
-import foreign js global { lookup : (string, int) -> Effect<{}, (ParseError), bytes> }
-contents = lookup("a", 1)
-error ParseError { }
-main = ok(())`, false},
-		{"a callback that follows another parameter", `
-import foreign js global { pair : (int, (int -> Effect<{}, (ParseError), int>)) -> Effect<{}, never, int> }
-error ParseError { }
-main = ok(())`, true},
-		{"a callback nested inside the member's own result", `
-import foreign js global { rebuild : int -> { cb: int -> Effect<{}, (ParseError), int> } }
-error ParseError { }
-main = ok(())`, true},
-		{"a callback argument with a typed error", `
-import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
-error ParseError { }
-main = pair(1, n -> err(ParseError { }))`, true},
-		{"a callback argument that cannot fail", `
-import foreign js global { pair : (int, (int -> Effect<{}, never, int>)) -> Effect<{}, never, int> }
-main = pair(1, n -> ok(n))`, false},
-		{"a member that takes a plain value", `
-import foreign js global { log : string -> Effect<{}, never, unit> }
-main = log("hello")`, false},
-		{"an effect member's callback with a typed error", `
-import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
-main = ok(())`, false},
-		{"an effect member called with a failing callback", `
-import foreign js global { effect forEach : (Array<a>, (a -> Effect<r, e, b>)) -> Effect<r, e, Array<b>> }
-error ItemFailed { index: int }
-step : int -> Effect<{}, (ItemFailed), int> = item -> err(ItemFailed { index: item })
-main = match forEach([1], step) {
-  ItemFailed { index: i } -> ok(i)
-}`, false},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			_, diagnostics := checkSource(t, test.source)
-			if test.reject {
-				if !hasDiagnosticContaining(diagnostics, "S19") {
-					t.Fatalf("a typed error crossing into JavaScript was accepted: %v", diagnostics)
-				}
-				return
-			}
-			if len(diagnostics) != 0 {
-				t.Fatalf("a callback that cannot fail was refused: %v", diagnostics)
-			}
-		})
-	}
-}
-
-func TestForeignResultCannotEmbedEffectReturningFunction(t *testing.T) {
-	for _, member := range []string{
-		`getHandler : int -> { cb: int -> Effect<{}, never, unit> }`,
-		`effect getHandler : int -> Effect<{}, never, { cb: int -> Effect<{}, never, unit> }>`,
-	} {
-		t.Run(member, func(t *testing.T) {
-			_, diagnostics := checkSource(t, `
-import foreign js global {
-  `+member+`
-}
-main = ok(())
-`)
-			if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "result-embedded function") || !hasDiagnosticContaining(diagnostics, "cannot return Effect") {
-				t.Fatalf("an Effect-returning function embedded in getHandler's result was not refused by the result rule: %v", diagnostics)
-			}
-		})
-	}
-}
-
-// S25: a member whose own result is itself a function returning Effect is refused
-// exactly as a function nested in that result is. The boundary adapts only the
-// member's own result, so a returned function crosses as a plain host function that
-// cannot deliver a runtime Effect value. A returned function that ends in a plain
-// value still crosses, because its result needs no adaptation.
-func TestForeignResultThatIsAFunctionReturningEffectIsRefused(t *testing.T) {
-	_, diagnostics := checkSource(t, `
-import foreign js global {
-  getHandler : int -> (int -> Effect<{}, never, int>)
-}
-main = ok(())
-`)
-	if !hasDiagnosticContaining(diagnostics, "getHandler") || !hasDiagnosticContaining(diagnostics, "S25") {
-		t.Fatalf("a member returning an Effect-returning function was accepted: %v", diagnostics)
-	}
-
-	_, diagnostics = checkSource(t, `
-import foreign js global {
-  getHandler : int -> (int -> int)
-}
-main = ok(())
-`)
-	if len(diagnostics) != 0 {
-		t.Fatalf("a member returning a plain function was refused: %v", diagnostics)
-	}
-}
-
-// A refused argument still consumes its parameter. If it did not, the NEXT argument
-// would be unified against the refused one's parameter, and one mistake would report
-// itself twice and bind types the program never wrote.
-func TestRefusedCallbackStillConsumesItsParameter(t *testing.T) {
-	_, diagnostics := checkSource(t, `
-import foreign js global {
-  both : ((int -> Effect<{}, never, int>), (string -> Effect<{}, never, string>)) -> Effect<{}, never, int>
-}
-error ParseError { line: int }
-main = both(n -> err(ParseError { line: n }), text -> ok(text))
-`)
-	if len(diagnostics) != 1 {
-		t.Fatalf("want exactly one diagnostic for one refused callback, got %d: %v", len(diagnostics), diagnostics)
-	}
-	if !hasDiagnosticContaining(diagnostics, "S19") {
-		t.Fatalf("the diagnostic is not S19: %v", diagnostics)
-	}
-}
-
 // S20: a method or a property is read through a receiver, so its type has to be a
 // function whose domain is that receiver.
 func TestForeignMethodNeedsAReceiver(t *testing.T) {
@@ -454,111 +300,8 @@ main = Sleep(1)
 	}
 }
 
-// S22: registering an Effect-valued callback is an effect, so only a member that
-// PERFORMS has somewhere to register it. The cases are the four shapes that decide
-// it: pure against performing, plain member against `effect` member, a callback
-// among the parameters, and a function the member RETURNS (which is a value Quill
-// holds, so it is not the hazard).
-func TestPureMemberCannotTakeAnEffectCallback(t *testing.T) {
-	cases := []struct {
-		name   string
-		source string
-		reject bool
-	}{
-		{"a plain member with a value result", `
-import foreign js global { onData : (int -> Effect<{}, never, unit>) -> int }
-main = ok(onData(n -> ok(0)))`, true},
-		{"a plain member with no Effect at all in its result", `
-import foreign js global { add : int -> int }
-main = ok(add(1))`, false},
-		{"a plain member that performs", `
-import foreign js global { onData : (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
-main = onData(n -> ok(()))`, false},
-		{"a callback behind another parameter", `
-import foreign js global { pair : int -> (int -> Effect<{}, never, int>) -> int }
-main = ok(pair(1, n -> ok(n)))`, true},
-		{"an effect member with a value result", `
-import foreign js global { effect onData : (int -> Effect<r, e, unit>) -> Effect<r, e, int> }
-main = onData(n -> ok(()))`, false},
-		{"a method that performs", `
-import foreign js global { type Socket, method onData : Socket -> (int -> Effect<{}, never, unit>) -> Effect<{}, never, int> }
-main = ok(0)`, false},
-		{"a pure function the member returns", `
-import foreign js global { makeWatcher : int -> Effect<{}, never, unit> }
-main = ok(makeWatcher)`, false},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			_, diagnostics := checkSource(t, test.source)
-			if test.reject {
-				if !hasDiagnosticContaining(diagnostics, "S22") {
-					t.Fatalf("a pure member taking an Effect callback was accepted: %v", diagnostics)
-				}
-				return
-			}
-			if len(diagnostics) != 0 {
-				t.Fatalf("a member that can register the callback was refused: %v", diagnostics)
-			}
-		})
-	}
-}
-
-// The declared error row a member promises is READABLE, which is what lets
-// emission apply design.md#js-error literally: P26 leaves a row-variable hole per union it
-// reads and the union loop fills it in, so a binding recorded before that loop
-// carries a hole where the author wrote a case. These are the four rows design.md#js-error has
-// to tell apart, and each one is a different boundary behaviour.
-func TestDeclaredErrorRowIsReadableAfterTheUnionLoop(t *testing.T) {
-	program, diagnostics := checkSource(t, `
-error Oops { why: string }
-import foreign js global {
-  typed : int -> Effect<{}, (JsError), string>,
-  other : int -> Effect<{}, (Oops), string>,
-  mixed : int -> Effect<{}, (Oops | JsError), string>,
-  openE : int -> Effect<{}, e, string>,
-  closed : int -> Effect<{}, never, string>
-}
-main = ok(0)
-`)
-	if len(diagnostics) != 0 {
-		t.Fatalf("one declaration per shape of error row was rejected: %v", diagnostics)
-	}
-	printed := map[string]string{}
-	for _, binding := range program.Foreign {
-		printed[binding.Name] = types.Print(binding.Type)
-	}
-	// A bare name in an error position is the CLOSED case the author wrote, not a row
-	// variable: only the two the author named as variables stay variables. A row
-	// prints in the unifier's order, so a two-case row is checked below by its cases
-	// rather than by its text.
-	for name, want := range map[string]string{
-		"typed":  "int -> Effect<{}, JsError, string>",
-		"other":  "int -> Effect<{}, Oops, string>",
-		"openE":  "int -> Effect<{}, e, string>",
-		"closed": "int -> Effect<{}, never, string>",
-	} {
-		if got := printed[name]; got != want {
-			t.Errorf("%s is recorded as %s, want %s", name, got, want)
-		}
-	}
-	// And the row each one carries is the promise itself, so HoldsCase can read it.
-	byName := map[string]types.Type{}
-	for _, binding := range program.Foreign {
-		byName[binding.Name] = binding.Type
-	}
-	for name, wantTyped := range map[string]bool{"typed": true, "mixed": true, "other": false, "openE": false, "closed": false} {
-		_, errorRow, _, isEffect := types.EffectParts(DeclaredResult(byName[name]))
-		if !isEffect {
-			t.Fatalf("%s has no Effect result", name)
-		}
-		if got := HoldsCase(errorRow, "JsError"); got != wantTyped {
-			t.Errorf("%s holds JsError = %v, want %v", name, got, wantTyped)
-		}
-	}
-}
-
-// S23: an Option crosses only as the member's own result, or as the value of an
-// Effect result. Everywhere else the boundary has no conversion, and a declaration
+// S23: an Option crosses only as the member's own result, or as the value of a
+// Promise result. Everywhere else the boundary has no conversion, and a declaration
 // that needs one is refused rather than emitted as a lie. The count is what makes
 // a nested Option<Option<a>> refuse too, which is the reason design.md#nullable-option keeps Option
 // tagged.
@@ -569,14 +312,14 @@ func TestOptionCrossesOnlyAsTheResult(t *testing.T) {
 		reject bool
 	}{
 		{"a plain Option result", "find : string -> Option<string>", false},
-		{"an Option under an Effect result", "find : string -> Effect<{}, never, Option<string>>", false},
+		{"an Option under a Promise result", "find : string -> Promise<Option<string>>", false},
 		{"no Option at all", "add : int -> int", false},
 		{"an Option parameter", "unwrap : Option<int> -> int", true},
 		{"an Option inside a record parameter", "rebuild : int -> { name: Option<string> }", true},
 		{"an Option inside an array parameter", "each : Array<Option<int>> -> int", true},
 		{"a nested Option result", "twice : string -> Option<Option<int>>", true},
-		{"an Option in a callback parameter", "onData : (int -> Effect<{}, never, Option<int>>) -> Effect<{}, never, int>", true},
-		{"an Option under an effect member's result", "effect lift : Option<int> -> Effect<r, e, Option<int>>", true},
+		{"an Option in a callback result", "onData : (int -> Option<int>) -> int", true},
+		{"an Option under a Promise parameter", "send : Promise<Option<int>> -> int", true},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -601,4 +344,109 @@ func hasDiagnosticContaining(diagnostics []Diagnostic, part string) bool {
 		}
 	}
 	return false
+}
+
+// F1: a host member describes a JavaScript value, so its type holds no Effect at any
+// position: a result, a parameter, a callback, a record field or a returned function.
+// A runtime member and a core member are the compiler's own and keep theirs.
+func TestHostMemberTypeHoldsNoEffect(t *testing.T) {
+	cases := []struct {
+		name   string
+		sig    string
+		reject bool
+	}{
+		{"a plain result", "log : string -> unit", false},
+		{"a Promise result", "load : string -> Promise<string>", false},
+		{"a plain callback", "onData : (int -> unit) -> unit", false},
+		{"an Effect result", "read : string -> Effect<{}, never, string>", true},
+		{"an Effect with a typed error", "read : string -> Effect<{}, (JsError), string>", true},
+		{"an Effect callback", "onData : (int -> Effect<{}, never, unit>) -> unit", true},
+		{"an Effect in a record the member returns", "getHandler : int -> { cb: int -> Effect<{}, never, unit> }", true},
+		{"an Effect returned as a function", "getHandler : int -> (int -> Effect<{}, never, int>)", true},
+		{"an Effect under a Promise", "load : string -> Promise<Effect<{}, never, int>>", true},
+		{"an Effect in a method", "method clear : (Context, int) -> Effect<{}, never, unit>", true},
+		{"a bare type variable result", "identity : a -> a", true},
+		{"a bare type variable after two parameters", "pick : (a, int) -> a", true},
+		{"a type variable inside a Promise", "box : a -> Promise<a>", false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, "import foreign js global { type Context, "+test.sig+" }\nmain = ok(0)")
+			if test.reject {
+				if !hasDiagnosticContaining(diagnostics, "F1") {
+					t.Fatalf("a host member holding an Effect was accepted: %v", diagnostics)
+				}
+				return
+			}
+			if len(diagnostics) != 0 {
+				t.Fatalf("a host member holding no Effect was refused: %v", diagnostics)
+			}
+		})
+	}
+}
+
+// F1 sees through a type the author names: a record type whose field holds an Effect
+// is as much an Effect in a host member's type as one written inline.
+func TestHostMemberNamedTypeHoldsNoEffect(t *testing.T) {
+	for _, declaration := range []string{
+		"type Runner = { run: Effect<{}, never, int> }",
+		"type Runner = Wrap { run: Effect<{}, never, int> }",
+	} {
+		_, diagnostics := checkSource(t, declaration+"\nimport foreign js global { make : int -> Runner }\nmain = ok(0)")
+		if !hasDiagnosticContaining(diagnostics, "F1") {
+			t.Errorf("%s: a host member returning a named type holding an Effect was accepted: %v", declaration, diagnostics)
+		}
+	}
+}
+
+// F2 and F3: a host call that returns unit stands only inside the thunk of sync or
+// trySync, and one that returns a Promise only inside the thunk of promise or
+// tryPromise. The thunk is a position, not a type: a lambda nested in the thunk runs
+// when someone calls it, so it is outside.
+func TestHostCallStandsInItsEntryForm(t *testing.T) {
+	const block = `
+import foreign js global {
+  log : string -> unit,
+  now : unit -> float,
+  load : string -> Promise<string>,
+  pi : float,
+  twice : string -> (string -> unit)
+}
+`
+	cases := []struct {
+		name   string
+		source string
+		reject string
+	}{
+		{"a unit call in sync", "main = sync(() -> log(\"a\"))", ""},
+		{"a unit call in trySync", "main = match trySync(() -> log(\"a\")) { JsError { message: m } -> ok(()) }", ""},
+		{"a Promise call in promise", "main = promise(() -> load(\"a\"))", ""},
+		{"a Promise call in tryPromise", "main = match tryPromise(() -> load(\"a\")) { JsError { message: m } -> ok(m) }", ""},
+		{"a value call outside any form", "x = now()\nmain = ok(x)", ""},
+		{"a read outside any form", "main = ok(pi)", ""},
+		{"a unit call in a nested entry form", "main = sync(() -> sync(() -> log(\"a\")))", ""},
+		{"a unit call outside any form", "f = x -> log(x)\nmain = ok(0)", "F3"},
+		{"a unit call in a Promise thunk", "main = promise(() -> log(\"a\"))", "F3"},
+		{"a unit call in a lambda nested in the thunk", "main = sync(() -> [1].map(n -> log(\"a\")))", "F3"},
+		{"a Promise call outside any form", "f = x -> load(x)\nmain = ok(0)", "F2"},
+		{"a Promise call in sync", "main = sync(() -> load(\"a\"))", "F2"},
+		{"a unit member bound to a local", "main = sync(() -> ok(0))\nf = log\n", "F3"},
+		{"a unit member passed as an argument", "main = ok([1].map(log))", "F3"},
+		{"a Promise member bound to a local", "g = load\nmain = ok(0)", "F2"},
+		{"a curried unit member bound to a local", "h = twice(\"a\")\nmain = ok(0)", "F3"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, diagnostics := checkSource(t, block+test.source)
+			if test.reject != "" {
+				if !hasDiagnosticContaining(diagnostics, test.reject) {
+					t.Fatalf("want %s, got %v", test.reject, diagnostics)
+				}
+				return
+			}
+			if hasDiagnosticContaining(diagnostics, "F2") || hasDiagnosticContaining(diagnostics, "F3") {
+				t.Fatalf("a host call in its entry form was refused: %v", diagnostics)
+			}
+		})
+	}
 }

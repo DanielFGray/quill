@@ -72,7 +72,7 @@ reserved word whose binding marker is read by P17d, the way `rec` marks P17c.
 `stacksafe` is a reserved word whose binding marker is read by P17g, the same way.
 All three may also name fields through P19k.
 
-`foreign`, `js`, `global`, `method`, `property`, `effect` and `as` are NOT
+`foreign`, `js`, `global`, `method`, `property` and `as` are NOT
 reserved words. Each is a LowerName token that one production reads by its
 spelling, and each of them stands where nothing else in the grammar can stand:
 `foreign` follows `import` and nothing else, the host name follows `foreign`,
@@ -343,7 +343,7 @@ P19f ForeignTarget ::= StringLit | "global"
 P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember | AssumedMember
 P19l AssumedMember ::= "assume"~ ForeignValueMember
 P19h ForeignValueMember ::= [ ForeignKind ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
-P19i ForeignKind   ::= "method" | "property" | "effect" | "default"
+P19i ForeignKind   ::= "method" | "property" | "default"
 P19j ForeignAlias  ::= "as" StringLit
 P19m RuntimeDecl   ::= [ "pub" ] "import" "runtime"
                     "{" [ RuntimeMember { "," RuntimeMember } [ "," ] ] "}"
@@ -414,7 +414,6 @@ import foreign js "date-fns" {
   format : Date -> string -> string as "formatISO",
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
-  effect fork : Effect<r, e, a> -> Effect<r, never, a>,
   default parse : string -> Date
 }
 import foreign js global { cosh : float -> float as "Math.cosh" }
@@ -441,44 +440,37 @@ hosts exist is a fact about the world and not about the shape of a declaration.
 what `date-fns` returns, so each member's type is the author's claim about a value
 the compiler will never see, exactly as a `.d.ts` file is a claim. What the
 checker does check is everything the claim must be consistent with: the host must
-be one this compiler knows (S21), the types it names must exist (S11), the
-functions it hands across must not fail in a typed way (S19), a `method` or a
-`property` must have a receiver to read through (S20), and a PURE member cannot
-take a callback returning Effect at all (S22).
+be one this compiler knows (S21), the types it names must exist (S11), the type
+must hold no Effect (F1), a `method` or a `property` must have a receiver to read
+through (S20), and a call must stand in the entry form its result needs (F2, F3).
 
 **What the compiler does with the promise, once it has read it.** A declaration is
 read where the call is, and the call is emitted from what the declaration says. A
 member is DIRECT wherever the JavaScript shape and the Quill representation already
 agree - numbers, strings, booleans, arrays, records and functions of an arity the
 declaration gives all cross unchanged (design.md#import-javascript) - and CONVERTED only where the declared
-type determines a conversion. There are two:
+type determines a conversion. There is one:
 
 - a declared `Option<a>` RESULT converts a host answer that is null or undefined
   into `None`, because Quill's Option is a tagged node and JavaScript's is a
-  nullable value (design.md#nullable-option). Any other shape crosses as it stands, and S23 refuses a
-  declaration that would need a conversion this one is not.
-- a plain member whose declared result is an Effect PERFORMS: the call is wrapped in
-  the boundary, which captures a synchronous throw and adopts a thenable, each on the
-  channel the declared E picks (design.md#js-error, design.md#sync-or-async). The declared E decides, and it is
-  READABLE: a bare name in an error position is the closed row the author wrote,
-  because P26 leaves one row-variable hole per union and the checker binds each hole
-  to that union. So a host failure is a typed failure when the declared row HOLDS the
-  JsError case, and a defect otherwise - `never`, a row of other errors, or a bare row
-  variable alike. A bare `e` is a defect on purpose: the member promises whatever the
-  caller instantiates `e` to, and the caller chose it.
+  nullable value (design.md#nullable-option). The conversion applies at the member's
+  own result, and at the value of a `Promise` result once it settles. Any other shape
+  crosses as it stands, and S23 refuses a declaration that would need a conversion
+  this one is not.
 
-A USE of a member applies its whole declared parameter list. The call or read,
-conversion, boundary, and dispatcher all follow that declaration. A call supplies
-every parameter; a bare name is a function value. A method takes its receiver as
-its first parameter. A callback that returns Effect is wrapped where it is bound.
+A host call enters Effect only through `sync`, `trySync`, `promise` or
+`tryPromise` (design.md#effect-members). The form picks the channel: `sync` and
+`promise` make a throw or a rejection a defect, and `trySync` and `tryPromise` make
+it a typed JsError (design.md#js-error).
+
+A USE of a member applies its whole declared parameter list. The call or read and
+the conversion follow that declaration. A call supplies every parameter; a bare name
+is a function value. A method takes its receiver as its first parameter.
 
 **A member with NO declared parameter is a READ, whatever its kind.** `pi : float as
-"Math.PI"` is the constant `Math.PI`, and calling it would throw. The exception is a
-member whose result is an Effect, because an Effect is a DEFERRED computation and a
-read has to happen when it runs rather than when it is named: `now : Effect<{}, never,
-float> as "Date.now"` emits `Perform(() => Date.now(), false)`, which is the only
-reading that stays lazy. The same holds for a nullary `effect` member, which the
-runtime calls.
+"Math.PI"` is the constant `Math.PI`, and calling it would throw. A member declared
+`unit -> a` has one parameter, so it is a call; it stands in the thunk of `sync` when
+it changes host state.
 
 | member form | what it binds |
 |---|---|
@@ -486,7 +478,6 @@ runtime calls.
 | `name : Type` | a value or a function, called directly. A member with NO parameter is a READ of the JavaScript value: `Math.PI` is a number and `Math.PI()` throws |
 | `method name : Recv -> ...` | called receiver first: `stamp(d)` emits `d.stamp()`. The receiver is the first parameter, so the declaration names no package for it (design.md#foreign-methods) |
 | `property name : Recv -> T` | read through the receiver: `length(xs)` reads `xs.length`. A read, so it takes nothing but its receiver |
-| `effect name : Type` | a member whose Effect-typed result is a runtime Effect VALUE, used as is. A plain member whose type is an Effect PERFORMS when called, so a typed error in it is the boundary's to report (design.md#js-error), while an `effect` member's callbacks are called by Quill's own runtime and their typed errors are ordinary (S19, design.md#effect-members) |
 | `default name : Type` | the module's default export |
 | `... as "js.name"` | the name on the other side, which is what overloads, reserved words, string names and paths need. For a `method` or a `property` it names the member; for a `default` member it names the local its import binds, since a default export has no name to overload |
 
@@ -495,9 +486,7 @@ through the local that import binds; a `global` member names no package, so its
 dotted path is written where it lies and imports nothing. A name that is not a
 JavaScript identifier is a STRING name (ES2022), so `as "data-tag"` binds it and the
 import spells it as one, and a global path is quoted per segment because each segment
-is a property of the object before it. Only a member a program uses is imported. A
-callback that returns Effect is handed to the host as a function that RUNS it through
-the dispatcher (design.md#effect-callbacks), and only a member that performs may take one (S22).
+is a property of the object before it. Only a member a program uses is imported.
 
 A marker is always followed by the member's own name, so `method : int` is a
 marker with nothing after it rather than a member named `method`. A member whose
@@ -507,22 +496,22 @@ carries the other side's.
 **A member signature is GENERALISED, and its open rows stay open.** One member
 signature is one scope for type variables, so two members may each write `a` and
 mean unrelated types. Each member's free type variables are generalised as a top
-level declaration's are, and an open row in an Effect's R or E is still open at
-every use, which is what lets one declaration of `fork` be used at two different
-requirements rows and two different error rows:
+level declaration's are. A runtime member's open row in an Effect's R or E stays open
+at every use, which is what lets one declaration of `forkIn` (in `quill/resource`)
+be used at two different requirements rows and two different error rows:
 
 ```
-import foreign js global { effect fork : Effect<r, e, a> -> Effect<r, never, a> }
-main = do { n <- fork(left), m <- fork(right), ok(m) }
+import "quill/resource" { newScope, forkIn }
+main = do { scope <- newScope(()), n <- forkIn(left, scope), m <- forkIn(right, scope), ok(m) }
 ```
 
-**The error boundary is the declared E (design.md#js-error).** JavaScript has one failure
-channel for both an expected failure and a bug, and only the author knows which
-one a function means. Core's `JsError` carries the name, message, stack and
-original value, and it is an error TAG, so it can sit in an E row: a member whose
-E includes it fails in a typed way that main must handle, and a member whose E is
-`never` turns the same throw into a defect. There is no fixed rule that can be
-right for both, so there is none.
+**The error boundary is the entry form (design.md#js-error).** JavaScript has one
+failure channel for both an expected failure and a bug, and only the author knows
+which one a function means. Core's `JsError` carries the name, message, stack and
+original value, and it is an error TAG, so it can sit in an E row: `trySync` and
+`tryPromise` fail in a typed way that main must handle, and `sync` and `promise`
+turn the same throw into a defect. There is no fixed rule that can be right for
+both, so there is none.
 
 `let rec` is one keyword a binding carries (P17c), and it carries exactly
 one fact: the name is bound inside its own body. Everything else about P17c is
@@ -1438,26 +1427,21 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      Matching services are removed from the provided Effect's R after types
      unify. Other R requirements remain, and what remains in main's R is the host
      contract; a remaining label no service declaration names is an error.
-S19  A function the foreign host CALLS cannot leave a typed error. Two positions
-     count as crossing: a callback among a foreign member's ARGUMENTS, and a
-     callback in a position nested inside the member's signature - a parameter the
-     callee receives, at any depth of the arrow chain, or a callback inside the
-     value the member returns.
-     In a written signature the Effect of such a function must have E written
-     `never`, because a signature is a promise about a value the compiler cannot
-     see. At a call the argument's type is inferred, so an error row that already
-     holds a tag is refused and an unresolved row variable is not: it is a row that
-     unification may yet close to never.
-     The member's OWN RESULT is exempt, and only as an Effect: `readFile : string ->
-     Effect<{}, (JsError), bytes>` is design.md#js-error's shape, and the exemption holds after
-     any number of parameters, because P22's arrow chain puts the result at its end
-     and every parameter in its list is a parameter. `A -> B -> C` is a function
-     of one parameter that returns a function of one parameter; `(A, B) -> C` is
-     one function with two parameters.
-     S19 does not reach an `effect` member. It returns a runtime Effect VALUE rather
-     than performing, so the callbacks it takes are called by QUILL'S runtime, which
-     is what the runtime prelude's combinators are declared with: a typed error in
-     one is ordinary and travels in the member's own E (design.md#effect-members).
+F1   A host member's type holds no Effect, at any position: a result, a parameter, a
+     callback, a record field, a returned function, the value of a Promise, or a named
+     type's fields. A host member describes a JavaScript value, and Effect is a Quill
+     runtime value. A member's final result is never a bare type variable, because a
+     caller could instantiate it as a Promise or an Effect; declare the concrete type.
+     The members of an `import runtime` block and of the core are the compiler's own
+     and are exempt (design.md#runtime-block). A call enters Effect at its use
+     (design.md#effect-members).
+F2   A host member whose final result is `Promise<a>` stands only in the thunk of
+     `promise` or `tryPromise`, by name: binding it, passing it, or applying it in
+     part leaves the thunk. The thunk is a position: a lambda nested inside it runs when
+     someone calls it, so it is outside.
+F3   A host member whose final result is `unit` stands only in the thunk of `sync` or
+     `trySync`, on the same terms as F2. A member that changes host state and returns
+     a value is not seen by F3; the author wraps its call in `sync`.
 S20  A `method` or a `property` member's type is a function, and its domain is
      the receiver it is read through. A type with no arrow names no receiver.
 S28  `import runtime` (P19m) binds the compiler's runtime, so only the core and the
@@ -1470,24 +1454,14 @@ S21  A foreign declaration's host is `js`. A host the compiler does not know is
      declaration is talking about before it can read anything the declaration
      promises. The parser reads any host name, because which hosts exist is a
      fact about the world and not about the shape of a declaration.
-S22  A PURE foreign member cannot take a function returning Effect. Registering
-     such a callback is itself an effect, and a pure member has no boundary to
-     register it through: the call site would hand JavaScript a description
-     instead of a run, and no handler could tell the difference. Only a member
-     that PERFORMS - a plain member whose own result is an Effect - and an
-     `effect` member have somewhere to put the registration, and both take such a
-     callback today (design.md#effect-members, design.md#effect-callbacks).
-     The rule is about PARAMETERS. A function in the position of a member's own
-     RESULT is a value Quill holds, and the caller decides what to do with it.
 S23  An Option in a foreign member's signature is allowed only as the member's own
-     RESULT, or as the value of an Effect result. Those are the two positions the
+     RESULT, or as the value of a Promise result. Those are the two positions the
      boundary converts, because those are the two where a host answer is the value
      Quill receives: a declared Option promises that answer may be absent, and the
-     boundary reads a host null or undefined as None (design.md#nullable-option). Everywhere else an
+     boundary reads a host null or undefined as None (design.md#nullable-option). A
+     Promise's value converts after it settles. Everywhere else an
      Option crosses as a tagged node where JavaScript has no such shape, or a host
      null arrives where Quill expects a node, and no conversion exists for either.
-     An `effect` member is not exempt: its result crosses as a value, so an Option
-     under it is in no position to be converted.
      A NESTED `Option<Option<a>>` is refused by the same rule, because a host
      answer cannot distinguish "absent" from "a value that is itself absent". That
      is the reason design.md#nullable-option keeps Option tagged rather than a nullable value.

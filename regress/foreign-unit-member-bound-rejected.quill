@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-unit-member-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: F3
+-- feature: ffi
+-- role: must-reject
+-- note: A host member that returns unit stands in sync or trySync by name, not only by call: binding it to a local escapes the thunk, and the call that follows runs in pure code (design.md#effect-members).
+import foreign js global {
+  log : string -> unit
+}
+emit = log
+main = ok(0)

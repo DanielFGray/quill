@@ -17,9 +17,8 @@ import foreign js "host-kit" {
   method bumpAgain : Counter -> int as "bump",
   property size : Counter -> int,
   find : string -> Option<string>,
-  read : string -> Effect<{}, (JsError), string>,
-  look : string -> Effect<{}, never, int>,
-  effect later : string -> Effect<r, e, string>
+  read : string -> string,
+  look : string -> int
 }
 import foreign js global {
   widest : (float, float) -> float as "Math.max"
@@ -36,11 +35,11 @@ present : string -> int = key -> match find(key) {
   None -> 0,
   Some { value: found } -> 1
 }
-readable : string -> Effect<{}, never, string> = path -> match read(path) {
+readable : string -> Effect<{}, never, string> = path -> match trySync(() -> read(path)) {
   JsError { message: why } -> ok(why)
 }
 main = do {
   contents <- readable("quill.txt"),
-  answer <- later("quill.txt"),
-  ok(contents ++ ":" ++ answer)
+  answer <- sync(() -> look("quill.txt")),
+  ok(contents)
 }

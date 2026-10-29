@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-generic-result-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: F1
+-- feature: ffi
+-- role: must-reject
+-- note: A host member whose result is a bare type variable lets a caller instantiate it as a Promise or an Effect, which F1, F2 and F3 cannot see. Declare the concrete result (design.md#effect-members).
+import foreign js global {
+  identity : a -> a
+}
+main = ok(0)

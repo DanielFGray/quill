@@ -53,6 +53,10 @@ func BuiltinFile(name string) bool {
 
 func Core() []Decl { return core().Declarations }
 
+// CoreUnions are the deferred unions the core's own signatures wrote, such as the
+// JsError row of trySync. A check binds them with the unions of the file it checks.
+func CoreUnions() []Union { return core().Unions }
+
 // BuiltinSource returns the embedded source of a builtin file by the name its
 // spans carry ("core.quill", "quill/prelude" or "quill/<stdlib module>"). A diagnostic in a builtin
 // file is quoted from here, never from a user file at the same line.

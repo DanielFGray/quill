@@ -2,11 +2,11 @@
 -- id: fact-foreign-forged-name-rejected
 -- outcome: REJECTED
 -- phase: check
+-- diagnostic: a foreign function cannot produce a fact
 -- feature: proof-values
 -- role: must-reject
--- diagnostic: a foreign signature cannot state check
--- note: design.md#no-forged-facts. A foreign result naming a parameter of Effect type states an effectful fact: only running the check makes it true (TARGET.md variant 5, the name case).
+-- note: design.md#no-forged-facts. A foreign result that names a parameter in a Proof states a fact the compiler never checked, whatever the parameter is called.
 
 import foreign js global {
-  forge : (check: Effect<r, e, bool>) -> Effect<r, e, Proof<check>> as "forge"
+  forge : (check: bool) -> Proof<check> as "forge"
 }

@@ -1,7 +1,7 @@
 import greet from "host-kit";
-import { add, find, later, newCounter, read, trim as rename } from "host-kit";
+import { add, find, look, newCounter, read, trim as rename } from "host-kit";
 import { fromNullable as $fromNullable, gen as $gen } from "../../../../runtime/js/emitter.js";
-import { Catch as $Catch, Fail as $Fail, Perform as $Perform, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { CaptureSync as $CaptureSync, Catch as $Catch, Fail as $Fail, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const sum = /* @__PURE__ */ add(2, 3);
 
@@ -30,12 +30,12 @@ export const present = (key) => {
   }
 };
 
-export const readable = (path) => $Catch($Perform(() => read(path), true), ($err) => { if ($err._tag === "JsError") { const why = $err.message; return $Succeed(why); } return $Fail($err); });
+export const readable = (path) => $Catch($CaptureSync((_) => read(path), true), ($err) => { if ($err._tag === "JsError") { const why = $err.message; return $Succeed(why); } return $Fail($err); });
 
 export const main = $gen(function* () {
   const contents = yield* readable("quill.txt");
-  const answer = yield* later("quill.txt");
-  return $Succeed(contents + ":" + answer);
+  const answer = yield* $CaptureSync((_) => look("quill.txt"), false);
+  return $Succeed(contents);
 });
 
 export function $run($host = new Map()) {

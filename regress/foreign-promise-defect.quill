@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: foreign-promise-defect
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: A rejection inside promise is a defect, the same as a throw inside sync (design.md#effect-members): the form fixes the channel, so E is never whatever the member is. The runtime test asserts the run ends on the JsError the rejection carried.
+import foreign js "./foreign-fixture.mjs" {
+  readLater : string -> Promise<string>
+}
+main = promise(() -> readLater("missing"))

@@ -3,9 +3,9 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: An effect member can return an outer runtime Effect value. The same record shape is also valid as an ordinary Quill value, where no foreign boundary is involved.
+-- note: The controls for F1. A host record that holds a plain function is a legal result. The same record shape holding a function returning Effect is a valid Quill value, where no host is involved.
 import foreign js global {
-  effect getHandler : int -> Effect<{}, never, { cb: int -> int }>
+  getHandler : int -> { cb: int -> int }
 }
 callbackBag : { cb: int -> Effect<{}, never, unit> } = { cb: n -> ok(()) }
 main = ok(())

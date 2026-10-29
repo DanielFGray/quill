@@ -273,10 +273,10 @@ var productionCases = []productionCase{
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
 	{"P19l", "import foreign js global { assume size : string -> int where n -> n >= 0 }", "foreign js global{assume size:(string -> int where n -> n >= 0)}"},
-	{"P19m", "import runtime { tick : unit -> int as \"Tick\" }", "runtime{effect tick:(unit -> int) as \"Tick\"}"},
+	{"P19m", "import runtime { tick : unit -> int as \"Tick\" }", "runtime{tick:(unit -> int) as \"Tick\"}"},
 	{"P19n", "import runtime { type Scope }", "runtime{type Scope}"},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
-	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(row(r),row(e),var(a)) -> Effect(row(r),never,var(a))),default parse:(string -> Date)}"},
+	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),default parse:(string -> Date)}"},
 	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
 	{"P19j", `import foreign js global { cosh : float -> float as "Math.cosh" }`, `foreign js global{cosh:(float -> float) as "Math.cosh"}`},
 	{"P20", "x:int", "signature x=int"},
@@ -1536,8 +1536,6 @@ func describeForeignMember(member syntax.ForeignMember, file *syntax.File) strin
 		b.WriteString("method " + member.Name)
 	case syntax.ForeignProperty:
 		b.WriteString("property " + member.Name)
-	case syntax.ForeignEffect:
-		b.WriteString("effect " + member.Name)
 	case syntax.ForeignDefault:
 		b.WriteString("default " + member.Name)
 	default:

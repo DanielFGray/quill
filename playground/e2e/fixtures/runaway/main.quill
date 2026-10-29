@@ -1,13 +1,13 @@
 -- A runaway program: a foreign member that never returns. The timeout stops
 -- the frame while the page stays responsive.
 import foreign js "./spin.js" {
-  spin : unit -> Effect<{}, never, unit>
+  spin : unit -> unit
 }
 
 service out : { printLine: string -> unit }
 
 main = do {
   out.printLine("about to spin"),
-  spin(()),
+  sync(() -> spin(())),
   out.printLine("never printed")
 }

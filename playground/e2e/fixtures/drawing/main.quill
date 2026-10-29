@@ -8,7 +8,7 @@ import foreign js global {
   type Ctx2d,
   canvas : string -> Option<Canvas> as "document.querySelector",
   method getContext : (Canvas, string) -> Option<Ctx2d>,
-  method fillRect : (Ctx2d, int, int, int, int) -> Effect<{}, never, unit>
+  method fillRect : (Ctx2d, int, int, int, int) -> unit
 }
 
 service out : { printLine: string -> unit }
@@ -20,8 +20,8 @@ main = do {
       match getContext(node, "2d") {
         None -> ok(()),
         Some { value: ctx } -> do {
-          fillRect(ctx, 10, 10, 40, 40),
-          fillRect(ctx, 70, 20, 30, 30),
+          sync(() -> fillRect(ctx, 10, 10, 40, 40)),
+          sync(() -> fillRect(ctx, 70, 20, 30, 30)),
           out.printLine("drew two rects")
         }
       }

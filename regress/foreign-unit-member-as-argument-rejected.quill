@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: foreign-unit-member-as-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: F3
+-- feature: ffi
+-- role: must-reject
+-- note: Passing a unit-returning host member as a value escapes the thunk of sync, because the callee calls it where no entry form stands (design.md#effect-members).
+import foreign js global {
+  log : string -> unit
+}
+main = ok([1].map(n -> n).map(log))

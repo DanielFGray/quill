@@ -1776,10 +1776,10 @@ timeout, would validate or remove this entry
 7. **The bindings are in `stdlib/resource.quill`, and two forms were tried on compiled
    programs.** A foreign `method` member binds a runtime class when its arguments are
    plain values: `Deferred` await, succeed and done, and `Scope` close, run under
-   `quill test`. A `method` that takes a Quill function does not bind a class whose method
-   returns an Effect, because the emitter passes a host a dispatcher for the function and
-   a dispatcher answers with a promise (`Scope.addFinalizer` failed this way), so
-   `scopeAddFinalizer` is a function-form export. `Captured<r>` works as a foreign type
+   `quill test`. A `method` whose type holds an Effect is not a host binding at all
+   ([F1](grammar.md)): `Scope.addFinalizer` takes a finalizer that returns an Effect, so
+   `scopeAddFinalizer` is a runtime member of the module (design.md#runtime-block).
+   `Captured<r>` works as a foreign type
    with a row parameter when the row is a variable: `captured : unit -> Effect<r, never,
    Captured<r>>` and `withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a>`
    check, build, and run, in the declaring module and in an importer. Two limits: a
@@ -2751,29 +2751,36 @@ the conversion.
    [`import runtime` block](#runtime-block), never by a foreign path.
 2. <a id="foreign-syntax"></a>**Syntax:** `import foreign js "date-fns" { type Date,
    format : (Date, string) -> string }`. Opaque JavaScript types are `type Name`
-   members. The other member forms are [methods and properties](#foreign-methods),
-   [`effect` members](#effect-members) and [JavaScript names](#js-names).
-3. <a id="foreign-purity"></a>**Purity is the declared type.** A member declared pure
-   is called directly. A member declared to return Effect performs at the call. This is
-   the trust of a `.d.ts` file, as in ReScript, Gleam and PureScript. The trust has a
-   boundary: a foreign member declared with a non-Effect result is assumed deterministic,
-   and a false declaration breaks congruence (`f(a) == f(a)` is then unsound). A
-   declaration may state a fact about its result only by [`assume`](#assume), which the
-   compiler lists.
-4. <a id="js-error"></a>**Errors are JsError, and the type decides.** JavaScript has one
-   failure channel for expected failures and bugs, and Quill has two. The core's JsError
-   carries the name, the message, the stack and the original value. If the declared E
-   includes JsError, a throw or a rejection is a typed failure. If E is `never`, it is a
-   defect. For synchronous code, `Result<JsError, A>` catches, and a plain return type
-   makes a throw a defect. Host services follow the same rule. Sources: Effect 4's
+   members. The other member forms are [methods and properties](#foreign-methods) and
+   [JavaScript names](#js-names). A call enters Effect through the
+   [entry forms](#effect-members).
+3. <a id="foreign-purity"></a>**A host member describes a JavaScript value.** Its type
+   holds no Effect (F1). A call that returns a plain value stands where any expression
+   stands. A call that returns `unit` is a side effect, and it stands only in the thunk
+   of `sync` or `trySync` (F3). A call that returns a `Promise<a>` stands only in the
+   thunk of `promise` or `tryPromise` (F2). This is the trust of a `.d.ts` file, as in
+   ReScript, Gleam and PureScript. The trust has a boundary: a member with a non-`unit`
+   result is assumed deterministic when it stands outside an entry form, and a false
+   declaration breaks congruence (`f(a) == f(a)` is then unsound). F3 cannot see a
+   member that changes host state and returns a value; the author wraps its call in
+   `sync`. A declaration may state a fact about its result only by
+   [`assume`](#assume), which the compiler lists.
+4. <a id="js-error"></a>**Errors are JsError, and the entry form decides.** JavaScript
+   has one failure channel for expected failures and bugs, and Quill has two. The
+   core's JsError carries the name, the message, the stack and the original value.
+   `trySync` and `tryPromise` make a throw or a rejection a typed failure, with
+   JsError in E. `sync` and `promise` make it a defect, with E `never`. Host services
+   follow the same rule. Sources: Effect 4's
    [`tryPromise`](https://effect.website/docs/v4/getting-started/creating-effects), and [wasm-bindgen's `catch`](https://wasm-bindgen.github.io/wasm-bindgen/reference/attributes/on-js-imports/catch.html).
-5. <a id="sync-or-async"></a>**Sync or async.** An Effect type does not say which, so
-   the boundary tests the result for a thenable once per call, as `await` does. An
-   interrupted fiber stops waiting on a Promise and discards its result. A runtime
-   Effect that the member answers with is run, not bound: a service member implemented
-   in Quill answers with one. The call of a service member declared to return Effect
-   goes through this boundary (`Perform`); a member declared with a plain result is
-   lifted whole (`Succeed`).
+5. <a id="sync-or-async"></a>**Sync or async is written, not tested.** `sync` and
+   `trySync` run a thunk that answers at once. `promise` and `tryPromise` run a thunk
+   that answers with a `Promise<a>` and wait for it. An interrupted fiber stops waiting
+   on a Promise and discards its result. The call of a service member declared to
+   return Effect goes through the runtime's boundary (`Perform`), which tests the
+   answer for a thenable once per call, as `await` does; a member declared with a
+   plain result is lifted whole (`Succeed`). A service keeps this implicit boundary.
+   A host method reached through a service value enters Effect with `sync` too: there
+   is one way into Effect from a host call.
 6. <a id="nullable-option"></a>**Nullable values.** Option stays tagged,
    `{ _tag: "Some", value }`, as Effect 4's Option is. A declared `Option<T>` at the
    boundary converts from null and undefined. A nullable Option would break on
@@ -2844,9 +2851,9 @@ Sources: [WIT resources](https://component-model.bytecodealliance.org/using-wit-
 
 ### Methods on opaque JavaScript objects are declared members
 
-`method drawArrays : (GL, int, int, int) -> Effect<...>` emits `gl.drawArrays(a, b, c)`.
-`property` declares a read, which is pure when the value is constant and an Effect when
-it changes. A method is called receiver-first, or with a [dot on a foreign
+`method drawArrays : (GL, int, int, int) -> unit` emits `gl.drawArrays(a, b, c)`, and
+the call stands in the thunk of `sync` (F3). `property` declares a read of a host value;
+a read of a value that changes is wrapped in `sync` at its use. A method is called receiver-first, or with a [dot on a foreign
 value](#foreign-value-dot). JavaScript objects are not records, because a Quill field
 read is pure and constant, and host properties change. ReScript's `@send` binds methods
 in the same way.
@@ -2855,31 +2862,38 @@ in the same way.
 
 ### The FFI architecture
 
-1. <a id="effect-members"></a>**An `effect` member returns an Effect value.** A foreign
-   member whose type returns Effect performs when it is called. The boundary [captures
-   a throw](#js-error) and [adopts a thenable](#sync-or-async). A member marked `effect`
-   returns a runtime Effect value as it is:
-   `effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>`. Its callbacks are called by Quill's runtime, so they cross
-   unchanged and may carry typed errors in E.
+1. <a id="effect-members"></a>**Four entry forms bring a host call into Effect.** A host
+   member describes a JavaScript value and holds no Effect (F1). A program enters Effect
+   with a thunk, so the call happens when the Effect runs:
+   `sync : (unit -> a) -> Effect<{}, never, a>`,
+   `trySync : (unit -> a) -> Effect<{}, (JsError), a>`,
+   `promise : (unit -> Promise<a>) -> Effect<{}, never, a>` and
+   `tryPromise : (unit -> Promise<a>) -> Effect<{}, (JsError), a>`. They are core
+   items and emit the runtime's `CaptureSync` and `Perform`. `Promise<a>` is a core
+   type that Quill cannot build or inspect: `promise` and `tryPromise` are its only
+   consumers. A declared `Option<a>` converts at the member's own result, or at the
+   value of a `Promise` after it settles (S23). Sources: Effect 4's `Effect.sync`,
+   `Effect.try`, `Effect.promise` and `Effect.tryPromise`.
 1a. <a id="runtime-block"></a>**The runtime is bound by `import runtime`, in compiler-owned modules only.**
    `import runtime { ... }` binds exports of the configured runtime module: opaque
    `type` members and functions, each with its signature in Quill source and `as` for a
    different export name. Nothing converts. An Effect result is a runtime value used as
    it stands, and a callback is passed unchanged, because Quill's runtime calls it, so
    its E is ordinary and travels in the member's own E. There is no `method`, no
-   `property` and no marker: a runtime operation on a Scope or a Deferred is a function
+   `property` and no marker (the `effect` marker is gone): a runtime operation on a Scope or a Deferred is a function
    (`ScopeClose`, `DeferredAwait`, `DeferredSucceed`, `DeferredDone`). Only the core and
    the embedded `quill/<name>` modules may write the block (S28); a disk copy of a
    standard library file is an ordinary module and is refused. `import foreign js
    "quill/runtime"` is refused too (S28). `acquireRelease` is the core's runtime member,
    not a compiler intrinsic. The clock's `Now` is an Effect, so `ClockSurface.now` returns
    one. The decision and its council record are on prog task ts-474092.
-2. <a id="effect-callbacks"></a>**Host Effect callbacks run scoped, as a dispatcher.** A
-   Quill function that returns Effect, passed to an ordinary JavaScript host member,
-   runs each call as a fiber,
-   forked into the scope of the fiber that passed the function, with that fiber's
-   services. Its E must be `never`. After that scope closes, a call does nothing. A pure
-   function crosses unchanged. Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
+2. <a id="effect-callbacks"></a>**A host callback is a plain function.** F1 refuses a
+   host member whose callback returns Effect, so no dispatcher runs Quill Effects for
+   the host. Effect enters a callback through a run form built from the runtime: a
+   runner captures the services and the scope of the fiber that makes it, and the host
+   calls it like any function. The run forms are the next slice and are **unbuilt**.
+   Until they land, a host API that needs an Effect-returning callback has no binding.
+   Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
    [`Runtime.runFork`](https://effect.website/docs/v4/runtime) over a captured context.
 3. <a id="host-drives-scheduler"></a>**The host drives the scheduler, and nothing
    polls.** When a host callback wakes a parked fiber, the scheduler drains
@@ -2906,9 +2920,8 @@ to narrow by label.
 
 Interop with Effect-TS, as with any JavaScript library, is an adapter: a JavaScript
 module plus an `import foreign` declaration, written as a library. A sketch:
-`type EffectTS<a, e, r>`, and `effect fromEffectTS : EffectTS<a, e, r> -> Effect<r, e,
-a>`, on [effect callbacks](#effect-callbacks) and [host
-scheduling](#host-drives-scheduler). The language's duty is to make adapters easy to
+`type EffectTS<a, e, r>`, and `runEffectTS : EffectTS<a, e, r> -> Promise<a>`, entered with `tryPromise`, on
+[host scheduling](#host-drives-scheduler). The language's duty is to make adapters easy to
 write, and writing one measures that. Quill does not [compile to
 Effect-TS](#pure-annotations). **Unsourced** until that adapter is written and its size
 and cost are measured.

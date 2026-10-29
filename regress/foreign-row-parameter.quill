@@ -3,12 +3,11 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A foreign type declares a row parameter inferred from use: the same e is the Effect error row and Fiber's first argument, so Fiber<e, a> takes a row. design.md#protocols states a type parameter may be a row.
-import foreign js global {
-  type Fiber<e, a>,
-  effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>
-}
+-- note: A foreign type declares a row parameter inferred from use: the same e is the Effect error row and Fiber's first argument, so Fiber<e, a> takes a row. The type is declared in the runtime block of quill/resource, the only place a signature may hold an Effect. design.md#protocols states a type parameter may be a row.
+import "quill/resource" { newScope, forkIn }
+
 main = do {
-  f <- fork(ok(1)),
+  scope <- newScope(()),
+  f <- forkIn(ok(1), scope),
   ok(f)
 }

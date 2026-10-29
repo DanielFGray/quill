@@ -19,7 +19,6 @@ import foreign js "date-fns" {
   format : (Date, string) -> string as "formatISO",
   method stamp : Date -> Date,
   property epochMillis : Date -> int,
-  effect fork : Effect<r, e, a> -> Effect<r, never, a>,
   default parse : string -> Date,
   cosh : float -> float
 }
@@ -54,7 +53,6 @@ main = ok(())
 		{syntax.ForeignValue, "format", "formatISO", 0, "(Date, string) -> string"},
 		{syntax.ForeignMethod, "stamp", "", 0, "Date -> Date"},
 		{syntax.ForeignProperty, "epochMillis", "", 0, "Date -> int"},
-		{syntax.ForeignEffect, "fork", "", 0, "Effect<r, e, a> -> Effect<r, never, a>"},
 		{syntax.ForeignDefault, "parse", "", 0, "string -> Date"},
 		{syntax.ForeignValue, "cosh", "", 0, "float -> float"},
 	}
@@ -121,7 +119,7 @@ func TestForeignBlockWithSemanticErrorsStillParses(t *testing.T) {
 	sources := []string{
 		// An unknown type name in a signature: S11.
 		"import foreign js global { parse : Moment -> string }\nmain = ok(())",
-		// A callback that can fail in a typed way: S19.
+		// A host member that holds an Effect: F1.
 		"import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }\nerror ParseError { }\nmain = ok(())",
 		// A method with no receiver: S20.
 		"import foreign js global { type Date, method stamp : Date }\nmain = ok(())",
@@ -179,7 +177,7 @@ func TestForeignDeclarationRejectsWhatTheGrammarCannotDerive(t *testing.T) {
 		{"no brace list", "import foreign js global\n"},
 		{"an unclosed block", "import foreign js global { f : int\n"},
 		{"a marker on a type member", "import foreign js global { method type Date }\n"},
-		{"a marker in a runtime block", "import runtime { effect f : int }\n"},
+		{"a stray word in a runtime block", "import runtime { effect f : int }\n"},
 		{"a method in a runtime block", "import runtime { method f : int -> int }\n"},
 		{"an assume in a runtime block", "import runtime { assume f : int }\n"},
 		{"a host on a runtime block", "import runtime js { f : int }\n"},
@@ -250,7 +248,7 @@ pub import runtime {
 	if got := block.Members[0].Kind; got != syntax.ForeignType {
 		t.Errorf("Scope has kind %v, want ForeignType", got)
 	}
-	if member := block.Members[1]; member.Kind != syntax.ForeignEffect || member.JSName != "ScopeClose" {
-		t.Errorf("closeScope = %+v, want a ForeignEffect bound to ScopeClose", member)
+	if member := block.Members[1]; member.Kind != syntax.ForeignValue || member.JSName != "ScopeClose" {
+		t.Errorf("closeScope = %+v, want a plain member bound to ScopeClose", member)
 	}
 }

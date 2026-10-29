@@ -12,11 +12,12 @@ import (
 
 // A foreign member is DIRECT wherever the JavaScript shape and the Quill
 // representation already agree, and converted only where the declared type says
-// so (design.md#import-javascript). design.md#type-directed-emission made most shapes agree, so the conversions here are two: a
-// declared Option result (design.md#nullable-option), and the boundary every Effect-returning member
-// is wrapped in (design.md#effect-members, design.md#js-error, design.md#sync-or-async). S23 is what makes that last sentence
-// checkable: the checker refuses any declaration that would need a conversion
-// this file does not have.
+// so (design.md#import-javascript). design.md#type-directed-emission made most shapes
+// agree, so the one conversion here is a declared Option result
+// (design.md#nullable-option). A host call becomes an Effect only where the program
+// writes an entry form around it (design.md#effect-members). S23 is what makes the
+// sentence above checkable: the checker refuses any declaration that would need a
+// conversion this file does not have.
 
 // foreignImport is one import clause an emitted module needs. Module is the
 // resolved JavaScript specifier (the configured runtime path
@@ -279,22 +280,6 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		saturated, _ := e.foreignUse(mark, binding, given[:arity], stmts)
 		return saturated + applySingly(extra), precPostfix
 	}
-	// Host members that take Effect-returning callbacks need CurrentDispatcher so the
-	// host's later call runs as a fiber (design.md#effect-callbacks). An `effect` member
-	// is different: Quill's own runtime calls those callbacks and expects Effect values
-	// back, so wrapping them would hand the runtime a Promise-producing arrow instead
-	// (design.md#effect-members).
-	dispatch := ""
-	if binding.Kind != syntax.ForeignEffect {
-		for _, param := range declared {
-			if checker.ReturnsEffect(param) {
-				dispatch = e.temp("d")
-				break
-			}
-		}
-	}
-	// Callback wrapping follows declared parameter positions, including when a member value
-	// is passed as a function. ForeignEffect leaves those positions unchanged.
 	values := e.callArgs(given, stmts)
 	rest := make([]string, arity-len(given))
 	for i := range rest {
@@ -321,31 +306,13 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 	if guarded {
 		values = boundArguments
 	}
-	operation := e.foreignOperation(binding, e.foreignArgs(append(append([]string(nil), values...), rest...), declared, dispatch), declared, deferredResult(binding))
-	performs := binding.Kind != syntax.ForeignEffect && checker.IsEffectResult(checker.DeclaredResult(binding.Type))
-	if performs {
-		// Both boundary steps on one call: a throw captured on the channel the
-		// declared E picks, and the answer adopted on the same channel (design.md#js-error, design.md#sync-or-async).
-		operation = e.use("Perform") + "(() => " + e.foreignConversion(binding, operation) + ", " + strconv.FormatBool(typedChannel(binding.Type)) + ")"
-	} else {
-		// An `effect` member returns a runtime Effect value and a pure member returns
-		// its own, so neither is wrapped (design.md#effect-members).
-		operation = e.foreignConversion(binding, operation)
-	}
+	operation := e.foreignOperation(binding, append(append([]string(nil), values...), rest...), declared)
+	operation = e.foreignConversion(binding, operation)
 	if guarded {
 		operation = "(" + guard + ")(" + operation + ")"
 		if len(supplied) > 0 {
 			operation = "((" + strings.Join(values, ", ") + ") => " + operation + ")(" + strings.Join(supplied, ", ") + ")"
 		}
-	}
-	if dispatch != "" {
-		// The dispatcher read goes OUTSIDE the boundary, and that order is the whole
-		// of it: a dispatcher is an Effect, so reading one inside the thunk a Perform
-		// calls hands Perform a description of the read rather than the host's answer,
-		// and the run settles on the description. It goes outside the CLOSURE too, or a
-		// callback invocation reads one dispatcher for that call.
-		operation = "(" + dispatch + ") => " + operation
-		operation = e.marked(e.use("FlatMap"), mark) + "(" + e.use("CurrentDispatcher") + "(), " + operation + ")"
 	}
 	// A partial application is an arrow over the arguments the call does not supply;
 	// every other form is a call, so it binds tightest.
@@ -355,13 +322,7 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 	return operation, precPostfix
 }
 
-// deferredResult reports whether a member's result is a runtime Effect, which is
-// what makes it a CALL rather than a read.
-func deferredResult(binding checker.ForeignBinding) bool {
-	return binding.Kind == syntax.ForeignEffect || checker.IsEffectResult(checker.DeclaredResult(binding.Type))
-}
-
-// foreignOperation is the JavaScript the call makes, before any boundary: the
+// foreignOperation is the JavaScript the call makes: the
 // member applied to its arguments, or the receiver read through. A method is a
 // member of its receiver and the receiver is its first argument (design.md#foreign-methods), so the
 // member is applied to what is left; a property is a read of the receiver and
@@ -369,12 +330,9 @@ func deferredResult(binding checker.ForeignBinding) bool {
 //
 // A member with NO DECLARED PARAMETER is a READ of the JavaScript value, not a
 // call. `Math.PI` is a number and `Math.PI()` throws, so a nullary declaration
-// names something to read whatever its kind. A member whose result is an Effect is
-// the exception, because an Effect is a DEFERRED computation and a read has to
-// happen when it runs rather than when it is named: `Perform(() => Date.now(), ...)`
-// is the only reading that stays lazy, and it is what a nullary performing member
-// emits. The same holds for an `effect` member, which the runtime calls.
-func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []string, declared []types.Type, deferred bool) string {
+// names something to read. A runtime member is the exception: its value is an
+// Effect the runtime builds by calling the export, so a nullary one is called.
+func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []string, declared []types.Type) string {
 	switch binding.Kind {
 	case syntax.ForeignProperty:
 		return readMember(values[0], memberName(binding))
@@ -382,32 +340,10 @@ func (e *emitter) foreignOperation(binding checker.ForeignBinding, values []stri
 		return readMember(values[0], memberName(binding)) + "(" + strings.Join(values[1:], ", ") + ")"
 	}
 	reference := e.foreignReference(binding)
-	if len(declared) == 0 && !deferred {
+	if len(declared) == 0 && !binding.Runtime {
 		return reference
 	}
 	return reference + "(" + strings.Join(values, ", ") + ")"
-}
-
-// foreignArgs runs host Effect callbacks through the captured dispatcher.
-// An empty dispatcher leaves all arguments unchanged. The list holds this use's
-// complete argument list.
-func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch string) []string {
-	if dispatch == "" {
-		return values
-	}
-	for i := range values {
-		if i < len(declared) && checker.ReturnsEffect(declared[i]) {
-			parameter := e.temp("x")
-			callback := values[i]
-			// A partially applied callback is an arrow, and an arrow's body extends
-			// over a following call, so it is parenthesised before it is applied.
-			if !isJSIdentifier(callback) {
-				callback = "(" + callback + ")"
-			}
-			values[i] = "(" + parameter + ") => " + dispatch + "(" + callback + "(" + parameter + "))"
-		}
-	}
-	return values
 }
 
 // foreignConversion applies the one conversion a declared result can ask for. An
@@ -416,28 +352,15 @@ func (e *emitter) foreignArgs(values []string, declared []types.Type, dispatch s
 // stands. S23 is what guarantees this is the only conversion a declaration can need,
 // so there is no table of conversions here and no case that refuses.
 func (e *emitter) foreignConversion(binding checker.ForeignBinding, operation string) string {
-	if !checker.OptionAtResult(binding.Type) {
+	if binding.Runtime || !checker.OptionAtResult(binding.Type) {
 		return operation
 	}
-	return e.useEmitter("fromNullable", "fromNullable") + "(" + operation + ")"
-}
-
-// typedChannel reports whether a host failure in this member is a typed failure
-// or a defect, which design.md#js-error gives to the member's DECLARED error row: a host
-// failure is typed when that row holds the JsError case, and a defect otherwise.
-// The row read here is the author's, with P26's union holes already filled in
-// (checker.resolvedForeign), so `(JsError)` is that case and `e` is not.
-//
-// A bare `e` is a DEFECT on purpose. The member promises whatever the caller
-// instantiates e to, and the caller chose it; dropping a JsError into that choice
-// breaks the promise, so a member that left its row open is a member that said it
-// cannot fail in any channel it can be used at.
-func typedChannel(declared types.Type) bool {
-	_, errorRow, _, isEffect := types.EffectParts(checker.DeclaredResult(declared))
-	if !isEffect {
-		return false
+	convert := e.useEmitter("fromNullable", "fromNullable")
+	if checker.IsPromise(checker.DeclaredResult(binding.Type)) {
+		// The Promise settles later: its value is the one that may be absent.
+		return operation + ".then(" + convert + ")"
 	}
-	return checker.HoldsCase(errorRow, "JsError")
+	return convert + "(" + operation + ")"
 }
 
 // declaredParameterNames are the names a member's written signature gives its parameters.

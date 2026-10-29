@@ -168,7 +168,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 	protocols := map[DeclarationID]protocolInfo{}
 	// Core protocols and implementations are ambient: every module sees them, and
 	// a user `implement Ord<T>` needs Ord in this registry (design.md#ord).
-	coreChecker := newConfiguredChecker(coreModule, settings.config, settings.core)
+	coreChecker := newConfiguredChecker(coreModule, settings.config, settings.core, settings.coreUnions)
 	for _, declaration := range settings.core {
 		if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
 			protocols[coreChecker.identities[protocol.Name]] = coreChecker.prepareProtocol(protocol)
@@ -205,7 +205,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		if file == nil {
 			continue
 		}
-		c := newConfiguredChecker(path, settings.config, settings.core)
+		c := newConfiguredChecker(path, settings.config, settings.core, settings.coreUnions)
 		for _, declaration := range file.Declarations {
 			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Braced {
 				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {

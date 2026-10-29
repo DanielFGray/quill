@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-promise-member-bound-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: F2
+-- feature: ffi
+-- role: must-reject
+-- note: A Promise-returning host member stands in promise or tryPromise by name: binding it to a local escapes the thunk (design.md#effect-members).
+import foreign js global {
+  load : string -> Promise<string>
+}
+fetch = load
+main = ok(0)

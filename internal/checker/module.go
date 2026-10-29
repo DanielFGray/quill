@@ -54,21 +54,22 @@ func (c Config) CheckAll(files []*syntax.File) (map[string]*Program, []Diagnosti
 // holds only results made under the same implementations. A nil cache checks
 // everything.
 func (c Config) CheckAllCached(cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
-	return checkAll(checkSettings{config: c, core: c.core()}, cache, files)
+	core, coreUnions := c.core()
+	return checkAll(checkSettings{config: c, core: core, coreUnions: coreUnions}, cache, files)
 }
 
 // core is the core a check with this Config runs with: the embedded core, or
 // the parse of CoreSource. A CoreSource that does not parse is a programming
 // error in the caller, so it panics.
-func (c Config) core() []syntax.Decl {
+func (c Config) core() ([]syntax.Decl, []syntax.Union) {
 	if c.CoreSource == "" {
-		return syntax.Core()
+		return syntax.Core(), syntax.CoreUnions()
 	}
 	file, diagnostics := syntax.ParseCore(c.CoreSource)
 	if len(diagnostics) != 0 {
 		panic("the Config core does not parse: " + diagnostics[0].Error())
 	}
-	return file.Declarations
+	return file.Declarations, file.Unions
 }
 
 // CheckAll checks a set of modules together with the zero Config.
@@ -99,8 +100,9 @@ type moduleState struct {
 }
 
 type checkSettings struct {
-	config Config
-	core   []syntax.Decl
+	config     Config
+	core       []syntax.Decl
+	coreUnions []syntax.Union
 }
 
 func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) (map[string]*Program, []Diagnostic) {
@@ -179,7 +181,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				continue
 			}
 		}
-		c := newConfiguredChecker(path, cfg, settings.core)
+		c := newConfiguredChecker(path, cfg, settings.core, settings.coreUnions)
 		c.externalImplementations = visibleImplementations(path, byPath, globalImplementations)
 		c.protocols = maps.Clone(globalProtocols)
 		var importedRows []types.Type

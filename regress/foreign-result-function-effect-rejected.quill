@@ -2,10 +2,10 @@
 -- id: foreign-result-function-effect-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S25
+-- diagnostic: F1
 -- feature: ffi
 -- role: must-reject
--- note: The boundary adapts only the foreign member's own result. A result that is itself a function is handed to Quill as a plain host function, so it cannot promise to return a runtime Effect, whether nested in a container or returned directly.
+-- note: F1 reaches a result that is itself a function: the host hands Quill a plain function, so it cannot promise to return a runtime Effect.
 import foreign js global {
   getHandler : int -> (int -> Effect<{}, never, int>)
 }

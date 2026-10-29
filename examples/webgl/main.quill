@@ -10,14 +10,14 @@ fragmentSource = "#version 300 es\nprecision highp float;\nin vec3 color;\nout v
 createContext : Canvas -> Effect<{}, never, Option<GL>>
 -- Workaround F5: comparisons provide bool values in record expressions.
 createContext = node -> do {
-  contextOption <- getContext(node, "webgl2", {
+  contextOption <- sync(() -> getContext(node, "webgl2", {
     alpha: 0 == 1,
     depth: 0 == 0,
     stencil: 0 == 0,
     antialias: 0 == 0,
     powerPreference: "high-performance",
     preserveDrawingBuffer: 0 == 1
-  }),
+  })),
   match contextOption {
     None -> ok(None),
     Some { value: gl } -> ok(match getParameter(gl, stencilBits(gl)) >= 8 {
@@ -29,12 +29,12 @@ createContext = node -> do {
 
 compileShader : (GL, int, string) -> Effect<{}, never, Option<ShaderHandle>>
 compileShader = (gl, kind, source) -> do {
-  shaderOption <- createShader(gl, kind),
+  shaderOption <- sync(() -> createShader(gl, kind)),
   match shaderOption {
     None -> ok(None),
     Some { value: shader } -> do {
-      shaderSource(gl, shader, source),
-      compileShaderRaw(gl, shader),
+      sync(() -> shaderSource(gl, shader, source)),
+      sync(() -> compileShaderRaw(gl, shader)),
       ok(match getShaderParameter(gl, shader, compileStatus(gl)) {
         true -> Some { value: shader },
         false -> None
@@ -56,15 +56,15 @@ createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
       match fragmentOption {
         None -> ok(None),
         Some { value: fragment } -> do {
-          programOption <- createProgram(gl),
+          programOption <- sync(() -> createProgram(gl)),
           match programOption {
             None -> ok(None),
             Some { value: program } -> do {
-              attachShader(gl, program, vertex),
-              attachShader(gl, program, fragment),
-              linkProgram(gl, program),
-              deleteShader(gl, vertex),
-              deleteShader(gl, fragment),
+              sync(() -> attachShader(gl, program, vertex)),
+              sync(() -> attachShader(gl, program, fragment)),
+              sync(() -> linkProgram(gl, program)),
+              sync(() -> deleteShader(gl, vertex)),
+              sync(() -> deleteShader(gl, fragment)),
               match getProgramParameter(gl, program, linkStatus(gl)) {
                 false -> ok(None),
                 true -> match getUniformLocation(gl, program, "angle") {
@@ -84,35 +84,35 @@ type Mesh = { vao: VertexArrayHandle, vbo: BufferHandle, ibo: BufferHandle, vert
 
 createMesh : GL -> Effect<{}, never, Option<Mesh>>
 createMesh = gl -> do {
-  vaoOption <- createVertexArray(gl),
+  vaoOption <- sync(() -> createVertexArray(gl)),
   match vaoOption {
     None -> ok(None),
     Some { value: vao } -> do {
-      vertexBufferOption <- createBuffer(gl),
+      vertexBufferOption <- sync(() -> createBuffer(gl)),
       match vertexBufferOption {
         None -> ok(None),
         Some { value: vertexBuffer } -> do {
-          indexBufferOption <- createBuffer(gl),
+          indexBufferOption <- sync(() -> createBuffer(gl)),
           match indexBufferOption {
             None -> ok(None),
             Some { value: indexBufferHandle } -> do {
               -- Workaround F4: the nullable unbind argument cannot cross as Option, so this single-use VAO remains bound.
-              bindVertexArray(gl, vao),
-              bindBuffer(gl, arrayBuffer(gl), vertexBuffer),
+              sync(() -> bindVertexArray(gl, vao)),
+              sync(() -> bindBuffer(gl, arrayBuffer(gl), vertexBuffer)),
               vertices <- ok(makeVertices(())),
               indices <- ok(makeIndices(())),
-              bufferDataFloat(gl, arrayBuffer(gl), vertices, staticDraw(gl)),
-              enableVertexAttribArray(gl, 0),
+              sync(() -> bufferDataFloat(gl, arrayBuffer(gl), vertices, staticDraw(gl))),
+              sync(() -> enableVertexAttribArray(gl, 0)),
               -- Workaround F5: bool literals are pattern-only, so this comparison supplies false.
-              vertexAttribPointer(gl, 0, 3, floatType(gl), 0 == 1, 44, 0),
-              enableVertexAttribArray(gl, 1),
-              vertexAttribPointer(gl, 1, 3, floatType(gl), 0 == 1, 44, 12),
-              enableVertexAttribArray(gl, 2),
-              vertexAttribPointer(gl, 2, 2, floatType(gl), 0 == 1, 44, 24),
-              enableVertexAttribArray(gl, 3),
-              vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32),
-              bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle),
-              bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl)),
+              sync(() -> vertexAttribPointer(gl, 0, 3, floatType(gl), 0 == 1, 44, 0)),
+              sync(() -> enableVertexAttribArray(gl, 1)),
+              sync(() -> vertexAttribPointer(gl, 1, 3, floatType(gl), 0 == 1, 44, 12)),
+              sync(() -> enableVertexAttribArray(gl, 2)),
+              sync(() -> vertexAttribPointer(gl, 2, 2, floatType(gl), 0 == 1, 44, 24)),
+              sync(() -> enableVertexAttribArray(gl, 3)),
+              sync(() -> vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32)),
+              sync(() -> bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle)),
+              sync(() -> bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl))),
               ok(Some { value: Mesh {
                 vao: vao,
                 vbo: vertexBuffer,
@@ -133,10 +133,10 @@ drawMesh : (GL, Shader, Mesh, float) -> Effect<{}, never, unit>
 drawMesh = (gl, shader, mesh, timestamp) -> match shader {
   Shader { program: program, angle: angle } -> match mesh {
     Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
-      useProgram(gl, program),
-      uniform1f(gl, angle, timestamp * 0.001),
-      bindVertexArray(gl, vao),
-      drawElements(gl, triangles(gl), count, unsignedInt(gl), 0)
+      sync(() -> useProgram(gl, program)),
+      sync(() -> uniform1f(gl, angle, timestamp * 0.001)),
+      sync(() -> bindVertexArray(gl, vao)),
+      sync(() -> drawElements(gl, triangles(gl), count, unsignedInt(gl), 0))
     }
   }
 }
@@ -144,18 +144,18 @@ drawMesh = (gl, shader, mesh, timestamp) -> match shader {
 disposeMesh : (GL, Mesh) -> Effect<{}, never, unit>
 disposeMesh = (gl, mesh) -> match mesh {
   Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
-    deleteVertexArray(gl, vao),
-    deleteBuffer(gl, vertexBuffer),
-    deleteBuffer(gl, indexBuffer)
+    sync(() -> deleteVertexArray(gl, vao)),
+    sync(() -> deleteBuffer(gl, vertexBuffer)),
+    sync(() -> deleteBuffer(gl, indexBuffer))
   }
 }
 
 renderFrame : (GL, Shader, Mesh) -> Effect<{}, never, unit>
 renderFrame = (gl, shader, mesh) -> do {
-  timestamp <- nextFrame(()),
-  viewport(gl, 0, 0, 256, 256),
-  clearColor(gl, 0.02, 0.03, 0.06, 1.0),
-  clear(gl, colorBufferBit(gl)),
+  timestamp <- promise(() -> nextFrame(())),
+  sync(() -> viewport(gl, 0, 0, 256, 256)),
+  sync(() -> clearColor(gl, 0.02, 0.03, 0.06, 1.0)),
+  sync(() -> clear(gl, colorBufferBit(gl))),
   drawMesh(gl, shader, mesh, timestamp),
   renderFrame(gl, shader, mesh)
 }

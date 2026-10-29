@@ -2,12 +2,12 @@
 -- id: foreign-callback-declared-error-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S19
+-- diagnostic: F1
 -- feature: ffi
 -- role: must-reject
--- note: A signature promises a value the compiler cannot see, so the Effect of a callback JavaScript calls must be written `never` there. A tag in that row is the hole design.md#checked-error-boundary forbids.
+-- note: A host signature describes a JavaScript value, so it holds no Effect, in a callback parameter or anywhere else (design.md#effect-members). A typed error crosses to the host only through a run form, which is a Quill function, not a host member.
 import foreign js global {
-  onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit>
+  onData : (bytes -> Effect<{}, (ParseError), unit>) -> unit
 }
 error ParseError { line: int }
 main = ok(())

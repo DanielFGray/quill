@@ -3,10 +3,10 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: The prelude JsError is an error tag, so a member that declares it in E fails in a way main can handle.
+-- note: The prelude JsError is an error tag, so tryPromise fails in a way main can handle.
 import foreign js global {
-  readFile : string -> Effect<{}, (JsError), string>
+  readFile : string -> Promise<string>
 }
-main = match readFile("quill.txt") {
+main = match tryPromise(() -> readFile("quill.txt")) {
   JsError { message: m } -> ok(m)
 }

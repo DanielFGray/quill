@@ -3,11 +3,11 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A plain member whose declared result is an Effect PERFORMS when called (design.md#effect-members), and its declared E decides what a host failure is (design.md#js-error). A declared E holding JsError makes a throw a typed failure, so it is handled here as ordinary Quill code, carrying the name the host gave it. Handling every tag is what lets the handler's own type be never.
+-- note: trySync makes a host throw a typed failure (design.md#js-error), so it is handled here as ordinary Quill code, carrying the name the host gave it. Handling every tag is what lets the handler's own type be never.
 import foreign js "./foreign-fixture.mjs" {
-  readText : string -> Effect<{}, (JsError), string>
+  readText : string -> string
 }
-read : string -> Effect<{}, never, string> = path -> match readText(path) {
+read : string -> Effect<{}, never, string> = path -> match trySync(() -> readText(path)) {
   JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
 main = do {

@@ -123,14 +123,12 @@ x = hidden
 
 // A pub foreign block exports members and opaque types; a private block does not
 // (design.md#foreign-export). Constructor kinds are inferred only in the declaring
-// module and travel with declaration identity: an exported row parameter still
-// refuses a type argument, and an unconstrained parameter stays Type.
+// module and travel with declaration identity: an unconstrained parameter stays Type. The row kind of an
+// exported parameter is covered by regress/foreign-row-parameter-misused.
 func TestPublicForeignBlockExportsMembersAndTypes(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
 pub import foreign js "./fixture.mjs" {
-  type Fiber<e, a>,
   type Box<a>,
-  effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>,
   add : (int, int) -> int
 }
 import foreign js "./secret.mjs" {
@@ -138,21 +136,12 @@ import foreign js "./secret.mjs" {
 }
 `)
 	app := parseModule(t, "app.quill", `
-import "lib.quill" { Fiber, Box, fork, add }
-use : Effect<{}, never, Fiber<never, int>> = fork(ok(1))
+import "lib.quill" { Box, add }
 sum : int = add(2, 3)
 keep : Box<int> -> Box<int> = x -> x
 `)
 	if _, diags := CheckAll([]*syntax.File{lib, app}); len(diags) != 0 {
 		t.Fatalf("public foreign export was refused: %v", diags)
-	}
-	rowMisuse := parseModule(t, "row-misuse.quill", `
-import "lib.quill" { Fiber }
-wrong : Fiber<int, string>
-`)
-	_, rowDiags := CheckAll([]*syntax.File{lib, rowMisuse})
-	if !diagnosticsContain(rowDiags, "kind mismatch") {
-		t.Fatalf("imported row parameter did not refuse a type argument: %v", rowDiags)
 	}
 	typeAsRow := parseModule(t, "type-as-row.quill", `
 import "lib.quill" { Box }

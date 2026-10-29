@@ -5,11 +5,11 @@
 -- diagnostic: S8: field access requires a record
 -- feature: ffi
 -- role: known-defect
--- note: design.md#foreign-value-dot: on a value of a foreign type, a dot reaches the type's method and property members, receiver first: g.clear(x) is clear(g, x) and g.colorBit is colorBit(g).
+-- note: design.md#foreign-value-dot: on a value of a foreign type, a dot reaches the type's method and property members, receiver first: g.clear(x) is clear(g, x) and g.colorBit is colorBit(g). Such a call is a host call like any other, so it stands inside sync.
 import foreign js global {
   type Context,
-  method clear : Context -> int -> Effect<{}, never, unit>,
+  method clear : (Context, int) -> unit,
   property colorBit : Context -> int as "COLOR_BUFFER_BIT"
 }
 clearTo : Context -> Effect<{}, never, unit>
-clearTo = g -> g.clear(g.colorBit)
+clearTo = g -> sync(() -> g.clear(g.colorBit))

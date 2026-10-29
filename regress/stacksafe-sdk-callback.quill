@@ -13,7 +13,7 @@ let stacksafe depth = n -> if n <= 0 then 0 else 1 + depth(n - 1)
 callback = n -> depth(n)
 parseOne = s -> makeParse(())(s)
 let stacksafe useParse = n -> if n <= 0 then 0 else parseOne("1") + useParse(n - 1)
-register = on("depth", callback)
+register = sync(() -> on("depth", callback))
 
 service out : { printLine: string -> unit }
 main = out.printLine("unreachable")

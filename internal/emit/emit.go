@@ -2241,6 +2241,11 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 			right, rightPrec := e.jsLowered(args[1], stmts)
 			return intExpression(intrinsic, e.parenthesizeOperand(left, leftPrec, precMul, false), e.parenthesizeOperand(right, rightPrec, precMul, true)), true
 		}
+	case checker.SyncIntrinsic, checker.TrySyncIntrinsic, checker.PromiseIntrinsic, checker.TryPromiseIntrinsic:
+		if len(args) == 1 {
+			values := e.callArgs(args, stmts)
+			return entryCall(e, intrinsic, call, values[0]), true
+		}
 	case checker.ExpectIntrinsic:
 		// args are the condition and its message (S25). The failure is the
 		// ExpectFailed case of the error row, shaped as every tagged error is.
@@ -2251,6 +2256,23 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 		}
 	}
 	return "", false
+}
+
+// entryCall is an entry form applied to its thunk (design.md#effect-members). sync
+// and trySync capture a throw and take the answer as it stands; promise and
+// tryPromise also wait for the answer. The second argument picks the channel a
+// failure lands on: a defect when false, a typed JsError when true.
+func entryCall(e *emitter, intrinsic checker.Intrinsic, call checker.Expr, thunk string) string {
+	runtimeName, typed := "CaptureSync", false
+	switch intrinsic {
+	case checker.TrySyncIntrinsic:
+		typed = true
+	case checker.PromiseIntrinsic:
+		runtimeName = "Perform"
+	case checker.TryPromiseIntrinsic:
+		runtimeName, typed = "Perform", true
+	}
+	return e.marked(e.use(runtimeName), call) + "(" + thunk + ", " + strconv.FormatBool(typed) + ")"
 }
 
 // intExpression is div or rem as JavaScript computes it. The added 0 turns a
@@ -2376,6 +2398,19 @@ func (e *emitter) serviceResult(label, field string, callType types.Type, result
 		}
 	}
 	return e.use("Succeed") + "(" + result + ")"
+}
+
+// typedChannel reports whether a host failure in a service member is a typed
+// failure or a defect, which design.md#js-error gives to the member's DECLARED error
+// row: a host failure is typed when that row holds the JsError case, and a defect
+// otherwise. A bare `e` is a defect on purpose: the member promises whatever the
+// caller instantiates e to, and dropping a JsError into that choice breaks it.
+func typedChannel(declared types.Type) bool {
+	_, errorRow, _, isEffect := types.EffectParts(checker.DeclaredResult(declared))
+	if !isEffect {
+		return false
+	}
+	return checker.HoldsCase(errorRow, "JsError")
 }
 
 // serviceMemberType finds a member's declared type in the requirements of the Effect
@@ -2992,6 +3027,8 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 	case checker.ErrIntrinsic:
 		e.w.at(n.Info().Span)
 		return "($v) => " + e.use("Fail") + "($v)", precConditional
+	case checker.SyncIntrinsic, checker.TrySyncIntrinsic, checker.PromiseIntrinsic, checker.TryPromiseIntrinsic:
+		return "($t) => " + entryCall(e, n.Intrinsic, n, "$t"), precConditional
 	case checker.DivIntrinsic, checker.RemIntrinsic:
 		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b"), precConditional
 	}

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-named-type-effect-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: F1
+-- feature: ffi
+-- role: must-reject
+-- note: A named type is read through its fields: a host member returning a type that holds an Effect holds an Effect (design.md#effect-members).
+type Runner = Runner { run: Effect<{}, never, int> }
+import foreign js global {
+  make : int -> Runner
+}
+main = ok(0)

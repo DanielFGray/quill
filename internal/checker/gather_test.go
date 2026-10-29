@@ -78,10 +78,8 @@ gathered = Gather.gather({ a: clock.now(()), b: clock.now(()) })
 
 func TestGatherIncompatibleSharedCapabilityFails(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-import foreign js global {
-  effect left : unit -> Effect<{ shared: unit -> int }, never, int> as "left",
-  effect right : unit -> Effect<{ shared: unit -> string }, never, string> as "right"
-}
+left : unit -> Effect<{ shared: unit -> int }, never, int> = u -> ok(1)
+right : unit -> Effect<{ shared: unit -> string }, never, string> = u -> ok("a")
 gathered = Gather.gather({ a: left(()), b: right(()) })
 `)
 	if !diagnosticContains(diagnostics, "unit -> int and unit -> string do not unify") {

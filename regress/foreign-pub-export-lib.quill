@@ -3,12 +3,12 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: design.md#foreign-export: a foreign block exports like any definition. Support module for foreign-pub-import. newBag takes int; bump and size are Effect because they change or observe changing host state.
+-- note: design.md#foreign-export: a foreign block exports like any definition. Support module for foreign-pub-import. newBag takes int; bump and size change or observe changing host state, so an importer calls them inside sync.
 pub import foreign js "./foreign-fixture.mjs" {
   type Bag,
   newBag : int -> Bag,
-  method bump : Bag -> Effect<{}, never, int>,
-  property size : Bag -> Effect<{}, never, int>,
+  method bump : Bag -> int,
+  property size : Bag -> int,
   add : (int, int) -> int,
-  readText : string -> Effect<{}, (JsError), string>
+  readText : string -> string
 }

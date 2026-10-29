@@ -198,10 +198,6 @@ const (
 	// ForeignProperty reads through the receiver: length(xs) in Quill reads
 	// xs.length.
 	ForeignProperty
-	// ForeignEffect returns a runtime Effect value as is, where a plain member
-	// whose type is an Effect performs when called. Every member of a runtime block
-	// has this kind.
-	ForeignEffect
 	// ForeignDefault binds a module's default export.
 	ForeignDefault
 	// ForeignType declares an opaque JS type. It binds no value, so it carries no

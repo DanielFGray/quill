@@ -5,17 +5,16 @@
 -- diagnostic: S9: service surface must be a record of function methods
 -- feature: service-declarations
 -- role: known-defect
--- note: design.md#foreign-type-service and design.md#foreign-value-dot: a service's type may be a foreign type, and its members are the type's method and property declarations without the receiver. A call goes through the service, and a read gives a plain value of the foreign type whose members are reached with a dot.
+-- note: design.md#foreign-type-service and design.md#foreign-value-dot: a service's type may be a foreign type. A read gives a plain value of the foreign type whose members are reached with a dot, and each such call is a host call inside sync. There is one way into Effect, so a service does not call a host method itself.
 import foreign js global {
   type Context,
-  method clear : Context -> int -> Effect<{}, never, unit>,
+  method clear : (Context, int) -> unit,
   property colorBit : Context -> int as "COLOR_BUFFER_BIT"
 }
 service gl : Context
 clearTo : Context -> Effect<{}, never, unit>
-clearTo = g -> g.clear(g.colorBit)
+clearTo = g -> sync(() -> g.clear(g.colorBit))
 main = do {
-  gl.clear(0),
   g <- gl,
   clearTo(g)
 }

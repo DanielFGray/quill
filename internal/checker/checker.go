@@ -80,6 +80,10 @@ const (
 	ExpectIntrinsic
 	DivIntrinsic
 	RemIntrinsic
+	SyncIntrinsic
+	TrySyncIntrinsic
+	PromiseIntrinsic
+	TryPromiseIntrinsic
 )
 
 const coreModule = "<core>"
@@ -91,6 +95,12 @@ var (
 	coreExpect = DeclarationID{Module: coreModule, Name: "expect"}
 	coreDiv    = DeclarationID{Module: coreModule, Name: "div"}
 	coreRem    = DeclarationID{Module: coreModule, Name: "rem"}
+
+	// The entry forms (design.md#effect-members).
+	coreSync       = DeclarationID{Module: coreModule, Name: "sync"}
+	coreTrySync    = DeclarationID{Module: coreModule, Name: "trySync"}
+	corePromise    = DeclarationID{Module: coreModule, Name: "promise"}
+	coreTryPromise = DeclarationID{Module: coreModule, Name: "tryPromise"}
 )
 
 var (
@@ -575,7 +585,10 @@ type Checker struct {
 	demands      []deferredDemand
 	branchFacts  []branchFact
 	lambdaBounds map[int]decider.Interval
-	factTail     syntax.Expr
+	// entry is the kind of entry-form thunk the lambda being inferred sits in, and
+	// pendingEntry the kind the next lambda inferred will take (entry.go).
+	entry, pendingEntry hostEntry
+	factTail            syntax.Expr
 	// knownFacts is the set of check atoms known at the current point
 	// (design.md#fact-lifetime): a check tested true by `if ok`. A `requires`
 	// naming one of them is discharged by implication.
@@ -602,6 +615,8 @@ type Checker struct {
 	// core is the core this check runs with: the embedded one, or the parse of
 	// config.CoreSource, shared by every module of one check.
 	core []syntax.Decl
+	// coreUnions are the core signatures' deferred unions, bound with the file's own.
+	coreUnions []syntax.Union
 	// unfoldHints holds why calls could not be unfolded during the latest entails
 	// query. A call that cannot unfold stays an atom, so the hints matter only when
 	// the goal then fails.
@@ -643,12 +658,12 @@ func Check(file *syntax.File) (*Program, []Diagnostic) {
 }
 
 func newChecker(file string) *Checker {
-	return newConfiguredChecker(file, Config{}, syntax.Core())
+	return newConfiguredChecker(file, Config{}, syntax.Core(), syntax.CoreUnions())
 }
 
-func newConfiguredChecker(file string, config Config, core []syntax.Decl) *Checker {
+func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUnions []syntax.Union) *Checker {
 	c := &Checker{
-		file: file, config: config, core: core, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
+		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
@@ -2621,6 +2636,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// a file that imports it binds its names through the import.
 	withCore := *file
 	withCore.Declarations = append(slices.Clone(c.core), file.Declarations...)
+	withCore.Unions = append(slices.Clone(c.coreUnions), file.Unions...)
 	file = &withCore
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
@@ -2872,7 +2888,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 		case *syntax.ForeignDecl:
 			for _, member := range d.Members {
-				c.checkForeignMember(member)
+				c.checkForeignMember(d, member)
 			}
 		}
 	}
@@ -4221,25 +4237,6 @@ func declarationTypes(d syntax.Decl) []types.Type {
 	return nil
 }
 
-// foreignCallbackBodyExpected is the type a foreign callback lambda is inferred
-// against when the written parameter has closed never: the body's error row stays
-// open so S19 can see failures that would be erased at the boundary
-// (design.md#effect-rows-open-at-each-use).
-func (c *Checker) foreignCallbackBodyExpected(parameter types.Type) types.Type {
-	fn, ok := c.u.Resolve(parameter).(types.Func)
-	if !ok {
-		return parameter
-	}
-	r, e, a, ok := types.EffectParts(fn.Result())
-	if !ok {
-		return parameter
-	}
-	if _, empty := c.u.Head(e).(types.RowEmpty); !empty {
-		return parameter
-	}
-	return types.NamedFunction(fn.Parameters(), fn.ParameterNames(), types.EffectOf(r, c.freshRow(), a))
-}
-
 // isBuiltinErrCall reports whether the callee resolves to the core err identity.
 func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding) bool {
 	name, ok := fn.(*syntax.Name)
@@ -4304,6 +4301,14 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 		return DivIntrinsic
 	case coreRem:
 		return RemIntrinsic
+	case coreSync:
+		return SyncIntrinsic
+	case coreTrySync:
+		return TrySyncIntrinsic
+	case corePromise:
+		return PromiseIntrinsic
+	case coreTryPromise:
+		return TryPromiseIntrinsic
 	default:
 		return NoIntrinsic
 	}
@@ -4394,6 +4399,7 @@ func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type)
 	return row
 }
 func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBinding, expected types.Type, parameterBounds map[int]decider.Interval) Expr {
+	defer c.enterThunk()()
 	if parameterBounds == nil {
 		parameterBounds = c.lambdaBounds
 	}
@@ -4807,6 +4813,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.bindings[n] = b.id
 			return &Name{ExprInfo: info(b.typ), Text: n.Text}
 		}
+		c.requireEntryForm(n)
 		declaration := c.identities[n.Text]
 		if declaration == coreProof {
 			c.report(n.Span, n.Text, "this proof must establish an expected Proof type", nil, nil)
@@ -4911,32 +4918,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 			return &Call{ExprInfo: info(c.u.Resolve(function.Result())), Function: fn, Arguments: args}
 		}
-		callee, crosses := c.foreignCallee(n.Function, local)
-		// S19 does not reach an `effect` member: it returns a runtime Effect value,
-		// so the callbacks it takes are called by Quill's own runtime and a typed
-		// error in one is ordinary (design.md#effect-members).
-		if callee.Kind == syntax.ForeignEffect {
-			crosses = false
-		}
+		entry := c.entryFormOf(n.Function, local)
 		// Infer non-lambda arguments first. Their types can determine callback
 		// parameter types, which lets field access in a lambda see its record.
 		checkArgument := func(i int, arg syntax.Expr, av Expr) {
 			args[i] = av
-			if crosses {
-				// A lambda checked against a closed never callback keeps the expected
-				// function type after flow, so the body's inferred failures must be
-				// read from the body itself (design.md#effect-rows-open-at-each-use).
-				hazardType := c.u.Resolve(av.Info().Type)
-				if lam, ok := av.(*Lambda); ok {
-					if fn, isFunc := hazardType.(types.Func); isFunc {
-						hazardType = types.NamedFunction(fn.Parameters(), fn.ParameterNames(), lam.Body.Info().Type)
-					}
-				}
-				if hazard, refused := foreignCallbackHazard(hazardType, holdsTag); refused {
-					c.report(arg.Info().Span, callee.Name, "S19: a function passed to JavaScript cannot leave a typed error, so its Effect must have E never", hazard, nil)
-					return
-				}
-			}
 			diagnosticStart := len(c.diagnostics)
 			if !c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg) {
 				// A call has enough context to say which parameter rejected this
@@ -4978,12 +4964,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 			}
 			expectedArg := parameters[i]
-			if crosses {
-				// Infer against an open E so the body's failures remain on the
-				// lambda for S19; closed never stays the real parameter and is
-				// not flowed when S19 refuses the argument.
-				expectedArg = c.foreignCallbackBodyExpected(parameters[i])
-			}
+			c.pendingEntry = entry
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				previous := c.lambdaBounds
 				c.lambdaBounds = callbackBounds
@@ -4992,6 +4973,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			} else {
 				args[i] = c.infer(arg, local, expectedArg)
 			}
+			c.pendingEntry = noEntry
 			checkArgument(i, arg, args[i])
 		}
 		if function.Precondition() != nil {

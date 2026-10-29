@@ -39,7 +39,6 @@ func TestForeignRegressionsRunUnderNode(t *testing.T) {
 		{"foreign-option-from-null", `"none"`},
 		{"foreign-effect-typed-error", `"ENOENT: no such file: missing"`},
 		{"foreign-effect-adopted-promise", `"ENOENT: no such file: missing"`},
-		{"foreign-effect-member-value", `"text:quill.txt"`},
 		{"foreign-js-string-name", `"tagged:quill"`},
 		// A module value, a global value and a nullary performing member, all read
 		// rather than called.
@@ -104,8 +103,8 @@ func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 
 // A member with no declared parameter is a READ. `Math.PI` is a number and
 // `Math.PI()` throws, so a nullary declaration names something to read whatever its
-// kind - except when its result is an Effect, because an Effect is a deferred
-// computation and the read has to happen when it runs.
+// kind; a nullary FUNCTION member (unit -> a) is a call, made inside the thunk of
+// sync so it happens when the Effect runs.
 func TestForeignValueWithNoParametersIsRead(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-value-no-parameters.quill")
 	assertContains(t, src, `version: version`)
@@ -116,23 +115,22 @@ func TestForeignValueWithNoParametersIsRead(t *testing.T) {
 			t.Errorf("a nullary member was emitted as a call, %s:\n%s", forbidden, src)
 		}
 	}
-	// A nullary PERFORMING member is a call inside the thunk, so the read is deferred
-	// with the rest of it.
-	assertContains(t, src, "$Perform(() => tick(), false)")
+	// A nullary function member is a call inside the thunk of sync, so it happens
+	// when the Effect runs.
+	assertContains(t, src, "$CaptureSync((_) => tick(null), false)")
 }
 
-// The defect channel of a nullary performing member is reachable, which is what
-// makes the rule above a distinction rather than a guess: the read happens inside
-// Perform, so a throw in it is captured.
-func TestForeignNullaryPerformingMemberDiesOnTheDefectChannel(t *testing.T) {
+// The defect channel of a nullary call is reachable: the call happens inside the
+// thunk of sync, so a throw in it is captured.
+func TestForeignNullaryCallDiesOnTheDefectChannel(t *testing.T) {
 	program := checkSource(t, "foreign-nullary-defect.quill", `
 import foreign js "./foreign-fixture.mjs" {
-  stale : Effect<{}, never, int>
+  stale : unit -> int
 }
-main = stale
+main = sync(() -> stale())
 `)
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, "$Perform(() => stale(), false)")
+	assertContains(t, src, "$CaptureSync((_) => stale(null), false)")
 	dir := foreignDir(t, src)
 	runner := `import { $run } from "./program.mjs";
 const cause = (await $run()).cause()[0];
@@ -171,91 +169,6 @@ main = ok(plain)
 	emitted := Emit(program, absRuntime(t))
 	assertContains(t, emitted, `Number["MAX_SAFE_INTEGER-value"]`)
 	assertContains(t, emitted, `Number.MAX_SAFE_INTEGER`)
-}
-
-// A dispatched callback runs as a fiber of the run that passed it, on that run's
-// scheduler, so what the callback's Effect did is read from the host afterwards
-// rather than from the value the program settled on. The program parks on a host
-// operation nobody answers, so its Scope outlives the calls the host made from it.
-func TestForeignCallbackRunsThroughTheDispatcher(t *testing.T) {
-	src := foreignModule(t, "../../regress/foreign-callback-dispatched.quill")
-	assertContains(t, src, "$CurrentDispatcher()")
-	assertContains(t, src, "note($x")
-	dir := foreignDir(t, src)
-	runner := `import { $run } from "./program.mjs";
-import { ran } from "./foreign-fixture.mjs";
-// The program never settles, by construction, so the calls the host made from it
-// are read after the turns they arrived on rather than after its exit.
-$run();
-await new Promise((resolve) => { setTimeout(resolve, 20); });
-process.stdout.write(JSON.stringify(ran));`
-	if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runNode(t, dir)
-	if err != nil {
-		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
-	}
-	// The first two are the host calling back at once, the third on a later turn.
-	// An empty array is what a boundary that handed JavaScript the raw arrow would
-	// leave behind: the arrow returns an Effect description and nothing runs it.
-	if got, want := strings.TrimSpace(out), `["first","second","later"]`; got != want {
-		t.Errorf("the dispatched callbacks did %s, want %s\nmodule:\n%s", got, want, src)
-	}
-}
-
-// An effect member's Effect-returning callbacks cross unchanged: the shipped
-// ForEach calls them with (item, index) and runs the Effects they return. A host
-// member with the same callback shape still goes through CurrentDispatcher
-// (TestForeignCallbackRunsThroughTheDispatcher).
-func TestForeignEffectMemberCallbacksRunWithoutDispatcher(t *testing.T) {
-	runtime := absRuntime(t)
-	source := `
-error StepFailed { at: int }
-import foreign js ` + strconv.Quote(runtime) + ` {
-  type Concurrency,
-  Sequential : Concurrency,
-  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
-}
-step : (int, int) -> Effect<{}, never, int> = (item, index) -> ok(item + index)
-failing : (int, int) -> Effect<{}, (StepFailed), int> = (item, index) -> err(StepFailed { at: index })
-stored = ForEach
--- Closing over earlier arguments is the Quill form of partial use (the language
--- refuses under-application at a call, so the closure is written by hand).
-runEach = f -> ForEach(Sequential, [10, 20], f)
-applyEach : (
-  (Concurrency, Array<int>, ((int, int) -> Effect<{}, never, int>)) -> Effect<{}, never, Array<int>>,
-  Array<int>,
-  (int, int) -> Effect<{}, never, int>
-) -> Effect<{}, never, Array<int>> = (op, xs, f) -> op(Sequential, xs, f)
-main = do {
-  summed <- runEach(step),
-  through <- applyEach(stored, [1, 2], step),
-  failed <- match ForEach(Sequential, [9], failing) {
-    StepFailed { at: at } -> ok([at])
-  },
-  ok({ summed, through, failed })
-}
-`
-	program := checkSource(t, "foreign-effect-callback-run.quill", source)
-	src := Emit(program, runtime)
-	outDir := foreignDir(t, src)
-	runner := `import { $run } from "./program.mjs";
-const exit = await $run();
-const [value, ok] = exit.value();
-if (!ok) { console.error(String(exit.cause()[0])); process.exit(1); }
-process.stdout.write(JSON.stringify(value));`
-	if err := os.WriteFile(filepath.Join(outDir, "run.mjs"), []byte(runner), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runNode(t, outDir)
-	if err != nil {
-		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
-	}
-	// Record field order follows the emitter's sort of the result record labels.
-	if got, want := strings.TrimSpace(out), `{"failed":[0],"summed":[10,21],"through":[1,3]}`; got != want {
-		t.Errorf("main settled on %s, want %s\nmodule:\n%s", got, want, src)
-	}
 }
 
 // A runtime block binds the emitter's configured runtime path. The configured
@@ -381,40 +294,27 @@ process.stdout.write(JSON.stringify(value));`
 	}
 }
 
-// The three declared error rows that do not name JsError all emit a DEFECT, and the
-// run ends on one, which is the whole of the round-2 correction: the row is read,
-// not guessed at.
-func TestForeignErrorRowsThatDoNotNameJsErrorAreDefects(t *testing.T) {
-	src := foreignModule(t, "../../regress/foreign-effect-error-row-not-js.quill")
-	for _, member := range []string{"other", "openE", "closed"} {
-		if !regexp.MustCompile(`Perform\(\(\) => ` + member + `\(.*\), false\)`).MatchString(src) {
-			t.Errorf("%s is not emitted on the defect channel:\n%s", member, src)
-		}
-	}
-	// And a row that DOES name JsError is a typed failure, which is the difference the
-	// assertions above would lose if both channels were the same flag.
+// A host failure is a typed failure when the program enters Effect with trySync and
+// a defect when it enters with sync, and the entry form alone decides it
+// (design.md#js-error). The run ends on the defect, and its payload is the JsError
+// the host raised.
+func TestForeignEntryFormDecidesTheFailureChannel(t *testing.T) {
 	typed := foreignModule(t, "../../regress/foreign-effect-typed-error.quill")
-	assertContains(t, typed, `$Perform(() => readText(path), true)`)
+	assertContains(t, typed, `$CaptureSync((_) => readText(path), true)`)
 
-	// The run agrees with the emission: a host throw in a member whose declared row
-	// does not hold JsError kills the run, and the payload is that host's error.
 	for _, member := range []string{"other", "openE", "closed"} {
 		t.Run(member, func(t *testing.T) {
-			// A closed row of another error has to be handled to reach main, so the
-			// program matches it. An open row and never need no handler: S5 refuses a
-			// pattern against a row that is not closed, so the call IS main.
-			run := member + `("x")`
-			if member == "other" {
-				run = "match " + run + " {\n  Oops { why: why } -> ok(why)\n}"
-			}
 			program := checkSource(t, "foreign-row-defect.quill", `
-error Oops { why: string }
 import foreign js "./foreign-fixture.mjs" {
-  `+member+` : string -> `+declaredRowFor(member)+`
+  `+member+` : string -> string
 }
-main = `+run+`
+main = sync(() -> `+member+`("x"))
 `)
-			dir := foreignDir(t, Emit(program, absRuntime(t)))
+			src := Emit(program, absRuntime(t))
+			if !regexp.MustCompile(`CaptureSync\(\(_\) => ` + member + `\(.*\), false\)`).MatchString(src) {
+				t.Errorf("%s is not emitted on the defect channel:\n%s", member, src)
+			}
+			dir := foreignDir(t, src)
 			runner := `import { $run } from "./program.mjs";
 const cause = (await $run()).cause()[0];
 if (!cause.isDefect()) { console.error("the run did not die", String(cause)); process.exit(1); }
@@ -439,17 +339,6 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name]));`
 	}
 }
 
-// declaredRowFor is the declared error row each of the three members in the
-// regression above promises. They are the three rows that do not name JsError.
-func declaredRowFor(member string) string {
-	switch member {
-	case "other":
-		return "Effect<{}, Oops, string>"
-	case "openE":
-		return "Effect<{}, e, string>"
-	}
-	return "Effect<{}, never, string>"
-}
 func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 	cases := []struct {
 		source string
@@ -495,24 +384,11 @@ func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 		{
 			source: "foreign-effect-typed-error",
 			// Both halves in one operation, on the channel the declared E picked.
-			want: []string{`$Perform(() => readText(path), true)`},
+			want: []string{`$CaptureSync((_) => readText(path), true)`},
 		},
 		{
 			source: "foreign-effect-adopted-promise",
-			want:   []string{`$Perform(() => readLater(path), true)`, `$Perform(() => $fromNullable(maybeLater(count)), true)`},
-		},
-		{
-			source: "foreign-effect-member-value",
-			// An effect member returns a runtime Effect value, so the call is not
-			// wrapped: the boundary belongs to the member it is handed.
-			want:   []string{"lift($Perform(() => readText(path), true))"},
-			absent: []string{"$Perform(() => lift("},
-		},
-		{
-			source: "foreign-callback-dispatched",
-			// A callback returning Effect crosses the dispatcher, so the call reads
-			// the dispatcher off the running fiber and runs each call through it.
-			want: []string{"$CurrentDispatcher()", "note($x"},
+			want:   []string{`$Perform((_) => readLater(path), true)`, `$Perform((_) => maybeLater(count).then($fromNullable), true)`},
 		},
 	}
 	for _, test := range cases {
@@ -572,30 +448,9 @@ main = ok(twice(add) + through(bumpBag) + read(size))
 	assertContains(t, src, "read(($p3) => $p3.size)")
 }
 
-// A performing member used as a value is `(p) => Perform(...)`: its declared type
-// is `A -> Effect<...>`, and that is what its value is.
-func TestForeignPerformingMemberAsAValue(t *testing.T) {
-	program := checkSource(t, "foreign-effect-value.quill", `
-import foreign js "./foreign-fixture.mjs" {
-  readText : string -> Effect<{}, (JsError), string>,
-  effect lift : Effect<r, e, a> -> Effect<r, e, a>
-}
-carried : (Effect<{}, (JsError), string> -> Effect<{}, (JsError), string>) -> Effect<{}, (JsError), string> = f -> f(readText("quill.txt"))
-main = match carried(lift) {
-  JsError { message: why } -> ok(why)
-}
-`)
-	src := Emit(program, absRuntime(t))
-	// An effect member returns a runtime Effect value, so its own closure carries no
-	// boundary (design.md#effect-members).
-	assertContains(t, src, "carried(($p0) => lift($p0))")
-	assertContains(t, src, "$Perform(() => readText(\"quill.txt\"), true)")
-}
-
-// A pure member cannot take a callback returning Effect, because registering that
-// callback is an effect. The checker refuses the declaration (S22), so the emitter
-// is never handed one to lower.
-func TestPureMemberWithAnEffectCallbackNeverReachesEmission(t *testing.T) {
+// A host member taking a callback that returns Effect is refused (F1), so the
+// emitter is never handed one to lower.
+func TestHostMemberWithAnEffectCallbackNeverReachesEmission(t *testing.T) {
 	_, diagnostics := checker.Check(mustParse(t, `
 import foreign js "./foreign-fixture.mjs" {
   onData : (int -> Effect<{}, never, unit>) -> int
@@ -603,11 +458,11 @@ import foreign js "./foreign-fixture.mjs" {
 main = ok(onData(n -> ok(())))
 `))
 	for _, diagnostic := range diagnostics {
-		if strings.Contains(diagnostic.Message, "S22") {
+		if strings.Contains(diagnostic.Message, "F1") {
 			return
 		}
 	}
-	t.Fatalf("a pure member taking an Effect callback was not refused: %v", diagnostics)
+	t.Fatalf("a host member taking an Effect callback was not refused: %v", diagnostics)
 }
 
 // An Option anywhere but the result is refused by S23, so emission never has to

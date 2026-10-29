@@ -3,13 +3,14 @@ package checker
 import (
 	"quill/internal/syntax"
 	"quill/internal/types"
+	"sort"
 )
 
 // A foreign declaration is a promise by its author that a value from another host
 // has a Quill type. Nothing here can check that promise, so the checker's work is
 // everything the promise must be consistent with: the host must be one this
-// compiler knows, the types it names must exist, the callbacks it hands across must
-// not fail in a typed way, and a method or a property must have a receiver.
+// compiler knows, the types it names must exist, its signature holds no Effect, and
+// a method or a property must have a receiver.
 
 // jsHost is the only foreign host. A declaration says which world it is talking
 // about and the compiler has to know that world before it can read anything the
@@ -147,8 +148,8 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		// member whose type mentions a mutable value shares its variables
 		// rather than being instantiated afresh at each use.
 		c.monomorphic[member.Name] = containsMutableType(typ)
-		c.foreignMembers[member.Name] = binding
 		binding.Type = typ
+		c.foreignMembers[member.Name] = binding
 		bound = append(bound, binding)
 	}
 	return bound
@@ -157,12 +158,18 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 // checkForeignMember applies the rules a member's written signature must satisfy.
 // It runs in the same pass that validates every other written type, so S11 on a
 // foreign signature is the same diagnostic as S11 anywhere else.
-func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
+func (c *Checker) checkForeignMember(decl *syntax.ForeignDecl, member syntax.ForeignMember) {
 	if member.Kind == syntax.ForeignType {
 		return
 	}
 	c.validateType(member.Type, member.Span)
 	member.Type = c.expandAliases(member.Type)
+	if c.rejectEffectInHostMember(decl, member) {
+		return
+	}
+	if c.rejectGenericHostResult(decl, member) {
+		return
+	}
 	if signature, ok := member.Type.(types.Func); ok {
 		c.rejectHostBehindDeclaredType(member, signature)
 	}
@@ -195,70 +202,95 @@ func (c *Checker) checkForeignMember(member syntax.ForeignMember) {
 			c.report(member.Span, member.Name, "S20: a method or a property is read through its receiver, so its type must be a function taking one", member.Type, nil)
 		}
 	}
-	// S22 comes before S19 because it is the stronger claim: a PURE member has no
-	// boundary to register the callback through, so a callback there cannot be
-	// emitted at all, whether or not its Effect could fail.
-	if !memberCrossesAndRuns(member.Type, member.Kind) {
-		if hazard, found := foreignEffectCallbackParameter(member.Type); found {
-			c.report(member.Span, member.Name, "S22: a pure member cannot take a function returning Effect, because registering that callback is itself an effect; declare the member so it performs", hazard, nil)
-			return
-		}
-	}
 	// S23 last, so a member already refused for a stronger reason does not also
 	// report a conversion it will never need.
-	if hazard, found := foreignOptionOutsideResult(member.Type); found {
-		c.report(member.Span, member.Name, "S23: an Option crosses the boundary only as the member's own result, or as the value of an Effect result, because only there does the boundary convert it", hazard, nil)
-		return
-	}
-	// The member's own result is the value Quill receives, so a typed error there
-	// is a promise about how the boundary reports a failure, not a function that
-	// crossed to the host. Every arrow below the outermost one is a function the
-	// host does call: a callback the member takes, or a function it hands back for
-	// someone else to call.
-	//
-	// An `effect` member is the exception, and it is the exception design.md#effect-members is for. It
-	// returns a runtime Effect VALUE rather than performing, which is what lets the
-	// runtime operations declare functions whose callbacks Quill's runtime calls. A
-	// callback there is called by us, so its typed error is ordinary and travels in
-	// the member's own E like any other.
-	if member.Kind != syntax.ForeignEffect {
-		if hazard, found := foreignCallbackInMember(member.Type); found {
-			c.report(member.Span, member.Name, "S19: a function JavaScript calls cannot leave a typed error, so its Effect must have E never", hazard, nil)
-			return
-		}
-	}
-	// The boundary adapts only the member's own result. A function nested in
-	// that result, or the result itself being a function, crosses as a plain
-	// host function, so its Effect result would promise a runtime value the host
-	// does not return. Run this after S19 so a nested function with a typed
-	// error keeps the existing callback diagnostic.
-	//
-	// The member's own result is DeclaredResult for a plain member, whose result
-	// can itself be a function and must stay visible rather than be stripped to
-	// its codomain. A method or property is read through its receiver, which is
-	// the first arrow, so its own result is the final codomain after the receiver
-	// and its parameters: reading only past the receiver would take the method's
-	// own signature for a returned function and flag it.
-	result := DeclaredResult(member.Type)
-	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {
-		result = foreignMemberResult(member.Type)
-	}
-	if hazard, found := foreignCallbackHazard(result, func(types.Type) bool { return true }); found {
-		c.report(member.Span, member.Name, "S25: foreign member "+member.Name+" has a result-embedded function that cannot return Effect; the boundary does not wrap result-embedded functions", hazard, nil)
+	if hazard, found := foreignOptionOutsideResult(member.Type); found && !decl.Runtime {
+		c.report(member.Span, member.Name, "S23: an Option crosses the boundary only as the member's own result, or as the value of a Promise result, because only there does the boundary convert it", hazard, nil)
 	}
 }
 
-// memberCrossesAndRuns reports whether a member returns a crossing Effect, which
-// is what gives an Effect-valued callback somewhere to be registered. The emitter
-// puts the registration inside the boundary, so a member qualifies when its own
-// result is an Effect: that boundary is the thing running when the host calls
-// back. An `effect` member always qualifies, because the callbacks it takes are
-// called by Quill's own runtime (design.md#effect-members) and its result crosses as a value.
-func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
-	if kind == syntax.ForeignEffect {
-		return true
+// F1. A host member describes a JavaScript value, so its type holds no Effect. A
+// runtime member and a core member are the compiler's own and are exempt: their
+// Effects are runtime values (design.md#runtime-block). A host call enters Effect at its use, through
+// sync, trySync, promise or tryPromise (design.md#effect-members).
+func (c *Checker) rejectEffectInHostMember(decl *syntax.ForeignDecl, member syntax.ForeignMember) bool {
+	if decl.Runtime || c.isCoreDecl(decl) {
+		return false
 	}
-	return IsEffectResult(memberType)
+	hazard := c.firstEffect(member.Type, map[DeclarationID]bool{})
+	if hazard == nil {
+		return false
+	}
+	c.report(member.Span, member.Name, "F1: a host member's type cannot contain Effect; declare the plain result, or a Promise, and enter Effect at the use with sync, trySync, promise or tryPromise", hazard, nil)
+	return true
+}
+
+// F1, the generic case. A member whose final result is a bare type variable lets a
+// caller choose the result: instantiating it at Promise or Effect yields a host value
+// that F1, F2 and F3 cannot see by its declaration. The author declares the concrete
+// type instead.
+func (c *Checker) rejectGenericHostResult(decl *syntax.ForeignDecl, member syntax.ForeignMember) bool {
+	if decl.Runtime || c.isCoreDecl(decl) {
+		return false
+	}
+	if _, isFunction := member.Type.(types.Func); !isFunction {
+		return false
+	}
+	if _, bare := finalResult(member.Type).(types.Var); !bare {
+		return false
+	}
+	c.report(member.Span, member.Name, "F1: a host member's result cannot be a bare type variable, because a caller could instantiate it as a Promise or an Effect; declare the concrete result type", finalResult(member.Type), nil)
+	return true
+}
+
+// firstEffect is the outermost Effect type under t, or nil. A named type is read
+// through its constructors' fields: its Effect is as reachable by the host as one
+// written inline. seen stops a recursive type.
+func (c *Checker) firstEffect(t types.Type, seen map[DeclarationID]bool) types.Type {
+	if _, _, _, isEffect := types.EffectParts(t); isEffect {
+		return t
+	}
+	if applied, named := t.(types.Apply); named {
+		if found := c.firstEffectInFields(constructorID(applied.Con), seen); found != nil {
+			return found
+		}
+	}
+	for _, child := range typeChildren(t) {
+		if found := c.firstEffect(child, seen); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func (c *Checker) firstEffectInFields(owner DeclarationID, seen map[DeclarationID]bool) types.Type {
+	if seen[owner] {
+		return nil
+	}
+	seen[owner] = true
+	var names []string
+	for name, con := range c.constructors {
+		if con.parent == owner {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		con := c.constructors[name]
+		for _, field := range con.order {
+			if found := c.firstEffect(con.fields[field], seen); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+// IsPromise reports whether t is the core's Promise<a>, the opaque type of a host
+// call that starts work to wait for (design.md#effect-members).
+func IsPromise(t types.Type) bool {
+	applied, ok := t.(types.Apply)
+	return ok && applied.Con.Name == "Promise" && applied.Con.Module == coreModule && len(applied.Args) == 1
 }
 
 // foreignOptionOutsideResult reports whether a member's signature holds an Option
@@ -266,12 +298,10 @@ func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
 //
 // Two positions convert. The member's own RESULT is one, because that is the value
 // Quill receives and a declared Option is a promise that it may be absent. The
-// value of an Effect result is the same promise one step later, because the host
-// answers with a thenable of a value that may be absent. Everywhere else an Option
-// crosses as a tagged node where JavaScript has no such shape, or a host null
-// arrives where Quill expects a node, and the boundary has no conversion for
-// either. An `effect` member gets no exemption: its result crosses as a value, so
-// an Option under it is in no position to be converted.
+// value of a Promise result is the same promise one step later, converted when the
+// Promise settles. Everywhere else an Option crosses as a tagged node where
+// JavaScript has no such shape, or a host null arrives where Quill expects a node,
+// and the boundary has no conversion for either.
 //
 // So the test is a count and a position: a signature with no Option needs nothing,
 // one with exactly one at the result needs the one conversion there is, and
@@ -279,9 +309,8 @@ func memberCrossesAndRuns(memberType types.Type, kind syntax.ForeignKind) bool {
 // `Option<Option<a>>` is refused by that count, which is the same reason design.md#nullable-option
 // keeps Option tagged rather than nullable.
 //
-// The walk covers every position a type can sit in, which is the same set of cases
-// foreignCallbackHazard visits: a position this walk cannot read is a position
-// where a hidden Option could not be found either.
+// The walk covers every position a type can sit in: a position this walk cannot
+// read is a position where a hidden Option could not be found either.
 func foreignOptionOutsideResult(t types.Type) (types.Type, bool) {
 	sites := optionSites(t)
 	if sites == 0 {
@@ -294,16 +323,15 @@ func foreignOptionOutsideResult(t types.Type) (types.Type, bool) {
 }
 
 // OptionAtResult reports whether a member's own result is the one Option the
-// boundary converts, either as it stands or as the value of an Effect. S23 is
-// what guarantees that a member answering true needs that conversion and nothing
-// else, so emission asks this rather than walking the signature again.
+// boundary converts, as it stands or as the value of a Promise. S23 is what
+// guarantees that a member answering true needs that conversion and nothing else,
+// so emission asks this rather than walking the signature again.
 func OptionAtResult(t types.Type) bool {
 	result := DeclaredResult(t)
 	if isOptionType(result) {
 		return true
 	}
-	_, _, value, isEffect := types.EffectParts(result)
-	return isEffect && isOptionType(value)
+	return IsPromise(result) && isOptionType(result.(types.Apply).Args[0])
 }
 
 func isOptionType(t types.Type) bool {
@@ -337,27 +365,6 @@ func optionSites(t types.Type) int {
 	return count
 }
 
-// foreignEffectCallbackParameter finds the first PARAMETER of a member whose type
-// holds a function returning an Effect. It walks the arrow chain exactly as
-// foreignCallbackInMember does, and then judges each domain for an Effect result
-// rather than for a typed error: every domain along the chain is a parameter the
-// callee receives, and a function there is one the callee calls.
-//
-// The chain's final codomain is not walked, because a function a member RETURNS
-// is a value Quill holds, and the caller decides what to do with it.
-func foreignEffectCallbackParameter(t types.Type) (types.Type, bool) {
-	fn, isFunction := t.(types.Func)
-	if !isFunction {
-		return nil, false
-	}
-	for _, parameter := range fn.Parameters() {
-		if ReturnsEffect(parameter) {
-			return parameter, true
-		}
-	}
-	return foreignEffectCallbackParameter(fn.Result())
-}
-
 // foreignCallee names the member a call calls, when it calls one. A local binding
 // of the same name is not that member: the call passes the local, and only the
 // member's own arguments cross to the host.
@@ -374,75 +381,6 @@ func (c *Checker) foreignCallee(function syntax.Expr, local map[string]localBind
 		return ForeignBinding{}, false
 	}
 	return member, true
-}
-
-// foreignCallbackHazard finds the first arrow under t whose result is an Effect
-// that isHazard refuses, and every arrow the walk reaches is one the host calls.
-// An arrow's result is judged, and both of its argument positions are walked: a
-// callback's own parameter is a callback the callee calls, and its result can hold
-// another one.
-func foreignCallbackHazard(t types.Type, isHazard func(errorRow types.Type) bool) (types.Type, bool) {
-	if x, ok := t.(types.Func); ok {
-		if _, errorRow, _, ok := types.EffectParts(x.Result()); ok && isHazard(errorRow) {
-			return x.Result(), true
-		}
-	}
-	for _, child := range typeChildren(t) {
-		if hazard, found := foreignCallbackHazard(child, isHazard); found {
-			return hazard, true
-		}
-	}
-	return nil, false
-}
-
-// foreignCallbackInMember walks the functions the host calls in a member's
-// signature. It walks the ARROW CHAIN, because that is where a member's own result
-// sits: P22 is right-associative, so `A -> B -> C` is one chain of two arrows whose
-// two domains are parameters and whose final codomain is what Quill receives.
-//
-// Every domain along the chain is therefore a parameter the callee gets, and a
-// function there is one the callee calls. Only the chain's final codomain is
-// exempt, and only as an Effect: a member whose own result carries a typed error is
-// design.md#js-error's shape, which is the whole point of declaring E. A callback nested inside
-// that result is still judged, because a record or an argument the member returns
-// hands it back for someone to call.
-//
-// The parentheses in `A -> (B -> C)` are grouping, not a claim about arity: the
-// parser erases them, so this chain and `A -> B -> C` are one type and are walked
-// the same way.
-func foreignCallbackInMember(t types.Type) (types.Type, bool) {
-	fn, isFunction := t.(types.Func)
-	if !isFunction {
-		// The chain's end: the member's own result, or a value type. It is not called
-		// by anyone, so it is not judged as a function; what it holds is.
-		return foreignCallbackHazard(t, writesOtherThanNever)
-	}
-	for _, parameter := range fn.Parameters() {
-		if hazard, found := foreignCallbackHazard(parameter, writesOtherThanNever); found {
-			return hazard, true
-		}
-	}
-	return foreignCallbackInMember(fn.Result())
-}
-
-// writesOtherThanNever accepts the empty row and nothing else. A signature is a
-// promise about a value the compiler cannot see, so the error row of a function the
-// host calls is written `never`: a row variable there is a promise about an error
-// set nobody has named, which is the same hole with a stranger's name on it.
-func writesOtherThanNever(errorRow types.Type) bool {
-	_, isEmpty := errorRow.(types.RowEmpty)
-	return !isEmpty
-}
-
-// holdsTag reports whether a row already names a case. An unresolved row variable
-// does not: it is a row that may yet be closed to never, and never is the row of a
-// computation that cannot fail.
-func holdsTag(errorRow types.Type) bool {
-	switch errorRow.(type) {
-	case types.RowExtend, types.RowCase:
-		return true
-	}
-	return false
 }
 
 // HoldsCase reports whether a row names the case a name. The declared error row of
@@ -481,35 +419,6 @@ func (c *Checker) resolvedForeign() []ForeignBinding {
 		out[i] = binding
 	}
 	return out
-}
-
-// ReturnsEffect reports whether t holds a function whose result is an Effect.
-//
-// Emission asks this of a foreign member's parameters, and the checker asks it of
-// the same shapes, so it is written once here: a callback the host calls is one
-// whose result is an Effect, and that is what makes handing it over an effect.
-func ReturnsEffect(t types.Type) bool {
-	_, found := foreignCallbackHazard(t, func(types.Type) bool { return true })
-	return found
-}
-
-// IsEffectResult reports whether t's own result is an Effect. The result is the end
-// of an arrow chain, so the walk follows codomains until the type is not a function
-// any more. A plain member whose result is one PERFORMS when called (design.md#effect-members), which
-// is what gives it a boundary.
-//
-// This walks a chain because a DECLARATION is a chain. It is not the emitter's
-// isEffectType, which asks about one already-lowered expression type that is
-// never a chain.
-func IsEffectResult(t types.Type) bool {
-	for {
-		fn, isFunction := t.(types.Func)
-		if !isFunction {
-			_, _, _, ok := types.EffectParts(t)
-			return ok
-		}
-		t = fn.Result()
-	}
 }
 
 // DeclaredParams are the parameters a member's written signature names. A

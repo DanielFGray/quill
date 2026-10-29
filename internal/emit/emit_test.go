@@ -1103,8 +1103,8 @@ func TestImportedNameKeepsItsDeclarationIdentity(t *testing.T) {
 	}
 	app, appErr := syntax.Parse("app.quill", `
 import "lib.quill" { ok }
-import foreign js global { effect fetch : unit -> Effect<{}, never, int> }
-main = ok(fetch(()))
+import foreign js global { fetch : unit -> int }
+main = ok(sync(() -> fetch(())))
 `)
 	if len(appErr) != 0 {
 		t.Fatal(appErr)
@@ -1128,7 +1128,7 @@ main = ok(fetch(()))
 	}
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `import { ok } from "./lib.js";`)
-	assertContains(t, src, "ok(globalThis.fetch(null))")
+	assertContains(t, src, "ok($CaptureSync((_) => globalThis.fetch(null), false))")
 }
 
 func TestEvaluationOrderIncludesSignedReferences(t *testing.T) {

@@ -3,16 +3,16 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A member with NO declared parameter is a READ of the JavaScript value, so `version` is VERSION and `limit` is Number.MAX_SAFE_INTEGER: neither is called, because Math.PI() throws. A nullary PERFORMING member is the exception, because an Effect is a deferred computation and the read has to happen when it runs, so `tick` is a call inside the thunk. internal/emit TestForeignValueWithNoParametersIsRead pins all three, and TestForeignNullaryPerformingMemberDiesOnTheDefectChannel runs the failing one.
+-- note: A member with NO declared parameter is a READ of the JavaScript value, so `version` is VERSION and `limit` is Number.MAX_SAFE_INTEGER: neither is called, because Math.PI() throws. A nullary function member is a call, and it stands inside the thunk of sync, so the call happens when the Effect runs. internal/emit TestForeignValueWithNoParametersIsRead pins all three, and TestForeignNullaryCallDiesOnTheDefectChannel runs the failing one.
 error Oops { why: string }
 import foreign js "./foreign-fixture.mjs" {
   version : string as "VERSION",
-  tick : Effect<{}, never, int>
+  tick : unit -> int
 }
 import foreign js global {
   limit : int as "Number.MAX_SAFE_INTEGER"
 }
 main = do {
-  reading <- tick,
+  reading <- sync(() -> tick()),
   ok({ version: version, limit: limit, reading: reading })
 }
