@@ -6,7 +6,7 @@
 --
 -- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/Semaphore.ts.
 -- The notice is in THIRD_PARTY_NOTICES.md.
-import "resource.quill" { Deferred, Restore, makeDeferred, awaitDeferred, succeedDeferred, uninterruptibleMask, unmask, onExit }
+import "quill/resource" { Deferred, Restore, makeDeferred, awaitDeferred, succeedDeferred, uninterruptibleMask, unmask, onExit }
 import foreign js "quill/runtime" {
   effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
 }

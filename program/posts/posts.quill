@@ -12,7 +12,7 @@
 -- the line that uses it.
 
 import "quill/prelude"
-import "../../stdlib/concurrency.quill" { forEach, Sequential }
+import "quill/concurrency" { forEach, Sequential }
 
 import "./schema.quill" {
   Viewer, Post, PostId, UserId, OrgId, User, Fixture, Member, Admin, Private, Public,

@@ -1,7 +1,7 @@
 -- Tests for stdlib/test_clock.quill. Run them with: quill test stdlib/test_clock_test.quill
-import "clock.quill" { clock }
-import "test_clock.quill" { testClockLayer, testClock }
-import "concurrency.quill" { forEach, Unbounded }
+import "quill/clock" { clock }
+import "quill/test_clock" { testClockLayer, testClock }
+import "quill/concurrency" { forEach, Unbounded }
 
 note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
 note = (log, entry) -> do {

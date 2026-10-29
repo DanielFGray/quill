@@ -1,4 +1,4 @@
-import "../../../../stdlib/ordered_map.quill" { OrderedMap, MapLookup, MapEmpty, Missing, Found, lookup, insert, remove, fold, size }
+import "quill/ordered_map" { OrderedMap, MapLookup, MapEmpty, Missing, Found, lookup, insert, remove, fold, size }
 
 -- Count events per integer category. Earlier reports retain their counts.
 addEvent = (counts, category) -> match lookup(counts, category) {

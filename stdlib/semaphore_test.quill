@@ -1,7 +1,7 @@
 -- Tests for stdlib/semaphore.quill. Run them with: quill test stdlib/semaphore_test.quill
-import "semaphore.quill" { make, withPermit }
-import "concurrency.quill" { forEach, race, Unbounded }
-import "resource.quill" { makeDeferred, awaitDeferred, succeedDeferred }
+import "quill/semaphore" { make, withPermit }
+import "quill/concurrency" { forEach, race, Unbounded }
+import "quill/resource" { makeDeferred, awaitDeferred, succeedDeferred }
 
 -- note appends to a log kept in a Ref.
 note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>

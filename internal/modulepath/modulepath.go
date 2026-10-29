@@ -14,7 +14,7 @@ import (
 // import stays absolute. Names are cleaned, so spellings that name one file
 // resolve to one identity.
 func Resolve(importerPath, importPath string) string {
-	if importPath == syntax.PreludePath {
+	if syntax.EmbeddedName(importPath) {
 		return importPath
 	}
 	if filepath.IsAbs(importPath) {

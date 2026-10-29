@@ -14,17 +14,13 @@ import (
 // annotated stored alias, with a required service and a handled typed failure.
 // Distinct from program/file_fanout's direct record-all execution owner.
 func TestStdlibGatherAllRecord(t *testing.T) {
-	stdlib, err := filepath.Abs("../../stdlib/concurrency.quill")
-	if err != nil {
-		t.Fatal(err)
-	}
 	runtime, err := filepath.Abs("../../runtime/js/index.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(t.TempDir(), "probe.quill")
 	source := `
-import ` + strconv.Quote(stdlib) + ` { all, Unbounded, Concurrency }
+import "quill/concurrency" { all, Unbounded, Concurrency }
 service clock : { now: unit -> int }
 error Boom { message: string }
 apply = (f, items, options) -> f(items, options)

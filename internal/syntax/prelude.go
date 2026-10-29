@@ -48,13 +48,13 @@ const CoreFileName = coreFileName
 // BuiltinFile reports whether a span's file is one of the embedded sources. A
 // declaration there is part of the language, not of a module the user wrote.
 func BuiltinFile(name string) bool {
-	return name == coreFileName || name == preludeFileName
+	return name == coreFileName || EmbeddedName(name)
 }
 
 func Core() []Decl { return core().Declarations }
 
 // BuiltinSource returns the embedded source of a builtin file by the name its
-// spans carry ("core.quill" or "quill/prelude"). A diagnostic in a builtin
+// spans carry ("core.quill", "quill/prelude" or "quill/<stdlib module>"). A diagnostic in a builtin
 // file is quoted from here, never from a user file at the same line.
 func BuiltinSource(name string) (string, bool) {
 	switch name {
@@ -63,7 +63,7 @@ func BuiltinSource(name string) (string, bool) {
 	case preludeFileName:
 		return preludeSource, true
 	}
-	return "", false
+	return stdlibSource(name)
 }
 
 // ParseCore parses a replacement core source under the core's file name, so
@@ -94,14 +94,6 @@ func PreludeModule() *File {
 	module := *prelude()
 	module.Name = PreludePath
 	return &module
-}
-
-// EmbeddedModule returns language modules by their canonical import name.
-func EmbeddedModule(name string) (*File, bool) {
-	if name == PreludePath {
-		return PreludeModule(), true
-	}
-	return nil, false
 }
 
 var core = sync.OnceValue(func() *File {

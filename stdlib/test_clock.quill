@@ -11,9 +11,9 @@
 --
 -- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/testing/TestClock.ts.
 -- The notice is in THIRD_PARTY_NOTICES.md.
-import "semaphore.quill" { make, withPermit }
-import "clock.quill" { ClockSurface }
-import "resource.quill" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
+import "quill/semaphore" { make, withPermit }
+import "quill/clock" { ClockSurface }
+import "quill/resource" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
 import foreign js "quill/runtime" {
   effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
   effect Settle : unit -> Effect<{}, never, unit>

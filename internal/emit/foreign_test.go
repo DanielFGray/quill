@@ -353,17 +353,13 @@ process.stdout.write(JSON.stringify({ value, forEachCalls: configuredForEachCall
 // An imported function and its stored alias instantiate independently, including
 // their failure rows. Execution also proves the imported race stays independent.
 func TestStdlibConcurrencyForEachAndRace(t *testing.T) {
-	stdlib, err := filepath.Abs("../../stdlib/concurrency.quill")
-	if err != nil {
-		t.Fatal(err)
-	}
 	runtime, err := filepath.Abs("../../runtime/js/index.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(t.TempDir(), "probe.quill")
 	source := `
-import ` + strconv.Quote(stdlib) + ` { forEach, race, Bounded, Unbounded }
+import "quill/concurrency" { forEach, race, Bounded, Unbounded }
 error StepFailed { at: int }
 step : int -> Effect<{}, never, int> = n -> ok(n * 10)
 failing : int -> Effect<{}, (StepFailed), int> = n -> err(StepFailed { at: n })

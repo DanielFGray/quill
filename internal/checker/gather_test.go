@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"quill/internal/modulepath"
 	"quill/internal/types"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,13 +163,9 @@ func diagnosticContains(diagnostics []Diagnostic, fragment string) bool {
 }
 
 func TestImportedAllOkOnlyMain(t *testing.T) {
-	stdlib, err := filepath.Abs("../../stdlib/concurrency.quill")
-	if err != nil {
-		t.Fatal(err)
-	}
 	entry := filepath.Join(t.TempDir(), "probe.quill")
 	source := `
-import ` + strconv.Quote(stdlib) + ` { all, Unbounded }
+import "quill/concurrency" { all, Unbounded }
 main = all({ a: ok(1) }, { concurrency: Unbounded })
 `
 	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {

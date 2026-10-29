@@ -1,6 +1,6 @@
 -- Tests for stdlib/resource.quill. Run them with: quill test stdlib/resource_test.quill
-import "resource.quill" { Scope, scoped, newScope, currentScope, closeScope, inScope, scopeAddFinalizer, addFinalizer, usingScope, captured, withCaptured, exitSucceed, exitHasInterrupts, makeDeferred, awaitDeferred, succeedDeferred, doneDeferred, forkIn, interruptAll, uninterruptibleMask, unmask, onExit }
-import "concurrency.quill" { forEach, Unbounded }
+import "quill/resource" { Scope, scoped, newScope, currentScope, closeScope, inScope, scopeAddFinalizer, addFinalizer, usingScope, captured, withCaptured, exitSucceed, exitHasInterrupts, makeDeferred, awaitDeferred, succeedDeferred, doneDeferred, forkIn, interruptAll, uninterruptibleMask, unmask, onExit }
+import "quill/concurrency" { forEach, Unbounded }
 
 service tag : { name: unit -> string }
 

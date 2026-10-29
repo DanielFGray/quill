@@ -1,9 +1,9 @@
 -- Concurrent file fan-out: discover names, read with a fixed concurrency limit,
 -- assemble a summary, and race a source read against a cached read.
 import "quill/prelude"
-import "../../stdlib/resource.quill" { scoped }
+import "quill/resource" { scoped }
 
-import "../../stdlib/concurrency.quill" {
+import "quill/concurrency" {
   forEach, all, race, Bounded, Unbounded
 }
 

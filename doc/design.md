@@ -2521,6 +2521,11 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    the common module set for loading, checking, inspection and emission. Instances
    are available through a module's import closure, not through unrelated roots
    checked in the same call. The core uses nothing from the prelude.
+   <a id="stdlib-modules"></a>The standard library is embedded the same way. Each `stdlib/<name>.quill`
+   is the module `quill/<name>`, imported by that name (`import "quill/resource"`); a
+   `_test.quill` file is not a module. A name that is embedded never resolves against the
+   importer's directory. The compiler owns the module identity, which is the rule a
+   compiler-only block such as `import runtime` needs.
 5. <a id="import-all"></a>**An import without braces brings every public name.** A local
    declaration, or an import that names the item, wins over it. When two imports without
    braces bring one name, a use of that name is an error and the imports are not, as in

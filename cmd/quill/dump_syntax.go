@@ -46,14 +46,14 @@ func dumpModule(module modulepath.Module, relative func(string) string) syntax.O
 	for _, declaration := range module.File.Declarations {
 		if imported, ok := declaration.(*syntax.ImportDecl); ok {
 			name := modulepath.Resolve(module.File.Name, imported.Path)
-			if name != syntax.PreludePath {
+			if !syntax.EmbeddedName(name) {
 				name = relative(name)
 			}
 			imports = append(imports, syntax.Object{{Key: "path", Value: imported.Path}, {Key: "module", Value: name}})
 		}
 	}
 	name := module.Name
-	if name != syntax.PreludePath {
+	if !syntax.EmbeddedName(name) {
 		name = relative(name)
 	}
 	if _, embedded := syntax.EmbeddedModule(module.Name); embedded {
