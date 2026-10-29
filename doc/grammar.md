@@ -345,6 +345,10 @@ P19l AssumedMember ::= "assume"~ ForeignValueMember
 P19h ForeignValueMember ::= [ ForeignKind ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 P19i ForeignKind   ::= "method" | "property" | "effect" | "default"
 P19j ForeignAlias  ::= "as" StringLit
+P19m RuntimeDecl   ::= [ "pub" ] "import" "runtime"
+                    "{" [ RuntimeMember { "," RuntimeMember } [ "," ] ] "}"
+P19n RuntimeMember ::= "type" UpperName [ TypeParams ]
+                    | ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
@@ -1456,6 +1460,11 @@ S19  A function the foreign host CALLS cannot leave a typed error. Two positions
      one is ordinary and travels in the member's own E (design.md#effect-members).
 S20  A `method` or a `property` member's type is a function, and its domain is
      the receiver it is read through. A type with no arrow names no receiver.
+S28  `import runtime` (P19m) binds the compiler's runtime, so only the core and the
+     embedded `quill/<name>` modules may write it; a disk copy of a standard library
+     file is an ordinary module and is refused. A foreign block cannot name
+     `quill/runtime` either. Its members take no marker and no `assume`, nothing
+     converts, and a callback is passed unchanged (design.md#runtime-block).
 S21  A foreign declaration's host is `js`. A host the compiler does not know is
      refused, whatever its members say: the compiler has to know which world a
      declaration is talking about before it can read anything the declaration

@@ -792,7 +792,7 @@ func TestProvideLayersRunUnderNodeAndReleaseInReverseOrder(t *testing.T) {
 	assertContains(t, src, `"db", $provided0.db)`)
 	assertContains(t, src, `"users", $provided1.users)`)
 	assertContains(t, src, `"orders", $provided2.orders)`)
-	assertContains(t, src, "$AcquireRelease(")
+	assertContains(t, src, "acquireRelease(")
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "program.mjs")
 	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {

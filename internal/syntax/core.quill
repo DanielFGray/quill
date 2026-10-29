@@ -69,8 +69,13 @@ import foreign js global {
   -- expect has no first-class type either: a call is checked as a test assertion
   -- (S25), and the core name carries its identity.
   expect : unit,
-  proof : unit,
-  effect acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a>
+  proof : unit
+}
+
+-- acquireRelease is the runtime's bracket: the release runs with the acquired value
+-- and the exit of the use, however the use ends.
+import runtime {
+  acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a> as "AcquireRelease"
 }
 
 error JsError { name: string, message: string, stack: string, original: Unknown }

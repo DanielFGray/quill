@@ -2235,11 +2235,6 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 			}
 			return e.marked(e.use(runtimeName), call) + "(" + values[0] + ")", true
 		}
-	case checker.AcquireReleaseIntrinsic:
-		if len(args) == 2 {
-			values := e.callArgs(args, stmts)
-			return e.use("AcquireRelease") + "(" + values[0] + ", " + values[1] + ")", true
-		}
 	case checker.DivIntrinsic, checker.RemIntrinsic:
 		if len(args) == 2 {
 			left, leftPrec := e.jsLowered(args[0], stmts)
@@ -2997,8 +2992,6 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 	case checker.ErrIntrinsic:
 		e.w.at(n.Info().Span)
 		return "($v) => " + e.use("Fail") + "($v)", precConditional
-	case checker.AcquireReleaseIntrinsic:
-		return "($acquire, $release) => " + e.use("AcquireRelease") + "($acquire, $release)", precConditional
 	case checker.DivIntrinsic, checker.RemIntrinsic:
 		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b"), precConditional
 	}

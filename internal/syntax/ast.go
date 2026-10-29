@@ -177,7 +177,11 @@ type ForeignDecl struct {
 	HostSpan Span
 	Global   bool
 	Path     string
-	Members  []ForeignMember
+	// Runtime says the block is `import runtime`: its members are exports of the
+	// compiler's runtime, bound as they stand (design.md#runtime-block). Host is js
+	// and Path is empty.
+	Runtime bool
+	Members []ForeignMember
 }
 
 // ForeignKind is what a member of a P19d block is to the host. The marker is part
@@ -195,7 +199,8 @@ const (
 	// xs.length.
 	ForeignProperty
 	// ForeignEffect returns a runtime Effect value as is, where a plain member
-	// whose type is an Effect performs when called.
+	// whose type is an Effect performs when called. Every member of a runtime block
+	// has this kind.
 	ForeignEffect
 	// ForeignDefault binds a module's default export.
 	ForeignDefault

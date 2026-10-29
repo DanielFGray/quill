@@ -23,6 +23,7 @@ import {
   InScope,
   MakeScope,
   ScopeAddFinalizer,
+  ScopeClose,
   Captured,
   WithCaptured,
   ExitHasInterrupts,
@@ -257,6 +258,15 @@ test('a scoped fork inside a bracket use outlives the bracket and dies with the 
 
 // A scope made by hand is attached to nothing: finalizers run when the code that made
 // it closes it, last registered first, and one added after the close runs at once.
+// ScopeClose is the function a Quill program binds, so it closes exactly as the method does.
+test('ScopeClose closes a scope as scope.close does', async () => {
+  const log = new eventLog();
+  const exit = await Run(FlatMap(MakeScope(), (scope) => FlatMap(ScopeAddFinalizer(scope, () => Sync(() => { log.note('closed'); return Ok(null); })), () =>
+    ScopeClose(scope, Succeeded(0)))));
+  assert.equal(value(assert, exit), null);
+  assert.equal(log.order(), 'closed');
+});
+
 test('a scope closed by hand runs its finalizers last-in first-out, and a late one at once', async () => {
   const log = new eventLog();
   const note = (name) => () => Sync(() => { log.note(name); return Ok(null); });

@@ -75,9 +75,13 @@ test('Sleep of zero or less sets no timer', async () => {
   }
 });
 
-test('Now reads the host clock in milliseconds', () => {
+test('Now is an Effect that reads the host clock in milliseconds when it runs', () => {
+  const scheduler = new Scheduler();
+  const effect = Now();
   const before = Date.now();
-  const now = Now();
+  const fiber = scheduler.ForkMain(effect);
+  scheduler.Run();
+  const now = value(assert, mustExit(assert, fiber));
   assert.ok(Number.isInteger(now));
   assert.ok(now >= before && now <= Date.now());
 });

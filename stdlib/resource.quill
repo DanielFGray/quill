@@ -2,7 +2,7 @@
 -- masks, exits and fibers a resource cache is written over. A Scope is a value:
 -- a program makes one, closes it, runs code in it and adds finalizers to it. Closing a
 -- scope runs its finalizers last-in first-out.
-pub import foreign js "quill/runtime" {
+pub import runtime {
   type Scope,
   type Restore,
   type Fiber<e, a>,
@@ -10,36 +10,36 @@ pub import foreign js "quill/runtime" {
   -- A Captured holds the services in force where it was made, and its row.
   type Captured<r>,
 
-  effect scoped : Effect<r, e, a> -> Effect<r, e, a> as "Scoped",
+  scoped : Effect<r, e, a> -> Effect<r, e, a> as "Scoped",
 
   -- The scope in force, as an addFinalizer or a fork would see it.
-  effect currentScope : unit -> Effect<{}, never, Scope> as "CurrentScope",
-  effect newScope : unit -> Effect<{}, never, Scope> as "MakeScope",
+  currentScope : unit -> Effect<{}, never, Scope> as "CurrentScope",
+  newScope : unit -> Effect<{}, never, Scope> as "MakeScope",
   -- inScope leaves the scope open: closeScope is the caller's to call.
-  effect inScope : (Effect<r, e, a>, Scope) -> Effect<r, e, a> as "InScope",
-  method closeScope : (Scope, Exit<a>) -> Effect<{}, never, unit> as "close",
-  effect scopeAddFinalizer : (Scope, Exit<Unknown> -> Effect<{}, never, unit>) -> Effect<{}, never, unit> as "ScopeAddFinalizer",
+  inScope : (Effect<r, e, a>, Scope) -> Effect<r, e, a> as "InScope",
+  closeScope : (Scope, Exit<a>) -> Effect<{}, never, unit> as "ScopeClose",
+  scopeAddFinalizer : (Scope, Exit<Unknown> -> Effect<{}, never, unit>) -> Effect<{}, never, unit> as "ScopeAddFinalizer",
   -- addFinalizer registers on the current scope and runs under the services in force
   -- where it is called.
-  effect addFinalizer : (Exit<Unknown> -> Effect<r, never, unit>) -> Effect<r, never, unit> as "AddFinalizer",
+  addFinalizer : (Exit<Unknown> -> Effect<r, never, unit>) -> Effect<r, never, unit> as "AddFinalizer",
   -- withCaptured runs an effect under the captured services, not the caller's, so an
   -- effect built under one provide reads that provide's services under another.
-  effect captured : unit -> Effect<r, never, Captured<r>> as "Captured",
-  effect withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a> as "WithCaptured",
-  effect forkIn : (Effect<r, e, a>, Scope) -> Effect<r, never, Fiber<e, a>> as "ForkIn",
-  effect interruptAll : Array<Fiber<e, a>> -> Effect<{}, never, unit> as "InterruptFibers",
+  captured : unit -> Effect<r, never, Captured<r>> as "Captured",
+  withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a> as "WithCaptured",
+  forkIn : (Effect<r, e, a>, Scope) -> Effect<r, never, Fiber<e, a>> as "ForkIn",
+  interruptAll : Array<Fiber<e, a>> -> Effect<{}, never, unit> as "InterruptFibers",
 
-  effect uninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a> as "UninterruptibleMask",
-  effect unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a> as "Unmask",
-  effect onExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a> as "OnExit",
+  uninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a> as "UninterruptibleMask",
+  unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a> as "Unmask",
+  onExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a> as "OnExit",
 
   exitSucceed : a -> Exit<a> as "Succeeded",
   exitHasInterrupts : Exit<a> -> bool as "ExitHasInterrupts",
 
-  effect makeDeferred : unit -> Effect<{}, never, Deferred<a>> as "MakeDeferred",
-  method awaitDeferred : Deferred<a> -> Effect<{}, never, a> as "await",
-  method succeedDeferred : (Deferred<a>, a) -> Effect<{}, never, bool> as "succeed",
-  method doneDeferred : (Deferred<a>, Exit<a>) -> Effect<{}, never, bool> as "done"
+  makeDeferred : unit -> Effect<{}, never, Deferred<a>> as "MakeDeferred",
+  awaitDeferred : Deferred<a> -> Effect<{}, never, a> as "DeferredAwait",
+  succeedDeferred : (Deferred<a>, a) -> Effect<{}, never, bool> as "DeferredSucceed",
+  doneDeferred : (Deferred<a>, Exit<a>) -> Effect<{}, never, bool> as "DeferredDone"
 }
 
 -- usingScope makes a scope for use, and closes it with the exit of use however use

@@ -258,10 +258,9 @@ process.stdout.write(JSON.stringify(value));`
 	}
 }
 
-// quill/runtime resolves to the emitter's configured runtime path. The
-// configured module counts ForEach calls so selection is observable at run
-// time; an unrelated foreign fixture still contributes to the result.
-func TestCanonicalRuntimeForeignModuleUsesConfiguredPath(t *testing.T) {
+// A runtime block binds the emitter's configured runtime path. The configured
+// module counts ForEach calls so selection is observable at run time.
+func TestRuntimeBlockUsesConfiguredPath(t *testing.T) {
 	realRuntime := absRuntime(t)
 	configuredDir := filepath.Join(t.TempDir(), "configured-runtime")
 	if err := os.MkdirAll(configuredDir, 0o755); err != nil {
@@ -293,29 +292,22 @@ export function configuredForEachCalls() {
 		t.Fatal(err)
 	}
 	source := `
+import "quill/concurrency" { forEach, Sequential }
 error StepFailed { at: int }
-import foreign js "quill/runtime" {
-  type Concurrency,
-  Sequential : Concurrency,
-  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>
-}
-import foreign js "./foreign-fixture.mjs" {
-  add : (int, int) -> int
-}
-step : (int, int) -> Effect<{}, never, int> = (item, index) -> ok(item + index)
-failing : (int, int) -> Effect<{}, (StepFailed), int> = (item, index) -> err(StepFailed { at: index })
+step : int -> Effect<{}, never, int>
+step = item -> ok(item + 1)
+failing : int -> Effect<{}, (StepFailed), int>
+failing = item -> err(StepFailed { at: item })
 main = do {
-  summed <- ForEach(Sequential, [10, 20], step),
-  failed <- match ForEach(Sequential, [9], failing) {
+  summed <- forEach([10, 20], step, { concurrency: Sequential }),
+  failed <- match forEach([9], failing, { concurrency: Sequential }) {
     StepFailed { at: at } -> ok([at])
   },
-  ok({ summed, failed, mixed: add(2, 3) })
+  ok({ summed, failed })
 }
 `
-	program := checkSource(t, "canonical-runtime-foreign.quill", source)
-	src := Emit(program, configured)
-	outDir := foreignDir(t, src)
-	runner := `import { $run } from "./program.mjs";
+	outDir, entryJS := emitModuleTree(t, source, configured)
+	runner := `import { $run } from ` + strconv.Quote("./"+entryJS) + `;
 import { configuredForEachCalls } from ` + strconv.Quote(filepath.ToSlash(configured)) + `;
 const exit = await $run();
 const [value, ok] = exit.value();
@@ -326,12 +318,11 @@ process.stdout.write(JSON.stringify({ value, forEachCalls: configuredForEachCall
 	}
 	out, err := runNode(t, outDir)
 	if err != nil {
-		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
+		t.Fatalf("node: %v\n%s", err, out)
 	}
 	var got struct {
 		Value struct {
 			Failed []int `json:"failed"`
-			Mixed  int   `json:"mixed"`
 			Summed []int `json:"summed"`
 		} `json:"value"`
 		ForEachCalls int `json:"forEachCalls"`
@@ -342,11 +333,11 @@ process.stdout.write(JSON.stringify({ value, forEachCalls: configuredForEachCall
 	if got.ForEachCalls != 2 {
 		t.Fatalf("configured ForEach was called %d times, want 2 (module selection)", got.ForEachCalls)
 	}
-	if got.Value.Mixed != 5 || len(got.Value.Summed) != 2 || got.Value.Summed[0] != 10 || got.Value.Summed[1] != 21 {
-		t.Fatalf("value = %+v, want summed [10,21] and mixed 5 from the fixture add", got.Value)
+	if len(got.Value.Summed) != 2 || got.Value.Summed[0] != 11 || got.Value.Summed[1] != 21 {
+		t.Fatalf("value = %+v, want summed [11,21]", got.Value)
 	}
-	if len(got.Value.Failed) != 1 || got.Value.Failed[0] != 0 {
-		t.Fatalf("failed = %v, want [0]", got.Value.Failed)
+	if len(got.Value.Failed) != 1 || got.Value.Failed[0] != 9 {
+		t.Fatalf("failed = %v, want [9]", got.Value.Failed)
 	}
 }
 
@@ -357,7 +348,6 @@ func TestStdlibConcurrencyForEachAndRace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(t.TempDir(), "probe.quill")
 	source := `
 import "quill/concurrency" { forEach, race, Bounded, Unbounded }
 error StepFailed { at: int }
@@ -373,48 +363,7 @@ main = do {
   ok({ mapped, failed, won })
 }
 `
-	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	files, err := modulepath.Load(entry)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	programs, diagnostics := checker.CheckAll(files)
-	if len(diagnostics) != 0 {
-		var messages []string
-		for _, diagnostic := range diagnostics {
-			messages = append(messages, diagnostic.Error())
-		}
-		t.Fatalf("check:\n%s", strings.Join(messages, "\n"))
-	}
-	names := make([]string, 0, len(files))
-	for _, file := range files {
-		names = append(names, file.Name)
-	}
-	outputNames, err := modulepath.OutputNames(names)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outDir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		program := programs[file.Name]
-		if program == nil {
-			continue
-		}
-		relative := modulepath.Stem(outputNames[file.Name]) + ".js"
-		path := filepath.Join(outDir, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(Emit(program, runtime)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	probeJS := filepath.ToSlash(modulepath.Stem(outputNames[entry]) + ".js")
+	outDir, probeJS := emitModuleTree(t, source, runtime)
 	runner := `import { $run } from ` + strconv.Quote("./"+probeJS) + `;
 const exit = await $run();
 const [value, ok] = exit.value();
@@ -741,4 +690,54 @@ func runNode(t *testing.T, dir string) (string, error) {
 	t.Helper()
 	output, err := testutil.NodeCommand(nil, "node", filepath.Join(dir, "run.mjs")).CombinedOutput()
 	return string(output), err
+}
+
+// emitModuleTree checks source as an entry file with its imports, emits every module
+// against runtime into a fresh directory, and returns the directory and the entry's
+// emitted path inside it.
+func emitModuleTree(t *testing.T, source, runtime string) (outDir, entryJS string) {
+	t.Helper()
+	entry := filepath.Join(t.TempDir(), "probe.quill")
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err := modulepath.Load(entry)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	programs, diagnostics := checker.CheckAll(files)
+	if len(diagnostics) != 0 {
+		var messages []string
+		for _, diagnostic := range diagnostics {
+			messages = append(messages, diagnostic.Error())
+		}
+		t.Fatalf("check:\n%s", strings.Join(messages, "\n"))
+	}
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		names = append(names, file.Name)
+	}
+	outputNames, err := modulepath.OutputNames(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(outDir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		program := programs[file.Name]
+		if program == nil {
+			continue
+		}
+		relative := modulepath.Stem(outputNames[file.Name]) + ".js"
+		path := filepath.Join(outDir, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(Emit(program, runtime)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return outDir, filepath.ToSlash(modulepath.Stem(outputNames[entry]) + ".js")
 }

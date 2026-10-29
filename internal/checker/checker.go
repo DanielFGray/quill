@@ -77,7 +77,6 @@ const (
 	NoIntrinsic Intrinsic = iota
 	OkIntrinsic
 	ErrIntrinsic
-	AcquireReleaseIntrinsic
 	ExpectIntrinsic
 	DivIntrinsic
 	RemIntrinsic
@@ -86,13 +85,12 @@ const (
 const coreModule = "<core>"
 
 var (
-	coreOK             = DeclarationID{Module: coreModule, Name: "ok"}
-	coreErr            = DeclarationID{Module: coreModule, Name: "err"}
-	coreProof          = DeclarationID{Module: coreModule, Name: "proof"}
-	coreAcquireRelease = DeclarationID{Module: coreModule, Name: "acquireRelease"}
-	coreExpect         = DeclarationID{Module: coreModule, Name: "expect"}
-	coreDiv            = DeclarationID{Module: coreModule, Name: "div"}
-	coreRem            = DeclarationID{Module: coreModule, Name: "rem"}
+	coreOK     = DeclarationID{Module: coreModule, Name: "ok"}
+	coreErr    = DeclarationID{Module: coreModule, Name: "err"}
+	coreProof  = DeclarationID{Module: coreModule, Name: "proof"}
+	coreExpect = DeclarationID{Module: coreModule, Name: "expect"}
+	coreDiv    = DeclarationID{Module: coreModule, Name: "div"}
+	coreRem    = DeclarationID{Module: coreModule, Name: "rem"}
 )
 
 var (
@@ -4302,8 +4300,6 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 		return OkIntrinsic
 	case coreErr:
 		return ErrIntrinsic
-	case coreAcquireRelease:
-		return AcquireReleaseIntrinsic
 	case coreDiv:
 		return DivIntrinsic
 	case coreRem:

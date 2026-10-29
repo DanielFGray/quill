@@ -208,6 +208,9 @@ function MakeScope() { return Sync(() => Ok(NewScope())); }
 // hand the host a dispatcher for a Quill callback, which answers with a promise, and
 // the finalizer must answer with an Effect.
 function ScopeAddFinalizer(scope, finalizer) { return scope.addFinalizer(finalizer); }
+// ScopeClose is the function form of Scope.close: a Quill program binds functions, and a
+// method returning an Effect would be adopted by a host boundary as a value.
+function ScopeClose(scope, exit) { return scope.close(exit); }
 // CurrentScope reads the Scope the running code registers finalizers on.
 function CurrentScope() { return Service(ScopeKey); }
 // InScope runs self with scope as the current Scope and leaves the scope open, so
@@ -232,4 +235,4 @@ function WithCaptured(captured, self) {
   return fromProgram(withServices(stepProgram(() => self.program), [...captured.services], captured.host));
 }
 
-export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, CurrentScope, InScope, Captured, WithCaptured, readDefault, withScope };
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, ScopeClose, CurrentScope, InScope, Captured, WithCaptured, readDefault, withScope };

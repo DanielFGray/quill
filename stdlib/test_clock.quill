@@ -14,9 +14,9 @@
 import "quill/semaphore" { make, withPermit }
 import "quill/clock" { ClockSurface }
 import "quill/resource" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
-import foreign js "quill/runtime" {
-  effect OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
-  effect Settle : unit -> Effect<{}, never, unit>
+import runtime {
+  OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
+  Settle : unit -> Effect<{}, never, unit>
 }
 
 alias Sleeper = { at: int, seq: int, latch: Deferred<unit> }
@@ -38,7 +38,7 @@ testClockLayer = do {
   state <- ok(Ref.new({ now: 0, next: 0, sleepers: [] })),
   ok({
     clock: {
-      now: ignored -> Ref.get(state).now,
+      now: ignored -> ok(Ref.get(state).now),
       sleep: ms -> sleep(state, ms)
     },
     testClock: {

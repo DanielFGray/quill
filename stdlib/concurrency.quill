@@ -6,10 +6,10 @@ pub type Concurrency =
   | Unbounded
   | Inherit
 
-import foreign js "quill/runtime" {
-  effect ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>,
-  effect Race : (Concurrency, Effect<r, e, a>, Effect<r, e, a>) -> Effect<r, e, a>,
-  effect WithConcurrency : (Concurrency, Effect<r, e, a>) -> Effect<r, e, a>
+import runtime {
+  ForEach : (Concurrency, Array<a>, ((a, int) -> Effect<r, e, b>)) -> Effect<r, e, Array<b>>,
+  Race : (Concurrency, Effect<r, e, a>, Effect<r, e, a>) -> Effect<r, e, a>,
+  WithConcurrency : (Concurrency, Effect<r, e, a>) -> Effect<r, e, a>
 }
 
 -- Options stay explicit: omitted fields are unfinished work (design.md#field-defaults).

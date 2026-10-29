@@ -69,5 +69,6 @@ function MakeDeferred() { return Sync(() => Ok(NewDeferred())); }
 // adopted by the boundary as a value instead of run.
 function DeferredAwait(deferred) { return deferred.await(); }
 function DeferredSucceed(deferred, value) { return deferred.succeed(value); }
+function DeferredDone(deferred, exit) { return deferred.done(exit); }
 
-export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed };
+export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed, DeferredDone };

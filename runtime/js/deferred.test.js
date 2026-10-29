@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NewDeferred, MakeDeferred, Scheduler, Run, Succeed, FailCause, DieCause, InterruptCause } from './index.js';
+import { NewDeferred, MakeDeferred, DeferredDone, Succeeded, Scheduler, Run, Succeed, FailCause, DieCause, InterruptCause } from './index.js';
 
 test('Deferred wakes all waiters with one completion and rejects later completion', async () => {
   const cell = NewDeferred();
@@ -84,4 +84,18 @@ test('interrupt completes with the completing fiber as its cause', async () => {
   scheduler.Run();
   assert.deepEqual(completion.exit()[0].value(), [true, true]);
   assert.equal(waiter.exit()[0].cause()[0].interruptedBy()[0], completion.id());
+});
+
+// DeferredDone is the function a Quill program binds: it completes the cell with the
+// Exit as deferred.done does, and answers whether this call was the one that did.
+test('DeferredDone completes the cell with the Exit and answers false the second time', () => {
+  const cell = NewDeferred();
+  const scheduler = new Scheduler();
+  const waiter = scheduler.Fork(cell.await());
+  scheduler.Run();
+  const first = scheduler.Fork(DeferredDone(cell, Succeeded(7)));
+  const second = scheduler.Fork(DeferredDone(cell, Succeeded(8)));
+  scheduler.Run();
+  assert.deepEqual([first.exit()[0].value()[0], second.exit()[0].value()[0]], [true, false]);
+  assert.equal(waiter.exit()[0].value()[0], 7);
 });

@@ -116,6 +116,9 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 		if p.peek(1).Kind == LowerName && p.peek(1).Text == foreignKeyword {
 			return p.readForeignDecl(public, pubTok)
 		}
+		if p.peek(1).Kind == LowerName && p.peek(1).Text == runtimeKeyword && p.peek(2).Kind == LBrace {
+			return p.readRuntimeDecl(public, pubTok)
+		}
 		if public {
 			return nil, p.fail("P19b ImportDecl", "import cannot be marked pub")
 		}
@@ -327,8 +330,13 @@ const factKeyword = "fact"
 // stays a call the checker reads (design.md#assume).
 const assumeKeyword = "assume"
 
+// JSHost is the only foreign host a declaration can name; a runtime block is the
+// compiler's own and is always bound on it.
+const JSHost = "js"
+
 const (
 	foreignKeyword  = "foreign"
+	runtimeKeyword  = "runtime"
 	globalKeyword   = "global"
 	methodKeyword   = "method"
 	propertyKeyword = "property"
@@ -368,7 +376,7 @@ func (p *parser) readForeignDecl(public bool, pubTok Token) (Decl, *Diagnostic) 
 	if _, err := p.expect(LBrace, "P19d ForeignDecl"); err != nil {
 		return nil, err
 	}
-	members, err := readItems(p, RBrace, "P19d ForeignDecl", p.readForeignMember)
+	members, err := readItems(p, RBrace, "P19d ForeignDecl", func() (ForeignMember, *Diagnostic) { return p.readForeignMember(false) })
 	if err != nil {
 		return nil, err
 	}
@@ -380,10 +388,34 @@ func (p *parser) readForeignDecl(public bool, pubTok Token) (Decl, *Diagnostic) 
 	return decl, nil
 }
 
+// P19m. A runtime block binds exports of the compiler's own runtime
+// (design.md#runtime-block). The host is the runtime's, so the block names no host
+// and no target. Its members are functions, values and opaque types, and none takes
+// a marker: what a member returns is already a runtime value, so no marker has
+// anything to say. The checker decides whose module may write one.
+func (p *parser) readRuntimeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
+	start := p.take() // import
+	p.pos++           // runtime, checked by the caller
+	if _, err := p.expect(LBrace, "P19m RuntimeDecl"); err != nil {
+		return nil, err
+	}
+	members, err := readItems(p, RBrace, "P19m RuntimeDecl", func() (ForeignMember, *Diagnostic) { return p.readForeignMember(true) })
+	if err != nil {
+		return nil, err
+	}
+	decl := &ForeignDecl{Public: public, Runtime: true, Host: JSHost, Members: members, Span: p.span(start)}
+	if public {
+		decl.Span.Start = pubTok.Span.Start
+	}
+	return decl, nil
+}
+
 // P19g. One member signature is one scope for type variables, exactly as one
 // declaration is: two members may each write `a` and mean unrelated types, so the
-// scope advances per member rather than per block.
-func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
+// scope advances per member rather than per block. A runtime member takes no
+// marker and no assume, and its value kind is ForeignEffect: the runtime's own
+// value is used as it stands.
+func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 	p.scope++
 	start := p.token()
 	if start.Kind == Type {
@@ -398,6 +430,12 @@ func (p *parser) readForeignMember() (ForeignMember, *Diagnostic) {
 	kind := p.foreignValueKind()
 	if kind != ForeignValue {
 		p.pos++
+	}
+	if runtime {
+		if kind != ForeignValue || assumed {
+			return ForeignMember{}, p.fail("P19m RuntimeMember", "a runtime member is a function or a type with no marker and no assume")
+		}
+		kind = ForeignEffect
 	}
 	name := p.token()
 	if name.Kind != LowerName && name.Kind != UpperName {

@@ -16,7 +16,7 @@ import (
 // declaration promises. Which hosts exist is a decision about the world rather
 // than about the shape of a declaration, so the parser reads the name and the
 // checker requires it (design.md#foreign-names-its-host).
-const jsHost = "js"
+const jsHost = syntax.JSHost
 
 // ForeignBinding records the source and declared type of one foreign member for
 // emission. The checker resolves its signature before emission reads it.
@@ -43,7 +43,10 @@ type ForeignBinding struct {
 	// Public is true when the member came from a `pub import foreign` block, so
 	// the declaring module exports it as a Quill value (or type) and emission
 	// writes the callable wrapper (design.md#foreign-export).
-	Public bool
+	// Runtime says the member is an export of the compiler's runtime, from an
+	// `import runtime` block. Module is empty and the member is not a global.
+	Runtime bool
+	Public  bool
 }
 
 // bindForeignDecl brings one P19d block into scope and returns what emission must
@@ -73,10 +76,24 @@ func (c *Checker) bindForeignDecl(decl *syntax.ForeignDecl, origin string) []For
 	return append(bound, c.bindForeignValues(decl, origin)...)
 }
 
+// runtimeSpecifier is the module name the compiler's runtime answers to when an
+// emitted module imports it. Only `import runtime` binds it (S28), so no foreign
+// block names it.
+const runtimeSpecifier = "quill/runtime"
+
 // requireForeignHost reports S21 when the block names a host this compiler does not know.
-func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl) {
+// It reports S28 when a block binds the runtime's exports without being a runtime block
+// in a module the compiler owns: the runtime's internals are not a host a program may
+// declare members of (design.md#runtime-block).
+func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl, origin string) {
 	if decl.Host != jsHost {
 		c.report(decl.HostSpan, decl.Host, "S21: unknown foreign host; "+jsHost+" is the only host", nil, nil)
+	}
+	if decl.Runtime && origin != coreModule && !syntax.EmbeddedName(origin) {
+		c.report(decl.Span, "runtime", "S28: import runtime binds the compiler's own runtime, so only the core and the standard library may write it", nil, nil)
+	}
+	if !decl.Runtime && decl.Path == runtimeSpecifier {
+		c.report(decl.Span, decl.Path, "S28: "+runtimeSpecifier+" is the compiler's runtime, which no foreign block binds", nil, nil)
 	}
 }
 
@@ -84,7 +101,7 @@ func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl) {
 // Value members wait for bindForeignValues so their signatures expand after
 // inferParamKinds has marked row parameters on those types.
 func (c *Checker) collectForeignTypes(decl *syntax.ForeignDecl, origin string) []ForeignBinding {
-	c.requireForeignHost(decl)
+	c.requireForeignHost(decl, origin)
 	module := decl.Path
 	if decl.Global {
 		module = ""
@@ -96,7 +113,7 @@ func (c *Checker) collectForeignTypes(decl *syntax.ForeignDecl, origin string) [
 		}
 		bound = append(bound, ForeignBinding{
 			Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module,
-			JSName: member.JSName, Params: member.Params, Public: decl.Public,
+			JSName: member.JSName, Params: member.Params, Public: decl.Public, Runtime: decl.Runtime,
 		})
 	}
 	return bound
@@ -115,7 +132,7 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		if member.Kind == syntax.ForeignType {
 			continue
 		}
-		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public}
+		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public, Runtime: decl.Runtime}
 		typ := c.expandAliases(member.Type)
 		if signature, ok := typ.(types.Func); ok {
 			// A function the host returns is a Host value (design.md#foreign-host-type).

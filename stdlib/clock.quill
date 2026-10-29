@@ -3,13 +3,13 @@
 -- (design.md#clock-capability). The default is the host clock, so a program that
 -- provides nothing reads real time. stdlib/test_clock.quill provides a clock a test
 -- advances by hand.
-import foreign js "quill/runtime" {
-  Now : unit -> int,
-  effect Sleep : int -> Effect<{}, never, unit>
+import runtime {
+  Now : unit -> Effect<{}, never, int>,
+  Sleep : int -> Effect<{}, never, unit>
 }
 
 pub alias ClockSurface = {
-  now: unit -> int,
+  now: unit -> Effect<{}, never, int>,
   sleep: int -> Effect<{}, never, unit>
 }
 

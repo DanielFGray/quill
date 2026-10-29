@@ -2,10 +2,10 @@ import { Succeed, Sync, Suspend, Callback, fromProgram, stepProgram } from './ef
 import { Ok } from './cause.js';
 import { removeReference } from './array.js';
 
-// Now reads the host clock in integer milliseconds since the epoch.
-// design.md#clock-capability.
+// Now is an Effect that reads the host clock in integer milliseconds since the epoch
+// when it runs (design.md#clock-capability).
 function Now() {
-  return Date.now();
+  return Sync(() => Ok(Date.now()));
 }
 
 // Sleep completes after ms milliseconds. A sleep of 0 or less completes at once and

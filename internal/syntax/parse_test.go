@@ -273,6 +273,8 @@ var productionCases = []productionCase{
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
 	{"P19l", "import foreign js global { assume size : string -> int where n -> n >= 0 }", "foreign js global{assume size:(string -> int where n -> n >= 0)}"},
+	{"P19m", "import runtime { tick : unit -> int as \"Tick\" }", "runtime{effect tick:(unit -> int) as \"Tick\"}"},
+	{"P19n", "import runtime { type Scope }", "runtime{type Scope}"},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
 	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, effect fork : Effect<r, e, a> -> Effect<r, never, a>, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),effect fork:(Effect(row(r),row(e),var(a)) -> Effect(row(r),never,var(a))),default parse:(string -> Date)}"},
 	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
@@ -362,8 +364,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 135 {
-		t.Fatalf("have %d cases, want 135", len(productionCases))
+	if len(productionCases) != 137 {
+		t.Fatalf("have %d cases, want 137", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1346,6 +1348,11 @@ func describeFile(file *syntax.File) string {
 			prefix := "foreign "
 			if d.Public {
 				prefix = "pub foreign "
+			}
+			if d.Runtime {
+				prefix = strings.Replace(prefix, "foreign ", "runtime", 1)
+				parts = append(parts, prefix+"{"+strings.Join(members, ",")+"}")
+				break
 			}
 			parts = append(parts, prefix+d.Host+" "+target+"{"+strings.Join(members, ",")+"}")
 		case *syntax.ValueDecl:

@@ -1674,7 +1674,7 @@ coherent surface, and adding a function does not add a capability.
 
 `now`, `sleep` and timeouts need `clock` in R. `stdlib/clock.quill` declares
 
-    pub alias ClockSurface = { now: unit -> int, sleep: int -> Effect<{}, never, unit> }
+    pub alias ClockSurface = { now: unit -> Effect<{}, never, int>, sleep: int -> Effect<{}, never, unit> }
     pub service clock : ClockSurface default hostClock
 
 with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
@@ -2747,10 +2747,8 @@ the conversion.
    with `import foreign js "pkg" { ... }`: a static import, called directly, with no
    row entry. A [service](#services) is bound at run time, so it can be tested and
    swapped. The binding time is chosen where a value is provided, not where its type is
-   declared. The specifier `quill/runtime` is compiler-owned: emission resolves that
-   exact module to the configured runtime path before foreign import keys are built,
-   so core inserts and stdlib foreign members share one runtime module. Other foreign
-   paths keep their written specifier.
+   declared. The compiler's own runtime is bound by an
+   [`import runtime` block](#runtime-block), never by a foreign path.
 2. <a id="foreign-syntax"></a>**Syntax:** `import foreign js "date-fns" { type Date,
    format : (Date, string) -> string }`. Opaque JavaScript types are `type Name`
    members. The other member forms are [methods and properties](#foreign-methods),
@@ -2861,9 +2859,21 @@ in the same way.
    member whose type returns Effect performs when it is called. The boundary [captures
    a throw](#js-error) and [adopts a thenable](#sync-or-async). A member marked `effect`
    returns a runtime Effect value as it is:
-   `effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>`. The runtime prelude
-   and adapters use it. Its callbacks are called by Quill's runtime, so they cross
+   `effect fork : Effect<r, e, a> -> Effect<r, never, Fiber<e, a>>`. Its callbacks are called by Quill's runtime, so they cross
    unchanged and may carry typed errors in E.
+1a. <a id="runtime-block"></a>**The runtime is bound by `import runtime`, in compiler-owned modules only.**
+   `import runtime { ... }` binds exports of the configured runtime module: opaque
+   `type` members and functions, each with its signature in Quill source and `as` for a
+   different export name. Nothing converts. An Effect result is a runtime value used as
+   it stands, and a callback is passed unchanged, because Quill's runtime calls it, so
+   its E is ordinary and travels in the member's own E. There is no `method`, no
+   `property` and no marker: a runtime operation on a Scope or a Deferred is a function
+   (`ScopeClose`, `DeferredAwait`, `DeferredSucceed`, `DeferredDone`). Only the core and
+   the embedded `quill/<name>` modules may write the block (S28); a disk copy of a
+   standard library file is an ordinary module and is refused. `import foreign js
+   "quill/runtime"` is refused too (S28). `acquireRelease` is the core's runtime member,
+   not a compiler intrinsic. The clock's `Now` is an Effect, so `ClockSurface.now` returns
+   one. The decision and its council record are on prog task ts-474092.
 2. <a id="effect-callbacks"></a>**Host Effect callbacks run scoped, as a dispatcher.** A
    Quill function that returns Effect, passed to an ordinary JavaScript host member,
    runs each call as a fiber,
@@ -3892,7 +3902,7 @@ General library modules live in `stdlib/`. The first is
 `stdlib/ordered_map.quill`. Concurrent combinators live in
 `stdlib/concurrency.quill` (`forEach`, `race`, `all`, `allArray`, `withConcurrency`, and the `Concurrency` constructors);
 they privately bind native scheduler members through
-[`quill/runtime`](#import-javascript). Resources live in `stdlib/resource.quill` (the
+an [`import runtime` block](#runtime-block). Resources live in `stdlib/resource.quill` (the
 Scope handle), `stdlib/semaphore.quill`, `stdlib/clock.quill`, `stdlib/test_clock.quill`,
 `stdlib/rcmap.quill`, `stdlib/rcref.quill`, `stdlib/layer_map.quill` and
 `stdlib/layer_ref.quill` ([clock](#clock-capability),

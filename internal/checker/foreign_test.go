@@ -419,6 +419,41 @@ main = ok(cosh(1.0))
 	}
 }
 
+// S28: the runtime's exports bind only through an `import runtime` block in a module
+// the compiler owns. A disk copy of a standard library file is an ordinary module, so
+// it cannot bind them, and no foreign block can name the runtime as a package.
+func TestRuntimeBlockIsLegalOnlyInCompilerOwnedModules(t *testing.T) {
+	const block = `
+import runtime { Sleep : int -> Effect<{}, never, unit> }
+main = Sleep(1)
+`
+	check := func(name, source string) []Diagnostic {
+		t.Helper()
+		file, parseErrors := syntax.Parse(name, source)
+		if len(parseErrors) > 0 {
+			t.Fatalf("parse errors: %v", parseErrors)
+		}
+		_, diagnostics := Check(file)
+		return diagnostics
+	}
+	if diagnostics := check("quill/clock", block); len(diagnostics) != 0 {
+		t.Fatalf("a runtime block in a compiler-owned module was refused: %v", diagnostics)
+	}
+	if diagnostics := check("user.quill", block); !hasDiagnosticContaining(diagnostics, "S28") {
+		t.Fatalf("a runtime block in a user module was accepted: %v", diagnostics)
+	}
+	copied, ok := syntax.BuiltinSource("quill/clock")
+	if !ok {
+		t.Fatal("quill/clock is not embedded")
+	}
+	if diagnostics := check("stdlib/clock.quill", copied); !hasDiagnosticContaining(diagnostics, "S28") {
+		t.Fatalf("a disk copy of a standard library file bound the runtime: %v", diagnostics)
+	}
+	if diagnostics := check("user.quill", "import foreign js \"quill/runtime\" { Sleep : int -> int }\nmain = ok(1)\n"); !hasDiagnosticContaining(diagnostics, "S28") {
+		t.Fatalf("a foreign block bound quill/runtime: %v", diagnostics)
+	}
+}
+
 // S22: registering an Effect-valued callback is an effect, so only a member that
 // PERFORMS has somewhere to register it. The cases are the four shapes that decide
 // it: pure against performing, plain member against `effect` member, a callback

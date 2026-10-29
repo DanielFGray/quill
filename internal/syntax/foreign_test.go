@@ -179,6 +179,10 @@ func TestForeignDeclarationRejectsWhatTheGrammarCannotDerive(t *testing.T) {
 		{"no brace list", "import foreign js global\n"},
 		{"an unclosed block", "import foreign js global { f : int\n"},
 		{"a marker on a type member", "import foreign js global { method type Date }\n"},
+		{"a marker in a runtime block", "import runtime { effect f : int }\n"},
+		{"a method in a runtime block", "import runtime { method f : int -> int }\n"},
+		{"an assume in a runtime block", "import runtime { assume f : int }\n"},
+		{"a host on a runtime block", "import runtime js { f : int }\n"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -225,4 +229,28 @@ func variables(t types.Type) []string {
 	}
 	walk(t)
 	return out
+}
+
+// A runtime block binds the compiler's runtime: its members are functions and
+// opaque types, and a pub block exports them like a foreign one does.
+func TestRuntimeBlockIsRead(t *testing.T) {
+	file, diagnostics := syntax.Parse("runtime.quill", `
+pub import runtime {
+  type Scope,
+  closeScope : (Scope, Exit<a>) -> Effect<{}, never, unit> as "ScopeClose"
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("a runtime block was refused: %v", diagnostics)
+	}
+	block, ok := file.Declarations[0].(*syntax.ForeignDecl)
+	if !ok || !block.Runtime || !block.Public || block.Host != syntax.JSHost || block.Path != "" || block.Global {
+		t.Fatalf("block = %+v, want a public runtime block on the js host with no target", file.Declarations[0])
+	}
+	if got := block.Members[0].Kind; got != syntax.ForeignType {
+		t.Errorf("Scope has kind %v, want ForeignType", got)
+	}
+	if member := block.Members[1]; member.Kind != syntax.ForeignEffect || member.JSName != "ScopeClose" {
+		t.Errorf("closeScope = %+v, want a ForeignEffect bound to ScopeClose", member)
+	}
 }

@@ -18,14 +18,9 @@ import (
 // checkable: the checker refuses any declaration that would need a conversion
 // this file does not have.
 
-// runtimeForeignModule is the canonical foreign specifier for the compiler's
-// configured runtime. Emission resolves it to the emitter's runtime path before
-// import keys are built, so stdlib and core share one module (design.md#import-javascript).
-const runtimeForeignModule = "quill/runtime"
-
 // foreignImport is one import clause an emitted module needs. Module is the
-// resolved JavaScript specifier (quill/runtime already rewritten to the
-// configured runtime path), Default says the clause binds the module's default
+// resolved JavaScript specifier (the configured runtime path
+// for a runtime-block member), Default says the clause binds the module's default
 // export, and JSName is the export's name on the other side. One clause binds
 // one local, so two Quill members naming one export share it.
 type foreignImport struct {
@@ -234,19 +229,20 @@ func readPath(path string) string {
 // foreignReference is the JavaScript that names a member's target: a global
 // member's path written in place, or the local a module member's import binds.
 func (e *emitter) foreignReference(binding checker.ForeignBinding) string {
-	if binding.Module == "" {
+	if binding.Module == "" && !binding.Runtime {
 		return readPath(memberName(binding))
 	}
 	return e.foreignLocal(binding)
 }
 
-// resolveForeignModule maps the canonical runtime foreign specifier to the
-// emitter's configured runtime path. Every other module string is unchanged.
-func (e *emitter) resolveForeignModule(module string) string {
-	if module == runtimeForeignModule {
+// foreignModule is the JavaScript specifier a member imports from: the emitter's
+// configured runtime for a runtime-block member, so the core and the stdlib share
+// one module (design.md#runtime-block), and the declared package otherwise.
+func (e *emitter) foreignModule(binding checker.ForeignBinding) string {
+	if binding.Runtime {
 		return e.runtime
 	}
-	return module
+	return binding.Module
 }
 
 // foreignLocal names a module member in the emitted module's scope, and records
@@ -255,7 +251,7 @@ func (e *emitter) resolveForeignModule(module string) string {
 // used for a name it cannot have.
 func (e *emitter) foreignLocal(binding checker.ForeignBinding) string {
 	imp := foreignImport{
-		Module:  e.resolveForeignModule(binding.Module),
+		Module:  e.foreignModule(binding),
 		Default: binding.Kind == syntax.ForeignDefault,
 		JSName:  memberName(binding),
 	}
