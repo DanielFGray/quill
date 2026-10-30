@@ -74,7 +74,7 @@ export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues } from './value_ma
 // The bracket and the row it holds.
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, ScopeClose, CurrentScope, InScope, Captured, WithCaptured } from './scope.js';
 export { Restore, Unmask, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
-export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, InterruptFibers, CurrentDispatcher } from './fork.js';
+export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, InterruptFibers, MakeRunner, RunWith, RunExitWith, ForkWith, RunnerClosed, RunFailure } from './fork.js';
 export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed, DeferredDone } from './deferred.js';
 export {
   Sequential,

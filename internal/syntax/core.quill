@@ -88,7 +88,25 @@ import foreign js global {
 -- acquireRelease is the runtime's bracket: the release runs with the acquired value
 -- and the exit of the use, however the use ends.
 import runtime {
-  acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a> as "AcquireRelease"
+  acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a> as "AcquireRelease",
+
+  -- The run forms (design.md#effect-callbacks) are how a host callback runs an Effect.
+  -- A Runner holds the services and the scope of the fiber that makes it. Each call
+  -- below starts a fiber in that scope, so closing the scope interrupts what is
+  -- still running.
+  type Runner<r>,
+  -- What runExitWith hands the host: { _tag: "Success", value } or { _tag: "Failure",
+  -- reasons }, each reason being { _tag: "Fail", error }, { _tag: "Die", defect } or
+  -- { _tag: "Interrupt", by }. Quill cannot inspect one.
+  type HostExit<e, a>,
+  makeRunner : unit -> Effect<r, never, Runner<r>> as "MakeRunner",
+  -- runWith rejects with a RunFailure that keeps the reasons, and with RunnerClosed
+  -- after the scope has closed.
+  runWith : (Runner<r>, Effect<r, e, a>) -> Promise<a> as "RunWith",
+  runExitWith : (Runner<r>, Effect<r, e, a>) -> Promise<HostExit<e, a>> as "RunExitWith",
+  -- forkWith is for a host API that ignores what its callback returns. It does
+  -- nothing after the scope has closed; a defect in the run is thrown to the host.
+  forkWith : (Runner<r>, Effect<r, never, a>) -> unit as "ForkWith"
 }
 
 

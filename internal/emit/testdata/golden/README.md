@@ -97,10 +97,8 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
     including for a bare `e` (design.md#js-error). The row is readable because P26 leaves one
     row-variable hole per union and the checker binds each hole before it records the
     binding, so `(JsError)` is the case the author wrote.
-  - An `effect` member returns a runtime Effect value and is used as one, so `later(...)` is
-    the bare call. A callback that returns Effect is handed over as a function that runs it
-    through the dispatcher (design.md#effect-callbacks), and the dispatcher read sits OUTSIDE the `Perform` thunk,
-    because a dispatcher is an Effect.
+  - A callback is a plain Quill lambda. One that runs an Effect does so through a runner
+    made in the calling fiber (design.md#effect-callbacks); the emitter passes it unchanged.
   - A member call supplies its whole declared parameter list. A callback parameter is
     wrapped where it is bound, so the host receives a function that runs it.
   - A member with NO declared parameter is a READ: `Math.PI`, not `Math.PI()`, which would
@@ -130,7 +128,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `array as $Array` | `runtime/js/emitter.js` | `$Array.fold(array, initial, f) => value` | Data first over plain JavaScript arrays |
 | `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | design.md#nullable-option, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
 | `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | design.md#effect-members, design.md#js-error, design.md#sync-or-async; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
-| `CurrentDispatcher` | `runtime/js/index.js` | `() => Effect<(Effect) => Promise>` | design.md#effect-callbacks; read off the running fiber for a member that took a callback returning Effect |
+| `MakeRunner` | `runtime/js/index.js` | `() => Effect<Runner>` | design.md#effect-callbacks; the core member `makeRunner`, read off the running fiber; `RunWith`, `RunExitWith` and `ForkWith` take the runner |
 
 The current runtime's `Catch` passes the typed error value to the handler, not a Cause; the
 multi-tag switch uses that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`

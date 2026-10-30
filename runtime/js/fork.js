@@ -41,54 +41,119 @@ function attachInScope(scope, fiber, by) {
   }) });
 }
 
-// CurrentDispatcher is the Effect the emitter builds a Quill callback with. It runs
-// on the fiber that hands the function to JS, and captures that fiber's world: its
-// scheduler, its current Scope (the ScopeKey service, read the way ForkScoped reads
-// it), its host row and its provided services. Every call is then a fiber of the
-// same scheduler, forked into that Scope with those services, so a dispatched run
-// lives and dies with the fiber that made the dispatcher. design.md#effect-callbacks.
-function CurrentDispatcher() {
+// MakeRunner is the Effect that hands a host a way to run Quill programs after the
+// run that made the runner has moved on. It runs on the fiber that makes the runner,
+// and captures that fiber's world: its scheduler, its current Scope (the ScopeKey
+// service, read the way ForkScoped reads it), its host row and its provided
+// services. Every RunWith, RunExitWith and ForkWith is then a fiber of the same
+// scheduler, forked into that Scope with those services, so a run lives and dies
+// with the fiber that made the runner. design.md#effect-callbacks.
+function MakeRunner() {
   return fromProgram(stepProgram((fiber) => bind(
     Service(ScopeKey).program,
-    // The row is copied here, not read at each call. A dispatcher is a value handed
-    // to JS, and the world it was built in is the world it keeps: a Provide that
-    // ends before JS calls back has left the row by then, and the call must still
-    // see what it had when the function was passed out.
-    (scope) => valueProgram(dispatcherFor(fiber.scheduler, scope, { host: fiber.host, provided: [...fiber.provided] })),
+    // The row is copied here, not read at each call. A runner is a value handed to
+    // JS, and the world it was built in is the world it keeps: a Provide that ends
+    // before JS calls back has left the row by then, and the call must still see
+    // what it had when the runner was made.
+    (scope) => valueProgram(new Runner(fiber.scheduler, scope, { host: fiber.host, provided: [...fiber.provided] })),
     null,
   )));
 }
 
-// dispatcherFor builds the JS-callable form of a Quill callback. The call answers
-// with a promise for the value, and rejects with the Cause the run ended on, because
-// a Cause is the one value that carries every channel where JavaScript has none.
-//
-// After that scope closes a call does nothing, and says so by handing back a
-// promise that never settles: settling it would claim a value the computation never
-// produced or invent a failure that did not happen, and the promise goes with the
-// dispatcher once nothing holds it. A rejection nobody is waiting for takes the
-// process down, so a failed run is marked handled here and a caller that does await
-// it still sees it. cats-effect Dispatcher, and Effect's runFork over a captured
-// context.
-function dispatcherFor(scheduler, scope, services) {
-  return (self) => {
-    if (scope.closed) return new Promise(() => {});
-    const fiber = scheduler.Fork(self);
-    fiber.host = services.host;
-    // A copy, because the run pushes and pops services of its own and must not
-    // write through to the row it was handed.
-    fiber.provided = [...services.provided];
-    attachInScope(scope, fiber, fiber.fiberID);
-    const answer = new Promise((resolve, reject) => {
-      fiber.addObserver((exit) => {
-        const [cause, failed] = exit.cause();
-        if (failed) reject(cause);
-        else resolve(exit.value()[0]);
-      });
+class Runner {
+  #scheduler;
+  #scope;
+  #services;
+  constructor(scheduler, scope, services) {
+    this.#scheduler = scheduler;
+    this.#scope = scope;
+    this.#services = services;
+  }
+  get closed() { return this.#scope.closed; }
+  // start forks self into the runner's Scope under the runner's services. The
+  // services are copied again, because the run pushes and pops services of its own
+  // and must not write through to the row the runner keeps.
+  start(self) {
+    const fiber = this.#scheduler.Fork(self);
+    fiber.host = this.#services.host;
+    fiber.provided = [...this.#services.provided];
+    attachInScope(this.#scope, fiber, fiber.fiberID);
+    return fiber;
+  }
+}
+
+// RunnerClosed is the rejection of a call made after the Scope the runner was made
+// in has closed: the resource the call would have used is gone, and answering with a
+// value or a failure the program never produced would be a false report.
+class RunnerClosed extends Error {
+  constructor() {
+    super('the runner was called after its scope closed');
+    this.name = 'RunnerClosed';
+  }
+}
+
+// RunFailure is what RunWith rejects with when the run ends in a cause. It keeps the
+// cause as data in `reasons`, the list a failed HostExit holds, so the host can tell
+// a typed failure from a defect and from an interruption.
+class RunFailure extends Error {
+  constructor(cause) {
+    super(cause.toString());
+    this.name = 'RunFailure';
+    this.reasons = hostReasons(cause);
+  }
+}
+
+// RunWith answers a promise for the value of self, and rejects with a RunFailure
+// when the run ends in a cause. A rejection nobody awaits is the caller's to handle,
+// as for any promise.
+function RunWith(runner, self) {
+  if (runner.closed) return Promise.reject(new RunnerClosed());
+  const fiber = runner.start(self);
+  return new Promise((resolve, reject) => {
+    fiber.addObserver((exit) => {
+      const [cause, failed] = exit.cause();
+      if (failed) reject(new RunFailure(cause));
+      else resolve(exit.value()[0]);
     });
-    answer.catch(() => {});
-    return answer;
-  };
+  });
+}
+
+// RunExitWith answers a promise for the HostExit of self. It resolves however the
+// run ends: a failure is data here, not a rejection.
+function RunExitWith(runner, self) {
+  if (runner.closed) return Promise.reject(new RunnerClosed());
+  const fiber = runner.start(self);
+  return new Promise((resolve) => {
+    fiber.addObserver((exit) => {
+      const [cause, failed] = exit.cause();
+      resolve(failed
+        ? { _tag: 'Failure', reasons: hostReasons(cause) }
+        : { _tag: 'Success', value: exit.value()[0] });
+    });
+  });
+}
+
+// ForkWith starts self for a host API that ignores what its callback returns. After
+// the Scope closes it does nothing. A typed failure cannot occur (E is never) and an
+// interruption is the Scope doing its work, so only a defect has somewhere to go: it
+// is thrown from a microtask, which reaches the host's uncaught-error path the way
+// an exception in an event handler does.
+function ForkWith(runner, self) {
+  if (runner.closed) return null;
+  runner.start(self).addObserver((exit) => {
+    const [cause, failed] = exit.cause();
+    if (failed && cause.isDefect()) queueMicrotask(() => { throw new RunFailure(cause); });
+  });
+  return null;
+}
+
+// hostReasons is a cause as plain data, one object per reason, tagged by channel.
+function hostReasons(cause) {
+  return cause.reasons().map((reason) => {
+    if (reason.tag === 'Fail') return { _tag: 'Fail', error: reason.error };
+    if (reason.tag === 'Die') return { _tag: 'Die', defect: reason.defect };
+    return { _tag: 'Interrupt', by: reason.by };
+  });
 }
 
 function startChild(parent, self, attached = true) {
@@ -132,4 +197,4 @@ function awaitFibers(fibers, except) {
   }
   return wait;
 }
-export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, InterruptFibers, CurrentDispatcher, awaitFibers, startChild, startChildNow };
+export { ForkChild, ForkDetach, ForkIn, ForkScoped, InterruptAll, InterruptFibers, MakeRunner, RunWith, RunExitWith, ForkWith, RunnerClosed, RunFailure, awaitFibers, startChild, startChildNow };

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: foreign-run-form-callback
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: design.md#effect-callbacks: a host callback is an ordinary Quill lambda that runs its Effect through a runner made in the calling fiber. collect calls it twice and waits for both answers; the run settles on what the runs returned.
+import foreign js "./foreign-fixture.mjs" {
+  collect : (string -> Promise<string>) -> Promise<Array<string>>
+}
+main = do {
+  runner <- makeRunner(()),
+  promise(() -> collect(tag -> runWith(runner, ok(tag ++ "!"))))
+}

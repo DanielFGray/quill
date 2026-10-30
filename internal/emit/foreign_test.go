@@ -40,6 +40,7 @@ func TestForeignRegressionsRunUnderNode(t *testing.T) {
 		{"foreign-effect-typed-error", `"ENOENT: no such file: missing"`},
 		{"foreign-effect-adopted-promise", `"ENOENT: no such file: missing"`},
 		{"foreign-js-string-name", `"tagged:quill"`},
+		{"foreign-run-form-callback", `["first!","second!"]`},
 		// A module value, a global value and a nullary performing member, all read
 		// rather than called.
 		{"foreign-value-no-parameters", `{"limit":9007199254740991,"reading":7,"version":"1.0"}`},

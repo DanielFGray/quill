@@ -2889,10 +2889,32 @@ in the same way.
    one. The decision and its council record are on prog task ts-474092.
 2. <a id="effect-callbacks"></a>**A host callback is a plain function.** F1 refuses a
    host member whose callback returns Effect, so no dispatcher runs Quill Effects for
-   the host. Effect enters a callback through a run form built from the runtime: a
-   runner captures the services and the scope of the fiber that makes it, and the host
-   calls it like any function. The run forms are the next slice and are **unbuilt**.
-   Until they land, a host API that needs an Effect-returning callback has no binding.
+   the host. Effect enters a callback through a run form, and the callback is an
+   ordinary Quill lambda: `t -> forkWith(runner, tick(t))`. Three core members make it
+   (core items, runtime members):
+   - `makeRunner : unit -> Effect<r, never, Runner<r>>` captures the scheduler, the
+     current scope, the host row and the provided services of the fiber that runs it.
+     Every call through the runner is a fiber of that scheduler, forked into that scope
+     with those services, so a run lives and dies with the fiber that made the runner.
+   - `runWith(runner, eff) : Promise<a>` resolves with the value. It rejects with a
+     `RunFailure` that keeps the cause as `reasons`, a list of `{ _tag: "Fail", error }`,
+     `{ _tag: "Die", defect }` and `{ _tag: "Interrupt", by }`, so the host can tell a
+     typed failure from a defect from an interruption. `runExitWith(runner, eff) :
+     Promise<HostExit<e, a>>` resolves however the run ends, with `{ _tag: "Success",
+     value }` or `{ _tag: "Failure", reasons }`.
+   - `forkWith(runner, eff) : unit` is for a host API that ignores what its callback
+     returns. The run must have E never. An interruption is the scope doing its work and
+     is silent; a defect is thrown from a microtask, which reaches the host's
+     uncaught-error path as an exception in an event handler does.
+   An unhandled failure ends a Node process: a `forkWith` defect is an
+   `uncaughtException`, and a `runWith` rejection nobody awaits is an
+   `unhandledRejection`. In a browser, both are reported as global `error` and
+   `unhandledrejection` events.
+   After the scope has closed, `runWith` and `runExitWith` reject with `RunnerClosed`
+   and `forkWith` does nothing. A value or a failure would claim a result the program
+   never produced. This replaces the dispatcher, which answered a call after close with
+   a promise that never settles. The decision and its council record are on prog task
+   ts-f03d75 (D3, D4).
    Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
    [`Runtime.runFork`](https://effect.website/docs/v4/runtime) over a captured context.
 3. <a id="host-drives-scheduler"></a>**The host drives the scheduler, and nothing

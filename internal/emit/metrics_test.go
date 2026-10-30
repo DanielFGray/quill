@@ -256,7 +256,7 @@ func measureJS(js string) metricCounts {
 		"$Succeed", "$Fail", "$FlatMap", "$CatchTag", "$Sync", "$Service", "$Run",
 		"$Ok", "$RefNew", "$RefGet", "$RefSet", "$RefEq", "$DataEqual", "$MapNew",
 		"$MapHas", "$MapGet", "$MapSet", "$Scoped", "$Provide", "$AcquireRelease",
-		"$AddFinalizer", "$Perform", "$CurrentDispatcher",
+		"$AddFinalizer", "$Perform", "$MakeRunner", "$RunWith", "$RunExitWith", "$ForkWith",
 	} {
 		helperNames[helper] = true
 	}

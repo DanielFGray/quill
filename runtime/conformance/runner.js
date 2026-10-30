@@ -235,21 +235,24 @@ function build(ctx, node, arg) {
         return hostAnswer(node);
       }, typed);
     }
-    // dispatch runs an Effect from outside the scheduler: the node captures the
-    // fiber's world, calls the run through the dispatcher from here, and adopts the
-    // answer. The dispatched program runs on the same scheduler, in that Scope, with
-    // that row, so a service the caller provided is the service the run reads.
-    case 'dispatch':
-      return rt.FlatMap(rt.CurrentDispatcher(), (dispatch) =>
-        rt.Adopt(dispatch(build(ctx, node.of, arg))));
-    // makeDispatcher hands the dispatcher to the harness and leaves it there, so a
-    // script step can call it from outside the scheduler the way JS would: after the
-    // main fiber has parked or finished. What JS received is the function, and this
-    // is the moment the boundary hands it over.
-    case 'makeDispatcher':
-      return rt.Map(rt.CurrentDispatcher(), (dispatch) => {
-        ctx.dispatcher = dispatch;
-        return dispatch;
+    // runWith and runExitWith run an Effect from outside the scheduler: the node makes
+    // a runner, calls the run form from here, and adopts the answer. The run is a
+    // fiber of the same scheduler, in that Scope, with that row, so a service the
+    // caller provided is the service the run reads. A rejection is adopted as a typed
+    // JsError, which is what a rejected promise is to a program.
+    case 'runWith':
+      return rt.FlatMap(rt.MakeRunner(), (runner) =>
+        rt.Adopt(rt.RunWith(runner, build(ctx, node.of, arg))));
+    case 'runExitWith':
+      return rt.FlatMap(rt.MakeRunner(), (runner) =>
+        rt.Adopt(rt.RunExitWith(runner, build(ctx, node.of, arg))));
+    // makeRunner hands the runner to the harness and leaves it there, so a script step
+    // can call it from outside the scheduler the way JS would: after the main fiber has
+    // parked or finished.
+    case 'makeRunner':
+      return rt.Map(rt.MakeRunner(), (runner) => {
+        ctx.runner = runner;
+        return runner;
       });
     case 'note':
       return recorded(ctx, node.name, node.then === undefined ? rt.Succeed(null) : build(ctx, node.then, null));
@@ -500,18 +503,20 @@ function counts(log, names) {
 
 // perform is one step of the script. A wake goes to the operation the program
 // parked on most recently, and parking is not undone by a wake, so a case can wake
-// the same operation twice and see whether the machine drops the second. A dispatch
-// calls a dispatcher the program left behind, the way JS would: from outside the
-// scheduler, on its own turn.
+// the same operation twice and see whether the machine drops the second. A runWith,
+// runExitWith or forkWith calls the runner the program left behind, the way JS would:
+// from outside the scheduler, on its own turn.
 async function perform(ctx, step, fiber) {
   if (step.cancel === true) {
     fiber.interruptUnsafe();
     return;
   }
-  if (step.dispatch) {
-    const dispatch = ctx.dispatcher;
-    if (!dispatch) throw new Error('a script dispatches, and the program built no dispatcher');
-    ctx.dispatched = dispatch(build(ctx, step.dispatch, null));
+  for (const form of ['runWith', 'runExitWith', 'forkWith']) {
+    if (step[form] === undefined) continue;
+    if (!ctx.runner) throw new Error(`a script calls ${form}, and the program built no runner`);
+    const call = rt[form[0].toUpperCase() + form.slice(1)](ctx.runner, build(ctx, step[form], null));
+    // forkWith answers nothing, so only a run form that answers a promise is reported.
+    if (form !== 'forkWith') (ctx.hostCalls ??= []).push(settledOutcome(call));
     return;
   }
   if (step.drain === true) {
@@ -604,7 +609,7 @@ function expectedReport(spec) {
   } else if (expected.kind === 'multi-cause') {
     want.reasons = expected.reasons;
   }
-  for (const key of ['releases', 'releasesAfterEachRun', 'order', 'dispatched']) {
+  for (const key of ['releases', 'releasesAfterEachRun', 'order', 'hostCalls']) {
     if (expected[key] === undefined) continue;
     want[key] = key === 'order'
       ? expected.order.map((part) => Array.isArray(part) ? [...part].sort() : part)
@@ -711,11 +716,20 @@ async function runObserved(spec, ctx) {
   if (!finished) {
     throw new Error('the fiber is still parked after the last step of the script, so there is nothing to report');
   }
-  // A dispatched run is a fiber of this scheduler that finished on its own turn, so
-  // its value is not the main fiber's exit and is reported alongside it.
+  // A run the host started is a fiber of this scheduler that finished on its own
+  // turn, so its outcome is not the main fiber's exit and is reported alongside it.
   const report = render(spec, ctx.log, exit, snapshots);
-  if (ctx.dispatched !== undefined) report.dispatched = renderValue(await ctx.dispatched);
+  if (ctx.hostCalls !== undefined) report.hostCalls = await Promise.all(ctx.hostCalls);
   return report;
+}
+
+// settledOutcome is how a promise a run form answered ended: the value it resolved
+// with, or the error it rejected with and, for a RunFailure, the reasons it kept.
+function settledOutcome(promise) {
+  return promise.then(
+    (value) => ({ resolved: renderValue(value) }),
+    (error) => ({ rejected: error.name, ...(error.reasons ? { reasons: renderValue(error.reasons) } : {}) }),
+  );
 }
 
 async function readStdin() {

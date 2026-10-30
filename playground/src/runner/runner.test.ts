@@ -114,19 +114,20 @@ bad = do { err(Oops { why: "x" }) }`,
     });
   });
 
-  // Skipped until the run forms exist: a host callback that returns Effect has no path
-  // since the dispatcher was removed, and F1 refuses the declaration below. The test
-  // returns with a runner that carries the callback.
-  it.skip("keeps a queued animation callback out of the message stream after main ends", async () => {
+  it("keeps a queued animation callback out of the message stream after main ends", async () => {
     const report = await Effect.runPromise(
       start(
         [
           {
             name: "main.quill",
             source: `import foreign js global {
-  raf : (float -> Effect<{}, never, unit>) -> Effect<{}, never, int> as "requestAnimationFrame"
+  raf : (float -> unit) -> int as "requestAnimationFrame"
 }
-main = do { raf(timestamp -> ok(())), ok(()) }`,
+main = do {
+  runner <- makeRunner(()),
+  frame <- sync(() -> raf(timestamp -> forkWith(runner, ok(())))),
+  ok(())
+}`,
           },
         ],
         "main.js",

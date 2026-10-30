@@ -204,9 +204,8 @@ function enterScope(fiber, self, scope) {
 
 // MakeScope allocates a Scope that nothing closes but a call to its close.
 function MakeScope() { return Sync(() => Ok(NewScope())); }
-// ScopeAddFinalizer is the function form of Scope.addFinalizer. A method binding would
-// hand the host a dispatcher for a Quill callback, which answers with a promise, and
-// the finalizer must answer with an Effect.
+// ScopeAddFinalizer is the function form of Scope.addFinalizer. The finalizer
+// must answer with an Effect, which a host method binding could not take.
 function ScopeAddFinalizer(scope, finalizer) { return scope.addFinalizer(finalizer); }
 // ScopeClose is the function form of Scope.close: a Quill program binds functions, and a
 // method returning an Effect would be adopted by a host boundary as a value.

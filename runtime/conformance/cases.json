@@ -1,5 +1,5 @@
 {
-  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, optional named effect definitions, an optional scheduler script, and a literal expected exit. Named effects are constructed once in definition order before the program; an effect node references that same description. Source metadata identifies upstream tests and labels each relationship as translation, inspired-by or control. Only translations establish coverage of that upstream contract. Service entries use key and value. Default entries use key, a program and an optional pick field for a service record; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes include effect name and defer of with an optional thunk-evaluation note; defer constructs its effect inside an ordinary FlatMap continuation, followed by succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all with effects and concurrency, where effects is a list or a record whose labels are kept as own fields (__proto__ included), allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, remove, values, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are literal value, array items, arrayFlatMap of with, same left right for reference identity, arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. arrayFlatMap calls the runtime prelude helper; its mapper reads an argument record containing value and index. Values are null, numbers, strings, booleans, arrays, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. Nested groups in an expected order constrain phase membership without constraining sibling order; the groups must cover the complete trace. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, dispatch of, and makeDispatcher cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, dispatch runs an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeDispatcher hands the dispatcher to the harness so a script can call it. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and dispatches a program through a dispatcher the program left behind; a dispatched run's value is reported as dispatched. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop.",
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, optional named effect definitions, an optional scheduler script, and a literal expected exit. Named effects are constructed once in definition order before the program; an effect node references that same description. Source metadata identifies upstream tests and labels each relationship as translation, inspired-by or control. Only translations establish coverage of that upstream contract. Service entries use key and value. Default entries use key, a program and an optional pick field for a service record; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes include effect name and defer of with an optional thunk-evaluation note; defer constructs its effect inside an ordinary FlatMap continuation, followed by succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all with effects and concurrency, where effects is a list or a record whose labels are kept as own fields (__proto__ included), allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, remove, values, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are literal value, array items, arrayFlatMap of with, same left right for reference identity, arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. arrayFlatMap calls the runtime prelude helper; its mapper reads an argument record containing value and index. Values are null, numbers, strings, booleans, arrays, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. Nested groups in an expected order constrain phase membership without constraining sibling order; the groups must cover the complete trace. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, runWith of, runExitWith of, and makeRunner cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, runWith and runExitWith run an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeRunner hands the runner to the harness so a script can call it with a runWith, runExitWith or forkWith step. The outcomes of those steps are reported as hostCalls, one per step but forkWith: resolved with a value, or rejected with an error name and, for a RunFailure, its reasons. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and runs a program through a runner the program left behind. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop.",
   "upstream": {
     "effect-layer": {
       "project": "Effect",
@@ -5767,8 +5767,8 @@
       }
     },
     {
-      "name": "a dispatched run reads the service the caller provided",
-      "why": "A function handed to JS runs each call as a fiber of the caller's scheduler, in the caller's Scope, with the caller's row. The value the caller provided is the value the dispatched run reads, which is what makes the run part of the caller's program rather than a fresh one.",
+      "name": "a run form reads the service the caller provided",
+      "why": "A runner captures the caller's world, and every run through it is a fiber of the caller's scheduler, in the caller's Scope, with the caller's row. The value the caller provided is the value the run reads, which is what makes the run part of the caller's program rather than a fresh one.",
       "program": {
         "tag": "provide",
         "key": "clock",
@@ -5777,7 +5777,7 @@
           "hour": 11
         },
         "of": {
-          "tag": "dispatch",
+          "tag": "runWith",
           "of": {
             "tag": "flatMap",
             "of": {
@@ -5806,14 +5806,14 @@
       }
     },
     {
-      "name": "a dispatched run sees the scope it was forked into",
-      "why": "The dispatched fiber is forked into the caller's Scope, so it is released when that Scope closes and not before. The run registers a finalizer on the Scope it was given, which is the observable difference between a dispatched fiber and a detached one.",
+      "name": "a run form starts its fiber in the scope the runner was made in",
+      "why": "The run is forked into the Scope the runner captured, so it is released when that Scope closes and not before. The run registers a finalizer on the Scope it was given, which is the observable difference between a run through a runner and a detached one.",
       "program": {
         "tag": "scoped",
         "of": {
           "tag": "flatMap",
           "of": {
-            "tag": "dispatch",
+            "tag": "runWith",
             "of": {
               "tag": "addFinalizer",
               "finalizer": {
@@ -5829,14 +5829,14 @@
           "then": {
             "return": {
               "tag": "succeed",
-              "value": "dispatched"
+              "value": "ran"
             }
           }
         }
       },
       "expected": {
         "kind": "success",
-        "value": "dispatched",
+        "value": "ran",
         "order": [
           "released"
         ]
@@ -5908,12 +5908,12 @@
       }
     },
     {
-      "name": "a dispatcher handed to the harness runs a call after main parked",
-      "why": "The program leaves its dispatcher behind and parks, and JS calls it afterwards, which is the shape design.md#effect-callbacks describes: a function handed to JS runs each call on the caller's scheduler. The call is made from outside the scheduler and its value is reported as dispatched, separately from main's own exit, because the dispatched run is a different fiber.",
+      "name": "a runner handed to the host runs a call after main parked",
+      "why": "The program leaves its runner behind and parks, and the host calls it afterwards, which is the shape design.md#effect-callbacks describes: a function handed to JS runs each call on the caller's scheduler. The calls are made from outside the scheduler and their outcomes are reported as hostCalls, separately from main's own exit, because each run is a different fiber. runExitWith resolves with the exit as data whether the run succeeds or fails.",
       "program": {
         "tag": "flatMap",
         "of": {
-          "tag": "makeDispatcher"
+          "tag": "makeRunner"
         },
         "then": {
           "note": "parked",
@@ -5924,7 +5924,7 @@
       },
       "script": [
         {
-          "dispatch": {
+          "runWith": {
             "tag": "flatMap",
             "of": {
               "tag": "service",
@@ -5938,6 +5938,33 @@
                 },
                 "name": "hour"
               }
+            }
+          }
+        },
+        {
+          "runExitWith": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "service",
+              "key": "clock"
+            },
+            "then": {
+              "return": {
+                "tag": "field",
+                "of": {
+                  "tag": "arg"
+                },
+                "name": "hour"
+              }
+            }
+          }
+        },
+        {
+          "runExitWith": {
+            "tag": "fail",
+            "error": {
+              "tag": "NotFound",
+              "key": "k"
             }
           }
         },
@@ -5959,9 +5986,232 @@
       "expected": {
         "kind": "success",
         "value": null,
-        "dispatched": 9,
         "order": [
           "parked"
+        ],
+        "hostCalls": [
+          {
+            "resolved": 9
+          },
+          {
+            "resolved": {
+              "_tag": "Success",
+              "value": 9
+            }
+          },
+          {
+            "resolved": {
+              "_tag": "Failure",
+              "reasons": [
+                {
+                  "_tag": "Fail",
+                  "error": {
+                    "tag": "NotFound",
+                    "key": "k"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "runWith rejects with the reasons the run ended on",
+      "why": "A rejection that kept only the error would lose whether the run failed with a typed error or a defect (design.md#effect-callbacks). RunFailure keeps every reason as data, tagged by channel, so the host can tell a typed failure from a defect.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "makeRunner"
+        },
+        "then": {
+          "return": {
+            "tag": "callback"
+          }
+        }
+      },
+      "script": [
+        {
+          "runWith": {
+            "tag": "fail",
+            "error": {
+              "tag": "NotFound",
+              "key": "k"
+            }
+          }
+        },
+        {
+          "runWith": {
+            "tag": "die",
+            "defect": "boom"
+          }
+        },
+        {
+          "wake": {
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "hostCalls": [
+          {
+            "rejected": "RunFailure",
+            "reasons": [
+              {
+                "_tag": "Fail",
+                "error": {
+                  "tag": "NotFound",
+                  "key": "k"
+                }
+              }
+            ]
+          },
+          {
+            "rejected": "RunFailure",
+            "reasons": [
+              {
+                "_tag": "Die",
+                "defect": "boom"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a run form called after the scope closed rejects with RunnerClosed",
+      "why": "The resource a late call would have used is gone, and answering with a value or a failure the program never produced would be a false report. runWith and runExitWith reject with RunnerClosed; forkWith does nothing, which the order shows: the note a forked program would have recorded never appears.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "makeRunner"
+          },
+          "then": {
+            "return": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "runWith": {
+            "tag": "note",
+            "name": "late",
+            "then": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
+        },
+        {
+          "runExitWith": {
+            "tag": "note",
+            "name": "late",
+            "then": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
+        },
+        {
+          "forkWith": {
+            "tag": "note",
+            "name": "forked",
+            "then": {
+              "tag": "succeed",
+              "value": null
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [],
+        "hostCalls": [
+          {
+            "rejected": "RunnerClosed"
+          },
+          {
+            "rejected": "RunnerClosed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a run the scope close interrupts reports the interruption",
+      "why": "Closing the runner's scope interrupts a run still in flight (design.md#effect-callbacks). runWith rejects with a RunFailure whose reason is the interruption, runExitWith resolves with that exit as data, and forkWith reports nothing: interruption is not a defect, so nothing is thrown.",
+      "program": {
+        "tag": "scoped",
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "makeRunner"
+          },
+          "then": {
+            "return": {
+              "tag": "callback",
+              "name": "main"
+            }
+          }
+        }
+      },
+      "script": [
+        {
+          "runWith": {
+            "tag": "callback",
+            "name": "held1"
+          }
+        },
+        {
+          "runExitWith": {
+            "tag": "callback",
+            "name": "held2"
+          }
+        },
+        {
+          "forkWith": {
+            "tag": "callback",
+            "name": "held3"
+          }
+        },
+        {
+          "wake": {
+            "name": "main",
+            "value": null
+          }
+        }
+      ],
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "hostCalls": [
+          {
+            "rejected": "RunFailure",
+            "reasons": [
+              {
+                "_tag": "Interrupt",
+                "by": 1
+              }
+            ]
+          },
+          {
+            "resolved": {
+              "_tag": "Failure",
+              "reasons": [
+                {
+                  "_tag": "Interrupt",
+                  "by": 1
+                }
+              ]
+            }
+          }
         ]
       }
     },

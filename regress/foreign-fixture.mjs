@@ -89,11 +89,8 @@ export function stale() {
   throw Object.assign(new Error("no reading today"), { name: "RangeError" });
 }
 
-// record is where a dispatched callback's EFFECT lands. The callback Quill hands
-// over is a function returning an Effect, and the boundary runs each call through
-// the dispatcher, so a member called from inside that callback really runs. If it
-// did not, this would stay empty and the run would be handing JavaScript a
-// description where it expected a result.
+// record is where a callback's EFFECT lands. The callback Quill hands over runs its
+// Effect through a runner, so a member called from inside that callback really runs.
 export const ran = [];
 
 export function record(tag) {
@@ -101,7 +98,7 @@ export function record(tag) {
 }
 
 // park is a host operation nobody answers. The program holds it open at the end,
-// which is what keeps the Scope a dispatcher captured alive while the fibers it
+// which is what keeps the Scope a runner captured alive while the fibers it
 // forked run: a Scope closes when the fiber that owns it finishes, and a callback
 // the host fires at the very moment the passing fiber finishes would find it shut.
 export function park() {
@@ -118,7 +115,7 @@ export function tagged(value) {
 }
 
 // retry takes the callback and calls it LATER, so a program can hand it a partial
-// application of a callback-taking member: the dispatcher is read when the partial
+// application of a callback-taking member: the call happens when the partial
 // application is saturated, which is inside this call.
 export function retry(callback) {
   setImmediate(() => { callback("late"); });
@@ -188,4 +185,11 @@ export function lift(effect) {
 // runtime runs it. The host does not run the callback (unlike watch).
 export function applyWith(value, callback) {
   return callback(value);
+}
+
+// collect calls the callback twice, as watch does, but waits for the promises it
+// answers, so a program can hand it a callback that runs an Effect and read what the
+// runs returned.
+export function collect(callback) {
+  return Promise.all([callback("first"), callback("second")]);
 }

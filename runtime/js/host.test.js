@@ -1,6 +1,6 @@
 // The host drives the scheduler, and the boundary operations design.md#effect-callbacks, design.md#js-error and
 // design.md#sync-or-async sit under it. Everything here is about the edge between a computation and
-// the world outside it: a wake, a dispatched run, a throw, a promise.
+// the world outside it: a wake, a run through a runner, a throw, a promise.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -17,7 +17,13 @@ import {
   CaptureSync,
   Perform,
   JsError,
-  CurrentDispatcher,
+  MakeRunner,
+  RunWith,
+  RunExitWith,
+  ForkWith,
+  RunnerClosed,
+  RunFailure,
+  Die,
   Provide,
   Scoped,
   NewDeferred,
@@ -124,85 +130,122 @@ test('interrupting a fiber lowers the outstanding count exactly once', async () 
   delete globalThis.__late;
 });
 
-// CurrentDispatcher is what the emitter builds a Quill callback with, so every test
-// here goes through a program rather than calling the constructor: the dispatcher is
-// read off a running fiber, and JS calls it afterwards, from outside the scheduler.
+// MakeRunner is what a program hands a host callback, so every test here goes through
+// a program rather than calling the constructor: the runner is read off a running
+// fiber, and JS calls it afterwards, from outside the scheduler.
 //
-// The program hands the dispatcher out and then parks on a host operation nobody
+// The program hands the runner out and then parks on a host operation nobody
 // completes, which is what keeps the run and its Scope alive for the test to call
 // into. That park is the shape a real caller has anyway: a function handed to JS
 // stays usable while the run that made it is still running.
 //
-// openDispatch runs self with CurrentDispatcher under whatever services the caller
-// wants, and resolves with the dispatcher once the run has parked.
-function openDispatch(host = new Map(), wrap = (dispatcher) => dispatcher) {
+// openRunner runs MakeRunner under whatever services the caller wants, and returns
+// the runner once the run has parked.
+function openRunner(host = new Map(), wrap = (made) => made) {
   const scheduler = new Scheduler();
-  let dispatch = null;
+  let runner = null;
   Run(FlatMap(
-    wrap(CurrentDispatcher()),
+    wrap(MakeRunner()),
     (made) => {
-      dispatch = made;
-      // Park on a host operation that never answers, so the Scope the dispatcher
+      runner = made;
+      // Park on a host operation that never answers, so the Scope the runner
       // captured stays open for the test to call into.
       return Callback(() => {});
     },
   ), host);
   scheduler.Run();
-  return [dispatch, scheduler];
+  return [runner, scheduler];
 }
 
-test('a dispatched run runs from outside the scheduler on that scheduler', async () => {
-  const [dispatch, scheduler] = openDispatch();
+test('a run through a runner runs from outside the scheduler on that scheduler', async () => {
+  const [runner, scheduler] = openRunner();
 
-  const answer = dispatch(FlatMap(Service(ScopeKey), () => Succeed('dispatched')));
+  const answer = RunWith(runner, FlatMap(Service(ScopeKey), () => Succeed('ran')));
   scheduler.Run();
-  assert.equal(await answer, 'dispatched');
+  assert.equal(await answer, 'ran');
 });
 
 // The services are the caller's: the host row the run was given, and a value it
 // provided over that same key, both have to reach a run the caller did not perform.
-test('a dispatched run sees the host row and the services the caller had', async () => {
-  const [fromHostRow, hostScheduler] = openDispatch(new Map([['clock', { hour: 9 }]]));
-  const fromHost = fromHostRow(FlatMap(Service('clock'), (clock) => Succeed(clock.hour)));
+test('a run through a runner sees the host row and the services the caller had', async () => {
+  const [fromHostRow, hostScheduler] = openRunner(new Map([['clock', { hour: 9 }]]));
+  const fromHost = RunWith(fromHostRow, FlatMap(Service('clock'), (clock) => Succeed(clock.hour)));
   hostScheduler.Run();
-  assert.equal(await fromHost, 9, 'the dispatched run did not see the host row');
+  assert.equal(await fromHost, 9, 'the run did not see the host row');
 
-  const [underProvide, provideScheduler] = openDispatch(
+  const [underProvide, provideScheduler] = openRunner(
     new Map([['clock', { hour: 9 }]]),
-    (dispatcher) => Provide(dispatcher, 'clock', { hour: 11 }),
+    (made) => Provide(made, 'clock', { hour: 11 }),
   );
-  const fromProvided = underProvide(FlatMap(Service('clock'), (clock) => Succeed(clock.hour)));
+  const fromProvided = RunWith(underProvide, FlatMap(Service('clock'), (clock) => Succeed(clock.hour)));
   provideScheduler.Run();
-  assert.equal(await fromProvided, 11, 'the dispatched run did not see the value the caller provided');
+  assert.equal(await fromProvided, 11, 'the run did not see the value the caller provided');
 });
 
-test('a dispatched run rejects with the cause it ended on', async () => {
-  const [dispatch, scheduler] = openDispatch();
+test('runWith rejects with a RunFailure that keeps each reason, and runExitWith resolves with them', async () => {
+  const [runner, scheduler] = openRunner();
 
-  const answer = dispatch(Fail('no good'));
+  const typed = RunWith(runner, Fail('no good'));
+  const defect = RunWith(runner, Die('boom'));
+  const exit = RunExitWith(runner, Fail('no good'));
   scheduler.Run();
-  await assert.rejects(answer, (rejected) => rejected.isFailure());
+  await assert.rejects(typed, (rejected) => {
+    assert.ok(rejected instanceof RunFailure);
+    assert.deepEqual(rejected.reasons, [{ _tag: 'Fail', error: 'no good' }]);
+    return true;
+  });
+  await assert.rejects(defect, (rejected) => {
+    assert.deepEqual(rejected.reasons, [{ _tag: 'Die', defect: 'boom' }]);
+    return true;
+  });
+  assert.deepEqual(await exit, { _tag: 'Failure', reasons: [{ _tag: 'Fail', error: 'no good' }] });
 });
 
-// After the Scope closes a dispatched run does nothing: the resource the call would
-// have used is gone, and running anyway would be work nobody can wait for. The
-// promise it answers with never settles, which is the only answer that does not
-// invent a value or a failure.
-test('a dispatched run after the run that made it ended does nothing', async () => {
-  const scheduler = new Scheduler();
-  let dispatch = null;
-  const exit = await Run(Scoped(FlatMap(CurrentDispatcher(), (made) => {
-    dispatch = made;
+// After the Scope closes a call has nothing to run in: runWith and runExitWith
+// reject with RunnerClosed, since a value or a failure would claim a result the
+// program never produced, and forkWith does nothing.
+test('a run form called after the run that made the runner ended is closed', async () => {
+  let runner = null;
+  const exit = await Run(Scoped(FlatMap(MakeRunner(), (made) => {
+    runner = made;
     return Succeed(null);
   })));
   assert.equal(value(assert, exit), null);
 
-  // The run finished, so the Scope CurrentDispatcher captured closed with it.
+  // The run finished, so the Scope MakeRunner captured closed with it.
+  const scheduler = new Scheduler();
   let ran = false;
-  const answer = dispatch(Sync(() => { ran = true; return Ok(null); }));
+  const late = Sync(() => { ran = true; return Ok(null); });
+  await assert.rejects(RunWith(runner, late), RunnerClosed);
+  await assert.rejects(RunExitWith(runner, late), RunnerClosed);
+  assert.equal(ForkWith(runner, late), null);
   scheduler.Run();
-  assert.equal(ran, false, 'a dispatched run ran after the Scope it was given closed');
-  assert.equal(await settled(answer), PENDING, 'a dispatched call after that closed settled');
+  assert.equal(ran, false, 'a run started after the Scope it was given closed');
+});
+
+// An interruption is the Scope doing its work and a typed failure cannot occur, so
+// a defect is the one thing forkWith has to report. It must reach the host's
+// uncaught-error path and not be swallowed.
+test('a defect in a forkWith run is thrown to the host, and a normal run is not', async () => {
+  const [runner, scheduler] = openRunner();
+  const seen = [];
+  // The test runner listens for uncaught errors too, and would fail this test for the
+  // very throw it checks, so its listeners step aside while this one runs.
+  const others = process.listeners('uncaughtException');
+  process.removeAllListeners('uncaughtException');
+  process.on('uncaughtException', (error) => { seen.push(error); });
+  try {
+    ForkWith(runner, Succeed(1));
+    ForkWith(runner, Die('boom'));
+    scheduler.Run();
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.removeAllListeners('uncaughtException');
+    for (const other of others) process.on('uncaughtException', other);
+  }
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0] instanceof RunFailure);
+  assert.deepEqual(seen[0].reasons, [{ _tag: 'Die', defect: 'boom' }]);
 });
 
 test('a promise adopts to a value, and a rejection is a typed failure or a defect', async () => {
