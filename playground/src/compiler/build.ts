@@ -1,7 +1,7 @@
 // Builds cmd/quill-wasm from the Go source. Shared by the Vite plugin and the tests, so both
 // run the compiler the repository holds now rather than a checked-in binary.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,12 +15,17 @@ export interface WasmBuild {
 }
 
 export function buildQuillWasm(): WasmBuild {
-  const out = join(mkdtempSync(join(tmpdir(), "quill-wasm-")), "quill.wasm");
+  const dir = mkdtempSync(join(tmpdir(), "quill-wasm-"));
+  const out = join(dir, "quill.wasm");
   const env = { ...process.env, GOOS: "js", GOARCH: "wasm" };
-  execFileSync("go", ["build", "-o", out, "./cmd/quill-wasm"], { cwd: repoRoot, env });
-  const goroot = execFileSync("go", ["env", "GOROOT"], { cwd: repoRoot }).toString().trim();
-  return {
-    wasm: readFileSync(out),
-    glue: readFileSync(join(goroot, "lib", "wasm", "wasm_exec.js"), "utf8"),
-  };
+  try {
+    execFileSync("go", ["build", "-o", out, "./cmd/quill-wasm"], { cwd: repoRoot, env });
+    const goroot = execFileSync("go", ["env", "GOROOT"], { cwd: repoRoot }).toString().trim();
+    return {
+      wasm: readFileSync(out),
+      glue: readFileSync(join(goroot, "lib", "wasm", "wasm_exec.js"), "utf8"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

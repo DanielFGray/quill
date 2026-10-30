@@ -29,7 +29,7 @@ const PURE = new Set([
 
 const dir = scratch("quill-ffi-f3-");
 const bin = join(dir, "quill");
-const build = spawnSync("go", ["build", "-o", bin, "./cmd/quill"], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
+const build = spawnSync("go", ["build", "-o", bin, "./cmd/quill"], { cwd: root, encoding: "utf8" });
 if (build.status !== 0) throw new Error(build.stderr);
 
 const files = [];

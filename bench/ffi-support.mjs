@@ -21,7 +21,7 @@ export function machineLine() {
 }
 
 function run(cmd, args, options) {
-  const result = spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" }, ...options });
+  const result = spawnSync(cmd, args, { encoding: "utf8", ...options });
   if (result.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed:\n${result.stderr}${result.stdout}`);
   return result.stdout;
 }

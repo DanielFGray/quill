@@ -41,7 +41,7 @@ for (const [key, compiler] of [["0ce4f63", compilers.baseline], ["HEAD", compile
   }
 }
 
-const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", ...entries.map((e) => `${e.key} ${e.program}=${e.entry}`)], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
+const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", ...entries.map((e) => `${e.key} ${e.program}=${e.entry}`)], { cwd: root, encoding: "utf8" });
 if (bundled.status !== 0) throw new Error(bundled.stderr);
 const sizes = JSON.parse(bundled.stdout);
 const size = (key, program) => sizes[`${key} ${program}`];

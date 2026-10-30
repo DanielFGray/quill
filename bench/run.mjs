@@ -21,7 +21,7 @@ const currentPath = join(tempDir, "current.mjs");
 const runtimePath = fileURLToPath(new URL("../runtime/js/index.js", import.meta.url));
 const runtimeSpecifier = runtimePath;
 writeFileSync(sourcePath, currentSource);
-let compile = spawnSync("go", ["run", "./bench/cmd/emit", sourcePath, currentPath, runtimeSpecifier], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
+let compile = spawnSync("go", ["run", "./bench/cmd/emit", sourcePath, currentPath, runtimeSpecifier], { cwd: root, encoding: "utf8" });
 if (compile.status !== 0) throw new Error(compile.stderr);
 let currentLoadError = null;
 try {
@@ -34,7 +34,7 @@ try {
 }
 const bundleEntry = join(tempDir, "bundle-current.mjs");
 writeFileSync(bundleEntry, `import { main } from "./current.mjs";\nimport { Run } from ${JSON.stringify(runtimeSpecifier)};\nexport const run = () => Run(main);\n`);
-const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", "Effect 4 generator=bench/bundle-effect.mjs", "type-directed flatMap=bench/bundle-flatmap.mjs", "type-directed generator=bench/bundle-generator.mjs", `current emitter=${bundleEntry}`], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
+const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", "Effect 4 generator=bench/bundle-effect.mjs", "type-directed flatMap=bench/bundle-flatmap.mjs", "type-directed generator=bench/bundle-generator.mjs", `current emitter=${bundleEntry}`], { cwd: root, encoding: "utf8" });
 if (bundled.status !== 0) throw new Error(bundled.stderr);
 const bundles = JSON.parse(bundled.stdout);
 

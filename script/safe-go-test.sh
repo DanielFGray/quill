@@ -48,6 +48,20 @@ ulimit -v 4194304 2>/dev/null || echo "warn: could not set ulimit -v" >&2
 # only raises GC pressure - so the ulimit above is what actually stops a runaway.
 export GOMEMLIMIT=768MiB
 
+# go removes its build work folder on exit, but not when it is killed, and a
+# killed run (a timeout, an OOM kill, an interrupted agent) left hundreds of MB of
+# go-build folders in /tmp. Each run gets its own GOTMPDIR, named by its PID, and
+# removes it on exit; a folder whose PID no longer runs is a killed run's, and the
+# next run removes it.
+gotmp_root="${TMPDIR:-/tmp}/quill-gotmp"
+mkdir -p "$gotmp_root"
+for stale in "$gotmp_root"/*; do
+  [ -d "$stale" ] && ! kill -0 "${stale##*/}" 2>/dev/null && rm -rf -- "$stale"
+done
+export GOTMPDIR="$gotmp_root/$$"
+mkdir -p "$GOTMPDIR"
+trap 'rm -rf -- "$GOTMPDIR"' EXIT
+
 # 10 minutes. A hang should be a failed suite, not a wedged pane.
 set +e
 go test -timeout 10m -count=1 "$pkg" "$@"

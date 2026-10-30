@@ -1,12 +1,12 @@
 import { gzipSync } from "node:zlib";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
+import { scratch } from "./support.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const dir = mkdtempSync(join(tmpdir(), "quill-fold-"));
+const dir = scratch("quill-fold-");
 const runtime = resolve(root, "runtime/js/index.js");
 const variants = [
   ["builtin", "fold-builtin"],

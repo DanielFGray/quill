@@ -12,7 +12,7 @@ for round in 1 2 3; do
     [ "$tree" = /home/dan/build/quill ] && label=AFTER
     load=$(cut -d' ' -f1-3 /proc/loadavg)
     start=$(date +%s.%N)
-    (cd "$tree" && GOCACHE=/tmp/quill-go-cache ./script/safe-go-test.sh ./program/ -run 'Compiler|Types' -count=1 > "$log.$label.$round.txt" 2>&1)
+    (cd "$tree" && ./script/safe-go-test.sh ./program/ -run 'Compiler|Types' -count=1 > "$log.$label.$round.txt" 2>&1)
     status=$?
     end=$(date +%s.%N)
     elapsed=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }')

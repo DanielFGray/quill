@@ -1,7 +1,7 @@
 // design.md#type-directed-emission measurement: a pure loop's cost under plain-JS emission against the old
 // trampoline, and the unifier oracle's wall time. Run with:
 //
-//	go run ./bench/cmd/emitloop > /tmp/pure-loop.mjs && node /tmp/pure-loop.mjs
+//	go run ./bench/cmd/emitloop
 //
 // The emitted loop is the shape a person would write for design.md#type-directed-emission: a tail call that
 // becomes a JavaScript while loop.
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -32,7 +33,12 @@ main = do {
   ok(loop(bound, 0))
 }
 `
-	path := "/tmp/pure-loop-source.quill"
+	dir, err := os.MkdirTemp("", "quill-emitloop-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "pure-loop-source.quill")
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		panic(err)
 	}
@@ -40,9 +46,8 @@ main = do {
 	if err != nil {
 		panic(err)
 	}
-	module := "/tmp/pure-loop.mjs"
+	module := filepath.Join(dir, "pure-loop.mjs")
 	compile := exec.Command("go", "run", "./bench/cmd/emit", path, module, runtime)
-	compile.Env = append(os.Environ(), "GOCACHE=/tmp/quill-bench-go-cache")
 	if out, err := compile.CombinedOutput(); err != nil {
 		panic(fmt.Sprintf("%v\n%s", err, out))
 	}
@@ -57,7 +62,7 @@ const elapsed = Number(process.hrtime.bigint() - start) / 1e9;
 if (value !== %d) throw new Error("loop returned " + value);
 console.log(JSON.stringify({ steps: %d, seconds: elapsed, perSecond: %d / elapsed }));
 `, module, steps, steps, steps, steps)
-	runnerPath := "/tmp/pure-loop-run.mjs"
+	runnerPath := filepath.Join(dir, "pure-loop-run.mjs")
 	if err := os.WriteFile(runnerPath, []byte(runner), 0o600); err != nil {
 		panic(err)
 	}

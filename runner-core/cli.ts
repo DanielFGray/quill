@@ -32,7 +32,6 @@ if (input === undefined) {
       ],
       {
         cwd: root,
-        env: { ...process.env, GOCACHE: join(tmpdir(), "quill-go-cache") },
         stdio: "inherit",
       },
     );
