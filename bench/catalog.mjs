@@ -1,15 +1,15 @@
 // Run from the repository root: node bench/catalog.mjs
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
-import { tmpdir, cpus } from "node:os";
+import { readFileSync, writeFileSync, copyFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
+import { median, scratch } from "./support.mjs";
 import { decodeProduct as effectDecode, decodeCatalogJson } from "./catalog-schema.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), "quill-catalog-bench-"));
-process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
+const temp = scratch("quill-catalog-bench-");
 const runtime = join(root, "runtime/js/index.js");
 const current = join(temp, "catalog.mjs");
 const compiled = spawnSync("go", ["run", "./bench/cmd/emit", "program/catalog/catalog.quill", current, runtime], { cwd: root, encoding: "utf8" });
@@ -49,12 +49,11 @@ for (let round = -3; round < rounds; round++) {
     }
   }
 }
-const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 for (const [name, data] of Object.entries(results)) {
   const entry = join(temp, `${name.startsWith("Quill") ? "quill" : "effect"}-entry.mjs`);
   const module = name.startsWith("Quill") ? current : join(root, "bench/catalog-schema.mjs");
   writeFileSync(entry, `export { decodeProduct } from ${JSON.stringify(module)};\n`);
-  const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", entry], { cwd: root, encoding: "utf8" });
+  const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", `current emitter=${entry}`], { cwd: root, encoding: "utf8" });
   if (bundled.status !== 0) {
     process.stderr.write(bundled.stderr);
     process.exit(1);

@@ -1,22 +1,19 @@
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
 import { cases } from "./programs.mjs";
+import { median, range, scratch } from "./support.mjs";
 import * as Q from "../runtime/js/index.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const N = 9;
 const WARMUPS = 2;
 const BATCH = 4;
-const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-const range = (xs) => `${Math.min(...xs).toFixed(2)}–${Math.max(...xs).toFixed(2)}`;
 
-const tempDir = mkdtempSync(join(tmpdir(), "quill-ts-f44477-"));
-process.on("exit", () => rmSync(tempDir, { recursive: true, force: true }));
+const tempDir = scratch("quill-ts-f44477-");
 const currentSteps = 20_000;
 const currentSource = ["main = do {", ...Array.from({ length: currentSteps }, (_, i) => `  x${i} <- ok(${i}),`), `  ok(${currentSteps})`, "}", ""].join("\n");
 const sourcePath = join(tempDir, "current.quill");
@@ -37,7 +34,7 @@ try {
 }
 const bundleEntry = join(tempDir, "bundle-current.mjs");
 writeFileSync(bundleEntry, `import { main } from "./current.mjs";\nimport { Run } from ${JSON.stringify(runtimeSpecifier)};\nexport const run = () => Run(main);\n`);
-const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", bundleEntry], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
+const bundled = spawnSync("go", ["run", "./bench/cmd/bundle", "Effect 4 generator=bench/bundle-effect.mjs", "type-directed flatMap=bench/bundle-flatmap.mjs", "type-directed generator=bench/bundle-generator.mjs", `current emitter=${bundleEntry}`], { cwd: root, encoding: "utf8", env: { ...process.env, GOCACHE: "/tmp/quill-bench-go-cache" } });
 if (bundled.status !== 0) throw new Error(bundled.stderr);
 const bundles = JSON.parse(bundled.stdout);
 

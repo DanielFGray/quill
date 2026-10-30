@@ -763,3 +763,175 @@ Measured on a loaded shared machine (load average ~7 while other slices ran).
 
 The runs did not resolve any added cost. The corpus rarely uses equality, so
 this is not a measurement of equality-heavy programs (design.md#refinement-decider).
+
+## FFI boundary: explicit entry forms against the marked call
+
+This section measures the boundary that the foreign-import slices built. The baseline
+is commit `0ce4f63`, the tree before the `effect` marker, Perform and the callback
+dispatcher were removed. HEAD is `9ffa829`. The baseline is built from `git archive`
+into a scratch folder; the shared checkout is never switched. Each timing script builds
+both compilers, compiles the same program shape with each, and alternates the order of
+the variants on every sample. All timings use 3 warm-up samples and 21 timed samples.
+A median is the middle sample. Ranges are minimum–maximum.
+
+Machine for every measurement below: Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz,
+Linux 7.0.9-arch1-1, Node v24.22.1 (`/usr/local/bin/node`; the older sections ran on
+Node 26.3.0, so only compare numbers inside this section). Other agents ran on the
+machine during the runs: load average at the start was 4.0 to 4.4 (1 minute). One run is
+not a verdict; a gap smaller than the spread of its samples is not a result.
+
+### 1. Source size of the webgl example
+
+Command: `node bench/ffi-webgl-lines.mjs`
+
+| File | Tree | Physical lines | Code lines | Bytes |
+|---|---|---:|---:|---:|
+| main.quill | 0ce4f63 | 188 | 172 | 7,161 |
+| main.quill | HEAD | 188 | 172 | 7,608 |
+| bindings.quill | 0ce4f63 | 64 | 61 | 3,501 |
+| bindings.quill | HEAD | 64 | 61 | 3,035 |
+
+Line counts do not change: the migration rewrites 63 lines in place (63 added, 63
+deleted). A code line is a line with something other than whitespace and a `--` comment.
+What each rewritten line is for:
+
+| Rewritten line is | Lines |
+|---|---:|
+| `main.quill`: a host call wrapped in `sync(() -> ...)` | 36 |
+| `main.quill`: the closing line of a wrapped multi-line call (`getContext`) | 1 |
+| `main.quill`: `nextFrame` wrapped in `promise(() -> ...)` | 1 |
+| `bindings.quill`: a signature that lost its `Effect<{}, never, ...>` wrapper | 25 |
+
+The example adds no runner: no line uses `makeRunner`, `runWith` or `forkWith`. It never
+hands a callback to the host, because its frame loop waits on the `nextFrame` Promise.
+Bytes: `main.quill` grows by 447 (every wrapped call gains `sync(() -> ` and `)`),
+and `bindings.quill` shrinks by 466, so the pair is 19 bytes smaller.
+
+### 2. Cost of one host call
+
+Command: `node --expose-gc bench/ffi-host-call.mjs`
+
+A Quill loop binds 10 host calls per iteration, 10,000 iterations (100,000 calls). The
+host function returns `int`. At HEAD each call is `sync(() -> bump(i))`; at the baseline
+it is the marked call `bump(i)` (Perform), the member typed
+`int -> Effect<{}, never, int>`. The control is the same loop with a pure Quill call,
+`ok(id(i))`, in place of each host call. Each sample times call loop and control loop in
+turn; the figure is the paired difference of the same sample. A difference is resolved
+only when all 21 samples have the same sign.
+
+| Tree | Form | Call loop, ms (range) | Control loop, ms (range) | Per call, ns: paired difference to the control |
+|---|---|---:|---:|---|
+| 0ce4f63 | marked call (Perform) | 58.98 (54.42–78.81) | 42.13 (35.69–57.38) | 174 (101–408; 21 of 21 above zero) |
+| HEAD | `sync` | 46.55 (42.26–58.05) | 39.77 (32.44–50.12) | 80 (-58–256; 16 of 21 above zero), not resolved |
+
+Perform minus `sync`, per call, paired by sample: 108 ns (-144–309; 19 of 21 above
+zero), not resolved. **No difference resolved** between Perform and `sync`. Only one
+cost is resolved: the marked call costs about 174 ns more than a pure Quill call, in all
+21 samples. The cost of `sync` over a pure call is not resolved. An earlier run of a
+cruder script (one call per iteration, 1.5 µs of loop per call) did not resolve either.
+
+### 3. The cost of binding a Promise
+
+Command: `node --expose-gc bench/ffi-promise.mjs`
+
+10,000 serial resolved Promises. Each variant is timed beside a matched control: the same
+program with the Promise step replaced by a value step (`ok(i)` in a compiled loop;
+`Succeed` in the runtime chain; `Effect.succeed` in Effect 4). The figure is the paired
+difference per Promise. The first two rows use `qAsync` and `eAsync` from
+`bench/programs.mjs`, the workloads behind the 10.73 ms and 14.16 ms in
+design.md#host-drives-scheduler. The compiled rows are Quill loops that add, decrement,
+test and recurse around each step.
+
+| Variant | Promise loop, ms (range) | Value-step control, ms (range) | Per Promise, µs: paired difference |
+|---|---:|---:|---|
+| Effect 4 (`Effect.promise`) | 14.73 (11.51–24.15) | 6.70 (2.81–12.60) | 0.958 (0.342–1.409; 21 of 21 above zero) |
+| Quill runtime (`Adopt`) | 12.59 (9.86–21.94) | 6.22 (4.93–8.91) | 0.690 (0.289–1.302; 21 of 21 above zero) |
+| HEAD `promise` | 32.50 (29.30–51.59) | 20.24 (18.84–33.63) | 1.150 (0.854–2.070; 21 of 21 above zero) |
+| HEAD `tryPromise` | 34.68 (27.68–51.14) | 22.29 (19.00–39.27) | 1.240 (0.389–2.711; 21 of 21 above zero) |
+| 0ce4f63 marked call | 33.98 (31.23–52.29) | 19.73 (17.39–34.60) | 1.443 (0.946–2.715; 21 of 21 above zero) |
+
+Paired differences between rows, per Promise: Quill runtime minus Effect 4 -0.270 µs (6 of
+21 above zero); HEAD `promise` minus the baseline marked call -0.203 µs (5 of 21);
+HEAD `tryPromise` minus the baseline marked call -0.195 µs (6 of 21); HEAD `tryPromise`
+minus HEAD `promise` -0.116 µs (9 of 21). **None of these resolved.** What the matched
+controls show: binding a Promise costs about 0.7 to 1.4 µs more than a value step in every
+variant, resolved in all 21 samples; the compiled loops differ from the runtime chain mostly
+in the loop around the step (a control of 20 ms against 6 ms), not in the Promise step.
+The earlier reading that a compiled loop is "2.4 times the runtime `Adopt` chain" compared
+unlike workloads, and it is withdrawn.
+
+### 4. forkWith against the dispatcher
+
+Command: `node --expose-gc bench/ffi-fork.mjs`
+
+The host is node with a fake `requestAnimationFrame` (a microtask), because node has no
+rAF. It calls the registered callback once per frame, 10,000 frames in a row. Each call
+runs a small Effect: one bound step and one host call. At HEAD the callback is
+`t -> forkWith(runner, tick(t))`; at the baseline it is `tick` passed as an
+Effect-returning callback, which the dispatcher runs. The host module is the same file
+for both. Every sample checks that the host saw all 10,000 host calls.
+
+| Variant | Median ms (range) | Per call, µs |
+|---|---:|---:|
+| 0ce4f63 dispatcher | 47.19 (40.98–61.05) | 4.72 |
+| HEAD `forkWith` | 38.04 (32.72–45.35) | 3.80 |
+
+Dispatcher minus `forkWith`, per call, paired by sample: 0.94 µs (-0.04–2.19; 20 of 21
+above zero), **not resolved**: one sample favoured the dispatcher. The medians point to
+`forkWith`, and two earlier runs of the unpaired script did too (4.64 against 3.65 µs, and
+4.69 against 4.46 µs), but no run here shows it in every sample.
+
+### 5. Bundle size
+
+Command: `node bench/ffi-bundle.mjs`
+
+Method as `bench/cmd/bundle`: esbuild, minified ES2022 module for node, gzip at the
+default level. Each entry re-exports only `$run`. The small foreign program is a loop with
+one host call per iteration, 1,000 iterations.
+
+| Program | Tree | Minified bytes | Gzip bytes |
+|---|---|---:|---:|
+| webgl example | 0ce4f63 | 18,356 | 6,195 |
+| webgl example | HEAD | 18,608 | 6,287 |
+| small foreign program | 0ce4f63 | 12,903 | 4,581 |
+| small foreign program | HEAD | 11,929 | 4,274 |
+
+The small program is 974 bytes (7.5%) smaller minified and 307 bytes (6.7%) smaller in
+gzip. The baseline bundle held the dispatcher and the member wrapper; I did not isolate
+how much of the 974 bytes each accounts for. The webgl example is 252 bytes (1.4%) larger
+minified and 92 bytes (1.5%) larger in gzip. A likely cause, from reading the emitted code,
+is that each of its 37 `sync` and `promise` thunks emits a closure; this is not a measured
+cause, and no experiment separated it from other differences between the two trees. If it
+holds, it goes against the size-first rule (design.md#speed-and-size-first) for a program
+with many unit-returning calls. A binding module that exports `sync`-wrapped functions
+would put one closure per member in place of one per call site; that was not measured.
+
+### 6. What F2 and F3 cover
+
+Command: `node bench/ffi-f3-coverage.mjs`
+
+Part 1. `quill check -json` over the 51 `.quill` files under `program/` and `examples/`
+gives F1: 0, F2: 0 and F3: 0 diagnostics. The count is zero because the corpus was
+migrated to the entry forms with the rules; it does not show that the rules fire (the
+regress cases do). 21 of the 51 files carry a diagnostic of another kind: examples that
+are rejected on purpose, and files written ahead of the language. The corpus has 37
+entry-form call sites, all in the webgl example.
+
+Part 2. The corpus declares 62 host members: 19 return `unit` (F3 applies), 1 returns a
+Promise (F2 applies), 42 return something else, which neither rule checks. Reading the
+bindings and their JavaScript, the 42 split into:
+
+- 5 members have a side effect and a non-`unit` result. This is the trust hole of
+  design.md#foreign-purity: `getContext`, `createShader`, `createProgram`,
+  `createVertexArray` and `createBuffer`. The last four return a new host object on each
+  call. `getContext` does not: when a canvas already has a context of that type, it returns
+  that context. It stays in this list for its first call, which creates the context and so
+  changes the canvas's state; a later call with the same type is repeatable.
+- 5 members read host state that other code can change: `canvas`, `getParameter`,
+  `getShaderParameter`, `getProgramParameter` and `getUniformLocation`.
+- 32 are pure or constants.
+
+The author wrapped all 6 call sites of the 5 side-effecting members in `sync`. The
+checker enforced none of them. The 5 readers are called outside `sync`, as the design
+allows. Services (`service out : { printLine: string -> unit }`) are outside F3 and
+count in neither list.

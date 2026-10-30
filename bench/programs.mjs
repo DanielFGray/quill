@@ -95,12 +95,12 @@ const eConcurrent = () => Effect.runPromise(Effect.all(Array.from({ length: M },
 // Each step crosses the boundary as a host promise and is adopted, which is the
 // shape a foreign call has: a wrapper that hands a thenable to Adopt and lets the
 // host wake the fiber. Nothing polls the scheduler.
-const qAsync = (n) => {
+export const qAsync = (n) => {
   let effect = Q.Succeed(0);
   for (let i = 0; i < n; i++) effect = Q.FlatMap(effect, () => Q.Adopt(Promise.resolve(i + 1)));
   return effect;
 };
-const eAsync = (n) => {
+export const eAsync = (n) => {
   let effect = Effect.succeed(0);
   for (let i = 0; i < n; i++) effect = Effect.flatMap(effect, () => Effect.promise(() => Promise.resolve(i + 1)));
   return effect;

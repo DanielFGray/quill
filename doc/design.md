@@ -2763,7 +2763,14 @@ the conversion.
    result is assumed deterministic when it stands outside an entry form, and a false
    declaration breaks congruence (`f(a) == f(a)` is then unsound). F3 cannot see a
    member that changes host state and returns a value; the author wraps its call in
-   `sync`. A declaration may state a fact about its result only by
+   `sync`. Measured on the corpus ([bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurement 6): of 62 host
+   members, 19 return `unit` (F3) and 1 returns a Promise (F2); of the other 42, five
+   have a side effect (the webgl `createShader`, `createProgram`, `createVertexArray` and
+   `createBuffer`, which return a new host object on each call, and `getContext`, whose
+   first call creates the canvas's context and whose later calls with the same type return
+   it), and five read host state that other code can change. The author wrapped all six call sites of the five in `sync`;
+   the checker enforced none. F2 and F3 report 0 diagnostics on the corpus, because the
+   corpus was migrated with the rules. A declaration may state a fact about its result only by
    [`assume`](#assume), which the compiler lists.
 4. <a id="js-error"></a>**Errors are JsError, and the entry form decides.** JavaScript
    has one failure channel for expected failures and bugs, and Quill has two. The
@@ -2780,7 +2787,14 @@ the conversion.
    answer for a thenable once per call, as `await` does; a member declared with a
    plain result is lifted whole (`Succeed`). A service keeps this implicit boundary.
    A host method reached through a service value enters Effect with `sync` too: there
-   is one way into Effect from a host call.
+   is one way into Effect from a host call. Measured ([bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurements 1,
+   2 and 5): the marked call costs 174 ns more than a pure Quill call, in all 21 samples, and a
+   `sync` call's excess over a pure call (80 ns) did not resolve; the difference between
+   the two did not resolve (19 of 21 samples). Migrating the webgl
+   example rewrites 63 lines and changes no line count. Its bundle grows 252 bytes
+   minified (1.4%), probably because each of 37 thunks emits a closure (read from the
+   emitted code, not measured), while a small foreign program's bundle shrinks 974 bytes
+   (7.5%).
 6. <a id="nullable-option"></a>**Nullable values.** Option stays tagged,
    `{ _tag: "Some", value }`, as Effect 4's Option is. A declared `Option<T>` at the
    boundary converts from null and undefined. A nullable Option would break on
@@ -2913,7 +2927,10 @@ in the same way.
    After the scope has closed, `runWith` and `runExitWith` reject with `RunnerClosed`
    and `forkWith` does nothing. A value or a failure would claim a result the program
    never produced. This replaces the dispatcher, which answered a call after close with
-   a promise that never settles. The decision and its council record are on prog task
+   a promise that never settles. For a requestAnimationFrame-shaped callback (node, a fake
+   rAF, 10,000 calls, each running a small Effect), `forkWith` took 3.80 µs a call and the
+   dispatcher 4.72 µs by median, but the paired per-sample difference did not resolve (20
+   of 21 samples favoured `forkWith`; [bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurement 4). The decision and its council record are on prog task
    ts-f03d75 (D3, D4).
    Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
    [`Runtime.runFork`](https://effect.website/docs/v4/runtime) over a captured context.
@@ -2924,7 +2941,7 @@ in the same way.
    PARKED_FOREVER means "parked with no host operation outstanding", so a deadlock is
    still a defect. A defect thrown by a resumed fiber propagates out of the host's
    callback. 10,000 serial resolved Promises take 10.73 ms, against 14.16 ms for
-   Effect 4 (`bench/RESULTS.md`).
+   Effect 4 (`bench/RESULTS.md`). Against a value step in the same program, binding a Promise costs 0.69 µs in the runtime chain and 0.96 µs in Effect 4; a compiled Quill loop pays 1.15 µs with `promise`, 1.24 µs with `tryPromise` and 1.44 µs with the baseline's marked call, each resolved in all 21 samples. The differences between those rows did not resolve ([bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurement 3).
 4. <a id="js-names"></a>**JavaScript names.** Any member may name its JavaScript target
    with `as "js.name"`, for overloads, reserved words and paths.
    `import foreign js global { cosh : float -> float as "Math.cosh" }` binds globals,
