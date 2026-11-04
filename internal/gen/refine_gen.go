@@ -99,7 +99,7 @@ func (g *generator) guardedFunc(result Type) *Func {
 		}
 		trial := *f
 		trial.Requires = next
-		if follows(g.p.ownFacts(&trial), ineq{}) {
+		if consistent(g.p.ownFacts(&trial)) {
 			f.Requires = next
 		}
 	}
@@ -215,7 +215,7 @@ func (g *generator) narrowed(f *Func, want Type, d int, env scope) *Expr {
 		x, y, bound := g.pairOf(ints)
 		noise := g.compareBound(x, y, bound)
 		atoms, _ := atomsOf(noise, nil, false)
-		if follows(append(slices.Clone(facts), atoms...), ineq{}) {
+		if consistent(append(slices.Clone(facts), atoms...)) {
 			facts = append(facts, atoms...)
 			conds = append(conds, noise)
 		}

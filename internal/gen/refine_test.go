@@ -101,9 +101,9 @@ func TestValidateHoldsADemandToTheFactsInScope(t *testing.T) {
 		{"a disjunction gives no fact", func(p *Program) {
 			drive(p).Body.Kids[0] = compare("or", compare(">=", intVar("p0"), intLit(2)), compare("<=", intVar("p0"), intLit(6)))
 		}, "does not follow"},
-		{"a condition that never holds", func(p *Program) {
+		{"a condition that never holds proves every demand", func(p *Program) {
 			drive(p).Body.Kids[0] = compare("and", compare(">=", intVar("p0"), intLit(5)), compare("<=", intVar("p0"), intLit(1)))
-		}, "does not follow"},
+		}, ""},
 		{"a product is outside the fragment", func(p *Program) {
 			product := mk(NBin, IntT(), intVar("p0"), intVar("p0")).named("*")
 			drive(p).Body.Kids[0] = compare("and", compare(">=", product, intLit(2)), compare("<=", intVar("p0"), intLit(6)))
@@ -181,11 +181,14 @@ func TestFollowsIsAShortestPathClosure(t *testing.T) {
 			t.Errorf("%s: follows = %v, want %v", c.name, got, c.want)
 		}
 	}
-	// y <= x beside x < y is a negative cycle: the branch never runs, and nothing,
-	// not even 0 <= 0, is held to follow.
+	// y <= x beside x < y is a negative cycle: the branch never runs, and every
+	// demand holds there, a false one included.
 	dead := append(append([]ineq(nil), facts...), ineq{pos: "y", neg: "x"})
-	if follows(dead, ineq{}) || follows(dead, ineq{pos: "x", k: -2}) {
-		t.Error("facts with a negative cycle must entail nothing")
+	if !follows(dead, ineq{pos: "x", k: -2}) || !follows(dead, ineq{k: 1}) {
+		t.Error("facts with a negative cycle must entail every demand")
+	}
+	if consistent(dead) || !consistent(facts) {
+		t.Error("consistent must refuse the negative cycle and accept the satisfiable facts")
 	}
 }
 

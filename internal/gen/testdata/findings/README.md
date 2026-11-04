@@ -82,7 +82,7 @@ and runs 1500 programs under node, about 200 seconds); set `QUILL_SWEEP=1`:
 `SWEEP_FIRST`, `SWEEP_SEEDS`, `SWEEP_BYTES` (a number, or `mixed`) and `SWEEP_OUT`
 (writes each non-ok input as a fuzz corpus file) are described in the test's comment.
 
-The standard, so counts from two slices compare: **seeds 0..1499 at 512 bytes**
+(the defaults). Result after ts-bdb622: ok 1500, no non-ok seed (ok 1495, discarded 5 before it; ok 1490, rejected-by-checker 5, discarded 5 at 0b77c1b).
 (the defaults). Result after ts-176a35 and ts-e8be2d: ok 1495, discarded 5 (ok 1490, rejected-by-checker 5, discarded 5 at 0b77c1b).
 The earlier form, **`mixed`** (120+(seed%100)*3 bytes), gives ok 1500: the short
 inputs never reach the gaps below, so keep it only as a check that a change did not
@@ -97,8 +97,7 @@ Every non-ok seed of the standard, minimised and classified:
   its literal. Their smallest programs are regress cases `refined-join-record-field-accepted`
   and `refined-constructor-nested-literal-accepted`.
 - `validate-refuses-call-under-contradictory-facts-seed668`, `-seed820`, `-seed1165`,
-  `-seed1291`, `-seed1436`: class `discarded`, a defect in the generator's own
-  validation (`Program.Validate`, refine.go). A call sits under nested conditions that
-  cannot both hold (`p0 <= -4`, then `p0 >= 7`). The checker accepts all five
-  programs (checked with `inspect.Compile`); `Validate` does not treat inconsistent
-  facts as proving every demand, so it drops the input.
+  `-seed1291`, `-seed1436` (ts-bdb622) moved to `testdata/fuzz/FuzzGeneratedProgramsRun/`
+  when `Program.Validate` began to read facts that no int satisfies as entailing every
+  demand (design.md#implication), as the checker does. A call sat under nested
+  conditions that cannot both hold (`p0 <= -4`, then `p0 >= 7`).

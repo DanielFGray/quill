@@ -175,11 +175,28 @@ func (s scope) forgetting() scope {
 	return s
 }
 
-// follows reports whether the facts are consistent and entail d. A set of facts with
-// a negative cycle describes a branch that never runs; a demand there is not held to
-// follow, so the generator never leans on a dead branch.
+// follows reports whether the facts entail d. Facts with a negative cycle (no int
+// satisfies them) describe a branch that never runs, and every demand holds there:
+// design.md#implication, the same reading the checker takes.
 func follows(facts []ineq, d ineq) bool {
-	index := map[string]int{"": 0}
+	dist, index, ok := shortestPaths(facts, d)
+	if !ok {
+		return true
+	}
+	return dist[index[d.neg]][index[d.pos]] <= -d.k
+}
+
+// consistent reports whether some int assignment satisfies the facts. The generator
+// uses it to keep a branch it writes from being dead.
+func consistent(facts []ineq) bool {
+	_, _, ok := shortestPaths(facts, ineq{})
+	return ok
+}
+
+// shortestPaths is the all-pairs shortest-path closure of the facts' difference graph, over
+// the names of the facts and of d. ok is false when the graph has a negative cycle.
+func shortestPaths(facts []ineq, d ineq) (dist [][]int64, index map[string]int, ok bool) {
+	index = map[string]int{"": 0}
 	node := func(name string) int {
 		i, found := index[name]
 		if !found {
@@ -196,7 +213,7 @@ func follows(facts []ineq, d ineq) bool {
 	node(d.neg)
 	n := len(index)
 	const none = math.MaxInt64 / 4
-	dist := make([][]int64, n)
+	dist = make([][]int64, n)
 	for i := range dist {
 		dist[i] = slices.Repeat([]int64{none}, n)
 		dist[i][i] = 0
@@ -217,10 +234,10 @@ func follows(facts []ineq, d ineq) bool {
 	}
 	for i := range n {
 		if dist[i][i] < 0 {
-			return false
+			return nil, nil, false
 		}
 	}
-	return dist[index[d.neg]][index[d.pos]] <= -d.k
+	return dist, index, true
 }
 
 // demandsOf lists the constraints a call of fn must meet, with the arguments written
