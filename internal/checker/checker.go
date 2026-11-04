@@ -109,6 +109,7 @@ var (
 	// the identity their declaration gives rather than by their spelling.
 	CoreStringDeclarationID = DeclarationID{Module: coreModule, Name: "String"}
 	CoreIntDeclarationID    = DeclarationID{Module: coreModule, Name: "Int"}
+	CoreFloatDeclarationID  = DeclarationID{Module: coreModule, Name: "Float"}
 	CoreOrdDeclarationID    = DeclarationID{Module: coreModule, Name: "Ord"}
 	CoreGatherDeclarationID = DeclarationID{Module: coreModule, Name: "Gather"}
 	// Distinct is the compiler-owned predicate every value union implies: its cases
@@ -2603,7 +2604,8 @@ func (c *Checker) installPreludeBuiltins() {
 }
 
 // installPreludeOption binds the operations whose types name the prelude's
-// Option: the Option namespace, Array.get, Array.head, String.head and Int.parse. The
+// Option: the Option namespace, Array.get, Array.head, String.head, Int.parse,
+// Int.fromFloat and Float.parse. The
 // checker calls it only when the file binds the name Option to the prelude's
 // declaration, so a file without that import has neither.
 func (c *Checker) installPreludeOption() {
@@ -2632,21 +2634,26 @@ func (c *Checker) installPreludeOption() {
 	c.env[types.Array.Name] = merged
 	c.schemes[types.Array.Name] = types.Qualified{Type: merged}
 
-	// String.head and Int.parse name Option, which the core cannot, so their
+	// String.head, Int.parse, Int.fromFloat and Float.parse name Option, which the core cannot, so their
 	// types are merged into the core namespaces the way get is merged into Array.
 	// The emitter writes each call inline through the same kernel path the other
 	// String and Int members use (design.md#core-kernels).
 	head := types.Record(types.Row(
 		types.Entry{Label: "head", Type: types.Function([]types.Type{types.String}, types.Apply{Con: optionCon, Args: []types.Type{types.String}})},
 	))
-	parse := types.Record(types.Row(
-		types.Entry{Label: "parse", Type: types.Function([]types.Type{types.String}, types.Apply{Con: optionCon, Args: []types.Type{types.Int}})},
+	optionOf := func(t types.Type) types.Type { return types.Apply{Con: optionCon, Args: []types.Type{t}} }
+	parseInt := types.Record(types.Row(
+		types.Entry{Label: "parse", Type: types.Function([]types.Type{types.String}, optionOf(types.Int))},
+		types.Entry{Label: "fromFloat", Type: types.Function([]types.Type{types.Float}, optionOf(types.Int))},
+	))
+	parseFloat := types.Record(types.Row(
+		types.Entry{Label: "parse", Type: types.Function([]types.Type{types.String}, optionOf(types.Float))},
 	))
 	for _, ns := range []struct {
 		name  string
 		extra types.RecordType
 	}{
-		{"String", head}, {"Int", parse},
+		{"String", head}, {"Int", parseInt}, {"Float", parseFloat},
 	} {
 		m := mergeCoreRecords(c.env[ns.name], ns.extra)
 		c.env[ns.name] = m

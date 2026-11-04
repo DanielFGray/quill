@@ -60,7 +60,20 @@ import foreign js global {
     -- numeral names, and its precondition is the checker's proof that the string
     -- is one, so the runtime reads it without testing again.
     isNumeral: string -> bool,
-    fromNumeral: (s: string) -> int requires Int.isNumeral(s)
+    fromNumeral: (s: string) -> int requires Int.isNumeral(s),
+    -- Every safe int is a binary64 value, so the conversion is exact
+    -- (design.md#float-int-conversion).
+    toFloat: int -> float
+  },
+  -- The four conversions from float to int differ only in how they round. Each
+  -- demands a float inside the safe-integer range, which also refuses NaN and the
+  -- infinities, because every comparison with them is false
+  -- (design.md#float-int-conversion).
+  Float : {
+    trunc: (x: float) -> int requires -9007199254740991.0 <= x and x <= 9007199254740991.0,
+    round: (x: float) -> int requires -9007199254740991.0 <= x and x <= 9007199254740991.0,
+    floor: (x: float) -> int requires -9007199254740991.0 <= x and x <= 9007199254740991.0,
+    ceil: (x: float) -> int requires -9007199254740991.0 <= x and x <= 9007199254740991.0
   },
   -- Seq is a lazy range; the compiler lowers its only consumer, fold, to a loop.
   Seq : { fold: (Seq<a>, b, (b, a) -> b) -> b },

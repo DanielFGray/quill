@@ -514,28 +514,28 @@ main = do { text <- read("a.txt"), ok(text) }
 	}
 }
 
-// The decider leaves float values unknown because floats have no safe-integer
-// contract (design.md#numbers-and-conditions).
+// The decider folds a closed float expression in binary64, as the emitted code
+// runs it, so it proves what is true of that value and nothing a rounding
+// would break (design.md#numbers-and-conditions).
 func TestFloatRefinementProofIsConservative(t *testing.T) {
 	tests := []struct {
-		what  string
-		pred  string
-		value string
+		what   string
+		pred   string
+		value  string
+		proved bool
 	}{
-		// These expressions round in binary64. The checker must not treat their
-		// float literals as exact int terms.
-		{"rounding cannot prove false equality", "p == 2.0", "(9007199254740991.0 + 2.0) - 9007199254740991.0"},
-		{"rounding does not prove true equality", "p == 1.0", "(9007199254740991.0 + 2.0) - 9007199254740991.0"},
-		// 2^63 + 1 is finite and positive as a JavaScript Number, but the
-		// checker does not use its int arithmetic rules for this float expression.
-		{"float cannot prove false sign", "p < 0.0", "9223372036854775807.0 + 1.0"},
-		{"float does not prove true sign", "p > 0.0", "9223372036854775807.0 + 1.0"},
+		// These expressions round in binary64. The proof reads the value the
+		// program computes: 1.0 for the first pair, and 2^63 for the second.
+		{"rounding cannot prove false equality", "p == 2.0", "(9007199254740991.0 + 2.0) - 9007199254740991.0", false},
+		{"rounding proves the true equality", "p == 1.0", "(9007199254740991.0 + 2.0) - 9007199254740991.0", true},
+		{"float cannot prove false sign", "p < 0.0", "9223372036854775807.0 + 1.0", false},
+		{"float proves the true sign", "p > 0.0", "9223372036854775807.0 + 1.0", true},
 	}
 	for _, test := range tests {
 		source := fmt.Sprintf("type T = float where p -> %s\nx : T\nx = %s\n", test.pred, test.value)
 		_, diagnostics := checkSource(t, source)
-		if !hasDiagnostic(diagnostics, "x", "T needs "+test.pred) {
-			t.Errorf("%s: want the refinement diagnostic, got %v", test.what, diagnostics)
+		if refused := hasDiagnostic(diagnostics, "x", "T needs "+test.pred); refused == test.proved {
+			t.Errorf("%s: proved %v, got %v", test.what, test.proved, diagnostics)
 		}
 	}
 }

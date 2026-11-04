@@ -177,6 +177,11 @@ The notices file includes their MIT license.
 - **[Elm's `String`](https://github.com/elm/core/blob/master/src/String.elm)** — the surface and its semantics, including `head` returning an optional value beside `length`.
 - **[Rust's `str`](https://doc.rust-lang.org/std/primitive.str.html)** — bytes, characters and code points as three separate questions, of which Quill asks one.
 
+### Float and int conversions ([float-int-conversion](doc/design.md#float-int-conversion))
+- **[Rust's `f64::round`](https://doc.rust-lang.org/std/primitive.f64.html#method.round)** and **[OCaml's `Float.round`](https://ocaml.org/manual/5.3/api/Float.html#VALround)** — `Float.round` rounds half away from zero, as both do; `trunc`, `floor` and `ceil` take their names from the same two.
+- **[ECMAScript `Math.round`](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.round)** — the half-up rule Quill's `round` does not follow, and the host call it is built over.
+- **[Haskell's `truncate`, `round`, `floor` and `ceiling`](https://hackage.haskell.org/package/base/docs/Prelude.html#v:round)** — the four-way split of float to integer conversion; Haskell's `round` rounds half to even, which Quill does not.
+
 ### Pipe and capture ([pipe](doc/design.md#pipe), [capture](doc/design.md#capture))
 - **Gleam [pipelines](https://tour.gleam.run/functions/pipelines/) and [function captures](https://tour.gleam.run/functions/function-captures/)** — a pipe that passes its left side first, and a one-hole capture.
 - **[Effect-TS `Function.dual`](https://github.com/Effect-TS/effect/blob/main/packages/effect/src/Function.ts)** — both calling conventions, which Quill gets at compile time.

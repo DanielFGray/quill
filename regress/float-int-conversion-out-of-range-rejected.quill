@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: float-int-conversion-out-of-range-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Float.ceil requires
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#float-int-conversion. A float literal one past the largest safe integer is outside the range Float.ceil demands, so the decider refuses it.
+big : int
+big = Float.ceil(9007199254740992.0)
+
+main = ok(big)

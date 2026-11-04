@@ -2585,7 +2585,7 @@ Automatic Ord for user types by declaration order remains separate
    Decimal float literals keep their binary64 behavior.
    An int is never `-0`: JavaScript makes `-0` from unary minus at 0, from `*` with a zero and a negative
    operand, and from reading `"-0"`, so each of those is normalised where the emitter or the
-   runtime makes an int (unary minus is `0 - a`, `*` adds `0`, `Int.parse` and `Int.fromNumeral` add `0`,
+   runtime makes an int (unary minus is `0 - a`, `*` adds `0`, `Int.parse`, `Int.fromNumeral`, `Int.fromFloat` and the `Float` conversions add `0`,
    a derived `Decode` adds `0`), and a foreign function that returns an int returns it as a value that is not `-0`.
    The decider relies on this: an int `==` is identity ([equality and identity](#equality-and-identity)).
    The decider assumes the contract: it treats int
@@ -2611,7 +2611,8 @@ Automatic Ord for user types by declaration order remains separate
    protocols](#operator-protocols). The decider's interval step drops any edge outside
    ±(2^53 - 1) that it computes by adding, subtracting or multiplying a non-constant.
    An int never needs this under the contract; the drop stays because it is
-   conservative and protects a float bound, which has no contract. A closed expression folds
+   conservative and protects a float bound, which has no contract. A float literal is a closed value,
+   so a literal float argument meets a range demand ([float-int-conversion](#float-int-conversion)). A closed expression folds
    in binary64, as the emitted code runs it. The folded value is the runtime's
    binary64 value. It is an int only when every intermediate result is within
    ±(2^53 - 1): `(2^53 - 1 + 2) - (2^53 - 1)` folds to 1, not 2, and the proof holds of
@@ -2637,7 +2638,7 @@ Automatic Ord for user types by declaration order remains separate
    between values of a bare type variable, gives the difference graph the facts
    `a <= b` and `b <= a` and merges nothing; `a <= b` and `b <= a` merge a pair only
    when the pair is identity. No int is `-0`, because every int operation that JavaScript could make `-0` is normalised
-   (unary minus, `*`, [`/` and `%`](#int-division), `Int.max`, `Int.min`, `Int.parse`, a derived `Decode`), and the
+   (unary minus, `*`, [`/` and `%`](#int-division), `Int.max`, `Int.min`, `Int.parse`, `Int.fromFloat`, the [`Float` conversions](#float-int-conversion), a derived `Decode`), and the
    [int contract](#numbers-and-conditions) forbids a foreign result of `-0`. `DataEqual` does observe a zero's sign, which is why
    that matters: a `-0` int would differ from `0` at run time where the decider merged them. So an int `==` is identity and needs no normalisation.
    Source: SMT-LIB keeps `fp.eq` (IEEE equality) apart from `=` (identity); Brain, Tinelli,
@@ -2761,7 +2762,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    - the literal types `int`, `float`, `string`, `bool`, `unit`, `bytes`, `BigInt` and
      `never`, and `true` and `false`;
    - Array, with its kernels `length`, `at`, `fold` and `flatMap`; `Seq` and its `fold`;
-   - `String` and `Int`, with their [kernels](#core-kernels);
+   - `String`, `Int` and `Float`, with their [kernels](#core-kernels), and the [conversions between int and float](#float-int-conversion);
    - Effect, `ok`, `err`, `Exit` and `acquireRelease`;
    - `Unknown` and `JsError`, which the FFI needs; `proof`;
    - `and`, `or` and `not`;
@@ -2872,21 +2873,23 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    reads them back, which is what makes the pair a pair.
 5. **`Int.max` and `Int.min` are `int -> int -> int`.** No `Float.max` or `Float.min`
    exists, because no ported program calls one and a float's `max` would have to answer
-   the NaN question the [int contract](#numbers-and-conditions) keeps away from ints. There
-   is no `Int` -> float conversion either, so an int kernel never sees a value that is not
-   an int.
-6. **`String.head` and `Int.parse` are prelude members, not core kernels.** Their result
-   is `Option`, a [prelude](#prelude-module) type the core cannot name, so neither is
-   declared in `core.quill`. The checker merges their types into the `String` and `Int`
-   namespaces the way it merges `Array.get` into `Array`, only for a file that imports
+   the NaN question the [int contract](#numbers-and-conditions) keeps away from ints. The
+   only conversions between the two types are the ones in
+   [float-int-conversion](#float-int-conversion), so an int kernel never sees a value that
+   is not an int.
+6. **`String.head`, `Int.parse`, `Int.fromFloat` and `Float.parse` are prelude members, not
+   core kernels.** Their result
+   is `Option`, a [prelude](#prelude-module) type the core cannot name, so none is
+   declared in `core.quill`. The checker merges their types into the `String`, `Int` and
+   `Float` namespaces the way it merges `Array.get` into `Array`, only for a file that imports
    the prelude. `head` is the prelude expression
    `if String.length(s) == 0 then None else Some { value: String.take(s, 1) }`, and
    `parse` is `Some`/`None` over `Int.isNumeral` and `Int.fromNumeral`. The emitter writes
-   both calls inline, through the same kernel path the other String and Int members use,
+   each call inline, through the same kernel path the other String and Int members use,
    because those namespaces have no runtime object to hang a helper on (`Array` has one,
    which is why `Array.get` is a runtime helper). There is no second path: the checker
    merge and the kernel path are the existing mechanisms, and the only new fact is that
-   these two members name `Option`.
+   these members name `Option`.
 7. **Cost, measured on `program/catalog`, the one ported program that builds.** Its
    foreign block declares seventeen members; three of them are kernels now, so the block
    loses 114 bytes of declarations and `decode.mjs` loses its 50-byte `strLen`. The
@@ -2911,6 +2914,42 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    allowed: they name the same integer. A leading `+`, whitespace, an exponent, a decimal
    point and a non-ASCII digit are not numerals. The range check refuses a digit string
    `Number` would round out of the safe range.
+
+<a id="float-int-conversion"></a>
+9. **Int and float convert by named functions, and a float that cannot become an
+   int is refused or answered `None`.** `Int.toFloat(n)` is total and exact: every safe
+   int is a binary64 value, and no int is `-0`, so the result is `n` itself and emits as
+   `(n)`. The other direction has four rounding rules, each a core kernel that
+   `requires -9007199254740991.0 <= x and x <= 9007199254740991.0`:
+   `Float.trunc` (toward zero), `Float.floor` (toward negative infinity), `Float.ceil`
+   (toward positive infinity) and `Float.round` (to the nearest int, **half away from
+   zero**, so `round(2.5)` is 3 and `round(-2.5)` is -3). The range check also refuses
+   NaN and both infinities with no separate `isFinite`, because every comparison with
+   them is false. A literal argument meets the demand because the decider folds a float
+   literal as a closed binary64 value, as it folds an int literal; a computed argument
+   meets it by narrowing with the same two comparisons (`if x >= -100.0 and x <= 100.0`).
+   An argument the checker cannot bound is refused, the way an unproved divisor is.
+   `Int.fromFloat(x)` is the form for such a value: it truncates toward zero and answers
+   `None` outside the range, including NaN and the infinities, so it makes no demand.
+   `Float.parse(s)` answers `Some` for an optional `-`, decimal digits, an optional
+   fraction and an optional exponent whose value is finite, and `None` otherwise (`".5"`,
+   `"+1.5"`, `"NaN"` and `"1e999"` are `None`). It accepts `"-0"` as the float `-0`,
+   because a float may be `-0`. No conversion to int returns `-0`: each adds `0`
+   ([numbers](#numbers-and-conditions) item 1), and `round` does so for the `-1 * 0` it
+   would make from `-0.4`.
+   `Math.round` was not used as the rule because it rounds half up (`Math.round(-2.5)` is
+   -2), which makes `round(-x)` differ from `-round(x)`; the emitted form is
+   `Math.sign(x) * Math.round(Math.abs(x))`, which is exact because `Math.round` of a
+   non-negative double is exact, including `0.49999999999999994`, which a `+ 0.5` then
+   truncate would round up. Sources: Rust
+   [`f64::round`](https://doc.rust-lang.org/std/primitive.f64.html#method.round) and OCaml
+   [`Float.round`](https://ocaml.org/manual/5.3/api/Float.html#VALround) round half away
+   from zero; Haskell's [`round`](https://hackage.haskell.org/package/base/docs/Prelude.html#v:round)
+   rounds half to even, and ECMAScript's [`Math.round`](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.round)
+   half up, and neither is taken. Rust's `as` saturates and OCaml's `int_of_float` is
+   unspecified out of range; Quill refuses or answers `None` instead of choosing a value.
+   Unvalidated: no ported program converts yet, so these names are not stress-tested
+   on a real program.
 
 <a id="markup"></a>
 

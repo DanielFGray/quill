@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: float-int-conversion-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Float.trunc requires
+-- feature: preconditions
+-- role: must-reject
+-- note: design.md#float-int-conversion. A float parameter with no proof may be NaN, an infinity or beyond the safe-integer range, so Float.trunc refuses it. Int.fromFloat is the form for such a value.
+bad : (x: float) -> int
+bad = x -> Float.trunc(x)
+
+main = ok(bad(2.5))

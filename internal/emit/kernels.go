@@ -79,6 +79,23 @@ var coreKernels = map[checker.DeclarationID]map[string]coreKernel{
 		// parse is a prelude member over isNumeral and fromNumeral, merged in when
 		// a file imports the prelude, emitted inline for the same reason as head.
 		"parse": {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) + 0 } : { _tag: \"None\" })", 1},
+		// Every safe int is a binary64 value, so toFloat is the value itself.
+		"toFloat": {"(%[1]s)", 1},
+		// fromFloat is a prelude member that truncates, and answers None for the
+		// floats Float.trunc refuses: NaN fails both comparisons.
+		"fromFloat": {"(%[1]s >= -9007199254740991 && %[1]s <= 9007199254740991 ? { _tag: \"Some\", value: Math.trunc(%[1]s) + 0 } : { _tag: \"None\" })", 1},
+	},
+	// Each conversion to int adds 0, because Math.trunc, Math.ceil and Math.round
+	// of a small negative float make -0 and no int may be -0 (design.md#numbers-and-conditions).
+	// round rounds half away from zero, which Math.round does not (it rounds half up).
+	checker.CoreFloatDeclarationID: {
+		"trunc": {"(Math.trunc(%[1]s) + 0)", 1},
+		"round": {"(Math.sign(%[1]s) * Math.round(Math.abs(%[1]s)) + 0)", 1},
+		"floor": {"(Math.floor(%[1]s) + 0)", 1},
+		"ceil":  {"(Math.ceil(%[1]s) + 0)", 1},
+		// parse is a prelude member: an optional minus, decimal digits, an optional
+		// fraction and an optional exponent, whose value is finite.
+		"parse": {"(/^-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?$/.test(%[1]s) && Number.isFinite(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) } : { _tag: \"None\" })", 1},
 	},
 }
 

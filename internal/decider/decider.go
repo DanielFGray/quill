@@ -462,7 +462,7 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 	}
 }
 
-// eval folds an integer expression as a JavaScript Number: a literal rounds to
+// eval folds a numeric expression as a JavaScript Number: an int or float literal rounds to
 // IEEE-754 binary64, and +, - and * run in binary64. When bind is true, the
 // name binder reads v; any other name and any call are unknown. There is no
 // division: / is a float operation, not an int one (design.md#numbers-and-conditions),
@@ -470,7 +470,7 @@ func SameExpr(left, right syntax.Expr, bindings Bindings) bool {
 func eval(x syntax.Expr, binder string, v float64, bind bool) (float64, bool) {
 	switch n := x.(type) {
 	case *syntax.Literal:
-		if n.Kind != syntax.IntLit {
+		if n.Kind != syntax.IntLit && n.Kind != syntax.FloatLit {
 			return 0, false
 		}
 		nv, err := strconv.ParseFloat(n.Value, 64)

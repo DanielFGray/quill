@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: float-int-conversion-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: preconditions
+-- role: must-compile
+-- note: design.md#float-int-conversion. Int.toFloat is total. Float.trunc, round, floor and ceil demand a float within the safe-integer range: a literal meets it, and so does a float narrowed by the same two comparisons. Int.fromFloat and Float.parse answer an Option.
+import "quill/prelude"
+
+half : float
+half = Int.toFloat(7) / Int.toFloat(2)
+
+literal : int
+literal = Float.round(2.5)
+
+narrowed : (x: float) -> int
+narrowed = x -> if x >= -100.0 and x <= 100.0 then Float.floor(x) else 0
+
+anyFloat : float -> Option<int>
+anyFloat = x -> Int.fromFloat(x)
+
+parsed : string -> Option<float>
+parsed = s -> Float.parse(s)
+
+main = ok(literal)
