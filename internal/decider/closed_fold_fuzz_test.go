@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,7 +35,11 @@ import (
 // mode draws random expressions from the seed. One input is one batch, so the
 // plain `go test` run costs one node process per corpus file.
 
-const batchSize = 300
+// A fuzz input is a small batch: the cost of one is the node process and the
+// checker, so a few cases per input keeps hundreds of inputs a minute.
+const batchSize = 10
+
+const exhaustiveBatch = 300
 
 func FuzzClosedFoldMatchesJavaScript(f *testing.F) {
 	f.Add(uint64(1), uint8(1))
@@ -44,6 +49,19 @@ func FuzzClosedFoldMatchesJavaScript(f *testing.F) {
 			t.Fatalf("%d disagreements between the decider and JavaScript:\n%s", len(problems), strings.Join(problems, "\n"))
 		}
 	})
+}
+
+// TestClosedFoldExhaustiveEdges runs the whole edge table, in a few large
+// batches. A fuzz input is a small batch so that it runs fast, and the corpus
+// seeds reach only some of the table.
+func TestClosedFoldExhaustiveEdges(t *testing.T) {
+	table := exhaustiveCases()
+	for start := 0; start < len(table); start += exhaustiveBatch {
+		cases := table[start:min(start+exhaustiveBatch, len(table))]
+		if problems := compareWithJavaScript(t, cases); len(problems) > 0 {
+			t.Fatalf("%d disagreements between the decider and JavaScript:\n%s", len(problems), strings.Join(problems, "\n"))
+		}
+	}
 }
 
 // closedCase is one closed expression of one numeric type and the second
@@ -172,7 +190,7 @@ func compareWithJavaScript(t *testing.T, cases []closedCase) []string {
 			bodies[v.Name] = v.Body
 		}
 	}
-	program, diagnostics := checker.Check(file)
+	program, diagnostics := checkReusingPrelude(file)
 	if len(diagnostics) > 0 {
 		t.Fatalf("check: %v", diagnostics)
 	}
@@ -254,4 +272,18 @@ console.log(JSON.stringify(out));
 func parseObject(data []byte) (map[string]string, error) {
 	var m map[string]string
 	return m, json.Unmarshal(data, &m)
+}
+
+// preludeCache holds the checked prelude, which every batch imports and none
+// changes; checking it again for each input would cost more than the batch.
+var (
+	preludeMu    sync.Mutex
+	preludeCache = &checker.ModuleCache{}
+)
+
+func checkReusingPrelude(file *syntax.File) (*checker.Program, []checker.Diagnostic) {
+	preludeMu.Lock()
+	defer preludeMu.Unlock()
+	programs, diagnostics := checker.CheckAllCached(preludeCache, []*syntax.File{file})
+	return programs[file.Name], diagnostics
 }
