@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: match-bool-true-arm-bound-range-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. The bound of a true arm's scrutinee reaches the index of a range fold that starts at c, as it does under an if.
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+h = c -> match c >= 0 { true -> Seq.fold(c..10, 0, (acc, i) -> acc + nonneg(i)), false -> 0 }
+
+main = ok(0)

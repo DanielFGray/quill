@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: match-bool-false-arm-narrows-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A false arm of a bool match knows the negated scrutinee, as the else-branch of an if does.
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+h = c -> match c < 0 { true -> 0, false -> nonneg(c) }
+
+main = ok(0)

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: match-bool-true-arm-bound-range-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nonneg requires i >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. c >= -1 leaves the fold index below zero.
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+h = c -> match c >= -1 { true -> Seq.fold(c..10, 0, (acc, i) -> acc + nonneg(i)), false -> 0 }
+
+main = ok(0)

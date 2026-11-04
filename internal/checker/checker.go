@@ -6258,6 +6258,8 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		result = c.joinBranches(arm.Span, "match result", result, body.Info().Type, [2]syntax.Span{resultAt, arm.Span})
 	}
 	patternsValid := true
+	boolMatch := !isEffect && types.Equal(c.matchScrutineeType(a), types.Bool)
+	literalsAbove := map[bool]bool{}
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
 		checked := Arm{Pattern: arm.Pattern}
@@ -6287,13 +6289,20 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 		var body Expr
 		priorBranches := c.branchFacts
-		if arm.Guard == nil && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.matchScrutineeType(a), types.Bool) {
-			c.branchFacts = withBranchFact(priorBranches, n.Value, arm.Pattern.Name == "true")
-			// A true arm on a check binding makes the same facts known as `if v`
-			// (design.md#narrowing): the result fact travels with the binding.
-			if arm.Pattern.Name == "true" {
+		priorBounds := c.bounds
+		if truth, known := boolArmTruth(arm, boolMatch, literalsAbove); known {
+			// A bool arm is the branch of an `if` on the scrutinee: it narrows through
+			// the same calls (design.md#narrowing). A true arm on a check binding also
+			// makes the binding's result fact known, as `if v` does.
+			c.branchFacts = withBranchFact(priorBranches, n.Value, truth)
+			c.bounds = copyBounds(priorBounds)
+			c.narrowBranch(n.Value, truth)
+			if truth {
 				c.knownFacts = c.introduceImplication(n.Value, child, c.knownFacts)
 			}
+		}
+		if boolMatch && arm.Guard == nil && arm.Pattern.Kind == syntax.ConstructorPattern && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") {
+			literalsAbove[arm.Pattern.Name == "true"] = true
 		}
 		if arm.Guard != nil {
 			guard := c.infer(arm.Guard, child, types.Bool)
@@ -6307,6 +6316,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		}
 		body = c.infer(arm.Body, child, expected)
 		c.branchFacts = priorBranches
+		c.bounds = priorBounds
 		if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(arm.Body) {
 			c.checkResultFactTail(arm.Body, body.Info().Type, child)
 		}
@@ -6345,6 +6355,27 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	}
 	result = c.carryHost(result, bodies...)
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
+}
+
+// boolArmTruth is the truth of a bool match's scrutinee inside one arm. An
+// unguarded `true` or `false` arm knows its own literal. A catch-all arm
+// (wildcard or variable) knows the opposite of the literal above it, once exactly
+// one of the two literals has appeared unguarded; literalsAbove holds those.
+func boolArmTruth(arm syntax.Arm, boolMatch bool, literalsAbove map[bool]bool) (truth, known bool) {
+	if !boolMatch || arm.Guard != nil {
+		return false, false
+	}
+	switch arm.Pattern.Kind {
+	case syntax.ConstructorPattern:
+		if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
+			return arm.Pattern.Name == "true", true
+		}
+	case syntax.WildcardPattern, syntax.VariablePattern:
+		if literalsAbove[true] != literalsAbove[false] {
+			return literalsAbove[false], true
+		}
+	}
+	return false, false
 }
 
 // matchScrutineeTerm returns the match value only when the decider can name it

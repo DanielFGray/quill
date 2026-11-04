@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: match-bool-wildcard-arm-narrows-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nonneg requires c >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. A wildcard arm after a false arm knows the scrutinee c < 0, so it does not meet nonneg.
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+h = c -> match c < 0 { false -> 0, _ -> nonneg(c) }
+
+main = ok(0)

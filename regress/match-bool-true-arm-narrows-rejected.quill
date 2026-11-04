@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: match-bool-true-arm-narrows-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nonneg requires c >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. The false arm knows c < 0, so it does not meet nonneg.
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+h = c -> match c >= 0 { true -> 0, false -> nonneg(c) }
+
+main = ok(0)

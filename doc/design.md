@@ -1221,7 +1221,11 @@ that the checker knows to hold at a point in the program.
    true `a and b` gives `a` and `b`, each as a fact of its own. The right operand of
    `and` is checked with the left
    known, and the right operand of `or` with the left refuted, because both skip it
-   otherwise. In the arm `Cons(h, t)` of `match xs`, the fact
+   otherwise. A `match` on a bool scrutinee narrows like an `if` on it: an unguarded
+   `true` arm knows the scrutinee, an unguarded `false` arm knows its negation, and a
+   wildcard or variable arm knows the negation of the one literal arm above it. Each
+   goes through the same call as an `if` branch, so a bound such as `c >= 0` also
+   reaches a range fold in the arm. A guarded arm narrows nothing. In the arm `Cons(h, t)` of `match xs`, the fact
    `xs == Cons(h, t)` is known. The other sources of a fact are in
    [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A checked pure function may return an
