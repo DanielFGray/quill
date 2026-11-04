@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-name-branch-bound-range-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A name of refined int type is an int: its bound c >= 0 reaches the index of a range fold, read through the checker's interval bounds. The checked driver calls it with c = -1, so the fold must run only where `c >= 0` holds.
+type Count = int where c -> c >= -5 and c <= 20
+
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+inRange : (c: Count) -> bool
+inRange = c -> c >= 0 and Seq.fold(c..10, 0, (acc, i) -> acc + nonneg(i)) >= 0
+
+main = ok(0)

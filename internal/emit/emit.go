@@ -2352,10 +2352,17 @@ func (e *emitter) seqCall(field string, args []checker.Expr, stmts *[]string) (s
 	if e.deepFrame {
 		apply = valueCall("("+step+")", []string{acc, i})
 	}
-	*stmts = append(*stmts,
-		"let "+acc+" = "+init+";",
-		"for (let "+i+" = "+lo+"; "+i+" < "+hi+"; "+i+"++) { "+acc+" = "+apply+"; }",
-	)
+	loop := []string{
+		"let " + acc + " = " + init + ";",
+		"for (let " + i + " = " + lo + "; " + i + " < " + hi + "; " + i + "++) { " + acc + " = " + apply + "; }",
+	}
+	if stmts == nil {
+		// No hoist buffer: the fold sits where its enclosing form may skip it (a
+		// branch, the right side of `and`/`or`), so its loop runs inside the
+		// expression, as a let's IIFE does.
+		return e.iife(" " + strings.Join(loop, " ") + " return " + acc + "; "), true
+	}
+	*stmts = append(*stmts, loop...)
 	return acc, true
 }
 
@@ -2773,7 +2780,11 @@ func (e *emitter) armValue(body checker.Expr, effect bool) (string, int) {
 // whose precedence is the operator's own; each other lowering is a call.
 func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
 	left, leftPrec := e.jsLowered(n.Left, stmts)
-	right, rightPrec := e.jsLowered(n.Right, stmts)
+	rightStmts := stmts
+	if n.Operator == syntax.And || n.Operator == syntax.Or {
+		rightStmts = nil // the right side runs only where the left lets it
+	}
+	right, rightPrec := e.jsLowered(n.Right, rightStmts)
 	switch n.Operator {
 	case syntax.Equal, syntax.NotEqual:
 		return e.equality(n.Left.Info().Type, left, leftPrec, right, rightPrec, n.Operator == syntax.NotEqual)

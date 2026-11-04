@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-name-branch-bound-range-if-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A range fold in the then branch of an if runs only where the condition holds, and c > 0 reaches its index. The checked driver calls it with c = -1, where the fold must not run.
+type Count = int where c -> c >= -5 and c <= 20
+
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+inRange : (c: Count) -> int
+inRange = c -> if c > 0 then Seq.fold(c..10, 0, (acc, i) -> acc + nonneg(i)) else 0
+
+main = ok(0)
