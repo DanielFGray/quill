@@ -24,13 +24,13 @@ nested : Array<Array<int>> = [[1], [2, 3]]
 	_, diagnostics = checkSource(t, `
 mixed : Array<int> = [1, "two"]
 `)
-	if !hasDiagnosticContaining(diagnostics, "branches: int from") {
+	if !hasDiagnosticContaining(diagnostics, `array element expects int, but "two" has type string`) {
 		t.Fatalf("a string beside an int was accepted: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
 nested : Array<Array<int>> = [[1], ["two"]]
 `)
-	if !hasDiagnostic(diagnostics, "array element", "do not unify") {
+	if !hasDiagnostic(diagnostics, "array element", `expects int, but "two" has type string`) {
 		t.Fatalf("a mixed inner literal was accepted: %v", diagnostics)
 	}
 }

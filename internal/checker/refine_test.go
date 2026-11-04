@@ -1051,3 +1051,39 @@ service file : { readFile: (user: string, path: string) -> string requires mayRe
 service count : { countChars: string -> int }
 
 `
+
+// An inline refinement in a literal part is met by implication, as it is for a
+// whole value: the part meets it when its value, with the facts known there,
+// implies the predicate (design.md#refined-types-are-nominal).
+func TestInlineRefinementInLiteralPartIsCheckedByImplication(t *testing.T) {
+	accepted := map[string]string{
+		"record":           "f : (x: int) -> { b: bool where b -> b => x > 0 }\nf = x -> { b: x > 0 }\n",
+		"record, stronger": "f : (x: int) -> { b: bool where b -> b => x > 0 }\nf = x -> { b: x > 1 }\n",
+		"record, guarded":  "f : (x: int) -> { b: bool where b -> b => x > 0 }\nf = x -> if x > 0 then { b: true } else { b: false }\n",
+		"tuple":            "f : (x: int) -> (bool where b -> b => x > 0, int)\nf = x -> (x > 0, 1)\n",
+		"array":            "f : (x: int) -> Array<bool where b -> b => x > 0>\nf = x -> [x > 0, false]\n",
+		"whole value":      "f : (x: int) -> bool where b -> b => x > 0\nf = x -> x > 0\n",
+		"false branch":     "f : (x: int) -> bool where b -> b => x > 0\nf = x -> if x > 0 then true else false\n",
+	}
+	for name, source := range accepted {
+		t.Run("accepts "+name, func(t *testing.T) {
+			if _, diagnostics := checkSource(t, source); len(diagnostics) != 0 {
+				t.Fatalf("a part that implies the predicate was refused: %v", diagnostics)
+			}
+		})
+	}
+	rejected := map[string]string{
+		"record":      "f : (x: int) -> { b: bool where b -> b => x > 0 }\nf = x -> { b: x >= 0 }\n",
+		"record true": "f : (x: int) -> { b: bool where b -> b => x > 0 }\nf = x -> { b: true }\n",
+		"tuple":       "f : (x: int) -> (bool where b -> b => x > 0, int)\nf = x -> (x >= 0, 1)\n",
+		"array":       "f : (x: int) -> Array<bool where b -> b => x > 0>\nf = x -> [x > 0, true]\n",
+		"whole value": "f : (x: int) -> bool where b -> b => x > 0\nf = x -> x >= 0\n",
+	}
+	for name, source := range rejected {
+		t.Run("rejects "+name, func(t *testing.T) {
+			if _, diagnostics := checkSource(t, source); len(diagnostics) == 0 {
+				t.Fatal("a part that does not imply the predicate was accepted")
+			}
+		})
+	}
+}

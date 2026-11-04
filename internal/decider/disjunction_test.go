@@ -97,3 +97,17 @@ func TestEntailsFromAssumedDisjunction(t *testing.T) {
 		t.Fatal("both alternatives of x == 1 or x == 2 must entail x >= 1")
 	}
 }
+
+// The fact `false` holds in no state, so facts that include it entail every
+// demand: the vacuous case of `b => P` for a value b that is `false`.
+func TestFalseFactEntailsEveryDemand(t *testing.T) {
+	demand := val(t, "n > 0")
+	bindings := Bindings{}
+	bindNames(t, bindings, 1, "n", demand)
+	if !Entails(demand, []syntax.Expr{val(t, "false")}, bindings, intTyping) {
+		t.Error("the fact false must entail n > 0")
+	}
+	if Entails(demand, []syntax.Expr{val(t, "true")}, bindings, intTyping) {
+		t.Error("the fact true must not entail n > 0")
+	}
+}

@@ -21,7 +21,7 @@ triple : (int, int, int) = (1, 2, 3)
 	_, diagnostics = checkSource(t, `
 pair : (int, string) = (1, 2)
 `)
-	if !hasDiagnostic(diagnostics, "pair", "is declared (int, string), but (1, 2) has type (int, int)") {
+	if !hasDiagnostic(diagnostics, "tuple element", "expects string, but 2 has type int") {
 		t.Fatalf("a tuple with the wrong element type was accepted: %v", diagnostics)
 	}
 }

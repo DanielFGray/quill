@@ -20,7 +20,7 @@ fact isOwnerOf(who, org)
 assume stores : Effect<{}, never, { postStore: { select: (who: int) -> Array<Pst where p -> canSee(who, p)>, insert: (who: int) -> Pst where p -> canEdit(who, p) }, orgStore: { isOwner: (who: int, org: Og) -> bool where b -> b => isOwnerOf(who, org) } }>
 stores = ok({
   postStore: {
-    select: who -> [MkPst { owner: who, privacy: Public }],
+    select: who -> [MkPst { owner: 0, privacy: Private }],
     insert: who -> MkPst { owner: who, privacy: Public }
   },
   orgStore: { isOwner: (who, org) -> true }
@@ -261,5 +261,35 @@ g = n -> assume(n, positive(n))
 	}
 	if got := program.Assumptions(); got != 2 {
 		t.Fatalf("Assumptions = %d, want 2 for two assume expressions", got)
+	}
+}
+
+// An array element is a returned value at its array's member, so a declared refinement
+// it does not carry is listed as an obligation, and one it proves is not
+// (design.md#assume, design.md#refined-types-are-nominal).
+func TestAssumedArrayElementListsOnlyWhatItDoesNotProve(t *testing.T) {
+	unprovable := assumeLayer
+	provable := strings.Replace(assumeLayer, "select: who -> [MkPst { owner: 0, privacy: Private }]", "select: who -> [MkPst { owner: who, privacy: Public }]", 1)
+	if provable == unprovable {
+		t.Fatal("the fixture no longer holds the select line this test replaces")
+	}
+	for _, c := range []struct {
+		name, source string
+		want         []string
+	}{
+		{"unprovable", unprovable, []string{"postStore.select(result) canSee(who, p)", "orgStore.isOwner(result) isOwnerOf(who, org)"}},
+		{"provable", provable, []string{"orgStore.isOwner(result) isOwnerOf(who, org)"}},
+	} {
+		program, diagnostics := checkAssumed(t, "schema.quill", c.source)
+		if len(diagnostics) != 0 {
+			t.Fatalf("%s: %v", c.name, diagnostics)
+		}
+		var listed []string
+		for _, o := range program.Obligations {
+			listed = append(listed, o.Member+" "+o.Fact)
+		}
+		if !slices.Equal(listed, c.want) {
+			t.Fatalf("%s: obligations = %q, want %q", c.name, listed, c.want)
+		}
 	}
 }

@@ -461,6 +461,9 @@ type Diagnostic struct {
 	// Note names where each case of a joined union came from, when the refused
 	// type is one (design.md#union-joins), as the suffix already in Message.
 	Note string
+	// Part marks a diagnostic about one part of a literal, which a call that
+	// received the literal names the parameter for.
+	Part bool
 }
 
 func (d Diagnostic) Error() string {
@@ -540,6 +543,7 @@ type fact struct {
 type resultFactCheck struct {
 	name      string              // the binding name, for the diagnostic
 	predicate types.PredicateExpr // P, the fact a true result implies
+	when      types.PredicateExpr // the antecedent of a boolean implication (the binder), nil for any other result
 	binder    string              // the result name in a value refinement
 	params    []string            // the function's parameter names, which P reads
 	expected  types.Type          // the type every returned tail must meet
@@ -865,17 +869,23 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	}
 	// An inline refinement is structural and checked by implication, never
 	// unified (design.md#refined-types-are-nominal). A value meets an inline
-	// expected type only when it already carries the same fact, or the fact is
-	// known at this point. A refined actual widens through unifyCovariantInline.
+	// expected type when it already carries the same fact, or when the
+	// predicate, read at this value, follows from the facts known here. A
+	// refined actual widens through unifyCovariantInline.
 	if _, ok := expected.(types.Inline); ok {
-		expected, actual = c.u.Resolve(expected), c.u.Resolve(actual)
-		if types.Equal(expected, actual) {
+		inline, _ := c.u.Resolve(expected).(types.Inline)
+		actual = c.u.Resolve(actual)
+		if types.Equal(inline, actual) {
 			return true
 		}
-		if c.inlineFactKnown(expected.(types.Inline)) {
-			return c.unify(span, name, expected.(types.Inline).Base, actual)
+		if c.inlineImplied(inline, value) {
+			return c.unify(span, name, inline.Base, actual)
 		}
-		c.report(span, name, "this value must imply "+types.Print(expected), nil, nil)
+		// A returned value of an assumed binding takes its declared fact as stated.
+		if _, refined := actual.(types.Inline); !refined && c.takeAsStated(nil, inline) {
+			return c.unify(span, name, inline.Base, actual)
+		}
+		c.report(span, name, "this value must imply "+types.Print(inline), nil, nil)
 		return false
 	}
 	// A record type that a field access inferred is a constraint, "has field x of
@@ -895,27 +905,32 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 }
 
 // flowPart is flow for one part of a literal whose expected type is known: a
-// record field or a tuple element. A nominal refined type on either side of the
-// part is where the literal's own unification cannot see the subtype rule, so
-// the part flows against its expected part there: a refined value widens to its
-// base, a base value enters a refined type only with its predicate proven, and
-// the literal takes the expected part as its type. Every other part keeps its
-// own type, and the caller unifies the literal's whole type with the expected
-// one, which flows the same way. The literal's type is built from its parts
-// alone, so a name of record type is never rebuilt: invariance holds for it
+// record field, a tuple element or an array element. The part meets its expected
+// part by the subtype rule, so a refined value widens to its base, a base value
+// enters a nominal refined type only with its predicate proven, and a part meets
+// an inline refinement by implication. The literal takes the expected part as its
+// type. The literal's type is built from its parts alone, so a name of record
+// type is never rebuilt: invariance holds for it
 // (design.md#refined-types-are-nominal).
 func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, value Expr, part syntax.Expr) types.Type {
 	actual := value.Info().Type
-	if expected == nil || !(c.nominalRefined(expected) || c.nominalRefined(actual)) {
+	if expected == nil {
 		return actual
 	}
-	c.flow(span, name, expected, actual, part)
+	start := len(c.diagnostics)
+	if !c.flow(span, name, expected, actual, part) {
+		text := c.sourceSlice(part.Info().Span)
+		if text == "" {
+			text = "this value"
+		}
+		sentence := fmt.Sprintf("%s expects %s, but %s has type %s", name,
+			types.PrintHoles(c.u.Resolve(expected)), text, types.PrintHoles(c.u.Resolve(actual)))
+		c.rewriteMismatch(start, span, sentence)
+	}
+	for i := start; i < len(c.diagnostics); i++ {
+		c.diagnostics[i].Part = true
+	}
 	return expected
-}
-
-func (c *Checker) nominalRefined(t types.Type) bool {
-	_, ok := c.u.Head(t).(types.Refined)
-	return ok
 }
 
 // constructorsOf lists the constructors of the named type, in no fixed order.
@@ -1028,16 +1043,23 @@ func composeVariance(outer, inner types.Variance) types.Variance {
 	return types.Invariant
 }
 
-// inlineFactKnown reports whether the fact an inline refinement states — the
-// right side of its `b => c` implication, or the predicate of a proof
-// `unit where _ -> P` — follows from the facts in hand (design.md#result-facts,
-// design.md#proof-values, design.md#implication).
-func (c *Checker) inlineFactKnown(inline types.Inline) bool {
-	pred, ok := inlineFactPred(inline)
-	if !ok {
-		return false
+// inlineImplied reports whether the predicate an inline refinement states, read
+// at value, follows from the facts in hand (design.md#refined-types-are-nominal,
+// design.md#result-facts, design.md#proof-values). The refinement's binder
+// stands for the value, so `bool where b -> b => P` asks whether `value => P`
+// holds, and a proof `unit where _ -> P` asks whether P does.
+func (c *Checker) inlineImplied(inline types.Inline, value syntax.Expr) bool {
+	args := map[string]syntax.Expr{}
+	if inline.Binder != "" {
+		args[inline.Binder] = value
 	}
-	return c.entails(predicateToSyntax(pred, nil), c.knownFactsAt(nil))
+	c.bindTaggedNames(inline.Predicate, args)
+	facts := c.knownFactsAt(nil)
+	if implies, ok := inline.Predicate.(types.PredImplies); ok {
+		// `L => R` holds where R follows from the facts and L.
+		return c.entails(predicateToSyntax(implies.Right, args), append(facts, predicateToSyntax(implies.Left, args)))
+	}
+	return c.entails(predicateToSyntax(inline.Predicate, args), facts)
 }
 
 // inlineFactPred returns the fact an inline refinement states: the right side of
@@ -2364,16 +2386,18 @@ func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 		}
 	}
 	predicate := inline.Predicate
-	// A boolean implication states its right side only when the result is true.
+	var when types.PredicateExpr
+	// A boolean implication states its right side only when the result is true,
+	// so a returned value owes the right side where its own value holds.
 	// Other inline refinements state a predicate about the returned value itself.
 	if implies, ok := predicate.(types.PredImplies); ok && types.Equal(inline.Base, types.Bool) {
-		predicate = implies.Right
+		predicate, when = implies.Right, implies.Left
 	}
 	expected := types.Type(inline)
 	if !types.Equal(inline.Base, types.Unit) {
 		expected = inline.Base
 	}
-	return &resultFactCheck{predicate: predicate, binder: inline.Binder, expected: expected}
+	return &resultFactCheck{predicate: predicate, when: when, binder: inline.Binder, expected: expected}
 }
 
 func widenEffectResultRefinement(t types.Type) types.Type {
@@ -2391,7 +2415,7 @@ func widenEffectResultRefinement(t types.Type) types.Type {
 // resultFactSyntax renders a result fact as a syntax expression over the local
 // bindings: each parameter name reads the parameter's binding, so the decider
 // compares the fact's names by binding identity, never spelling.
-func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBinding, result syntax.Expr) syntax.Expr {
+func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBinding, result syntax.Expr) (fact, when syntax.Expr) {
 	args := make(map[string]syntax.Expr, len(rf.params)+1)
 	for _, name := range rf.params {
 		if binding, ok := local[name]; ok {
@@ -2407,7 +2431,10 @@ func (c *Checker) resultFactSyntax(rf *resultFactCheck, local map[string]localBi
 		args[rf.binder] = result
 	}
 	c.bindTaggedNames(rf.predicate, args)
-	return predicateToSyntax(rf.predicate, args)
+	if rf.when != nil {
+		when = predicateToSyntax(rf.when, args)
+	}
+	return predicateToSyntax(rf.predicate, args), when
 }
 
 // predicateSyntax renders a predicate over parameter names as a syntax expression
@@ -2456,8 +2483,12 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	if c.proofResult(rf.expected) {
 		return
 	}
-	fact := c.resultFactSyntax(rf, local, tail)
-	if c.entails(fact, c.knownFactsAt(tail)) {
+	fact, when := c.resultFactSyntax(rf, local, tail)
+	facts := c.knownFactsAt(tail)
+	if when != nil {
+		facts = append(facts, when)
+	}
+	if c.entails(fact, facts) {
 		return
 	}
 	if c.assumeTail(tail, rf) {
@@ -5111,8 +5142,22 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		entry := c.entryFormOf(n.Function, local)
 		// Infer non-lambda arguments first. Their types can determine callback
 		// parameter types, which lets field access in a lambda see its record.
-		checkArgument := func(i int, arg syntax.Expr, av Expr) {
+		checkArgument := func(i int, arg syntax.Expr, av Expr, inferStart int) {
 			args[i] = av
+			// A call has enough context to say which parameter a literal's rejected
+			// part was destined for.
+			defer func() {
+				parameter := fmt.Sprintf("argument %d", i+1)
+				if names := function.ParameterNames(); i < len(names) && names[i] != "" {
+					parameter = names[i]
+				}
+				for d := inferStart; d < len(c.diagnostics); d++ {
+					if c.diagnostics[d].Part {
+						c.diagnostics[d].Message += fmt.Sprintf(" (%s expects %s for %s)", c.callName(n.Function), types.PrintHoles(c.u.Resolve(parameters[i])), parameter)
+						c.diagnostics[d].Part = false
+					}
+				}
+			}()
 			diagnosticStart := len(c.diagnostics)
 			if !c.flow(arg.Info().Span, "call", parameters[i], av.Info().Type, arg) {
 				// A call has enough context to say which parameter rejected this
@@ -5136,10 +5181,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			if lambdaArgs[i] != nil {
 				continue
 			}
+			inferStart := len(c.diagnostics)
 			if args[i] == nil {
 				args[i] = c.infer(arg, local, parameters[i])
 			}
-			checkArgument(i, arg, args[i])
+			checkArgument(i, arg, args[i], inferStart)
 		}
 		for i, arg := range n.Arguments {
 			if lambdaArgs[i] == nil {
@@ -5153,6 +5199,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					}
 				}
 			}
+			inferStart := len(c.diagnostics)
 			expectedArg := parameters[i]
 			c.pendingEntry = entry
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
@@ -5164,7 +5211,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				args[i] = c.infer(arg, local, expectedArg)
 			}
 			c.pendingEntry = noEntry
-			checkArgument(i, arg, args[i])
+			checkArgument(i, arg, args[i], inferStart)
 		}
 		if function.Precondition() != nil {
 			// The demand is checked after the body, so it keeps the whole type now.

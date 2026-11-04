@@ -66,14 +66,7 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 	c.assumption = a
 	defer func() { c.assumption = nil }()
 	reported := len(c.diagnostics)
-	c.u.AssumingGaps(func(at []string, expected types.Inline, _ types.Type) bool {
-		if a.comparing == 0 || !slices.Contains(a.declared, types.Print(expected)) {
-			return false
-		}
-		members, span := obligationMember(a.compared, at)
-		c.statedResult(name, append(slices.Clone(a.members), members...), span, expected.Predicate)
-		return true
-	}, check)
+	c.u.AssumingGaps(func(at []string, expected types.Inline, _ types.Type) bool { return c.takeAsStated(at, expected) }, check)
 	// A body that failed its check may have stopped before it reached the obligations.
 	if len(a.found) == 0 && len(c.diagnostics) == reported {
 		c.report(span, name, "assume "+name+" is unnecessary: the checker proves every result fact its type states", nil, nil)
@@ -308,7 +301,7 @@ func (c *Checker) tagLocalNames(predicate types.PredicateExpr, local map[string]
 
 // returnedValues maps each expression whose value a binding's body returns to the labels of
 // the record members that lead to it. A value is returned through lambdas, `ok(...)`, `let`
-// and the fields of a record literal. A field is checked against its declared member type (a
+// and the fields of a record literal, the elements of an array and the elements of a tuple. A field is checked against its declared member type (a
 // layer member proves its own facts), so it is a returned value as well as part of the record.
 func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
 	returned := map[syntax.Expr][]string{}
@@ -327,6 +320,20 @@ func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
 				}
 				for _, field := range n.Fields {
 					collect(field.Value, append(slices.Clone(members), field.Name))
+				}
+				return
+			case *syntax.Array:
+				// An element is returned at the member its array is: the array's type names
+				// the element's refinement, and no label separates them.
+				for _, element := range n.Elements {
+					if !element.Spread {
+						collect(element.Value, members)
+					}
+				}
+				return
+			case *syntax.Tuple:
+				for _, element := range n.Elements {
+					collect(element, members)
 				}
 				return
 			case *syntax.Call:
@@ -414,4 +421,19 @@ func (p *Program) Assumptions() int {
 		}
 	}
 	return len(declared) + expressions
+}
+
+// takeAsStated is the assumption's answer to a declared refinement that a returned value
+// does not carry: it lists the fact as an obligation of the member the value leads to and
+// takes it as stated. It answers false outside a comparison of a returned value, and for a
+// refinement the declared type does not state, which the body must prove. at is the record
+// labels below the compared value.
+func (c *Checker) takeAsStated(at []string, expected types.Inline) bool {
+	a := c.assumption
+	if a == nil || a.comparing == 0 || !slices.Contains(a.declared, types.Print(expected)) {
+		return false
+	}
+	members, span := obligationMember(a.compared, at)
+	c.statedResult(a.name, append(slices.Clone(a.members), members...), span, expected.Predicate)
+	return true
 }

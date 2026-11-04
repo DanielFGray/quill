@@ -1173,7 +1173,12 @@ that the checker knows to hold at a point in the program.
    value reaching the base fields, and widening to the base record where a record is
    expected. An inline refinement — a [result fact](#result-facts) `bool where b -> b => P`,
    or a [proof](#proof-values) `Proof<P>` — is structural: its identity is its predicate,
-   and it is checked by implication, never unified.
+   and it is checked by implication, never unified. A value meets one when its predicate,
+   read with the value as the binder, follows from the facts known at that point: for
+   `bool where b -> b => P` the value `v` meets it where `v => P` holds, so `x > 0`
+   meets `b => x > 0`, `false` meets any `b => P`, and `true` meets it only where P is
+   known. A literal's part is checked the same way (`{ b: x > 0 }`, `(x > 0, 1)`,
+   `[x > 0, false]`), and a part that does not imply the predicate is refused.
    The subtype rule lives in one place, _flow_. Every point where a value meets an
    expected type goes through it: an argument, a declared binding type, a branch, a
    field, an element and a result. Flow lets a refined value widen to its base. Any
@@ -1183,7 +1188,9 @@ that the checker knows to hold at a point in the program.
    A record, tuple or array literal met by an expected type flows each of its parts
    against the expected part, so `f = p -> { a: p }` with `p : Port` meets the result
    `{ a: int }`. An `if` or `match` branch and a call argument carry the expected type
-   into a literal the same way. Only a literal's parts flow. A name of type `{ a: Port }`
+   into a literal the same way. A part that is refused is named where it sits: the
+   diagnostic points at the part and says `x expects int, but "y" has type string`,
+   and a call adds which parameter the literal was destined for. Only a literal's parts flow. A name of type `{ a: Port }`
    is not rebuilt, and it does not meet `{ a: int }`: invariance holds for it.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
@@ -1242,7 +1249,9 @@ that the checker knows to hold at a point in the program.
    A boolean implication remains conditional: `(user: string, path: string) ->
    Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path:
    string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>` states the
-   right side only when the value is true. Its R names the `policy` service, because
+   right side only when the value is true, so each returned value owes the right side
+   where it is true: a branch that returns `false`, or `x > 0` for `b => x > 0`, owes
+   nothing more. Its R names the `policy` service, because
    the body that checks the rule calls it. Source: the latent propositions of Typed
    Racket (Tobin-Hochstadt and Felleisen, ICFP 2010), and TypeScript's `x is T`, which
    TypeScript trusts where Quill checks.

@@ -88,6 +88,11 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Left, Right: n.Right}, falseName)
 				cc.unionExpr(&syntax.Binary{Operator: syntax.Equal, Left: n.Right, Right: n.Left}, falseName)
 			}
+		case *syntax.Literal:
+			// The fact `false` holds nowhere, so the facts entail every demand.
+			if n.Kind == syntax.False {
+				cc.unionExpr(falseName, trueName)
+			}
 		case *syntax.Call, *syntax.Name:
 			cc.unionExpr(n, trueName)
 		case *syntax.Unary:

@@ -454,7 +454,7 @@ a : int = "x"
 	_, diagnostics = checkSource(t, `
 a : {x: int} = {x: "y"}
 `)
-	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "a is declared { x: int }, but {x: \"y\"} has type { x: string }, at x") {
+	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, `x expects int, but "y" has type string`) {
 		t.Fatalf("record-field mismatch = %v", diagnostics)
 	}
 }
