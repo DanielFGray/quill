@@ -153,13 +153,6 @@ implement Cyc<int> { fact c(x) = Cyc.c(x), d = x -> x }`,
 			want: "the fact Cyc.c expands through itself",
 		},
 		{
-			name: "a fact argument must be a parameter",
-			source: factPrelude + `
-shifted : (a: Rational, b: int) -> Rational requires Quotient.nonzero(Frac { num: b, den: 1 })
-shifted = (a, b) -> a`,
-			want: "each argument must be a parameter of the function",
-		},
-		{
 			name: "a fact is not a value",
 			source: factPrelude + `
 value = Quotient.nonzero`,

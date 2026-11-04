@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: written-precondition-term-argument-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts item 2. A written fact use takes the argument forms an inferred one holds, here a parameter and a literal. The constraint in scope selects the implementation.
+half : Div<a, int, b> => (n: a) -> b requires Div.divisible(n, 2)
+half = n -> n / 2
+main = ok(half(8))

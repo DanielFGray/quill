@@ -848,13 +848,16 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    method's `requires` names the fact bare. Everywhere else the name is qualified:
    `Quotient.nonzero(y)`. A fact is a predicate, not a value, and it is not a method.
 2. A use is selected by the types of its arguments, as a call `Quotient.quot(x, y)` is.
-   Each argument of a written `requires` is a parameter of the function that states it.
-   The argument types bind the protocol parameters the fact mentions. A constraint of that
-   protocol in the signature supplies the others. Two constraints that both match are an
-   error that names both. A constraint that does not match is not a candidate. An inferred
-   use (item 5) may have a term for an argument, as `2` or `(n + 6) % 12 + 12`. A term
-   binds no protocol parameter, so the constraints alone select; when two constraints
-   still match, the use stays opaque and no error is raised.
+   A written use takes any argument the predicate fragment holds
+   ([refinement-decider](#refinement-decider)). An inferred use (item 5) holds a parameter,
+   a literal, or a unary or binary term of those, so every inferred precondition can be
+   written as a signature: `Quotient.nonzero(y)`, `Div.divisible(n, 2)`,
+   `Div.divisible(n, (n + 6) % 12 + 12)`. The type of a parameter argument binds the
+   protocol parameters the fact mentions. A term binds none, so with no constraint in scope
+   to select, the use stays opaque and unprovable. A constraint of that protocol in the
+   signature supplies the parameters no argument binds. Two constraints that both match
+   are an error that names both, unless an argument is a term: then the use stays opaque
+   and no error is raised. A constraint that does not match is not a candidate.
 3. Every implementation defines every fact of its protocol, written `fact name(params) =
    predicate`. The body is a pure predicate over its parameters, as a
    [module fact with a body](#module-facts-two-kinds) is. A missing body is an error that
@@ -881,8 +884,8 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    the inferred precondition is a known fact in the body, as a written `requires` is, and a
    recursive call demands it like any call. The precondition is part of the type: a `pub`
    binding exports it, hover and diagnostics show it, and
-   [unification compares it after expansion](#preconditions). A user cannot write it back
-   in a signature, because item 2 requires a written use to name parameters only.
+   [unification compares it after expansion](#preconditions). A user can write it back
+   in a signature, because a written use takes the argument forms of item 2.
 6. A fact is erased in emitted code. Dictionaries and
    [specialisation](#operator-protocols) do not change, and a fact adds no dictionary
    parameter.

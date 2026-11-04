@@ -31,6 +31,8 @@ var checkedRunWalls = map[string]string{
 	"../../regress/emit-foreign-members.quill":                                  "host-kit",
 	"../../regress/inferred-precondition-float-call-accepted.quill":             "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-narrowed-argument-accepted.quill":      "which is not a named function the emitter renders",
+	"../../regress/inferred-precondition-pasted-as-signature-accepted.quill":    "which is not a named function the emitter renders",
+	"../../regress/written-precondition-term-argument-accepted.quill":           "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-recursive-same-divisor-accepted.quill": "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-unannotated-divider-accepted.quill":    "which is not a named function the emitter renders",
 	"../../regress/protocol-fact-wrapper-accepted.quill":                        "which is not a named function the emitter renders",

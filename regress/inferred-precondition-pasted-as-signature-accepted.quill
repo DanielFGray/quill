@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: inferred-precondition-pasted-as-signature-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts item 2. The type hover shows for an inferred binding checks when written as its signature: the constraint Div<a, int, b> and the precondition Div.divisible(n, 2 * 3).
+sixth : Div<a, int, b> => (n: a) -> b requires Div.divisible(n, 2 * 3)
+sixth = n -> n / (2 * 3)
+main = ok(sixth(12))

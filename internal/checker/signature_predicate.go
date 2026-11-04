@@ -22,7 +22,7 @@ import (
 // set (typedRequires), or nil when a parameter is not bound and nothing was
 // checked.
 func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) types.PredicateExpr {
-	c.validateFactUses(c.signatureSpan(span), pred, params)
+	c.validateFactUses(c.signatureSpan(span), pred)
 	for _, name := range params {
 		if _, bound := local[name]; !bound {
 			return nil

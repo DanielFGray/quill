@@ -168,8 +168,8 @@ func (e *factExpander) selectImplementation(use factUse) (implementationInfo, bo
 	}
 	bound := map[string]types.Type{}
 	// An argument that is a term, not a parameter name, comes from an inferred
-	// precondition (design.md#protocol-facts). It binds no protocol parameter, and the
-	// constraints in scope supply what it would have bound.
+	// precondition or a written one (design.md#protocol-facts). It binds no protocol
+	// parameter, and the constraints in scope supply what it would have bound.
 	termArgument := false
 	for i, argument := range use.call.Arguments {
 		name, ok := argument.(types.PredName)
@@ -447,7 +447,7 @@ func (c *Checker) validateProtocolFacts(declaration *syntax.ProtocolDecl, elabor
 		if !ok || function.Precondition() == nil {
 			continue
 		}
-		c.validateFactUses(method.Span, function.Precondition().Predicate, function.Precondition().Params)
+		c.validateFactUses(method.Span, function.Precondition().Predicate)
 	}
 }
 
@@ -465,10 +465,9 @@ func freeVariableOutside(t types.Type, allowed map[string]bool) string {
 }
 
 // validateFactUses checks that each protocol-fact use in a predicate names its fact's
-// parameters: as many arguments as the fact declares, each a parameter of the function.
-// A use is selected by its arguments' types, so an argument that is not a parameter
-// has no type to select by.
-func (c *Checker) validateFactUses(span syntax.Span, pred types.PredicateExpr, params []string) {
+// parameters: as many arguments as the fact declares. An argument may be any predicate
+// term; selection (design.md#protocol-facts item 2) copes with terms that carry no type.
+func (c *Checker) validateFactUses(span syntax.Span, pred types.PredicateExpr) {
 	mapPredCalls(pred, func(call types.PredCall) (types.PredicateExpr, bool) {
 		use, ok := c.protocolFactUse(call)
 		if !ok {
@@ -478,12 +477,6 @@ func (c *Checker) validateFactUses(span syntax.Span, pred types.PredicateExpr, p
 		if len(call.Arguments) != len(use.fact.Params) {
 			c.report(span, name, name+" takes "+plural(len(use.fact.Params), "argument"), nil, nil)
 			return call, true
-		}
-		for _, argument := range call.Arguments {
-			if parameter, isName := argument.(types.PredName); !isName || !containsString(params, parameter.Name) {
-				c.report(span, name, name+" is selected by the types of its arguments, so each argument must be a parameter of the function", nil, nil)
-				break
-			}
 		}
 		return call, true
 	})
@@ -523,7 +516,7 @@ func (c *Checker) validateImplementationFacts(implementation *syntax.ImplementDe
 		}
 		defined[fact.Name] = true
 		c.validateIntPredicate(fact.Body, fact.Span)
-		c.validateFactUses(fact.Span, fact.Body, fact.Params)
+		c.validateFactUses(fact.Span, fact.Body)
 	}
 	for _, fact := range declared.Facts {
 		if !defined[fact.Name] {
