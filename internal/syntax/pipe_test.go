@@ -38,6 +38,10 @@ func TestPipeRewritesToACall(t *testing.T) {
 		{"do { a <- b, c } |> f(d)", "call(name(f),do[a<-name(b),name(c)],name(d))"},
 		{"do { a <- b, c } + d", "+(do[a<-name(b),name(c)],name(d))"},
 		{"d == do { a <- b, c }", "==(name(d),do[a<-name(b),name(c)])"},
+		// A match ends in a brace too.
+		{"match x { _ -> 1 } |> f(a)", "call(name(f),match(name(x),_:int(1)),name(a))"},
+		{"match x { _ -> 1 } + 1", "+(match(name(x),_:int(1)),int(1))"},
+		{"1 + match x { _ -> 1 }", "+(int(1),match(name(x),_:int(1)))"},
 	}
 	for _, c := range cases {
 		if got := describeExpr(parseBody(t, "y="+c.source)); got != c.want {

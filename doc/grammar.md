@@ -753,7 +753,7 @@ omission means no declared default.
 ## 5. Expressions
 
 ```
-P30  Expr          ::= Lambda | Let | If | Provide | Match | Block | OpExpr
+P30  Expr          ::= Lambda | Let | If | Provide | Block | OpExpr
 P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
@@ -777,7 +777,7 @@ P37d CmpOp          ::= "==" | "!=" | "<" | "<=" | ">" | ">="
 P37f AddExpr        ::= MulExpr { ("+" | "-" | "++") MulExpr }
 P37g MulExpr        ::= Unary { ("*" | "/" | "%") Unary }
 P38  Unary          ::= "-" NotExpr | Postfix
-P39  Postfix       ::= Atom { Suffix } | DoBlock
+P39  Postfix       ::= Atom { Suffix } | DoBlock | Match
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Arg { "," Arg } [ "," ] ] ")"
 P41a Arg           ::= Expr | "_"
@@ -851,10 +851,12 @@ the first argument of the call on its right, and `x |> f(a, _)` puts it where th
 where `f` is a name or a field access (P37j); a bare name such as `x |> f` is a
 syntax error. The parser rewrites the pipe to a plain call, so it costs nothing.
 
-A do block (P35) ends in a brace, so it is a Postfix (P39) and an operand of `|>` and of
-every binary operator: `do { ... } |> f()` and `do { ... } == x` need no parentheses. It
-takes no suffix, so `do { ... }(x)` needs `(do { ... })(x)`. A match is not an operand:
-`match x { ... } |> f()` is a syntax error until it is parenthesised.
+A do block (P35) and a match (P33) end in a brace, so each is a Postfix (P39) and an
+operand of `|>` and of every binary operator: `do { ... } |> f()`, `do { ... } == x`,
+`match x { ... } |> f()` and `match x { ... } + 1` need no parentheses. Neither takes a
+suffix, so `do { ... }(x)` needs `(do { ... })(x)`. An `if` is not an operand: its
+`else` branch reads to the end of the expression, so `if c then a else b |> f()` is
+`if c then a else (b |> f())`.
 
 A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
 not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a
@@ -902,9 +904,8 @@ P44 includes record literals and semicolon blocks, and otherwise consists of
 leaf tokens plus `Paren`; `do` and `match` are not in it. So a suffix applies to
 a name, a literal, a block, or a parenthesised expression: a `lambda`, a `do`
 block, and a `match` need parentheses before a suffix. `f(match x { ... })` is fine, because P41 takes a whole `Expr`. So is
-`(match x { ... }).y`, and `match x { ... }.y` is not. The same is why a `match`
-cannot be an operand of a binary operator without parentheses, which is the price
-of not having to decide what `1 + match x { ... }` means.
+`(match x { ... }).y`, and `match x { ... }.y` is not. A match is still an
+operand of a binary operator (P39): `1 + match x { ... }` is `1 + (match x { ... })`.
 
 Records are structural values: `{ x: 1, y }` is a plain object and `{}` is the
 empty record. Braces in type position always denote a record type of value kind,

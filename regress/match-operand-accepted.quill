@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: match-operand-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: match-operand
+-- role: must-compile
+-- note: A match ends in a brace, so it is the left operand of the pipe and of a binary operator without parentheses.
+import "quill/prelude"
+
+orZero : Option<int> -> int
+orZero = o -> match o { None -> None, Some { value } -> Some { value: value + 1 } } |> Option.getOrElse(0)
+
+bump : Option<int> -> int
+bump = o -> match o { None -> 0, Some { value } -> value } + 1
