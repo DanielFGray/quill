@@ -1339,7 +1339,7 @@ that the checker knows to hold at a point in the program.
     2. **A call unfolds only when its `requires` holds.** The callee's `requires` must
        be known for the arguments. A predicate can name a call that the program could
        not make, and its body says nothing about that call. Partial operations already
-       demand their conditions (`div` and `rem` require `b != 0`, `Array.at` needs a
+       demand their conditions (int `/` and `%` require `b != 0`, `Array.at` needs a
        proved index), and the decider keeps their results opaque.
     3. **`and` and `or` read left to right.** While the checker unfolds or checks
        descent on the right operand of `and`, it holds the left operand as a fact. On
@@ -2470,10 +2470,9 @@ generalised (`doc/grammar.md`, the value restriction).
 - An operator crosses a module boundary only by name: `import "./vec" { (<>) }`.
 - A function of two parameters may be used infix with backticks: ``a `max` b`` is
   `max(a, b)`, as in Haskell. The default fixity is left-associative at one level, and
-  a fixity declaration may change it: `infixl 7 div`.
+  a fixity declaration may change it: `infixl 7 max`.
 - A bare word is never infix. [`and`, `or` and `not`](#boolean-words) are the only
-  words that act as operators without backticks. Integer division is the core function
-  `div`, written ``a `div` b``.
+  words that act as operators without backticks.
 - [`|>`](#pipe) is syntax, not a declared operator.
 
 The word name gives each operator a name to search for and to call in a pipe. Requiring
@@ -2506,18 +2505,25 @@ payload and a field pattern pun the same way: `PostNotFound { id }` builds
 
 ### Int division and remainder
 
-`div(a, b)` and `rem(a, b)` are core functions that follow JavaScript, because Quill runs there: the
-quotient truncates toward zero (`div(-7, 2)` is `-3`), and the remainder takes the
-dividend's sign (`rem(-7, 2)` is `-1`). Each requires `b != 0`, since a zero
+`a / b` and `a % b` on ints follow JavaScript, because Quill runs there: the
+quotient truncates toward zero (`-7 / 2` is `-3`), and the remainder takes the
+dividend's sign (`-7 % 2` is `-1`). Each demands `b != 0`, since a zero
 divisor gives NaN or Infinity and leaves the [int contract](#numbers-and-conditions).
+The demand comes from the implementation the operator selects: core's `Div<int, int,
+int>` and `Rem<int, int, int>` define their [protocol fact](#protocol-facts)
+(`divisible`, `remainable`) as `y != 0`, so a use at int meets `b != 0` through the same
+path as a call's `requires`. The float implementations define the fact as `true` and
+make no demand, and `/` and `%` at float are JavaScript's. In generic code the fact is
+opaque, so a function over `Div<a, b, c>` writes `requires Div.divisible(x, y)` and its
+callers at int meet `y != 0`.
 The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
 returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may be `-0`. Unary minus
 and `*` at int add the same zero: unary minus is `0 - a` and the product is `a * b + 0`, because
 `-0` comes from `-a` at 0 and from `0 * -n`. `+` and `-` give `-0` only from a `-0` input, so with every other
-source normalised they need no zero. They are named functions, not operators, so the grammar and the operator table
-do not change. Among numeric types, `/` stays float-only; user types may implement
-Div ([operator protocols](#operator-protocols)). Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
-term. Strings compare through the [`Ord` protocol](#ord), not through a separate function.
+source normalised they need no zero. `%` has the precedence and associativity of `*`
+and `/`. User types may implement Div and Rem ([operator protocols](#operator-protocols)).
+The decider treats an int `/` or `%` result as an opaque term. Strings compare through
+the [`Ord` protocol](#ord), not through a separate function.
 
 <a id="ord"></a>
 
@@ -2582,9 +2588,9 @@ Automatic Ord for user types by declaration order remains separate
    ±(2^53 - 1): `(2^53 - 1 + 2) - (2^53 - 1)` folds to 1, not 2, and the proof holds of
    the 1 the program computes. An offset over an int is exact only inside that range,
    as the [exact-offset rule](#refinement-decider) states.
-2. Every operator goes through an operator protocol. Integer ``a `div` b`` and `%`
-   (truncating) work on int, Int32, UInt32 and BigInt. Among numeric types, `/` is for float only;
-   user types may implement Div. `&`, `|`, `^`, `<<`,
+2. Every operator goes through an operator protocol. Int `/` and `%`
+   (truncating) work on int, Int32, UInt32 and BigInt, and on float as JavaScript's `/` and `%`;
+   user types may implement Div and Rem. `&`, `|`, `^`, `<<`,
    `>>` and `>>>` work on Int32, UInt32 and BigInt only, never on plain int.
 3. `BigInt` is proposed as a [core](#prelude) type, because it has literals: a JavaScript bigint, with literals such as `123n` and an
    explicit conversion from int.
@@ -2602,7 +2608,7 @@ Automatic Ord for user types by declaration order remains separate
    between values of a bare type variable, gives the difference graph the facts
    `a <= b` and `b <= a` and merges nothing; `a <= b` and `b <= a` merge a pair only
    when the pair is identity. No int is `-0`, because every int operation that JavaScript could make `-0` is normalised
-   (unary minus, `*`, [division and remainder](#int-division), `Int.max`, `Int.min`, `Int.parse`, a derived `Decode`), and the
+   (unary minus, `*`, [`/` and `%`](#int-division), `Int.max`, `Int.min`, `Int.parse`, a derived `Decode`), and the
    [int contract](#numbers-and-conditions) forbids a foreign result of `-0`. `DataEqual` does observe a zero's sign, which is why
    that matters: a `-0` int would differ from `0` at run time where the decider merged them. So an int `==` is identity and needs no normalisation.
    Source: SMT-LIB keeps `fp.eq` (IEEE equality) apart from `=` (identity); Brain, Tinelli,
@@ -2730,12 +2736,12 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    - Effect, `ok`, `err`, `Exit` and `acquireRelease`;
    - `Unknown` and `JsError`, which the FFI needs; `proof`;
    - `and`, `or` and `not`;
-   - the protocols that syntax calls: Add, Sub, Mul, Div, Neg, Append, Eq, Ord, Monad and
+   - the protocols that syntax calls: Add, Sub, Mul, Div, Rem, Neg, Append, Eq, Ord, Monad and
      the Functor it requires, and the element protocol of [markup](#markup), with their
      implementations for core types, except that the instances of Functor and Monad are
      in the [prelude](#prelude-module), because most of the types they serve (Option and
-     Result) are declared there; `Gather`, whose automatic closed-record evidence
-     types [record `all`](#all-over-records); and `div`.
+     Result) are declared there; and `Gather`, whose automatic closed-record evidence
+     types [record `all`](#all-over-records).
 
    A match on an effect's failures is syntax, not a function.
 2. **Syntax resolves by identity.** `+`, `==`, `do`, a literal and markup resolve to the
@@ -3749,17 +3755,20 @@ release and `-checked` builds.
 
 ### Arithmetic operators are protocols, one for each operator
 
-Core declares Add, Sub, Mul, Div, Neg and Append, following
+Core declares Add, Sub, Mul, Div, Rem, Neg and Append, following
 [Rust's operator traits](https://doc.rust-lang.org/std/ops/index.html).
-Add, Sub, Mul and Div have a method `(a, b) -> out` and a functional dependency
+Add, Sub, Mul, Div and Rem have a method `(a, b) -> out` and a functional dependency
 `| a, b -> out`: the operand types determine the result type. Neg keeps
 `a -> a`, and Append keeps `(a, a) -> a`. A user type implements each operator
 it needs; the checker does not derive these implementations. A missing
-implementation names the protocol and operand types.
+implementation names the protocol and operand types. Div and Rem each declare a
+[protocol fact](#protocol-facts) (`divisible`, `remainable`) that their method
+requires, so an implementation states when its operator is defined, and a use
+meets that demand where the implementation is selected.
 
-Add, Sub, Mul and Neg have int and float implementations. Div has a float
-implementation; `/` has no core int instance, and integer division remains the core function
-`div` ([int division and remainder](#int-division)). Append has string and Array
+Add, Sub, Mul, Div, Rem and Neg have int and float implementations. At int, `/`
+truncates toward zero and `%` takes the dividend's sign, and their facts are `b != 0`
+([int division and remainder](#int-division)); at float the facts are `true`. Append has string and Array
 implementations. At string, `++` emits `a + b`; at Array it copies both operands
 into `[...a, ...b]`, following PureScript's
 [Semigroup](https://pursuit.purescript.org/packages/purescript-prelude/docs/Data.Semigroup).
@@ -3823,7 +3832,7 @@ one `out`:
 implement Mul<int, int, int> { mul = (a, b) -> a * b }
 implement Mul<Vec2, float, Vec2> { mul = (v, s) -> Vec2 { x: v.x * s, y: v.y * s } }
 implement Mul<b -> c, a -> b, a -> c> { mul = (f, g) -> x -> f(g(x)) }
-implement Div<string, string, Array<string>> { div = (s, sep) -> String.split(s, sep) }
+implement Div<string, string, Array<string>> { fact divisible(x, y) = true, div = (s, sep) -> String.split(s, sep) }
 ```
 
 **Why this spelling.** Quill protocols are [record-shaped dictionaries of

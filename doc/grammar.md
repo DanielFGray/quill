@@ -775,7 +775,7 @@ P37h RangeExpr      ::= CmpExpr [ ".." CmpExpr ]
 P37c CmpExpr        ::= AddExpr { CmpOp AddExpr }
 P37d CmpOp          ::= "==" | "!=" | "<" | "<=" | ">" | ">="
 P37f AddExpr        ::= MulExpr { ("+" | "-" | "++") MulExpr }
-P37g MulExpr        ::= Unary { ("*" | "/") Unary }
+P37g MulExpr        ::= Unary { ("*" | "/" | "%") Unary }
 P38  Unary          ::= "-" NotExpr | Postfix
 P39  Postfix       ::= Atom { Suffix } | DoBlock
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
@@ -814,7 +814,7 @@ Expression precedence, tightest first:
 |---|---|---|
 | 1 | suffix: `(...)`, `{...}`, `.f` — P40 | left |
 | 2 | unary `-` — P38 | right |
-| 3 | `*` `/` — P37g | left |
+| 3 | `*` `/` `%` — P37g | left |
 | 4 | `+` `-` `++` — P37f | left |
 | 5 | `==` `!=` `<` `<=` `>` `>=` — P37c | left |
 | 6 | `..` range — P37h | — |
@@ -1214,7 +1214,7 @@ P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 | `err` | no first-class type | a direct call infers the typed failure from its argument |
 | `expect` | no first-class type | `expect(c)` with `c: bool` has type `Effect<{}, ExpectFailed, unit>`; see S25 |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
-| `/` | `(float, float) -> float` | no integer division operator; `div` and `rem` are core functions (design.md#int-division) |
+| `/` `%` | `(int, int) -> int` and `(float, float) -> float` | int demands `b != 0` (design.md#int-division) |
 | `++` | `(string, string) -> string` | |
 | `==` `!=` | `(a, a) -> bool` | structural data equality; Ref cells compare by identity |
 | `<` `<=` `>` `>=` | on `int` and `float` | |

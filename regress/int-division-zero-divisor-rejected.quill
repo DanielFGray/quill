@@ -2,9 +2,10 @@
 -- id: int-division-zero-divisor-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: div requires 0 != 0
+-- diagnostic: / requires 0 != 0
 -- feature: calls
 -- role: must-reject
 -- note: a zero divisor would leave int (NaN or Infinity), so the call needs a proof that the divisor is not zero
-half = n -> div(n, 0)
+half : int -> int
+half = n -> n / 0
 main = ok(half(4))

@@ -131,10 +131,10 @@ Find each task's state with `prog show <id>`.
 ### D14 — String ordering (resolved by ts-0150ba, ts-cbf7e0)
 
 - **Written:** `day > today` on two IsoDates, `Array.sortUnique` over days, and
-  `key.sequence >= " "`. Remainder is now `rem` (design.md#int-division).
+  `key.sequence >= " "`. Remainder is now `%` (design.md#int-division).
 - **Now:** string implements `Ord` by UTF-16 code unit, so `<` / `<=` / `>` / `>=`
   work on strings and emit the plain JavaScript operator (design.md#ord);
-  `div` and `rem` are core functions (design.md#int-division).
+  int `/` and `%` are operators that demand `b != 0` (design.md#int-division).
 
 ### D15 — Annotated binds
 

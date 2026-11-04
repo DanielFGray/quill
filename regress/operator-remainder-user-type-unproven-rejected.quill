@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: operator-remainder-user-type-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: % requires b.value != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#operator-protocols. The operator's demand expands to the selected implementation's fact body, and a use that does not prove it is refused.
+type Clock = Hours { value: int }
+
+implement Rem<Clock, Clock, Clock> {
+  fact remainable(x, y) = y.value != 0,
+  rem = (x, y) -> Hours { value: 0 }
+}
+
+wrap : (Clock, Clock) -> Clock
+wrap = (a, b) -> a % b
+
+main = ok(wrap(Hours { value: 7 }, Hours { value: 5 }))

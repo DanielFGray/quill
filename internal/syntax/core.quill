@@ -27,7 +27,7 @@ import foreign js global {
     contains: (s: string, part: string) -> bool,
     startsWith: (s: string, prefix: string) -> bool,
     -- A count names how much of the string to keep, so a negative one names
-    -- nothing and is refused the way div's zero divisor is
+    -- nothing and is refused the way a zero divisor of `/` is
     -- (design.md#preconditions).
     take: (s: string, n: int) -> string requires n >= 0,
     drop: (s: string, n: int) -> string requires n >= 0,
@@ -62,11 +62,6 @@ import foreign js global {
     isNumeral: string -> bool,
     fromNumeral: (s: string) -> int requires Int.isNumeral(s)
   },
-  -- Division and remainder follow JavaScript (the quotient truncates toward zero and
-  -- the remainder takes the dividend's sign), and a zero divisor is refused because
-  -- it would leave int (design.md#int-division). The emitter inlines both.
-  div : (a: int, b: int) -> int requires b != 0,
-  rem : (a: int, b: int) -> int requires b != 0,
   -- Seq is a lazy range; the compiler lowers its only consumer, fold, to a loop.
   Seq : { fold: (Seq<a>, b, (b, a) -> b) -> b },
   ok : a -> Effect<{}, never, a>,
@@ -144,9 +139,19 @@ protocol Sub<a, b, out> | a, b -> out { sub: (a, b) -> out }
 
 protocol Mul<a, b, out> | a, b -> out { mul: (a, b) -> out }
 
--- `/` is float-only; integer division is the core function `div`
--- (design.md#int-division).
-protocol Div<a, b, out> | a, b -> out { div: (a, b) -> out }
+-- `/` and `%` follow JavaScript at float. At int `/` truncates toward zero and `%`
+-- takes the dividend's sign, and a zero divisor is refused because it would leave
+-- int (design.md#int-division): the int instances define `divisible` and `remainable`
+-- as `y != 0`, and a use at int demands it (design.md#protocol-facts).
+protocol Div<a, b, out> | a, b -> out {
+  fact divisible(x: a, y: b),
+  div: (x: a, y: b) -> out requires divisible(x, y)
+}
+
+protocol Rem<a, b, out> | a, b -> out {
+  fact remainable(x: a, y: b),
+  rem: (x: a, y: b) -> out requires remainable(x, y)
+}
 
 protocol Neg<a> { neg: a -> a }
 
@@ -184,8 +189,26 @@ implement Mul<float, float, float> {
   mul = (left, right) -> left * right
 }
 
+-- The int bodies are placeholders: a use at int emits the JavaScript operator
+-- (`Math.trunc(a / b) + 0` and `a % b + 0`), whose added zero keeps -0 out of int.
+implement Div<int, int, int> {
+  fact divisible(x, y) = y != 0,
+  div = (x, y) -> x / y
+}
+
 implement Div<float, float, float> {
-  div = (left, right) -> left / right
+  fact divisible(x, y) = true,
+  div = (x, y) -> x / y
+}
+
+implement Rem<int, int, int> {
+  fact remainable(x, y) = y != 0,
+  rem = (x, y) -> x % y
+}
+
+implement Rem<float, float, float> {
+  fact remainable(x, y) = true,
+  rem = (x, y) -> x % y
 }
 
 implement Neg<int> {

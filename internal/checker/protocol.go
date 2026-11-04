@@ -702,7 +702,7 @@ func isCoreOperatorPrimitive(key ImplementationKey) bool {
 	if len(constructors) == 0 || constructors[0].Module != coreModule {
 		return false
 	}
-	if key.Protocol == CoreAddDeclarationID || key.Protocol == CoreSubDeclarationID || key.Protocol == CoreMulDeclarationID || key.Protocol == CoreDivDeclarationID {
+	if key.Protocol == CoreAddDeclarationID || key.Protocol == CoreSubDeclarationID || key.Protocol == CoreMulDeclarationID || key.Protocol == CoreDivDeclarationID || key.Protocol == CoreRemDeclarationID {
 		if len(constructors) != 2 || constructors[0] != constructors[1] {
 			return false
 		}
@@ -710,10 +710,8 @@ func isCoreOperatorPrimitive(key ImplementationKey) bool {
 		return false
 	}
 	switch key.Protocol {
-	case CoreAddDeclarationID, CoreSubDeclarationID, CoreMulDeclarationID, CoreNegDeclarationID:
+	case CoreAddDeclarationID, CoreSubDeclarationID, CoreMulDeclarationID, CoreDivDeclarationID, CoreRemDeclarationID, CoreNegDeclarationID:
 		return key.Constructors()[0].Name == "int" || key.Constructors()[0].Name == "float"
-	case CoreDivDeclarationID:
-		return key.Constructors()[0].Name == "float"
 	case CoreAppendDeclarationID:
 		return key.Constructors()[0].Name == "string" || key.Constructors()[0].Name == "Array"
 	}

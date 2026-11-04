@@ -2262,7 +2262,7 @@ func binaryRank(kind Kind) int {
 		return 4
 	case Plus, Minus, Concat:
 		return 5
-	case Star, Slash:
+	case Star, Slash, Percent:
 		return 6
 	}
 	return -1

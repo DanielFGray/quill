@@ -49,7 +49,7 @@ pub import foreign js "./foreign-fixture.mjs" {
 import foreign js "./foreign-fixture.mjs" {
   Math : (int, int) -> int as "add"
 }
-pub mixed : int -> int = n -> Math(n, 3) + div(n, 2)
+pub mixed : int -> int = n -> Math(n, 3) + n / 2
 `)
 	writeFixture(t, filepath.Join(src, "app.quill"), `
 import "bindings/lib.quill" {

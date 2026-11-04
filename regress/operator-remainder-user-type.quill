@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: operator-remainder-user-type
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#operator-protocols. `%` resolves through Rem for a program's own type, and the implementation's fact demands a nonzero modulus where the operator is used.
+type Clock = Hours { value: int }
+
+implement Rem<Clock, Clock, Clock> {
+  fact remainable(x, y) = y.value != 0,
+  rem = (x, y) -> Hours { value: x.value % y.value }
+}
+
+wrap : (Clock, Clock) -> Clock
+wrap = (a, b) -> if b.value != 0 then a % b else a
+
+main = ok(wrap(Hours { value: 7 }, Hours { value: 5 }))

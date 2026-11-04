@@ -95,9 +95,10 @@ type Number = { value: float }
 implement Add<Number, Number, Number> { add = (a, b) -> Number { value: a.value + b.value } }
 implement Sub<Number, Number, Number> { sub = (a, b) -> Number { value: a.value - b.value } }
 implement Mul<Number, Number, Number> { mul = (a, b) -> Number { value: a.value * b.value } }
-implement Div<Number, Number, Number> { div = (a, b) -> Number { value: a.value / b.value } }
+implement Div<Number, Number, Number> { fact divisible(a, b) = true, div = (a, b) -> Number { value: a.value / b.value } }
 implement Neg<Number> { neg = a -> Number { value: -a.value } }
 implement Append<Number> { append = (a, b) -> Number { value: a.value + b.value } }
+calculate : (Add<t, t, t>, Sub<t, t, t>, Mul<t, t, t>, Div<t, t, t>, Neg<t>, Append<t>) => (a: t, b: t) -> { add: t, sub: t, mul: t, div: t, neg: t, append: t } requires Div.divisible(a, b)
 calculate = (a, b) -> { add: a + b, sub: a - b, mul: a * b, div: a / b, neg: -a, append: a ++ b }
 type Out = Result { add: float, sub: float, mul: float, div: float, neg: float, append: float }
 main = let x = calculate(Number { value: 6.0 }, Number { value: 2.0 }) in ok(Result { add: x.add.value, sub: x.sub.value, mul: x.mul.value, div: x.div.value, neg: x.neg.value, append: x.append.value })
@@ -105,6 +106,7 @@ main = let x = calculate(Number { value: 6.0 }, Number { value: 2.0 }) in ok(Res
 		{"all operators and arrays", `
 sub = (a, b) -> a - b
 mul = (a, b) -> a * b
+divide : (float, float) -> float
 divide = (a, b) -> a / b
 negate = a -> -a
 append = (a, b) -> a ++ b

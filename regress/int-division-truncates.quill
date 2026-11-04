@@ -3,5 +3,5 @@
 -- outcome: ACCEPTED
 -- feature: calls
 -- role: must-compile
--- note: div truncates toward zero and rem takes the dividend's sign, as JavaScript does (design.md#int-division)
-main = ok(div(-7, 2) + rem(-7, 2))
+-- note: int `/` truncates toward zero and `%` takes the dividend's sign, as JavaScript does (design.md#int-division)
+main = ok(-7 / 2 + -7 % 2)

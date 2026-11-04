@@ -94,7 +94,7 @@ the source construct, the closest expressible thing, and the cost. Placeholders 
 - **Cost:** Local calculations can be named without expanding them or adding top-level
   helpers. Stateful PRNG still needs state threaded explicitly and remains blocked by D6.
 
-## D11 — No modulo operator (resolved by ts-0150ba: `rem(a, b)` is a core function)
+## D11 — No modulo operator (resolved by ts-0150ba, now the `%` operator)
 
 - **Source:** `tileSeed(address) % rule.oneIn === 0` (`WORLD_LANDMARK_RULE`).
 - **Closest:** `worldwideLandmark` always `false` (`seed.quill`).

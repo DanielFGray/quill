@@ -1,9 +1,7 @@
 -- quill-regress
 -- id: geo-d11-modulo
--- outcome: REJECTED
--- phase: parse
--- diagnostic: P1-P10 lexical token
+-- outcome: ACCEPTED
 -- feature: modulo
--- role: known-defect
--- note: geometry D11 — no modulo operator
-x = 5 % 3
+-- role: must-compile
+-- note: geometry D11 — `%` is the remainder operator (design.md#int-division); a literal nonzero divisor needs no proof
+main = ok(5 % 3)

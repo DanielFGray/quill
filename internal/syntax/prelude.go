@@ -71,7 +71,8 @@ pub protocol Decode<a> { decode: Unknown -> Result<DecodeError, a> }
 pub protocol Encode<a> { encode: a -> Unknown }
 
 implement Div<string, string, Array<string>> {
-  div = (s, separator) -> String.split(s, separator)
+  fact divisible(x, y) = true,
+  div = (x, y) -> String.split(x, y)
 }
 
 implement Mul<b -> c, a -> b, a -> c> {

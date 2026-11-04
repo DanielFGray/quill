@@ -84,6 +84,7 @@ const (
 	FatArrow
 	Star
 	Slash
+	Percent
 	Plus
 	Minus
 	Concat
@@ -145,7 +146,7 @@ var vocabulary = map[string]Kind{
 	"(": LParen, ")": RParen, "{": LBrace, "}": RBrace,
 	"[": LBracket, "]": RBracket, ",": Comma, ";": Semicolon, ".": Dot, "...": Ellipsis, ":": Colon, "|": Pipe,
 	"..": DotDot,
-	"=":  Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash,
+	"=":  Assign, "<-": Bind, "->": Arrow, "=>": FatArrow, "*": Star, "/": Slash, "%": Percent,
 	"+": Plus, "-": Minus, "++": Concat, "==": Equal, "!=": NotEqual,
 	"<": Less, "<=": LessEqual, ">": Greater, ">=": GreaterEqual, "|>": PipeArrow,
 }

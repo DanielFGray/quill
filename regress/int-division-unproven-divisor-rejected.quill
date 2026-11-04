@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: int-division-unproven-divisor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires b != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#int-division. An int `/` whose divisor is a parameter with no proof is refused: the Div implementation at int defines divisible as b != 0.
+quot : (int, int) -> int
+quot = (a, b) -> a / b
+
+main = ok(quot(4, 2))

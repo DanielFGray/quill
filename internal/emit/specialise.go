@@ -381,6 +381,8 @@ func primitiveMethodExpression(method *checker.Select, arguments []checker.Expr)
 		operator = syntax.Minus
 	case "mul":
 		operator = syntax.Star
+	case "rem":
+		operator = syntax.Percent
 	case "div":
 		operator = syntax.Slash
 	case "append":

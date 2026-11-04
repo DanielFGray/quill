@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: int-remainder-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#int-division. An int `%` with a divisor known to be nonzero is accepted, whether the divisor is a literal or narrowed by an if.
+rest : (int, int) -> int
+rest = (a, b) -> if b != 0 then a % b else 0
+
+main = ok(rest(9, 4) + 9 % 4)

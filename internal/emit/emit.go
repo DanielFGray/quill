@@ -2242,12 +2242,6 @@ func (e *emitter) intrinsicCall(intrinsic checker.Intrinsic, call checker.Expr, 
 			}
 			return e.marked(e.use(runtimeName), call) + "(" + values[0] + ")", true
 		}
-	case checker.DivIntrinsic, checker.RemIntrinsic:
-		if len(args) == 2 {
-			left, leftPrec := e.jsLowered(args[0], stmts)
-			right, rightPrec := e.jsLowered(args[1], stmts)
-			return intExpression(intrinsic, e.parenthesizeOperand(left, leftPrec, precMul, false), e.parenthesizeOperand(right, rightPrec, precMul, true)), true
-		}
 	case checker.SyncIntrinsic, checker.TrySyncIntrinsic, checker.PromiseIntrinsic, checker.TryPromiseIntrinsic:
 		if len(args) == 1 {
 			values := e.callArgs(args, stmts)
@@ -2282,11 +2276,12 @@ func entryCall(e *emitter, intrinsic checker.Intrinsic, call checker.Expr, thunk
 	return e.marked(e.use(runtimeName), call) + "(" + thunk + ", " + strconv.FormatBool(typed) + ")"
 }
 
-// intExpression is div or rem as JavaScript computes it. The added 0 turns a
+// intExpression is int `/` or `%` as JavaScript computes it: division truncates
+// toward zero and the remainder takes the dividend's sign. The added 0 turns a
 // negative zero (-1 / 2 truncated, or -2 % 2) into 0, so no int observes a zero's
 // sign (design.md#int-division).
-func intExpression(intrinsic checker.Intrinsic, a, b string) string {
-	if intrinsic == checker.DivIntrinsic {
+func intExpression(op syntax.Kind, a, b string) string {
+	if op == syntax.Slash {
 		return "(Math.trunc(" + a + " / " + b + ") + 0)"
 	}
 	return "(" + a + " % " + b + " + 0)"
@@ -2768,7 +2763,7 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
 		if text, ok := e.ordComparison(n, left, right); ok {
 			return text, precPostfix
 		}
-	case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
+	case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash, syntax.Percent:
 		// The result type does not pick the lowering: an implementation whose
 		// result is int still has to be called, or Box{value:7} + 2 evaluates as
 		// object + 2 (design.md#operator-protocols). The checker attaches no
@@ -2784,6 +2779,9 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
 		if !types.Equal(n.Info().Type, types.String) {
 			return e.operatorDictionaryCall(n, left, right), precPostfix
 		}
+	}
+	if (n.Operator == syntax.Slash || n.Operator == syntax.Percent) && types.Equal(n.Info().Type, types.Int) {
+		return intExpression(n.Operator, e.parenthesizeOperand(left, leftPrec, precMul, false), e.parenthesizeOperand(right, rightPrec, precMul, true)), precPostfix
 	}
 	op, prec, _ := jsBinaryOperator(n.Operator)
 	if e.checkInt && types.Equal(n.Info().Type, types.Int) &&
@@ -2819,6 +2817,8 @@ func operatorMethod(op syntax.Kind) string {
 		return "mul"
 	case syntax.Slash:
 		return "div"
+	case syntax.Percent:
+		return "rem"
 	case syntax.Concat:
 		return "append"
 	}
@@ -2947,6 +2947,8 @@ func jsBinaryOperator(op syntax.Kind) (string, int, bool) {
 		return "*", precMul, true
 	case syntax.Slash:
 		return "/", precMul, true
+	case syntax.Percent:
+		return "%", precMul, true
 	case syntax.Plus, syntax.Concat:
 		return "+", precAdd, true
 	case syntax.Minus:
@@ -3040,8 +3042,6 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 		return "($v) => " + e.use("Fail") + "($v)", precConditional
 	case checker.SyncIntrinsic, checker.TrySyncIntrinsic, checker.PromiseIntrinsic, checker.TryPromiseIntrinsic:
 		return "($t) => " + entryCall(e, n.Intrinsic, n, "$t"), precConditional
-	case checker.DivIntrinsic, checker.RemIntrinsic:
-		return "($a, $b) => " + intExpression(n.Intrinsic, "$a", "$b"), precConditional
 	}
 	if e.locals[n.Text] {
 		return e.applyNameDictionaries(e.localName(n.Text), n.Info().Dictionaries, n.Info().Type)

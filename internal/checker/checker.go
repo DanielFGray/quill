@@ -78,8 +78,6 @@ const (
 	OkIntrinsic
 	ErrIntrinsic
 	ExpectIntrinsic
-	DivIntrinsic
-	RemIntrinsic
 	SyncIntrinsic
 	TrySyncIntrinsic
 	PromiseIntrinsic
@@ -93,8 +91,6 @@ var (
 	coreErr    = DeclarationID{Module: coreModule, Name: "err"}
 	coreProof  = DeclarationID{Module: coreModule, Name: "proof"}
 	coreExpect = DeclarationID{Module: coreModule, Name: "expect"}
-	coreDiv    = DeclarationID{Module: coreModule, Name: "div"}
-	coreRem    = DeclarationID{Module: coreModule, Name: "rem"}
 
 	// The entry forms (design.md#effect-members).
 	coreSync       = DeclarationID{Module: coreModule, Name: "sync"}
@@ -122,6 +118,7 @@ var (
 	CoreSubDeclarationID      = DeclarationID{Module: coreModule, Name: "Sub"}
 	CoreMulDeclarationID      = DeclarationID{Module: coreModule, Name: "Mul"}
 	CoreDivDeclarationID      = DeclarationID{Module: coreModule, Name: "Div"}
+	CoreRemDeclarationID      = DeclarationID{Module: coreModule, Name: "Rem"}
 	CoreNegDeclarationID      = DeclarationID{Module: coreModule, Name: "Neg"}
 	CoreAppendDeclarationID   = DeclarationID{Module: coreModule, Name: "Append"}
 	CoreTrueDeclarationID     = DeclarationID{Module: coreModule, Name: "true"}
@@ -157,6 +154,8 @@ func arithmeticProtocol(op syntax.Kind) DeclarationID {
 		return CoreMulDeclarationID
 	case syntax.Slash:
 		return CoreDivDeclarationID
+	case syntax.Percent:
+		return CoreRemDeclarationID
 	}
 	return DeclarationID{}
 }
@@ -4351,10 +4350,6 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 		return OkIntrinsic
 	case coreErr:
 		return ErrIntrinsic
-	case coreDiv:
-		return DivIntrinsic
-	case coreRem:
-		return RemIntrinsic
 	case coreSync:
 		return SyncIntrinsic
 	case coreTrySync:
@@ -5293,11 +5288,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		r := c.inferRightOperand(n, local)
 		var out types.Type = c.freshType()
 		switch n.Operator {
-		case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash:
+		case syntax.Plus, syntax.Minus, syntax.Star, syntax.Slash, syntax.Percent:
 			lt, rt := c.widenedOperands(l.Info().Type, r.Info().Type)
 			left, right := c.u.Resolve(lt), c.u.Resolve(rt)
 			var predicates []types.Predicate
-			if types.Equal(left, right) && (types.Equal(left, types.Float) || (types.Equal(left, types.Int) && n.Operator != syntax.Slash)) {
+			if types.Equal(left, right) && (types.Equal(left, types.Float) || (types.Equal(left, types.Int) && n.Operator != syntax.Slash && n.Operator != syntax.Percent)) {
 				out = left
 			} else {
 				predicate := types.Predicate{Module: coreModule, Protocol: arithmeticProtocol(n.Operator).Name, Args: []types.Type{left, right, out}}
@@ -5308,7 +5303,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				c.activePredicates = append(c.activePredicates, reduced...)
 				predicates = []types.Predicate{predicate}
 				out = c.u.Resolve(out)
-				c.deferOperatorDemand(n, predicate, local)
+				if failed == nil {
+					c.deferOperatorDemand(n, predicate, local)
+				}
 			}
 			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Concat:

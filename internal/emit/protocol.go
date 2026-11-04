@@ -208,7 +208,7 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 	if len(constructors) == 0 || constructors[0].Module != checker.CoreOrdDeclarationID.Module {
 		return "", false
 	}
-	if key.Protocol == checker.CoreAddDeclarationID || key.Protocol == checker.CoreSubDeclarationID || key.Protocol == checker.CoreMulDeclarationID || key.Protocol == checker.CoreDivDeclarationID {
+	if key.Protocol == checker.CoreAddDeclarationID || key.Protocol == checker.CoreSubDeclarationID || key.Protocol == checker.CoreMulDeclarationID || key.Protocol == checker.CoreDivDeclarationID || key.Protocol == checker.CoreRemDeclarationID {
 		if len(constructors) != 2 || constructors[0] != constructors[1] {
 			return "", false
 		}
@@ -216,12 +216,8 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 		return "", false
 	}
 	switch key.Protocol {
-	case checker.CoreAddDeclarationID, checker.CoreSubDeclarationID, checker.CoreMulDeclarationID, checker.CoreNegDeclarationID:
+	case checker.CoreAddDeclarationID, checker.CoreSubDeclarationID, checker.CoreMulDeclarationID, checker.CoreDivDeclarationID, checker.CoreRemDeclarationID, checker.CoreNegDeclarationID:
 		if key.Constructors()[0].Name != "int" && key.Constructors()[0].Name != "float" {
-			return "", false
-		}
-	case checker.CoreDivDeclarationID:
-		if key.Constructors()[0].Name != "float" {
 			return "", false
 		}
 	}
@@ -236,7 +232,15 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 		}
 		return "({ mul: (a, b) => a * b })", true
 	case checker.CoreDivDeclarationID:
+		if key.Constructors()[0].Name == "int" {
+			return "({ div: (a, b) => Math.trunc(a / b) + 0 })", true
+		}
 		return "({ div: (a, b) => a / b })", true
+	case checker.CoreRemDeclarationID:
+		if key.Constructors()[0].Name == "int" {
+			return "({ rem: (a, b) => a % b + 0 })", true
+		}
+		return "({ rem: (a, b) => a % b })", true
 	case checker.CoreNegDeclarationID:
 		if key.Constructors()[0].Name == "int" {
 			return "({ neg: (a) => 0 - a })", true
@@ -265,7 +269,8 @@ func (e *emitter) operatorDictionary(key checker.ImplementationKey) (string, boo
 		return "", false
 	}
 	// operatorPrimitiveDictionary returned true, so the key names a constructor.
-	// Div is float-only and Append works on string and Array: neither can leave
+	// Div and Rem refuse a zero divisor by precondition, and Append works on string
+	// and Array: none of them can leave
 	// the int contract, and the direct path checks neither.
 	if !e.checkInt || key.Constructors()[0].Name != "int" {
 		return text, true

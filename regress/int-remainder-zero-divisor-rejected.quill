@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: int-remainder-zero-divisor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: % requires 0 != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#int-division. A zero divisor would give NaN and leave int, so int `%` needs a proof that the divisor is not zero.
+rest : int -> int
+rest = n -> n % 0
+
+main = ok(rest(4))

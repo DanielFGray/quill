@@ -180,7 +180,7 @@ daysInMonth = (year, month) ->
   if month == 2 then (if isLeap(year) then 29 else 28)
   else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
 
-isLeap = year -> rem(year, 4) == 0 and (rem(year, 100) != 0 or rem(year, 400) == 0)
+isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 
 -- ---------------------------------------------------------------------------
 -- Tests, ported from effect-smos test/entry.test.ts.

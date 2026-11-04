@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: float-remainder-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#int-division. Float `%` is JavaScript's remainder and makes no demand: a zero divisor gives NaN, which a float may be.
+rest : (float, float) -> float
+rest = (a, b) -> a % b
+
+main = ok(rest(5.5, 0.0) + 5.5 % 2.0)

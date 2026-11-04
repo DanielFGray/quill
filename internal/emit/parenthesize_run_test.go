@@ -78,6 +78,23 @@ scale = (x, y) -> x * y
 			want:  `[true,true,true,-5,-6]`,
 		},
 		{
+			// `/` truncates toward zero and `%` takes the dividend's sign, as JavaScript
+			// does; neither leaves a -0 in an int (design.md#int-division).
+			name: "int division and remainder follow JavaScript and are never -0",
+			source: `import "quill/prelude"
+pub quot : (x: int, y: int) -> int requires y != 0
+quot = (x, y) -> x / y
+pub rest : (x: int, y: int) -> int requires y != 0
+rest = (x, y) -> x % y
+pub half : (x: float, y: float) -> float
+half = (x, y) -> x / y
+pub restFloat : (x: float, y: float) -> float
+restFloat = (x, y) -> x % y
+`,
+			print: "[m.quot(-7, 2), m.rest(-7, 2), m.rest(7, -2), Object.is(m.quot(-1, 2), 0), Object.is(m.rest(-2, 2), 0), m.half(7, 2), m.restFloat(5.5, 2)]",
+			want:  `[-3,-1,1,true,true,3.5,1.5]`,
+		},
+		{
 			name: "int numeral of minus zero is +0",
 			source: `import "quill/prelude"
 pub read : (s: string) -> int

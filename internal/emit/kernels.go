@@ -26,7 +26,7 @@ type coreKernel struct {
 // kernel namespace because every one of its members is a kernel. A method kernel
 // reads as the JavaScript method it is, with the receiver first, and a global kernel
 // names its own target. Every member here is one JavaScript expression, so none of
-// them needs a runtime helper; the added zero on min and max is the one div and rem
+// them needs a runtime helper; the added zero on min and max is the one int `/` and `%`
 // use (design.md#int-division), because Math.max of two negative zeros is a negative
 // zero and no int may be -0.
 //
