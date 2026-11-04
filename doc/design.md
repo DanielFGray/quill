@@ -1606,15 +1606,17 @@ the parameter types select; a fact that selects none stays an atom that only an 
 atom entails, and an unproven demand is an error, never dropped.
 
 **Unification expands facts.** Two function types unify when their preconditions are
-equal after each protocol fact is expanded under the types already known. An unresolved
-fact equals only the same fact applied to the same arguments. A precondition that
-expands to `true` equals no precondition, so a method whose fact is `true` at `float`
-unifies with a function type that has no `requires`. A method value, bound, passed or
-returned, keeps its demand: at a type whose fact is not `true`, the function type does
-not unify with one that has no `requires`. The comparison reads types and does not
-unify. It depends on the order of inference, because it expands only what the types
-say at that moment, so a program fixes the type first (an annotation, or the data
-arguments before the function).
+equal after each protocol fact is expanded under the types known. When a fact in either
+precondition selects no implementation yet, the comparison waits, as a demand does, and
+runs once the module's types are solved, so the result does not depend on the order in
+which inference meets the types. A fact that selects nothing even then equals only the
+same fact applied to the same arguments. A precondition that expands to `true` equals no
+precondition, so a method whose fact is `true` at `float` unifies with a function type
+that has no `requires`. A method value, bound, passed or returned, keeps its demand: at a
+type whose fact is not `true`, the function type does not unify with one that has no
+`requires`. The comparison reads types and does not unify, so a waiting comparison
+binds no variable. A comparison that fails after waiting is reported at the unification
+that began it.
 
 `requires` is the form of a demand, and a binding with no signature has one other source:
 the open [protocol-fact](#protocol-facts) demands of its body, which the checker moves into

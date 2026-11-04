@@ -404,7 +404,7 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 		if err := u.unify(left.Result(), o.Result()); err != nil {
 			return err
 		}
-		return u.unifyPreconditions(u.expandPrecondition(left), u.expandPrecondition(o))
+		return u.comparePreconditions(left, o)
 	case Primitive:
 		o, ok := right.(Primitive)
 		if !ok {
@@ -430,30 +430,80 @@ type pairKey struct {
 	left, right any
 }
 
-// expandPrecondition is a function type's demand with its protocol facts expanded under
-// the types now known.
-func (u *Unifier) expandPrecondition(f Func) *Precondition {
-	if f.precondition == nil || u.expandFacts == nil {
-		return f.precondition
-	}
-	return u.expandFacts(f.precondition, f.Parameters())
+// A deferredPrecondition is a pair of function types whose preconditions could not be
+// compared when the types unified, because a protocol fact in one of them selects no
+// implementation until more types are known.
+type deferredPrecondition struct {
+	left, right Func
+	site        any
 }
 
-// unifyPreconditions unifies the `requires` demands of two function types. A
-// function with a precondition and one without do not unify: the precondition is
-// part of the type, so treating them as one would drop a demand an alias must
-// inherit (design.md#preconditions).
-func (u *Unifier) unifyPreconditions(a, b *Precondition) error {
-	if a == nil && b == nil {
+// A PreconditionMismatch is a deferred comparison that failed. Site is the Unifier's Site
+// when the two function types unified.
+type PreconditionMismatch struct {
+	Site any
+	Err  *MismatchError
+}
+
+// comparePreconditions compares the `requires` demands of two function types that
+// unified. When either demand still holds a fact that selects no implementation, the
+// answer can change as inference goes on, so the pair waits for SettlePreconditions.
+func (u *Unifier) comparePreconditions(left, right Func) error {
+	reason, open := u.preconditionDifference(left, right)
+	if open {
+		n := len(u.deferred)
+		u.deferred = append(u.deferred, deferredPrecondition{left: left, right: right, site: u.Site})
+		u.record(func() { u.deferred = u.deferred[:n] })
 		return nil
 	}
-	if a == nil || b == nil {
-		return u.mismatch("one function has a requires clause and the other does not")
-	}
-	if !equalPrecondition(a, b) {
-		return u.mismatch("requires clauses differ")
+	if reason != "" {
+		return u.mismatch(reason)
 	}
 	return nil
+}
+
+// SettlePreconditions compares the deferred pairs once the enclosing types are solved
+// (design.md#precondition-discharge). A fact that still selects nothing compares as an
+// atom: equal only to the same fact on the same arguments.
+func (u *Unifier) SettlePreconditions() []PreconditionMismatch {
+	deferred := u.deferred
+	u.deferred = nil
+	var failed []PreconditionMismatch
+	for _, d := range deferred {
+		if reason, _ := u.preconditionDifference(d.left, d.right); reason != "" {
+			failed = append(failed, PreconditionMismatch{Site: d.site, Err: &MismatchError{Left: d.left, Right: d.right, Reason: reason}})
+		}
+	}
+	return failed
+}
+
+// preconditionDifference says how the demands of two function types differ, and is empty
+// when they are the same demand. A function with a precondition and one without differ:
+// the precondition is part of the type, so treating them as one would drop a demand an
+// alias must inherit (design.md#preconditions). Each protocol fact expands under the
+// parameter types known now; open reports that a fact stayed unexpanded.
+func (u *Unifier) preconditionDifference(left, right Func) (reason string, open bool) {
+	a, openLeft := u.expandPrecondition(left)
+	b, openRight := u.expandPrecondition(right)
+	open = openLeft || openRight
+	switch {
+	case a == nil && b == nil:
+		return "", open
+	case a == nil || b == nil:
+		return "one function has a requires clause and the other does not", open
+	case !equalPrecondition(a, b):
+		return "requires clauses differ", open
+	}
+	return "", open
+}
+
+// expandPrecondition is a function type's demand with its protocol facts expanded under
+// the types now known.
+func (u *Unifier) expandPrecondition(f Func) (*Precondition, bool) {
+	if f.precondition == nil || u.expandFacts == nil {
+		return f.precondition, false
+	}
+	return u.expandFacts(f.precondition, f.Parameters())
 }
 
 // unifyVar binds a type variable to what it is being unified with.

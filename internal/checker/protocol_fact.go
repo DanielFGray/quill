@@ -324,17 +324,18 @@ func simplifyTrue(pred types.PredicateExpr) types.PredicateExpr {
 
 // expandedPrecondition is the precondition of a function type with every protocol fact
 // the selected implementations define expanded, and nil when nothing is left to demand.
+// open reports that a fact is left whose implementation the types do not select yet.
 // The unifier calls it to compare two function types, so it must not unify.
-func (c *Checker) expandedPrecondition(precondition *types.Precondition, parameterTypes []types.Type) *types.Precondition {
+func (c *Checker) expandedPrecondition(precondition *types.Precondition, parameterTypes []types.Type) (expanded *types.Precondition, open bool) {
 	if precondition == nil || !c.mentionsProtocolFact(precondition.Predicate) {
-		return precondition
+		return precondition, false
 	}
-	expanded, _ := c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, parameterTypes, nil))
-	expanded = simplifyTrue(expanded)
-	if expanded == nil {
-		return nil
+	predicate, _ := c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, parameterTypes, nil))
+	predicate = simplifyTrue(predicate)
+	if predicate == nil {
+		return nil, false
 	}
-	return &types.Precondition{Params: precondition.Params, Predicate: expanded}
+	return &types.Precondition{Params: precondition.Params, Predicate: predicate}, c.mentionsProtocolFact(predicate)
 }
 
 // mapPredCalls rewrites the calls in a predicate from the outside in. rewrite returns the

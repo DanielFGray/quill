@@ -1028,7 +1028,11 @@ func sameLabels(a, b []string) bool {
 // nil precondition equals only nil. Two preconditions are equal when they name
 // the same parameters, in the same order, and their predicates are equal after
 // renaming each parameter of a to the parameter of b at the same position. A
-// name that is not a parameter (such as Array) compares literally.
+// name that is not a parameter (such as Array) compares literally. It reads the
+// demand as written and never expands a protocol fact, so it is finer than the
+// unifier's comparison, which expands facts under the known types: a fact that expands
+// to `true` is Equal to no demand only after expansion. The unifier reaches this
+// function with both sides already expanded.
 func equalPrecondition(a, b *Precondition) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil

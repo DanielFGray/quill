@@ -3,6 +3,8 @@ package checker
 import (
 	"strings"
 	"testing"
+
+	"quill/internal/types"
 )
 
 // factPrelude declares a user protocol with a fact and the two implementations the tests
@@ -180,5 +182,39 @@ value = Quotient.nonzero`,
 			}
 			t.Fatalf("want a diagnostic containing %q, got %v", test.want, diagnostics)
 		})
+	}
+}
+
+// types.Equal compares preconditions as written and cannot see implementations, so it is
+// finer than the unifier: two function types the unifier treats as one demand (a fact that
+// expands to `true` against no demand) are not Equal. The finer answer never accepts
+// what the unifier rejects.
+func TestEqualIsFinerThanUnificationOfExpandedFacts(t *testing.T) {
+	source := factPrelude + `
+guarded : (x: float, y: float) -> float requires Quotient.nonzero(y)
+guarded = (x, y) -> x
+plain : (x: float, y: float) -> float
+plain = (x, y) -> x
+viaGuard : (x: float, y: float) -> float
+viaGuard = guarded
+`
+	program, diagnostics := Check(parseModule(t, "facts.quill", source+"\nmain = ok(())\n"))
+	if len(diagnostics) != 0 {
+		t.Fatalf("the unifier should treat a fact that expands to true as no demand: %v", diagnostics)
+	}
+	var guarded, plain types.Type
+	for _, b := range program.Bindings {
+		switch b.Name {
+		case "guarded":
+			guarded = b.Type
+		case "plain":
+			plain = b.Type
+		}
+	}
+	if guarded == nil || plain == nil {
+		t.Fatal("bindings not found")
+	}
+	if types.Equal(guarded, plain) {
+		t.Fatal("Equal should keep the demand as written")
 	}
 }

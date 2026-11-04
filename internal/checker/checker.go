@@ -735,7 +735,7 @@ func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types
 	c.u.Reported(m)
 }
 func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
-	if err := c.u.Unify(a, b); err != nil {
+	if err := c.unifyAt(unifySite{span: span, name: name}, a, b); err != nil {
 		// A caller may pass types with bound variables in them. The failed
 		// Unify rewound to the bindings of this call, so resolving the pair now
 		// names what they stood for, as a caller that resolved first would.
@@ -748,11 +748,37 @@ func (c *Checker) unify(span syntax.Span, name string, a, b types.Type) bool {
 	return true
 }
 func (c *Checker) unifyRule(span syntax.Span, name, rule string, a, b types.Type) bool {
-	if err := c.u.Unify(a, b); err != nil {
+	if err := c.unifyAt(unifySite{span: span, name: name, rule: rule}, a, b); err != nil {
 		c.reportUnify(span, name, rule+": "+err.Error(), a, b, err)
 		return false
 	}
 	return true
+}
+
+// unifySite is where a unification is reported. A precondition comparison the unifier
+// puts off until the module's types are solved reports at the site it was made from.
+type unifySite struct {
+	span       syntax.Span
+	name, rule string
+}
+
+func (c *Checker) unifyAt(site unifySite, a, b types.Type) error {
+	c.u.Site = site
+	defer func() { c.u.Site = nil }()
+	return c.u.Unify(a, b)
+}
+
+// settlePreconditions reports the function types that unified with preconditions which
+// turned out to differ once the module's types were solved (design.md#precondition-discharge).
+func (c *Checker) settlePreconditions() {
+	for _, failed := range c.u.SettlePreconditions() {
+		site, _ := failed.Site.(unifySite)
+		message := failed.Err.Error()
+		if site.rule != "" {
+			message = site.rule + ": " + message
+		}
+		c.reportUnify(site.span, site.name, message, failed.Err.Left, failed.Err.Right, failed.Err)
+	}
 }
 
 // rewriteMismatch replaces the diagnostic flow reported at index start with
@@ -995,7 +1021,7 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 			return left, true
 		}
 	}
-	if c.u.Unify(left, right) == nil {
+	if c.unifyAt(unifySite{span: span, name: name}, left, right) == nil {
 		return left, true
 	}
 	// Widening rewrites the whole type, so it reads the whole type.
@@ -1024,14 +1050,14 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 	_, aRefined := a.(types.Refined)
 	_, bRefined := b.(types.Refined)
 	if !aVar && !bVar && !aRefined && !bRefined {
-		if c.u.Unify(a, b) == nil {
+		if c.unifyAt(unifySite{span: span, name: name}, a, b) == nil {
 			return c.u.Resolve(a)
 		}
 		// A nested inline refinement meets its base by widening, which is a plain
 		// join and no union (design.md#refined-types-are-nominal).
 		widenedA := c.widenInlineRefinements(c.u.Resolve(a), types.Covariant)
 		widenedB := c.widenInlineRefinements(c.u.Resolve(b), types.Covariant)
-		if c.u.Unify(widenedA, widenedB) == nil {
+		if c.unifyAt(unifySite{span: span, name: name}, widenedA, widenedB) == nil {
 			return c.u.Resolve(widenedA)
 		}
 		if joined, ok := c.joinEffects(span, name, a, b, at); ok {
@@ -3195,6 +3221,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
 	// Every body is inferred and every type is solved, so a call's purity is final.
 	c.dischargeDemands()
+	c.settlePreconditions()
 	if len(c.demands) != 0 {
 		panic("checker: a requires demand was queued after the module's demands were discharged")
 	}

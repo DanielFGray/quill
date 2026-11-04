@@ -1,0 +1,29 @@
+-- quill-regress
+-- id: protocol-fact-method-first-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#preconditions. A method value passed before the data that fixes its type compares its demand once the binding's types are solved.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+h : (f: (x: a, y: a) -> a, x: a, y: a) -> a
+h = (f, x, y) -> f(x, y)
+
+u = h(Quotient.quot, 1.0, 0.0)
+
+main = ok(())

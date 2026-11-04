@@ -43,10 +43,17 @@ type Unifier struct {
 	assumeGap func(path []string, expected Inline, actual Type) bool
 	// expandFacts, once set, rewrites a function type's precondition before two are compared:
 	// it expands the protocol facts whose implementation the parameter types select, and
-	// returns nil for a demand that is then `true`. It reads types and never unifies
-	// (design.md#preconditions).
-	expandFacts func(p *Precondition, parameters []Type) *Precondition
-	kinds       kindSolver
+	// returns nil for a demand that is then `true`. It also reports whether a fact is
+	// still unexpanded because the parameter types select no implementation yet. It reads
+	// types and never unifies (design.md#preconditions).
+	expandFacts func(p *Precondition, parameters []Type) (expanded *Precondition, open bool)
+	// Site names where the checker is unifying, so a precondition comparison put off to
+	// SettlePreconditions reports there. The unifier never reads it.
+	Site any
+	// deferred is the function-type pairs whose preconditions still hold an unexpanded
+	// fact. The trail removes an entry when the unification that added it fails.
+	deferred []deferredPrecondition
+	kinds    kindSolver
 	// supply counts the fresh names handed out. It never rewinds, so a name is
 	// never handed out twice even when a failed unification put one back.
 	supply int
@@ -1314,6 +1321,6 @@ func (u *Unifier) AssumingGaps(gap func(path []string, expected Inline, actual T
 // ExpandPreconditionFacts sets the function that expands a precondition's protocol facts
 // where two function types are compared. The checker supplies it, since only the checker
 // knows the implementations (design.md#preconditions).
-func (u *Unifier) ExpandPreconditionFacts(expand func(p *Precondition, parameters []Type) *Precondition) {
+func (u *Unifier) ExpandPreconditionFacts(expand func(p *Precondition, parameters []Type) (*Precondition, bool)) {
 	u.expandFacts = expand
 }
