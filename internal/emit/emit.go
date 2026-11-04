@@ -667,7 +667,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	}
 	if e.intChecksUsed {
 		e.str(`const $checkInt = (op, a, b) => {
-  const value = op === "unary -" ? -a : op === "+" ? a + b : op === "-" ? a - b : a * b;
+  const value = op === "unary -" ? 0 - a : op === "+" ? a + b : op === "-" ? a - b : a * b + 0;
   if (!Number.isSafeInteger(value)) throw new Error("int " + op + " out of range: " + (op === "unary -" ? String(a) : String(a) + " " + op + " " + String(b)));
   return value;
 };
@@ -2003,9 +2003,16 @@ func (e *emitter) pureLowered(x checker.Expr, stmts *[]string) (string, int) {
 			e.intChecksUsed = true
 			return "$checkInt(\"unary -\", " + operand + ", 0)", precPostfix
 		}
-		// Unary minus at int and float is the plain operator; any other type
-		// calls its Neg dictionary (design.md#operator-protocols).
-		if !types.Equal(n.Info().Type, types.Int) && !types.Equal(n.Info().Type, types.Float) {
+		// Unary minus at int is 0 - a, which is +0 at 0 where -a is -0
+		// (design.md#int-division). At float it is the plain operator; any other
+		// type calls its Neg dictionary (design.md#operator-protocols).
+		if types.Equal(n.Info().Type, types.Int) {
+			if literal, isLiteral := n.Operand.(*checker.Literal); isLiteral && strings.Trim(literal.Value, "0") != "" {
+				return "(-" + operand + ")", precPostfix // a nonzero numeral cannot make -0
+			}
+			return "(0 - " + e.parenthesizeOperand(operand, operandPrec, precAdd, true) + ")", precPostfix
+		}
+		if !types.Equal(n.Info().Type, types.Float) {
 			if len(n.Info().Dictionaries) == 0 {
 				refuse("a checked Neg operator has no selected dictionary")
 			}
@@ -2785,6 +2792,10 @@ func (e *emitter) binary(n *checker.Binary, stmts *[]string) (string, int) {
 		return "$checkInt(" + strconv.Quote(op) + ", " + left + ", " + right + ")", precPostfix
 	}
 	text := e.parenthesizeOperand(left, leftPrec, prec, false) + " " + op + " " + e.parenthesizeOperand(right, rightPrec, prec, true)
+	if n.Operator == syntax.Star && types.Equal(n.Info().Type, types.Int) {
+		// 0 * -n is -0 in JavaScript; the added zero makes it +0 (design.md#int-division).
+		return "(" + text + " + 0)", precPostfix
+	}
 	return text, prec
 }
 

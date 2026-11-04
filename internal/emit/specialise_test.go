@@ -110,7 +110,7 @@ negate = a -> -a
 append = (a, b) -> a ++ b
 type Out = Result { sub: int, mul: float, divided: float, negated: int, joined: string, length: int }
 main = ok(Result { sub: sub(7, 2), mul: mul(1.5, 2.0), divided: divide(7.0, 2.0), negated: negate(3), joined: append("a", "b"), length: Array.length(append([1, 2], [3])) })
-`, map[string]any{"sub": float64(5), "mul": float64(3), "divided": float64(3.5), "negated": float64(-3), "joined": "ab", "length": float64(3)}, []string{"export const sub = (a, b) => a - b;", "export const mul = (a, b) => a * b;", "export const divide = (a, b) => a / b;", "export const negate = (a) => (-a);", "export const append$array = (a, b) => [...a, ...b];", "export const append$string = (a, b) => a + b;"}},
+`, map[string]any{"sub": float64(5), "mul": float64(3), "divided": float64(3.5), "negated": float64(-3), "joined": "ab", "length": float64(3)}, []string{"export const sub = (a, b) => a - b;", "export const mul = (a, b) => a * b;", "export const divide = (a, b) => a / b;", "export const negate = (a) => (0 - a);", "export const append$array = (a, b) => [...a, ...b];", "export const append$string = (a, b) => a + b;"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

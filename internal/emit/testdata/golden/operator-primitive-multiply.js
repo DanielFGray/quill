@@ -2,7 +2,7 @@ import { Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.j
 
 export const product$float = (a, b) => a * b;
 
-export const product$int = (a, b) => a * b;
+export const product$int = (a, b) => (a * b + 0);
 
 export const main = $Succeed({ integer: product$int(2, 3), floating: product$float(1.5, 2.0) });
 

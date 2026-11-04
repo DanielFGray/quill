@@ -631,3 +631,56 @@ func mustJSON(t *testing.T, value any) string {
 	}
 	return string(data)
 }
+
+// TestCheckedRunIntNeverNegativeZero builds a program whose proof rests on an int
+// being identical to 0 when it equals 0, and runs it. JavaScript makes -0 from
+// -x at 0, so an emitter that leaves unary minus bare breaks the proof at run
+// time (design.md#equality-and-identity).
+func TestCheckedRunIntNeverNegativeZero(t *testing.T) {
+	dir := t.TempDir()
+	source := `type Cell = Mk { f: int }
+
+needsSame : (a: Cell, b: Cell) -> bool
+  requires a == b
+needsSame = (a, b) -> a == b
+
+pub flip : (x: int) -> bool
+flip = (x) -> let z = -x in if z == 0 then needsSame(Mk { f: z }, Mk { f: 0 }) else true
+
+pub scale : (x: int) -> bool
+scale = (x) -> let z = x * -1 in if z == 0 then needsSame(Mk { f: z }, Mk { f: 0 }) else true
+
+main = ok(flip(0))
+`
+	entry := filepath.Join(dir, "negzero.quill")
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := build(entry, runtime, out, true, false); err != nil {
+		t.Fatalf("checked build refused: %v", err)
+	}
+	probe := `import { flip, scale } from "./negzero.js";
+const attempt = (run) => { try { return String(run()); } catch (thrown) { return thrown.name + ": " + thrown.message; } };
+console.log(JSON.stringify([attempt(() => flip(0)), attempt(() => scale(0)), attempt(() => flip(3))]));
+`
+	if err := os.WriteFile(filepath.Join(out, "probe.mjs"), []byte(probe), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "probe.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("probe output %q: %v", stdout, err)
+	}
+	want := []string{"true", "true", "true"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("int zero:\ngot  %q\nwant %q", got, want)
+	}
+}

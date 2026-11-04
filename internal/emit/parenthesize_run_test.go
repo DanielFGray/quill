@@ -65,6 +65,28 @@ value = -((-10) + (-10))
 			want:  `20`,
 		},
 		{
+			// An int is never -0 (design.md#equality-and-identity): -x and x * -1
+			// at 0 would be -0 in JavaScript, and DataEqual tells -0 from 0.
+			name: "int negation and product at zero are +0",
+			source: `import "quill/prelude"
+pub neg : (x: int) -> int
+neg = (x) -> -x
+pub scale : (x: int, y: int) -> int
+scale = (x, y) -> x * y
+`,
+			print: "[Object.is(m.neg(0), 0), Object.is(m.scale(0, -1), 0), Object.is(m.scale(-1, 0), 0), m.neg(5), m.scale(3, -2)]",
+			want:  `[true,true,true,-5,-6]`,
+		},
+		{
+			name: "int numeral of minus zero is +0",
+			source: `import "quill/prelude"
+pub read : (s: string) -> int
+read = (s) -> match Int.parse(s) { Some { value: n } -> n, None -> 1 }
+`,
+			print: `[Object.is(m.read("-0"), 0), m.read("-7"), m.read("x")]`,
+			want:  `[true,-7,1]`,
+		},
+		{
 			name: "comparison as the right operand of equality",
 			source: `import "quill/prelude"
 pub value : bool

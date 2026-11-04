@@ -182,7 +182,7 @@ inBranch = c -> if c then let a = 1 in a + 1 else 0
 `)
 	src := Emit(program, absRuntime(t))
 	for _, want := range []string{
-		"export const functionBody = (x) => {\n  const $y0 = x + 1;\n  return $y0 * 2;\n};",
+		"export const functionBody = (x) => {\n  const $y0 = x + 1;\n  return ($y0 * 2 + 0);\n};",
 		"const $first1 = 4;\nconst $second2 = $first1 + 1;\nexport const nestedArg = /* @__PURE__ */ identity($second2);",
 		// Inside a branch the let keeps its own scope: it may not run, so it
 		// cannot hoist above the condition. The IIFE stays in the branch, and
@@ -630,8 +630,8 @@ stringLess = "a" < "b"
 	assertContains(t, src, `export const name = "a" + "b";`)
 	assertContains(t, src, `export const neg = (-5);`)
 	assertContains(t, src, `export const eq = sum === 3;`)
-	assertContains(t, src, `export const nested = 1 + 2 * 3;`)
-	assertContains(t, src, `export const parenthesised = (1 + 2) * 3;`)
+	assertContains(t, src, `export const nested = 1 + (2 * 3 + 0);`)
+	assertContains(t, src, `export const parenthesised = ((1 + 2) * 3 + 0);`)
 	assertContains(t, src, `$DataEqual({ radius: 1.0 }, { radius: 1.0 })`)
 	assertContains(t, src, `export const dataNotEq = !$DataEqual(round, twin);`)
 	assertContains(t, src, `export const scalarNotEq = greeting !== "b";`)

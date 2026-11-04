@@ -296,3 +296,36 @@ console.log(JSON.stringify([
 		t.Errorf("output:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// An int is never -0, and JSON reads "-0" as -0. A payload with no -0 decodes to the
+// array it was given, so the common path copies nothing; a payload with a -0 anywhere
+// decodes to +0 (design.md#equality-and-identity).
+func TestDerivedDecodeReadsIntMinusZeroAsZeroInNode(t *testing.T) {
+	js := emitSource(t, `import "quill/prelude"
+type Cell = { n: int } derive (Decode)
+type Bag = { xs: Array<int> } derive (Decode)
+pub readInts : Unknown -> Result<DecodeError, Bag>
+readInts = u -> Decode.decode(u)
+pub readCell : Unknown -> Result<DecodeError, Cell>
+readCell = u -> Decode.decode(u)
+`)
+	runner := `import * as m from "./program.mjs";
+const clean = { xs: [1, 0, -2] };
+const dirty = JSON.parse('{"xs": [1, -0, 3]}');
+const cell = JSON.parse('{"n": -0}');
+console.log(JSON.stringify([
+  m.readInts(clean).value.xs === clean.xs,
+  Object.is(dirty.xs[1], -0),
+  m.readInts(dirty).value.xs.map((x) => Object.is(x, 0)),
+  m.readInts(dirty).value.xs !== dirty.xs,
+  Object.is(m.readCell(cell).value.n, 0),
+]));
+`
+	out, err := runNodeOn(t, js, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if want := "[true,true,[false,true,false],true,true]\n"; string(out) != want {
+		t.Errorf("decoded output:\n%s\nwant:\n%s", out, want)
+	}
+}

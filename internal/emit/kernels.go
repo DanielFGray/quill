@@ -28,7 +28,7 @@ type coreKernel struct {
 // names its own target. Every member here is one JavaScript expression, so none of
 // them needs a runtime helper; the added zero on min and max is the one div and rem
 // use (design.md#int-division), because Math.max of two negative zeros is a negative
-// zero and no int observes the sign of its zero.
+// zero and no int may be -0.
 //
 // Three entries are not the JavaScript a reader would guess, and each is here for the
 // reason the core states. words cuts at a run of whitespace and reads as none at all
@@ -75,10 +75,10 @@ var coreKernels = map[checker.DeclarationID]map[string]coreKernel{
 		// numeral names; the checker proves isNumeral before the runtime reads it,
 		// as Array.at's bound is proved before the runtime reads the array.
 		"isNumeral":   {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)))", 1},
-		"fromNumeral": {"Number(%[1]s)", 1},
+		"fromNumeral": {"(Number(%[1]s) + 0)", 1},
 		// parse is a prelude member over isNumeral and fromNumeral, merged in when
 		// a file imports the prelude, emitted inline for the same reason as head.
-		"parse": {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) } : { _tag: \"None\" })", 1},
+		"parse": {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) + 0 } : { _tag: \"None\" })", 1},
 	},
 }
 

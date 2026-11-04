@@ -216,7 +216,7 @@ throw in foreign code, an interruption, or a failed run-time check
 the checker trusts something it does not prove:
 
 1. **The int contract.** Every int value and intermediate result is a safe integer
-   ([numbers](#numbers-and-conditions)). A default build does not test this, and
+   and never `-0` ([numbers](#numbers-and-conditions)). A default build does not test this, and
    `-check-int` does.
 2. **Each `assume` is true.** This covers a bodiless fact that its own module assumes, a
    foreign result that its declaration assumes, and a service check atom that a layer
@@ -2441,8 +2441,10 @@ quotient truncates toward zero (`div(-7, 2)` is `-3`), and the remainder takes t
 dividend's sign (`rem(-7, 2)` is `-1`). Each requires `b != 0`, since a zero
 divisor gives NaN or Infinity and leaves the [int contract](#numbers-and-conditions).
 The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
-returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may show a zero's
-sign. They are named functions, not operators, so the grammar and the operator table
+returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may be `-0`. Unary minus
+and `*` at int add the same zero: unary minus is `0 - a` and the product is `a * b + 0`, because
+`-0` comes from `-a` at 0 and from `0 * -n`. `+` and `-` give `-0` only from a `-0` input, so with every other
+source normalised they need no zero. They are named functions, not operators, so the grammar and the operator table
 do not change. Among numeric types, `/` stays float-only; user types may implement
 Div ([operator protocols](#operator-protocols)). Backtick infix (``a `div` b``, ts-d22b6f) is planned. The decider treats a result as an opaque
 term. Strings compare through the [`Ord` protocol](#ord), not through a separate function.
@@ -2476,6 +2478,11 @@ Automatic Ord for user types by declaration order remains separate
    int literals outside this range before JavaScript can round them. It checks
    the written integer exactly, including literals in type predicates.
    Decimal float literals keep their binary64 behavior.
+   An int is never `-0`: JavaScript makes `-0` from unary minus at 0, from `*` with a zero and a negative
+   operand, and from reading `"-0"`, so each of those is normalised where the emitter or the
+   runtime makes an int (unary minus is `0 - a`, `*` adds `0`, `Int.parse` and `Int.fromNumeral` add `0`,
+   a derived `Decode` adds `0`), and a foreign function that returns an int returns it as a value that is not `-0`.
+   The decider relies on this: an int `==` is identity ([equality and identity](#equality-and-identity)).
    The decider assumes the contract: it treats int
    arithmetic as exact and never NaN, with no further proof, so a proof is sound for
    every program that meets the contract. A program that breaks it is outside the
@@ -2524,9 +2531,10 @@ Automatic Ord for user types by declaration order remains separate
    float literal or int on one side. A stated or narrowed `==` between floats, or
    between values of a bare type variable, gives the difference graph the facts
    `a <= b` and `b <= a` and merges nothing; `a <= b` and `b <= a` merge a pair only
-   when the pair is identity. No Quill operation observes the sign of an int zero: there is no
-   int-to-float conversion, [int division and remainder](#int-division) normalise `-0` to `0`, and `String`, `JSON` and array indexing treat `-0` as `0`; a pure foreign
-   function is trusted as a function of the int's value. So an int `==` is identity and needs no normalisation.
+   when the pair is identity. No int is `-0`, because every int operation that JavaScript could make `-0` is normalised
+   (unary minus, `*`, [division and remainder](#int-division), `Int.max`, `Int.min`, `Int.parse`, a derived `Decode`), and the
+   [int contract](#numbers-and-conditions) forbids a foreign result of `-0`. `DataEqual` does observe a zero's sign, which is why
+   that matters: a `-0` int would differ from `0` at run time where the decider merged them. So an int `==` is identity and needs no normalisation.
    Source: SMT-LIB keeps `fp.eq` (IEEE equality) apart from `=` (identity); Brain, Tinelli,
    Ruemmer and Wahl, [An Automatable Formal Semantics for IEEE-754 Floating-Point
    Arithmetic (ARITH 2015)](https://doi.org/10.1109/ARITH.2015.26) and the
@@ -2722,7 +2730,7 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    `String.length(s)` emits `s.length`, `String.trim(s)` emits `s.trim()`, `Int.max(a, b)`
    emits `(Math.max(a, b) + 0)`, and so on: one expression, in place, with no import. The
    `+ 0` is the one [int division and remainder](#int-division) uses, because `Math.max` of
-   two negative zeros is a negative zero and no int observes the sign of its zero.
+   two negative zeros is a negative zero and no int may be `-0`.
    A kernel is a FUNCTION of its declared arguments, so a kernel that is only referenced
    (`sizeOf = String.length`) emits the same call lifted to a function of that arity, which
    is how a kernel reaches `Array.fold` whole. A member of either namespace the emitter

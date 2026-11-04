@@ -231,10 +231,16 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 	case checker.CoreSubDeclarationID:
 		return "({ sub: (a, b) => a - b })", true
 	case checker.CoreMulDeclarationID:
+		if key.Constructors()[0].Name == "int" {
+			return "({ mul: (a, b) => a * b + 0 })", true
+		}
 		return "({ mul: (a, b) => a * b })", true
 	case checker.CoreDivDeclarationID:
 		return "({ div: (a, b) => a / b })", true
 	case checker.CoreNegDeclarationID:
+		if key.Constructors()[0].Name == "int" {
+			return "({ neg: (a) => 0 - a })", true
+		}
 		return "({ neg: (a) => -a })", true
 	case checker.CoreAppendDeclarationID:
 		switch key.Constructors()[0].Name {

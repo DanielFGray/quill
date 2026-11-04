@@ -21,8 +21,13 @@ type decoding struct {
 	// collect is an array expression with a DecodeFailure for each failing path under the
 	// value v, at path. It is empty where check holds.
 	collect func(v, path string) string
-	// identity says build returns v unchanged, so an array of these needs no copy.
+	// identity says build returns v unchanged, so an array of these needs no copy,
+	// except where negZero holds.
 	identity bool
+	// negZero, when set, is a boolean expression: v is an int -0, which build
+	// turns into +0 (an int is never -0). An array of identity elements copies
+	// only when some element satisfies it.
+	negZero func(v string) string
 }
 
 // decoder is the Decode visitor. It writes each shape as a check, a build and a collect.
@@ -44,7 +49,11 @@ type decoder struct {
 func (de decoder) Primitive(t types.Type) decoding {
 	switch {
 	case types.Equal(t, types.Int):
-		return leafDecoding("int", func(v string) string { return "Number.isSafeInteger(" + v + ")" })
+		// JSON reads "-0" as -0, and an int is never -0, so the built value adds a zero.
+		decoded := leafDecoding("int", func(v string) string { return "Number.isSafeInteger(" + v + ")" })
+		decoded.build = func(v string) string { return "(" + v + " + 0)" }
+		decoded.negZero = func(v string) string { return "Object.is(" + v + ", -0)" }
+		return decoded
 	case types.Equal(t, types.Float):
 		return leafDecoding("float", func(v string) string { return "Number.isFinite(" + v + ")" })
 	case types.Equal(t, types.String):
@@ -124,10 +133,13 @@ func (de decoder) Array(element decoding) decoding {
 			return "(Array.isArray(" + v + ") && " + v + ".every((" + item + ") => (" + element.check(item) + ")))"
 		},
 		build: func(v string) string {
-			if element.identity {
+			item := de.fresh("item")
+			if element.identity && element.negZero == nil {
 				return v
 			}
-			item := de.fresh("item")
+			if element.identity {
+				return "(" + v + ".some((" + item + ") => " + element.negZero(item) + ") ? " + v + ".map((" + item + ") => (" + element.build(item) + ")) : " + v + ")"
+			}
 			return v + ".map((" + item + ") => (" + element.build(item) + "))"
 		},
 		collect: func(v, path string) string {
@@ -191,6 +203,7 @@ func (de decoder) Refinement(t types.Type, base decoding) decoding {
 			return "(" + base.check(v) + " ? (" + holds(v, precConditional) + " ? [] : " + failure(path, expected, v) + ") : " + base.collect(v, path) + ")"
 		},
 		identity: base.identity,
+		negZero:  base.negZero,
 	}
 }
 
