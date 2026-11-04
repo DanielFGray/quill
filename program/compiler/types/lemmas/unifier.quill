@@ -1,0 +1,92 @@
+-- Lemmas about the union-find forest in ../pure_unifier.quill. Each one names that
+-- file's own functions (pParent, pRoot, pJoin, pFinish), so a lemma that holds is a
+-- fact about the shipped code. The checker cannot yet prove a function body, so these
+-- lemmas are statements. ../ holds the sources; this file is checked by concatenating
+-- types.quill, pure_unifier.quill and this file. compiler_types_test.go globs
+-- compiler/types/*.quill and does not enter this directory.
+--
+-- The logic has no quantifier: a property of every node is stated for one node `x`.
+-- pRoot stops after `fuel` links, so a root lemma needs the chain to end within `fuel`.
+
+-- Vocabulary used only in statements.
+
+-- The chain from x reaches a node that is its own parent within `fuel` links.
+let rec pRootWithin = (links, x, fuel) ->
+  if pParent(links, x) == x then true
+  else 0 < fuel and pRootWithin(links, pParent(links, x), fuel - 1)
+
+-- The root of a node after root a is linked under root b.
+pRootIfMerged = (r, a, b) -> if r == a then b else r
+
+-- A union adds one link for `a`. Every other node keeps its parent.
+keepsOldLink : (links: PLinks, a: int, b: int, x: int) -> Proof<pParent(pJoin(links, a, b), x) == pParent(links, x)>
+  requires x != a
+keepsOldLink = (links, a, b, x) -> proof
+
+-- The empty forest makes every node a root. pMake starts from it, and pLookup calls
+-- pRoot on the links of a fresh state.
+emptyForestRoot : (x: int, fuel: int) -> Proof<pRoot(PNoLinks, x, fuel) == x>
+emptyForestRoot = (x, fuel) -> proof
+
+let rec pRootIsRoot : (links: PLinks, x: int, fuel: int) -> Proof<pParent(links, pRoot(links, x, fuel)) == pRoot(links, x, fuel)>
+  requires pRootWithin(links, x, fuel)
+  = (links, x, fuel) ->
+  if pParent(links, x) == x then proof
+  else if fuel <= 0 then proof
+  else
+    let rest = pRootIsRoot(links, pParent(links, x), fuel - 1) in
+    proof
+
+mergedParent : (links: PLinks, a: int, b: int) -> Proof<pParent(pJoin(links, a, b), a) == b>
+mergedParent = (links, a, b) -> proof
+
+mergedNotRoot : (links: PLinks, a: int, b: int) -> Proof<pParent(pJoin(links, a, b), a) != a>
+  requires a != b
+mergedNotRoot = (links, a, b) ->
+  let step = mergedParent(links, a, b) in
+  proof
+
+mergedTargetRoot : (links: PLinks, a: int, b: int) -> Proof<pParent(pJoin(links, a, b), b) == b>
+  requires pParent(links, b) == b and a != b
+mergedTargetRoot = (links, a, b) ->
+  let rest = keepsOldLink(links, a, b, b) in
+  proof
+
+findRootAtMerged : (links: PLinks, a: int, b: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), a, fuel + 1) == b>
+  requires pParent(links, a) == a and pParent(links, b) == b and a != b and 0 <= fuel
+findRootAtMerged = (links, a, b, fuel) ->
+  let step = mergedParent(links, a, b) in
+  let moved = mergedNotRoot(links, a, b) in
+  let target = mergedTargetRoot(links, a, b) in
+  proof
+
+let rec rootAfterUnion : (links: PLinks, a: int, b: int, x: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), x, fuel + 1) == pRootIfMerged(pRoot(links, x, fuel), a, b)>
+  requires pRootWithin(links, x, fuel) and pParent(links, a) == a and pParent(links, b) == b and 0 <= fuel
+  = (links, a, b, x, fuel) ->
+  if pParent(links, x) == x then
+    if x == a then
+      if a == b then proof
+      else
+        let merged = findRootAtMerged(links, a, b, fuel) in
+        proof
+    else proof
+  else if fuel <= 0 then proof
+  else if x == a then proof
+  else
+    let keep = keepsOldLink(links, a, b, x) in
+    let rest = rootAfterUnion(links, a, b, pParent(links, x), fuel - 1) in
+    proof
+
+unionKeepsEquiv : (links: PLinks, a: int, b: int, x: int, y: int, fuel: int) -> Proof<pRoot(pJoin(links, a, b), x, fuel + 1) == pRoot(pJoin(links, a, b), y, fuel + 1)>
+  requires pRootWithin(links, x, fuel) and pRootWithin(links, y, fuel) and pRoot(links, x, fuel) == pRoot(links, y, fuel) and pParent(links, a) == a and pParent(links, b) == b and 0 <= fuel
+unionKeepsEquiv = (links, a, b, x, y, fuel) ->
+  let px = rootAfterUnion(links, a, b, x, fuel) in
+  let py = rootAfterUnion(links, a, b, y, fuel) in
+  proof
+
+-- A failed attempt returns the saved state; a successful one returns the attempted state.
+finishFailedKeepsSaved : (saved: PUnifier, attempted: PUnifier, reason: string, path: Array<string>) -> Proof<pFinish(saved, PDone { state: attempted, failure: Mismatch { reason, path } }) == PDone { state: saved, failure: Mismatch { reason, path } }>
+finishFailedKeepsSaved = (saved, attempted, reason, path) -> proof
+
+finishOkKeepsAttempted : (saved: PUnifier, attempted: PUnifier) -> Proof<pFinish(saved, PDone { state: attempted, failure: Ok }) == PDone { state: attempted, failure: Ok }>
+finishOkKeepsAttempted = (saved, attempted) -> proof
