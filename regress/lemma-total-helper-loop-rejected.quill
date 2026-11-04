@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-total-helper-loop-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `usesLoop` reaches `loop`, which does not terminate
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. A function that a lemma's Proof predicate calls is part of the lemma, so it must terminate.
+let rec loop : (n: int) -> int = n -> loop(n) + 1
+usesLoop : (n: int) -> Proof<loop(n) == loop(n)>
+usesLoop = n -> proof

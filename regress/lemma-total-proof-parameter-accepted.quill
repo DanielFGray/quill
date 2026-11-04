@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: lemma-total-proof-parameter-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 5. A parameter that returns a Proof is not a top-level lemma, so a higher-order lemma may call it.
+withLemma : (f: (n: int) -> Proof<n == n>, x: int) -> Proof<x == x>
+withLemma = (f, x) -> let r = f(x) in proof

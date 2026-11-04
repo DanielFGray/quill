@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lemma-total-unreached-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 5. A function that no lemma reaches is checked as before, so it may not terminate.
+let rec spin : (n: int) -> int = n -> spin(n)
+steady : (n: int) -> Proof<n == n>
+steady = n -> proof

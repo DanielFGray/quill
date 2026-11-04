@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-total-foreign-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `trimmed` reaches `viaHost`, which is not pure: it calls the foreign function `trim`
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. A foreign function is rejected although its type is not an Effect, because the checker cannot see its body.
+import foreign js "./foreign-fixture.mjs" {
+  trim : string -> string
+}
+viaHost : (s: string) -> string
+viaHost = s -> trim(s)
+trimmed : (s: string) -> Proof<viaHost(s) == viaHost(s)>
+trimmed = s -> proof

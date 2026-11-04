@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-total-apply-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `claim` is used as a value
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. A lemma passed to another function would be called where no descent check sees it, so it gets its claim for free.
+apply : (f: (x: int) -> Proof<x == x + 1>, y: int) -> Proof<y == y + 1>
+apply = (f, y) -> f(y)
+claim : (x: int) -> Proof<x == x + 1>
+claim = (x) -> let r = apply(claim, x) in proof

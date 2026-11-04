@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-total-service-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `ok1` reaches `readIt`, which is not pure
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. A function that a lemma reaches calls no service, whatever its result type says.
+service reader : { read: unit -> int }
+readIt : (n: int) -> int
+readIt = n -> let ignored = reader.read(()) in n
+ok1 : (n: int) -> Proof<readIt(n) == readIt(n)>
+ok1 = n -> proof

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lemma-total-self-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `bad` does not terminate: the call `bad(x)` does not descend
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. A lemma that calls itself on the same argument would prove its own claim; the call does not descend, so the lemma is rejected.
+let rec bad : (x: int) -> Proof<x == x + 1> = (x) -> let r = bad(x) in proof

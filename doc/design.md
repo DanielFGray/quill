@@ -1099,7 +1099,9 @@ that the checker knows to hold at a point in the program.
    `ok : bool where b -> b => c`, joined with any result fact that the type of c
    declares. `if ok` makes the implied facts known in the then-branch. A false result
    proves nothing. `if e` on a pure predicate makes e known in the then-branch and
-   `not e` known in the else-branch. The right operand of `and` is checked with the left
+   `not e` known in the else-branch; a false `a or b` gives `not a` and `not b`, and a
+   true `a and b` gives `a` and `b`, each as a fact of its own. The right operand of
+   `and` is checked with the left
    known, and the right operand of `or` with the left refuted, because both skip it
    otherwise. In the arm `Cons(h, t)` of `match xs`, the fact
    `xs == Cons(h, t)` is known. The other sources of a fact are in
@@ -1311,7 +1313,19 @@ that the checker knows to hold at a point in the program.
        body that applies a function value keeps that application opaque. Termination
        is needed even if lemma calls stay in the emitted code: unfolding
        `let rec f = n -> f(n) + 1` would give `f(n) == f(n) + 1`, which proves
-       anything.
+       anything. The check starts at each lemma and follows the calls in its body, its
+       `requires` and its Proof predicate, then the same in each top-level function it
+       finds, across modules. It does not follow a function value, a protocol method or a
+       core function: a core function is a kernel, pure unless its type is an Effect. A
+       foreign function is impure even when its type is not an Effect. A group's measure
+       takes the parameter positions in order, structural before falling int at each. A
+       function that no lemma reaches is not checked (`internal/checker/totality.go`). A
+       lemma may appear only as the callee of a direct call: any other reference to its
+       name is rejected, because a lemma passed on is called where no descent check sees it.
+       A non-lemma function that recurses only through a function value, as in
+       `h = (x) -> Array.head(Array.map([x], h))`, is not checked for termination. This
+       is sound only while unfolding keeps a call through a function value opaque, so no
+       equation links `Array.map([x], h)` to `h(x)`; slice 3 must keep that.
     6. **Checked run.** `quill build -checked` keeps each lemma call and asserts its
        claim P after the call returns ([checked run](#checked-run)). A failed
        assertion of an accepted lemma, in a run that meets the

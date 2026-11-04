@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-total-falling-or-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 5. The measure is a falling int: the else branch of `a or b` gives not-a and not-b, so fuel > 0 holds at the call and fuel - 1 >= 0.
+let rec countDown : (stop: int, fuel: int) -> int = (stop, fuel) ->
+  if stop == 0 or fuel <= 0 then stop else countDown(stop, fuel - 1)
+let rec countDownLemma : (stop: int, fuel: int) -> Proof<countDown(stop, fuel) == countDown(stop, fuel)>
+  = (stop, fuel) ->
+  if stop == 0 or fuel <= 0 then proof
+  else let rest = countDownLemma(stop, fuel - 1) in proof

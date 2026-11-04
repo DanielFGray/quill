@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-total-structural-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 5. The measure is structural: the recursive call's argument is a variable that a constructor pattern of a match on the parameter bound.
+type Chain = End | Link { next: Chain }
+let rec depth : (c: Chain) -> int = c -> match c {
+  End -> 0,
+  Link { next } -> 1 + depth(next)
+}
+let rec chainKeepsDepth : (c: Chain) -> Proof<depth(c) == depth(c)>
+  = c -> match c {
+  End -> proof,
+  Link { next } -> let rest = chainKeepsDepth(next) in proof
+}

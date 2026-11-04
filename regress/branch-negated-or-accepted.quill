@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: branch-negated-or-accepted
+-- outcome: ACCEPTED
+-- feature: narrowing
+-- role: must-compile
+-- note: design.md#narrowing. The else branch of `a or b` knows `not a` and `not b`, so fuel > 0 holds there although another variable shares the condition.
+need : (x: int) -> unit requires 1 <= x
+need = x -> ()
+spend : (p: int, q: int, fuel: int) -> unit
+spend = (p, q, fuel) -> if p == q or fuel <= 0 then () else need(fuel)

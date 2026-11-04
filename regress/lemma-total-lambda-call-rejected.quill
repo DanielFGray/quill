@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-total-lambda-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `claim` does not terminate: the call `claim(y)` does not descend
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 5. The walk enters lambda bodies: a lambda that calls the lemma on a non-descending argument is a recursive call.
+hold = (f, y) -> f(y)
+let rec claim : (x: int) -> Proof<x == x + 1> = (x) -> let r = hold((y) -> claim(y), x) in proof

@@ -167,6 +167,8 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 	states := map[string]*moduleState{}
 	reused := map[string]bool{}
 	programs := map[string]*Program{}
+	// registry lets the totality check of one module read the functions of the modules it imports.
+	registry := map[string]*Checker{}
 
 	for _, path := range order {
 		file := byPath[path]
@@ -176,6 +178,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		if cache != nil {
 			if state := cache.modules[path]; state != nil && state.source == file.Source && importsReused(file, path, reused) {
 				states[path], reused[path] = state, true
+				registry[path] = state.checker
 				diagnostics = append(diagnostics, state.diagnostics...)
 				programs[path] = state.programCopy()
 				continue
@@ -183,6 +186,8 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		}
 		c := newConfiguredChecker(path, cfg, settings.core, settings.coreUnions)
 		c.externalImplementations = visibleImplementations(path, byPath, globalImplementations)
+		c.totality.registry = registry
+		registry[path] = c
 		c.protocols = maps.Clone(globalProtocols)
 		var importedRows []types.Type
 		var importRefs []ImportRef

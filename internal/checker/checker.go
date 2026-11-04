@@ -509,6 +509,10 @@ type fact struct {
 	checkText string
 	factPred  types.PredicateExpr
 	argTexts  map[string]string
+	// origin names the top-level function whose result this fact states, or is empty. The
+	// totality check drops a fact whose origin is in the recursive group it checks, so a
+	// lemma's own claim never helps prove that the lemma terminates (design.md#lemmas).
+	origin string
 }
 
 // resultFactCheck is set while the checker holds a function body to its declared
@@ -582,7 +586,9 @@ type Checker struct {
 	// demands holds the `requires` obligations of the calls in the module. They are
 	// discharged once every body is inferred (dischargeDemands), because purity of
 	// a call depends on its solved type, and a type can depend on any binding.
-	demands      []deferredDemand
+	demands []deferredDemand
+	// totality is the state the lemma totality check keeps (totality.go).
+	totality     totalityState
 	branchFacts  []branchFact
 	lambdaBounds map[int]decider.Interval
 	// entry is the kind of entry-form thunk the lambda being inferred sits in, and
@@ -2026,7 +2032,9 @@ func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, chec
 			}
 		}
 	}
+	before := len(c.knownFacts)
 	c.knownFacts = append(c.knownFacts, c.proofFact(inline.Predicate))
+	c.tagOrigin(before, source)
 }
 
 // addReturnedResultFact makes a pure value refinement available after a checked
@@ -2035,7 +2043,26 @@ func (c *Checker) addReturnedResultFact(result types.Type, source syntax.Expr, n
 	if !c.trustedResultCall(source, local) {
 		return false
 	}
-	return c.addKnownReturnedResultFact(result, name, local)
+	before := len(c.knownFacts)
+	added := c.addKnownReturnedResultFact(result, name, local)
+	c.tagOrigin(before, source)
+	return added
+}
+
+// tagOrigin marks the facts from index `from` on as the result of the function that
+// `source` calls.
+func (c *Checker) tagOrigin(from int, source syntax.Expr) {
+	call, ok := source.(*syntax.Call)
+	if !ok {
+		return
+	}
+	callee, ok := call.Function.(*syntax.Name)
+	if !ok {
+		return
+	}
+	for i := from; i < len(c.knownFacts); i++ {
+		c.knownFacts[i].origin = callee.Text
+	}
 }
 
 func (c *Checker) addKnownReturnedResultFact(result types.Type, name string, local map[string]localBinding) bool {
@@ -2065,6 +2092,7 @@ func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local ma
 	if !ok || !c.trustedResultCall(source, local) {
 		return
 	}
+	defer c.tagOrigin(len(c.knownFacts), source)
 	checkedCall, ok := checked.(*Call)
 	if !ok {
 		return
@@ -3014,6 +3042,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	checked := map[int]Binding{}
 	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)
 	program.Order = hazardOrder
+	c.totality.recordGroups(hazardOrder)
 	for _, cycle := range hazardCycles {
 		c.report(declarationSpans[cycle[0]], cycle[0], "S17: eager value cycle: "+strings.Join(cycle, " -> "), nil, nil)
 	}
@@ -3056,6 +3085,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.auditBounded(file, program)
 	c.auditStacksafe(file, program)
 	c.auditHostFields(program)
+	c.auditTotality(program)
 	// Tests come after the production audits, so a test body cannot be the use
 	// that decides a production type the audit should have reported.
 	for _, d := range file.Declarations {
@@ -4713,7 +4743,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	priorFacts := c.branchFacts
 	priorBounds := c.bounds
 	priorKnown := c.knownFacts
-	c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: expression.Condition, value: true})
+	c.branchFacts = withBranchFact(priorFacts, expression.Condition, true)
 	c.bounds = copyBounds(priorBounds)
 	c.narrowBranch(expression.Condition, true, local)
 	c.knownFacts = c.introduceImplication(expression.Condition, local, priorKnown)
@@ -4724,7 +4754,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Then) {
 		c.checkResultFactTail(expression.Then, thenBranch.Info().Type, local)
 	}
-	c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: expression.Condition, value: false})
+	c.branchFacts = withBranchFact(priorFacts, expression.Condition, false)
 	c.bounds = copyBounds(priorBounds)
 	c.narrowBranch(expression.Condition, false, local)
 	c.knownFacts = priorKnown
@@ -4750,7 +4780,7 @@ func (c *Checker) inferRightOperand(n *syntax.Binary, local map[string]localBind
 	}
 	truth := n.Operator == syntax.And
 	priorFacts, priorBounds := c.branchFacts, c.bounds
-	c.branchFacts = append(append([]branchFact(nil), priorFacts...), branchFact{expression: n.Left, value: truth})
+	c.branchFacts = withBranchFact(priorFacts, n.Left, truth)
 	c.bounds = copyBounds(priorBounds)
 	c.narrowBranch(n.Left, truth, local)
 	right := c.infer(n.Right, local, nil)
@@ -4983,7 +5013,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
 		c.improveKnownInstances(c.activePredicates)
-		return &Call{ExprInfo: info(c.applyCallResult(function, n.Arguments, local)), Function: fn, Arguments: args}
+		checked := &Call{ExprInfo: info(c.applyCallResult(function, n.Arguments, local)), Function: fn, Arguments: args}
+		c.recordRecursiveCall(n, checked)
+		return checked
 	case *syntax.Construct:
 		name, ok := n.Constructor.(*syntax.Name)
 		if !ok {
@@ -6028,7 +6060,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		var body Expr
 		priorBranches := c.branchFacts
 		if arm.Guard == nil && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") && types.Equal(c.matchScrutineeType(a), types.Bool) {
-			c.branchFacts = append(append([]branchFact(nil), priorBranches...), branchFact{expression: n.Value, value: arm.Pattern.Name == "true"})
+			c.branchFacts = withBranchFact(priorBranches, n.Value, arm.Pattern.Name == "true")
 			// A true arm on a check binding makes the same facts known as `if v`
 			// (design.md#narrowing): the result fact travels with the binding.
 			if arm.Pattern.Name == "true" {
@@ -6572,4 +6604,23 @@ func (c *Checker) carryHost(joined types.Type, branches ...Expr) types.Type {
 		}
 	}
 	return joined
+}
+
+// withBranchFact returns the facts of a branch after the condition `expression` is known
+// to have the given truth value. Where the condition is `a and b` that holds, or `a or b`
+// that fails, or a `not`, each part is a fact of its own, because the decider takes a
+// compound as one opaque atom (design.md#narrowing).
+func withBranchFact(prior []branchFact, expression syntax.Expr, value bool) []branchFact {
+	facts := append(slices.Clone(prior), branchFact{expression: expression, value: value})
+	switch n := expression.(type) {
+	case *syntax.Unary:
+		if n.Operator == syntax.Not {
+			return withBranchFact(facts, n.Operand, !value)
+		}
+	case *syntax.Binary:
+		if (n.Operator == syntax.And && value) || (n.Operator == syntax.Or && !value) {
+			return withBranchFact(withBranchFact(facts, n.Left, value), n.Right, value)
+		}
+	}
+	return facts
 }
