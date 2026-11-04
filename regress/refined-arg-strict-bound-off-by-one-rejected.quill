@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-arg-strict-bound-off-by-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#precondition-discharge. A strict bound one too wide does not prove the refined argument.
+
+type R0 = int where n -> (n >= 2) and (n <= 3)
+f4 : (p0: int, p1: R0) -> string
+f4 = (p0, p1) -> ""
+f5 : int -> string
+f5 = p0 -> if (0 <= p0) and (p0 < 3) then f4(0, p0 + 2) else ""
+main = ok(f5(1))

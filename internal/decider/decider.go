@@ -60,88 +60,7 @@ const (
 // equates names that bind different values.
 type Bindings map[*syntax.Name]int
 
-const refinementBinderID = -1
-
 const maxSafeInt = 9007199254740991
-
-// Decide folds predicate with the refined type's binder bound to a closed
-// value. Both inputs are syntax.Expr, so the decider never imports the checker.
-func Decide(binder string, predicate, value syntax.Expr) Decision {
-	if record, ok := closedRecord(value); ok {
-		return DecidePredicateEnv(projectRecordBinder(predicate, binder, record), nil, nil)
-	}
-	v, ok := eval(value, "", 0, false)
-	if !ok {
-		// The value is not a closed integer expression, so no decision.
-		return Unknown
-	}
-	return fold(predicate, binder, v)
-}
-
-// DecideEnv decides the predicate for every assignment in env. Arithmetic is
-// evaluated as binary64. Multiplication of two varying intervals is unknown.
-// A closed record literal projects each binder.field in the predicate to that
-// field's term, then decides the result (design.md#predicate-terms).
-func DecideEnv(binder string, predicate, value syntax.Expr, env map[int]Interval, bindings Bindings) Decision {
-	if record, ok := closedRecord(value); ok {
-		return DecidePredicateEnv(projectRecordBinder(predicate, binder, record), env, bindings)
-	}
-	v, ok := intervalValue(value, binder, env, bindings)
-	if !ok {
-		return Unknown
-	}
-	flow := make(map[int]Interval, len(env)+1)
-	for id, bounds := range env {
-		flow[id] = bounds
-	}
-	flow[refinementBinderID] = v.bounds
-	flowBindings := make(Bindings, len(bindings)+1)
-	for name, id := range bindings {
-		flowBindings[name] = id
-	}
-	bindPredicateName(predicate, binder, refinementBinderID, flowBindings)
-	return foldInterval(predicate, "", flow, flowBindings)
-}
-
-// closedRecord is a record literal with no spread base: each field is a term the
-// predicate may read through the binder.
-func closedRecord(value syntax.Expr) (*syntax.RecordExpr, bool) {
-	record, ok := value.(*syntax.RecordExpr)
-	if !ok || record.Base != nil {
-		return nil, false
-	}
-	return record, true
-}
-
-// projectRecordBinder replaces each binder.field in predicate with that field's
-// value from the record. The result is a new tree; the caller's predicate is
-// not mutated.
-func projectRecordBinder(predicate syntax.Expr, binder string, record *syntax.RecordExpr) syntax.Expr {
-	switch n := predicate.(type) {
-	case *syntax.Select:
-		if name, ok := n.Value.(*syntax.Name); ok && name.Text == binder {
-			for _, field := range record.Fields {
-				if field.Name == n.Field {
-					return field.Value
-				}
-			}
-			return n
-		}
-		return &syntax.Select{ExprInfo: n.ExprInfo, Value: projectRecordBinder(n.Value, binder, record), Field: n.Field}
-	case *syntax.Unary:
-		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: projectRecordBinder(n.Operand, binder, record)}
-	case *syntax.Binary:
-		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: projectRecordBinder(n.Left, binder, record), Right: projectRecordBinder(n.Right, binder, record), Identity: n.Identity}
-	case *syntax.Call:
-		arguments := make([]syntax.Expr, len(n.Arguments))
-		for i, argument := range n.Arguments {
-			arguments[i] = projectRecordBinder(argument, binder, record)
-		}
-		return &syntax.Call{ExprInfo: n.ExprInfo, Function: projectRecordBinder(n.Function, binder, record), Arguments: arguments}
-	default:
-		return predicate
-	}
-}
 
 // ClosedValue evaluates a closed numeric expression with emitted JavaScript
 // Number arithmetic. It is used to read closed range endpoints.
@@ -158,27 +77,6 @@ func ExpressionInterval(x syntax.Expr, env map[int]Interval, bindings Bindings) 
 // DecidePredicateEnv decides a predicate over names with known intervals.
 func DecidePredicateEnv(predicate syntax.Expr, env map[int]Interval, bindings Bindings) Decision {
 	return foldInterval(predicate, "", env, bindings)
-}
-
-func bindPredicateName(expression syntax.Expr, name string, id int, bindings Bindings) {
-	switch n := expression.(type) {
-	case *syntax.Name:
-		if n.Text == name {
-			bindings[n] = id
-		}
-	case *syntax.Unary:
-		bindPredicateName(n.Operand, name, id, bindings)
-	case *syntax.Binary:
-		bindPredicateName(n.Left, name, id, bindings)
-		bindPredicateName(n.Right, name, id, bindings)
-	case *syntax.Select:
-		bindPredicateName(n.Value, name, id, bindings)
-	case *syntax.Call:
-		bindPredicateName(n.Function, name, id, bindings)
-		for _, argument := range n.Arguments {
-			bindPredicateName(argument, name, id, bindings)
-		}
-	}
 }
 
 func foldInterval(pred syntax.Expr, binder string, env map[int]Interval, bindings Bindings) Decision {
@@ -506,75 +404,6 @@ func eval(x syntax.Expr, binder string, v float64, bind bool) (float64, bool) {
 		}
 	}
 	return 0, false
-}
-
-// fold evaluates a bool predicate with the binder bound to v. and, or and not
-// combine three-valued; a comparison folds when both sides fold; anything else —
-// a call, a match, an Effect atom — is Unknown.
-func fold(pred syntax.Expr, binder string, v float64) Decision {
-	switch n := pred.(type) {
-	case *syntax.Binary:
-		switch n.Operator {
-		case syntax.And:
-			return and(fold(n.Left, binder, v), fold(n.Right, binder, v))
-		case syntax.Or:
-			return or(fold(n.Left, binder, v), fold(n.Right, binder, v))
-		case syntax.Equal:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a == b })
-		case syntax.NotEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a != b })
-		case syntax.Less:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a < b })
-		case syntax.LessEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a <= b })
-		case syntax.Greater:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a > b })
-		case syntax.GreaterEqual:
-			return compare(n.Left, n.Right, binder, v, func(a, b float64) bool { return a >= b })
-		}
-	case *syntax.Unary:
-		if n.Operator == syntax.Not {
-			return not(fold(n.Operand, binder, v))
-		}
-	}
-	return Unknown
-}
-
-// compare folds one comparison. Either side may be the binder side; the other
-// side must fold closed (a binder comparison is against a constant or a
-// closed expression). A side that reads a name which is not the binder is
-// unknown.
-func compare(l, r syntax.Expr, binder string, v float64, rel func(float64, float64) bool) Decision {
-	lb, lo := side(l, binder, v)
-	rb, ro := side(r, binder, v)
-	if !lo || !ro {
-		return Unknown
-	}
-	if rel(lb, rb) {
-		return True
-	}
-	return False
-}
-
-// side folds one side, binding the binder only if the side reads it.
-func side(x syntax.Expr, binder string, v float64) (float64, bool) {
-	return eval(x, binder, v, readsBinder(x, binder))
-}
-
-// readsBinder reports whether x mentions the binder, so a comparison with the
-// binder on neither side still folds closed.
-func readsBinder(x syntax.Expr, binder string) bool {
-	switch n := x.(type) {
-	case *syntax.Name:
-		return n.Text == binder
-	case *syntax.Literal:
-		return false
-	case *syntax.Unary:
-		return readsBinder(n.Operand, binder)
-	case *syntax.Binary:
-		return readsBinder(n.Left, binder) || readsBinder(n.Right, binder)
-	}
-	return false
 }
 
 func and(a, b Decision) Decision {

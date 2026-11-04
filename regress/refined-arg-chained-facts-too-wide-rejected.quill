@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-arg-chained-facts-too-wide-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#precondition-discharge. A chain whose end bound is too wide does not prove the refined argument.
+
+type R1 = int where n -> n <= 5
+f0 : (p0: R1, p1: int) -> bool
+f0 = (p0, p1) -> false
+f1 : (int, int) -> bool
+f1 = (p0, p1) -> if (p0 <= p1) and (p1 < 7) then f0(p0, 0) else false
+main = ok(f1(1, 2))

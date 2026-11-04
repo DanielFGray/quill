@@ -62,12 +62,11 @@ section are the reliable records.
 Class `completeness-gap`: the generator writes a call that meets a refined parameter or
 a `requires` by the facts of an `if` condition, and the checker rejects it.
 
-- `refined-arg-ignores-strict-bound-seed681`: a refined argument is rejected when the
-  condition bounds it with `<` (ts-44eb4b).
-- `refined-arg-ignores-chained-facts-seed385`: a refined argument is rejected when the
-  bound follows from two conditions through a second variable (ts-861faa).
-- `refined-variable-gives-no-fact-seed569`, `refined-variable-as-refined-arg-seed993`: a
-  comparison that names a variable of refined type gives no fact (ts-1bb131).
+The four inputs of ts-44eb4b, ts-861faa and ts-1bb131 (a refined argument under a strict
+bound, a refined argument under chained facts, a refined variable giving no fact, a
+refined variable passed as a refined argument) moved to
+`testdata/fuzz/FuzzGeneratedProgramsRun/` when the checker began to prove a refined
+argument as it proves a `requires` (design.md#precondition-discharge).
 
 The class `rejected-by-checker` on a refined variable in a record field (ts-d480a1) has
 no input: the generator keeps refined variables out of that position.

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-arg-chained-facts-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#precondition-discharge. A refined argument is proven from facts chained through a second variable.
+
+type R1 = int where n -> n <= 5
+f0 : (p0: R1, p1: int) -> bool
+f0 = (p0, p1) -> false
+f1 : (int, int) -> bool
+f1 = (p0, p1) -> if (p0 <= p1) and (p1 < 0) then f0(p0, 0) else false
+main = ok(f1(1, 2))

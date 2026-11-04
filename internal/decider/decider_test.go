@@ -55,8 +55,8 @@ func TestDecide(t *testing.T) {
 		{"arithmetic out of range", "70000 - 100000", False},
 	}
 	for _, test := range tests {
-		if got := Decide("p", port, val(t, test.value)); got != test.want {
-			t.Errorf("%s: Decide(%s) = %v, want %v", test.what, test.value, got, test.want)
+		if got := decideClosed("p", port, val(t, test.value)); got != test.want {
+			t.Errorf("%s: decideClosed(%s) = %v, want %v", test.what, test.value, got, test.want)
 		}
 	}
 }
@@ -69,13 +69,13 @@ func TestDecideRecordLiteral(t *testing.T) {
 		t.Fatalf("parse: %v", diagnostics)
 	}
 	predicate := file.Declarations[0].(*syntax.RefinedDecl).Predicate
-	if got := Decide("r", predicate, val(t, "{ start: 1, end: 2 }")); got != True {
+	if got := decideClosed("r", predicate, val(t, "{ start: 1, end: 2 }")); got != True {
 		t.Errorf("valid range: got %v, want True", got)
 	}
-	if got := Decide("r", predicate, val(t, "{ start: 2, end: 1 }")); got != False {
+	if got := decideClosed("r", predicate, val(t, "{ start: 2, end: 1 }")); got != False {
 		t.Errorf("inverted range: got %v, want False", got)
 	}
-	if got := Decide("r", predicate, val(t, "{ start: n, end: 2 }")); got != Unknown {
+	if got := decideClosed("r", predicate, val(t, "{ start: n, end: 2 }")); got != Unknown {
 		t.Errorf("open field: got %v, want Unknown", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestDecideUnknown(t *testing.T) {
 		{"or with an unknown side stays unknown", "p > n or p < 0", "80"},
 	}
 	for _, test := range tests {
-		if got := Decide("p", pred(t, test.pred), val(t, test.value)); got != Unknown {
+		if got := decideClosed("p", pred(t, test.pred), val(t, test.value)); got != Unknown {
 			t.Errorf("%s: got %v, want Unknown", test.what, got)
 		}
 	}
@@ -102,16 +102,16 @@ func TestDecideUnknown(t *testing.T) {
 // A predicate of a single comparison against a literal folds both to true and
 // to false, with the binder on either side.
 func TestComparisonSides(t *testing.T) {
-	if got := Decide("p", pred(t, "0 <= p"), val(t, "3")); got != True {
+	if got := decideClosed("p", pred(t, "0 <= p"), val(t, "3")); got != True {
 		t.Errorf("0 <= 3: got %v, want True", got)
 	}
-	if got := Decide("p", pred(t, "0 <= p"), val(t, "-3")); got != False {
+	if got := decideClosed("p", pred(t, "0 <= p"), val(t, "-3")); got != False {
 		t.Errorf("0 <= -3: got %v, want False", got)
 	}
-	if got := Decide("p", pred(t, "p != 0"), val(t, "0")); got != False {
+	if got := decideClosed("p", pred(t, "p != 0"), val(t, "0")); got != False {
 		t.Errorf("0 != 0: got %v, want False", got)
 	}
-	if got := Decide("p", pred(t, "not (p < 0)"), val(t, "5")); got != True {
+	if got := decideClosed("p", pred(t, "not (p < 0)"), val(t, "5")); got != True {
 		t.Errorf("not (5 < 0): got %v, want True", got)
 	}
 }
@@ -147,13 +147,13 @@ func TestDecideBinary64(t *testing.T) {
 		{"negation does not round", "p == -9007199254740992", "-(9007199254740991)", False},
 	}
 	for _, test := range tests {
-		if got := Decide("p", pred(t, test.pred), val(t, test.value)); got != test.want {
-			t.Errorf("%s: Decide(%s) = %v, want %v", test.what, test.value, got, test.want)
+		if got := decideClosed("p", pred(t, test.pred), val(t, test.value)); got != test.want {
+			t.Errorf("%s: decideClosed(%s) = %v, want %v", test.what, test.value, got, test.want)
 		}
 	}
 }
 
-func TestDecideEnvIntervals(t *testing.T) {
+func TestDecideValueIntervals(t *testing.T) {
 	p := pred(t, "p >= 0 and p < 10")
 	value := val(t, "x")
 	bindings := Bindings{}
@@ -168,25 +168,25 @@ func TestDecideEnvIntervals(t *testing.T) {
 		{"overlaps boundary", Interval{Lo: 9, Hi: 11}, Unknown},
 	}
 	for _, test := range tests {
-		got := DecideEnv("p", p, value, map[int]Interval{1: test.interval}, bindings)
+		got := decideValue("p", p, value, map[int]Interval{1: test.interval}, bindings)
 		if got != test.want {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
 	}
 	plus := val(t, "x + 1")
 	setName(t, plus, "x", bindings, 1)
-	if got := DecideEnv("p", pred(t, "p < 10"), plus, map[int]Interval{1: {Lo: 0, Hi: 8}}, bindings); got != True {
+	if got := decideValue("p", pred(t, "p < 10"), plus, map[int]Interval{1: {Lo: 0, Hi: 8}}, bindings); got != True {
 		t.Errorf("arithmetic over a bounded name: got %v, want True", got)
 	}
 	product := val(t, "x * y")
 	setName(t, product, "x", bindings, 1)
 	setName(t, product, "y", bindings, 2)
-	if got := DecideEnv("p", pred(t, "p < 100"), product, map[int]Interval{1: {Lo: 1, Hi: 2}, 2: {Lo: 3, Hi: 4}}, bindings); got != Unknown {
+	if got := decideValue("p", pred(t, "p < 100"), product, map[int]Interval{1: {Lo: 1, Hi: 2}, 2: {Lo: 3, Hi: 4}}, bindings); got != Unknown {
 		t.Errorf("nonlinear interval multiplication: got %v, want Unknown", got)
 	}
 	double := val(t, "x * 2")
 	setName(t, double, "x", bindings, 1)
-	if got := DecideEnv("p", pred(t, "p < 100"), double, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != True {
+	if got := decideValue("p", pred(t, "p < 100"), double, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != True {
 		t.Errorf("closed-side multiplication: got %v, want True", got)
 	}
 }
@@ -196,14 +196,14 @@ func TestIntervalArithmeticDropsUnsafeEdges(t *testing.T) {
 	demand := pred(t, "9007199254740992 < j")
 	bindings := Bindings{}
 	setName(t, value, "i", bindings, 1)
-	if got := DecideEnv("j", demand, value, map[int]Interval{1: {Lo: 1, Hi: math.Inf(1)}}, bindings); got != Unknown {
+	if got := decideValue("j", demand, value, map[int]Interval{1: {Lo: 1, Hi: math.Inf(1)}}, bindings); got != Unknown {
 		t.Fatalf("unsafe interval addition: got %v, want Unknown", got)
 	}
 
 	product := val(t, "i * 9007199254740991")
 	productDemand := pred(t, "j > 0")
 	setName(t, product, "i", bindings, 1)
-	if got := DecideEnv("j", productDemand, product, map[int]Interval{1: {Lo: -2, Hi: 3}}, bindings); got != Unknown {
+	if got := decideValue("j", productDemand, product, map[int]Interval{1: {Lo: -2, Hi: 3}}, bindings); got != Unknown {
 		t.Fatalf("product past the safe integer range: got %v, want Unknown", got)
 	}
 
@@ -217,7 +217,7 @@ func TestIntervalArithmeticDropsUnsafeEdges(t *testing.T) {
 	} {
 		value := val(t, tc.expr)
 		setName(t, value, "i", bindings, 1)
-		if got := DecideEnv("j", pred(t, "j >= -4 and j <= 8"), value, map[int]Interval{1: {Lo: 0, Hi: 3}}, bindings); got != tc.want {
+		if got := decideValue("j", pred(t, "j >= -4 and j <= 8"), value, map[int]Interval{1: {Lo: 0, Hi: 3}}, bindings); got != tc.want {
 			t.Errorf("in-range %s: got %v, want %v", tc.expr, got, tc.want)
 		}
 	}
@@ -231,7 +231,7 @@ func TestIntervalProductWithInfiniteEdgeProvesNothingFalse(t *testing.T) {
 	setName(t, value, "i", bindings, 1)
 	setName(t, value, "k", bindings, 2)
 	env := map[int]Interval{1: {Lo: 0, Hi: 0}, 2: {Lo: 5, Hi: math.Inf(1)}}
-	if got := DecideEnv("j", pred(t, "j > 0"), value, env, bindings); got == True {
+	if got := decideValue("j", pred(t, "j > 0"), value, env, bindings); got == True {
 		t.Errorf("[0,0] * [5,+Inf): got True, want it not proved")
 	}
 }
@@ -240,7 +240,7 @@ func TestDivisionByZeroDoesNotProveBounds(t *testing.T) {
 	value := val(t, "i / 0")
 	bindings := Bindings{}
 	setName(t, value, "i", bindings, 1)
-	if got := DecideEnv("p", pred(t, "p > 0"), value, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != Unknown {
+	if got := decideValue("p", pred(t, "p > 0"), value, map[int]Interval{1: {Lo: 1, Hi: 3}}, bindings); got != Unknown {
 		t.Errorf("i / 0: got %v, want Unknown", got)
 	}
 }
@@ -559,4 +559,45 @@ func TestZeroSumOffsetNeedsIntBase(t *testing.T) {
 	if !Entails(demand, facts, nil, allInt) {
 		t.Error("for an int the facts are contradictory by the int contract and prove any goal")
 	}
+}
+
+// decideClosed decides predicate with the binder replaced by a closed value.
+func decideClosed(binder string, predicate, value syntax.Expr) Decision {
+	return decideValue(binder, predicate, value, nil, nil)
+}
+
+// decideValue decides predicate with each use of the binder replaced by value, over the
+// intervals env holds for the names value reads.
+func decideValue(binder string, predicate, value syntax.Expr, env map[int]Interval, bindings Bindings) Decision {
+	return DecidePredicateEnv(replaceBinder(predicate, binder, value), env, bindings)
+}
+
+func replaceBinder(x syntax.Expr, binder string, value syntax.Expr) syntax.Expr {
+	switch n := x.(type) {
+	case *syntax.Name:
+		if n.Text == binder {
+			return value
+		}
+	case *syntax.Unary:
+		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: replaceBinder(n.Operand, binder, value)}
+	case *syntax.Binary:
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: replaceBinder(n.Left, binder, value), Right: replaceBinder(n.Right, binder, value), Identity: n.Identity}
+	case *syntax.Select:
+		inner := replaceBinder(n.Value, binder, value)
+		if record, ok := inner.(*syntax.RecordExpr); ok {
+			for _, field := range record.Fields {
+				if field.Name == n.Field {
+					return field.Value
+				}
+			}
+		}
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: inner, Field: n.Field}
+	case *syntax.Call:
+		arguments := make([]syntax.Expr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			arguments[i] = replaceBinder(argument, binder, value)
+		}
+		return &syntax.Call{ExprInfo: n.ExprInfo, Function: replaceBinder(n.Function, binder, value), Arguments: arguments}
+	}
+	return x
 }

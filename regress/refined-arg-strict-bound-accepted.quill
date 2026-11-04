@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-arg-strict-bound-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#precondition-discharge. A refined argument is proven from a strict bound in the condition, as a requires is.
+
+type R0 = int where n -> (n >= 2) and (n <= 3)
+f4 : (p0: int, p1: R0) -> string
+f4 = (p0, p1) -> ""
+f5 : int -> string
+f5 = p0 -> if (0 <= p0) and (p0 < 2) then f4(0, p0 + 2) else ""
+main = ok(f5(1))

@@ -1625,6 +1625,14 @@ demand, each [protocol fact](#protocol-facts) in it expands under the implementa
 the parameter types select; a fact that selects none stays an atom that only an equal
 atom entails, and an unproven demand is an error, never dropped.
 
+**A refined argument is the same demand.** The predicate of a refined type, with its
+binder replaced by the argument, is a demand on that argument. `refinementHolds` proves it
+with `demandHolds`, the function that proves each conjunct of a `requires`: the same known
+facts (branch conditions, strict bounds, facts chained through a second variable) and the
+same decider. There is no weaker check for a refined argument. A parameter of refined type
+also adds its predicate to the known facts of the body, as a `requires` does, so a
+comparison that names it gives facts like one that names an `int`.
+
 **Unification expands facts.** Two function types unify when their preconditions are
 equal after each protocol fact is expanded under the types known. When a fact in either
 precondition selects no implementation yet, the comparison waits, as a demand does, and

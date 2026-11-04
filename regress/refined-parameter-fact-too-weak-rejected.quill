@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-parameter-fact-too-weak-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: f3 requires
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#precondition-discharge. The predicate of a refined parameter proves only what it states.
+
+type R0 = int where n -> n < 2
+f3 : (p0: int, p1: int) -> int requires p0 <= p1 - 1
+f3 = (p0, p1) -> 0
+f4 : (p0: int, p1: R0) -> int
+f4 = (p0, p1) -> if p0 <= p1 then f3(p0, p1) else 0
+main = ok(f4(1, 0))

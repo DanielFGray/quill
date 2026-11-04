@@ -840,10 +840,10 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
 			return true
 		}
-		// The decider (design.md#refinement-decider) proves the predicate for
-		// closed values and values with known intervals. A refined value of a
-		// different name also needs this proof before it enters the expected type.
-		if c.deciderProves(r.Name, value) {
+		// The predicate is a demand on the value, proven as a `requires` is
+		// (design.md#precondition-discharge). A refined value of a different name
+		// also needs this proof before it enters the expected type.
+		if c.refinementHolds(r.Name, value) {
 			if _, isRefined := actual.(types.Refined); isRefined {
 				return true
 			}
@@ -1274,18 +1274,6 @@ func (c *Checker) refinementMessage(r types.Refined, actual types.Type, value sy
 	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
 }
 
-// deciderProves asks the decider whether a refined type's predicate holds of a
-// closed value at a flow point (design.md#refinement-decider). The value is the
-// expression at the flow site, and the predicate is the declaration's own, so
-// an unknown answer is exactly the existing rejection.
-func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
-	info, ok := c.refinements[name]
-	if !ok {
-		return false
-	}
-	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds, c.bindings) == decider.True
-}
-
 // demandSite is where a `requires` demand applies: the span a diagnostic points at, the
 // callee's name, the arguments the demand's parameter names stand for, and what selects
 // a protocol fact's implementation (the callee's parameter types and constraints). A call
@@ -1700,6 +1688,15 @@ func (c *Checker) bindingKindOf(id int) bindingKind {
 
 func (c *Checker) typeKind(t types.Type) bindingKind {
 	resolved := c.u.Resolve(t)
+	// A refined int is an int at run time (design.md#refined-types-are-nominal), so
+	// the decider reads arithmetic and comparisons over it as it reads them over an int.
+	for {
+		refined, ok := resolved.(types.Refined)
+		if !ok {
+			break
+		}
+		resolved = c.u.Resolve(refined.Base)
+	}
 	if types.Equal(resolved, types.Int) {
 		return kindInt | kindNoFloat
 	}
@@ -4611,6 +4608,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	// A function's own `requires` is a fact inside its body: the caller
 	// guaranteed it, so the body may rely on it (design.md#preconditions).
 	savedKnown := c.knownFacts
+	c.knownFacts = append(append([]fact(nil), c.knownFacts...), c.refinedParameterFacts(names, parameterTypes, child)...)
 	var requires types.PredicateExpr
 	if function, ok := c.u.Resolve(expected).(types.Func); ok {
 		if precondition := function.Precondition(); precondition != nil {

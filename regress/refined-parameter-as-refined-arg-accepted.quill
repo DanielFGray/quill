@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-parameter-as-refined-arg-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#precondition-discharge. A refined parameter passed on as an argument of a looser refined type is proven from its predicate.
+
+type R0 = int where n -> n < 2
+type R2 = int where n -> n <= 5
+f : R2 -> int
+f = p -> 0
+g : R0 -> int
+g = p -> f(p)
+main = ok(g(1))

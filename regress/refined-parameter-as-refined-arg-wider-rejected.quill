@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-parameter-as-refined-arg-wider-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#precondition-discharge. A refined parameter passed on to a tighter refined type is refused.
+
+type R0 = int where n -> n < 2
+type R2 = int where n -> n <= 5
+f : R0 -> int
+f = p -> 0
+g : R2 -> int
+g = p -> f(p)
+main = ok(g(1))
