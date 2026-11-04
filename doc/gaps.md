@@ -8,17 +8,50 @@ with at least one nonzero count has a line, and a kind at zero is left out.
 
 - assume: each `assume` declaration, foreign `assume` member and `assume(value, P)` expression.
 - opaque-application: each application of a function value in a function a lemma reaches. The totality check does not follow one.
+- foreign-trust: each host function a module declares in an `import foreign` block without `assume`. The checker takes the purity of a call to it from the declared type alone.
 - checked-refused: each demand or result guard that `quill build -checked` cannot test.
 
 A change to a count fails the gate until the ledger records it.
 
+program/catalog/catalog.quill foreign-trust=9
+program/config-fallback/today.quill foreign-trust=1
+program/file_fanout/fanout.quill foreign-trust=1
 regress/assume-expression-owner-accepted.quill assume=1
 regress/assume-foreign-owned-accepted.quill assume=2
 regress/assume-layer-accepted.quill assume=1 checked-refused=1
+regress/emit-foreign-members.quill foreign-trust=11
 regress/fact-atom-call-demand-established-accepted.quill checked-refused=1
 regress/fact-compose-chain.quill checked-refused=1
 regress/fact-proof-chain.quill checked-refused=1
+regress/foreign-binding-let-argument.quill foreign-trust=1
+regress/foreign-call-as-name.quill foreign-trust=1
+regress/foreign-call-default.quill foreign-trust=1
+regress/foreign-call-global-path.quill foreign-trust=2
+regress/foreign-call-method.quill foreign-trust=3
+regress/foreign-call-value.quill foreign-trust=1
+regress/foreign-declared-pure-trusted-accepted.quill foreign-trust=1
+regress/foreign-effect-adopted-promise.quill foreign-trust=2
+regress/foreign-effect-defect.quill foreign-trust=1
+regress/foreign-effect-typed-error.quill foreign-trust=1
+regress/foreign-global-members.quill foreign-trust=1
+regress/foreign-js-error-handled.quill foreign-trust=1
+regress/foreign-js-string-name.quill foreign-trust=1
+regress/foreign-library-members.quill foreign-trust=5
+regress/foreign-option-from-null.quill foreign-trust=1
+regress/foreign-promise-defect.quill foreign-trust=1
+regress/foreign-proof-named-controls.quill foreign-trust=2
+regress/foreign-proof-named-generic-growing-recursion-controls.quill foreign-trust=1
+regress/foreign-proof-named-generic-recursive-controls.quill foreign-trust=1
+regress/foreign-pub-export-lib.quill foreign-trust=5
+regress/foreign-pub-import.quill foreign-trust=5
+regress/foreign-read-property.quill foreign-trust=3
+regress/foreign-result-effect-callback-controls.quill foreign-trust=1
+regress/foreign-result-function-value-accepted.quill foreign-trust=1
+regress/foreign-run-form-callback.quill foreign-trust=1
+regress/foreign-value-no-parameters.quill foreign-trust=1
 regress/lemma-call-atom-selected-accepted.quill checked-refused=1
 regress/lemma-proof-lambda-branch.quill opaque-application=1
 regress/lemma-total-proof-parameter-accepted.quill opaque-application=1
 regress/precondition-generic-callee-pure-argument-accepted.quill checked-refused=2
+regress/stacksafe-callback-array-accepted.quill foreign-trust=2
+regress/stacksafe-sdk-callback.quill foreign-trust=2

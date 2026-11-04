@@ -10,6 +10,9 @@ type Gaps struct {
 	// OpaqueApplication counts the applications of a function value in the functions a
 	// lemma reaches. The totality check does not follow one.
 	OpaqueApplication int
+	// ForeignTrust counts the host functions a program declares without `assume`. The
+	// checker takes a call's purity from the declared type alone.
+	ForeignTrust int
 	// CheckedRefused counts the demands and result guards a checked build cannot test.
 	CheckedRefused int
 }

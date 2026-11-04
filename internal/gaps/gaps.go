@@ -33,6 +33,7 @@ type kind struct {
 var kinds = []kind{
 	{"assume", func(g inspect.Gaps) int { return g.Assume }, func(g *inspect.Gaps, n int) { g.Assume = n }},
 	{"opaque-application", func(g inspect.Gaps) int { return g.OpaqueApplication }, func(g *inspect.Gaps, n int) { g.OpaqueApplication = n }},
+	{"foreign-trust", func(g inspect.Gaps) int { return g.ForeignTrust }, func(g *inspect.Gaps, n int) { g.ForeignTrust = n }},
 	{"checked-refused", func(g inspect.Gaps) int { return g.CheckedRefused }, func(g *inspect.Gaps, n int) { g.CheckedRefused = n }},
 }
 
@@ -96,6 +97,7 @@ with at least one nonzero count has a line, and a kind at zero is left out.
 
 - assume: each ` + "`assume`" + ` declaration, foreign ` + "`assume`" + ` member and ` + "`assume(value, P)`" + ` expression.
 - opaque-application: each application of a function value in a function a lemma reaches. The totality check does not follow one.
+- foreign-trust: each host function a module declares in an ` + "`import foreign`" + ` block without ` + "`assume`" + `. The checker takes the purity of a call to it from the declared type alone.
 - checked-refused: each demand or result guard that ` + "`quill build -checked`" + ` cannot test.
 
 A change to a count fails the gate until the ledger records it.

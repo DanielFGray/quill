@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: call-function-value-pure-accepted
+-- outcome: ACCEPTED
+-- feature: calls
+-- role: must-compile
+-- note: design.md#implication item 10. An application of a function value whose type is not an Effect is a pure call by the same test as any other, so two applications over the same argument are one atom and the guard proves the divisor.
+f : (unit -> int) -> int
+f = g -> if g(()) > 0 then 10 / g(()) else 0
+main = ok(0)

@@ -149,11 +149,35 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		// rather than being instantiated afresh at each use.
 		c.monomorphic[member.Name] = containsMutableType(typ)
 		binding.Type = typ
+		if c.trustsDeclaredPurity(decl, member, typ) {
+			c.foreignTrusted++
+		}
 		c.foreignMembers[member.Name] = binding
 		bound = append(bound, binding)
 	}
 	return bound
 }
+
+// trustsDeclaredPurity reports whether a member is a host function whose declared type is
+// the whole evidence that a call to it is pure: pureCall reads the type and never the
+// host (design.md#implication item 10). A host member cannot have an Effect result (F1),
+// so every function member of a user or standard-library block counts, except an assumed
+// member, which the ledger counts as `assume`. The compiler's own runtime and core
+// blocks are not host code.
+func (c *Checker) trustsDeclaredPurity(decl *syntax.ForeignDecl, member syntax.ForeignMember, typ types.Type) bool {
+	if decl.Runtime || c.isCoreDecl(decl) || member.Assume {
+		return false
+	}
+	if _, isFunction := typ.(types.Func); !isFunction {
+		return false
+	}
+	_, _, _, effectful := types.EffectParts(finalResult(typ))
+	return !effectful
+}
+
+// ForeignTrusted counts the host functions this module declares whose purity the checker
+// takes from the declared type alone (design.md#proof-gap-ledger).
+func (p *Program) ForeignTrusted() int { return p.foreignTrusted }
 
 // checkForeignMember applies the rules a member's written signature must satisfy.
 // It runs in the same pass that validates every other written type, so S11 on a

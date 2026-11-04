@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: foreign-declared-pure-trusted-accepted
+-- outcome: ACCEPTED
+-- feature: ffi
+-- role: must-compile
+-- note: design.md#implication item 10. A foreign member's declared type is the contract: `unit -> int` declares a pure function, so two calls with the same arguments are the same atom and the guard proves the divisor. The host here answers 1 and then 0, so the declaration is false and the checker trusts it; the ledger counts it as foreign-trust. A host function whose answer varies is not declared this way: it is called inside sync, where its result is a bound value.
+import foreign js "./foreign-fixture.mjs" {
+  roll : unit -> int
+}
+f = u -> if roll(()) > 0 then 10 / roll(()) else 0
+main = ok(0)

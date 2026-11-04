@@ -240,6 +240,7 @@ func assemble(in Input) (Result, Gaps, []emit.Unlowerable) {
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
 		gaps.Assume += program.Assumptions()
+		gaps.ForeignTrust += program.ForeignTrusted()
 		maps.Copy(unfollowed, program.UnfollowedApplications)
 		if len(diags) == 0 {
 			origin := emit.Origin{Name: file.Name, Source: file.Source, Declarations: spans}

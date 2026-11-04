@@ -193,3 +193,12 @@ export function applyWith(value, callback) {
 export function collect(callback) {
   return Promise.all([callback("first"), callback("second")]);
 }
+
+// roll answers 1, then 0, then 1 again: a host function whose answer changes between
+// two calls with the same arguments. Its Quill declaration `roll : unit -> int` claims
+// it is pure, which is false here, and the checker trusts the claim.
+let rolls = 0;
+export function roll() {
+  rolls += 1;
+  return rolls % 2;
+}

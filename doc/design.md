@@ -1277,17 +1277,24 @@ that the checker knows to hold at a point in the program.
    and data constructors in refinement predicates
    ([specification](https://ucsd-progsys.github.io/liquidhaskell/specifications/)).
 10. <a id="implication"></a>**Implication without case splits.** A demand is met when it
-   follows from the known facts by these steps: the same atom after substitution (two
-   calls are the same atom when their functions and arguments are the same); an alias
+   follows from the known facts by these steps: the same atom after substitution; an alias
    name, compared before its expansion and expanded after; `A and B` gives A; A gives
    `A or B`; declared result facts; the [equations the checker states](#let-equations);
-   and the arithmetic and equalities of item 2. A pure call is also the same atom as a
-   call to the same function over arguments the facts prove equal. A call is pure when
+   and the arithmetic and equalities of item 2. Only a pure call is an atom, so
+   two calls are the same atom when both are pure and their functions are the same and
+   their arguments are the same, or the facts prove them equal. A call is pure when
    its own type, read after unification, is neither an Effect nor a type variable; a
-   selected call and a call to a local function count. A call in a `requires` predicate
+   selected call, a call to a local function and an application of a function value
+   count by the same test. A call in a `requires` predicate
    is typed like any call: the callee is instantiated and unified with the argument
    types. A call whose type is a type variable is opaque, because it could be an Effect.
-   A foreign function is pure only under the foreign `pure` marker. The checker queues
+   The type is the contract: a foreign member's declared type states its effect, so
+   `roll : unit -> int` declares a pure function, and the checker trusts the claim
+   ([the proof-gap ledger](#proof-gap-ledger) counts each such member as `foreign-trust`).
+   A host member's type holds no Effect (F1), so a host function that reads or changes
+   state is not declared a function of a plain result that varies: the program calls it
+   inside `sync` or `trySync` ([effect members](#effect-members)), where the bound result
+   is a value. The checker queues
    each call's `requires` demand with the facts in hand and discharges every demand
    once all bodies of the module are inferred, so no demand reads a type that a later
    binding still decides. Facts that no
@@ -1429,7 +1436,8 @@ that the checker knows to hold at a point in the program.
        `requires` and its Proof predicate, then the same in each top-level function it
        finds, across modules. It does not follow a function value, a protocol method or a
        core function: a core function is a kernel, pure unless its type is an Effect. A
-       foreign function is impure even when its type is not an Effect. A group's measure
+       foreign function has no Quill body, so the check cannot read its termination, and
+       a lemma that calls one is rejected whatever its type. A group's measure
        takes the parameter positions in order, structural before falling int at each. A
        function that no lemma reaches is not checked (`internal/checker/totality.go`). A
        lemma may appear only as the callee of a direct call: any other reference to its
@@ -1783,7 +1791,12 @@ program still passes. The ledger makes that change a visible difference in revie
    cannot test: a refined parameter, a `requires` clause, an `assume` result guard, an
    `assume` expression, or a function emitted as a shared loop ([checked run](#checked-run)
    item 4). It counts at the emitter's decision to refuse (`emit.Module.Refused`).
-4. **No kind for a foreign result.** A foreign member that states a fact about its
+4. **`foreign-trust`.** Each host function a module declares in an `import foreign`
+   block without `assume`: its declared type is the only evidence that a call to it is
+   pure ([implication](#implication) item 10). A runtime or core block is the compiler's
+   own and does not count. The count is made where the checker binds a member's type
+   (`checker.Program.ForeignTrusted`).
+5. **No kind for a foreign result.** A foreign member that states a fact about its
    result without `assume` is a checker diagnostic ([no-forged-facts](#no-forged-facts)),
    so such a program is not in the corpus and has nothing to count.
 

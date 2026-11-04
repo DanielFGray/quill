@@ -367,6 +367,7 @@ type Program struct {
 	Requirements   types.Type // PublicRow plus imported modules' PublicRows (and main's R)
 	Imports        []ImportRef
 	Foreign        []ForeignBinding // every `import foreign` member, in source order
+	foreignTrusted int
 	DefaultLayers  []Layer
 	HostServices   []HostService
 	// RefinedTypes are the named refined types this module declares. The emitter
@@ -586,6 +587,7 @@ type Checker struct {
 	schemes                 map[string]types.Qualified
 	foreign                 []ForeignBinding
 	foreignMembers          map[string]ForeignBinding
+	foreignTrusted          int
 	activePredicates        []types.Predicate
 	// lambdaParameters holds the binding id of each parameter of a lambda, so a demand in
 	// its body can be traced to the parameters it names (inferred_precondition.go).
@@ -1748,8 +1750,9 @@ func (c *Checker) calleeType(name *syntax.Name) types.Type {
 // declared result alone: a result m<a> or a generic apply(f, x) can be Effect
 // once the arguments are applied, and a declared-only shortcut disagreed with
 // that (council 2026-10-09). A result that is still a type variable is opaque:
-// it could be an Effect. A foreign function is pure only under the foreign
-// `pure` marker, which gives its declared result a non-Effect type.
+// it could be an Effect. The test is the same for every call, a foreign function
+// and a function value included: a foreign member's declared type is the
+// contract, and the checker trusts it (design.md#implication item 10).
 func (c *Checker) pureCall(call *syntax.Call) bool {
 	result := c.callResultType(call)
 	if result == nil {
@@ -3138,7 +3141,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, c.makeUnion(names, cases, tail))
 	}
-	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}}
+	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}}
 	for key, fact := range c.allFacts {
 		if fact.body == nil {
 			program.BodilessFacts[key] = true
