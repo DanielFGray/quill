@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-field-widens-constructor-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A constructor argument flows against the constructor field type, so a refined value widens to int.
+type R1 = int where n -> n <= 7
+
+type Shape = | Disc { radius: int } | Square { side: int }
+
+f : (p0: R1) -> Shape
+f = p0 -> Disc { radius: p0 }
+
+main = ok(f(1))

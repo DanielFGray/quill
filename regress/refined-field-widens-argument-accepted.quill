@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-field-widens-argument-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A record literal argument takes its parts through flow, so a refined parameter in a field meets the int field the callee declares.
+type R1 = int where n -> n <= 7
+
+g : (r: { a: int }) -> int
+g = r -> r.a
+
+f : (p0: R1) -> int
+f = p0 -> g({ a: p0 })
+
+main = ok(f(1))

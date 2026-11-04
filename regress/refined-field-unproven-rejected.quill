@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-field-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n <= 7
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. A record literal field of a base value enters a refined field type only with its predicate proven.
+type R1 = int where n -> n <= 7
+
+f : (p0: int) -> { a: R1 }
+f = p0 -> { a: p0 }
+
+main = ok(1)

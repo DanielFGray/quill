@@ -1180,6 +1180,11 @@ that the checker knows to hold at a point in the program.
    other value enters a refined type only through `R.check`, through a derived Decode
    (which runs the same predicate `R.check` runs), or where the decider proves the predicate
    at that point. At run time, a refined value is its base value.
+   A record, tuple or array literal met by an expected type flows each of its parts
+   against the expected part, so `f = p -> { a: p }` with `p : Port` meets the result
+   `{ a: int }`. An `if` or `match` branch and a call argument carry the expected type
+   into a literal the same way. Only a literal's parts flow. A name of type `{ a: Port }`
+   is not rebuilt, and it does not meet `{ a: int }`: invariance holds for it.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.

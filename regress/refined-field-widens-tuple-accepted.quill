@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-field-widens-tuple-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A tuple literal flows each element against the declared element type, so a refined element widens to int.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> (int, int)
+f = p0 -> (p0, 2)
+
+main = ok(f(1))

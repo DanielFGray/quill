@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-field-widens-branch-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. Each branch of an if takes the declared result as its expected type, so a record literal in a branch widens a refined field.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1, c: bool) -> { a: int }
+f = (p0, c) -> if c then { a: p0 } else { a: 3 }
+
+main = ok(f(1, true))

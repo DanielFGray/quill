@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-field-proven-enters-refined-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A record literal field enters a refined field type where the decider proves the predicate at that point.
+type R1 = int where n -> n <= 7
+
+f : (p0: int) -> { a: R1 }
+f = p0 -> if p0 <= 7 then { a: p0 } else { a: 0 }
+
+main = ok(f(1))

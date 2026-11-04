@@ -153,9 +153,9 @@ func chosen(t Type) Type {
 
 // RefinedIntT is the type a refined parameter has inside its function: int, tagged with
 // the refined type. Equal tells it from int, so the generator's rules that pick a
-// variable of type int never pick it; it stands only as a call argument or an operand
-// (refine.go), because the checker does not unify a record or a constructor field of
-// a refined type with the same field of int.
+// variable of type int never pick it; it stands only as a call argument, an operand or
+// the value of an int record field (refine.go, expr.go), the points where a refined
+// value flows to int (design.md#refined-types-are-nominal).
 func RefinedIntT(name string) Type { return Type{Kind: KInt, Name: name} }
 
 // Equal is structural equality. It ignores Chosen.

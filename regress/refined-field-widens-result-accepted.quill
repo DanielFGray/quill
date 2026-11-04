@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-field-widens-result-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A refined parameter in a record literal field widens to the int field the declared result states: flow applies at the field.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> { a: int }
+f = p0 -> { a: p0 }
+
+main = ok(f(1))

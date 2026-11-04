@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-field-widens-array-element-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. An array literal element widens a refined value to the declared element type.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> Array<int>
+f = p0 -> [p0]
+
+main = ok(f(1))

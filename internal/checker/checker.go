@@ -894,6 +894,30 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	return ok
 }
 
+// flowPart is flow for one part of a literal whose expected type is known: a
+// record field or a tuple element. A nominal refined type on either side of the
+// part is where the literal's own unification cannot see the subtype rule, so
+// the part flows against its expected part there: a refined value widens to its
+// base, a base value enters a refined type only with its predicate proven, and
+// the literal takes the expected part as its type. Every other part keeps its
+// own type, and the caller unifies the literal's whole type with the expected
+// one, which flows the same way. The literal's type is built from its parts
+// alone, so a name of record type is never rebuilt: invariance holds for it
+// (design.md#refined-types-are-nominal).
+func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, value Expr, part syntax.Expr) types.Type {
+	actual := value.Info().Type
+	if expected == nil || !(c.nominalRefined(expected) || c.nominalRefined(actual)) {
+		return actual
+	}
+	c.flow(span, name, expected, actual, part)
+	return expected
+}
+
+func (c *Checker) nominalRefined(t types.Type) bool {
+	_, ok := c.u.Head(t).(types.Refined)
+	return ok
+}
+
 // constructorsOf lists the constructors of the named type, in no fixed order.
 func (c *Checker) constructorsOf(typeName DeclarationID) []constructor {
 	var found []constructor
@@ -5113,7 +5137,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				continue
 			}
 			if args[i] == nil {
-				args[i] = c.infer(arg, local, nil)
+				args[i] = c.infer(arg, local, parameters[i])
 			}
 			checkArgument(i, arg, args[i])
 		}
@@ -5228,7 +5252,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				// field's type, so a member lambda proves the result facts its type states.
 				value := c.infer(field.Value, local, expectedFields[field.Name])
 				fields = append(fields, RecordField{Label: field.Name, Value: value})
-				entries = append(entries, types.Entry{Label: field.Name, Type: value.Info().Type})
+				entries = append(entries, types.Entry{Label: field.Name, Type: c.flowPart(field.Span, field.Name, expectedFields[field.Name], value, field.Value)})
 			}
 			return fields, entries
 		}
@@ -5482,16 +5506,18 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
-		return c.inferLet(n, local, c.proofExpected(expected))
+		return c.inferLet(n, local, expected)
 	case *syntax.IfExpr:
-		return c.inferIf(n, local, c.proofExpected(expected))
+		return c.inferIf(n, local, expected)
 	case *syntax.Array:
 		var element types.Type = c.freshType()
 		// An expected union element type is check mode: each element injects
 		// into it (design.md#union-joins), where siblings alone would refuse.
 		expectedUnion, injecting := types.UnionType{}, false
+		var wantElement types.Type
 		if expected != nil {
 			if want, ok := types.ArrayElement(c.u.Resolve(expected)); ok {
+				wantElement = want
 				expectedUnion, injecting = want.(types.UnionType)
 			}
 		}
@@ -5501,7 +5527,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		values := make([]ArrayElement, 0, len(n.Elements))
 		var elementAt syntax.Span // where the element type so far came from: the first element
 		for _, item := range n.Elements {
-			value := c.infer(item.Value, local, nil)
+			var itemWant types.Type
+			if !item.Spread {
+				itemWant = wantElement
+			}
+			value := c.infer(item.Value, local, itemWant)
 			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
 			if item.Spread {
 				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
@@ -5510,7 +5540,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			} else {
 				// Elements are siblings with no direction between them: each
 				// one joins the accumulated element type (design.md#refined-types-are-nominal).
-				element = c.joinBranches(item.Value.Info().Span, "array element", element, value.Info().Type, [2]syntax.Span{elementAt, item.Value.Info().Span})
+				elementType := c.flowPart(item.Value.Info().Span, "array element", wantElement, value, item.Value)
+				element = c.joinBranches(item.Value.Info().Span, "array element", element, elementType, [2]syntax.Span{elementAt, item.Value.Info().Span})
 				if elementAt == (syntax.Span{}) {
 					elementAt = item.Value.Info().Span
 				}
@@ -5520,14 +5551,22 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.Tuple:
 		elements := make([]Expr, len(n.Elements))
 		elementTypes := make([]types.Type, len(n.Elements))
+		var expectedElements []types.Type
+		if expected != nil {
+			expectedElements, _ = types.TupleElements(c.u.Resolve(expected))
+		}
 		for i, item := range n.Elements {
-			value := c.infer(item, local, nil)
+			var want types.Type
+			if len(expectedElements) == len(n.Elements) {
+				want = expectedElements[i]
+			}
+			value := c.infer(item, local, want)
 			elements[i] = value
-			elementTypes[i] = value.Info().Type
+			elementTypes[i] = c.flowPart(item.Info().Span, "tuple element", want, value, item)
 		}
 		return &Tuple{ExprInfo: info(types.TupleOf(elementTypes...)), Elements: elements}
 	case *syntax.MatchExpr:
-		return c.inferMatch(n, local, c.proofExpected(expected))
+		return c.inferMatch(n, local, expected)
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}

@@ -407,9 +407,20 @@ func (g *generator) record(want Type, d int, env scope) *Expr {
 	for i := range want.Fields {
 		f := want.Fields[(start+i)%len(want.Fields)]
 		e.Names = append(e.Names, f.Name)
-		e.Kids = append(e.Kids, g.expr(f.Type, d, env))
+		e.Kids = append(e.Kids, g.recordFieldValue(f.Type, d, env))
 	}
 	return e
+}
+
+// recordFieldValue builds the value of one record field. An int field may take a refined
+// parameter, which flows to int at the field (design.md#refined-types-are-nominal).
+func (g *generator) recordFieldValue(want Type, d int, env scope) *Expr {
+	if want.Kind == KInt && want.Name == "" {
+		if refined := env.refinedNames(); len(refined) > 0 && g.src.Pick(2) == 0 {
+			return mk(NVar, want).named(refined[g.src.Pick(len(refined))])
+		}
+	}
+	return g.expr(want, d, env)
 }
 
 func (g *generator) construct(want Type, d int, env scope) *Expr {

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-record-name-invariant-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: { a: int } and { a: R1 } do not unify
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. Invariance: a name of type { a: R1 } is not rebuilt to { a: int }. Only a literal's parts flow.
+type R1 = int where n -> n <= 7
+
+f : (p0: { a: R1 }) -> { a: int }
+f = p0 -> p0
+
+main = ok(1)

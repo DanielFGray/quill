@@ -273,7 +273,7 @@ func (v *validator) checkFields(e *Expr, want Type, declared []Field, env scope)
 			return fmt.Errorf("%s of %s names field %s", e.Tag, want, name)
 		}
 		seen[name] = true
-		if err := v.check(e.Kids[i], field.Type, env); err != nil {
+		if err := v.checkOperand(e.Kids[i], field.Type, env); err != nil {
 			return err
 		}
 	}

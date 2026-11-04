@@ -18,19 +18,39 @@ func (g *generator) refined() {
 		g.p.Refined = append(g.p.Refined, g.refinedType())
 	}
 	for n := g.src.Pick(2) + 1; n > 0; n-- {
-		g.p.Funcs = append(g.p.Funcs, g.guardedFunc())
+		g.p.Funcs = append(g.p.Funcs, g.guardedFunc(g.scalarResult()))
 	}
 	for n := g.src.Pick(2) + 1; n > 0; n-- {
-		driver := g.driver()
-		g.p.Funcs = append(g.p.Funcs, driver)
-		call := mk(NCall, driver.Result).named(driver.Name)
-		for range driver.Params {
-			call.Kids = append(call.Kids, g.expr(IntT(), bodyDepth-2, scope{}))
-		}
-		e := &Entry{Name: fmt.Sprintf("e%d", len(g.p.Entries)), Type: driver.Result, Body: call}
-		g.p.Entries = append(g.p.Entries, e)
-		g.p.Main = append(g.p.Main, observe(e, g.fresh))
+		g.driverEntry(g.scalarResult())
 	}
+	// A record result puts an int parameter, often a refined one, in a record
+	// literal's field, where it meets the field's declared type
+	// (design.md#refined-types-are-nominal). It draws last, so the programs the
+	// rest of the block writes keep their text.
+	if g.src.Pick(2) == 0 {
+		record := RecT(Field{Name: "a", Type: IntT()}, Field{Name: "b", Type: IntT()})
+		g.p.Funcs = append(g.p.Funcs, g.guardedFunc(record))
+		g.driverEntry(record)
+	}
+}
+
+// scalarResult picks the result type of a function the block declares.
+func (g *generator) scalarResult() Type {
+	return []Type{IntT(), BoolT(), StrT()}[g.src.Pick(3)]
+}
+
+// driverEntry declares a driver with the given result, an entry that calls it on
+// int expressions, and the line of main that prints the entry.
+func (g *generator) driverEntry(result Type) {
+	driver := g.driver(result)
+	g.p.Funcs = append(g.p.Funcs, driver)
+	call := mk(NCall, driver.Result).named(driver.Name)
+	for range driver.Params {
+		call.Kids = append(call.Kids, g.expr(IntT(), bodyDepth-2, scope{}))
+	}
+	e := &Entry{Name: fmt.Sprintf("e%d", len(g.p.Entries)), Type: driver.Result, Body: call}
+	g.p.Entries = append(g.p.Entries, e)
+	g.p.Main = append(g.p.Main, observe(e, g.fresh))
 }
 
 // refinedType declares `type Rn = int where n -> <bounds>`: one bound on n, or a range.
@@ -57,8 +77,8 @@ func (g *generator) refinedType() RefinedType {
 // guardedFunc declares a function of two or three int parameters with a demand: a
 // refined type on some parameters, a requires clause, or both. Its body is an
 // ordinary expression, written with its own demands known.
-func (g *generator) guardedFunc() *Func {
-	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: []Type{IntT(), BoolT(), StrT()}[g.src.Pick(3)]}
+func (g *generator) guardedFunc(result Type) *Func {
+	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: result}
 	for n := g.src.Pick(2) + 2; n > 0; n-- {
 		p := Param{Name: fmt.Sprintf("p%d", len(f.Params)), Type: IntT()}
 		if len(g.p.Refined) > 0 && g.src.Pick(3) == 0 {
@@ -89,6 +109,12 @@ func (g *generator) guardedFunc() *Func {
 	}
 	env.facts = g.p.ownFacts(f)
 	g.budget = bodyBudget
+	if f.Result.Kind == KRec {
+		// The body is the literal itself, so its fields are where a parameter meets
+		// the declared field type.
+		f.Body = g.record(f.Result, bodyDepth, env)
+		return f
+	}
 	f.Body = g.expr(f.Result, bodyDepth, env)
 	return f
 }
@@ -122,8 +148,8 @@ func (g *generator) pairOf(names []string) (x, y string, bound int64) {
 // driver declares a plain function of one to three int parameters. Its body is often
 // a call of a guarded function made under a condition (narrowed), and otherwise any
 // expression, which may make such a call somewhere inside.
-func (g *generator) driver() *Func {
-	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: []Type{IntT(), BoolT(), StrT()}[g.src.Pick(3)]}
+func (g *generator) driver(result Type) *Func {
+	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Result: result}
 	env := scope{}
 	for n := g.src.Pick(3) + 1; n > 0; n-- {
 		p := Param{Name: fmt.Sprintf("p%d", len(f.Params)), Type: IntT()}

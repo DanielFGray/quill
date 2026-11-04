@@ -393,7 +393,7 @@ func (s scope) intNames() []string {
 }
 
 // checkOperand is check, except that a refined parameter may stand where an int
-// operand or an int argument goes.
+// operand, an int argument or an int record field goes.
 func (v *validator) checkOperand(e *Expr, want Type, env scope) error {
 	if e.Tag == NVar && want.Kind == KInt {
 		if t, found := env.lookup(e.Name); found && t.Kind == KInt && t.Name != "" {
@@ -404,4 +404,15 @@ func (v *validator) checkOperand(e *Expr, want Type, env scope) error {
 		}
 	}
 	return v.check(e, want, env)
+}
+
+// refinedNames lists the names in scope that hold a refined parameter.
+func (s scope) refinedNames() []string {
+	var out []string
+	for i := len(s.names) - 1; i >= 0; i-- {
+		if t := s.names[i].typ; t.Kind == KInt && t.Name != "" {
+			out = append(out, s.names[i].name)
+		}
+	}
+	return out
 }
