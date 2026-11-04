@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: written-precondition-term-concrete-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts item 2. A written fact use whose argument is a term over concrete types selects the int implementation, so the body proves (n + 6) != 0 from it and the caller meets it. The caller before the signature meets the same precondition as the one after.
+early = shifted(1)
+
+shifted : (n: int) -> int requires Div.divisible(n, n + 6)
+shifted = n -> 100 / (n + 6)
+
+late = shifted(2)
+main = ok(early + late)

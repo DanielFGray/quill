@@ -316,9 +316,17 @@ type PredSelect struct {
 // PredCall is a call, as in `Array.length(xs)`. It is also the form of a check
 // atom: a call to a bool- or Effect-returning callee, which names a fact the
 // checker knows once that call ran and returned true (design.md#fact-atoms).
+//
+// ArgTypes is the checker's record of each argument's type, parallel to Arguments,
+// with nil where none is known. The parser leaves it nil. A protocol-fact use reads
+// it to select an implementation by the types of its term arguments
+// (design.md#protocol-facts). A type that still holds a variable is not recorded,
+// because the predicate a function type stores is not instantiated with the type.
+// Equality of predicates ignores it, as it ignores PredBinary's Operand.
 type PredCall struct {
 	Function  PredicateExpr
 	Arguments []PredicateExpr
+	ArgTypes  []Type
 	At        Span
 }
 

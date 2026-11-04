@@ -33,6 +33,8 @@ var checkedRunWalls = map[string]string{
 	"../../regress/inferred-precondition-narrowed-argument-accepted.quill":      "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-pasted-as-signature-accepted.quill":    "which is not a named function the emitter renders",
 	"../../regress/written-precondition-term-argument-accepted.quill":           "which is not a named function the emitter renders",
+	"../../regress/written-precondition-term-concrete-accepted.quill":           "which is not a named function the emitter renders",
+	"../../regress/protocol-fact-term-bool-selects-bool-accepted.quill":         "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-recursive-same-divisor-accepted.quill": "which is not a named function the emitter renders",
 	"../../regress/inferred-precondition-unannotated-divider-accepted.quill":    "which is not a named function the emitter renders",
 	"../../regress/protocol-fact-wrapper-accepted.quill":                        "which is not a named function the emitter renders",

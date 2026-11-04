@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: written-precondition-term-concrete-late-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: shifted requires -6 + 6 != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts item 2. As written-precondition-term-concrete-rejected, with the caller after the signature.
+shifted : (n: int) -> int requires Div.divisible(n, n + 6)
+shifted = n -> 100 / (n + 6)
+
+late = shifted(-6)
+main = ok(late)

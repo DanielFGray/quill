@@ -1,0 +1,27 @@
+-- quill-regress
+-- id: protocol-fact-term-bool-selects-bool-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: label requires 0 > 100
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts item 2. Check.ok(n) with a parameter of type int selects the int implementation, whose body x > 100 is a demand a caller of 0 does not meet. It pairs with protocol-fact-term-bool-selects-bool-accepted, where the bool term selects the bool implementation.
+protocol Check<a> {
+  fact ok(x: a),
+  show: (x: a) -> string requires ok(x)
+}
+
+implement Check<int> {
+  fact ok(x) = x > 100,
+  show = x -> "int"
+}
+
+implement Check<bool> {
+  fact ok(x) = true,
+  show = x -> "bool"
+}
+
+label : (n: int) -> int requires Check.ok(n)
+label = n -> n
+
+main = ok(label(0))

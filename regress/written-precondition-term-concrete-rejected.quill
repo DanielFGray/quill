@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: written-precondition-term-concrete-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: shifted requires -6 + 6 != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts item 2. A written fact use whose argument is a term selects the int implementation, so a caller whose argument makes the divisor zero is rejected. The caller before the signature is checked against the same precondition.
+early = shifted(-6)
+
+shifted : (n: int) -> int requires Div.divisible(n, n + 6)
+shifted = n -> 100 / (n + 6)
+
+main = ok(early)

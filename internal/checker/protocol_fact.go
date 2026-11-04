@@ -143,10 +143,16 @@ func (e *factExpander) expandUse(use factUse) (types.PredicateExpr, bool) {
 	}
 	e.seen[key] = true
 	replacements := make(map[string]types.PredicateExpr, len(defined.Params))
+	argumentTypes := make(map[string]types.Type, len(defined.Params))
 	for i, parameter := range defined.Params {
 		replacements[parameter] = use.call.Arguments[i]
+		if name, isName := use.call.Arguments[i].(types.PredName); isName {
+			argumentTypes[parameter] = e.scope.types[name.Name]
+		} else if i < len(use.call.ArgTypes) {
+			argumentTypes[parameter] = use.call.ArgTypes[i]
+		}
 	}
-	body := e.c.expandPredicateAliasExpr(substitutePredicate(defined.Body, replacements))
+	body := e.c.expandPredicateAliasExpr(substitutePredicate(withArgumentTypes(defined.Body, argumentTypes), replacements))
 	// A use inside the body selects by its arguments' types alone: the constraints that
 	// chose this implementation say nothing of another protocol's.
 	saved := e.scope.candidates
@@ -167,18 +173,26 @@ func (e *factExpander) selectImplementation(use factUse) (implementationInfo, bo
 		return implementationInfo{}, false
 	}
 	bound := map[string]types.Type{}
-	// An argument that is a term, not a parameter name, comes from an inferred
-	// precondition or a written one (design.md#protocol-facts). It binds no protocol
-	// parameter, and the constraints in scope supply what it would have bound.
+	// An argument that is a term, not a parameter name, has the type the checker
+	// recorded on the use (types.PredCall.ArgTypes), and that type binds the protocol
+	// parameters as a name's does. A term with no recorded type binds none, and the
+	// constraints in scope supply what it would have bound.
 	termArgument := false
 	for i, argument := range use.call.Arguments {
-		name, ok := argument.(types.PredName)
-		if !ok {
+		var actual types.Type
+		if name, ok := argument.(types.PredName); ok {
+			actual = e.scope.types[name.Name]
+		} else if i < len(use.call.ArgTypes) {
+			actual = use.call.ArgTypes[i]
+		}
+		if actual == nil {
+			if _, isName := argument.(types.PredName); isName {
+				return implementationInfo{}, false
+			}
 			termArgument = true
 			continue
 		}
-		actual, known := e.scope.types[name.Name]
-		if !known || !matchFactType(use.fact.Types[i], c.u.Resolve(actual), bound) {
+		if !matchFactType(use.fact.Types[i], c.u.Resolve(actual), bound) {
 			return implementationInfo{}, false
 		}
 	}
@@ -352,7 +366,7 @@ func mapPredCalls(pred types.PredicateExpr, rewrite func(types.PredCall) (types.
 		for i, argument := range p.Arguments {
 			arguments[i] = walk(argument)
 		}
-		return types.PredCall{Function: p.Function, Arguments: arguments, At: p.At}
+		return types.PredCall{Function: p.Function, Arguments: arguments, ArgTypes: p.ArgTypes, At: p.At}
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: walk(p.Left), Right: walk(p.Right), Operand: p.Operand, At: p.At}
 	case types.PredUnary:
@@ -635,4 +649,24 @@ func (c *Checker) checkFactSelection(span syntax.Span, name string, signature ty
 	for _, problem := range problems {
 		c.report(span, name, name+": "+problem, nil, nil)
 	}
+}
+
+// withArgumentTypes records on each call in pred the type of every argument that names a
+// parameter in typeOf, unless the call already records one. A predicate body written over
+// parameters gets the types of the terms that replace them (types.PredCall.ArgTypes), so
+// substituting the terms keeps what selection reads.
+func withArgumentTypes(pred types.PredicateExpr, typeOf map[string]types.Type) types.PredicateExpr {
+	return mapPredCalls(pred, func(call types.PredCall) (types.PredicateExpr, bool) {
+		argTypes := make([]types.Type, len(call.Arguments))
+		copy(argTypes, call.ArgTypes)
+		arguments := make([]types.PredicateExpr, len(call.Arguments))
+		for i, argument := range call.Arguments {
+			arguments[i] = withArgumentTypes(argument, typeOf)
+			if name, ok := argument.(types.PredName); ok && argTypes[i] == nil {
+				argTypes[i] = typeOf[name.Name]
+			}
+		}
+		call.Arguments, call.ArgTypes = arguments, argTypes
+		return call, true
+	})
 }

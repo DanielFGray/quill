@@ -3047,6 +3047,19 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.env["main"] = c.expandAliases(d.Type)
 		}
 	}
+	// Every value is bound, so a predicate may call any of them. A signature's
+	// precondition is typed once here, before any caller is checked.
+	for _, d := range file.Declarations {
+		if sig, ok := d.(*syntax.TypeSig); ok {
+			scheme := c.schemes[sig.Name]
+			typed := c.typeSignaturePredicate(scheme, sig.Span)
+			c.signatures[sig.Name] = typed
+			c.schemes[sig.Name] = types.Qualified{Type: typed, Predicates: scheme.Predicates}
+			if _, bound := c.env[sig.Name]; bound {
+				c.env[sig.Name] = c.expandAliases(typed)
+			}
+		}
+	}
 	// Deferred union syntax is checked before declarations consume its type variables.
 	for _, u := range file.Unions {
 		if v, value := u.Result.(types.Var); value {

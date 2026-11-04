@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: protocol-fact-term-bool-selects-bool-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts item 2. The type of a term argument selects the implementation. The term n > 0 is a bool, so Check.ok(n > 0) selects the bool implementation, which defines ok as true, and not the int implementation, whose body would be a demand a caller of 0 could not meet.
+protocol Check<a> {
+  fact ok(x: a),
+  show: (x: a) -> string requires ok(x)
+}
+
+implement Check<int> {
+  fact ok(x) = x > 100,
+  show = x -> "int"
+}
+
+implement Check<bool> {
+  fact ok(x) = true,
+  show = x -> "bool"
+}
+
+label : (n: int) -> int requires Check.ok(n > 0)
+label = n -> n
+
+main = ok(label(0))

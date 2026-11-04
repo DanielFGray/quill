@@ -186,7 +186,7 @@ func mapPredNames(pred types.PredicateExpr, f func(types.PredName) types.Predica
 		for i, argument := range p.Arguments {
 			arguments[i] = mapPredNames(argument, f)
 		}
-		return types.PredCall{Function: mapPredNames(p.Function, f), Arguments: arguments, At: p.At}
+		return types.PredCall{Function: mapPredNames(p.Function, f), Arguments: arguments, ArgTypes: p.ArgTypes, At: p.At}
 	case types.PredImplies:
 		return types.PredImplies{Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f), At: p.At}
 	}

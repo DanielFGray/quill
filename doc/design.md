@@ -852,11 +852,18 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    ([refinement-decider](#refinement-decider)). An inferred use (item 5) holds a parameter,
    a literal, or a unary or binary term of those, so every inferred precondition can be
    written as a signature: `Quotient.nonzero(y)`, `Div.divisible(n, 2)`,
-   `Div.divisible(n, (n + 6) % 12 + 12)`. The type of a parameter argument binds the
-   protocol parameters the fact mentions. A term binds none, so with no constraint in scope
-   to select, the use stays opaque and unprovable. A constraint of that protocol in the
+   `Div.divisible(n, (n + 6) % 12 + 12)`. The type of an argument binds the protocol
+   parameters the fact mentions: a parameter has its declared type, and a term has the type
+   the checker gives it. The checker types a signature's precondition once, when it reads
+   the signature, with each parameter bound to its declared type, and records each fact
+   use's argument types on the use. So `shifted : (n: int) -> int requires Div.divisible(n,
+   n + 6)` selects the int implementation at every call, whether the caller is checked
+   before or after the signature, and `Check.ok(n > 0)` selects the implementation for
+   `bool`. A type that holds a type variable is not recorded, so a term of a generic type
+   binds nothing: the use stays opaque and unprovable unless a constraint in scope
+   selects. A constraint of that protocol in the
    signature supplies the parameters no argument binds. Two constraints that both match
-   are an error that names both, unless an argument is a term: then the use stays opaque
+   are an error that names both, unless an argument is a term with no recorded type: then the use stays opaque
    and no error is raised. A constraint that does not match is not a candidate.
 3. Every implementation defines every fact of its protocol, written `fact name(params) =
    predicate`. The body is a pure predicate over its parameters, as a

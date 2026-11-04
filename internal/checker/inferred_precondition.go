@@ -113,14 +113,18 @@ func (c *Checker) moveOpenFactDemands(name string, parameters parameterIndex, re
 // a precondition cannot hold.
 func (c *Checker) liftConjunct(conjunct types.PredicateExpr, args map[string]syntax.Expr, parameters parameterIndex) (types.PredicateExpr, string, bool) {
 	replacements := make(map[string]types.PredicateExpr, len(args))
+	argumentTypes := make(map[string]types.Type, len(args))
 	for name, argument := range args {
 		lifted, outside, ok := c.liftArgument(argument, parameters)
 		if !ok {
 			return nil, outside, false
 		}
 		replacements[name] = lifted
+		argumentTypes[name] = c.groundType(argument.Info().Type)
 	}
-	return substitutePredicate(conjunct, replacements), "", true
+	// The lifted arguments are terms over the binding's parameters; each fact use keeps
+	// the type of the site argument it replaces, for selection where the binding is called.
+	return substitutePredicate(withArgumentTypes(conjunct, argumentTypes), replacements), "", true
 }
 
 // liftArgument reads an argument expression as a predicate over the binding's parameters:

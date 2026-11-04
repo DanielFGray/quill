@@ -29,17 +29,63 @@ func (c *Checker) checkPredicateDemands(pred types.PredicateExpr, params []strin
 		}
 	}
 	pred = c.expandPredicateAliasExpr(pred)
-	expression := c.constructorTerms(c.predicateSyntaxAt(pred, params, local, c.signatureSpan(span)))
 	// The enclosing binding's queued demands are not solved yet; this predicate's
 	// are discharged on their own.
 	queued := c.demands
 	c.demands = nil
-	c.readingPredicate = true
-	checked := c.infer(expression, local, nil)
-	c.readingPredicate = false
+	checked := c.inferPredicate(pred, params, local, span)
 	c.dischargeDemands()
 	c.demands = queued
 	return c.typedRequires(pred, checked)
+}
+
+// typeSignaturePredicate types the precondition of a signature's function type once,
+// when the signature is read, so protocol-fact selection sees the types of a written
+// fact use's term arguments at every call, whether the caller is checked before the
+// callee's body or after. The predicate is typed in a scope that binds each parameter
+// to its declared type, through the inference and typedRequires that the lambda check
+// uses, with the type variables of the signature held rigid. The lambda check reports
+// what the predicate's own calls demand and what is malformed, so this reading
+// reports nothing and leaves no demand or constraint behind. A type with no
+// precondition, or one that is not a function, is returned as it is.
+func (c *Checker) typeSignaturePredicate(signature types.Qualified, span syntax.Span) types.Type {
+	function, ok := signature.Type.(types.Func)
+	if !ok || function.Precondition() == nil {
+		return signature.Type
+	}
+	precondition := function.Precondition()
+	local := map[string]localBinding{}
+	for i, name := range precondition.Params {
+		if name == "" || i >= len(function.Parameters()) {
+			continue
+		}
+		c.bindLocal(local, name, function.Parameters()[i])
+	}
+	for _, name := range precondition.Params {
+		if _, bound := local[name]; !bound && name != "" {
+			return signature.Type
+		}
+	}
+	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
+	var typed types.PredicateExpr
+	c.u.Rigidly(signature, func() {
+		pred := c.expandPredicateAliasExpr(precondition.Predicate)
+		c.demands = nil
+		checked := c.inferPredicate(pred, precondition.Params, local, span)
+		typed = c.typedRequires(precondition.Predicate, checked)
+	})
+	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
+	return function.WithPrecondition(precondition.Params, typed)
+}
+
+// inferPredicate infers a predicate as the bool expression over the parameters in
+// local that it reads as, and returns the checked tree.
+func (c *Checker) inferPredicate(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) Expr {
+	expression := c.constructorTerms(c.predicateSyntaxAt(pred, params, local, c.signatureSpan(span)))
+	c.readingPredicate = true
+	checked := c.infer(expression, local, nil)
+	c.readingPredicate = false
+	return checked
 }
 
 // typedRequires copies pred with the operand type of each comparison, read from
@@ -88,12 +134,15 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		}
 		if call, ok := tree.(*Call); ok {
 			arguments := slices.Clone(p.Arguments)
+			argTypes := make([]types.Type, len(arguments))
 			for i := range arguments {
 				if i < len(call.Arguments) {
 					arguments[i] = c.typedRequires(arguments[i], call.Arguments[i])
+					argTypes[i] = c.groundType(call.Arguments[i].Info().Type)
 				}
 			}
 			p.Arguments = arguments
+			p.ArgTypes = argTypes
 		}
 		return p
 	case types.PredArray:
@@ -109,6 +158,20 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		return p
 	}
 	return pred
+}
+
+// groundType is t resolved, or nil when it still holds a variable: a recorded
+// argument type must mean the same in every instantiation of the function type
+// that stores it (types.PredCall).
+func (c *Checker) groundType(t types.Type) types.Type {
+	if t == nil {
+		return nil
+	}
+	resolved := c.u.Resolve(t)
+	if types.HasFreeVariable(resolved) {
+		return nil
+	}
+	return resolved
 }
 
 // typedPredicateFields is fields with each value typed from the checked field of the
