@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: inferred-precondition-recursive-same-divisor-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. Inside its own body, the precondition a binding inferred is a known fact. The recursive call passes the same divisor, so the demand it makes is the one the caller already met.
+r = (a, b, i) -> if i == 0 then a / b else r(a, b, i - 1)
+main = ok(r(8, 2, 3))

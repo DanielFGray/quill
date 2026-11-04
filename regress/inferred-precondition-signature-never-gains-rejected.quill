@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: inferred-precondition-signature-never-gains-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires Div.divisible(x, y)
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A binding with a signature never gains a precondition it did not write: the signature omits the demand, so the opaque fact in the body is reported.
+q : (Div<a, a, a>) => (a, a) -> a
+q = (x, y) -> x / y
+main = ok(q(4, 2))

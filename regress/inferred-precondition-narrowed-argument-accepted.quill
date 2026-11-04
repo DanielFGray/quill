@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: inferred-precondition-narrowed-argument-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. A call of a binding with an inferred precondition is proven like any demand: under `if y != 0` the divisor is known.
+f = (a, b) -> a / b
+guarded = y -> if y != 0 then f(1, y) else 0
+main = ok(guarded(4))

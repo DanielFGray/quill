@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: inferred-precondition-local-name-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: it names m, which is not a parameter of k
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A demand that names a local let cannot move into the binding's type, because a caller has no value for it. It is reported in the body and says which name is not a parameter.
+k = n -> let m = n + 1 in n / m
+main = ok(k(3))

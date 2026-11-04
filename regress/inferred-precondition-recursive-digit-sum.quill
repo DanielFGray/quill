@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: inferred-precondition-recursive-digit-sum
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. A recursive binding with no signature divides by literals, so its demand is true at int and the body is accepted. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/inferred-precondition-recursive-digit-sum.quill` runs it under node.
+ds = n -> if n == 0 then 0 else n % 10 + ds(n / 10)
+
+test "the digits of 1234 sum to 10" = expect(ds(1234) == 10)

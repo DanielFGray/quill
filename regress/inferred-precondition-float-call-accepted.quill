@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: inferred-precondition-float-call-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. The inferred precondition expands under the implementation the call selects. Div at float defines divisible as true, so a call at float needs no proof.
+fdiv = (a, b) -> a / b
+z = fdiv(1.0, 0.0)
+main = ok(z)

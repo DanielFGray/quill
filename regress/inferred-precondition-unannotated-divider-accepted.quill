@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: inferred-precondition-unannotated-divider-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. A binding with no signature that divides is generic over Div, so its divisor demand is opaque in the body. The demand moves into the binding's inferred precondition, and a call at int meets it expanded: half(7) demands 2 != 0, which holds.
+half = n -> n / 2
+wrap12 = n -> ((n + 6) % 12 + 12) % 12
+x = half(7)
+w = wrap12(5)
+main = ok(x + w)

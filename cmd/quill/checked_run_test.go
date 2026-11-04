@@ -27,11 +27,15 @@ import (
 // list does not name and on a listed entry that now runs, so the list stays exact
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
-	"../../regress/assume-layer-accepted.quill":             "whose body the checker does not hand over",
-	"../../regress/emit-foreign-members.quill":              "host-kit",
-	"../../regress/protocol-fact-wrapper-accepted.quill":    "which is not a named function the emitter renders",
-	"../../regress/stacksafe-callback-array-accepted.quill": "host-kit",
-	"../../regress/stacksafe-sdk-callback.quill":            "host-kit",
+	"../../regress/assume-layer-accepted.quill":                                 "whose body the checker does not hand over",
+	"../../regress/emit-foreign-members.quill":                                  "host-kit",
+	"../../regress/inferred-precondition-float-call-accepted.quill":             "which is not a named function the emitter renders",
+	"../../regress/inferred-precondition-narrowed-argument-accepted.quill":      "which is not a named function the emitter renders",
+	"../../regress/inferred-precondition-recursive-same-divisor-accepted.quill": "which is not a named function the emitter renders",
+	"../../regress/inferred-precondition-unannotated-divider-accepted.quill":    "which is not a named function the emitter renders",
+	"../../regress/protocol-fact-wrapper-accepted.quill":                        "which is not a named function the emitter renders",
+	"../../regress/stacksafe-callback-array-accepted.quill":                     "host-kit",
+	"../../regress/stacksafe-sdk-callback.quill":                                "host-kit",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the

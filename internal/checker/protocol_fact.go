@@ -167,10 +167,15 @@ func (e *factExpander) selectImplementation(use factUse) (implementationInfo, bo
 		return implementationInfo{}, false
 	}
 	bound := map[string]types.Type{}
+	// An argument that is a term, not a parameter name, comes from an inferred
+	// precondition (design.md#protocol-facts). It binds no protocol parameter, and the
+	// constraints in scope supply what it would have bound.
+	termArgument := false
 	for i, argument := range use.call.Arguments {
 		name, ok := argument.(types.PredName)
 		if !ok {
-			return implementationInfo{}, false
+			termArgument = true
+			continue
 		}
 		actual, known := e.scope.types[name.Name]
 		if !known || !matchFactType(use.fact.Types[i], c.u.Resolve(actual), bound) {
@@ -207,6 +212,10 @@ func (e *factExpander) selectImplementation(use factUse) (implementationInfo, bo
 		case 1:
 			arguments = matches[0].Args
 		default:
+			if termArgument {
+				// The term's type could tell the matches apart, and the use does not carry it.
+				return implementationInfo{}, false
+			}
 			e.problems = append(e.problems, use.protocol.Name+"."+use.fact.Name+" is ambiguous: both "+
 				constraintKey(matches[0])+" and "+constraintKey(matches[1])+" match, and the fact names neither apart")
 			return implementationInfo{}, false

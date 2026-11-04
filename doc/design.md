@@ -848,10 +848,13 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    method's `requires` names the fact bare. Everywhere else the name is qualified:
    `Quotient.nonzero(y)`. A fact is a predicate, not a value, and it is not a method.
 2. A use is selected by the types of its arguments, as a call `Quotient.quot(x, y)` is.
-   Each argument is a parameter of the function that states the `requires`. The argument
-   types bind the protocol parameters the fact mentions. A constraint of that protocol in
-   the signature supplies the others. Two constraints that both match are an error that
-   names both. A constraint that does not match is not a candidate.
+   Each argument of a written `requires` is a parameter of the function that states it.
+   The argument types bind the protocol parameters the fact mentions. A constraint of that
+   protocol in the signature supplies the others. Two constraints that both match are an
+   error that names both. A constraint that does not match is not a candidate. An inferred
+   use (item 5) may have a term for an argument, as `2` or `(n + 6) % 12 + 12`. A term
+   binds no protocol parameter, so the constraints alone select; when two constraints
+   still match, the use stays opaque and no error is raised.
 3. Every implementation defines every fact of its protocol, written `fact name(params) =
    predicate`. The body is a pure predicate over its parameters, as a
    [module fact with a body](#module-facts-two-kinds) is. A missing body is an error that
@@ -862,9 +865,24 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    expands to that implementation's body and the [decider](#refinement-decider) proves it.
    A fact defined as `true` makes no demand.
 5. In generic code the implementation is not known, so the fact is opaque: it is known
-   only from the function's own `requires`. Nothing is inferred. A wrapper that calls
-   `quot` writes `requires Quotient.nonzero(y)`, and a caller of the wrapper at
-   `Rational` meets `y.num != 0`.
+   only from the function's own `requires`. A binding with a signature never gains a
+   precondition it did not write: a wrapper that calls `quot` writes
+   `requires Quotient.nonzero(y)`, and a caller of the wrapper at `Rational` meets
+   `y.num != 0`. A function binding with no signature generalises its constraints
+   ([protocols](#protocols)), and a fact belongs to its constraint, so a demand of its body
+   that is open only because it names a fact of a constraint being generalised moves into
+   the binding's inferred precondition, conjoined, over the binding's parameters.
+   `half = n -> n / 2` is generic over `Div` and requires `Div.divisible(n, 2)`; at int `half(7)`
+   demands `2 != 0` and `f = (a, b) -> a / b` rejects `f(1, 0)` with `f requires 0 != 0`.
+   Every other demand is checked in the body. A demand that names something other than the
+   binding's parameters (a local `let`, a lambda's own parameter, a pattern variable) cannot
+   move into the type and is reported, with the name. A value binding is not generalised
+   ([bare-method-binding](#bare-method-binding)), so nothing moves. In a recursive binding
+   the inferred precondition is a known fact in the body, as a written `requires` is, and a
+   recursive call demands it like any call. The precondition is part of the type: a `pub`
+   binding exports it, hover and diagnostics show it, and
+   [unification compares it after expansion](#preconditions). A user cannot write it back
+   in a signature, because item 2 requires a written use to name parameters only.
 6. A fact is erased in emitted code. Dictionaries and
    [specialisation](#operator-protocols) do not change, and a fact adds no dictionary
    parameter.
@@ -873,6 +891,14 @@ The design is that of an associated member of a class that each instance defines
 resolves by the instance: Chakravarty, Keller, Peyton Jones and Marlow, ["Associated Types
 with Class" (POPL 2005)](https://doi.org/10.1145/1040305.1040306). Here the member is a
 predicate, and the decider, not type unification, uses it.
+
+The inference of item 5 has two sources. Haskell infers the class constraints of an
+unannotated binding and generalises them ([Haskell 2010 Report, section
+4.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-910004.5.2)),
+and a fact belongs to its constraint here. Liquid Haskell infers the refinement of an
+unannotated binding from its body (Rondon, Kawaguchi and Jhala, ["Liquid Types" (PLDI
+2008)](https://doi.org/10.1145/1375581.1375602)); what is inferred here is narrower, the open
+fact demands of the body and no other predicate.
 
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
@@ -1590,7 +1616,10 @@ unify. It depends on the order of inference, because it expands only what the ty
 say at that moment, so a program fixes the type first (an annotation, or the data
 arguments before the function).
 
-`requires` is the only form of a demand. On a service member or a foreign declaration,
+`requires` is the form of a demand, and a binding with no signature has one other source:
+the open [protocol-fact](#protocol-facts) demands of its body, which the checker moves into
+the binding's type as an inferred precondition. A binding with a signature gains no demand
+it did not write. On a service member or a foreign declaration,
 it demands the fact of the Quill caller and asks nothing of the host.
 An effectful fact meets this demand as evidence that its check succeeded. The
 [lifetime rule](#fact-lifetime) states the limit on external-state guarantees.
@@ -2514,8 +2543,8 @@ int>` and `Rem<int, int, int>` define their [protocol fact](#protocol-facts)
 (`divisible`, `remainable`) as `y != 0`, so a use at int meets `b != 0` through the same
 path as a call's `requires`. The float implementations define the fact as `true` and
 make no demand, and `/` and `%` at float are JavaScript's. In generic code the fact is
-opaque, so a function over `Div<a, b, c>` writes `requires Div.divisible(x, y)` and its
-callers at int meet `y != 0`.
+opaque, so a function over `Div<a, b, c>` with a signature writes `requires Div.divisible(x, y)` and its
+callers at int meet `y != 0`; a function with no signature [infers it](#protocol-facts).
 The emitted code adds `0` to the result (`Math.trunc(a / b) + 0`), because JavaScript
 returns `-0` for `-1 / 2` truncated and for `-2 % 2`, and no int may be `-0`. Unary minus
 and `*` at int add the same zero: unary minus is `0 - a` and the product is `a * b + 0`, because

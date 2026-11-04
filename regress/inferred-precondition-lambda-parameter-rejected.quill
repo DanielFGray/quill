@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: inferred-precondition-lambda-parameter-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: it names x, which is not a parameter of h
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A demand that names a lambda's own parameter cannot move into the binding's type. It is reported in the body and says which name is not a parameter.
+h = (n, xs) -> Array.map(xs, x -> n / x)
+main = ok(h(4, [1, 2]))

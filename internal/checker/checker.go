@@ -568,8 +568,14 @@ type Checker struct {
 	foreign                 []ForeignBinding
 	foreignMembers          map[string]ForeignBinding
 	activePredicates        []types.Predicate
-	bounds                  map[int]decider.Interval
-	bindings                decider.Bindings
+	// lambdaParameters holds the binding id of each parameter of a lambda, so a demand in
+	// its body can be traced to the parameters it names (inferred_precondition.go).
+	lambdaParameters map[*syntax.Lambda][]int
+	// recursiveDemand is the precondition the binding being inferred will gain, while its
+	// body is checked: a recursive call queues its demand against it.
+	recursiveDemand *types.Precondition
+	bounds          map[int]decider.Interval
+	bindings        decider.Bindings
 	// exprKeys memoises structuralExprKey over bindings: a key does not change
 	// once the node is bound.
 	exprKeys   map[syntax.Expr]string
@@ -1251,6 +1257,8 @@ type demandSite struct {
 	Arguments   []syntax.Expr
 	Parameters  []types.Type
 	Constraints []types.Predicate
+	// Note is appended to a diagnostic of this demand: why the demand stays here.
+	Note string
 }
 
 // dischargePrecondition checks a function's `requires` demand at a call site
@@ -1259,26 +1267,11 @@ type demandSite struct {
 // asks the decider and the implication steps, using the binding identities the checker
 // recorded rather than name text.
 func (c *Checker) dischargePrecondition(site demandSite, precondition *types.Precondition, local map[string]localBinding) {
-	args := make(map[string]syntax.Expr, len(precondition.Params))
-	for i, name := range precondition.Params {
-		if i < len(site.Arguments) {
-			args[name] = site.Arguments[i]
-		}
-	}
-	demandPredicate, problems := c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, site.Parameters, site.Constraints))
-	for _, problem := range problems {
+	open := c.expandDemand(site, precondition)
+	for _, problem := range open.problems {
 		c.report(site.Span, "call", site.Callee+": "+problem, nil, nil)
 	}
-	if demandPredicate = simplifyTrue(demandPredicate); demandPredicate == nil {
-		return
-	}
-	conjuncts := predicateConjuncts(demandPredicate)
-	var unproven []types.PredicateExpr
-	for _, conjunct := range conjuncts {
-		if !c.demandHolds(predicateToSyntax(conjunct, args)) {
-			unproven = append(unproven, conjunct)
-		}
-	}
+	demandPredicate, conjuncts, unproven, args := open.expanded, open.conjuncts, open.unproven, open.args
 	if len(unproven) == 0 {
 		return
 	}
@@ -1311,10 +1304,44 @@ func (c *Checker) dischargePrecondition(site demandSite, precondition *types.Pre
 		return
 	}
 	if partial {
-		c.report(site.Span, "call", subject, nil, nil)
+		c.report(site.Span, "call", subject+site.Note, nil, nil)
 		return
 	}
-	c.report(site.Span, "call", subject+", which is not known here", nil, nil)
+	c.report(site.Span, "call", subject+", which is not known here"+site.Note, nil, nil)
+}
+
+// expandedDemand is a demand with its protocol facts expanded under the site's selected
+// implementations: the conjuncts of the expansion, those the facts in hand do not prove,
+// the site's arguments by parameter name, and the problems the expansion found. A demand
+// that expands to `true` has no conjuncts.
+type expandedDemand struct {
+	expanded            types.PredicateExpr
+	conjuncts, unproven []types.PredicateExpr
+	holds               []bool // holds[i]: conjuncts[i] is proven
+	args                map[string]syntax.Expr
+	problems            []string
+}
+
+func (c *Checker) expandDemand(site demandSite, precondition *types.Precondition) expandedDemand {
+	d := expandedDemand{args: make(map[string]syntax.Expr, len(precondition.Params))}
+	for i, name := range precondition.Params {
+		if i < len(site.Arguments) {
+			d.args[name] = site.Arguments[i]
+		}
+	}
+	d.expanded, d.problems = c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, site.Parameters, site.Constraints))
+	if d.expanded = simplifyTrue(d.expanded); d.expanded == nil {
+		return d
+	}
+	d.conjuncts = predicateConjuncts(d.expanded)
+	for _, conjunct := range d.conjuncts {
+		holds := c.demandHolds(predicateToSyntax(conjunct, d.args))
+		d.holds = append(d.holds, holds)
+		if !holds {
+			d.unproven = append(d.unproven, conjunct)
+		}
+	}
+	return d
 }
 
 // demandHolds reports whether one conjunct of a requires demand is already
@@ -3330,10 +3357,16 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if hasSignature {
 		c.u.Rigidly(types.Qualified{Type: t, Predicates: declared}, solve)
 	} else {
+		if _, isFunction := body.(*syntax.Lambda); isFunction {
+			c.recursiveDemand = &types.Precondition{}
+		}
 		solve()
 	}
 	c.simplifyEffects(span, name, t, append(slices.Clip(declared), resolved...))
 	t = c.u.Resolve(t)
+	if !hasSignature {
+		t = c.inferPrecondition(name, body, t, resolved)
+	}
 	constraints := resolved
 	if hasSignature {
 		for _, predicate := range declared {
@@ -4485,6 +4518,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 		}
 		names[i] = p.Name
 	}
+	c.recordLambdaParameters(lambda, child, names)
 	c.tagParameterProofs(child, names)
 	// The body is checked against the tagged result, so its proofs name the lambda's
 	// bindings. The lambda's own type keeps the declared spelling (declaredResult).
@@ -5032,6 +5066,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			// The demand is checked after the body, so it keeps the whole type now.
 			c.deferDemand(demandSite{Span: n.Span, Callee: c.preconditionCalleeName(n.Function), Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
 				c.u.Resolve(function).(types.Func).Precondition(), local)
+		} else if c.recursiveCall(n.Function, local) {
+			c.deferDemand(demandSite{Span: n.Span, Callee: c.currentBindingName, Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
+				c.recursiveDemand, local)
 		}
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.

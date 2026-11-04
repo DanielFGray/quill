@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: inferred-precondition-recursive-zero-divisor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: g requires Div.divisible(a, 0)
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A recursive call is checked against the precondition the binding inferred. This call divides by 0, which the divisor of the caller does not cover.
+g = (a, b, i) -> if i == 0 then a / b else g(a, 0, i - 1)
+main = ok(g(4, 2, 1))

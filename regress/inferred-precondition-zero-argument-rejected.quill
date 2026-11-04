@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: inferred-precondition-zero-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: f requires 0 != 0
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. The precondition a binding with no signature inferred is demanded at each call: f divides by its second parameter, so f(1, 0) needs 0 != 0.
+f = (a, b) -> a / b
+y = f(1, 0)
+main = ok(y)
