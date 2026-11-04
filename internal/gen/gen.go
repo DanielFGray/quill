@@ -121,6 +121,7 @@ func (g *generator) program() {
 		g.p.Main = append(g.p.Main, observe(e, g.fresh))
 	}
 	g.wire()
+	g.refined()
 }
 
 func (g *generator) fresh() string {

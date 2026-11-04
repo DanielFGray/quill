@@ -1,0 +1,407 @@
+package gen
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+)
+
+// Refinement: the generator's own judgement of the fragment the decider claims to
+// decide (design.md#refinement-decider). A predicate here is a conjunction of
+// comparisons between two int terms, each term a sum of variables and int literals,
+// whose difference is a bound on one variable or on two (x < y, x - y <= 3,
+// x + 2 >= y, x > 0). No `or`, no `not`, no product of variables, no call.
+//
+// The generator writes three forms. A refined type, `type R = int where n -> n >= 0`,
+// is a parameter type. A guarded function carries `requires p0 < p1` over its int
+// parameters. A call of a guarded function stands in the then-branch of an `if` whose
+// condition establishes the demand (design.md#narrowing).
+//
+// This file decides, on the tree, whether a demand follows from the facts in scope.
+// It is an exact shortest-path closure (Floyd-Warshall over the difference graph) and
+// shares no code with internal/decider: the generator is the oracle for the decider,
+// and a shared mistake would hide a decider bug.
+
+// RefinedType is the declaration `type Name = int where Bound -> Pred`.
+type RefinedType struct {
+	Name  string
+	Bound string
+	// Pred is a bool tree over Bound and int literals.
+	Pred *Expr
+}
+
+// guarded reports whether a call of f carries a demand.
+func (f *Func) guarded() bool {
+	return f.Requires != nil || slices.ContainsFunc(f.Params, func(p Param) bool { return p.Refined != "" })
+}
+
+func (p *Program) refinedType(name string) (RefinedType, bool) {
+	for _, r := range p.Refined {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return RefinedType{}, false
+}
+
+// ineq is the difference constraint `pos - neg + k <= 0`. An empty pos or neg stands
+// for the constant 0, so `x <= 5` is {x, "", -5}.
+type ineq struct {
+	pos, neg string
+	k        int64
+}
+
+// lin is an int term: a constant and a coefficient for each variable.
+type lin struct {
+	k    int64
+	coef map[string]int64
+}
+
+func (l lin) plus(o lin, sign int64) lin {
+	out := lin{k: l.k + sign*o.k, coef: map[string]int64{}}
+	for v, c := range l.coef {
+		out.coef[v] += c
+	}
+	for v, c := range o.coef {
+		out.coef[v] += sign * c
+	}
+	return out
+}
+
+func (l lin) negated() lin { return lin{}.plus(l, -1) }
+
+// asIneq reads l <= 0 as a difference constraint; it fails when l is not one.
+func (l lin) asIneq() (ineq, bool) {
+	out := ineq{k: l.k}
+	for v, c := range l.coef {
+		switch {
+		case c == 0:
+		case c == 1 && out.pos == "":
+			out.pos = v
+		case c == -1 && out.neg == "":
+			out.neg = v
+		default:
+			return ineq{}, false
+		}
+	}
+	return out, true
+}
+
+// linOf reads an int term: literals, int variables, + and -. sub replaces a variable
+// by a term; a variable sub does not name stays itself, unless strict, which fails on
+// it (a callee's predicate may name only its own parameters).
+func linOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
+	switch e.Tag {
+	case NIntLit:
+		return lin{k: e.Int, coef: map[string]int64{}}, true
+	case NVar:
+		if e.Type.Kind != KInt {
+			return lin{}, false
+		}
+		if l, ok := sub[e.Name]; ok {
+			return l, true
+		}
+		if strict {
+			return lin{}, false
+		}
+		return lin{coef: map[string]int64{e.Name: 1}}, true
+	case NBin:
+		if e.Name != "+" && e.Name != "-" {
+			return lin{}, false
+		}
+		l, lok := linOf(e.Kids[0], sub, strict)
+		r, rok := linOf(e.Kids[1], sub, strict)
+		if !lok || !rok {
+			return lin{}, false
+		}
+		if e.Name == "-" {
+			return l.plus(r, -1), true
+		}
+		return l.plus(r, 1), true
+	}
+	return lin{}, false
+}
+
+// atomsOf reads a predicate as difference constraints: a comparison, or `and` of
+// predicates. It fails on anything else.
+func atomsOf(e *Expr, sub map[string]lin, strict bool) ([]ineq, bool) {
+	if e.Tag != NBin {
+		return nil, false
+	}
+	if e.Name == "and" {
+		l, lok := atomsOf(e.Kids[0], sub, strict)
+		r, rok := atomsOf(e.Kids[1], sub, strict)
+		return append(l, r...), lok && rok
+	}
+	left, lok := linOf(e.Kids[0], sub, strict)
+	right, rok := linOf(e.Kids[1], sub, strict)
+	if !lok || !rok {
+		return nil, false
+	}
+	d := left.plus(right, -1)
+	switch e.Name {
+	case "<":
+		d.k++
+	case "<=":
+	case ">":
+		d = d.negated()
+		d.k++
+	case ">=":
+		d = d.negated()
+	default:
+		return nil, false
+	}
+	c, ok := d.asIneq()
+	return []ineq{c}, ok
+}
+
+// assuming returns the scope inside the then-branch of `if cond`. The condition
+// gives facts only when the whole of it is in the fragment, so the facts are exactly
+// what the checker is told.
+func (s scope) assuming(cond *Expr) scope {
+	atoms, ok := atomsOf(cond, nil, false)
+	if !ok {
+		return s
+	}
+	s.facts = append(slices.Clone(s.facts), atoms...)
+	return s
+}
+
+// forgetting drops the facts, for a lambda body: a function value may run where the
+// facts do not hold, and the generator does not rely on a checker carrying them in.
+func (s scope) forgetting() scope {
+	s.facts = nil
+	return s
+}
+
+// follows reports whether the facts are consistent and entail d. A set of facts with
+// a negative cycle describes a branch that never runs; a demand there is not held to
+// follow, so the generator never leans on a dead branch.
+func follows(facts []ineq, d ineq) bool {
+	index := map[string]int{"": 0}
+	node := func(name string) int {
+		i, found := index[name]
+		if !found {
+			i = len(index)
+			index[name] = i
+		}
+		return i
+	}
+	for _, f := range facts {
+		node(f.pos)
+		node(f.neg)
+	}
+	node(d.pos)
+	node(d.neg)
+	n := len(index)
+	const none = math.MaxInt64 / 4
+	dist := make([][]int64, n)
+	for i := range dist {
+		dist[i] = slices.Repeat([]int64{none}, n)
+		dist[i][i] = 0
+	}
+	// x_pos - x_neg <= -k is the edge neg -> pos of weight -k.
+	for _, f := range facts {
+		from, to := index[f.neg], index[f.pos]
+		dist[from][to] = min(dist[from][to], -f.k)
+	}
+	for via := range n {
+		for from := range n {
+			for to := range n {
+				if dist[from][via] < none && dist[via][to] < none {
+					dist[from][to] = min(dist[from][to], dist[from][via]+dist[via][to])
+				}
+			}
+		}
+	}
+	for i := range n {
+		if dist[i][i] < 0 {
+			return false
+		}
+	}
+	return dist[index[d.neg]][index[d.pos]] <= -d.k
+}
+
+// demandsOf lists the constraints a call of fn must meet, with the arguments written
+// in the caller's variables: the predicate of each refined parameter with the
+// argument for the bound variable, and the requires clause.
+func demandsOf(p *Program, fn *Func, args []*Expr) ([]ineq, error) {
+	sub := map[string]lin{}
+	for i, param := range fn.Params {
+		if l, ok := linOf(args[i], nil, false); ok {
+			sub[param.Name] = l
+		}
+	}
+	var out []ineq
+	for i, param := range fn.Params {
+		if param.Refined == "" {
+			continue
+		}
+		r, _ := p.refinedType(param.Refined)
+		arg, ok := sub[param.Name]
+		if !ok {
+			return nil, fmt.Errorf("argument %d of %s is not an int term, and %s asks for %s", i, fn.Name, param.Name, param.Refined)
+		}
+		atoms, ok := atomsOf(r.Pred, map[string]lin{r.Bound: arg}, true)
+		if !ok {
+			return nil, fmt.Errorf("refined type %s is outside the decided fragment", r.Name)
+		}
+		out = append(out, atoms...)
+	}
+	if fn.Requires != nil {
+		atoms, ok := atomsOf(fn.Requires, sub, true)
+		if !ok {
+			return nil, fmt.Errorf("a demand of %s names an argument that is not an int term", fn.Name)
+		}
+		out = append(out, atoms...)
+	}
+	return out, nil
+}
+
+// ownFacts are the facts a function's body starts with: its requires clause. The
+// predicate of a refined parameter is not one. A refined type is nominal, its value
+// flows to int or to the same type, and the design gives it no fact
+// (design.md#refined-types-are-nominal), so the generator never writes a demand that
+// only that predicate would meet.
+func (p *Program) ownFacts(f *Func) []ineq {
+	if f.Requires == nil {
+		return nil
+	}
+	atoms, _ := atomsOf(f.Requires, nil, false)
+	return atoms
+}
+
+// checkRefined holds the refined types and the guards of the functions to the
+// fragment, and each name to a declaration.
+func (v *validator) checkRefined() error {
+	seen := map[string]bool{}
+	for _, r := range v.p.Refined {
+		if seen[r.Name] {
+			return fmt.Errorf("refined type %s is declared twice", r.Name)
+		}
+		seen[r.Name] = true
+		if _, clash := v.p.DataNamed(r.Name); clash {
+			return fmt.Errorf("refined type %s has the name of a data type", r.Name)
+		}
+		if err := v.check(r.Pred, BoolT(), scope{}.with(r.Bound, IntT())); err != nil {
+			return fmt.Errorf("refined type %s: %w", r.Name, err)
+		}
+		if _, ok := atomsOf(r.Pred, nil, false); !ok {
+			return fmt.Errorf("refined type %s is outside the decided fragment", r.Name)
+		}
+	}
+	for _, f := range v.p.Funcs {
+		env := scope{}
+		for _, param := range f.Params {
+			if param.Refined != "" {
+				if _, ok := v.p.refinedType(param.Refined); !ok || param.Type.Kind != KInt {
+					return fmt.Errorf("parameter %s of %s names refined type %q", param.Name, f.Name, param.Refined)
+				}
+			}
+			env = env.with(param.Name, param.Type)
+		}
+		if f.Requires == nil {
+			continue
+		}
+		if err := v.check(f.Requires, BoolT(), env); err != nil {
+			return fmt.Errorf("requires of %s: %w", f.Name, err)
+		}
+		if _, ok := atomsOf(f.Requires, nil, false); !ok {
+			return fmt.Errorf("requires of %s is outside the decided fragment", f.Name)
+		}
+	}
+	return nil
+}
+
+// checkDemands holds a call of a guarded function to the facts in scope: every demand
+// must follow from them.
+func (v *validator) checkDemands(e *Expr, fn *Func, env scope) error {
+	if !fn.guarded() {
+		return nil
+	}
+	demands, err := demandsOf(v.p, fn, e.Kids)
+	if err != nil {
+		return err
+	}
+	for _, d := range demands {
+		if !follows(env.facts, d) {
+			return fmt.Errorf("call of %s: %s does not follow from the facts in scope", fn.Name, d)
+		}
+	}
+	return nil
+}
+
+func (d ineq) String() string {
+	var parts []string
+	if d.pos != "" {
+		parts = append(parts, d.pos)
+	}
+	if d.neg != "" {
+		parts = append(parts, "-"+d.neg)
+	}
+	return fmt.Sprintf("%s + %d <= 0", strings.Join(parts, " "), d.k)
+}
+
+// demandHolds is the evaluator's check of the demands of a call, with the callee's
+// frame bound to the argument values. A false demand means the generator wrote a call
+// the language forbids.
+func (ev *evaluator) demandHolds(fn *Func, inner *frame) error {
+	check := func(pred *Expr, frame *frame, what string) error {
+		v, err := ev.eval(pred, frame)
+		if err != nil {
+			return err
+		}
+		if !v.B {
+			return fmt.Errorf("%w: %s of %s", ErrDemand, what, fn.Name)
+		}
+		return nil
+	}
+	for _, param := range fn.Params {
+		if param.Refined == "" {
+			continue
+		}
+		r, _ := ev.refined[param.Refined]
+		value := inner.lookup(param.Name)
+		if err := check(r.Pred, &frame{name: r.Bound, val: value}, param.Refined+" for "+param.Name); err != nil {
+			return err
+		}
+	}
+	if fn.Requires != nil {
+		return check(fn.Requires, inner, "requires")
+	}
+	return nil
+}
+
+// inBody is the type of p inside its function: a refined parameter is a RefinedIntT.
+func (p Param) inBody() Type {
+	if p.Refined != "" {
+		return RefinedIntT(p.Refined)
+	}
+	return p.Type
+}
+
+// intNames lists the names in scope that hold an int, a refined parameter among them.
+func (s scope) intNames() []string {
+	var out []string
+	for i := len(s.names) - 1; i >= 0; i-- {
+		if s.names[i].typ.Kind == KInt {
+			out = append(out, s.names[i].name)
+		}
+	}
+	return out
+}
+
+// checkOperand is check, except that a refined parameter may stand where an int
+// operand or an int argument goes.
+func (v *validator) checkOperand(e *Expr, want Type, env scope) error {
+	if e.Tag == NVar && want.Kind == KInt {
+		if t, found := env.lookup(e.Name); found && t.Kind == KInt && t.Name != "" {
+			if !Equal(e.Type, want) || !Equal(e.Want, want) {
+				return fmt.Errorf("name %s has type %s, and its context requires %s", e.Name, e.Type, want)
+			}
+			return nil
+		}
+	}
+	return v.check(e, want, env)
+}

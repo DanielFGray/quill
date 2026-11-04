@@ -56,3 +56,18 @@ no longer give the program that showed the bug. Each file stays until a fuzz run
 shows it passes; the sections' `.quill` and named files with a source line in the
 section are the reliable records.
 
+
+## Refinement demands the checker cannot prove (ts-d4269f)
+
+Class `completeness-gap`: the generator writes a call that meets a refined parameter or
+a `requires` by the facts of an `if` condition, and the checker rejects it.
+
+- `refined-arg-ignores-strict-bound-seed681`: a refined argument is rejected when the
+  condition bounds it with `<` (ts-44eb4b).
+- `refined-arg-ignores-chained-facts-seed385`: a refined argument is rejected when the
+  bound follows from two conditions through a second variable (ts-861faa).
+- `refined-variable-gives-no-fact-seed569`, `refined-variable-as-refined-arg-seed993`: a
+  comparison that names a variable of refined type gives no fact (ts-1bb131).
+
+The class `rejected-by-checker` on a refined variable in a record field (ts-d480a1) has
+no input: the generator keeps refined variables out of that position.

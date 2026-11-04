@@ -78,6 +78,9 @@ func (pr printer) program(p *Program) string {
 	for _, d := range p.Datas {
 		b.WriteString("\n" + dataDecl(d) + "\n")
 	}
+	for _, r := range p.Refined {
+		b.WriteString("\ntype " + r.Name + " = int where " + r.Bound + " -> " + pr.expr(r.Pred) + "\n")
+	}
 	if p.Wire != nil {
 		b.WriteString(p.Wire.source())
 	}
@@ -227,9 +230,29 @@ func dataDecl(d Data) string {
 	return "type " + d.Name + " = | " + strings.Join(ctors, " | ")
 }
 
-// signature prints a function's type.
+// signature prints a function's type. A guarded function names its parameters, because
+// the requires clause does.
 func (pr printer) signature(f *Func) string {
+	if f.guarded() {
+		params := make([]string, len(f.Params))
+		for i, p := range f.Params {
+			params[i] = p.Name + ": " + pr.paramType(p)
+		}
+		text := "(" + strings.Join(params, ", ") + ") -> " + pr.typeOf(f.Result)
+		if f.Requires != nil {
+			text += " requires " + pr.expr(f.Requires)
+		}
+		return text
+	}
 	return pr.paramList(f.Params) + " -> " + pr.typeOf(f.Result)
+}
+
+// paramType prints the type a signature writes for p: its refined type, else its own.
+func (pr printer) paramType(p Param) string {
+	if p.Refined != "" {
+		return p.Refined
+	}
+	return pr.typeOf(p.Type)
 }
 
 // paramTypes prints the parameter side of an arrow type for parameters that are

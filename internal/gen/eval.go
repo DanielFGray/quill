@@ -18,6 +18,10 @@ var (
 	ErrRange = errors.New("gen: int result out of the exactly representable range")
 	// ErrFuel means evaluation took more steps than the budget allows.
 	ErrFuel = errors.New("gen: evaluation ran out of fuel")
+	// ErrDemand means a call broke a `requires` clause or a refined parameter type. The
+	// generator writes a call only where the demand follows, so this is a defect of the
+	// generator, never a finding about the compiler.
+	ErrDemand = errors.New("gen: a call breaks a demand the generator meant to meet")
 )
 
 const (
@@ -74,7 +78,10 @@ func (p *Program) Evaluate() ([]string, error) {
 // Trace runs the program like Evaluate and also returns the lambda and capture nodes
 // the run applied.
 func (p *Program) Trace() ([]string, map[*Expr]bool, error) {
-	ev := &evaluator{funcs: map[string]*Func{}, services: map[string]*Service{}, fuel: fuelSize, applied: map[*Expr]bool{}}
+	ev := &evaluator{funcs: map[string]*Func{}, services: map[string]*Service{}, refined: map[string]RefinedType{}, fuel: fuelSize, applied: map[*Expr]bool{}}
+	for _, r := range p.Refined {
+		ev.refined[r.Name] = r
+	}
 	for _, f := range p.Funcs {
 		ev.funcs[f.Name] = f
 	}
@@ -106,6 +113,7 @@ func (p *Program) Trace() ([]string, map[*Expr]bool, error) {
 type evaluator struct {
 	funcs    map[string]*Func
 	services map[string]*Service
+	refined  map[string]RefinedType
 	fuel     int
 	applied  map[*Expr]bool
 }
@@ -307,6 +315,9 @@ func (ev *evaluator) call(e *Expr, env *frame) (Value, error) {
 			return Value{}, err
 		}
 		inner = &frame{name: fn.Params[i].Name, val: v, up: inner}
+	}
+	if err := ev.demandHolds(fn, inner); err != nil {
+		return Value{}, err
 	}
 	return ev.eval(fn.Body, inner)
 }

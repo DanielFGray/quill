@@ -1,5 +1,7 @@
 package gen
 
+import "slices"
+
 // Tag names the kind of an Expr node.
 type Tag uint8
 
@@ -108,8 +110,10 @@ type Program struct {
 	Tags     []string
 	Datas    []Data
 	Services []*Service
-	Funcs    []*Func
-	Entries  []*Entry
+	// Refined are the refined int types that guarded functions take (refine.go).
+	Refined []RefinedType
+	Funcs   []*Func
+	Entries []*Entry
 	// Main holds one step per observed entry, each an Eff that prints.
 	Main []*Expr
 	// Wire holds the declarations that derive Decode and Encode, with the values and
@@ -174,12 +178,18 @@ type Func struct {
 	Params []Param
 	Result Type
 	Body   *Expr
+	// Requires is the `requires` clause: a conjunction of comparisons over the int
+	// parameters (refine.go), or nil. It is not a root of the tree: Validate, the
+	// evaluator and the shrinker read it.
+	Requires *Expr
 }
 
-// Param is one function parameter.
+// Param is one function parameter. Refined names the refined int type that the
+// signature prints in place of Type, which is then int; it is "" for a plain one.
 type Param struct {
-	Name string
-	Type Type
+	Name    string
+	Type    Type
+	Refined string
 }
 
 // Entry is a top-level value the program observes.
@@ -265,6 +275,10 @@ func (p *Program) DataNamed(name string) (Data, bool) {
 // Clone deep-copies the program, so a caller can edit the copy freely.
 func (p *Program) Clone() *Program {
 	c := &Program{Tags: p.Tags, Datas: append([]Data(nil), p.Datas...), Wire: p.Wire}
+	for _, r := range p.Refined {
+		r.Pred = r.Pred.Clone()
+		c.Refined = append(c.Refined, r)
+	}
 	for _, s := range p.Services {
 		copied := *s
 		copied.Default = cloneAll(s.Default)
@@ -273,7 +287,11 @@ func (p *Program) Clone() *Program {
 	}
 	for _, f := range p.Funcs {
 		copied := *f
+		copied.Params = slices.Clone(f.Params)
 		copied.Body = f.Body.Clone()
+		if f.Requires != nil {
+			copied.Requires = f.Requires.Clone()
+		}
 		c.Funcs = append(c.Funcs, &copied)
 	}
 	for _, e := range p.Entries {

@@ -1,6 +1,9 @@
 package gen
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 // shrinkBudget bounds the compile-and-run attempts spent minimising one finding.
 const shrinkBudget = 150
@@ -18,6 +21,9 @@ const shrinkBudget = 150
 func FuzzGeneratedProgramsRun(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		result, _, err := Generate(data)
+		if errors.Is(err, ErrDemand) {
+			t.Fatalf("generator defect: %v", err)
+		}
 		if err != nil {
 			return
 		}

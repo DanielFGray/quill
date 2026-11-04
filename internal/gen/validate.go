@@ -21,15 +21,16 @@ func (p *Program) Validate() error {
 		return err
 	}
 	v := &validator{p: p, callable: p.Funcs}
-	if err := v.checkServices(); err != nil {
+	if err := firstError(v.checkServices(), v.checkRefined()); err != nil {
 		return err
 	}
 	for i, f := range p.Funcs {
 		v.callable, v.self = p.Funcs[:i], f
 		env := scope{}
 		for _, param := range f.Params {
-			env = env.with(param.Name, param.Type)
+			env = env.with(param.Name, param.inBody())
 		}
+		env.facts = p.ownFacts(f)
 		v.sub = map[string]bool{}
 		if err := v.check(f.Body, f.Result, env); err != nil {
 			return fmt.Errorf("func %s: %w", f.Name, err)
@@ -129,7 +130,11 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		if err := arity(3); err != nil {
 			return err
 		}
-		return firstError(need(e.Kids[0], BoolT(), env), need(e.Kids[1], want, env), need(e.Kids[2], want, env))
+		then := env
+		if e.Tag == NIf {
+			then = env.assuming(e.Kids[0])
+		}
+		return firstError(need(e.Kids[0], BoolT(), env), need(e.Kids[1], want, then), need(e.Kids[2], want, env))
 	case NRec:
 		return v.checkFields(e, want, want.Fields, env)
 	case NField:
@@ -247,7 +252,7 @@ func (v *validator) checkBin(e *Expr, want Type, env scope) error {
 			return fmt.Errorf("%s yields bool, and its context requires %s", e.Name, want)
 		}
 	}
-	return firstError(v.check(e.Kids[0], operand, env), v.check(e.Kids[1], operand, env))
+	return firstError(v.checkOperand(e.Kids[0], operand, env), v.checkOperand(e.Kids[1], operand, env))
 }
 
 // checkFields checks a record literal or a constructor: the same names as the
@@ -336,11 +341,11 @@ func (v *validator) checkCall(e *Expr, want Type, env scope) error {
 		return fmt.Errorf("%s returns %s, and its context requires %s", e.Name, fn.Result, want)
 	}
 	for i, k := range e.Kids {
-		if err := v.check(k, fn.Params[i].Type, env); err != nil {
+		if err := v.checkOperand(k, fn.Params[i].Type, env); err != nil {
 			return err
 		}
 	}
-	return nil
+	return v.checkDemands(e, fn, env)
 }
 
 // checkLambda holds a lambda to the function type its position requires: one name
@@ -353,6 +358,7 @@ func (v *validator) checkLambda(e *Expr, want Type, env scope) error {
 	if len(e.Names) != len(want.Args) {
 		return fmt.Errorf("a lambda of %d parameters where %s is required", len(e.Names), want)
 	}
+	env = env.forgetting()
 	for i, name := range e.Names {
 		env = env.with(name, want.Args[i])
 	}
@@ -399,6 +405,9 @@ func (v *validator) checkCapture(e *Expr, want Type, env scope) error {
 	}
 	if fn == nil {
 		return fmt.Errorf("capture of %s, which is not declared before this point", e.Name)
+	}
+	if fn.guarded() {
+		return fmt.Errorf("capture of %s, which carries a demand", e.Name)
 	}
 	hole := int(e.Int)
 	if hole < 0 || hole >= len(fn.Params) || len(e.Kids) != len(fn.Params)-1 {
@@ -604,7 +613,12 @@ func firstError(errs ...error) error {
 }
 
 // scope is an immutable list of bindings; the newest binding of a name wins.
-type scope struct{ names []binding }
+type scope struct {
+	names []binding
+	// facts are the difference constraints the enclosing `if` conditions and the
+	// function's own guard establish (refine.go).
+	facts []ineq
+}
 
 type binding struct {
 	name string
@@ -612,7 +626,7 @@ type binding struct {
 }
 
 func (s scope) with(name string, t Type) scope {
-	return scope{names: append(append([]binding(nil), s.names...), binding{name, t})}
+	return scope{names: append(append([]binding(nil), s.names...), binding{name, t}), facts: s.facts}
 }
 
 func (s scope) lookup(name string) (Type, bool) {

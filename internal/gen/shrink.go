@@ -1,5 +1,7 @@
 package gen
 
+import "slices"
+
 // Shrink returns a smaller program for which still reports true, found by editing
 // a copy of p. still is called only with programs that Validate, and p itself must
 // satisfy it. At most budget calls to still are made, because each call may compile
@@ -14,6 +16,7 @@ func Shrink(p *Program, still func(*Program) bool, budget int) *Program {
 	s := &shrinker{current: p.Clone(), still: still, budget: budget}
 	for progress := true; progress && s.budget > 0; {
 		progress = s.dropDeclarations()
+		progress = s.weakenDemands() || progress
 		progress = s.simplifyExpressions() || progress
 	}
 	return s.current
@@ -200,4 +203,67 @@ func typeMentions(t Type, data string) bool {
 		}
 	}
 	return t.Elem != nil && typeMentions(*t.Elem, data)
+}
+
+// weakenDemands makes the demands of the guarded functions smaller: a refined type
+// goes from a parameter, a requires clause loses a conjunct, and a refined type that
+// no parameter names is dropped. A call that needed the demand then still holds, so
+// the failure the program shows keeps its smaller cause.
+func (s *shrinker) weakenDemands() bool {
+	progress := false
+	for _, f := range s.current.Funcs {
+		for i := range f.Params {
+			if f.Params[i].Refined == "" || s.budget <= 0 {
+				continue
+			}
+			saved := f.Params[i]
+			f.Params[i].Refined = ""
+			if s.accepts() {
+				progress = true
+			} else {
+				f.Params[i] = saved
+			}
+		}
+		for i := 0; f.Requires != nil && s.budget > 0 && i < len(conjuncts(f.Requires)); {
+			saved := f.Requires
+			parts := conjuncts(saved)
+			f.Requires = conjoin(slices.Delete(slices.Clone(parts), i, i+1))
+			if s.accepts() {
+				progress = true
+			} else {
+				f.Requires = saved
+				i++
+			}
+		}
+	}
+	for i := len(s.current.Refined) - 1; i >= 0 && s.budget > 0; i-- {
+		saved := s.current.Refined
+		s.current.Refined = slices.Delete(slices.Clone(saved), i, i+1)
+		if s.accepts() {
+			progress = true
+		} else {
+			s.current.Refined = saved
+		}
+	}
+	return progress
+}
+
+// conjuncts lists the operands of a tree of `and`.
+func conjuncts(e *Expr) []*Expr {
+	if e.Tag == NBin && e.Name == "and" {
+		return append(conjuncts(e.Kids[0]), conjuncts(e.Kids[1])...)
+	}
+	return []*Expr{e}
+}
+
+// conjoin is the `and` of parts, or nil for none.
+func conjoin(parts []*Expr) *Expr {
+	if len(parts) == 0 {
+		return nil
+	}
+	out := parts[0]
+	for _, p := range parts[1:] {
+		out = compare("and", out, p)
+	}
+	return out
 }

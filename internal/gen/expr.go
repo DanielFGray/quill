@@ -182,7 +182,11 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 	}
 	vars := env.ofType(want)
 	add(len(vars) > 0, "var", func() *Expr { return mk(NVar, want).named(vars[g.src.Pick(len(vars))]) })
-	add(true, "if", func() *Expr { return mk(NIf, want, sub(BoolT()), sub(want), sub(want)) })
+	add(true, "if", func() *Expr {
+		// The then-branch is written knowing what the condition says.
+		cond := sub(BoolT())
+		return mk(NIf, want, cond, g.expr(want, d, env.assuming(cond)), sub(want))
+	})
 	add(true, "match.bool", func() *Expr { return mk(NMatchBool, want, sub(BoolT()), sub(want), sub(want)) })
 	add(true, "let", func() *Expr { return g.let(want, d, env) })
 	add(true, "let.fun", func() *Expr { return g.letFun(want, d, env) })
@@ -199,7 +203,7 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 	add(len(g.p.Datas) > 0, "match.data", func() *Expr { return g.matchData(want, d, env) })
 	var callees []*Func
 	for _, f := range g.p.Funcs {
-		if fits(f.Result, want) {
+		if fits(f.Result, want) && !f.guarded() {
 			callees = append(callees, f)
 		}
 	}
@@ -233,6 +237,8 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 		}
 		return e
 	})
+	guards := g.guardsFor(want)
+	special(len(guards) > 0 && len(env.intNames()) > 0, "call.guarded", func() *Expr { return g.narrowed(guards[g.src.Pick(len(guards))], want, d, env) })
 	return rs
 }
 
@@ -263,7 +269,7 @@ type capture struct {
 func (g *generator) captures(want Type) []capture {
 	var out []capture
 	for _, f := range g.p.Funcs {
-		if len(f.Params) < 2 {
+		if len(f.Params) < 2 || f.guarded() {
 			continue
 		}
 		for hole, p := range f.Params {

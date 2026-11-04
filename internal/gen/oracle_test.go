@@ -21,13 +21,21 @@ import (
 // finding. classGeneratorBug means the printed source does not parse, which is a
 // defect in this package and is never reported as a compiler finding.
 const (
-	classOK              = "ok"
-	classGeneratorBug    = "generator-bug"
-	classRejected        = "rejected-by-checker"
-	classEmitFailed      = "emit-failed"
-	classNodeError       = "node-error"
-	classTimeout         = "timeout"
-	classMismatch        = "mismatch"
+	classOK           = "ok"
+	classGeneratorBug = "generator-bug"
+	classRejected     = "rejected-by-checker"
+	classEmitFailed   = "emit-failed"
+	classNodeError    = "node-error"
+	classTimeout      = "timeout"
+	classMismatch     = "mismatch"
+	// classSoundness: the checker accepted a program and the checked run then refused a
+	// call for breaking a refinement or a requires clause. The decider proved a demand
+	// that does not hold.
+	classSoundness = "soundness-violation"
+	// classCompleteness: the checker rejected a call because it could not prove a demand
+	// that follows from the facts in scope, by the generator's own closure (refine.go).
+	// The decider failed inside the fragment it claims to decide.
+	classCompleteness    = "completeness-gap"
 	runTimeout           = 20 * time.Second
 	runtimeIndexRelative = "../../runtime/js/index.js"
 )
@@ -76,13 +84,19 @@ func check(p *Program, want []string) outcome {
 	return runWire(dir, p.Wire)
 }
 
-func classifyDiagnostics(diagnostics []inspect.Diagnostic) outcome {
+// classifyDiagnostics names the class of a rejection. A rejection that says a guarded
+// function's demand is not known here is a completeness gap: the generator wrote the
+// call where the demand follows.
+func classifyDiagnostics(p *Program, diagnostics []inspect.Diagnostic) outcome {
 	d := diagnostics[0]
 	switch d.Phase {
 	case inspect.PhaseParse:
 		return outcome{classGeneratorBug, "parse: " + d.Text}
 	case inspect.PhaseInternal:
 		return outcome{classEmitFailed, firstLine(d.Message)}
+	}
+	if refinementDemand(p, d.Message) {
+		return outcome{classCompleteness, firstLine(d.Message)}
 	}
 	return outcome{classRejected, firstLine(d.Message)}
 }
@@ -103,6 +117,9 @@ func runNode(dir, script string, want []string) outcome {
 		class := classNodeError
 		if strings.Contains(stderr.String(), "SyntaxError") {
 			class = classEmitFailed
+		} else if strings.Contains(stderr.String(), "RefinementViolation") {
+			// An entry runs when the module loads, before $run can report a defect.
+			class = classSoundness
 		}
 		return outcome{class, errorLine(stderr.String())}
 	}
@@ -117,6 +134,9 @@ func runNode(dir, script string, want []string) outcome {
 		return outcome{classGeneratorBug, fmt.Sprintf("runner output %q: %v", stdout, err)}
 	}
 	if got.Failure != "" {
+		if strings.HasPrefix(got.Failure, "RefinementViolation") {
+			return outcome{classSoundness, got.Failure}
+		}
 		return outcome{classNodeError, got.Failure}
 	}
 	if !slices.Equal(got.Lines, want) {
@@ -170,7 +190,7 @@ func build(p *Program) (string, *outcome) {
 	files := []inspect.SourceFile{{Name: "program.quill", Source: p.Source()}}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
 	if len(result.Diagnostics) > 0 {
-		failed := classifyDiagnostics(result.Diagnostics)
+		failed := classifyDiagnostics(p, result.Diagnostics)
 		return "", &failed
 	}
 	dir, err := os.MkdirTemp("", "gen-run-")
@@ -189,4 +209,21 @@ func build(p *Program) (string, *outcome) {
 		}
 	}
 	return dir, nil
+}
+
+// refinementDemand reports whether a checker message is about a demand the program
+// states: "f requires <predicate>, which is not known here" for a requires clause, and
+// "x is int, and R0 needs <predicate>. Check it: ..." for a refined parameter.
+func refinementDemand(p *Program, message string) bool {
+	for _, f := range p.Funcs {
+		if f.guarded() && strings.HasPrefix(message, f.Name+" requires ") {
+			return true
+		}
+	}
+	for _, r := range p.Refined {
+		if strings.Contains(message, ", and "+r.Name+" needs ") {
+			return true
+		}
+	}
+	return false
 }
