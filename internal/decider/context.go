@@ -156,7 +156,7 @@ func (x *Context) settle(terms ...syntax.Expr) bool {
 	if x.cc.merges != before {
 		x.cc.differences = nil
 	}
-	return contradictoryBounds(x.comparisons, x.cc, x.bindings) || x.cc.equal(trueName, falseName)
+	return contradictoryBounds(x.comparisons, x.cc, x.bindings) || x.cc.equal(trueName, falseName) || x.cc.inconsistent()
 }
 
 // identical reports whether an equation may merge its two sides into one class.

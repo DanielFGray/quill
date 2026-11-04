@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: constructor-injectivity-int-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 4. From Mk { f: x } == Mk { f: y } the decider knows x == y for an int field, so the requires of needsSame is met with no lemma.
+
+type Cell = Mk { f: int }
+
+needsSame : (x: int, y: int) -> bool
+  requires x == y
+needsSame = (x, y) -> x == y
+
+same : (x: int, y: int) -> bool
+same = (x, y) -> if Mk { f: x } == Mk { f: y } then needsSame(x, y) else true
+
+main = ok(same(1, 1))

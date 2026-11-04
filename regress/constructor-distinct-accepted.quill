@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: constructor-distinct-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 4. A value known to equal Mismatch { .. } is not Ok: different constructors are never equal, so the requires of needsFailure is met with no match.
+
+type Verdict = Ok | Mismatch { reason: string }
+
+needsFailure : (r: Verdict) -> int
+  requires r != Ok
+needsFailure = r -> 1
+
+check : (r: Verdict) -> int
+check = r -> if r == Mismatch { reason: "bad" } then needsFailure(r) else 0
+
+main = ok(check(Ok))

@@ -1128,6 +1128,12 @@ type congruence struct {
 	// stale holds the compound terms whose children changed class since close last
 	// examined them.
 	stale []int
+	// constructs lists the construction terms close has registered, and
+	// scannedMerges and scannedConstructs are the merge and construction counts at
+	// which injectConstructs last scanned.
+	constructs        []int
+	scannedMerges     int
+	scannedConstructs int
 }
 
 // cterm is one term in the closure. The kind names which fields hold; args holds
@@ -1506,18 +1512,91 @@ func (c *congruence) close() {
 			c.uses[root] = append(c.uses[root], i)
 		}
 		c.stale = append(c.stale, i)
-	}
-	var buffer []byte
-	for len(c.stale) > 0 {
-		i := c.stale[len(c.stale)-1]
-		c.stale = c.stale[:len(c.stale)-1]
-		buffer = c.appendSignature(buffer[:0], i)
-		if j, ok := c.signatures[string(buffer)]; ok {
-			c.union(i, j)
-		} else {
-			c.signatures[string(buffer)] = i
+		if c.terms[i].kind == ctConstruct {
+			c.constructs = append(c.constructs, i)
 		}
 	}
+	var buffer []byte
+	for {
+		for len(c.stale) > 0 {
+			i := c.stale[len(c.stale)-1]
+			c.stale = c.stale[:len(c.stale)-1]
+			buffer = c.appendSignature(buffer[:0], i)
+			if j, ok := c.signatures[string(buffer)]; ok {
+				c.union(i, j)
+			} else {
+				c.signatures[string(buffer)] = i
+			}
+		}
+		if !c.injectConstructs() {
+			return
+		}
+	}
+}
+
+// injectConstructs applies injectivity: two constructions of one constructor (or
+// two plain records of one shape) in one class have equal fields, so it merges
+// the fields pairwise. The step is a congruence rule, not a case split
+// (design.md#lemmas item 4). A field pair merges only when the checker's types
+// show both hold no float, because the emitted `==` on data is DataEqual, which
+// holds a NaN equal to itself and tells -0.0 from 0.0, while a float scalar `==`
+// is `===`; a float field or a bare type variable gives no field equation. It
+// reports whether it merged anything.
+func (c *congruence) injectConstructs() bool {
+	if c.merges == c.scannedMerges && len(c.constructs) == c.scannedConstructs {
+		return false
+	}
+	c.scannedMerges, c.scannedConstructs = c.merges, len(c.constructs)
+	first := map[string]int{}
+	merged := false
+	for _, i := range c.constructs {
+		t := c.terms[i]
+		if t.text == "<array>" {
+			continue
+		}
+		key := strconv.Itoa(c.find(i)) + "#" + strconv.Quote(t.text) + t.field + "#" + strconv.Itoa(len(t.args))
+		j, seen := first[key]
+		if !seen {
+			first[key] = i
+			continue
+		}
+		other := c.terms[j]
+		for k := range t.args {
+			if c.noFloat(c.terms[t.args[k]].expr) && c.noFloat(c.terms[other.args[k]].expr) && c.union(t.args[k], other.args[k]) {
+				merged = true
+			}
+		}
+	}
+	return merged
+}
+
+// inconsistent reports whether the closure equates two values that cannot be
+// equal: constructions of different constructors, or two different int or string
+// literals. A fact set that does so is false, and entails every demand.
+func (c *congruence) inconsistent() bool {
+	construct := map[int]int{}
+	literal := map[int]int{}
+	for i, t := range c.terms {
+		var seen map[int]int
+		switch t.kind {
+		case ctConstruct:
+			seen = construct
+		case ctLiteral:
+			seen = literal
+		default:
+			continue
+		}
+		root := c.find(i)
+		j, ok := seen[root]
+		if !ok {
+			seen[root] = i
+			continue
+		}
+		if c.termsDistinct(c.terms[j], t, map[[2]int]bool{}) {
+			return true
+		}
+	}
+	return false
 }
 
 func compound(kind ctermKind) bool {

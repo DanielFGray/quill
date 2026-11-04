@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: constructor-injectivity-float-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: needsSame requires x == y, which is not known here
+-- note: design.md#lemmas item 4. Data == is DataEqual, which tells -0.0 from 0.0 and holds NaN equal to itself, but a float scalar == is ===. So Mk { f: x } == Mk { f: y } gives no x == y for a float field: main(NaN, NaN) makes the data equal while x == y is false.
+
+type Cell = Mk { f: float }
+
+needsSame : (x: float, y: float) -> bool
+  requires x == y
+needsSame = (x, y) -> x == y
+
+same : (x: float, y: float) -> bool
+same = (x, y) -> if Mk { f: x } == Mk { f: y } then needsSame(x, y) else true
+
+main = ok(same(0.0, 0.0))

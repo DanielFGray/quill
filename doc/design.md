@@ -997,7 +997,10 @@ that the checker knows to hold at a point in the program.
    the emitted `==` on those is `DataEqual`, which holds a NaN equal to itself and tells `-0.0` from `0.0` ([identity rule](#equality-and-identity)); so
    `lookup(t, q) == lookup(t, q)` over `Res<v>` is provable. It does not hold for a bare
    type variable: a fact over `x: a` is read at every instantiation, and `a` may be a
-   float scalar. The `let` rule below uses this same test. An entailed strict order, `a < b` or `a > b`,
+   float scalar. The `let` rule below uses this same test. The closure also knows
+   [constructor equality](#lemmas) (item 4): two constructors never give equal values, and
+   two values of one constructor, or two plain records, have equal fields. The field rule
+   (`injectConstructs`) asks `Typing.NoFloat` of both field values. An entailed strict order, `a < b` or `a > b`,
    proves `a != b` for floats as well as ints: a true order has two non-NaN operands that
    differ. A weak order does not, since `a <= b` allows `a == b`.
    A weak order with a stated disequality gives the strict order: `a <= b` and `a != b`
@@ -1294,11 +1297,17 @@ that the checker knows to hold at a point in the program.
        the right operand of `or`, it holds the negation of the left operand.
     4. **Constructor equality.** Two values of different constructors are not equal.
        `C { f: a } == C { f: b }` gives `a == b` only for a field whose type has the
-       same equality in the checker and at run time: `int`, `bool`, `string`, and data
-       types built only from these. A `float` field and a bare type variable give no
+       same equality in the checker and at run time: `int`, `bool`, `string`, and any data
+       type (its `==` is `DataEqual` in both places). A `float` field and a bare type variable give no
        field equation. Data `==` at run time is `DataEqual`, where NaN equals itself
        and `-0` differs from `0`, but scalar float `==` is `===`
        ([identity rule](#equality-and-identity)).
+       The rule lives in the decider's congruence closure (`injectConstructs` and
+       `inconsistent` in `internal/decider/decider.go`), not in the checker. It is a
+       congruence rule, not a case split, and it asks `Typing.NoFloat` of both field
+       values. Distinctness holds for any two constructors, and a plain record follows
+       the same field rule. Two constructors in one class make the facts false, so they
+       prove any goal.
     5. **Totality.** A lemma, and every function it unfolds or calls (helpers,
        imported functions, calls in predicates), must be pure and must terminate.
        Pure means it calls no service, check or foreign function. Exhaustive matches
