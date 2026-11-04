@@ -43,7 +43,7 @@ func runTests(entries []string, runtime string, stdout io.Writer) (int, error) {
 // set, the entry's path is written first, so its lines are read under the path
 // that produced them.
 func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, error) {
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		return 0, err
 	}

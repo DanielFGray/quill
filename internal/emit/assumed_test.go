@@ -105,18 +105,16 @@ pick = n -> n
 `
 	program := checkSource(t, "app.quill", source)
 	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{})
-	defer func() {
-		reason, _ := recover().(Unlowerable)
-		if !strings.Contains(reason.Reason, "a call to the fact positive") {
-			t.Errorf("refusal = %q", reason.Reason)
-		}
-	}()
-	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
+	module := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
+	if len(module.Refused) != 1 || !strings.Contains(module.Refused[0].Reason, "a call to the fact positive") {
+		t.Errorf("refused = %v", module.Refused)
+	}
 }
 
 func emitRefusal(t *testing.T, source string, options Options) string {
 	t.Helper()
 	program := checkSource(t, "app.quill", source)
+	// A checked build collects its refusals in Module.Refused; any other refusal stops the emission.
 	reason := ""
 	func() {
 		defer func() {
@@ -124,7 +122,10 @@ func emitRefusal(t *testing.T, source string, options Options) string {
 				reason = refusal.Reason
 			}
 		}()
-		EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, options)
+		module := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, options)
+		if len(module.Refused) > 0 {
+			reason = module.Refused[0].Reason
+		}
 	}()
 	return reason
 }
@@ -164,5 +165,23 @@ nonTailSum = xs -> match xs {
 	}
 	if reason := emitRefusal(t, source, Options{}); reason != "" {
 		t.Errorf("a release build refused: %q", reason)
+	}
+}
+
+// A checked build records every demand it cannot test, not the first, and each only once
+// although the emitter reads a function's demands more than once.
+func TestCheckedBuildCollectsEveryRefusal(t *testing.T) {
+	const source = `fact positive(n) = n > 0
+assume pick : (n: int) -> int where r -> positive(r)
+pick = n -> n
+assume other : (n: int) -> int where r -> positive(r)
+other = n -> n
+pub f : (n: int) -> int
+f = n -> assume(n, positive(n))
+`
+	program := checkSource(t, "app.quill", source)
+	module := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
+	if len(module.Refused) != 3 {
+		t.Fatalf("refused = %v, want pick, other and the assume expression", module.Refused)
 	}
 }

@@ -37,3 +37,31 @@ steady = n -> proof
 		t.Fatalf("a terminating imported function must be accepted, got %v", diagnostics)
 	}
 }
+
+// A function value applied in a function a lemma reaches is a call the totality check does
+// not follow, and the program counts it once however many lemmas reach the function.
+func TestUnfollowedApplicationsCountFunctionValuesInReachedFunctions(t *testing.T) {
+	const source = `twice : (f: int -> int, x: int) -> int
+twice = (f, x) -> f(f(x))
+unreached : (f: int -> int, x: int) -> int
+unreached = (f, x) -> f(x)
+first : (x: int) -> Proof<x == x>
+first = x -> let r = twice((y) -> y, x) in proof
+second : (x: int) -> Proof<x == x>
+second = x -> let r = twice((y) -> y, x) in proof
+`
+	program, diagnostics := checkSource(t, source)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	var total int
+	for function, count := range program.UnfollowedApplications {
+		if !strings.HasSuffix(function, ":twice") {
+			t.Errorf("%s counted, but no lemma reaches it", function)
+		}
+		total += count
+	}
+	if total != 2 {
+		t.Fatalf("unfollowed applications = %v, want twice with 2", program.UnfollowedApplications)
+	}
+}

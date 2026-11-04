@@ -27,15 +27,21 @@ func assumedNames(program *checker.Program) map[string]bool {
 
 // assumedGuard returns a one-argument JavaScript function that returns its argument after testing
 // the pure result facts of t, and false when there is nothing to test.
-func (e *emitter) assumedGuard(who string, t types.Type, names map[string]string) (string, bool) {
-	return e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who]}, t, names)
+func (e *emitter) assumedGuard(who string, t types.Type, names map[string]string) (guard string, guarded bool) {
+	e.attempt(func() {
+		guard, guarded = e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who]}, t, names)
+	})
+	return guard, guarded
 }
 
 // foreignResultGuard is assumedGuard for a foreign member's result. A -check-int build also tests
 // each int the declared type reaches, because only foreign code can return an int that is not a
 // safe integer or is -0: every Quill operation keeps the int contract.
-func (e *emitter) foreignResultGuard(who string, t types.Type, names map[string]string) (string, bool) {
-	return e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who], ints: e.checkInt}, t, names)
+func (e *emitter) foreignResultGuard(who string, t types.Type, names map[string]string) (guard string, guarded bool) {
+	e.attempt(func() {
+		guard, guarded = e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who], ints: e.checkInt}, t, names)
+	})
+	return guard, guarded
 }
 
 // guardSubject says what a result guard tests for one binding or foreign member: the pure result
@@ -214,7 +220,7 @@ func (e *emitter) refuseFactCall(who string, pred types.PredicateExpr) {
 	}
 }
 
-// refuseUntestedExpressions stops a checked build at an `assume(value, P)` expression. The
+// refuseUntestedExpressions refuses a checked build at an `assume(value, P)` expression. The
 // checker returns the value and drops the call, so emit cannot wrap it, and a fact a run could
 // test would pass unchecked. A fact that names a bodiless fact has nothing to test and passes.
 func (e *emitter) refuseUntestedExpressions(program *checker.Program) {
@@ -225,6 +231,8 @@ func (e *emitter) refuseUntestedExpressions(program *checker.Program) {
 		if obligation.Declaration || obligation.Predicate == nil || len(e.testableConjuncts(obligation.Predicate)) == 0 {
 			continue
 		}
-		refuseAt(obligation.Module, obligation.Span, "checked build: assume(value, %s) states a fact a run could test, but the expression form is not tested yet", obligation.Fact)
+		e.attempt(func() {
+			refuseAt(obligation.Module, obligation.Span, "checked build: assume(value, %s) states a fact a run could test, but the expression form is not tested yet", obligation.Fact)
+		})
 	}
 }

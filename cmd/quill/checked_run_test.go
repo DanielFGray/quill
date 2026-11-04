@@ -14,39 +14,13 @@ import (
 	"time"
 
 	"quill/internal/checker"
+	"quill/internal/gaps"
 	"quill/internal/inspect"
 	"quill/internal/modulepath"
 	"quill/internal/syntax"
 	"quill/internal/testutil"
 	"quill/internal/types"
 )
-
-// checkedRunWalls lists each entry the test cannot run, with the text its outcome
-// must contain: the refusal of a checked build, or the package the build imports and
-// this repository does not provide. requireWall fails the test on an outcome the
-// list does not name and on a listed entry that now runs, so the list stays exact
-// (design.md#checked-run).
-var checkedRunWalls = map[string]string{
-	"../../regress/assume-layer-accepted.quill":             "whose body the checker does not hand over",
-	"../../regress/emit-foreign-members.quill":              "host-kit",
-	"../../regress/stacksafe-callback-array-accepted.quill": "host-kit",
-	"../../regress/stacksafe-sdk-callback.quill":            "host-kit",
-}
-
-// requireWall checks one entry's outcome against checkedRunWalls. outcome is the
-// reason the entry did not run, or "" when it ran.
-func requireWall(t *testing.T, entry, outcome string) {
-	t.Helper()
-	want, listed := checkedRunWalls[entry]
-	switch {
-	case outcome == "" && listed:
-		t.Errorf("%s: listed as a wall (%s), but it now runs; remove it from checkedRunWalls", entry, want)
-	case outcome != "" && !listed:
-		t.Errorf("%s: not runnable, and checkedRunWalls does not name it: %s", entry, outcome)
-	case outcome != "" && !strings.Contains(outcome, want):
-		t.Errorf("%s: wall says %q, and checkedRunWalls expects %q", entry, outcome, want)
-	}
-}
 
 // driveCall is one export and the candidate values for each of its parameters.
 // The driver runs the product of the candidates. A refined parameter keeps only
@@ -131,18 +105,22 @@ func TestCheckedRun(t *testing.T) {
 	var findings, walls []string
 	var calls, own, ok, hungCalls int
 	for _, entry := range checkedRunEntries(t) {
-		if reason, refused := checkedRunRefusal(t, entry, runtime); refused {
+		counts, _, err := gaps.Count(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A program the checked build refuses has demands it cannot test, so it has nothing
+		// to drive. The ledger counts them (design.md#proof-gap-ledger); the build must agree.
+		if counts.CheckedRefused > 0 {
 			walls = append(walls, entry)
-			requireWall(t, entry, reason)
+			if reason, refused := checkedRunRefusal(t, entry, runtime); !refused {
+				t.Errorf("%s: the ledger counts %d refused demands, but the checked build accepted it", entry, counts.CheckedRefused)
+			} else if !strings.Contains(reason, "checked build") {
+				t.Errorf("%s: the checked build refused for another reason: %s", entry, reason)
+			}
 			continue
 		}
-		results, hung, missing := driveEntry(t, entry, runtime)
-		if missing != "" {
-			walls = append(walls, entry)
-			requireWall(t, entry, missing)
-			continue
-		}
-		requireWall(t, entry, "")
+		results, hung := driveEntry(t, entry, runtime)
 		for _, call := range hung {
 			hungCalls++
 			t.Logf("%s: did not return within %s, so its driver run stopped: %s", entry, driveTimeout, call)
@@ -159,7 +137,7 @@ func TestCheckedRun(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("driven calls=%d ok=%d own-contract=%d hung-exports=%d walls=%d %v", calls, ok, own, hungCalls, len(walls), walls)
+	t.Logf("driven calls=%d ok=%d own-contract=%d hung-exports=%d refused-by-checked-build=%d %v", calls, ok, own, hungCalls, len(walls), walls)
 	if len(findings) > 0 {
 		t.Errorf("an accepted call broke a proof, so the checker or decider is unsound (%d):\n%s", len(findings), strings.Join(findings, "\n"))
 	}
@@ -310,10 +288,8 @@ func classifyResult(result driveResult) string {
 const driveTimeout = 20 * time.Second
 
 // driveEntry builds entry in checked mode and drives each export of each module it
-// builds. It returns every result, and the calls that hung, by name. unrunnable is
-// the reason node could not load the build, when it is a module the repository
-// does not provide; the entry then runs nothing.
-func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hung []string, unrunnable string) {
+// builds. It returns every result, and the calls that hung, by name.
+func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hung []string) {
 	t.Helper()
 	files, programs, isEntry := loadEntry(entry)
 	if !isEntry {
@@ -325,6 +301,7 @@ func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hun
 	}
 	writeDriveModule(t, out)
 	copyForeignFixtures(t, filepath.Dir(entry), out)
+	installHostKit(t, out)
 	outputNames, err := moduleOutputNames(files)
 	if err != nil {
 		t.Fatal(err)
@@ -335,23 +312,19 @@ func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hun
 			continue
 		}
 		for _, spec := range driveCallsFor(t, outputNames[file.Name], program) {
-			driven, stopped, missing := driveOne(t, entry, out, runtime, spec)
-			if missing != "" {
-				return nil, nil, missing
-			}
+			driven, stopped := driveOne(t, entry, out, runtime, spec)
 			results = append(results, driven...)
 			if stopped != "" {
 				hung = append(hung, stopped)
 			}
 		}
 	}
-	return results, hung, ""
+	return results, hung
 }
 
 // driveOne runs the driver for one export in its own node process. It returns
-// the export's results, the call it stopped in when the call did not return, and
-// the missing package when node could not load the build.
-func driveOne(t *testing.T, entry, out, runtime string, spec driveCall) (results []driveResult, stopped, missing string) {
+// the export's results and the call it stopped in when the call did not return.
+func driveOne(t *testing.T, entry, out, runtime string, spec driveCall) (results []driveResult, stopped string) {
 	t.Helper()
 	script := fmt.Sprintf(driverScript, runtime, mustJSON(t, []driveCall{spec}))
 	path := filepath.Join(out, "drive-"+strings.ReplaceAll(spec.Module, "/", "_")+"-"+spec.Name+".mjs")
@@ -365,29 +338,13 @@ func driveOne(t *testing.T, entry, out, runtime string, spec driveCall) (results
 	command.Stderr = &stderr
 	output, err := command.Output()
 	if err != nil && ctx.Err() == nil {
-		if reason := loadFailure(stderr.String()); reason != "" {
-			return nil, "", reason
-		}
 		t.Fatalf("%s: node: %v\n%s%s", entry, err, output, stderr.String())
 	}
 	results, pending := parseDriveOutput(t, entry, output)
 	if ctx.Err() != nil {
-		return results, fmt.Sprintf("%s %s: %s", spec.Module, spec.Name, pending), ""
+		return results, fmt.Sprintf("%s %s: %s", spec.Module, spec.Name, pending)
 	}
-	return results, "", ""
-}
-
-// loadFailure names why node could not load a build: a package this repository
-// does not provide, or a module whose text node rejects. It returns "" for any
-// other failure, which the caller treats as a defect in the test.
-func loadFailure(stderr string) string {
-	for _, line := range strings.Split(stderr, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.Contains(line, "Cannot find package") || strings.HasPrefix(line, "SyntaxError:") {
-			return line
-		}
-	}
-	return ""
+	return results, ""
 }
 
 // parseDriveOutput reads the driver's stream. A START line with no RESULT after it
@@ -571,7 +528,7 @@ func checkedRunEntries(t *testing.T) []string {
 // that means. The checked programs are keyed by file name, which is how the
 // driver finds each export's type.
 func loadEntry(entry string) ([]inspect.SourceFile, map[string]*checker.Program, bool) {
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		return nil, nil, false
 	}
@@ -611,6 +568,26 @@ func copyForeignFixtures(t *testing.T, dir, out string) {
 		if err := os.WriteFile(filepath.Join(out, entry.Name()), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// installHostKit places the "host-kit" package, which three regress programs import, in
+// the build directory's node_modules, as a host would install it.
+func installHostKit(t *testing.T, out string) {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join("testdata", "host-kit", "index.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(out, "node_modules", "host-kit")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"host-kit","type":"module","main":"index.js"}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -161,7 +161,9 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 // own callers see (design.md#arity-from-type, design.md#js-callers-get-plain-functions).
 func (e *emitter) linearTopBinding(bind checker.Binding, plan linearPlan) {
 	if _, guarded := e.assumedGuard(bind.Name, bind.Type, nil); guarded {
-		refuse("checked build: %s is emitted as a shared loop, and its assumed result facts are not tested there yet", bind.Name)
+		e.attempt(func() {
+			refuse("checked build: %s is emitted as a shared loop, and its assumed result facts are not tested there yet", bind.Name)
+		})
 	}
 	oldDictionaryParams := e.dictionaryParams
 	dictionaryParams := make([]string, len(bind.Dictionaries))

@@ -223,7 +223,7 @@ func TestWithImportsIgnoresImportLikeTextInStringsAndComments(t *testing.T) {
 	if err := os.WriteFile(entry, []byte(phantomImportLikeSource()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		t.Fatalf("text resembling an import caused a filesystem read: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestLiterateModulesImportAndRun(t *testing.T) {
 	if err != nil || status != 0 || !strings.Contains(output.String(), "ok entry.quill.md: imported value") {
 		t.Fatalf("status %d, err %v, output %q", status, err, output.String())
 	}
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func writeNestedFixture(t *testing.T) (string, string) {
 // visit it once.
 func TestWithImportsResolvesTransitiveImportsRelativeToImporter(t *testing.T) {
 	dir, entry := writeNestedFixture(t)
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		t.Fatalf("a nested transitive import did not load: %v", err)
 	}
@@ -541,7 +541,7 @@ func TestBuildImportsOutsideEntryDirectory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			files, err := withImports(entry)
+			files, err := inspect.LoadFiles(entry)
 			if err != nil || len(files) != len(outputs) {
 				t.Fatalf("loaded %d modules, want %d: %v", len(files), len(outputs), err)
 			}

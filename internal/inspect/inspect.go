@@ -58,6 +58,7 @@ package inspect
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"runtime/debug"
 
@@ -173,6 +174,19 @@ func panicMessage(value any) string {
 
 // compile is the real body of Compile, separated so recovered can wrap it.
 func compile(in Input) Result {
+	result, _, refused := assemble(in)
+	if len(refused) > 0 {
+		return crashResult(in, refused[0])
+	}
+	return result
+}
+
+// assemble is the compile phases over in. It returns the Result, the gaps of the program,
+// and the checked refusals, which compile turns into a diagnostic and CountGaps counts.
+func assemble(in Input) (Result, Gaps, []emit.Unlowerable) {
+	var gaps Gaps
+	var refused []emit.Unlowerable
+	unfollowed := map[string]int{}
 	result := Result{Files: make([]FileResult, len(in.Files)), Diagnostics: []Diagnostic{}}
 	parsed := make([]*syntax.File, len(in.Files))
 	parseFailed := false
@@ -189,7 +203,7 @@ func compile(in Input) Result {
 		parsed[i] = file
 	}
 	if parseFailed {
-		return result
+		return result, gaps, nil
 	}
 	parsed = modulepath.WithEmbedded(parsed)
 	for len(result.Files) < len(parsed) {
@@ -203,7 +217,7 @@ func compile(in Input) Result {
 	outputs, err := modulepath.OutputNames(names)
 	if err != nil {
 		result.Diagnostics = append(result.Diagnostics, Diagnostic{Phase: PhaseCheck, Message: err.Error()})
-		return result
+		return result, gaps, nil
 	}
 
 	programs, diags := in.CheckerConfig.CheckAll(parsed)
@@ -225,6 +239,8 @@ func compile(in Input) Result {
 		}
 		fr.PublicRow = capabilityRow(program.PublicRow)
 		fr.Requirements = capabilityRow(program.Requirements)
+		gaps.Assume += program.Assumptions()
+		maps.Copy(unfollowed, program.UnfollowedApplications)
 		if len(diags) == 0 {
 			origin := emit.Origin{Name: file.Name, Source: file.Source, Declarations: spans}
 			module := emit.EmitModule(program, in.Runtime, origin, emit.Options{
@@ -232,7 +248,12 @@ func compile(in Input) Result {
 			})
 			fr.Emitted = module.JS
 			fr.SourceMap = module.Map.JSON()
+			refused = append(refused, module.Refused...)
 		}
 	}
-	return result
+	for _, count := range unfollowed {
+		gaps.OpaqueApplication += count
+	}
+	gaps.CheckedRefused = len(refused)
+	return result, gaps, refused
 }

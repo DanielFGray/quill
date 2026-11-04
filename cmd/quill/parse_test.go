@@ -27,7 +27,7 @@ func TestEmittedModulesParseUnderNode(t *testing.T) {
 	for _, entry := range corpusEntries(t) {
 		entry := entry
 		t.Run(entry, func(t *testing.T) {
-			files, err := withImports(entry)
+			files, err := inspect.LoadFiles(entry)
 			if err != nil {
 				t.Fatal(err)
 			}

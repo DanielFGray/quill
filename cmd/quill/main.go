@@ -97,7 +97,7 @@ func main() {
 // build compiles entry and writes each module's JavaScript. checked selects the
 // checked emission (design.md#checked-run).
 func build(entry, runtime, out string, checked, checkInt bool) error {
-	files, err := withImports(entry)
+	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func checkWithConfig(entries []string, config checker.Config) ([]entryCheck, err
 	entries = uniqueEntries(entries)
 	results := make([]entryCheck, 0, len(entries))
 	for _, entry := range entries {
-		files, err := withImports(entry)
+		files, err := inspect.LoadFiles(entry)
 		if err != nil {
 			return nil, err
 		}
@@ -240,33 +240,6 @@ func uniqueEntries(entries []string) []string {
 		unique = append(unique, entry)
 	}
 	return unique
-}
-
-// withImports reads the entry and, transitively, every module it imports. The
-// names are canonical absolute paths, so absolute and relative imports of one
-// file share one identity. Each relative import resolves from its importer's
-// directory through the shared modulepath contract.
-//
-// Imports are the parser's ordinary ImportDecl declarations, so text that only
-// looks like an import - inside a string or a comment - discovers nothing, and
-// an import the grammar accepts anywhere a declaration stands is found. A file
-// with a syntax error still contributes its own source: the compiler owns
-// parser diagnostics, so gathering reports no parse error itself and invents
-// no imports from what did not parse.
-func withImports(entry string) ([]inspect.SourceFile, error) {
-	entry, err := filepath.Abs(entry)
-	if err != nil {
-		return nil, err
-	}
-	modules, err := modulepath.LoadModules(entry)
-	if err != nil {
-		return nil, err
-	}
-	files := make([]inspect.SourceFile, len(modules))
-	for i, module := range modules {
-		files[i] = inspect.SourceFile{Name: module.Name, Source: module.Source}
-	}
-	return files, nil
 }
 
 // allObligations returns every entry's obligations, in entry order: each result fact a module

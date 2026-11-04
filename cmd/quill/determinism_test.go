@@ -30,7 +30,7 @@ func TestEmittedOutputIsDeterministic(t *testing.T) {
 	}
 	for _, entry := range entries {
 		t.Run(entry, func(t *testing.T) {
-			files, err := withImports(entry)
+			files, err := inspect.LoadFiles(entry)
 			if err != nil {
 				t.Skipf("not a standalone entry: %v", err)
 			}

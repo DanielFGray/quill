@@ -12,8 +12,9 @@ import (
 // demandChecks returns the statements a checked build runs before a top-level
 // function's body (design.md#checked-run). It has one statement per refined
 // parameter and one per `requires` clause, and it is empty outside a checked
-// build or for a function with no demand. A demand the emitter cannot render
-// refuses the build, so no demand is dropped without a word.
+// build or for a function with no demand. A demand the emitter cannot render is
+// recorded as a refusal (attempt) and left out, so no demand is dropped without a
+// word: the build fails with the refusals (Module.Refused).
 func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	if !e.checked {
 		return nil
@@ -30,20 +31,32 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 		if !isRefined || i >= len(params) {
 			continue
 		}
-		ref, known := e.refinedNamespace(refined.Name)
-		if !known {
-			refuse("checked build: %s takes %s, a refined type this module neither declares nor imports, so its predicate is not emitted", bind.Name, refined.Name)
-		}
-		checks = append(checks, violation(
-			refined.Name+".check("+params[i]+")._tag === \"None\"",
-			strconv.Quote(bind.Name+" expects "+refined.Name+" ("+ref.Text+"); arguments "), argumentsJSON))
+		e.attempt(func() {
+			ref, known := e.refinedNamespace(refined.Name)
+			if !known {
+				refuse("checked build: %s takes %s, a refined type this module neither declares nor imports, so its predicate is not emitted", bind.Name, refined.Name)
+			}
+			checks = append(checks, violation(
+				refined.Name+".check("+params[i]+")._tag === \"None\"",
+				strconv.Quote(bind.Name+" expects "+refined.Name+" ("+ref.Text+"); arguments "), argumentsJSON))
+		})
 	}
-	precondition := function.Precondition()
-	if precondition == nil {
+	if function.Precondition() == nil {
 		return checks
 	}
-	parameterTypes := function.Parameters()
-	if len(precondition.Params) != len(params) || len(parameterTypes) != len(params) {
+	e.attempt(func() {
+		if check, ok := e.requiresCheck(bind, function, params, argumentsJSON); ok {
+			checks = append(checks, check)
+		}
+	})
+	return checks
+}
+
+// requiresCheck is the statement that tests the testable conjuncts of bind's `requires`
+// clause. It reports false when no conjunct can be tested.
+func (e *emitter) requiresCheck(bind checker.Binding, function types.Func, params []string, argumentsJSON string) (string, bool) {
+	precondition := function.Precondition()
+	if len(precondition.Params) != len(params) || len(function.Parameters()) != len(params) {
 		refuse("checked build: %s has %d parameters but its requires names %d; the clause cannot be checked", bind.Name, len(params), len(precondition.Params))
 	}
 	names := make(map[string]string, len(params))
@@ -52,12 +65,12 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	}
 	tested := e.testableConjuncts(bind.Requires)
 	if len(tested) == 0 {
-		return checks
+		return "", false
 	}
 	clause := types.PredicateString(conjoin(tested), nil)
 	text, prec := e.predicateJS(conjoin(tested), names, bind.Name)
 	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
-	return append(checks, violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON))
+	return violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON), true
 }
 
 // predicateJS renders a predicate as a JavaScript expression and reports the

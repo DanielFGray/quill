@@ -388,6 +388,12 @@ type Program struct {
 	// Obligations lists every result fact this module states by `assume`, with its location
 	// (design.md#assume).
 	Obligations []Obligation
+	// UnfollowedApplications maps each function the module's lemmas reach, across modules, to
+	// the number of function-value applications in its body, by "module:name". The totality
+	// check does not follow one (design.md#lemmas item 5), so each is a call it accepts without
+	// reading. A caller that joins several modules merges the maps, so a function that two
+	// modules' lemmas reach counts once. A function with none is left out.
+	UnfollowedApplications map[string]int
 }
 
 // RefinedType is one named refined type this module declares: its name, its

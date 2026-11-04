@@ -236,3 +236,30 @@ f = who -> missing
 		}
 	}
 }
+
+// A declaration counts once however many result facts it states, and an expression counts once.
+func TestAssumptionsCountDeclarationsAndExpressions(t *testing.T) {
+	program, diagnostics := checkAssumed(t, "schema.quill", assumeLayer)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	if len(program.Obligations) < 2 {
+		t.Fatalf("want a declaration with several obligations, got %d", len(program.Obligations))
+	}
+	if got := program.Assumptions(); got != 1 {
+		t.Fatalf("Assumptions = %d, want 1 for one declaration of %d obligations", got, len(program.Obligations))
+	}
+	const expression = `fact positive(n) = n > 0
+pub f : (n: int) -> int
+f = n -> assume(n, positive(n))
+pub g : (n: int) -> int
+g = n -> assume(n, positive(n))
+`
+	program, diagnostics = checkSource(t, expression)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	if got := program.Assumptions(); got != 2 {
+		t.Fatalf("Assumptions = %d, want 2 for two assume expressions", got)
+	}
+}

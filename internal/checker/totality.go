@@ -84,6 +84,9 @@ type totalityProblem struct {
 type functionFacts struct {
 	impure  []*totalityProblem
 	callees []functionRef
+	// unfollowed counts the applications of a function value in the body. The check
+	// does not follow one, so what it calls is read for neither purity nor termination.
+	unfollowed int
 }
 
 type functionRef struct{ module, name string }
@@ -144,14 +147,28 @@ func (c *Checker) auditTotality(program *Program) {
 		}
 	}
 	c.auditLemmaReferences(program)
+	reached := map[functionRef]bool{}
 	for _, lemma := range lemmas {
-		c.checkLemmaTotality(lemma, spans[lemma])
+		c.checkLemmaTotality(lemma, spans[lemma], reached)
+	}
+	for function := range reached {
+		owner := c.ownerOf(function.module)
+		if owner == nil {
+			continue
+		}
+		if count := owner.functionFacts(function.name).unfollowed; count > 0 {
+			if program.UnfollowedApplications == nil {
+				program.UnfollowedApplications = map[string]int{}
+			}
+			program.UnfollowedApplications[function.module+":"+function.name] = count
+		}
 	}
 }
 
 // checkLemmaTotality walks the functions a lemma reaches, breadth first, and reports
-// each problem that no earlier lemma reported.
-func (c *Checker) checkLemmaTotality(lemma string, lemmaSpan syntax.Span) {
+// each problem that no earlier lemma reported. reached collects every function any
+// lemma of the module reaches.
+func (c *Checker) checkLemmaTotality(lemma string, lemmaSpan syntax.Span, reached map[functionRef]bool) {
 	seen := map[functionRef]bool{}
 	queue := []functionRef{{c.file, lemma}}
 	for len(queue) > 0 {
@@ -161,6 +178,7 @@ func (c *Checker) checkLemmaTotality(lemma string, lemmaSpan syntax.Span) {
 			continue
 		}
 		seen[current] = true
+		reached[current] = true
 		owner := c.ownerOf(current.module)
 		if owner == nil {
 			continue
@@ -264,6 +282,7 @@ func (c *Checker) functionFacts(name string) *functionFacts {
 				problem(node.Span, "is not pure: it calls the service member `"+callee.ServiceLabel+"."+callee.Field+"` in `"+text+"`")
 				return
 			}
+			facts.unfollowed++
 		case *Name:
 			switch kind, target := c.classifyCallee(callee); kind {
 			case targetForeign:
@@ -271,7 +290,13 @@ func (c *Checker) functionFacts(name string) *functionFacts {
 				return
 			case targetFunction:
 				call(target)
+			default:
+				if callee.Declaration.Module == "" {
+					facts.unfollowed++
+				}
 			}
+		default:
+			facts.unfollowed++
 		}
 		if _, effect := effectResult(c.u.Resolve(node.Type)); effect {
 			problem(node.Span, "is not pure: `"+text+"` returns an Effect")

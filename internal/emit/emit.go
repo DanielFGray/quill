@@ -18,6 +18,9 @@ import (
 type Module struct {
 	JS  string
 	Map *SourceMap
+	// Refused lists each demand or result guard a checked build could not test, in the
+	// order the emitter met them. JS is not a faithful checked module when it is not empty.
+	Refused []Unlowerable
 }
 
 // Emit renders program as an ES module. runtimeSpecifier is the specifier the
@@ -88,7 +91,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	e.importedMarked = program.ImportedMarked
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
-	return Module{JS: e.w.text.String(), Map: e.w.sourceMap()}
+	return Module{JS: e.w.text.String(), Map: e.w.sourceMap(), Refused: e.refused}
 }
 
 type emitter struct {
@@ -99,7 +102,9 @@ type emitter struct {
 	// inline constructors leave no such reference.
 	valueReferences map[checker.DeclarationID]bool
 	// checked selects a checked build: entryChecks returns the run-time assertions.
-	checked       bool
+	checked bool
+	// refused collects the refusals attempt recorded.
+	refused       []Unlowerable
 	checkInt      bool
 	intChecksUsed bool
 	// refinements maps each refined type this module can name to its declaring
@@ -1039,7 +1044,7 @@ func (e *emitter) topFunction(bind checker.Binding) {
 	})
 }
 
-// refuseUncheckedLoop stops a checked build at a function the emitter runs as a
+// refuseUncheckedLoop refuses a checked build at a function the emitter runs as a
 // loop shared with other code (a linear loop, or a let bounded group) and that
 // has demands. A linear loop reassigns array parameters through offsets, so an
 // entry assertion written there would read the wrong value. The build names the
@@ -1057,7 +1062,9 @@ func (e *emitter) refuseUncheckedLoop(bind checker.Binding) {
 	e.dictionaryParams = make([]string, len(bind.Dictionaries))
 	defer func() { e.dictionaryParams = oldDictionaryParams }()
 	if len(e.demandChecks(bind, params)) > 0 {
-		refuse("checked build: %s is emitted as a shared loop, and its demands are not checked there yet", bind.Name)
+		e.attempt(func() {
+			refuse("checked build: %s is emitted as a shared loop, and its demands are not checked there yet", bind.Name)
+		})
 	}
 }
 

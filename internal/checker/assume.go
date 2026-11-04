@@ -399,3 +399,19 @@ func resultMembers(members []string) []string {
 	named[len(named)-1] += "(result)"
 	return named
 }
+
+// Assumptions counts the claims the module takes on trust by `assume`: each `assume name : Type`
+// declaration, whether a binding or a foreign member, and each `assume(value, P)` expression. A
+// declaration states one obligation per result fact, and counts once.
+func (p *Program) Assumptions() int {
+	declared := map[string]bool{}
+	expressions := 0
+	for _, obligation := range p.Obligations {
+		if obligation.Declaration {
+			declared[obligation.Binding] = true
+		} else {
+			expressions++
+		}
+	}
+	return len(declared) + expressions
+}

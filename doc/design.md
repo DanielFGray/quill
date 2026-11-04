@@ -1716,7 +1716,10 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    clause does not pass), a fact atom or an implication stops the build. A constructor
    stops it because its value needs the declared field order and representation, which
    the checked program does not carry. The stop names the clause and, for a call, the
-   callee and the reason. It is never skipped.
+   callee and the reason. It is never skipped. The emitter does not stop at the first
+   such demand: it records each one it cannot test (`emit.Module.Refused`) and leaves it
+   out, and the build then fails with the first. [The proof-gap ledger](#proof-gap-ledger)
+   counts them all.
 5. **Not covered yet.** Lambdas and local functions. A refined field inside a record or
    a union.
 6. **What the test asserts.** `TestCheckedRun` (in `cmd/quill`) builds each ACCEPTED
@@ -1729,7 +1732,54 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    the test records it and does not fail on it. A `RefinementViolation` that names any
    other function means an accepted call broke a proof, and the test fails. A separate
    non-vacuity test calls an export with an input its `requires` forbids, from JavaScript,
-   and expects the throw.
+   and expects the throw. The test skips a program exactly when the ledger counts a
+   `checked-refused` for it, read from the same function the ledger uses
+   (`gaps.Count`), and for a skipped program it requires the checked build to refuse.
+   The three programs that import the
+   host package `host-kit` run against `cmd/quill/testdata/host-kit`, which the test
+   installs as `node_modules/host-kit` beside the build.
+
+<a id="proof-gap-ledger"></a>
+
+### Proof-gap ledger
+
+`doc/gaps.md` counts, for each program of the corpus, the claims the checker accepted
+without proof. The corpus is every ACCEPTED file in `regress/` and every file in
+`program/*/` that the compiler accepts. A program's line counts its own module and every
+module it imports, the set a build compiles. Only `go run ./cmd/quill-gaps -o
+doc/gaps.md` writes the file, as `quill-features` writes `doc/features.md`. A test in
+`cmd/quill-gaps` counts the corpus again and fails on any difference, a rise or a fall,
+naming the program, the kind, and the old and new count. Only a program with a
+nonzero count has a line. A program with no line has zero counts, so a count that rises
+from zero adds a line and one that falls to zero removes it, and the test still fails on
+every rise and fall. A line whose program is gone, or whose counts are all zero, fails
+too. Silk lists every program because a CI run may be filtered to part of the corpus;
+Quill's test always counts the whole corpus, and a line for every program would make each
+new accepted case a ledger change that records nothing. Coverage and mutation testing cannot see a checker that stops checking while the
+program still passes. The ledger makes that change a visible difference in review.
+
+1. **`assume`.** Each `assume name : Type` declaration, a binding or a foreign member,
+   and each `assume(value, P)` expression ([assume](#assume)). A declaration counts once
+   however many result facts it states (`checker.Program.Assumptions`).
+2. **`opaque-application`.** Each application of a function value (a parameter, a
+   lambda, a field) in a function that a lemma reaches. The totality check does not
+   follow one, so what it calls is read for neither purity nor termination
+   ([lemmas](#lemmas) item 5). A function that two lemmas reach counts once
+   (`checker.Program.UnfollowedApplications`).
+3. **`checked-refused`.** Each demand or result guard that `quill build -checked`
+   cannot test: a refined parameter, a `requires` clause, an `assume` result guard, an
+   `assume` expression, or a function emitted as a shared loop ([checked run](#checked-run)
+   item 4). It counts at the emitter's decision to refuse (`emit.Module.Refused`).
+4. **No kind for a foreign result.** A foreign member that states a fact about its
+   result without `assume` is a checker diagnostic ([no-forged-facts](#no-forged-facts)),
+   so such a program is not in the corpus and has nothing to count.
+
+The ledger took its shape from the borrow-check gap file of
+[Silk](https://github.com/silk-lang/silk) (MIT, commit ad16f91): `compiler/borrow-check-gap.txt`,
+one line per corpus program with the bodies its borrow checker leaves unchecked,
+written only by `.github/scripts/check-borrow-gap.mjs update`, and failing CI on any
+difference. Its rule is that a checker that stops checking a body must not quietly turn
+a rejected invalid program into a gap. Quill counts different gaps and keeps the rule.
 
 <a id="types-erase"></a>
 

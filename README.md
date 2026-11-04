@@ -41,6 +41,9 @@ into `stdlib/semaphore.quill`, and
 into `stdlib/test_clock.quill` ([clock-capability](doc/design.md#clock-capability)).
 The notices file includes their MIT license.
 
+### Proof-gap ledger
+- **[Silk](https://github.com/silk-lang/silk) (MIT, commit ad16f91), `compiler/borrow-check-gap.txt` and `.github/scripts/check-borrow-gap.mjs`** — a generated file counts, per corpus program, the bodies its borrow checker leaves unchecked, and the gate fails on any difference until a script records it. Quill's [proof-gap ledger](doc/design.md#proof-gap-ledger) counts the claims its checker accepts without proof in the same way.
+
 ### Rows and effects
 - **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).
 - **[Leijen 2005, scoped labels](https://www.cs.ioc.ee/tfp-icfp-gpce05/tfp-proc/21num.pdf)** — composing error rows merges a label; a handler removes one occurrence, so it may re-raise the tag it caught ([e-scoped-labels](doc/design.md#e-scoped-labels)).
