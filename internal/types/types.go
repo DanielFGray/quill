@@ -283,7 +283,12 @@ type PredArray struct {
 type PredUnary struct {
 	Op      string
 	Operand PredicateExpr
-	At      Span
+	// Type is the type the checker inferred for Operand. The parser leaves it
+	// nil; the checker sets it on a `requires` clause, because an int negation
+	// renders differently from a float one (design.md#numbers-and-conditions).
+	// Equality of predicates ignores it, as it ignores PredBinary's Operand.
+	Type Type
+	At   Span
 }
 
 // PredBinary is a comparison, `and`/`or`, or an arithmetic operation. Op is the

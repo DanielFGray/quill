@@ -422,7 +422,7 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), Operand: p.Operand, At: p.At}
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen), At: p.At}
+		return types.PredUnary{Op: p.Op, Operand: c.expandPredicateAliasExprSeen(p.Operand, seen), Type: p.Type, At: p.At}
 	case types.PredSelect:
 		return types.PredSelect{Value: c.expandPredicateAliasExprSeen(p.Value, seen), Field: p.Field, At: p.At}
 	case types.PredImplies:
@@ -460,7 +460,7 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 		}
 		return p
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl), At: p.At}
+		return types.PredUnary{Op: p.Op, Operand: substitutePredicate(p.Operand, repl), Type: p.Type, At: p.At}
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), Operand: p.Operand, At: p.At}
 	case types.PredSelect:

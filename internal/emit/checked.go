@@ -110,6 +110,12 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 			// The parentheses are the emitter's own: a prefix minus followed by a minus
 			// reads as a decrement.
 			operand, prec := e.predicateJS(p.Operand, names, function)
+			if nonzeroNumeral(p.Operand) {
+				return "(-" + operand + ")", precPostfix // a nonzero numeral cannot make -0
+			}
+			if arithmeticIsInt(p.Type, "unary -", p.Operand, nil, function) {
+				return "(0 - " + e.parenthesizeOperand(operand, prec, precAdd, true) + ")", precPostfix
+			}
 			return "(-" + e.parenthesizeOperand(operand, prec, precUnary, true) + ")", precPostfix
 		}
 		refuse("checked build: %s requires uses the unary operator %q, which is not emitted", function, p.Op)
@@ -124,6 +130,10 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		left, leftPrec := e.predicateJS(p.Left, names, function)
 		right, rightPrec := e.predicateJS(p.Right, names, function)
 		text := e.parenthesizeOperand(left, leftPrec, operator.prec, false) + " " + operator.js + " " + e.parenthesizeOperand(right, rightPrec, operator.prec, true)
+		if p.Op == "*" && arithmeticIsInt(p.Operand, "*", p.Left, p.Right, function) {
+			// 0 * -n is -0 in JavaScript; the added zero makes it +0, as in binary.
+			return "(" + text + " + 0)", precPostfix
+		}
 		return text, operator.prec
 	case types.PredSelect:
 		// The checker already validated that a binder field names a field of the
@@ -152,6 +162,39 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 	}
 	refuse("checked build: %s requires has a form the emitter does not render: %s", function, types.PredicateString(pred, nil))
 	return "", precPostfix
+}
+
+// arithmeticIsInt reports whether a `*` or unary minus in a clause works on int
+// operands, which need a normalised form to never yield -0, or on float, which
+// keeps the plain operator. No single form is right for both (`+ 0` turns a float
+// -0.0 into 0.0), so an operand type the checker did not record, or left open,
+// refuses the build. right is nil for the unary form.
+func arithmeticIsInt(operand types.Type, op string, left, right types.PredicateExpr, function string) bool {
+	if operand == nil || types.HasFreeVariable(operand) {
+		operands := types.PredicateString(left, nil)
+		if right != nil {
+			operands += " and " + types.PredicateString(right, nil)
+		}
+		refuse("checked build: %s requires applies %s to %s, whose operand type the checker did not record, so the emitter cannot choose between int and float", function, op, operands)
+	}
+	return types.Equal(ordOperandBase(operand), types.Int)
+}
+
+// nonzeroNumeral reports whether pred is an int or float literal that is not zero:
+// its negation is never -0, so it needs no operand type. A float's exponent is
+// not part of the test, since 0e5 is zero.
+func nonzeroNumeral(pred types.PredicateExpr) bool {
+	var text string
+	switch literal := pred.(type) {
+	case types.PredInt:
+		text = literal.Text
+	case types.PredFloat:
+		text = literal.Text
+	default:
+		return false
+	}
+	mantissa, _, _ := strings.Cut(strings.ToLower(text), "e")
+	return strings.Trim(mantissa, "0._") != ""
 }
 
 // equalityJS renders == and != the way the expression emitter does, from the operand

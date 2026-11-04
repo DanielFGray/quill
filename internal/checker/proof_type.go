@@ -176,7 +176,7 @@ func mapPredNames(pred types.PredicateExpr, f func(types.PredName) types.Predica
 		p.Elements = elements
 		return p
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: mapPredNames(p.Operand, f), At: p.At}
+		return types.PredUnary{Op: p.Op, Operand: mapPredNames(p.Operand, f), Type: p.Type, At: p.At}
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: mapPredNames(p.Left, f), Right: mapPredNames(p.Right, f), Operand: p.Operand, At: p.At}
 	case types.PredSelect:

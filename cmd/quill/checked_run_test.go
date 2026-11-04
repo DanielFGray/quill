@@ -684,3 +684,59 @@ console.log(JSON.stringify([attempt(() => flip(0)), attempt(() => scale(0)), att
 		t.Fatalf("int zero:\ngot  %q\nwant %q", got, want)
 	}
 }
+
+// TestCheckedRunPredicateArithmeticNeverNegativeZero runs a requires clause whose
+// record fields come from int arithmetic that is -0 in bare JavaScript: -x and
+// x * y at x = 0, y < 0. The clause holds in Quill, where an int is never -0, so
+// the checked run must not report a violation (design.md#numbers-and-conditions).
+func TestCheckedRunPredicateArithmeticNeverNegativeZero(t *testing.T) {
+	dir := t.TempDir()
+	source := `pub negated : (x: int) -> int
+  requires x != 0 or { f: -x } == { f: 0 }
+negated = (x) -> x
+
+pub scaled : (x: int, y: int) -> int
+  requires x != 0 or y >= 0 or { f: x * y } == { f: 0 }
+scaled = (x, y) -> x
+
+same : (n: int) -> int
+same = (n) -> n
+
+pub viaCall : (x: int) -> int
+  requires same(-1) < x
+viaCall = (x) -> x
+
+main = ok(0)
+`
+	entry := filepath.Join(dir, "predzero.quill")
+	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := build(entry, runtime, out, true, false); err != nil {
+		t.Fatalf("checked build refused: %v", err)
+	}
+	probe := `import { negated, scaled, viaCall } from "./predzero.js";
+const attempt = (run) => { try { return String(run()); } catch (thrown) { return thrown.name + ": " + thrown.message; } };
+console.log(JSON.stringify([attempt(() => negated(0)), attempt(() => scaled(0, -1)), attempt(() => viaCall(0))]));
+`
+	if err := os.WriteFile(filepath.Join(out, "probe.mjs"), []byte(probe), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "probe.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("probe output %q: %v", stdout, err)
+	}
+	want := []string{"0", "0", "0"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("predicate int zero:\ngot  %q\nwant %q", got, want)
+	}
+}

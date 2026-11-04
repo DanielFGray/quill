@@ -63,6 +63,7 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		if !ok {
 			return p
 		}
+		p.Type = c.u.Resolve(unary.Operand.Info().Type)
 		p.Operand = c.typedRequires(p.Operand, unary.Operand)
 		return p
 	case types.PredRecord:
