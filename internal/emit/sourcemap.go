@@ -126,14 +126,10 @@ func (w *writer) replaceAtLineColumn(span syntax.Span, line, col int) {
 	w.append(mark{line: line, col: col, srcLine: srcLine, srcCol: srcCol})
 }
 
-// originInput returns the origin the writer records against, so a scratch
-// writer can inherit it.
-func (w *writer) originInput() *Origin {
-	if w.origin == nil {
-		return nil
-	}
-	return &Origin{Name: w.origin.name, Source: w.origin.source, Declarations: w.origin.declarations}
-}
+// scratch returns an empty writer that records against the same origin. The
+// index is read-only, so it is shared: building it scans the whole source, and a
+// scratch writer is made once per top-level binding.
+func (w *writer) scratch() *writer { return &writer{origin: w.origin} }
 
 // appendMarksFrom takes over another writer's marks, shifted down by
 // lineOffset generated lines. Emission writes a module's body into a scratch

@@ -536,7 +536,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	// Body first: which runtime names are used is known only after emission,
 	// and the import block must precede it, so emit into a buffer.
 	module := e.w
-	scratch := newWriter(module.originInput())
+	scratch := module.scratch()
 	e.w = scratch
 	e.runtimeImports = map[string]bool{}
 	e.emitterImports = map[string]string{}
@@ -818,7 +818,7 @@ func emitterModulePath(runtimeSpecifier string) string {
 // so the marks recorded inside the binding survive.
 func (e *emitter) bindingText(bind checker.Binding) string {
 	saved := e.w
-	e.w = newWriter(saved.originInput())
+	e.w = saved.scratch()
 	e.binding(bind)
 	text := e.w.text.String()
 	saved.appendMarksFrom(e.w, saved.line)
