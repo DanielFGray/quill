@@ -206,8 +206,9 @@ stack or memory:
    `requires` at the call, each refined value against its predicate, and each index that
    the checker proved to be in bounds.
 
-The claim does not say that a run ends. The checker proves no termination, and a call
-that never returns delivers no value and no fact. A defect is outside the claim: a
+The claim does not say that a run ends. The checker proves termination only for a
+[lemma](#lemmas) and the functions it unfolds. A call to any other function that never
+returns delivers no value and no fact. A defect is outside the claim: a
 throw in foreign code, an interruption, or a failed run-time check
 ([defects](#no-catch-for-defects)).
 
@@ -1201,7 +1202,7 @@ that the checker knows to hold at a point in the program.
     conversion: a fact about the original structure does not carry over. The
     [prior-art comparison](research/gdp-fact-lifetime.md) records both mechanisms.
 12. <a id="no-forged-facts"></a>**Where a fact comes from.** Trust is located, never
-    ambient. The checker proves a fact in four ways:
+    ambient. The checker proves a fact in five ways:
     - A check that ran gives an effectful fact ([narrowing](#narrowing)).
     - Narrowing on a pure predicate, and the [decider](#refinement-decider), give a pure
       fact.
@@ -1211,6 +1212,7 @@ that the checker knows to hold at a point in the program.
     - A [fact with a body](#module-facts) (`fact canSee(who, post) = …`) is a pure
       predicate, so any module proves it by these same means, for example by filtering
       rows with the body.
+    - Inside a [lemma](#lemmas), a call to a total function equals its unfolded body.
 
     A [Proof](#proof-values), a [result fact](#result-facts) and a `requires` carry a
     fact from one of these sources and introduce none of their own.
@@ -1251,20 +1253,84 @@ that the checker knows to hold at a point in the program.
     that names only some fields, or none, gives the same fact in its arm: the
     omitted fields stand for fresh terms.
 
-    The checker never reads a function's body to prove a fact about a call to it. A
-    function whose result is a `Proof<P>` is checked like any function with a result
-    fact: P must follow from the facts on each return path. The checker does not
-    check that such a function terminates, and the emitter keeps its calls. A call
-    that never returns never delivers its Proof, so no code runs under a fact the
-    call did not establish. Proofs about a function's definition (refinement
-    reflection, [Vazou et al., POPL 2018](https://arxiv.org/abs/1711.03842)) were
-    built and removed: no application program used them, and they cost about 2,500
-    lines of checker and 12 s of gate time. `git log doc/design.md` has the
-    removal.
+    Outside a [lemma](#lemmas), the checker never reads a function's body to prove a
+    fact about a call to it.
+14. <a id="lemmas"></a>**Lemmas.** A lemma is a top-level function whose result is
+    `Proof<P>`. Its parameters stand for "every value", so the logic needs no
+    quantifier. Its `requires` is the hypothesis, `match` and `if` are its case splits,
+    and a recursive call on a smaller argument is its induction step:
+    `keepsOldLink : (links: PLinks, a: int, b: int, x: int) -> Proof<pParent(pJoin(links,
+    a, b), x) == pParent(links, x)> requires x != a`. A Quill program can then state
+    and prove what its own functions do. The target program is
+    `program/compiler/types/lemmas/unifier.quill`, which states the union-find
+    properties of the Quill unifier.
+
+    **Status.** Decided on 2026-11-03, and built in the slices below. Until slice 5,
+    lemma calls stay in the emitted code. The design was deliberated with two council
+    members, and `tasks show ts-e332f4` records the rulings. An earlier version was
+    built and removed on 2026-10-12, because no program used it. `git log
+    doc/design.md` has that removal.
+
+    1. **Unfolding.** While the checker proves the result of a lemma, and only then, it
+       replaces a call to a pure top-level function by the function's body, with the
+       arguments substituted. It takes an `if` branch only when the decider proves the
+       condition or its negation. It takes a `match` arm only when the scrutinee is
+       known to equal a constructor. A known fact that is a call, such as a `requires`,
+       unfolds in the same way. The checker repeats this until nothing new unfolds,
+       for at most 4 rounds and 128 steps. These caps are a safety limit. A proof that
+       reaches one fails with a diagnostic that names the cap. Source: Proof by
+       Logical Evaluation in Liquid Haskell ([Vazou et al., POPL
+       2018](https://arxiv.org/abs/1711.03842)). Ordinary functions do not pay this
+       cost.
+    2. **A call unfolds only when its `requires` holds.** The callee's `requires` must
+       be known for the arguments. A predicate can name a call that the program could
+       not make, and its body says nothing about that call. Partial operations already
+       demand their conditions (`div` and `rem` require `b != 0`, `Array.at` needs a
+       proved index), and the decider keeps their results opaque.
+    3. **`and` and `or` read left to right.** While the checker unfolds or checks
+       descent on the right operand of `and`, it holds the left operand as a fact. On
+       the right operand of `or`, it holds the negation of the left operand.
+    4. **Constructor equality.** Two values of different constructors are not equal.
+       `C { f: a } == C { f: b }` gives `a == b` only for a field whose type has the
+       same equality in the checker and at run time: `int`, `bool`, `string`, and data
+       types built only from these. A `float` field and a bare type variable give no
+       field equation. Data `==` at run time is `DataEqual`, where NaN equals itself
+       and `-0` differs from `0`, but scalar float `==` is `===`
+       ([identity rule](#equality-and-identity)).
+    5. **Totality.** A lemma, and every function it unfolds or calls (helpers,
+       imported functions, calls in predicates), must be pure and must terminate.
+       Pure means it calls no service, check or foreign function. Exhaustive matches
+       are already checked. Termination: each recursive group has one measure,
+       chosen once for the group. The measure is either a structural descent on a
+       variable that a match on the parameter binds, or an `int` parameter that falls
+       by a positive literal and has a lower bound that the decider proves at the
+       call. While the checker checks a group's descent, no result claim of that
+       group is a fact. Otherwise a lemma that calls itself would prove its own
+       contradiction. `bad : (x: int) -> Proof<x == x + 1>` with the body
+       `let r = bad(x) in proof` is accepted today and must be rejected. An unfolded
+       body that applies a function value keeps that application opaque. Termination
+       is needed even if lemma calls stay in the emitted code: unfolding
+       `let rec f = n -> f(n) + 1` would give `f(n) == f(n) + 1`, which proves
+       anything.
+    6. **Checked run.** `quill build -checked` keeps each lemma call and asserts its
+       claim P after the call returns ([checked run](#checked-run)). A failed
+       assertion of an accepted lemma, in a run that meets the
+       [conditions](#guarantee), is a checker bug. The fuzz tests use this as their
+       oracle.
+    7. **Erasure.** A production build removes each direct call of a known lemma. It
+       keeps the evaluation of each argument that is not a name or a literal, so an
+       argument that does not return still stops the run.
+
+    **Slices, in order:** totality (5), constructor equality (4), unfolding (1–3),
+    with `unifier.quill` in the gate, checked-run assertion (6), erasure (7). Done
+    when `unifier.quill` checks with no diagnostics; when a false lemma, a lemma that
+    does not terminate, and a lemma that calls a service are each rejected with a
+    readable diagnostic; and when the gate cost is measured.
 
 Decoding a refined type decodes the base and then checks the predicate. An index proved
 to be in bounds gives `Array.at(xs, i)` with no Option. The target programs for facts are
-`examples/services/main.quill`, `program/posts` and `program/tasks`.
+`examples/services/main.quill`, `program/posts` and `program/tasks`, and for lemmas
+`program/compiler/types/lemmas/unifier.quill`.
 Abstract refinements, automatic inference of undeclared result facts and case splits
 in the decider wait until a program needs them.
 
