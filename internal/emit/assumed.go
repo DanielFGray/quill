@@ -28,16 +28,35 @@ func assumedNames(program *checker.Program) map[string]bool {
 // assumedGuard returns a one-argument JavaScript function that returns its argument after testing
 // the pure result facts of t, and false when there is nothing to test.
 func (e *emitter) assumedGuard(who string, t types.Type, names map[string]string) (string, bool) {
-	if !e.checked || !e.assumed[who] {
-		return "", false
-	}
-	return e.resultGuard(who, t, names)
+	return e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who]}, t, names)
+}
+
+// foreignResultGuard is assumedGuard for a foreign member's result. A -check-int build also tests
+// each int the declared type reaches, because only foreign code can return an int that is not a
+// safe integer or is -0: every Quill operation keeps the int contract.
+func (e *emitter) foreignResultGuard(who string, t types.Type, names map[string]string) (string, bool) {
+	return e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who], ints: e.checkInt}, t, names)
+}
+
+// guardSubject says what a result guard tests for one binding or foreign member: the pure result
+// facts its `assume` declares (facts), and the int contract of every int it returns (ints,
+// design.md#guarantee condition 1). Both ride one walk of the declared type, so one wrapper does
+// both tests.
+type guardSubject struct {
+	name        string
+	facts, ints bool
 }
 
 // resultGuard builds the guard for one type. names maps the parameter names of the enclosing
 // function types to the JavaScript that holds their arguments.
-func (e *emitter) resultGuard(who string, t types.Type, names map[string]string) (string, bool) {
+func (e *emitter) resultGuard(who guardSubject, t types.Type, names map[string]string) (string, bool) {
+	if !who.facts && !who.ints {
+		return "", false
+	}
 	value := e.temp("v")
+	if who.ints && types.Equal(t, types.Int) {
+		return "(" + value + ") => { " + intViolation(who.name, value) + " return " + value + "; }", true
+	}
 	switch t := t.(type) {
 	case types.Inline:
 		return e.inlineGuard(who, t, value, names)
@@ -61,13 +80,37 @@ func (e *emitter) resultGuard(who string, t types.Type, names map[string]string)
 			return "(" + value + ") => " + e.use("Map") + "(" + value + ", " + guard + ")", true
 		}
 	}
-	if e.hasTestableFact(t) {
-		refuse("checked build: %s states a result fact inside %s, a shape the guard does not test yet", who, types.Print(t))
+	if who.facts && e.hasTestableFact(t) {
+		refuse("checked build: %s states a result fact inside %s, a shape the guard does not test yet", who.name, types.Print(t))
 	}
 	return "", false
 }
 
-func (e *emitter) inlineGuard(who string, inline types.Inline, value string, names map[string]string) (string, bool) {
+func (e *emitter) inlineGuard(who guardSubject, inline types.Inline, value string, names map[string]string) (string, bool) {
+	var checks []string
+	if who.ints && types.Equal(inline.Base, types.Int) {
+		checks = append(checks, intViolation(who.name, value))
+	}
+	if who.facts {
+		if check, ok := e.factViolation(who.name, inline, value, names); ok {
+			checks = append(checks, check)
+		}
+	}
+	if len(checks) == 0 {
+		return "", false
+	}
+	return "(" + value + ") => { " + strings.Join(checks, " ") + " return " + value + "; }", true
+}
+
+// intViolation is the statement that throws when value, a foreign member's int result, is not a
+// safe integer or is -0. The error has the shape $checkInt throws.
+func intViolation(who, value string) string {
+	return "if (!Number.isSafeInteger(" + value + ") || Object.is(" + value + ", -0)) throw new Error(" +
+		strconv.Quote("int result of "+who+" out of range: ") + " + (Object.is(" + value + ", -0) ? \"-0\" : String(" + value + ")));"
+}
+
+// factViolation is the statement that throws when value breaks the pure result facts of inline.
+func (e *emitter) factViolation(who string, inline types.Inline, value string, names map[string]string) (string, bool) {
 	predicate := inline.Predicate
 	isBool := false
 	if implies, ok := predicate.(types.PredImplies); ok {
@@ -90,11 +133,10 @@ func (e *emitter) inlineGuard(who string, inline types.Inline, value string, nam
 		condition = value + " && " + condition
 	}
 	clause := types.PredicateString(conjoin(tested), nil)
-	check := violation(condition, strconv.Quote(who+" was assumed to return a value with "+clause+"; result "), "String("+value+")")
-	return "(" + value + ") => { " + check + " return " + value + "; }", true
+	return violation(condition, strconv.Quote(who+" was assumed to return a value with "+clause+"; result "), "String("+value+")"), true
 }
 
-func (e *emitter) functionGuard(who string, function types.Func, value string, names map[string]string) (string, bool) {
+func (e *emitter) functionGuard(who guardSubject, function types.Func, value string, names map[string]string) (string, bool) {
 	scope := make(map[string]string, len(names))
 	for name, javascript := range names {
 		scope[name] = javascript
@@ -116,7 +158,7 @@ func (e *emitter) functionGuard(who string, function types.Func, value string, n
 	return "(" + value + ") => (" + arguments + ") => (" + guard + ")(" + value + "(" + arguments + "))", true
 }
 
-func (e *emitter) recordGuard(who string, record types.RecordType, value string, names map[string]string) (string, bool) {
+func (e *emitter) recordGuard(who guardSubject, record types.RecordType, value string, names map[string]string) (string, bool) {
 	var fields []string
 	for row := record.Row(); ; {
 		member, isMember := row.(types.RowExtend)

@@ -302,8 +302,15 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 			names[name] = rest[i-len(values)]
 		}
 	}
-	guard, guarded := e.assumedGuard(binding.Name, checker.DeclaredResult(binding.Type), names)
+	guard, guarded := e.foreignResultGuard(binding.Name, checker.DeclaredResult(binding.Type), names)
 	if guarded {
+		// An unnamed argument is an arbitrary expression, so it gets a name too: the wrapper
+		// takes every argument as an arrow parameter.
+		for i := range boundArguments {
+			if boundArguments[i] == values[i] {
+				boundArguments[i] = e.temp("g")
+			}
+		}
 		values = boundArguments
 	}
 	operation := e.foreignOperation(binding, append(append([]string(nil), values...), rest...), declared)

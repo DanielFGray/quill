@@ -2622,8 +2622,14 @@ Automatic Ord for user types by declaration order remains separate
    operation and operands. When an Effect step runs the operation, the runtime
    records the throw as a defect. The test runner builds each test Effect when it
    starts the test, so a pure expression in the test runs inside that defect boundary.
-   `quill build -check-int` enables the same check for a production build. A default
-   build emits these operations unchanged. Float and BigInt operations do not use the
+   `quill build -check-int` enables the same check for a production build. The check
+   also tests each int a foreign member returns, at any depth its declared result type
+   reaches (an array element, a record field, an Effect's value): the value must be a
+   safe integer and not `-0`, and a failure throws an error naming the member. Only
+   foreign code can return such an int, because every Quill operation keeps the
+   contract. A member that is also `assume`d in a `-checked` build gets one wrapper
+   that does both tests. A default build emits these operations unchanged and wraps no
+   foreign member. Float and BigInt operations do not use the
    helper. The proposed Int32 and UInt32 operations wrap. The
    playground enables the check because it runs development code.
    [Number.isSafeInteger](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.issafeinteger) implements

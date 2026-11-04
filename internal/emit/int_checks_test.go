@@ -16,7 +16,7 @@ import (
 func TestIntChecksUseDefectAndLeaveOtherNumbersAlone(t *testing.T) {
 	source := `import foreign js global { outside : unit -> int as "unsafeInt.outside" }
 test "overflow" = expect(9007199254740991 + 1 == 0)
-test "negation overflow" = expect(-outside(()) == 0)
+test "foreign result out of contract is caught at the boundary" = expect(-outside(()) == 0)
 test "subtraction overflow" = expect(-9007199254740991 - 1 == 0)
 test "multiplication overflow" = expect(9007199254740991 * 2 == 0)
 test "in range" = do { expect(9007199254740990 + 1 == 9007199254740991) }
@@ -73,8 +73,8 @@ process.stdout.write(JSON.stringify(outcomes));`
 	if outcomes[0].Success || !outcomes[0].Defect || !strings.Contains(outcomes[0].Cause, "int + out of range: 9007199254740991 + 1") {
 		t.Fatalf("overflow outcome = %+v, want defect naming the operation and operands", outcomes[0])
 	}
-	if outcomes[1].Success || !outcomes[1].Defect || !strings.Contains(outcomes[1].Cause, "int unary - out of range: 9007199254740992") {
-		t.Fatalf("negation outcome = %+v, want defect naming the operation and operand", outcomes[1])
+	if outcomes[1].Success || !outcomes[1].Defect || !strings.Contains(outcomes[1].Cause, "int result of outside out of range: 9007199254740992") {
+		t.Fatalf("foreign boundary outcome = %+v, want defect naming the foreign member and value", outcomes[1])
 	}
 	for i, operation := range []string{"int - out of range: -9007199254740991 - 1", "int * out of range: 9007199254740991 * 2"} {
 		outcome := outcomes[i+2]
@@ -142,4 +142,128 @@ main = ok(sum(9007199254740991, 2))`)
 	if want := "threw: int + out of range: 9007199254740991 + 2"; string(output) != want {
 		t.Fatalf("generic sum outcome = %q, want %q", output, want)
 	}
+}
+
+// -check-int tests each int a foreign member returns, at any depth the declared result reaches,
+// against the int contract: a safe integer, and never -0 (design.md#guarantee condition 1). A
+// default build wraps nothing.
+func TestCheckIntTestsForeignIntResults(t *testing.T) {
+	source := `import foreign js global {
+  negativeZero : unit -> int as "foreignInts.negativeZero",
+  tooBig : unit -> int as "foreignInts.tooBig",
+  fractional : unit -> int as "foreignInts.fractional",
+  fine : unit -> int as "foreignInts.fine",
+  zeros : unit -> Array<int> as "foreignInts.zeros",
+  box : unit -> { n : int } as "foreignInts.box"
+}
+test "negative zero" = expect(negativeZero(()) == negativeZero(()))
+test "too big" = expect(tooBig(()) == tooBig(()))
+test "fractional" = expect(fractional(()) == fractional(()))
+test "array element" = expect(zeros(()) == zeros(()))
+test "record field" = expect(box(()) == box(()))
+test "fine" = expect(fine(()) == 7)
+`
+	program := checkSource(t, "foreign-int-checks.quill", source)
+	origin := Origin{Name: "foreign-int-checks.quill", Source: source}
+	checked := EmitModule(program, absRuntime(t), origin, Options{Tests: true, CheckInt: true}).JS
+	plain := EmitModule(program, absRuntime(t), origin, Options{Tests: true}).JS
+	for _, member := range []string{"negativeZero", "tooBig", "fractional", "zeros", "box"} {
+		assertContains(t, checked, "int result of "+member+" out of range")
+	}
+	if strings.Contains(plain, "int result of") {
+		t.Fatalf("default build wraps a foreign int result:\n%s", plain)
+	}
+	if strings.Contains(checked, "int result of fine") == false {
+		t.Fatalf("a safe foreign int result is not tested either:\n%s", checked)
+	}
+
+	run := func(js string) []struct {
+		Success bool   `json:"success"`
+		Cause   string `json:"cause"`
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runner := `import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
+globalThis.foreignInts = {
+  negativeZero: () => -0, tooBig: () => 2 ** 53, fractional: () => 1.5, fine: () => 7,
+  zeros: () => [1, -0], box: () => ({ n: -0 }),
+};
+const { $tests } = await import('./program.mjs');
+const outcomes = [];
+for (const test of $tests) {
+  const exit = await Run(test.effect);
+  const [cause] = exit.cause();
+  outcomes.push({ success: exit.isSuccess(), cause: cause?.toString() });
+}
+process.stdout.write(JSON.stringify(outcomes));`
+		runnerPath := filepath.Join(dir, "run.mjs")
+		if err := os.WriteFile(runnerPath, []byte(runner), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		output, err := testutil.NodeCommand(nil, "node", runnerPath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("node: %v\n%s", err, output)
+		}
+		var outcomes []struct {
+			Success bool   `json:"success"`
+			Cause   string `json:"cause"`
+		}
+		if err := json.Unmarshal(output, &outcomes); err != nil || len(outcomes) != 6 {
+			t.Fatalf("outcomes %q: %v", output, err)
+		}
+		return outcomes
+	}
+
+	for i, want := range []string{
+		"int result of negativeZero out of range: -0",
+		"int result of tooBig out of range: 9007199254740992",
+		"int result of fractional out of range: 1.5",
+		"int result of zeros out of range: -0",
+		"int result of box out of range: -0",
+	} {
+		got := run(checked)[i]
+		if got.Success || !strings.Contains(got.Cause, want) {
+			t.Errorf("checked outcome %d = %+v, want a defect containing %q", i, got, want)
+		}
+	}
+	if fine := run(checked)[5]; !fine.Success {
+		t.Errorf("safe foreign int failed under -check-int: %+v", fine)
+	}
+	for i, got := range run(plain) {
+		if strings.Contains(got.Cause, "int result of") {
+			t.Errorf("default outcome %d was tested: %+v", i, got)
+		}
+	}
+}
+
+// A foreign member that calls a Quill callback hands it an int the declared result type does not
+// reach, so no boundary test sees it. The unary minus check still catches an out-of-contract
+// argument there: it is the only test on that path.
+func TestCheckIntUnaryMinusCatchesForeignCallbackArgument(t *testing.T) {
+	source := `import foreign js global { each : (int -> int) -> int as "callbackInts.each" }
+test "callback argument" = expect(each(x -> -x) == 0)
+`
+	program := checkSource(t, "callback-int.quill", source)
+	js := EmitModule(program, absRuntime(t), Origin{Name: "callback-int.quill", Source: source}, Options{Tests: true, CheckInt: true}).JS
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := `import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
+globalThis.callbackInts = { each: (f) => f(2 ** 53) };
+const { $tests } = await import('./program.mjs');
+const exit = await Run($tests[0].effect);
+const [cause] = exit.cause();
+process.stdout.write(String(cause?.toString()));`
+	runnerPath := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runnerPath, []byte(runner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := testutil.NodeCommand(nil, "node", runnerPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
+	}
+	assertContains(t, string(output), "int unary - out of range: 9007199254740992")
 }
