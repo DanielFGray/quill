@@ -70,6 +70,7 @@ The notices file includes their MIT license.
 - **Chakravarty, Keller, Peyton Jones and Marlow, ["Associated Types with Class" (POPL 2005)](https://doi.org/10.1145/1040305.1040306)** — an associated member of a class, here a predicate, that each instance defines and a use resolves by the instance ([protocol-facts](doc/design.md#protocol-facts)).
 - **[Haskell 2010 Report, section 4.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-910004.5.2)** — a binding with no signature infers the class constraints of its body and generalises them; its protocol-fact demands generalise the same way ([protocol-facts](doc/design.md#protocol-facts)).
 - **Rondon, Kawaguchi and Jhala, ["Liquid Types" (PLDI 2008)](https://doi.org/10.1145/1375581.1375602)** — inferring a refinement for an unannotated binding from its body; here the inferred demand is the open protocol facts of the body ([protocol-facts](doc/design.md#protocol-facts)).
+- **[silk, arithmetic fuzzer](https://github.com/silk-lang/silk/tree/main/integration/new-user/fuzz)** — `arithmetic.py` and `compare.sh` check a language against a reference model and flag any mismatch. `FuzzClosedFoldMatchesJavaScript` (`internal/decider/closed_fold_fuzz_test.go`) takes that approach: it holds the decider's closed int and float folds to the emitted JavaScript, run in node ([refinement-decider](doc/design.md#refinement-decider)).
 
 ### Linearity
 - **Tang et al., ["Soundly Handling Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383)** — linear types in effect systems.

@@ -63,9 +63,29 @@ type Bindings map[*syntax.Name]int
 const maxSafeInt = 9007199254740991
 
 // ClosedValue evaluates a closed numeric expression with emitted JavaScript
-// Number arithmetic. It is used to read closed range endpoints.
+// Number arithmetic. It is used to read closed range endpoints. An int is never
+// -0: the emitter writes int negation as 0 - a and adds a zero to a product, so
+// a zero that comes from int literals is +0 where binary64 negation and
+// multiplication would give -0. The checker rejects an expression that mixes int
+// and float, so one int literal makes the whole expression int.
 func ClosedValue(x syntax.Expr) (float64, bool) {
-	return eval(x, "", 0, false)
+	v, ok := eval(x, "", 0, false)
+	if v == 0 && hasIntLiteral(x) {
+		return 0, ok
+	}
+	return v, ok
+}
+
+func hasIntLiteral(x syntax.Expr) bool {
+	switch n := x.(type) {
+	case *syntax.Literal:
+		return n.Kind == syntax.IntLit
+	case *syntax.Unary:
+		return hasIntLiteral(n.Operand)
+	case *syntax.Binary:
+		return hasIntLiteral(n.Left) || hasIntLiteral(n.Right)
+	}
+	return false
 }
 
 // ExpressionInterval bounds an arithmetic expression using known name ranges.

@@ -601,3 +601,28 @@ func replaceBinder(x syntax.Expr, binder string, value syntax.Expr) syntax.Expr 
 	}
 	return x
 }
+
+// An int is never -0 (design.md#equality-and-identity): the emitter writes int
+// negation as 0 - a and adds a zero to a product, so JavaScript computes +0
+// where binary64 negation and multiplication give -0. A float keeps its -0.
+func TestClosedValueIntIsNeverNegativeZero(t *testing.T) {
+	tests := []struct {
+		expr         string
+		negativeZero bool
+	}{
+		{"-0", false},
+		{"0 * (-3)", false},
+		{"-(2 - 2)", false},
+		{"-0.0", true},
+		{"0.0 * (-3.0)", true},
+	}
+	for _, test := range tests {
+		got, ok := ClosedValue(val(t, test.expr))
+		if !ok || got != 0 {
+			t.Fatalf("ClosedValue(%s) = %v, %v; want a zero", test.expr, got, ok)
+		}
+		if math.Signbit(got) != test.negativeZero {
+			t.Errorf("ClosedValue(%s) has sign bit %v, want %v", test.expr, math.Signbit(got), test.negativeZero)
+		}
+	}
+}
