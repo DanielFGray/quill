@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: field-select-refined-field-other-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: String.repeat requires n.other >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: the refinement of one field says nothing of the field beside it.
+type Count = int where c -> c >= 0
+
+type Tally = { acc: Count, other: int }
+
+f : (n: Tally) -> string
+f = n -> String.repeat("#", n.other)
+
+main = ok(0)

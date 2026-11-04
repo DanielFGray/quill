@@ -68,7 +68,7 @@ type callSite struct {
 	arguments []syntax.Expr
 	known     []fact
 	branch    []branchFact
-	bounds    map[int]decider.Interval
+	bounds    map[decider.Key]decider.Interval
 }
 
 // totalityProblem is one reason a function is not total. The message completes the

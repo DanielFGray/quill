@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: field-select-divisor-difference-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection is a term as a name is: p.a > p.b gives (p.a - p.b) != 0 for an int divisor.
+type Pair = { a: int, b: int }
+
+quot : (p: Pair) -> int
+quot = p -> if p.a > p.b then 10 / (p.a - p.b) else 0
+
+main = ok(0)

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: field-select-negated-branch-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: the else branch of n.acc > 0 knows n.acc <= 0, so -n.acc >= 0.
+f = (n) -> if n.acc > 0 then String.repeat("#", n.acc) else String.repeat("b", -n.acc)
+
+main = ok(0)

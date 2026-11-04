@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: field-select-nonstrict-not-strict-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: pos requires n.acc > 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: n.acc >= 0 does not give n.acc > 0.
+pos : (x: int) -> int
+  requires x > 0
+pos = x -> x
+
+f = (n) -> if n.acc >= 0 then pos(n.acc) else 0
+
+main = ok(0)

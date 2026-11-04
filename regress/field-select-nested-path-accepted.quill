@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: field-select-nested-path-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: n.a.b is keyed by its base name and whole field path.
+f = (n) -> if n.a.b < 0 then String.repeat("b", -n.a.b) else String.repeat("#", n.a.b)
+
+main = ok(0)

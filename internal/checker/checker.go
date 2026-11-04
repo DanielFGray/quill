@@ -593,7 +593,7 @@ type Checker struct {
 	// recursiveDemand is the precondition the binding being inferred will gain, while its
 	// body is checked: a recursive call queues its demand against it.
 	recursiveDemand *types.Precondition
-	bounds          map[int]decider.Interval
+	bounds          map[decider.Key]decider.Interval
 	bindings        decider.Bindings
 	// exprKeys memoises structuralExprKey over bindings: a key does not change
 	// once the node is bound.
@@ -698,7 +698,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
-		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
+		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.u.ExpandPreconditionFacts(c.expandedPrecondition)
@@ -1634,7 +1634,7 @@ const (
 	kindNoFloat
 )
 
-// termKind reads the kind of a name, a call or an array length from the checker's types.
+// termKind reads the kind of a name, a field selection, a call or an array length from the checker's types.
 func (c *Checker) termKind(x syntax.Expr) bindingKind {
 	switch n := x.(type) {
 	case *syntax.Name:
@@ -1643,6 +1643,12 @@ func (c *Checker) termKind(x syntax.Expr) bindingKind {
 		}
 		if callee := c.calleeType(n); callee != nil {
 			return c.typeKind(callee)
+		}
+	case *syntax.Select:
+		// A selection is a term of its field's type, as a name is of its own
+		// (design.md#refinement-decider).
+		if field := c.selectedFieldType(n); field != nil {
+			return c.typeKind(field)
 		}
 	case *syntax.Call:
 		if c.isArrayLength(n) {
@@ -1827,6 +1833,8 @@ func (c *Checker) termType(x syntax.Expr) types.Type {
 		return n.Type
 	case *syntax.Call:
 		return c.callResultType(n)
+	case *syntax.Select:
+		return c.selectedFieldType(n)
 	}
 	return nil
 }
@@ -1848,7 +1856,7 @@ type deferredDemand struct {
 	local        map[string]localBinding
 	known        []fact
 	branch       []branchFact
-	bounds       map[int]decider.Interval
+	bounds       map[decider.Key]decider.Interval
 	binding      string
 }
 
@@ -4579,10 +4587,10 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 		c.bindLocal(child, p.Name, parameterTypes[i])
 		binding := child[p.Name]
 		if interval, ok := c.intervalForType(parameterTypes[i]); ok {
-			c.bounds[binding.id] = interval
+			c.bounds[decider.Key{ID: binding.id}] = interval
 		}
 		if interval, ok := parameterBounds[i]; ok {
-			c.bounds[binding.id] = interval
+			c.bounds[decider.Key{ID: binding.id}] = interval
 		}
 		names[i] = p.Name
 	}
@@ -4870,7 +4878,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	priorKnown := c.knownFacts
 	c.branchFacts = withBranchFact(priorFacts, expression.Condition, true)
 	c.bounds = copyBounds(priorBounds)
-	c.narrowBranch(expression.Condition, true, local)
+	c.narrowBranch(expression.Condition, true)
 	c.knownFacts = c.introduceImplication(expression.Condition, local, priorKnown)
 	thenBranch := c.infer(expression.Then, local, expected)
 	// Compounds (do/if/let/match) check their own tails while inferred; reporting
@@ -4881,7 +4889,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	}
 	c.branchFacts = withBranchFact(priorFacts, expression.Condition, false)
 	c.bounds = copyBounds(priorBounds)
-	c.narrowBranch(expression.Condition, false, local)
+	c.narrowBranch(expression.Condition, false)
 	c.knownFacts = priorKnown
 	elseBranch := c.infer(expression.Else, local, expected)
 	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Else) {
@@ -4907,7 +4915,7 @@ func (c *Checker) inferRightOperand(n *syntax.Binary, local map[string]localBind
 	priorFacts, priorBounds := c.branchFacts, c.bounds
 	c.branchFacts = withBranchFact(priorFacts, n.Left, truth)
 	c.bounds = copyBounds(priorBounds)
-	c.narrowBranch(n.Left, truth, local)
+	c.narrowBranch(n.Left, truth)
 	right := c.infer(n.Right, local, nil)
 	c.branchFacts, c.bounds = priorFacts, priorBounds
 	return right
@@ -5873,43 +5881,39 @@ func (c *Checker) bindLocal(child map[string]localBinding, name string, typ type
 	c.bindingTypes[c.bindingSeq] = typ
 }
 
-func copyBounds(src map[int]decider.Interval) map[int]decider.Interval {
-	dst := make(map[int]decider.Interval, len(src)+1)
+func copyBounds(src map[decider.Key]decider.Interval) map[decider.Key]decider.Interval {
+	dst := make(map[decider.Key]decider.Interval, len(src)+1)
 	for id, bounds := range src {
 		dst[id] = bounds
 	}
 	return dst
 }
 
-// narrowBranch adds interval facts from a pure integer predicate. A name is
-// refined only when the checker knows that its binding has int type.
-func (c *Checker) narrowBranch(predicate syntax.Expr, truth bool, local map[string]localBinding) {
+// narrowBranch adds interval facts from a pure integer predicate. A term is
+// bounded when it has a decider key (a name, or a field selection of one) and the
+// checker's types make it an int; a refined int is an int.
+func (c *Checker) narrowBranch(predicate syntax.Expr, truth bool) {
 	switch n := predicate.(type) {
 	case *syntax.Unary:
 		if n.Operator == syntax.Not {
-			c.narrowBranch(n.Operand, !truth, local)
+			c.narrowBranch(n.Operand, !truth)
 		}
 	case *syntax.Binary:
 		if (n.Operator == syntax.And && truth) || (n.Operator == syntax.Or && !truth) {
-			c.narrowBranch(n.Left, truth, local)
-			c.narrowBranch(n.Right, truth, local)
+			c.narrowBranch(n.Left, truth)
+			c.narrowBranch(n.Right, truth)
 			return
 		}
 		if (n.Operator == syntax.Or && truth) || (n.Operator == syntax.And && !truth) {
 			return
 		}
-		name, ok := n.Left.(*syntax.Name)
-		operator, literal := n.Operator, n.Right
-		if !ok {
-			name, ok = n.Right.(*syntax.Name)
-			literal = n.Left
-			operator = reverseComparison(operator)
+		term, literal, operator := n.Left, n.Right, n.Operator
+		key, keyed := decider.KeyOf(term, c.bindings)
+		if !keyed {
+			term, literal, operator = n.Right, n.Left, reverseComparison(operator)
+			key, keyed = decider.KeyOf(term, c.bindings)
 		}
-		if !ok || local == nil {
-			return
-		}
-		binding, exists := local[name.Text]
-		if !exists || !types.Equal(c.u.Resolve(binding.typ), types.Int) {
+		if !keyed || c.termKind(term)&kindInt == 0 {
 			return
 		}
 		value, constant := decider.ClosedValue(literal)
@@ -5934,11 +5938,11 @@ func (c *Checker) narrowBranch(predicate syntax.Expr, truth bool, local map[stri
 		default:
 			return
 		}
-		c.intersectBound(binding.id, bound)
+		c.intersectBound(key, bound)
 	}
 }
 
-func (c *Checker) intersectBound(id int, next decider.Interval) {
+func (c *Checker) intersectBound(id decider.Key, next decider.Interval) {
 	if prior, ok := c.bounds[id]; ok {
 		if next.Lo > prior.Lo || next.Lo == prior.Lo && next.LoOpen {
 			prior.Lo, prior.LoOpen = next.Lo, next.LoOpen

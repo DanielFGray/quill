@@ -1077,7 +1077,20 @@ that the checker knows to hold at a point in the program.
    there are vertices, each near 2^54, so no int64 bound holds. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
    is exact and never NaN, whatever its form (name, literal, arithmetic or call result).
    The checker's types decide whether a term is an int, never the shape of a literal:
-   `x < 1` makes x no int. Four rules need an int and stay off for a float or a term of
+   `x < 1` makes x no int. A field selection of an immutable value, `n.acc` or `n.a.b`,
+   is a term of its field's type and the decider treats it as it treats a name of that
+   type: it takes part in branch facts (the negated branch of an `if` included), in
+   linear arithmetic (`-n.acc`, `0 - n.acc`) and in the strict-bound step. Two
+   selections are one term when their base bindings and field paths are equal
+   (`decider.Key`), so `n.a.b` and `n.b` are two terms and a fact about `n.acc` says
+   nothing of `n.other`. A refined field of a parameter's record type holds its
+   refinement, as a refined parameter does. The checker's branch narrowing
+   (`narrowBranch`) takes the same key and the same int test, so a refined int name
+   is bounded by a branch condition as an `int` name is, and a selection feeds the
+   interval bounds a range fold reads. A precondition inferred for an unannotated
+   function lifts a selection of a parameter as it lifts the parameter
+   (`liftArgument`): the divisor `n.a - n.b` gives `f` the precondition
+   `n.a - n.b != 0` over its caller's argument. Four rules need an int and stay off for a float or a term of
    unknown type: the strict-bound step, the reading of `not (a <= b)` as `b < a`, the
    proof of `a <= b` from a refuted `b < a` or from `a` and `b` being one term (a NaN
    fails each), and the folding of `(t + 1) - 1` to `t`. A difference edge that carries

@@ -60,6 +60,35 @@ const (
 // equates names that bind different values.
 type Bindings map[*syntax.Name]int
 
+// Key identifies a value that interval bounds track: a bound name, or a field
+// selection of one, `n.a.b`. Two selections are the same term when their base
+// bindings and field paths are equal.
+type Key struct {
+	ID   int
+	Path string
+}
+
+// KeyOf gives the key of a bound name or of a field selection whose base is one.
+// Any other expression has no key.
+func KeyOf(x syntax.Expr, bindings Bindings) (Key, bool) {
+	switch n := x.(type) {
+	case *syntax.Name:
+		id, bound := bindings[n]
+		return Key{ID: id}, bound
+	case *syntax.Select:
+		base, ok := KeyOf(n.Value, bindings)
+		if !ok {
+			return Key{}, false
+		}
+		if base.Path != "" {
+			base.Path += "."
+		}
+		base.Path += n.Field
+		return base, true
+	}
+	return Key{}, false
+}
+
 const maxSafeInt = 9007199254740991
 
 // ClosedValue evaluates a closed numeric expression with emitted JavaScript
@@ -89,17 +118,17 @@ func hasIntLiteral(x syntax.Expr) bool {
 }
 
 // ExpressionInterval bounds an arithmetic expression using known name ranges.
-func ExpressionInterval(x syntax.Expr, env map[int]Interval, bindings Bindings) (Interval, bool) {
+func ExpressionInterval(x syntax.Expr, env map[Key]Interval, bindings Bindings) (Interval, bool) {
 	v, ok := intervalValue(x, "", env, bindings)
 	return v.bounds, ok
 }
 
 // DecidePredicateEnv decides a predicate over names with known intervals.
-func DecidePredicateEnv(predicate syntax.Expr, env map[int]Interval, bindings Bindings) Decision {
+func DecidePredicateEnv(predicate syntax.Expr, env map[Key]Interval, bindings Bindings) Decision {
 	return foldInterval(predicate, "", env, bindings)
 }
 
-func foldInterval(pred syntax.Expr, binder string, env map[int]Interval, bindings Bindings) Decision {
+func foldInterval(pred syntax.Expr, binder string, env map[Key]Interval, bindings Bindings) Decision {
 	switch n := pred.(type) {
 	case *syntax.Binary:
 		switch n.Operator {
@@ -136,7 +165,7 @@ type numericInterval struct {
 	symbol  syntax.Expr
 }
 
-func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings Bindings) (numericInterval, bool) {
+func intervalValue(x syntax.Expr, binder string, env map[Key]Interval, bindings Bindings) (numericInterval, bool) {
 	if value, ok := ClosedValue(x); ok {
 		return numericInterval{bounds: Interval{Lo: value, Hi: value}}, true
 	}
@@ -145,11 +174,11 @@ func intervalValue(x syntax.Expr, binder string, env map[int]Interval, bindings 
 			return numericInterval{symbol: x}, true
 		}
 	}
+	if key, bound := KeyOf(x, bindings); bound {
+		bounds, ok := env[key]
+		return numericInterval{bounds: bounds, varying: true}, ok
+	}
 	switch n := x.(type) {
-	case *syntax.Name:
-		id, bound := bindings[n]
-		bounds, ok := env[id]
-		return numericInterval{bounds: bounds, varying: true}, bound && ok
 	case *syntax.Unary:
 		if n.Operator != syntax.Minus {
 			return numericInterval{}, false
@@ -632,7 +661,7 @@ func entailsCases(demand syntax.Expr, facts []syntax.Expr, bindings Bindings, ty
 // value. Facts that no state satisfies entail every demand, so a branch whose
 // conditions exclude each other proves any goal.
 func contradictoryBounds(comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
-	env := make(map[int]Interval, len(comparisons))
+	env := make(map[Key]Interval, len(comparisons))
 	for _, cmp := range comparisons {
 		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings, cc.typing.isInt)
 		// The antisymmetry step may have merged both sides into one class,
@@ -823,7 +852,7 @@ func statedDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congrue
 // expression for the other inside a bound (the equality/difference-bound
 // exchange of design.md#refinement-decider).
 func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *congruence, bindings Bindings) bool {
-	env := make(map[int]Interval, len(comparisons))
+	env := make(map[Key]Interval, len(comparisons))
 	for _, cmp := range comparisons {
 		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings, cc.typing.isInt)
 	}
@@ -840,18 +869,14 @@ func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *co
 // a symbolic expression carried in HiExpr, as the checker does for array lengths
 // (design.md#refinement-decider). A symbolic lower edge has no representation and is
 // dropped: the join stays sound by staying incomplete.
-func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, bindings Bindings, isInt func(syntax.Expr) bool) {
-	name, ok := left.(*syntax.Name)
-	bound := right
-	if !ok {
-		name, ok = right.(*syntax.Name)
-		bound = left
+func narrowFact(env map[Key]Interval, left, right syntax.Expr, op syntax.Kind, bindings Bindings, isInt func(syntax.Expr) bool) {
+	name, bound := left, right
+	id, recorded := KeyOf(left, bindings)
+	if !recorded {
+		name, bound = right, left
 		op = reverseComparison(op)
+		id, recorded = KeyOf(right, bindings)
 	}
-	if !ok {
-		return
-	}
-	id, recorded := bindings[name]
 	if !recorded {
 		return
 	}
@@ -887,7 +912,7 @@ func narrowFact(env map[int]Interval, left, right syntax.Expr, op syntax.Kind, b
 
 // mergeBound tightens one name's interval in place, keeping the tightest lower
 // and upper edges, as the checker's intersectBound does.
-func mergeBound(env map[int]Interval, id int, next Interval) {
+func mergeBound(env map[Key]Interval, id Key, next Interval) {
 	prior, ok := env[id]
 	if !ok {
 		env[id] = next

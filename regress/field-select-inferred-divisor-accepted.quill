@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: field-select-inferred-divisor-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection is a term as a name is: an unannotated function whose divisor is a difference of two fields gets the precondition over those fields, as it does over two parameters.
+f = (n) -> if n.a > n.b then 10 / (n.a - n.b) else 0
+
+main = ok(f({ a: 3, b: 1 }))

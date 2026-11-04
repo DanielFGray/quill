@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: field-select-branch-bound-range-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. The bound of s.lo >= 0 reaches the index of a range fold that starts at s.lo, read through the checker's interval bounds.
+type Span = { lo: int, hi: int }
+
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+inRange : (s: Span) -> bool
+inRange = s -> s.lo >= 0 and Seq.fold(s.lo..10, 0, (acc, i) -> acc + nonneg(i)) >= 0
+
+main = ok(0)

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: field-select-let-bound-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: binding the selection to a name gives the same result.
+f = (n) -> let a = n.acc in if a > 0 then String.repeat("#", a) else String.repeat("b", -a)
+
+main = ok(0)

@@ -128,7 +128,7 @@ func (c *Checker) liftConjunct(conjunct types.PredicateExpr, args map[string]syn
 }
 
 // liftArgument reads an argument expression as a predicate over the binding's parameters:
-// a parameter, a literal, or arithmetic and comparison of those.
+// a parameter or a field selection of one, a literal, or arithmetic and comparison of those.
 func (c *Checker) liftArgument(argument syntax.Expr, parameters parameterIndex) (types.PredicateExpr, string, bool) {
 	switch n := argument.(type) {
 	case *syntax.Name:
@@ -138,6 +138,13 @@ func (c *Checker) liftArgument(argument syntax.Expr, parameters parameterIndex) 
 			}
 			return nil, n.Text, false
 		}
+	case *syntax.Select:
+		// A selection is a term over the parameter it reads, `n.a.b` as `n` is.
+		base, outside, ok := c.liftArgument(n.Value, parameters)
+		if !ok {
+			return nil, outside, false
+		}
+		return types.PredSelect{Value: base, Field: n.Field}, "", true
 	case *syntax.Literal:
 		lifted, ok := syntax.PredicateFromExpr(n)
 		return lifted, "", ok

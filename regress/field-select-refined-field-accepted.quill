@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: field-select-refined-field-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: a refined field of a record parameter holds its refinement, as a refined parameter does.
+type Count = int where c -> c >= 0
+
+type Tally = { acc: Count, other: int }
+
+f : (n: Tally) -> string
+f = n -> String.repeat("#", n.acc)
+
+main = ok(0)

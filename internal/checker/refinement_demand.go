@@ -18,23 +18,15 @@ func (c *Checker) refinementHolds(name string, value syntax.Expr) bool {
 	return c.demandHolds(substituteName(info.predicate, info.binder, value))
 }
 
-// refinedParameterFacts lists, for each parameter whose type is refined, the type's
+// refinedParameterFacts lists, for each parameter, the refinements its type holds: the type's
 // predicate over that parameter. Every value of a refined type meets its predicate
 // (design.md#guarantee), so the body may rely on it like a `requires`.
 func (c *Checker) refinedParameterFacts(names []string, parameterTypes []types.Type, scope map[string]localBinding) []fact {
 	var facts []fact
 	for i, name := range names {
-		refined, ok := c.u.Head(parameterTypes[i]).(types.Refined)
-		if !ok {
-			continue
-		}
-		info, ok := c.refinements[refined.Name]
-		if !ok {
-			continue
-		}
 		use := &syntax.Name{Text: name}
 		c.bindings[use] = scope[name].id
-		facts = append(facts, fact{atom: substituteName(info.predicate, info.binder, use)})
+		facts = append(facts, c.refinementFacts(use, parameterTypes[i], selectionDepth)...)
 	}
 	return facts
 }

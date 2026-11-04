@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: field-select-branch-bound-range-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nonneg requires i >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. s.lo >= -1 leaves the fold index below zero.
+type Span = { lo: int, hi: int }
+
+nonneg : (x: int) -> int
+  requires x >= 0
+nonneg = x -> x
+
+inRange : (s: Span) -> bool
+inRange = s -> s.lo >= -1 and Seq.fold(s.lo..10, 0, (acc, i) -> acc + nonneg(i)) >= 0
+
+main = ok(0)

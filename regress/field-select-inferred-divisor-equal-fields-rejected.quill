@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: field-select-inferred-divisor-equal-fields-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: f requires { a: 1, b: 1 }.a - { a: 1, b: 1 }.b != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A field selection is a term as a name is: the precondition inferred over two fields refuses a caller whose fields are equal.
+f = (n) -> if n.a >= n.b then 10 / (n.a - n.b) else 0
+
+main = ok(f({ a: 1, b: 1 }))

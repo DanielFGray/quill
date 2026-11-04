@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: field-select-other-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: String.repeat requires n.other >= 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A field selection of an immutable value is a decider term like a name: a fact about n.acc says nothing about n.other.
+f = (n) -> if n.acc > 0 then String.repeat("#", n.other) else ""
+
+main = ok(0)
