@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-record-name-widens-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. The subtype relation lifts through the fields of a closed record, so a name of type { a: R1 } meets { a: int }; tuples likewise.
+type R1 = int where n -> n <= 7
+
+f : (p0: { a: R1 }, p1: (R1, bool)) -> ({ a: int }, (int, bool))
+f = (p0, p1) -> (p0, p1)
+
+main = ok(1)

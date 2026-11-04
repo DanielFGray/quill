@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-join-match-arms-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. The arms of a match with no expected type join under flow, as the branches of an if do, in a tuple as well as a record.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1, k: int) -> int
+f = (p0, k) -> (match k { 0 -> { b: 0, c: (p0, 1) }, _ -> { b: p0, c: (2, 3) } }).b
+
+main = ok(f(1, 0))

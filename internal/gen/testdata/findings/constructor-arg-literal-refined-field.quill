@@ -1,5 +1,0 @@
-type R0 = int where n -> n >= 0
-type D = | K { a: { a: int } }
-
-f : (p0: R0) -> D
-f = p0 -> K { a: { a: p0 } }

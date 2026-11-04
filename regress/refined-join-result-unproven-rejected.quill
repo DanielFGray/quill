@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-join-result-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n <= 7
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. The join of { a: R1 } and { a: int } is { a: int }: its field is an int, which does not enter R1 unproven.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> R1
+f = p0 -> (if true then { a: p0 } else { a: 0 }).a
+
+main = ok(1)

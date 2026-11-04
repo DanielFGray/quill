@@ -2,6 +2,7 @@
 package checker
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -900,7 +901,21 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 			return false
 		}
 	}
+	// The relation lifts through the fields of closed records and the elements of
+	// tuples, so a name r : { a: R1 } meets { a: int } (design.md#refined-types-are-nominal).
+	if c.liftsThroughParts(expected) && c.liftsThroughParts(actual) && c.flowsTo(actual, expected) {
+		return true
+	}
 	_, ok := c.unifyCovariantInline(span, name, expected, actual, false, true)
+	return ok
+}
+
+func (c *Checker) liftsThroughParts(t types.Type) bool {
+	t = c.u.Head(t)
+	if _, ok := t.(types.RecordType); ok {
+		return true
+	}
+	_, ok := types.TupleElements(t)
 	return ok
 }
 
@@ -909,9 +924,9 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 // part by the subtype rule, so a refined value widens to its base, a base value
 // enters a nominal refined type only with its predicate proven, and a part meets
 // an inline refinement by implication. The literal takes the expected part as its
-// type. The literal's type is built from its parts alone, so a name of record
-// type is never rebuilt: invariance holds for it
-// (design.md#refined-types-are-nominal).
+// type. It stays apart from flow's own lifting through records (flowsTo) because
+// it reads the part's expression, which proving a base value into a refined part
+// needs (design.md#refined-types-are-nominal).
 func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, value Expr, part syntax.Expr) types.Type {
 	actual := value.Info().Type
 	if expected == nil {
@@ -1126,6 +1141,9 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 		if c.unifyAt(unifySite{span: span, name: name}, widenedA, widenedB) == nil {
 			return c.u.Resolve(widenedA)
 		}
+		if joined, ok := c.joinFlowParts(a, b); ok {
+			return joined
+		}
 		if joined, ok := c.joinEffects(span, name, a, b, at); ok {
 			return joined
 		}
@@ -1134,6 +1152,140 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 		}
 	}
 	return c.join(span, name, a, b)
+}
+
+// joinFlowParts is the join under flow's subtype relation, tried before a union
+// is formed (design.md#refined-types-are-nominal): the least type both siblings
+// flow to. A nominal refined type joins its base, or another refined type over
+// the same base, as the base. Records with the same labels and tuples of the same
+// length join part by part, so { a: R1 } and { a: int } join to { a: int }. Every
+// other position, a type argument included, must unify: invariance stands, so
+// Array<R1> and Array<int> are left to the union rule. It reports false and
+// binds nothing when the siblings do not join this way.
+func (c *Checker) joinFlowParts(a, b types.Type) (types.Type, bool) {
+	var joined types.Type
+	err := c.u.Transact(func() error {
+		var ok bool
+		if joined, ok = c.joinFlowPart(a, b); !ok {
+			return errNoFlowJoin
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, false
+	}
+	return c.u.Resolve(joined), true
+}
+
+var errNoFlowJoin = errors.New("no flow join")
+
+// flowsTo reports whether a value of type actual is below expected under the
+// relation joinFlowPart lifts through closed records and tuples: actual is below
+// expected exactly when their join is expected. It binds nothing when it is
+// false. A value is never below a refined type it is not already (narrowing needs
+// a proof, which flow takes from the value's expression).
+func (c *Checker) flowsTo(actual, expected types.Type) bool {
+	return c.u.Transact(func() error {
+		joined, ok := c.joinFlowPart(actual, expected)
+		if !ok || !types.Equal(c.u.Resolve(joined), c.u.Resolve(expected)) {
+			return errNoFlowJoin
+		}
+		return nil
+	}) == nil
+}
+
+func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
+	a, b = c.u.Head(a), c.u.Head(b)
+	ar, aRefined := a.(types.Refined)
+	br, bRefined := b.(types.Refined)
+	ai, aInline := a.(types.Inline)
+	bi, bInline := b.(types.Inline)
+	switch {
+	case aInline && bInline && types.Equal(c.u.Resolve(ai), c.u.Resolve(bi)):
+		return a, true
+	case aInline || bInline:
+		// An inline refinement is below its base, as a nominal one is.
+		if aInline {
+			a = c.u.Head(ai.Base)
+		}
+		if bInline {
+			b = c.u.Head(bi.Base)
+		}
+		return c.joinFlowPart(a, b)
+	}
+	switch {
+	case aRefined && bRefined && ar.Name == br.Name:
+		return a, true
+	case aRefined || bRefined:
+		baseA, baseB := a, b
+		if aRefined {
+			baseA = c.u.Resolve(ar.Base)
+		}
+		if bRefined {
+			baseB = c.u.Resolve(br.Base)
+		}
+		if c.u.Unify(baseA, baseB) != nil {
+			return nil, false
+		}
+		return c.u.Resolve(baseA), true
+	}
+	if c.u.Unify(a, b) == nil {
+		return a, true
+	}
+	if left, ok := a.(types.RecordType); ok {
+		right, ok := b.(types.RecordType)
+		if !ok {
+			return nil, false
+		}
+		return c.joinFlowRecords(left, right)
+	}
+	if left, ok := types.TupleElements(a); ok {
+		right, ok := types.TupleElements(b)
+		if !ok || len(left) != len(right) {
+			return nil, false
+		}
+		parts := make([]types.Type, len(left))
+		for i := range left {
+			if parts[i], ok = c.joinFlowPart(left[i], right[i]); !ok {
+				return nil, false
+			}
+		}
+		return types.TupleOf(parts...), true
+	}
+	return nil, false
+}
+
+// joinFlowRecords joins two closed records over the same labels field by field.
+func (c *Checker) joinFlowRecords(left, right types.RecordType) (types.Type, bool) {
+	leftEntries, rightEntries := coreRecordEntries(left), coreRecordEntries(right)
+	if len(leftEntries) != len(rightEntries) || !isClosedRow(c.u.Resolve(left.Row())) || !isClosedRow(c.u.Resolve(right.Row())) {
+		return nil, false
+	}
+	entries := make([]types.Entry, len(leftEntries))
+	for i, entry := range leftEntries {
+		j := slices.IndexFunc(rightEntries, func(other types.Entry) bool { return other.Label == entry.Label })
+		if j < 0 {
+			return nil, false
+		}
+		part, ok := c.joinFlowPart(entry.Type, rightEntries[j].Type)
+		if !ok {
+			return nil, false
+		}
+		entries[i] = types.Entry{Label: entry.Label, Type: part, Variance: entry.Variance}
+	}
+	return types.Record(types.Row(entries...)), true
+}
+
+// isClosedRow reports whether a row ends in the empty row, not a variable.
+func isClosedRow(row types.Type) bool {
+	for {
+		member, ok := row.(types.RowExtend)
+		if !ok {
+			_, empty := row.(types.RowEmpty)
+			return empty
+		}
+		row = member.Tail()
+	}
 }
 
 // joinEffects is the join of two Effect values whose types differ: the join of
@@ -5263,9 +5415,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			result = f.Result()
 		}
 		for _, f := range n.Fields {
-			v := c.infer(f.Value, local, nil)
-			fields[f.Name] = v
+			// The field's type is the literal's expected type, as a call argument's
+			// parameter type is (design.md#refined-types-are-nominal).
 			ft := fieldType(ctorFields, f.Name)
+			v := c.infer(f.Value, local, ft)
+			fields[f.Name] = v
 			if ft == nil {
 				c.report(f.Span, f.Name, "unknown constructor field", nil, nil)
 			} else {

@@ -83,23 +83,19 @@ and runs 1500 programs under node, about 200 seconds); set `QUILL_SWEEP=1`:
 (writes each non-ok input as a fuzz corpus file) are described in the test's comment.
 
 The standard, so counts from two slices compare: **seeds 0..1499 at 512 bytes**
-(the defaults). Result at 0b77c1b: ok 1490, rejected-by-checker 5, discarded 5.
+(the defaults). Result after ts-176a35 and ts-e8be2d: ok 1495, discarded 5 (ok 1490, rejected-by-checker 5, discarded 5 at 0b77c1b).
 The earlier form, **`mixed`** (120+(seed%100)*3 bytes), gives ok 1500: the short
 inputs never reach the gaps below, so keep it only as a check that a change did not
 break the easy cases. The 512-byte form reaches deeper nesting and is the one to report.
 
 Every non-ok seed of the standard, minimised and classified:
 
-- `branch-join-refined-vs-int-field-seed824`, `-seed869`, `-seed1308`, and
-  `branch-join-refined-vs-int-field.quill` (smallest program): checker gap. Two branches
-  of an `if` or `match` with no expected type are record literals whose fields differ
-  only by `R1` against `int`; the checker joins them as a union and says
-  `{ a: R1 } has no tag at run time`.
-- `constructor-arg-literal-refined-field-seed1445`, `-seed1468`, and
-  `constructor-arg-literal-refined-field.quill` (smallest program): checker gap. A
-  record literal with a refined variable in a field, as the argument of a constructor
-  whose field is `{ a: int }`, is not flowed part by part (the ts-d480a1 fix covers
-  call arguments, not constructor applications).
+- `branch-join-refined-vs-int-field-seed824`, `-seed869`, `-seed1308` and
+  `constructor-arg-literal-refined-field-seed1445`, `-seed1468` (ts-176a35, ts-e8be2d)
+  moved to `testdata/fuzz/FuzzGeneratedProgramsRun/` when the join began to use flow's
+  relation (design.md#union-joins) and a constructor field became the expected type of
+  its literal. Their smallest programs are regress cases `refined-join-record-field-accepted`
+  and `refined-constructor-nested-literal-accepted`.
 - `validate-refuses-call-under-contradictory-facts-seed668`, `-seed820`, `-seed1165`,
   `-seed1291`, `-seed1436`: class `discarded`, a defect in the generator's own
   validation (`Program.Validate`, refine.go). A call sits under nested conditions that

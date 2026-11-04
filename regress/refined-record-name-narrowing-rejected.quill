@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-record-name-narrowing-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: { a: R1 } and { a: int } do not unify
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. Narrowing is never implicit: a name of type { a: int } does not meet { a: R1 }, since no expression is there to prove the predicate.
+type R1 = int where n -> n <= 7
+
+f : (p0: { a: int }) -> { a: R1 }
+f = p0 -> p0
+
+main = ok(1)

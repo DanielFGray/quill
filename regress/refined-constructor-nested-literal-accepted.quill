@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-constructor-nested-literal-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A constructor field's type is the expected type of the literal given for it, so a nested literal flows part by part.
+type R0 = int where n -> n >= 0
+
+type D = | K { a: { a: int } }
+
+f : (p0: R0) -> D
+f = p0 -> K { a: { a: p0 } }
+
+main = ok(f(1))

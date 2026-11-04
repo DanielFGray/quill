@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-constructor-nested-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n <= 7
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. A nested literal given to a constructor field of type { a: R1 } enters R1 only with its predicate proven.
+type R1 = int where n -> n <= 7
+
+type D = | K { a: { a: R1 } }
+
+f : (x: int) -> D
+f = x -> K { a: { a: x } }
+
+main = ok(1)

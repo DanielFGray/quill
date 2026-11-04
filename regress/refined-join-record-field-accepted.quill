@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-join-record-field-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. Two branches with no expected type join under flow: { a: R1 } and { a: int } join to { a: int }, not to a union.
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> int
+f = p0 -> (if true then { a: p0 } else { a: 0 }).a
+
+main = ok(f(1))

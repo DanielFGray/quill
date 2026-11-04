@@ -614,7 +614,7 @@ There is no subtyping relation in the unifier. A union forms in two places:
    flexible, against the expected union. This is check mode in bidirectional typing
    (Dunfield and Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
    Where the expected type is a variable, nothing is injected.
-2. **Join.** Where siblings meet, the result is the join: the branches of an `if`, the arms of a value match and of an Effect match, and the elements of an array literal. The join of two types that do not unify is the union of their case sets: a union operand contributes its cases, a plain operand one case, and the cases go into a new row, so the result does not depend on whether a branch was annotated and no branch's own row is extended. Equal labels merge and unify their entries, which is the merge [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). The tail is an operand's open tail (two open tails unify), a fresh one when both operands are plain, and closed when every operand union is closed. Two Effect values join their success types, and compose their requirements and error rows. For an Effect match, the success type is the join of the guarded success type and each handler arm's. At generalisation the tail closes on a positive path, by the polarity walk of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Siblings that already unify stay that type, so every program the agree rule of ts-398b14 accepts keeps its type. A case with no run-time test (a record, a function, `unit`, a one-constructor `type`) is refused with the [Distinct](#value-unions) message where the siblings meet. So `[1, "s"]` is `Array<int | string>`, and `[A { x: 1 }, B { y: 1 }]`, with `A` and `B` declared tagged types of different declarations, is `Array<A | B>`; `[{ a: 1 }, { b: 2 }]` is refused. Source cannot write a record with a `_tag` field (field names are lower-case), so a tagged value comes only from a declared constructor, an `error` or a `type` of two or more constructors.
+2. **Join.** Where siblings meet, the result is the join: the branches of an `if`, the arms of a value match and of an Effect match, and the elements of an array literal. The one subtype relation of [#refined-types-are-nominal](#refined-types-are-nominal) is tried first, and a union is formed only where it finds no join: a refined type (nominal or inline) and its base join to the base, two refined types over one base join to the base, and closed records with the same labels and tuples of the same length join part by part, so `{ a: R1 }` and `{ a: int }` join to `{ a: int }`. A type argument stays invariant, and so does an open record row, so `Array<R1>` and `Array<int>` have no flow join and are refused as two types that do not unify. The join of two other types that do not unify is the union of their case sets: a union operand contributes its cases, a plain operand one case, and the cases go into a new row, so the result does not depend on whether a branch was annotated and no branch's own row is extended. Equal labels merge and unify their entries, which is the merge [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). The tail is an operand's open tail (two open tails unify), a fresh one when both operands are plain, and closed when every operand union is closed. Two Effect values join their success types, and compose their requirements and error rows. For an Effect match, the success type is the join of the guarded success type and each handler arm's. At generalisation the tail closes on a positive path, by the polarity walk of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Siblings that already unify stay that type, so every program the agree rule of ts-398b14 accepts keeps its type. A case with no run-time test (a record, a function, `unit`, a one-constructor `type`) is refused with the [Distinct](#value-unions) message where the siblings meet. So `[1, "s"]` is `Array<int | string>`, and `[A { x: 1 }, B { y: 1 }]`, with `A` and `B` declared tagged types of different declarations, is `Array<A | B>`; `[{ a: 1 }, { b: 2 }]` is refused. Source cannot write a record with a `_tag` field (field names are lower-case), so a tagged value comes only from a declared constructor, an `error` or a `type` of two or more constructors.
 
 One rule joins at every branch merge, as TypeScript does. A branch mismatch is therefore
 reported at the first use of the value that refuses the union, and that diagnostic names
@@ -1190,8 +1190,22 @@ that the checker knows to hold at a point in the program.
    `{ a: int }`. An `if` or `match` branch and a call argument carry the expected type
    into a literal the same way. A part that is refused is named where it sits: the
    diagnostic points at the part and says `x expects int, but "y" has type string`,
-   and a call adds which parameter the literal was destined for. Only a literal's parts flow. A name of type `{ a: Port }`
-   is not rebuilt, and it does not meet `{ a: int }`: invariance holds for it.
+   and a call adds which parameter the literal was destined for. A constructor field's type
+   is the expected type of the literal given for it, as a parameter type is for a call
+   argument. Siblings with no expected type join under the same relation
+   ([#union-joins](#union-joins)): `{ a: R1 }` and `{ a: int }` join to `{ a: int }`.
+   **One subtype relation.** A refined type, nominal or inline, is below its base. The
+   relation lifts through the fields of a closed record and the elements of a tuple, and
+   never into a type argument: `Array<R1>` and `Option<R1>` are not `Array<int>` and
+   `Option<int>`. Flow checks that a value's type is below the expected type, so a name
+   `r : { a: Port }` meets `{ a: int }`; a join takes the least type both siblings are
+   below, before any union is formed. This is sound because records and tuples are
+   immutable and a refinement is erased at run time. Narrowing is never implicit: a name
+   `{ a: int }` does not meet `{ a: Port }`, because only a literal's part is an
+   expression that can prove the predicate. An open record row stays outside the
+   relation: its tail is a variable the unifier solves, and widening a field under it
+   would need a subtype constraint on that variable, which the unifier does not carry.
+   Open rows unify.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.

@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-option-invariant-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Option<int> and Option<R1> do not unify
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. The relation never enters a type argument: Option<R1> is not Option<int>.
+import "quill/prelude" { Option }
+
+type R1 = int where n -> n <= 7
+
+f : (p0: Option<R1>) -> Option<int>
+f = p0 -> p0
+
+main = ok(1)
