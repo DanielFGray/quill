@@ -1756,35 +1756,34 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
 3. **The flag.** `quill build -checked` sets `inspect.Input.Checked`, which selects
    `emit.EmitCheckedModule`. Without the flag the emitted text is the production text,
    byte for byte. A test builds a program both ways and compares the two.
-4. **A clause the emitter cannot render stops the build.** The emitter renders
-   comparisons, `and`, `or`, `not`, `+`, `-`, `*`, `/`, `%`, integer and string literals, parameter
-   names, `Array.length(xs)`, `Array.at(xs, i)`, a call of a protocol fact through a
-   dictionary ([protocol facts](#protocol-facts) item 6), and a call to a pure top-level function:
-   one whose result, after every arrow, is not an Effect. The checker does not prove
-   that the function terminates, so a clause that calls one that loops makes the checked
-   run hang at that call; the hang is visible, and a production build has no clause to
-   run. Such a call is the function's
-   own JavaScript, named as the module body names it (a reserved-word name is renamed
-   there, and the clause uses the new name), and imported when another module declares
-   it. `==` and `!=` follow the expression rule: `===` when both operands are scalars,
-   and `DataEqual` otherwise, since `===` on two data values compares identity. The
-   checker records each comparison's operand type on the clause (`types.PredBinary.Operand`),
-   and the emitter chooses the operator from that type, as it does for an expression. A
-   comparison with no recorded type, such as one inside a call argument, stops the build. The
-   emitter receives the clause with predicate aliases already expanded by the checker
-   (`Binding.Requires`), so an alias call is rendered as its body. `Array.at(xs, i)` is an
+4. **A clause the emitter cannot render stops the build.** The checker types the tested
+   conjuncts of a `requires` clause as one bool expression over the function's parameters
+   (`Binding.Clause`), after it has expanded predicate aliases and the protocol facts an
+   implementation defines. The emitter lowers that expression as it lowers any other: a
+   call is a call (a top-level function, a function selected from a parameter such as
+   `r.holds(a)`, an unconstrained generic function), a constructor is a constructor, and a
+   function that takes protocol dictionaries gets the dictionaries the checker resolved for
+   the clause's call, as a body call does. A protocol fact that no implementation expands
+   is called through the dictionary of the constraint that defines it
+   ([protocol facts](#protocol-facts) item 6). The checker does not prove that a called
+   function terminates, so a clause that calls one that loops makes the checked run hang at
+   that call; the hang is visible, and a production build has no clause to run. `==` and
+   `!=` follow the expression rule: `===` when both operands are scalars, and `DataEqual`
+   otherwise, since `===` on two data values compares identity. `Array.at(xs, i)` is an
    index read, `(xs)[i]`. The checker accepts a read only when the conjuncts before it
    entail its bounds ([index reads](#predicate-demands)), and JavaScript `&&` and `||` skip
    the right side in the same order, so the emitted read never sees an index out of range.
-   A clause with a constructor call, a call to a function the checker does not verify as
-   pure and total, a polymorphic callee (its JavaScript takes dictionary arguments the
-   clause does not pass), a fact atom or an implication stops the build. A constructor
-   stops it because its value needs the declared field order and representation, which
-   the checked program does not carry. The stop names the clause and, for a call, the
-   callee and the reason. It is never skipped. The emitter does not stop at the first
-   such demand: it records each one it cannot test (`emit.Module.Refused`) and leaves it
-   out, and the build then fails with the first. [The proof-gap ledger](#proof-gap-ledger)
-   counts them all.
+   A clause that calls a function whose result is an Effect, such as a service method,
+   stops the build: an Effect is a description to run, so entry has no bool to test, and
+   testing the description would always pass. A clause the checker could not type also
+   stops it. A predicate outside a `requires` clause (the result guard of an `assume`
+   declaration, a derived Decode of an inline refinement, an implementation's fact body)
+   has no typed expression yet. It renders from the checker's predicate form, which holds
+   comparisons, arithmetic, `Array.length` and `Array.at` and refuses any other call. The
+   stop names the clause and, for a call, the callee and the reason. It is never skipped.
+   The emitter does not stop at the first such demand: it records each one it cannot test
+   (`emit.Module.Refused`) and leaves it out, and the build then fails with the first.
+   [The proof-gap ledger](#proof-gap-ledger) counts them all.
 5. **Not covered yet.** Lambdas and local functions. A refined field inside a record or
    a union.
 6. **What the test asserts.** `TestCheckedRun` (in `cmd/quill`) builds each ACCEPTED

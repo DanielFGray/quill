@@ -106,7 +106,7 @@ pick = n -> n
 	program := checkSource(t, "app.quill", source)
 	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{})
 	module := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
-	if len(module.Refused) != 1 || !strings.Contains(module.Refused[0].Reason, "a call to the fact positive") {
+	if len(module.Refused) != 1 || !strings.Contains(module.Refused[0].Reason, "a call to positive(r)") {
 		t.Errorf("refused = %v", module.Refused)
 	}
 }

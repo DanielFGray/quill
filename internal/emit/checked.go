@@ -3,7 +3,6 @@ package emit
 import (
 	"strconv"
 	"strings"
-	"unicode"
 
 	"quill/internal/checker"
 	"quill/internal/types"
@@ -23,7 +22,6 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	if !ok {
 		return nil
 	}
-	e.requiresDictionaries = bind.RequiresDictionaries
 	argumentsJSON := "JSON.stringify({ " + strings.Join(params, ", ") + " })"
 	var checks []string
 	for i, domain := range function.Parameters() {
@@ -41,36 +39,108 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 				strconv.Quote(bind.Name+" expects "+refined.Name+" ("+ref.Text+"); arguments "), argumentsJSON))
 		})
 	}
-	if function.Precondition() == nil {
-		return checks
-	}
 	e.attempt(func() {
-		if check, ok := e.requiresCheck(bind, function, params, argumentsJSON); ok {
+		if check, ok := e.requiresCheck(bind, params, argumentsJSON); ok {
 			checks = append(checks, check)
 		}
 	})
 	return checks
 }
 
-// requiresCheck is the statement that tests the testable conjuncts of bind's `requires`
-// clause. It reports false when no conjunct can be tested.
-func (e *emitter) requiresCheck(bind checker.Binding, function types.Func, params []string, argumentsJSON string) (string, bool) {
-	precondition := function.Precondition()
-	if len(precondition.Params) != len(params) || len(function.Parameters()) != len(params) {
-		refuse("checked build: %s has %d parameters but its requires names %d; the clause cannot be checked", bind.Name, len(params), len(precondition.Params))
-	}
-	names := make(map[string]string, len(params))
-	for i, name := range precondition.Params {
-		names[name] = params[i]
-	}
-	tested := e.testableConjuncts(bind.Requires)
-	if len(tested) == 0 {
+// requiresCheck is the statement that tests bind's `requires` clause: the checker's typed
+// clause, lowered as any expression is, with the function's own dictionaries. It reports
+// false when no conjunct can be tested.
+func (e *emitter) requiresCheck(bind checker.Binding, params []string, argumentsJSON string) (string, bool) {
+	clause := bind.Clause
+	if clause == nil {
 		return "", false
 	}
-	clause := types.PredicateString(conjoin(tested), nil)
-	text, prec := e.predicateJS(conjoin(tested), names, bind.Name)
-	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
-	return violation(condition, strconv.Quote(bind.Name+" requires "+clause+"; arguments "), argumentsJSON), true
+	if len(clause.Params) != len(params) {
+		refuse("checked build: %s has %d parameters but its requires names %d; the clause cannot be checked", bind.Name, len(params), len(clause.Params))
+	}
+	if clause.Test == nil {
+		refuse("checked build: %s requires %s, which the checker could not type, so the clause cannot be checked", bind.Name, types.PredicateString(clause.Predicate, nil))
+	}
+	refuseEffectfulCalls(bind.Name, clause.Test)
+	var condition string
+	e.withClauseParams(clause.Params, params, func() {
+		text, prec := e.jsLowered(clause.Test, nil)
+		condition = "!" + e.parenthesizeOperand(text, prec, precUnary, false)
+	})
+	message := strconv.Quote(bind.Name + " requires " + types.PredicateString(clause.Predicate, nil) + "; arguments ")
+	return violation(condition, message, argumentsJSON), true
+}
+
+// refuseEffectfulCalls stops a checked build at a clause that calls a function whose
+// result is an Effect. An Effect is a description to run, so it has no bool to test at
+// entry, and testing the description itself would always pass. A service method is one.
+func refuseEffectfulCalls(function string, test checker.Expr) {
+	checker.WalkExpr(test, func(node checker.Expr) {
+		call, isCall := node.(*checker.Call)
+		if !isCall {
+			return
+		}
+		var result types.Type = call.Function.Info().Type
+		for {
+			arrow, isArrow := result.(types.Func)
+			if !isArrow {
+				break
+			}
+			result = arrow.Result()
+		}
+		if isEffectType(result) {
+			refuse("checked build: %s requires calls %s, an effectful check: an Effect has no value to test at run time", function, exprText(call.Function))
+		}
+	})
+}
+
+// exprText names a callee for a refusal.
+func exprText(x checker.Expr) string {
+	switch n := x.(type) {
+	case *checker.Name:
+		return n.Text
+	case *checker.Select:
+		if n.Value != nil {
+			return exprText(n.Value) + "." + n.Field
+		}
+		if n.ServiceLabel != "" {
+			return n.ServiceLabel + "." + n.Field
+		}
+		return n.Field
+	}
+	return "an expression"
+}
+
+// withClauseParams makes the clause's parameter names read as the emitted parameters
+// while action renders the clause, then restores the names it replaced.
+func (e *emitter) withClauseParams(names, emitted []string, action func()) {
+	type prior struct {
+		local bool
+		name  string
+	}
+	saved := make(map[string]prior, len(names))
+	for i, name := range names {
+		if _, exists := saved[name]; !exists {
+			saved[name] = prior{local: e.locals[name], name: e.localNames[name]}
+		}
+		e.locals[name] = true
+		e.localNames[name] = emitted[i]
+	}
+	defer func() {
+		for name, previous := range saved {
+			if previous.local {
+				e.locals[name] = true
+			} else {
+				delete(e.locals, name)
+			}
+			if previous.name == "" {
+				delete(e.localNames, name)
+			} else {
+				e.localNames[name] = previous.name
+			}
+		}
+	}()
+	action()
 }
 
 // predicateJS renders a predicate as a JavaScript expression and reports the
@@ -175,7 +245,7 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 				return e.parenthesizeOperand(array, prec, precPostfix, false) + "[" + index + "]", precPostfix
 			}
 		}
-		return e.callJS(p, names, function), precPostfix
+		refuse("checked build: %s states a call to %s, which a predicate outside a requires clause cannot render: it has no typed body from the checker, and only Array.length and Array.at are lowered by name", function, types.PredicateString(p, nil))
 	}
 	refuse("checked build: %s requires has a form the emitter does not render: %s", function, types.PredicateString(pred, nil))
 	return "", precPostfix
@@ -255,85 +325,6 @@ func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, functi
 	return e.equality(p.Operand, left, leftPrec, right, rightPrec, p.Op == "!=")
 }
 
-// callJS renders a call in a `requires` clause to a pure top-level function. The
-// checker does not prove the function terminates, so a clause that calls one that
-// does not makes the checked run hang at the call (design.md#checked-run). The
-// call names the function the way
-// the module body does: its own JavaScript, renamed when renameReserved renamed it,
-// and imported when another module declares it. Every other callee refuses the
-// build, and the refusal names it.
-func (e *emitter) callJS(call types.PredCall, names map[string]string, function string) string {
-	if call.Dictionary > 0 {
-		return e.factCallJS(call, names, function)
-	}
-	callee, isName := call.Function.(types.PredName)
-	if !isName {
-		refuse("checked build: %s requires calls %s, which is not a named function the emitter renders", function, types.PredicateString(call, nil))
-	}
-	if _, isParam := names[callee.Name]; isParam {
-		refuse("checked build: %s requires calls %s, a parameter, which is not a function", function, callee.Name)
-	}
-	// The lexer reads a constructor as UpperName and a function as LowerName. A
-	// constructor value needs its declared field order and representation, which
-	// the checked program does not carry, so the clause cannot render it.
-	if unicode.IsUpper(rune(callee.Name[0])) {
-		refuse("checked build: %s requires calls %s, a constructor; the emitter does not render a constructor in a clause, because the checked program does not carry its field order or representation", function, callee.Name)
-	}
-	signature, pure := e.pureSignature(callee.Name, names)
-	if !pure {
-		refuse("checked build: %s requires calls %s, which is not a pure top-level function, so the clause cannot be checked at run time", function, callee.Name)
-	}
-	// A polymorphic callee takes dictionary arguments that the clause does not pass.
-	fn, isFunc := signature.(types.Func)
-	if !isFunc || types.HasFreeVariable(signature) {
-		refuse("checked build: %s requires calls %s, which is polymorphic, so its JavaScript takes dictionary arguments the clause does not pass", function, callee.Name)
-	}
-	if len(fn.Parameters()) != len(call.Arguments) {
-		refuse("checked build: %s requires calls %s with %d arguments, but it takes %d", function, callee.Name, len(call.Arguments), len(fn.Parameters()))
-	}
-	id, imported := e.calleeIdentity(callee.Name)
-	emitted := callee.Name
-	if renamed, isRenamed := e.renamedTop[callee.Name]; isRenamed {
-		emitted = renamed
-	}
-	if imported {
-		e.valueReferences[id] = true
-	}
-	arguments := make([]string, len(call.Arguments))
-	for i, argument := range call.Arguments {
-		arguments[i], _ = e.predicateJS(argument, names, function)
-	}
-	return emitted + "(" + strings.Join(arguments, ", ") + ")"
-}
-
-// factCallJS renders a use of a protocol fact that no implementation expands as a call of
-// the fact in the dictionary the function receives for the constraint the use names. The
-// checker records that constraint on the use (types.PredCall.Dictionary), and every
-// implementation's dictionary carries its facts in a checked build (factMember).
-func (e *emitter) factCallJS(call types.PredCall, names map[string]string, function string) string {
-	selected, isSelect := call.Function.(types.PredSelect)
-	// A specialised copy knows some of its dictionaries, and names them by the constant
-	// its operators come from; any other is the parameter at the use's position.
-	var source checker.DictionaryArgument = checker.ParameterDictionary{Index: call.Dictionary - 1}
-	if e.requiresDictionaries != nil && call.Dictionary <= len(e.requiresDictionaries) {
-		source = e.requiresDictionaries[call.Dictionary-1]
-	}
-	if !isSelect {
-		refuse("checked build: %s requires calls %s, whose dictionary the function does not receive", function, types.PredicateString(call, nil))
-	}
-	arguments := make([]string, len(call.Arguments))
-	for i, argument := range call.Arguments {
-		arguments[i], _ = e.predicateJS(argument, names, function)
-	}
-	return e.dictionaryValue(source) + "." + factMemberName(selected.Field) + "(" + strings.Join(arguments, ", ") + ")"
-}
-
-// factMemberName is the dictionary member that holds a protocol fact. The `$` keeps it
-// apart from a method of the protocol.
-func factMemberName(fact string) string {
-	return "$fact_" + fact
-}
-
 // factMember renders one fact of an implementation as a dictionary member: a function
 // from the fact's arguments to the bool its body decides. label names the implementation
 // in a refusal.
@@ -345,7 +336,7 @@ func (e *emitter) factMember(label string, fact checker.CheckedFact) string {
 		names[parameter] = parameters[i]
 	}
 	body, _ := e.predicateJS(fact.Body, names, label+"."+fact.Name)
-	return factMemberName(fact.Name) + ": (" + strings.Join(parameters, ", ") + ") => (" + body + ")"
+	return checker.FactMember(fact.Name) + ": (" + strings.Join(parameters, ", ") + ") => (" + body + ")"
 }
 
 // withPrimitiveFacts adds the facts of a core operator implementation to its inline
@@ -360,61 +351,6 @@ func (e *emitter) withPrimitiveFacts(dictionary string, key checker.Implementati
 		members[i] = e.factMember(key.String(), fact)
 	}
 	return strings.TrimSuffix(dictionary, " })") + ", " + strings.Join(members, ", ") + " })"
-}
-
-// pureSignature returns the type of a clause's callee when it is a top-level
-// function whose result, after every arrow, is not an Effect. A name that is a
-// parameter is never a callee.
-func (e *emitter) pureSignature(name string, names map[string]string) (types.Type, bool) {
-	if _, isParam := names[name]; isParam {
-		return nil, false
-	}
-	signature, found := e.signatures[name]
-	if !found {
-		return nil, false
-	}
-	result := signature
-	for {
-		function, isFunc := result.(types.Func)
-		if !isFunc {
-			break
-		}
-		result = function.Result()
-	}
-	if isEffectType(result) {
-		return nil, false
-	}
-	return signature, true
-}
-
-// signatures maps each top-level binding of the program, declared or imported,
-// to its type.
-func signatures(program *checker.Program) map[string]types.Type {
-	out := make(map[string]types.Type, len(program.Bindings))
-	for _, binding := range program.Bindings {
-		out[binding.Name] = binding.Type
-	}
-	return out
-}
-
-// calleeIdentity is the declaration a clause name refers to: an import's declaring
-// module, or this module. It reports whether the name is imported.
-func (e *emitter) calleeIdentity(name string) (checker.DeclarationID, bool) {
-	if from, imported := e.importedFrom[name]; imported {
-		return checker.DeclarationID{Module: from, Name: name}, true
-	}
-	return checker.DeclarationID{Module: e.modulePath, Name: name}, false
-}
-
-// importedFrom maps each name a module imports to the module it comes from.
-func importedFrom(program *checker.Program) map[string]string {
-	from := map[string]string{}
-	for _, imp := range program.Imports {
-		for _, name := range imp.Names {
-			from[name] = imp.Path
-		}
-	}
-	return from
 }
 
 // checkedOperator is the JavaScript spelling of a predicate operator and the
@@ -448,50 +384,8 @@ func violation(condition, message, arguments string) string {
 	return "if (" + condition + ") throw Object.assign(new Error(" + message + " + " + arguments + "), { name: \"RefinementViolation\" });"
 }
 
-// testableConjuncts is the top-level conjuncts of a requires clause that a checked build
-// can test. A conjunct naming a bodiless fact is left out: no body decides it at run time,
-// so the checker's proof and the module's obligation list are the whole audit
-// (design.md#assume).
+// testableConjuncts is the top-level conjuncts of a clause that a checked build can
+// test (checker.TestableConjuncts).
 func (e *emitter) testableConjuncts(clause types.PredicateExpr) []types.PredicateExpr {
-	var tested []types.PredicateExpr
-	for _, conjunct := range splitConjuncts(clause) {
-		if !e.namesBodilessFact(conjunct) {
-			tested = append(tested, conjunct)
-		}
-	}
-	return tested
-}
-
-func (e *emitter) namesBodilessFact(pred types.PredicateExpr) bool {
-	switch p := pred.(type) {
-	case types.PredCall:
-		if name, ok := p.Function.(types.PredName); ok && e.bodilessFacts[checker.FactKey{Module: name.Module, Name: name.Name}] {
-			return true
-		}
-		for _, argument := range p.Arguments {
-			if e.namesBodilessFact(argument) {
-				return true
-			}
-		}
-	case types.PredBinary:
-		return e.namesBodilessFact(p.Left) || e.namesBodilessFact(p.Right)
-	case types.PredUnary:
-		return e.namesBodilessFact(p.Operand)
-	}
-	return false
-}
-
-func splitConjuncts(pred types.PredicateExpr) []types.PredicateExpr {
-	if binary, ok := pred.(types.PredBinary); ok && binary.Op == "and" {
-		return append(splitConjuncts(binary.Left), splitConjuncts(binary.Right)...)
-	}
-	return []types.PredicateExpr{pred}
-}
-
-func conjoin(parts []types.PredicateExpr) types.PredicateExpr {
-	joined := parts[0]
-	for _, part := range parts[1:] {
-		joined = types.PredBinary{Op: "and", Left: joined, Right: part}
-	}
-	return joined
+	return checker.TestableConjuncts(e.bodilessFacts, clause)
 }

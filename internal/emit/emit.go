@@ -52,9 +52,6 @@ type Options struct {
 }
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, options Options) Module {
-	// A requires clause names functions by their source names, so the table is
-	// read before reserved words are renamed.
-	sourceSignatures := signatures(program)
 	program = specialiseOperators(program)
 	program, renamedTop := renameReserved(program)
 	outputs, err := modulepath.OutputNames(program.ModulePaths)
@@ -83,8 +80,6 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		bodilessFacts:     program.BodilessFacts,
 		primitiveFacts:    program.PrimitiveFacts,
 		assumed:           assumedNames(program),
-		signatures:        sourceSignatures,
-		importedFrom:      importedFrom(program),
 		renamedTop:        renamedTop,
 	}
 	e.stacksafe = stacksafeNames(program, renamedTop)
@@ -115,18 +110,9 @@ type emitter struct {
 	// primitiveFacts are the facts of the inline operator dictionaries, which a checked
 	// build adds to them (checker.Program.PrimitiveFacts).
 	primitiveFacts map[checker.ImplementationKey][]checker.CheckedFact
-	// requiresDictionaries is checker.Binding.RequiresDictionaries of the binding whose
-	// demands demandChecks last rendered.
-	requiresDictionaries []checker.DictionaryArgument
 	// assumed names the bindings and foreign members the module declares with `assume`; a checked
 	// build tests the result facts of their declared types (design.md#assume).
 	assumed map[string]bool
-	// signatures maps each top-level name the module declares or imports to its
-	// type. A requires clause in a checked build calls only the pure functions
-	// among them.
-	signatures map[string]types.Type
-	// importedFrom maps each name this module imports to the module it comes from.
-	importedFrom map[string]string
 	// renamedTop maps each top-level binding renameReserved renamed to its new name.
 	renamedTop map[string]string
 	// entryChecks holds the assertions the next blockBody writes before the body.

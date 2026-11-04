@@ -126,19 +126,18 @@ func (e *emitter) factViolation(who string, inline types.Inline, value string, n
 	if len(tested) == 0 {
 		return "", false
 	}
-	e.refuseFactCall(who, conjoin(tested))
 	scope := make(map[string]string, len(names)+1)
 	for name, javascript := range names {
 		scope[name] = javascript
 	}
 	scope[inline.Binder] = value
-	text, prec := e.predicateJS(conjoin(tested), scope, who)
+	text, prec := e.predicateJS(checker.Conjoin(tested), scope, who)
 	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
 	if isBool {
 		// A bool result states its fact only when true.
 		condition = value + " && " + condition
 	}
-	clause := types.PredicateString(conjoin(tested), nil)
+	clause := types.PredicateString(checker.Conjoin(tested), nil)
 	return violation(condition, strconv.Quote(who+" was assumed to return a value with "+clause+"; result "), "String("+value+")"), true
 }
 
@@ -196,28 +195,6 @@ func (e *emitter) hasTestableFact(t types.Type) bool {
 		return inline
 	})
 	return found
-}
-
-// refuseFactCall stops a checked build at a call a result guard cannot render. A fact with a
-// body appears in a declared type as a call to the fact, and the checker hands emit no
-// expanded, typed predicate for it, as it does for a `requires` clause.
-func (e *emitter) refuseFactCall(who string, pred types.PredicateExpr) {
-	switch p := pred.(type) {
-	case types.PredCall:
-		if name, ok := p.Function.(types.PredName); ok {
-			if _, pure := e.pureSignature(name.Name, nil); !pure {
-				refuse("checked build: %s states %s about its result, a call to the fact %s, whose body the checker does not hand over expanded and typed, so the guard cannot test it", who, types.PredicateString(pred, nil), name.Name)
-			}
-		}
-		for _, argument := range p.Arguments {
-			e.refuseFactCall(who, argument)
-		}
-	case types.PredBinary:
-		e.refuseFactCall(who, p.Left)
-		e.refuseFactCall(who, p.Right)
-	case types.PredUnary:
-		e.refuseFactCall(who, p.Operand)
-	}
 }
 
 // refuseUntestedExpressions refuses a checked build at an `assume(value, P)` expression. The

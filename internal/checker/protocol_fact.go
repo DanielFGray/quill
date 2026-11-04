@@ -647,7 +647,14 @@ func (c *Checker) inferProtocolFact(n *syntax.Select, qualifier string, protocol
 		replacements[parameter.Name] = c.freshType()
 	}
 	declared := types.NamedFunction(fact.Types, fact.Params, types.Bool)
-	return &Select{ExprInfo: ExprInfo{Span: n.Span, Type: c.u.Substituter(replacements)(declared)}, Field: fact.Name, Protocol: protocol.declaration.Name}
+	info := ExprInfo{Span: n.Span, Type: c.u.Substituter(replacements)(declared)}
+	if n.Constraint == nil {
+		return &Select{ExprInfo: info, Field: fact.Name, Protocol: protocol.declaration.Name}
+	}
+	// A checked build's clause calls the fact through the dictionary of the constraint
+	// that defines it, as it calls a protocol method; the member is the fact's.
+	info.Predicates = []types.Predicate{*n.Constraint}
+	return &Select{ExprInfo: info, Field: FactMember(fact.Name), Protocol: protocol.declaration.Name}
 }
 
 // deferOperatorDemand queues the `requires` demand of the protocol method an operator

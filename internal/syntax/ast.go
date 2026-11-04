@@ -422,6 +422,9 @@ type Select struct {
 	ExprInfo
 	Value Expr
 	Field string
+	// Constraint is the protocol constraint whose dictionary defines the fact this
+	// selection names. Only a checked build's clause sets it (types.PredCall.Constraint).
+	Constraint *types.Predicate
 }
 type Unary struct {
 	ExprInfo

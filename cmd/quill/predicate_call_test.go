@@ -205,3 +205,64 @@ console.log(JSON.stringify(results));
 	}
 	return "", results.Violation.Message
 }
+
+// buildRegressChecked builds a regress program in checked mode with each `old, new` pair
+// of replacements applied to its source, so a test can export the functions the program
+// leaves private. It returns the output directory.
+func buildRegressChecked(t *testing.T, name string, replacements ...string) string {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join("..", "..", "regress", name+".quill"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	writeFixture(t, filepath.Join(src, "a.quill"), strings.NewReplacer(replacements...).Replace(string(source)))
+	return buildChecked(t, filepath.Join(src, "a.quill"))
+}
+
+// TestCheckedRunSelectedCalleeInRequires runs a clause that calls a function selected from
+// a parameter (`r.holds(a)`). The clause calls what the caller passes: a record whose
+// `holds` refuses the argument makes the call throw, and one that accepts it returns.
+func TestCheckedRunSelectedCalleeInRequires(t *testing.T) {
+	out := buildRegressChecked(t, "lemma-call-atom-selected-accepted", "sameArgument : ", "pub sameArgument : ")
+	positive := "{ holds: (n) => n > 0 }"
+	if _, violation := callUnderNode(t, out, "./a.js", "sameArgument", positive, "1", "1"); violation != "" {
+		t.Fatalf("sameArgument(positive, 1, 1) threw %q; want no violation", violation)
+	}
+	_, violation := callUnderNode(t, out, "./a.js", "sameArgument", positive, "-1", "-1")
+	requireViolation(t, violation, "sameArgument requires r.holds(a) and a == b; arguments")
+	_, violation = callUnderNode(t, out, "./a.js", "sameArgument", positive, "1", "2")
+	requireViolation(t, violation, "sameArgument requires r.holds(a) and a == b; arguments")
+}
+
+// TestCheckedRunGenericCalleeInRequires runs a clause that calls an unconstrained
+// generic function (`positive(apply(double, n))`). The call needs no dictionary, so it
+// renders as any call does, and its argument decides the clause.
+func TestCheckedRunGenericCalleeInRequires(t *testing.T) {
+	out := buildRegressChecked(t, "precondition-generic-callee-pure-argument-accepted", "\nneeds : ", "\npub needs : ", "\nuse : ", "\npub use : ")
+	if result, violation := callUnderNode(t, out, "./a.js", "needs", "1"); violation != "" || result != "1" {
+		t.Fatalf("needs(1) = %s, violation %q; want 1 and no violation", result, violation)
+	}
+	_, violation := callUnderNode(t, out, "./a.js", "needs", "-1")
+	requireViolation(t, violation, "needs requires positive(apply(double, n)); arguments {\"n\":-1}")
+	_, violation = callUnderNode(t, out, "./a.js", "use", "-1", "-1")
+	requireViolation(t, violation, "use requires a == b and positive(apply(double, a)); arguments {\"a\":-1,\"b\":-1}")
+}
+
+// TestCheckedBuildRefusesServiceFactPrograms pins the reason three regress programs stay
+// refused: their clauses call a service method, whose result is an Effect to run, so
+// entry has no bool to test.
+func TestCheckedBuildRefusesServiceFactPrograms(t *testing.T) {
+	for _, name := range []string{"fact-atom-call-demand-established-accepted", "fact-compose-chain", "fact-proof-chain"} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "regress", name+".quill"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFixture(t, filepath.Join(src, "a.quill"), string(source))
+		err = build(filepath.Join(src, "a.quill"), "./runtime.js", t.TempDir(), true, false)
+		if err == nil || !strings.Contains(err.Error(), "an effectful check") {
+			t.Errorf("%s: checked build = %v; want a refusal that names an effectful check", name, err)
+		}
+	}
+}

@@ -314,11 +314,9 @@ type Binding struct {
 	// expanded, or nil when the function has none. A checked build renders it
 	// (design.md#checked-run); the alias table stays in the checker.
 	Requires types.PredicateExpr
-	// RequiresDictionaries names the dictionary of each entry of Dictionaries, in that
-	// order, when Requires is read where some of them are known. The emitter sets it on a
-	// copy of the binding that it specialises; nil means each is the matching dictionary
-	// parameter (types.PredCall.Dictionary).
-	RequiresDictionaries []DictionaryArgument
+	// Clause is the part of Requires a checked build tests, typed as an expression
+	// (design.md#checked-run), or nil when there is none.
+	Clause *CheckedClause
 }
 
 // Test is one checked P17e declaration. Value is an Effect with empty
@@ -1770,7 +1768,7 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 		}
 		return c.copyCallType(n, &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args})
 	case *syntax.Select:
-		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field}
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field, Constraint: n.Constraint}
 	case *syntax.Name:
 		if term, constructor := constructorValue(n, nil, c.constructors, c.bindings); constructor {
 			return term
@@ -2189,7 +2187,11 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		for i, argument := range p.Arguments {
 			arguments[i] = predicateToSyntax(argument, args)
 		}
-		return &syntax.Call{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Function: predicateToSyntax(p.Function, args), Arguments: arguments}
+		function := predicateToSyntax(p.Function, args)
+		if selected, isSelect := function.(*syntax.Select); isSelect && p.Dictionary > 0 {
+			selected.Constraint = p.Constraint
+		}
+		return &syntax.Call{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Function: function, Arguments: arguments}
 	case types.PredImplies:
 		return &syntax.Binary{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Operator: syntax.FatArrow, Left: predicateToSyntax(p.Left, args), Right: predicateToSyntax(p.Right, args)}
 	}
@@ -2696,6 +2698,10 @@ func predicateOp(op string) syntax.Kind {
 		return syntax.Minus
 	case "*":
 		return syntax.Star
+	case "/":
+		return syntax.Slash
+	case "%":
+		return syntax.Percent
 	}
 	return syntax.Invalid
 }
@@ -3413,6 +3419,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// expands carries the operand types the emitter needs.
 	for i := range program.Bindings {
 		program.Bindings[i].Requires = c.checkedRequires(program.Bindings[i])
+		program.Bindings[i].Clause = c.checkedClause(program.Bindings[i], program.BodilessFacts)
 	}
 	program.PrimitiveFacts = c.primitiveFacts()
 	c.auditResidualTypes(file, program)

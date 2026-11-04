@@ -29,7 +29,7 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 	}
 	visitProgramExpressions(program, func(x checker.Expr) {
 		for _, f := range s.functions {
-			if x == f.binding.Value {
+			if x == f.binding.Value || (f.binding.Clause != nil && x == f.binding.Clause.Test) {
 				return
 			}
 		}
@@ -38,6 +38,7 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 	for i := 0; i < len(s.pending); i++ {
 		request := s.pending[i]
 		s.rewrite(request.function.binding.Value, request.function.binding.Dictionaries, request.variant.choices)
+		s.rewriteClause(request.function.binding.Clause, request.function.binding.Dictionaries, request.variant.choices)
 	}
 	processed := len(s.pending)
 	for _, bind := range program.Bindings {
@@ -48,6 +49,7 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 	for i := processed; i < len(s.pending); i++ {
 		request := s.pending[i]
 		s.rewrite(request.function.binding.Value, request.function.binding.Dictionaries, request.variant.choices)
+		s.rewriteClause(request.function.binding.Clause, request.function.binding.Dictionaries, request.variant.choices)
 	}
 	for _, bind := range program.Bindings {
 		f := s.functions[bind.Name]
@@ -74,6 +76,7 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 		f := s.functions[bind.Name]
 		if f == nil {
 			bind.Value = s.rewrite(bind.Value, nil, nil)
+			bind.Clause = s.rewriteClause(bind.Clause, nil, nil)
 			out.Bindings = append(out.Bindings, bind)
 			names[bind.Name] = []string{bind.Name}
 			continue
@@ -81,6 +84,7 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 		if f.generic {
 			generic := bind
 			generic.Value = s.rewrite(bind.Value, bind.Dictionaries, nil)
+			generic.Clause = s.rewriteClause(bind.Clause, bind.Dictionaries, nil)
 			out.Bindings = append(out.Bindings, generic)
 			names[bind.Name] = append(names[bind.Name], bind.Name)
 		}
@@ -95,14 +99,12 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 			copy.Name = v.name
 			copy.Public = false
 			copy.Value = s.rewrite(bind.Value, bind.Dictionaries, v.choices)
+			copy.Clause = s.rewriteClause(bind.Clause, bind.Dictionaries, v.choices)
 			replacements := operatorTypeSubstitutions(bind.Dictionaries, v.choices)
 			copy.Type = s.u.Substitute(bind.Type, replacements)
 			copy.Dictionaries = nil
-			copy.RequiresDictionaries = make([]checker.DictionaryArgument, len(bind.Dictionaries))
 			for i, pred := range bind.Dictionaries {
-				copy.RequiresDictionaries[i] = v.choices[i]
 				if v.choices[i] == nil {
-					copy.RequiresDictionaries[i] = checker.ParameterDictionary{Index: len(copy.Dictionaries)}
 					pred.Args = append([]types.Type(nil), pred.Args...)
 					for j := range pred.Args {
 						pred.Args[j] = s.u.Substitute(pred.Args[j], replacements)
@@ -335,6 +337,9 @@ func visitProgramExpressions(program *checker.Program, visit func(checker.Expr))
 	for _, bind := range program.Bindings {
 		if !bind.Imported {
 			visit(bind.Value)
+			if bind.Clause != nil && bind.Clause.Test != nil {
+				visit(bind.Clause.Test)
+			}
 		}
 	}
 	if program.Main != nil {
@@ -422,4 +427,15 @@ func primitiveMethodValue(method *checker.Select) *checker.Lambda {
 		return nil
 	}
 	return &checker.Lambda{ExprInfo: method.ExprInfo, Parameters: params, Body: body}
+}
+
+// rewriteClause is clause with its test rewritten as a binding's body is: the
+// dictionaries the test uses follow the same choices (design.md#checked-run).
+func (s *operatorSpecialiser) rewriteClause(clause *checker.CheckedClause, predicates []types.Predicate, choices []checker.DictionaryArgument) *checker.CheckedClause {
+	if clause == nil || clause.Test == nil {
+		return clause
+	}
+	rewritten := *clause
+	rewritten.Test = s.rewrite(clause.Test, predicates, choices)
+	return &rewritten
 }

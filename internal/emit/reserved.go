@@ -28,8 +28,7 @@ import (
 // names and export names are left as the author wrote them.
 //
 // The map it also returns gives the new name of each renamed top-level binding,
-// keyed by its source name. A requires clause is not renamed, so the emitter reads
-// the map to name a function the clause calls.
+// keyed by its source name.
 func renameReserved(program *checker.Program) (*checker.Program, map[string]string) {
 	reserved := namesNeedingLocalRename()
 	counter := 0
@@ -74,6 +73,7 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 	env := &renameEnv{names: top}
 	for i := range out.Bindings {
 		out.Bindings[i].Value = renameExpr(out.Bindings[i].Value, env, reserved, fresh)
+		out.Bindings[i].Clause = renameClause(out.Bindings[i].Clause, env, reserved, fresh)
 	}
 	if out.Main != nil {
 		out.Main.Value = renameExpr(out.Main.Value, env, reserved, fresh)
@@ -442,4 +442,18 @@ func jsReservedWords() map[string]bool {
 		set[word] = true
 	}
 	return set
+}
+
+// renameClause is clause with its parameters and references renamed as a lambda body's
+// are. The clause names the signature's parameters, which the lambda's own names may
+// differ from, so it claims its own binders; clause.Params gives the emitted names.
+func renameClause(clause *checker.CheckedClause, env *renameEnv, reserved map[string]bool, fresh func(string) string) *checker.CheckedClause {
+	if clause == nil || clause.Test == nil {
+		return clause
+	}
+	inner, params := renameBindings(env, clause.Params, reserved, fresh)
+	renamed := *clause
+	renamed.Params = params
+	renamed.Test = renameExpr(clause.Test, inner, reserved, fresh)
+	return &renamed
 }
