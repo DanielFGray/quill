@@ -418,7 +418,7 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 				return expanded
 			}
 		}
-		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen), ArgTypes: p.ArgTypes, At: p.At}
+		return types.PredCall{Function: c.expandPredicateAliasExprSeen(p.Function, seen), Arguments: expandPreds(p.Arguments, seen, c.expandPredicateAliasExprSeen), ArgTypes: p.ArgTypes, Constraint: p.Constraint, At: p.At}
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: c.expandPredicateAliasExprSeen(p.Left, seen), Right: c.expandPredicateAliasExprSeen(p.Right, seen), Operand: p.Operand, At: p.At}
 	case types.PredUnary:
@@ -470,7 +470,7 @@ func substitutePredicate(pred types.PredicateExpr, repl map[string]types.Predica
 		for i, a := range p.Arguments {
 			args[i] = substitutePredicate(a, repl)
 		}
-		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args, ArgTypes: p.ArgTypes, At: p.At}
+		return types.PredCall{Function: substitutePredicate(p.Function, repl), Arguments: args, ArgTypes: p.ArgTypes, Constraint: p.Constraint, At: p.At}
 	case types.PredImplies:
 		return types.PredImplies{Left: substitutePredicate(p.Left, repl), Right: substitutePredicate(p.Right, repl), At: p.At}
 	case types.PredRecord:

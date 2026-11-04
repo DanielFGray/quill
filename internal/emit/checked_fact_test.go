@@ -91,3 +91,77 @@ pub own = (who, org) -> 1
 		t.Errorf("the body of the app's own isOwnerOf is not tested:\n%s", appJS)
 	}
 }
+
+const protocolFactSource = `type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.den != 0,
+  quot = (x, y) -> x
+}
+
+pub wrap : Quotient<a> => (x: a, y: a) -> a requires Quotient.nonzero(y)
+wrap = (x, y) -> Quotient.quot(x, y)
+
+pub half = n -> n / 2
+halved = half(8)
+
+main = ok(())
+`
+
+// A fact is erased in a normal build: no dictionary carries it and no function tests it.
+// A checked build adds it to each dictionary, the inline operator dictionaries included,
+// and calls it through the dictionary the function receives (design.md#protocol-facts).
+func TestProtocolFactReachesDictionariesOnlyInACheckedBuild(t *testing.T) {
+	program := checkSource(t, "app.quill", protocolFactSource)
+	origin := Origin{Name: "app.quill", Source: protocolFactSource}
+	normal := EmitModule(program, absRuntime(t), origin, Options{}).JS
+	if strings.Contains(normal, "$fact_") || strings.Contains(normal, "RefinementViolation") {
+		t.Errorf("a normal build carries a fact:\n%s", normal)
+	}
+	checked := EmitModule(program, absRuntime(t), origin, Options{Checked: true}).JS
+	for _, want := range []string{
+		"$fact_nonzero: (",                  // the Rational dictionary defines the fact
+		".$fact_nonzero(y)",                 // the wrapper calls it through its dictionary
+		"$fact_divisible: ($fact",           // the inline int Div dictionary defines it too
+		"half requires Div.divisible(n, 2)", // the inferred precondition is tested
+	} {
+		if !strings.Contains(checked, want) {
+			t.Errorf("a checked build lacks %q:\n%s", want, checked)
+		}
+	}
+}
+
+// A checked build keeps the specialised copies a normal build has, and a copy that the
+// specialiser made at int tests its fact against the int dictionary it knows. A zero
+// divisor through the copy fails the check (design.md#checked-run).
+func TestCheckedRunTestsFactInSpecialisedCopy(t *testing.T) {
+	const source = `pub divide = (a, b) -> a / b
+quotient = divide(6, 3)
+main = ok(())
+`
+	program := checkSource(t, "app.quill", source)
+	origin := Origin{Name: "app.quill", Source: source}
+	normal := EmitModule(program, absRuntime(t), origin, Options{}).JS
+	checked := EmitModule(program, absRuntime(t), origin, Options{Checked: true}).JS
+	for _, js := range []string{normal, checked} {
+		if !strings.Contains(js, "export const divide$int = ") {
+			t.Fatalf("the specialised copy is missing:\n%s", js)
+		}
+	}
+	runner := `import * as m from "./program.mjs";
+const attempt = (run) => { try { return String(run()); } catch (e) { return e.name; } };
+console.log(attempt(() => m.divide$int(7, 2)), attempt(() => m.divide$int(7, 0)));
+`
+	out, err := runNodeOn(t, checked, runner)
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if want := "3 RefinementViolation\n"; string(out) != want {
+		t.Errorf("printed %q, want %q", out, want)
+	}
+}

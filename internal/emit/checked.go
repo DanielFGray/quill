@@ -22,6 +22,7 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 	if !ok {
 		return nil
 	}
+	e.requiresDictionaries = bind.RequiresDictionaries
 	argumentsJSON := "JSON.stringify({ " + strings.Join(params, ", ") + " })"
 	var checks []string
 	for i, domain := range function.Parameters() {
@@ -123,6 +124,9 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		if p.Op == "==" || p.Op == "!=" {
 			return e.equalityJS(p, names, function)
 		}
+		if p.Op == "/" || p.Op == "%" {
+			return e.divisionJS(p, names, function)
+		}
 		operator, ok := checkedOperators[p.Op]
 		if !ok {
 			refuse("checked build: %s requires uses the operator %q, which is not emitted", function, p.Op)
@@ -161,6 +165,34 @@ func (e *emitter) predicateJS(pred types.PredicateExpr, names map[string]string,
 		return e.callJS(p, names, function), precPostfix
 	}
 	refuse("checked build: %s requires has a form the emitter does not render: %s", function, types.PredicateString(pred, nil))
+	return "", precPostfix
+}
+
+// divisionJS renders `/` and `%` in a term of a clause, which a fact argument may hold
+// (design.md#protocol-facts item 2). At int the operators are the expression emitter's:
+// `/` truncates toward zero, and the added zero keeps -0 out of int. At float they are
+// JavaScript's. An operand type that is not recorded, or is still open as in generic
+// code, has one rendering for `%` only: JavaScript's `%` agrees with Quill's at int and
+// float except in the sign of a zero result, which no fact reads. `/` has no such
+// common form, so it refuses.
+func (e *emitter) divisionJS(p types.PredBinary, names map[string]string, function string) (string, int) {
+	left, leftPrec := e.predicateJS(p.Left, names, function)
+	right, rightPrec := e.predicateJS(p.Right, names, function)
+	known := p.Operand != nil && !types.HasFreeVariable(p.Operand)
+	isInt := known && types.Equal(ordOperandBase(p.Operand), types.Int)
+	isFloat := known && types.Equal(ordOperandBase(p.Operand), types.Float)
+	text := e.parenthesizeOperand(left, leftPrec, precMul, false) + " " + p.Op + " " + e.parenthesizeOperand(right, rightPrec, precMul, true)
+	switch {
+	case p.Op == "%" && isInt:
+		return "(" + text + " + 0)", precPostfix
+	case p.Op == "%":
+		return text, precMul
+	case isInt:
+		return "(Math.trunc(" + text + ") + 0)", precPostfix
+	case isFloat:
+		return text, precMul
+	}
+	refuse("checked build: %s requires divides %s by %s, whose operand type the checker did not record, so the emitter cannot choose between int and float", function, types.PredicateString(p.Left, nil), types.PredicateString(p.Right, nil))
 	return "", precPostfix
 }
 
@@ -218,6 +250,9 @@ func (e *emitter) equalityJS(p types.PredBinary, names map[string]string, functi
 // and imported when another module declares it. Every other callee refuses the
 // build, and the refusal names it.
 func (e *emitter) callJS(call types.PredCall, names map[string]string, function string) string {
+	if call.Dictionary > 0 {
+		return e.factCallJS(call, names, function)
+	}
 	callee, isName := call.Function.(types.PredName)
 	if !isName {
 		refuse("checked build: %s requires calls %s, which is not a named function the emitter renders", function, types.PredicateString(call, nil))
@@ -256,6 +291,62 @@ func (e *emitter) callJS(call types.PredCall, names map[string]string, function 
 		arguments[i], _ = e.predicateJS(argument, names, function)
 	}
 	return emitted + "(" + strings.Join(arguments, ", ") + ")"
+}
+
+// factCallJS renders a use of a protocol fact that no implementation expands as a call of
+// the fact in the dictionary the function receives for the constraint the use names. The
+// checker records that constraint on the use (types.PredCall.Dictionary), and every
+// implementation's dictionary carries its facts in a checked build (factMember).
+func (e *emitter) factCallJS(call types.PredCall, names map[string]string, function string) string {
+	selected, isSelect := call.Function.(types.PredSelect)
+	// A specialised copy knows some of its dictionaries, and names them by the constant
+	// its operators come from; any other is the parameter at the use's position.
+	var source checker.DictionaryArgument = checker.ParameterDictionary{Index: call.Dictionary - 1}
+	if e.requiresDictionaries != nil && call.Dictionary <= len(e.requiresDictionaries) {
+		source = e.requiresDictionaries[call.Dictionary-1]
+	}
+	if !isSelect {
+		refuse("checked build: %s requires calls %s, whose dictionary the function does not receive", function, types.PredicateString(call, nil))
+	}
+	arguments := make([]string, len(call.Arguments))
+	for i, argument := range call.Arguments {
+		arguments[i], _ = e.predicateJS(argument, names, function)
+	}
+	return e.dictionaryValue(source) + "." + factMemberName(selected.Field) + "(" + strings.Join(arguments, ", ") + ")"
+}
+
+// factMemberName is the dictionary member that holds a protocol fact. The `$` keeps it
+// apart from a method of the protocol.
+func factMemberName(fact string) string {
+	return "$fact_" + fact
+}
+
+// factMember renders one fact of an implementation as a dictionary member: a function
+// from the fact's arguments to the bool its body decides. label names the implementation
+// in a refusal.
+func (e *emitter) factMember(label string, fact checker.CheckedFact) string {
+	names := make(map[string]string, len(fact.Params))
+	parameters := make([]string, len(fact.Params))
+	for i, parameter := range fact.Params {
+		parameters[i] = e.fresh("fact")
+		names[parameter] = parameters[i]
+	}
+	body, _ := e.predicateJS(fact.Body, names, label+"."+fact.Name)
+	return factMemberName(fact.Name) + ": (" + strings.Join(parameters, ", ") + ") => (" + body + ")"
+}
+
+// withPrimitiveFacts adds the facts of a core operator implementation to its inline
+// dictionary in a checked build.
+func (e *emitter) withPrimitiveFacts(dictionary string, key checker.ImplementationKey) string {
+	facts := e.primitiveFacts[key]
+	if !e.checked || len(facts) == 0 {
+		return dictionary
+	}
+	members := make([]string, len(facts))
+	for i, fact := range facts {
+		members[i] = e.factMember(key.String(), fact)
+	}
+	return strings.TrimSuffix(dictionary, " })") + ", " + strings.Join(members, ", ") + " })"
 }
 
 // pureSignature returns the type of a clause's callee when it is a top-level
@@ -323,7 +414,7 @@ type checkedOperator struct {
 // checkedOperators maps the operators a predicate may use to the JavaScript
 // operator with the same meaning. Equality is absent: equalityJS renders it from
 // the operand type. Division and remainder are absent too: Quill's integer
-// division is not JavaScript's, and a clause that uses it is refused.
+// division is not JavaScript's, so divisionJS renders them.
 var checkedOperators = map[string]checkedOperator{
 	"and": {"&&", precAnd},
 	"or":  {"||", precOr},

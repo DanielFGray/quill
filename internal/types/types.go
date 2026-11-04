@@ -323,11 +323,21 @@ type PredSelect struct {
 // (design.md#protocol-facts). A type that still holds a variable is not recorded,
 // because the predicate a function type stores is not instantiated with the type.
 // Equality of predicates ignores it, as it ignores PredBinary's Operand.
+//
+// Constraint and Dictionary serve a checked build, which calls a protocol fact that no
+// implementation expands through the dictionary of a constraint. The checker sets
+// Constraint on such a use where it knew the constraint: at the demand a binding's
+// inferred precondition lifts, and where it prepares Binding.Requires. It then sets
+// Dictionary on Binding.Requires to one more than the position of that constraint in the
+// binding's Dictionaries, and leaves it zero when no one constraint is known.
+// Equality ignores both.
 type PredCall struct {
-	Function  PredicateExpr
-	Arguments []PredicateExpr
-	ArgTypes  []Type
-	At        Span
+	Function   PredicateExpr
+	Arguments  []PredicateExpr
+	ArgTypes   []Type
+	Constraint *Predicate
+	Dictionary int
+	At         Span
 }
 
 // PredImplies is the implication atom `a => b`: when a holds, b holds. In an

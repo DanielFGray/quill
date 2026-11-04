@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"quill/internal/syntax"
@@ -125,6 +126,9 @@ func (e *factExpander) expand(pred types.PredicateExpr) types.PredicateExpr {
 func (e *factExpander) expandUse(use factUse) (types.PredicateExpr, bool) {
 	implementation, selected := e.selectImplementation(use)
 	if !selected {
+		if use.call.Constraint == nil {
+			use.call.Constraint = e.constraintOf(use)
+		}
 		return use.call, true
 	}
 	var defined *syntax.ImplementationFact
@@ -167,75 +171,113 @@ func (e *factExpander) expandUse(use factUse) (types.PredicateExpr, bool) {
 // bind the protocol's parameters the fact mentions, a constraint in scope that agrees
 // with them supplies the rest, and the determining parameters pick the implementation.
 func (e *factExpander) selectImplementation(use factUse) (implementationInfo, bool) {
-	c := e.c
-	parameters := use.declared.Params
-	if len(use.call.Arguments) != len(use.fact.Params) {
+	bound, termArgument, ok := e.bindFactArguments(use)
+	if !ok {
 		return implementationInfo{}, false
 	}
-	bound := map[string]types.Type{}
-	// An argument that is a term, not a parameter name, has the type the checker
-	// recorded on the use (types.PredCall.ArgTypes), and that type binds the protocol
-	// parameters as a name's does. A term with no recorded type binds none, and the
-	// constraints in scope supply what it would have bound.
-	termArgument := false
-	for i, argument := range use.call.Arguments {
-		var actual types.Type
-		if name, ok := argument.(types.PredName); ok {
-			actual = e.scope.types[name.Name]
-		} else if i < len(use.call.ArgTypes) {
-			actual = use.call.ArgTypes[i]
-		}
-		if actual == nil {
-			if _, isName := argument.(types.PredName); isName {
-				return implementationInfo{}, false
-			}
-			termArgument = true
-			continue
-		}
-		if !matchFactType(use.fact.Types[i], c.u.Resolve(actual), bound) {
-			return implementationInfo{}, false
-		}
-	}
+	parameters := use.declared.Params
 	arguments := make([]types.Type, len(parameters))
 	for i, parameter := range parameters {
 		arguments[i] = bound[parameter.Name]
 	}
 	// A constraint of this protocol in scope supplies the parameters the fact does not
 	// mention. With none in scope, the argument types alone select.
-	var inScope, matches []types.Predicate
-	for _, candidate := range e.scope.candidates {
-		candidate = resolvePredicate(c.u.Resolve, candidate)
-		if predicateID(candidate) != use.protocol || len(candidate.Args) != len(parameters) {
-			continue
-		}
-		inScope = append(inScope, candidate)
-		agrees := true
-		for i, parameter := range parameters {
-			if actual, mentioned := bound[parameter.Name]; mentioned && !types.Equal(candidate.Args[i], actual) {
-				agrees = false
-			}
-		}
-		if agrees && !containsConstraint(matches, candidate) {
-			matches = append(matches, candidate)
-		}
-	}
-	if len(inScope) > 0 {
+	inScope, matches := e.matchingConstraints(use, bound)
+	if inScope > 0 {
 		switch len(matches) {
 		case 0:
 			return implementationInfo{}, false
 		case 1:
-			arguments = matches[0].Args
+			arguments = e.resolvedCandidate(matches[0]).Args
 		default:
 			if termArgument {
 				// The term's type could tell the matches apart, and the use does not carry it.
 				return implementationInfo{}, false
 			}
 			e.problems = append(e.problems, use.protocol.Name+"."+use.fact.Name+" is ambiguous: both "+
-				constraintKey(matches[0])+" and "+constraintKey(matches[1])+" match, and the fact names neither apart")
+				constraintKey(e.resolvedCandidate(matches[0]))+" and "+constraintKey(e.resolvedCandidate(matches[1]))+" match, and the fact names neither apart")
 			return implementationInfo{}, false
 		}
 	}
-	return c.implementationByHead(use.protocol, use.declared, arguments)
+	return e.c.implementationByHead(use.protocol, use.declared, arguments)
+}
+
+// bindFactArguments reads the types of a use's arguments against the fact's declared
+// parameter types and returns the protocol parameters they bind. An argument that is a
+// term, not a parameter name, has the type the checker recorded on the use
+// (types.PredCall.ArgTypes), and that type binds the protocol parameters as a name's does.
+// A term with no recorded type binds none, and termArgument reports it: the constraints in
+// scope supply what it would have bound. ok is false when the use cannot bind at all.
+func (e *factExpander) bindFactArguments(use factUse) (bound map[string]types.Type, termArgument, ok bool) {
+	if len(use.call.Arguments) != len(use.fact.Params) {
+		return nil, false, false
+	}
+	bound = map[string]types.Type{}
+	for i, argument := range use.call.Arguments {
+		var actual types.Type
+		if name, isName := argument.(types.PredName); isName {
+			actual = e.scope.types[name.Name]
+		} else if i < len(use.call.ArgTypes) {
+			actual = use.call.ArgTypes[i]
+		}
+		if actual == nil {
+			if _, isName := argument.(types.PredName); isName {
+				return nil, false, false
+			}
+			termArgument = true
+			continue
+		}
+		if !matchFactType(use.fact.Types[i], e.c.u.Resolve(actual), bound) {
+			return nil, false, false
+		}
+	}
+	return bound, termArgument, true
+}
+
+// matchingConstraints counts the constraints of the use's protocol in scope, and lists the
+// positions in scope.candidates of those that agree with the parameters the arguments
+// bound, each distinct constraint once.
+func (e *factExpander) matchingConstraints(use factUse, bound map[string]types.Type) (inScope int, matches []int) {
+	parameters := use.declared.Params
+	var found []types.Predicate
+	for index := range e.scope.candidates {
+		candidate := e.resolvedCandidate(index)
+		if predicateID(candidate) != use.protocol || len(candidate.Args) != len(parameters) {
+			continue
+		}
+		inScope++
+		agrees := true
+		for i, parameter := range parameters {
+			if actual, mentioned := bound[parameter.Name]; mentioned && !types.Equal(candidate.Args[i], actual) {
+				agrees = false
+			}
+		}
+		if agrees && !containsConstraint(found, candidate) {
+			found = append(found, candidate)
+			matches = append(matches, index)
+		}
+	}
+	return inScope, matches
+}
+
+func (e *factExpander) resolvedCandidate(index int) types.Predicate {
+	return resolvePredicate(e.c.u.Resolve, e.scope.candidates[index])
+}
+
+// constraintOf is the one constraint in scope an opaque use names, or nil when no
+// constraint or several match. A checked build reads the implementation's fact from the
+// dictionary that constraint passes (types.PredCall.Constraint).
+func (e *factExpander) constraintOf(use factUse) *types.Predicate {
+	bound, _, ok := e.bindFactArguments(use)
+	if !ok {
+		return nil
+	}
+	_, matches := e.matchingConstraints(use, bound)
+	if len(matches) != 1 {
+		return nil
+	}
+	constraint := e.resolvedCandidate(matches[0])
+	return &constraint
 }
 
 func containsConstraint(constraints []types.Predicate, constraint types.Predicate) bool {
@@ -366,7 +408,7 @@ func mapPredCalls(pred types.PredicateExpr, rewrite func(types.PredCall) (types.
 		for i, argument := range p.Arguments {
 			arguments[i] = walk(argument)
 		}
-		return types.PredCall{Function: p.Function, Arguments: arguments, ArgTypes: p.ArgTypes, At: p.At}
+		return types.PredCall{Function: p.Function, Arguments: arguments, ArgTypes: p.ArgTypes, Constraint: p.Constraint, At: p.At}
 	case types.PredBinary:
 		return types.PredBinary{Op: p.Op, Left: walk(p.Left), Right: walk(p.Right), Operand: p.Operand, At: p.At}
 	case types.PredUnary:
@@ -669,4 +711,106 @@ func withArgumentTypes(pred types.PredicateExpr, typeOf map[string]types.Type) t
 		call.Arguments, call.ArgTypes = arguments, argTypes
 		return call, true
 	})
+}
+
+// checkedRequires is the precondition a checked build tests at entry to a binding: the
+// binding's requires clause with each protocol fact an implementation expands replaced by
+// that implementation's body, and each use that none expands marked with the constraint
+// whose dictionary defines the fact (types.PredCall.Dictionary). The emitter calls the
+// fact through that dictionary (design.md#checked-run).
+func (c *Checker) checkedRequires(binding Binding) types.PredicateExpr {
+	function, ok := c.u.Head(binding.Type).(types.Func)
+	if !ok || binding.Requires == nil || function.Precondition() == nil || !c.mentionsProtocolFact(binding.Requires) {
+		return binding.Requires
+	}
+	precondition := function.Precondition()
+	scope := factScopeOf(precondition.Params, function.Parameters(), binding.Dictionaries)
+	expander := &factExpander{c: c, scope: scope, seen: map[string]bool{}}
+	var position func(types.PredicateExpr) types.PredicateExpr
+	position = func(pred types.PredicateExpr) types.PredicateExpr {
+		return mapPredCalls(pred, func(call types.PredCall) (types.PredicateExpr, bool) {
+			call.Arguments = slices.Clone(call.Arguments)
+			for i := range call.Arguments {
+				call.Arguments[i] = position(call.Arguments[i])
+			}
+			for i, dictionary := range binding.Dictionaries {
+				if call.Constraint != nil && predicateEqual(c.u, dictionary, *call.Constraint) {
+					call.Dictionary = i + 1
+					break
+				}
+			}
+			return call, true
+		})
+	}
+	return position(expander.expand(binding.Requires))
+}
+
+// CheckedFact is one fact an implementation defines: its parameters and its body, a
+// predicate whose comparisons carry their operand types where the implementation's types
+// are known.
+type CheckedFact struct {
+	Name   string
+	Params []string
+	Body   types.PredicateExpr
+}
+
+func checkedFacts(implementation *syntax.ImplementDecl) []CheckedFact {
+	facts := make([]CheckedFact, len(implementation.Facts))
+	for i, fact := range implementation.Facts {
+		facts[i] = CheckedFact{Name: fact.Name, Params: fact.Params, Body: fact.Body}
+	}
+	return facts
+}
+
+// primitiveFacts collects the facts of the core operator implementations this module can
+// see, declared here or imported.
+func (c *Checker) primitiveFacts() map[ImplementationKey][]CheckedFact {
+	facts := map[ImplementationKey][]CheckedFact{}
+	for _, registry := range []map[ImplementationKey]implementationInfo{c.implementations, c.externalImplementations} {
+		for key, info := range registry {
+			if info.declaration != nil && len(info.declaration.Facts) > 0 && isCoreOperatorPrimitive(key) {
+				facts[key] = checkedFacts(info.declaration)
+			}
+		}
+	}
+	return facts
+}
+
+// typeImplementationFacts records, on the body of each fact an implementation defines, the
+// operand type of each comparison, with the fact's parameters typed as the implementation
+// types the protocol's parameters. Expanding the fact at a use then yields a body the
+// emitter can render. A fact whose parameter types still hold a variable stays untyped, and
+// a checked build refuses a comparison with no type.
+func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, registered implementationInfo, protocol protocolInfo) {
+	replacements := map[string]types.Type{}
+	for i, parameter := range protocol.declaration.Params {
+		if i < len(registered.args) {
+			replacements[parameter.Name] = registered.args[i]
+		}
+	}
+	substitute := c.u.Substituter(replacements)
+	for i := range implementation.Facts {
+		fact := &implementation.Facts[i]
+		declared, found := protocolFactNamed(protocol, fact.Name)
+		if !found || len(declared.Types) != len(fact.Params) {
+			continue
+		}
+		local := map[string]localBinding{}
+		closed := true
+		for j, parameter := range fact.Params {
+			parameterType := substitute(declared.Types[j])
+			closed = closed && !types.HasFreeVariable(parameterType)
+			c.bindLocal(local, parameter, parameterType)
+		}
+		if !closed {
+			continue
+		}
+		diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
+		c.demands = nil
+		body := c.expandPredicateAliasExpr(fact.Body)
+		checked := c.inferPredicate(body, fact.Params, local, fact.Span)
+		typed := c.typedRequires(body, checked)
+		c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
+		fact.Body = typed
+	}
 }

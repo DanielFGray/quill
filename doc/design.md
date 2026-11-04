@@ -895,7 +895,12 @@ implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
    in a signature, because a written use takes the argument forms of item 2.
 6. A fact is erased in emitted code. Dictionaries and
    [specialisation](#operator-protocols) do not change, and a fact adds no dictionary
-   parameter.
+   parameter. A [checked build](#checked-run) is the one exception: it adds each fact an
+   implementation defines to that implementation's dictionary, as a predicate function
+   (`$fact_nonzero`), and a function that requires an opaque fact calls it through the
+   dictionary the function already receives (`dict.$fact_nonzero(y)`). A checked build
+   keeps [specialisation](#operator-protocols): in a specialised copy the implementation is
+   known, and the same call names the constant dictionary the copy's operators come from.
 
 The design is that of an associated member of a class that each instance defines and a use
 resolves by the instance: Chakravarty, Keller, Peyton Jones and Marlow, ["Associated Types
@@ -1523,7 +1528,12 @@ one.
      cannot test by module and name.
    - **Checked run.** `quill build -checked` tests the body of a fact where a `requires`
      names it and leaves untested each top-level conjunct that names a bodiless fact
-     ([`assume`](#assume) states the limit).
+     ([`assume`](#assume) states the limit). A [protocol fact](#protocol-facts) is tested
+     the same way: where an implementation expands it, the check inlines the expanded
+     body; where it stays opaque, as in generic code or an inferred precondition, the check
+     calls the fact in the dictionary the function receives for the constraint the use
+     names. The dictionary of every implementation carries its facts in a checked build.
+     A use that no one constraint in scope names stops the build.
 3. <a id="assume"></a>**`assume`.** `assume` states a fact the checker cannot prove.
    - **Where it is legal.** `assume` of a fact F is legal only in F's owning module, in
      a declaration (`assume postgresStores : …`) or in an expression
@@ -1674,8 +1684,9 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    `emit.EmitCheckedModule`. Without the flag the emitted text is the production text,
    byte for byte. A test builds a program both ways and compares the two.
 4. **A clause the emitter cannot render stops the build.** The emitter renders
-   comparisons, `and`, `or`, `not`, `+`, `-`, `*`, integer and string literals, parameter
-   names, `Array.length(xs)`, `Array.at(xs, i)`, and a call to a pure top-level function:
+   comparisons, `and`, `or`, `not`, `+`, `-`, `*`, `/`, `%`, integer and string literals, parameter
+   names, `Array.length(xs)`, `Array.at(xs, i)`, a call of a protocol fact through a
+   dictionary ([protocol facts](#protocol-facts) item 6), and a call to a pure top-level function:
    one whose result, after every arrow, is not an Effect. The checker does not prove
    that the function terminates, so a clause that calls one that loops makes the checked
    run hang at that call; the hang is visible, and a production build has no clause to

@@ -78,6 +78,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		checkInt:          options.CheckInt,
 		refinements:       program.Refinements,
 		bodilessFacts:     program.BodilessFacts,
+		primitiveFacts:    program.PrimitiveFacts,
 		assumed:           assumedNames(program),
 		signatures:        sourceSignatures,
 		importedFrom:      importedFrom(program),
@@ -106,6 +107,12 @@ type emitter struct {
 	refinements map[string]checker.Refinement
 	// bodilessFacts names the facts a checked build cannot test (checker.Program.BodilessFacts).
 	bodilessFacts map[checker.FactKey]bool
+	// primitiveFacts are the facts of the inline operator dictionaries, which a checked
+	// build adds to them (checker.Program.PrimitiveFacts).
+	primitiveFacts map[checker.ImplementationKey][]checker.CheckedFact
+	// requiresDictionaries is checker.Binding.RequiresDictionaries of the binding whose
+	// demands demandChecks last rendered.
+	requiresDictionaries []checker.DictionaryArgument
 	// assumed names the bindings and foreign members the module declares with `assume`; a checked
 	// build tests the result facts of their declared types (design.md#assume).
 	assumed map[string]bool
@@ -1045,6 +1052,10 @@ func (e *emitter) refuseUncheckedLoop(bind checker.Binding) {
 		return
 	}
 	params, _ := lambdaChain(bind.Value)
+	// The dictionary names only stand in: the checks are counted, not written.
+	oldDictionaryParams := e.dictionaryParams
+	e.dictionaryParams = make([]string, len(bind.Dictionaries))
+	defer func() { e.dictionaryParams = oldDictionaryParams }()
 	if len(e.demandChecks(bind, params)) > 0 {
 		refuse("checked build: %s is emitted as a shared loop, and its demands are not checked there yet", bind.Name)
 	}

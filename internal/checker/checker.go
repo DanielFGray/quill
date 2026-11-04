@@ -313,6 +313,11 @@ type Binding struct {
 	// expanded, or nil when the function has none. A checked build renders it
 	// (design.md#checked-run); the alias table stays in the checker.
 	Requires types.PredicateExpr
+	// RequiresDictionaries names the dictionary of each entry of Dictionaries, in that
+	// order, when Requires is read where some of them are known. The emitter sets it on a
+	// copy of the binding that it specialises; nil means each is the matching dictionary
+	// parameter (types.PredCall.Dictionary).
+	RequiresDictionaries []DictionaryArgument
 }
 
 // Test is one checked P17e declaration. Value is an Effect with empty
@@ -376,6 +381,10 @@ type Program struct {
 	// build cannot test one at run time, so it leaves a `requires` conjunct naming one
 	// unchecked (design.md#module-facts-two-kinds).
 	BodilessFacts map[FactKey]bool
+	// PrimitiveFacts holds the facts of the core operator implementations, which are no
+	// module bindings: the emitter writes their dictionaries inline, and a checked build
+	// adds these facts to them.
+	PrimitiveFacts map[ImplementationKey][]CheckedFact
 	// Obligations lists every result fact this module states by `assume`, with its location
 	// (design.md#assume).
 	Obligations []Obligation
@@ -406,6 +415,9 @@ type CheckedImplementation struct {
 	Context      []types.Predicate
 	Superclasses []DictionaryArgument
 	Methods      []CheckedMethod
+	// Facts are the facts the implementation defines, with typed bodies. A checked build
+	// puts each in the dictionary, where a generic function's fact check calls it.
+	Facts []CheckedFact
 	// Derived is set when a derive clause wrote this implementation. Methods is then
 	// empty, and the emitter's walk writes the body from Derived. Nil for a written
 	// implementation.
@@ -3176,6 +3188,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// bodies. Checking them before values are inferred leaves constrained aliases
 	// without their predicates in scope.
 	program.Implementations = c.checkImplementationMethods(file.Declarations)
+	// The implementations' fact bodies are typed by now, so a fact an implementation
+	// expands carries the operand types the emitter needs.
+	for i := range program.Bindings {
+		program.Bindings[i].Requires = c.checkedRequires(program.Bindings[i])
+	}
+	program.PrimitiveFacts = c.primitiveFacts()
 	c.auditResidualTypes(file, program)
 	c.auditBounded(file, program)
 	c.auditStacksafe(file, program)

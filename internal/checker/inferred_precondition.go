@@ -156,7 +156,7 @@ func (c *Checker) liftArgument(argument syntax.Expr, parameters parameterIndex) 
 		if !ok || n.Operator == syntax.FatArrow {
 			return nil, outside, false
 		}
-		return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right}, "", true
+		return types.PredBinary{Op: n.Operator.String(), Left: left, Right: right, Operand: c.groundType(n.Left.Info().Type)}, "", true
 	}
 	return nil, "", false
 }

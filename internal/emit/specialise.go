@@ -98,8 +98,11 @@ func specialiseOperators(program *checker.Program) *checker.Program {
 			replacements := operatorTypeSubstitutions(bind.Dictionaries, v.choices)
 			copy.Type = s.u.Substitute(bind.Type, replacements)
 			copy.Dictionaries = nil
+			copy.RequiresDictionaries = make([]checker.DictionaryArgument, len(bind.Dictionaries))
 			for i, pred := range bind.Dictionaries {
+				copy.RequiresDictionaries[i] = v.choices[i]
 				if v.choices[i] == nil {
+					copy.RequiresDictionaries[i] = checker.ParameterDictionary{Index: len(copy.Dictionaries)}
 					pred.Args = append([]types.Type(nil), pred.Args...)
 					for j := range pred.Args {
 						pred.Args[j] = s.u.Substitute(pred.Args[j], replacements)

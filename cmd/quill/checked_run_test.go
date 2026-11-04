@@ -27,19 +27,10 @@ import (
 // list does not name and on a listed entry that now runs, so the list stays exact
 // (design.md#checked-run).
 var checkedRunWalls = map[string]string{
-	"../../regress/assume-layer-accepted.quill":                                 "whose body the checker does not hand over",
-	"../../regress/emit-foreign-members.quill":                                  "host-kit",
-	"../../regress/inferred-precondition-float-call-accepted.quill":             "which is not a named function the emitter renders",
-	"../../regress/inferred-precondition-narrowed-argument-accepted.quill":      "which is not a named function the emitter renders",
-	"../../regress/inferred-precondition-pasted-as-signature-accepted.quill":    "which is not a named function the emitter renders",
-	"../../regress/written-precondition-term-argument-accepted.quill":           "which is not a named function the emitter renders",
-	"../../regress/written-precondition-term-concrete-accepted.quill":           "which is not a named function the emitter renders",
-	"../../regress/protocol-fact-term-bool-selects-bool-accepted.quill":         "which is not a named function the emitter renders",
-	"../../regress/inferred-precondition-recursive-same-divisor-accepted.quill": "which is not a named function the emitter renders",
-	"../../regress/inferred-precondition-unannotated-divider-accepted.quill":    "which is not a named function the emitter renders",
-	"../../regress/protocol-fact-wrapper-accepted.quill":                        "which is not a named function the emitter renders",
-	"../../regress/stacksafe-callback-array-accepted.quill":                     "host-kit",
-	"../../regress/stacksafe-sdk-callback.quill":                                "host-kit",
+	"../../regress/assume-layer-accepted.quill":             "whose body the checker does not hand over",
+	"../../regress/emit-foreign-members.quill":              "host-kit",
+	"../../regress/stacksafe-callback-array-accepted.quill": "host-kit",
+	"../../regress/stacksafe-sdk-callback.quill":            "host-kit",
 }
 
 // requireWall checks one entry's outcome against checkedRunWalls. outcome is the
@@ -747,5 +738,65 @@ console.log(JSON.stringify([attempt(() => negated(0)), attempt(() => scaled(0, -
 	want := []string{"0", "0", "0"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("predicate int zero:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+// A generic function that requires a protocol fact tests the fact through the dictionary it
+// receives: the implementation defines the fact, and the check calls it. A zero denominator
+// trips the check through the wrapper, and a nonzero one passes (design.md#checked-run).
+func TestCheckedRunTestsProtocolFactThroughDictionary(t *testing.T) {
+	dir := t.TempDir()
+	source := `type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.den != 0,
+  quot = (x, y) -> x
+}
+
+pub wrap : Quotient<a> => (x: a, y: a) -> a requires Quotient.nonzero(y)
+wrap = (x, y) -> Quotient.quot(x, y)
+
+main = ok(())
+`
+	if err := os.WriteFile(filepath.Join(dir, "fact.quill"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := build(filepath.Join(dir, "fact.quill"), runtime, out, true, false); err != nil {
+		t.Fatal(err)
+	}
+	// The module exports each dictionary under a name that encodes its implementation.
+	probe := `import * as m from "./fact.js";
+const key = Object.keys(m).find((name) => name.startsWith("__quill_dictionary_") && Buffer.from(name.slice(19), "hex").toString().includes("Rational"));
+const dictionary = m[key];
+const attempt = (run) => { try { run(); return "ok"; } catch (thrown) { return thrown.name + ": " + thrown.message; } };
+const frac = (num, den) => ({ _tag: "Frac", num, den });
+console.log(JSON.stringify([
+  attempt(() => m.wrap(dictionary, frac(1, 2), frac(1, 3))),
+  attempt(() => m.wrap(dictionary, frac(1, 2), frac(1, 0))),
+]));
+`
+	if err := os.WriteFile(filepath.Join(out, "probe.mjs"), []byte(probe), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "probe.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("probe output %q: %v", stdout, err)
+	}
+	if len(got) != 2 || got[0] != "ok" || !strings.HasPrefix(got[1], "RefinementViolation: wrap requires Quotient.nonzero(y); arguments") {
+		t.Fatalf("outcomes %q: want ok for the nonzero denominator and a RefinementViolation for zero", got)
 	}
 }

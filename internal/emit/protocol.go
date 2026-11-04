@@ -69,6 +69,13 @@ func (e *emitter) emitImplementation(implementation checker.CheckedImplementatio
 		}
 		e.f("return %s; })(),", value)
 	}
+	// A checked build adds the facts, so a generic function's check of an opaque fact
+	// reaches the implementation's definition (design.md#checked-run).
+	if e.checked {
+		for _, fact := range implementation.Facts {
+			e.f(" %s,", e.factMember(key.String(), fact))
+		}
+	}
 	// A context-free Decode dictionary also carries the three parts a derived type calls,
 	// so a derived decoder reads this dictionary the same way it reads its own.
 	if key.Protocol == checker.PreludeDecodeDeclID && len(contextParams) == 0 {
@@ -143,12 +150,12 @@ func (e *emitter) dictionaryValue(source checker.DictionaryArgument) string {
 			return text
 		}
 		if text, ok := e.operatorDictionary(source.Key); ok {
-			return text
+			return e.withPrimitiveFacts(text, source.Key)
 		}
 		return e.dictionaryReference(source.Module, source.Key)
 	case checker.AppliedImplementationDictionary:
 		if text, ok := e.operatorDictionary(source.Key); ok {
-			return text
+			return e.withPrimitiveFacts(text, source.Key)
 		}
 		name := e.dictionaryReference(source.Module, source.Key)
 		arguments := make([]string, len(source.Arguments))
