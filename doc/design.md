@@ -185,6 +185,67 @@ edge, not interop work. A feature that adds to the edge is shown by a program th
 as ordinary code ([acceptance test](#acceptance-test)), and its diagnostics are part of
 its design ([diagnostics are design](#diagnostics-are-design)).
 
+<a id="guarantee"></a>
+
+### What an accepted program guarantees
+
+This is the statement that the checker's tests and proofs hold it to. Each test oracle
+below checks one clause of it, and a proof about the checker proves it for a model.
+
+**The claim.** Take a program that the checker accepts, and run it under the conditions
+below. Every run has these properties until it ends, stops on a defect, or runs out of
+stack or memory:
+
+1. **Types.** A value has the type that the checker gave its expression. A field read
+   finds its field, a call gets the arguments that its type lists, and a match has an arm
+   for the value ([exhaustiveness](#exhaustiveness)).
+2. **Rows.** An effect fails only with a tag in its error row and reads only services in
+   its requirement row. The error row of `main` is empty, so a typed failure never
+   reaches the host ([main](#main-error-row-empty)).
+3. **Facts.** Each fact that the checker proved holds where the checker used it: each
+   `requires` at the call, each refined value against its predicate, and each index that
+   the checker proved to be in bounds.
+
+The claim does not say that a run ends. The checker proves no termination, and a call
+that never returns delivers no value and no fact. A defect is outside the claim: a
+throw in foreign code, an interruption, or a failed run-time check
+([defects](#no-catch-for-defects)).
+
+**The conditions.** Outside them the claim says nothing. Each condition is a place where
+the checker trusts something it does not prove:
+
+1. **The int contract.** Every int value and intermediate result is a safe integer
+   ([numbers](#numbers-and-conditions)). A default build does not test this, and
+   `-check-int` does.
+2. **Each `assume` is true.** This covers a bodiless fact that its own module assumes, a
+   foreign result that its declaration assumes, and a service check atom that a layer
+   answers ([where a fact comes from](#no-forged-facts)). The compiler lists each site.
+3. **Foreign code keeps its declaration.** A foreign member returns a value of its
+   declared type and fails only as declared. The checker does not test plain foreign
+   results at run time.
+4. **A checked fact is history.** A fact from a check means that the check returned true
+   when it ran, not that the external state still holds ([lifetime](#fact-lifetime)).
+5. **A library's invariant holds.** A law that needs an invariant, such as the ordered,
+   balanced tree of the [ordered map](#ordered-map), holds only for values that the
+   library's own operations built. The public constructors can build a value that breaks
+   the invariant.
+
+`spike/proof-safety` holds three programs that the checker accepts and that break a
+stronger claim, one each for conditions 1, 4 and 5.
+
+**How it is tested.**
+
+- [Checked run](#checked-run) tests clause 3 on each run: a failed assertion in an
+  accepted program that meets the conditions is a checker or decider bug.
+- `internal/gen` generates typed programs and compares each run with a reference
+  evaluator, which tests clauses 1 and 2. Its mutants test the other direction: a
+  program that breaks one typing rule must be rejected.
+- The decider's fuzz test holds each entailment to an enumeration of small integer
+  values.
+
+No proof of the claim exists. A proof would cover a model of the checker. It would count
+only when a test on generated programs ties that model to the checker.
+
 <a id="speed-and-size-first"></a>
 
 ### The emitter optimises for speed and size first
