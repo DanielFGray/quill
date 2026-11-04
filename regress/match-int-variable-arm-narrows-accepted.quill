@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-int-variable-arm-narrows-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A variable arm learns the negations as a wildcard arm does.
+f : (n: int) -> int
+f = n -> match n { 0 -> 1, m -> 10 / m }
+
+main = ok(0)

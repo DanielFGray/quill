@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-select-wildcard-arm-narrows-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A field selection is a scrutinee term as a name is.
+type Pair = { a: int, b: int }
+
+f : (p: Pair) -> int
+f = p -> match p.a { 0 -> 1, _ -> 10 / p.a }
+
+main = ok(0)

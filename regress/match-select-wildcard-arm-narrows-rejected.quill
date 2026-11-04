@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: match-select-wildcard-arm-narrows-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires p.b != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. The literal arm is about p.a, not p.b.
+type Pair = { a: int, b: int }
+
+f : (p: Pair) -> int
+f = p -> match p.a { 0 -> 1, _ -> 10 / p.b }
+
+main = ok(0)

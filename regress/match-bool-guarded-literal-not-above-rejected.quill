@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-bool-guarded-literal-not-above-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires x != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. A guarded true arm can fall through, so a wildcard below it does not know the scrutinee is false.
+f : (x: int, y: bool) -> int
+f = (x, y) -> match x == 0 { true if y -> 0, _ -> 10 / x }
+
+main = ok(0)

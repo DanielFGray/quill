@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-int-two-literals-wildcard-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A wildcard arm knows the negation of every unguarded literal arm above it, here the second one.
+f : (n: int) -> int
+f = n -> match n { 1 -> 1, 0 -> 2, _ -> 10 / n }
+
+main = ok(0)

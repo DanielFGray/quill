@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-bool-guarded-arm-knows-pattern-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A guarded true arm on a comparison knows the comparison.
+f : (x: int, y: bool) -> int
+f = (x, y) -> match x != 0 { true if y -> 10 / x, _ -> 0 }
+
+main = ok(0)

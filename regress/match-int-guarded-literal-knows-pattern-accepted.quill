@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-int-guarded-literal-knows-pattern-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A guarded literal arm runs only when the scrutinee equals the literal.
+f : (n: int, y: bool) -> int
+f = (n, y) -> match n { 5 if y -> 10 / n, _ -> 0 }
+
+main = ok(0)

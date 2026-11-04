@@ -1221,12 +1221,18 @@ that the checker knows to hold at a point in the program.
    true `a and b` gives `a` and `b`, each as a fact of its own. The right operand of
    `and` is checked with the left
    known, and the right operand of `or` with the left refuted, because both skip it
-   otherwise. A `match` on a bool scrutinee narrows like an `if` on it: an unguarded
-   `true` arm knows the scrutinee, an unguarded `false` arm knows its negation, and a
-   wildcard or variable arm knows the negation of the one literal arm above it. Each
-   goes through the same call as an `if` branch, so a bound such as `c >= 0` also
-   reaches a range fold in the arm. A guarded arm narrows nothing. In the arm `Cons(h, t)` of `match xs`, the fact
-   `xs == Cons(h, t)` is known. The other sources of a fact are in
+   otherwise. A `match` arm knows its pattern's fact and its guard. A literal arm
+   (an int, string or float literal, `true`, `false`, or an or-pattern of those) knows
+   `scrutinee == literal`. A wildcard or variable arm knows `scrutinee != literal` for
+   every literal arm above it that has no guard; a guarded arm can fall through, so it
+   adds nothing for the arms below. The scrutinee must be a term the decider can key (a
+   name, a selection, or a pure call); otherwise no arm learns anything, except that
+   a bool scrutinee of any form narrows as an `if` on it: `true` knows the scrutinee,
+   `false` its negation, and a wildcard or variable arm the opposite of the one value
+   above it. That goes through the same call as an `if` branch, so a bound such as
+   `c >= 0` also reaches a range fold in the arm. In the arm `Cons(h, t)` of `match xs`, the fact
+   `xs == Cons(h, t)` is known; the tag fact is the constructor pattern's fact, and a
+   constructor arm adds no negation to the arms below it. The other sources of a fact are in
    [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A checked pure function may return an
    inline refinement that states a predicate about its value: `(n: int) -> int where

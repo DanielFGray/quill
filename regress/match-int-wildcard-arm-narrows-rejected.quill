@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-int-wildcard-arm-narrows-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires n != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. The literal above is 1, so the wildcard arm does not know n != 0.
+f : (n: int) -> int
+f = n -> match n { 1 -> 1, _ -> 10 / n }
+
+main = ok(0)

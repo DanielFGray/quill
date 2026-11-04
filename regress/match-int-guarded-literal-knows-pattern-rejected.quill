@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-int-guarded-literal-knows-pattern-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires (n - 5) != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. The guarded arm knows n == 5, not n == 0.
+f : (n: int, y: bool) -> int
+f = (n, y) -> match n { 5 if y -> 10 / (n - 5), _ -> 0 }
+
+main = ok(0)

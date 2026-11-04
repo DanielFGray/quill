@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: match-int-wildcard-arm-narrows-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A wildcard arm after an unguarded literal arm knows the scrutinee differs from it.
+f : (n: int) -> int
+f = n -> match n { 0 -> 1, _ -> 10 / n }
+
+main = ok(0)

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-bool-guarded-arm-knows-pattern-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires x != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. A guarded false arm knows x == 0.
+f : (x: int, y: bool) -> int
+f = (x, y) -> match x != 0 { false if y -> 10 / x, _ -> 0 }
+
+main = ok(0)

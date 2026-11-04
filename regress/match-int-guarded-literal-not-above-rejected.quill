@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: match-int-guarded-literal-not-above-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires n != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. A guarded literal arm can fall through, so a wildcard below it does not know n != 0.
+f : (n: int, y: bool) -> int
+f = (n, y) -> match n { 0 if y -> 1, _ -> 10 / n }
+
+main = ok(0)

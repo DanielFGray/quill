@@ -6259,7 +6259,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	}
 	patternsValid := true
 	boolMatch := !isEffect && types.Equal(c.matchScrutineeType(a), types.Bool)
-	literalsAbove := map[bool]bool{}
+	var literalsAbove []*syntax.Literal
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
 		checked := Arm{Pattern: arm.Pattern}
@@ -6280,29 +6280,14 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			valid := c.bindMatchPattern(arm.Pattern, a, child, map[string]bool{})
 			patternsValid = valid && patternsValid
 		}
-		if !isEffect {
-			if scrutineeTerm := c.matchScrutineeTerm(n.Value); scrutineeTerm != nil {
-				if patternFact, ok := c.matchPatternFact(scrutineeTerm, arm.Pattern, child); ok {
-					c.knownFacts = append(append([]fact(nil), priorKnown...), fact{atom: patternFact})
-				}
-			}
-		}
 		var body Expr
 		priorBranches := c.branchFacts
 		priorBounds := c.bounds
-		if truth, known := boolArmTruth(arm, boolMatch, literalsAbove); known {
-			// A bool arm is the branch of an `if` on the scrutinee: it narrows through
-			// the same calls (design.md#narrowing). A true arm on a check binding also
-			// makes the binding's result fact known, as `if v` does.
-			c.branchFacts = withBranchFact(priorBranches, n.Value, truth)
-			c.bounds = copyBounds(priorBounds)
-			c.narrowBranch(n.Value, truth)
-			if truth {
-				c.knownFacts = c.introduceImplication(n.Value, child, c.knownFacts)
+		if !isEffect {
+			c.knowArmScrutinee(n.Value, arm, child, boolMatch, literalsAbove)
+			if arm.Guard == nil {
+				literalsAbove = append(literalsAbove, patternLiterals(arm.Pattern)...)
 			}
-		}
-		if boolMatch && arm.Guard == nil && arm.Pattern.Kind == syntax.ConstructorPattern && (arm.Pattern.Name == "true" || arm.Pattern.Name == "false") {
-			literalsAbove[arm.Pattern.Name == "true"] = true
 		}
 		if arm.Guard != nil {
 			guard := c.infer(arm.Guard, child, types.Bool)
@@ -6357,25 +6342,91 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	return &Match{ExprInfo: ExprInfo{Span: n.Span, Type: result}, Value: scrut, Arms: arms}
 }
 
-// boolArmTruth is the truth of a bool match's scrutinee inside one arm. An
-// unguarded `true` or `false` arm knows its own literal. A catch-all arm
-// (wildcard or variable) knows the opposite of the literal above it, once exactly
-// one of the two literals has appeared unguarded; literalsAbove holds those.
-func boolArmTruth(arm syntax.Arm, boolMatch bool, literalsAbove map[bool]bool) (truth, known bool) {
-	if !boolMatch || arm.Guard != nil {
+// knowArmScrutinee makes known, for the arm being checked, what its position in
+// the match says about the scrutinee (design.md#narrowing). A literal arm knows
+// scrutinee == literal. A wildcard or variable arm knows scrutinee != literal for
+// each unguarded literal arm above it (literalsAbove). A guard does not change
+// this: the guard's own fact is added by the caller, and a guarded arm adds
+// nothing to literalsAbove because it may fall through.
+//
+// A bool scrutinee narrows as the branch of an `if` on it, so a bound such as
+// `c >= 0` also reaches a range fold in the arm, and a true arm on a check binding
+// makes the binding's result fact known, as `if v` does. Any other scrutinee
+// narrows only if the decider can key it (matchScrutineeTerm); otherwise no arm
+// learns anything.
+func (c *Checker) knowArmScrutinee(value syntax.Expr, arm syntax.Arm, child map[string]localBinding, boolMatch bool, literalsAbove []*syntax.Literal) {
+	own := patternLiterals(arm.Pattern)
+	catchAll := arm.Pattern.Kind == syntax.WildcardPattern || arm.Pattern.Kind == syntax.VariablePattern
+	if boolMatch {
+		if truth, known := boolTruth(own, catchAll, literalsAbove); known {
+			c.branchFacts = withBranchFact(c.branchFacts, value, truth)
+			c.bounds = copyBounds(c.bounds)
+			c.narrowBranch(value, truth)
+			if truth {
+				c.knownFacts = c.introduceImplication(value, child, c.knownFacts)
+			}
+		}
+	}
+	term := c.matchScrutineeTerm(value)
+	if term == nil {
+		return
+	}
+	known := slices.Clone(c.knownFacts)
+	if patternFact, ok := c.matchPatternFact(term, arm.Pattern, child); ok {
+		known = append(known, fact{atom: patternFact})
+	}
+	if catchAll && !boolMatch {
+		for _, literal := range literalsAbove {
+			known = append(known, fact{atom: &syntax.Binary{Operator: syntax.NotEqual, Left: term, Right: literal, Identity: literal.Kind != syntax.FloatLit}})
+		}
+	}
+	c.knownFacts = known
+}
+
+// boolTruth is the truth of a bool scrutinee inside an arm: a lone literal arm
+// knows its own value, and a catch-all arm knows the opposite of the one value the
+// unguarded literals above it share. Both values above leave the arm unreachable.
+func boolTruth(own []*syntax.Literal, catchAll bool, above []*syntax.Literal) (truth, known bool) {
+	if len(own) == 1 {
+		return own[0].Kind == syntax.True, true
+	}
+	if !catchAll || len(above) == 0 {
 		return false, false
 	}
-	switch arm.Pattern.Kind {
-	case syntax.ConstructorPattern:
-		if arm.Pattern.Name == "true" || arm.Pattern.Name == "false" {
-			return arm.Pattern.Name == "true", true
-		}
-	case syntax.WildcardPattern, syntax.VariablePattern:
-		if literalsAbove[true] != literalsAbove[false] {
-			return literalsAbove[false], true
+	for _, literal := range above {
+		if literal.Kind != above[0].Kind {
+			return false, false
 		}
 	}
-	return false, false
+	return above[0].Kind == syntax.False, true
+}
+
+// patternLiterals lists the literal values a pattern matches on its own: a
+// literal, `true`/`false`, or an or-pattern made only of those. Any other pattern
+// gives none.
+func patternLiterals(pattern syntax.Pattern) []*syntax.Literal {
+	switch pattern.Kind {
+	case syntax.LiteralPattern:
+		return []*syntax.Literal{pattern.Value}
+	case syntax.ConstructorPattern:
+		switch pattern.Name {
+		case "true":
+			return []*syntax.Literal{{Kind: syntax.True, Value: "true"}}
+		case "false":
+			return []*syntax.Literal{{Kind: syntax.False, Value: "false"}}
+		}
+	case syntax.OrPattern:
+		var all []*syntax.Literal
+		for _, alternative := range pattern.Alternatives {
+			literals := patternLiterals(alternative)
+			if len(literals) == 0 {
+				return nil
+			}
+			all = append(all, literals...)
+		}
+		return all
+	}
+	return nil
 }
 
 // matchScrutineeTerm returns the match value only when the decider can name it
