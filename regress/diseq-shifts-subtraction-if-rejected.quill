@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: diseq-shifts-subtraction-if-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires (n - 1) != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. n != 2 says nothing of n - 1 != 0.
+f : (n: int) -> int
+f = n -> if n != 2 then 10 / (n - 1) else 0
+
+main = ok(0)

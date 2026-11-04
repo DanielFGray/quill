@@ -1115,6 +1115,12 @@ that the checker knows to hold at a point in the program.
    operand is NaN. The weak order must be entailed and the disequality stated: a
    disequality derived from an order would make the two rules call each other. A refuted
    `not (a < b)` gives `b <= a` for ints only, since a NaN float makes both false.
+   A stated int disequality is a linear fact. It is read through the same normalisation
+   as the difference bounds: each side is a closure class plus a closed offset, so
+   `x != y` is `x - y != c`. `n != 1` entails `n - 1 != 0` and `n + 2 != 3`, and
+   `x != y` entails `y != x` and `x - y != 0` (`linearDisequality`). A disequality gives no
+   bound, so it never becomes a difference edge. Floats are left out: a float step rounds,
+   so a shifted disequality is not a fact about the same values.
    Every `Array.length(x)` term in a demand or a fact gets the fact `0 <= Array.length(x)`:
    one rule, because an array's length is non-negative for every value.
    It covers literals, ranges and array indexes, as the Checker

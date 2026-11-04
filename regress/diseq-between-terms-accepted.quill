@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: diseq-between-terms-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. n != m gives n - m != 0 and m - n != 0.
+f : (n: int, m: int) -> int
+f = (n, m) -> if n != m then 10 / (n - m) + 10 / (m - n) else 0
+
+main = ok(0)

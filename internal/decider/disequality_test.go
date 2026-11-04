@@ -185,3 +185,73 @@ func TestBoolNameFactMeetsEqualityWithLiteral(t *testing.T) {
 		t.Error("b == true must not hold with no fact")
 	}
 }
+
+// A disequality is a linear fact: both sides move through the same offset
+// normalisation the difference bounds use, so a constant shifts across `-` and `+`.
+func TestDisequalityShiftsThroughOffsets(t *testing.T) {
+	cases := []struct {
+		demand, fact string
+		want         bool
+	}{
+		{"n - 1 != 0", "n != 1", true},
+		{"n + 2 != 3", "n != 1", true},
+		{"n != 1", "n - 1 != 0", true},
+		{"n + 2 != 3", "n - 1 != 0", true},
+		{"n - 1 != 0", "n != 2", false},
+		{"n + 2 != 3", "n != 2", false},
+		{"n - 1 != 0", "n != 0", false},
+	}
+	for _, c := range cases {
+		if got := entailsFrom(t, intTyping, c.demand, c.fact); got != c.want {
+			t.Errorf("%s from %s: got %v, want %v", c.demand, c.fact, got, c.want)
+		}
+	}
+	if entailsFrom(t, intTyping, "n - 1 > 0", "n != 1") || entailsFrom(t, intTyping, "n - 1 < 0", "n != 1") {
+		t.Error("n != 1 must give no bound")
+	}
+}
+
+// A disequality between two terms reads in both orders and through a difference.
+func TestDisequalityBetweenTerms(t *testing.T) {
+	cases := []struct {
+		demand, fact string
+		want         bool
+	}{
+		{"n - m != 0", "n != m", true},
+		{"m - n != 0", "n != m", true},
+		{"x - y != 0", "x != y", true},
+		{"x - y != 0", "y != x", true},
+		{"x != y", "x - y != 0", true},
+		{"y != x", "x - y != 0", true},
+		{"x - y != 1", "x != y + 1", true},
+		{"y - x != 1", "x != y + 1", false},
+		{"x - y != 1", "x != y", false},
+		{"x - y != 0", "x != z", false},
+	}
+	for _, c := range cases {
+		if got := entailsFrom(t, intTyping, c.demand, c.fact); got != c.want {
+			t.Errorf("%s from %s: got %v, want %v", c.demand, c.fact, got, c.want)
+		}
+	}
+}
+
+// One base at two offsets is a disequality without a fact; equal offsets are not.
+func TestDisequalityOfOffsetsOfOneTerm(t *testing.T) {
+	if !entailsFrom(t, intTyping, "n + 1 != n") {
+		t.Error("n + 1 != n must hold for ints")
+	}
+	if entailsFrom(t, intTyping, "n + 1 != n + 1") {
+		t.Error("n + 1 != n + 1 must not hold")
+	}
+}
+
+// A float disequality is not shifted: `x + 1` rounds, so `x != 1` says nothing
+// of `x - 1 != 0` by rational arithmetic.
+func TestDisequalityDoesNotShiftOverFloats(t *testing.T) {
+	if entailsFrom(t, floatTyping, "n - 1 != 0", "n != 1") {
+		t.Error("a float disequality must not shift through a subtraction")
+	}
+	if entailsFrom(t, floatTyping, "n + 2 != 3", "n != 1") {
+		t.Error("a float disequality must not shift through an addition")
+	}
+}

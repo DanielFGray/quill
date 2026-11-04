@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: diseq-between-terms-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires (n - m) != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. n != m + 1 says nothing of n - m != 0.
+f : (n: int, m: int) -> int
+f = (n, m) -> if n != m + 1 then 10 / (n - m) else 0
+
+main = ok(0)

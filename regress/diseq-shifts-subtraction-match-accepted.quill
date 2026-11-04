@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: diseq-shifts-subtraction-match-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A wildcard arm below the literal 1 knows n - 1 != 0.
+f : (n: int) -> int
+f = n -> match n { 1 -> 0, _ -> 10 / (n - 1) }
+
+main = ok(0)

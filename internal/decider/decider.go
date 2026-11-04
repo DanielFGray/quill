@@ -799,12 +799,62 @@ func entailsDisequality(left, right syntax.Expr, facts []syntax.Expr, comparison
 	if cc.distinct(left, right) {
 		return true
 	}
+	if linearDisequality(left, right, facts, cc) {
+		return true
+	}
 	for _, order := range []syntax.Kind{syntax.Less, syntax.Greater} {
 		if entailsClosed(&syntax.Binary{Operator: order, Left: left, Right: right}, facts, comparisons, cc, bindings) {
 			return true
 		}
 	}
 	return false
+}
+
+// linearDisequality decides an int `left != right` from a stated `!=` fact by
+// the normalisation differenceEntails uses: each side is a closure class plus a
+// closed offset, so `x != y` reads as `x - y != c`. `n != 1` then gives
+// `n - 1 != 0` and `n + 2 != 3`, and `x != y` gives `y != x`. A disequality
+// bounds nothing, so it never enters the difference edges. It is ints only: a
+// float rounds, and `0.1 + 0.2 != 0.3` is not a fact about the real numbers.
+func linearDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congruence) bool {
+	if !cc.typing.isInt(left) || !cc.typing.isInt(right) {
+		return false
+	}
+	graph := cc.differenceGraph(facts)
+	x, y, c, ok := graph.separation(left, right)
+	if !ok {
+		return false
+	}
+	if x == y {
+		// One base term at two offsets: `n + 1 != n`.
+		return c != 0
+	}
+	for _, fact := range facts {
+		stated, isBinary := fact.(*syntax.Binary)
+		if !isBinary || stated.Operator != syntax.NotEqual ||
+			!cc.typing.isInt(stated.Left) || !cc.typing.isInt(stated.Right) {
+			continue
+		}
+		fx, fy, fc, factOk := graph.separation(stated.Left, stated.Right)
+		if !factOk {
+			continue
+		}
+		if (fx == x && fy == y && fc == c) || (fx == y && fy == x && fc == -c) {
+			return true
+		}
+	}
+	return false
+}
+
+// separation reads `left != right` as `x - y != c` over graph vertices.
+func (g *differenceGraph) separation(left, right syntax.Expr) (x, y int, c int64, ok bool) {
+	left, right = g.moveDifference(left, right)
+	x, kx, okx := g.operand(left)
+	y, ky, oky := g.operand(right)
+	if !okx || !oky {
+		return 0, 0, 0, false
+	}
+	return x, y, ky - kx, true
 }
 
 // strictFromWeak decides `a < b` or `a > b` from the weak order and a stated
@@ -1590,16 +1640,7 @@ func orderedSides(comparison *syntax.Binary) (small, large syntax.Expr, strict b
 func differenceEntails(demand *syntax.Binary, facts []syntax.Expr, cc *congruence) bool {
 	// The fact edges are the same for every demand of one entailment, so they are
 	// built once; each demand adds its negation and removes it again.
-	if cc.differences == nil {
-		cc.differences = &differenceGraph{cc: cc, index: map[int]int{}}
-		cc.differences.node(nil) // node 0 is the constant zero
-		for _, fact := range facts {
-			if comparison, ok := fact.(*syntax.Binary); ok {
-				cc.differences.add(comparison.Left, comparison.Right, comparison.Operator)
-			}
-		}
-	}
-	graph := cc.differences
+	graph := cc.differenceGraph(facts)
 	kept := len(graph.edges)
 	defer func() { graph.edges = graph.edges[:kept] }()
 	small, large, strict := orderedSides(demand)
@@ -1611,6 +1652,20 @@ func differenceEntails(demand *syntax.Binary, facts []syntax.Expr, cc *congruenc
 	}
 	graph.add(large, small, negated)
 	return graph.infeasible()
+}
+
+// differenceGraph returns the graph of the facts' edges, building it on first use.
+func (c *congruence) differenceGraph(facts []syntax.Expr) *differenceGraph {
+	if c.differences == nil {
+		c.differences = &differenceGraph{cc: c, index: map[int]int{}}
+		c.differences.node(nil) // node 0 is the constant zero
+		for _, fact := range facts {
+			if comparison, ok := fact.(*syntax.Binary); ok {
+				c.differences.add(comparison.Left, comparison.Right, comparison.Operator)
+			}
+		}
+	}
+	return c.differences
 }
 
 // differenceEdge is `to - from <= bound`, or `<` when strict. A bound is an exact

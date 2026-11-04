@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: diseq-shifts-subtraction-match-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: / requires (n - 1) != 0, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A wildcard arm below the literal 2 does not know n - 1 != 0.
+f : (n: int) -> int
+f = n -> match n { 2 -> 0, _ -> 10 / (n - 1) }
+
+main = ok(0)

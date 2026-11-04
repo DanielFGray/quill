@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: diseq-shifts-subtraction-if-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A disequality against a constant shifts through a subtraction of that constant.
+f : (n: int) -> int
+f = n -> if n != 1 then 10 / (n - 1) else 0
+
+main = ok(0)
