@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: protocol-fact-wrapper-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. A generic wrapper states the fact, and a caller at a type proves the expanded body.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+wrap : Quotient<a> => (x: a, y: a) -> a requires Quotient.nonzero(y)
+wrap = (x, y) -> Quotient.quot(x, y)
+
+use : (a: Rational, b: Rational) -> Rational
+use = (a, b) -> if b.num != 0 then wrap(a, b) else a
+
+main = ok(())

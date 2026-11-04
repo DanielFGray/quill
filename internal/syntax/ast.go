@@ -105,6 +105,19 @@ type ProtocolDecl struct {
 	Fundeps  []FunctionalDependency
 	Requires []ProtocolConstraint
 	Methods  []ProtocolMethod
+	// Facts are the associated predicates each implementation defines and a method's
+	// `requires` may name (design.md#protocol-declarations).
+	Facts []ProtocolFact
+}
+
+// ProtocolFact is `fact divisible(x: a, y: b)` inside a protocol: a predicate named
+// for the protocol, over parameters typed by the protocol's own type parameters.
+// Params and Types have one entry for each parameter, in order.
+type ProtocolFact struct {
+	Span   Span
+	Name   string
+	Params []string
+	Types  []types.Type
 }
 
 // FunctionalDependency names the parameters whose types determine the others.
@@ -128,11 +141,22 @@ type ImplementDecl struct {
 	Protocol string
 	Args     []types.Type
 	Methods  []ImplementationMethod
+	// Facts define each fact of the protocol for this implementation.
+	Facts []ImplementationFact
 	// DerivedFrom is the declaration whose trailing `derive` clause wrote this
 	// implementation, and nil for one the programmer wrote. A derived implementation
 	// has no Methods: its body is the emitter's walk over the declaration's fields
 	// (design.md#derived-and-automatic-protocols).
 	DerivedFrom *TypeDecl
+}
+
+// ImplementationFact is `fact divisible(x, y) = y != 0` inside an implementation: a pure
+// predicate over its parameters, written as a module fact with a body is.
+type ImplementationFact struct {
+	Span   Span
+	Name   string
+	Params []string
+	Body   types.PredicateExpr
 }
 
 type ImplementationMethod struct {

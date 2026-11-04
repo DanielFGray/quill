@@ -831,6 +831,49 @@ equations do not shadow the class method:
 Without a top-level binding, the bare name is unbound; the qualified protocol method
 remains available.
 
+<a id="protocol-facts"></a>**Protocol facts.** A protocol may declare a fact: a predicate
+named for the protocol that each implementation defines, and that a method's
+[`requires`](#preconditions) may name.
+
+```
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+implement Quotient<Rational> { fact nonzero(y) = y.num != 0, quot = (x, y) -> ... }
+implement Quotient<float> { fact nonzero(y) = true, quot = (x, y) -> x / y }
+```
+
+1. A fact's parameters are typed by the protocol's parameters. Inside the protocol a
+   method's `requires` names the fact bare. Everywhere else the name is qualified:
+   `Quotient.nonzero(y)`. A fact is a predicate, not a value, and it is not a method.
+2. A use is selected by the types of its arguments, as a call `Quotient.quot(x, y)` is.
+   Each argument is a parameter of the function that states the `requires`. The argument
+   types bind the protocol parameters the fact mentions. A constraint of that protocol in
+   the signature supplies the others. Two constraints that both match are an error that
+   names both. A constraint that does not match is not a candidate.
+3. Every implementation defines every fact of its protocol, written `fact name(params) =
+   predicate`. The body is a pure predicate over its parameters, as a
+   [module fact with a body](#module-facts-two-kinds) is. A missing body is an error that
+   names the fact and the implementation, as is an unknown fact or a second body. A body
+   that expands to itself, through other facts or predicate aliases, is an error.
+4. Where the checker selects the implementation (a call of `Quotient.quot` at a known
+   type, an operator use, a call of a constrained function at a known type), the demand
+   expands to that implementation's body and the [decider](#refinement-decider) proves it.
+   A fact defined as `true` makes no demand.
+5. In generic code the implementation is not known, so the fact is opaque: it is known
+   only from the function's own `requires`. Nothing is inferred. A wrapper that calls
+   `quot` writes `requires Quotient.nonzero(y)`, and a caller of the wrapper at
+   `Rational` meets `y.num != 0`.
+6. A fact is erased in emitted code. Dictionaries and
+   [specialisation](#operator-protocols) do not change, and a fact adds no dictionary
+   parameter.
+
+The design is that of an associated member of a class that each instance defines and a use
+resolves by the instance: Chakravarty, Keller, Peyton Jones and Marlow, ["Associated Types
+with Class" (POPL 2005)](https://doi.org/10.1145/1040305.1040306). Here the member is a
+predicate, and the decider, not type unification, uses it.
+
 <a id="constraints-before-arrow"></a>Constraints come before `=>`, in signatures and in
 implementations: `sum : Foldable<f> => f<int> -> int`, `implement Eq<a> =>
 Eq<Option<a>>`. Generic operations are called bare, with their data argument
@@ -1525,6 +1568,27 @@ A precondition is part of the function type, not a proof parameter
 in the type, and two function types unify only when their preconditions do. The core's
 `Array.at` carries the bound `0 <= i and i < Array.length(xs)`, which the
 [decider](#refinement-decider) discharges at each call.
+
+<a id="precondition-discharge"></a>**One discharge path.** A demand is checked after the
+enclosing binding's types are solved. A call and a binary operator describe the place of
+the demand the same way: its span, the callee's name, the arguments, the callee's
+parameter types and its constraints. `dischargePrecondition` and `deferDemand` take that
+description, so an operator that selects a protocol method meets the method's demand
+through the path a call takes, with no branch of its own. Before the decider reads a
+demand, each [protocol fact](#protocol-facts) in it expands under the implementation
+the parameter types select; a fact that selects none stays an atom that only an equal
+atom entails, and an unproven demand is an error, never dropped.
+
+**Unification expands facts.** Two function types unify when their preconditions are
+equal after each protocol fact is expanded under the types already known. An unresolved
+fact equals only the same fact applied to the same arguments. A precondition that
+expands to `true` equals no precondition, so a method whose fact is `true` at `float`
+unifies with a function type that has no `requires`. A method value, bound, passed or
+returned, keeps its demand: at a type whose fact is not `true`, the function type does
+not unify with one that has no `requires`. The comparison reads types and does not
+unify. It depends on the order of inference, because it expands only what the types
+say at that moment, so a program fixes the type first (an annotation, or the data
+arguments before the function).
 
 `requires` is the only form of a demand. On a service member or a foreign declaration,
 it demands the fact of the Quill caller and asks nothing of the host.

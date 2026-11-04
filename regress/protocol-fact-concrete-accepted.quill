@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: protocol-fact-concrete-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#protocol-facts. A call at a type whose implementation defines the fact needs the body proven, and a fact defined as true needs no proof.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+safe : (a: Rational, b: Rational) -> Rational
+safe = (a, b) -> if b.num != 0 then Quotient.quot(a, b) else a
+
+divide : (a: float, b: float) -> float
+divide = (a, b) -> Quotient.quot(a, b)
+
+main = ok(())

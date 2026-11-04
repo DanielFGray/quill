@@ -404,7 +404,7 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 		if err := u.unify(left.Result(), o.Result()); err != nil {
 			return err
 		}
-		return u.unifyPreconditions(left.precondition, o.precondition)
+		return u.unifyPreconditions(u.expandPrecondition(left), u.expandPrecondition(o))
 	case Primitive:
 		o, ok := right.(Primitive)
 		if !ok {
@@ -428,6 +428,15 @@ func (u *Unifier) unifyNodes(left, right Type) error {
 // either side means that side cannot be shared, so the pair is never remembered.
 type pairKey struct {
 	left, right any
+}
+
+// expandPrecondition is a function type's demand with its protocol facts expanded under
+// the types now known.
+func (u *Unifier) expandPrecondition(f Func) *Precondition {
+	if f.precondition == nil || u.expandFacts == nil {
+		return f.precondition
+	}
+	return u.expandFacts(f.precondition, f.Parameters())
 }
 
 // unifyPreconditions unifies the `requires` demands of two function types. A

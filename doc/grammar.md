@@ -302,14 +302,16 @@ P14b ProtocolDecl  ::= [ "pub" ] "protocol" UpperName TypeParams
 P14k Fundeps       ::= "|" Fundep { "|" Fundep }
 P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
 P14c ImplementDecl ::= "implement" [ ProtocolConstraint { "," ProtocolConstraint } "=>" ]
-                    ProtocolConstraint "{" [ ImplementMethod
-                    { "," ImplementMethod } [ "," ] ] "}"
+                    ProtocolConstraint "{" [ ( ImplementFact | ImplementMethod )
+                    { "," ( ImplementFact | ImplementMethod ) } [ "," ] ] "}"
 P14d ProtocolConstraint ::= UpperName "<" [ Type { "," Type } [ "," ] ] ">"
 P14e ConstraintPrefix ::= ProtocolConstraint "=>"
                         | "(" ProtocolConstraint { "," ProtocolConstraint } ")" "=>"
 P14f ImplementMethod ::= LowerName "=" Expr
-P14g ProtocolMethods ::= "{" [ ProtocolMethod { "," ProtocolMethod } [ "," ] ] "}"
+P14g ProtocolMethods ::= "{" [ ( ProtocolFact | ProtocolMethod ) { "," ( ProtocolFact | ProtocolMethod ) } [ "," ] ] "}"
 P14h ProtocolMethod ::= LowerName Annotation
+P14n ProtocolFact  ::= "fact"~ LowerName "(" [ LowerName ":" Type { "," LowerName ":" Type } [ "," ] ] ")"
+P14o ImplementFact ::= "fact"~ LowerName "(" [ LowerName { "," LowerName } [ "," ] ] ")" "=" Expr
 P14i AliasDecl     ::= [ "pub" ] "alias" UpperName [ TypeParams ] "=" Type
 P14m FactDecl      ::= [ "pub" ] "fact"~ LowerName "(" [ LowerName { "," LowerName } [ "," ] ] ")"
                     [ "=" Expr ]

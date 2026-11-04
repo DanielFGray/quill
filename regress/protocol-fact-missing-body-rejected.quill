@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: protocol-fact-missing-body-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: missing implementation fact nz in Q<int>
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. Every implementation defines every fact of its protocol.
+protocol Q<a> { fact nz(y: a), q: (x: a, y: a) -> a requires nz(y) }
+implement Q<int> { q = (x, y) -> x }
+
+main = ok(())

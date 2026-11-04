@@ -41,7 +41,12 @@ type Unifier struct {
 	// carrying no refinement. It answers true to take the refinement as stated, so
 	// unification continues on the bases (design.md#assume).
 	assumeGap func(path []string, expected Inline, actual Type) bool
-	kinds     kindSolver
+	// expandFacts, once set, rewrites a function type's precondition before two are compared:
+	// it expands the protocol facts whose implementation the parameter types select, and
+	// returns nil for a demand that is then `true`. It reads types and never unifies
+	// (design.md#preconditions).
+	expandFacts func(p *Precondition, parameters []Type) *Precondition
+	kinds       kindSolver
 	// supply counts the fresh names handed out. It never rewinds, so a name is
 	// never handed out twice even when a failed unification put one back.
 	supply int
@@ -1304,4 +1309,11 @@ func (u *Unifier) AssumingGaps(gap func(path []string, expected Inline, actual T
 	u.assumeGap = gap
 	defer func() { u.assumeGap = previous }()
 	check()
+}
+
+// ExpandPreconditionFacts sets the function that expands a precondition's protocol facts
+// where two function types are compared. The checker supplies it, since only the checker
+// knows the implementations (design.md#preconditions).
+func (u *Unifier) ExpandPreconditionFacts(expand func(p *Precondition, parameters []Type) *Precondition) {
+	u.expandFacts = expand
 }

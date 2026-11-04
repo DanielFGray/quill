@@ -677,6 +677,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[int]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
+	c.u.ExpandPreconditionFacts(c.expandedPrecondition)
 	c.installPreludeBuiltins()
 	c.collectDeclarations(c.core)
 	c.bindCore()
@@ -1241,18 +1242,38 @@ func (c *Checker) deciderProves(name string, value syntax.Expr) bool {
 	return decider.DecideEnv(info.binder, info.predicate, value, c.bounds, c.bindings) == decider.True
 }
 
-// dischargePrecondition checks a function's `requires` demand at a call
-// (design.md#preconditions). It substitutes the call's arguments for the
-// precondition's parameter names and asks the decider and the implication steps,
-// using the binding identities the checker recorded rather than name text.
-func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Precondition, local map[string]localBinding) {
+// demandSite is where a `requires` demand applies: the span a diagnostic points at, the
+// callee's name, the arguments the demand's parameter names stand for, and what selects
+// a protocol fact's implementation (the callee's parameter types and constraints). A call
+// and a binary operator both describe themselves this way, so one path discharges both.
+type demandSite struct {
+	Span        syntax.Span
+	Callee      string
+	Arguments   []syntax.Expr
+	Parameters  []types.Type
+	Constraints []types.Predicate
+}
+
+// dischargePrecondition checks a function's `requires` demand at a call site
+// (design.md#preconditions). It expands the protocol facts the selected implementations
+// define, substitutes the site's arguments for the precondition's parameter names and
+// asks the decider and the implication steps, using the binding identities the checker
+// recorded rather than name text.
+func (c *Checker) dischargePrecondition(site demandSite, precondition *types.Precondition, local map[string]localBinding) {
 	args := make(map[string]syntax.Expr, len(precondition.Params))
 	for i, name := range precondition.Params {
-		if i < len(n.Arguments) {
-			args[name] = n.Arguments[i]
+		if i < len(site.Arguments) {
+			args[name] = site.Arguments[i]
 		}
 	}
-	conjuncts := predicateConjuncts(precondition.Predicate)
+	demandPredicate, problems := c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, site.Parameters, site.Constraints))
+	for _, problem := range problems {
+		c.report(site.Span, "call", site.Callee+": "+problem, nil, nil)
+	}
+	if demandPredicate = simplifyTrue(demandPredicate); demandPredicate == nil {
+		return
+	}
+	conjuncts := predicateConjuncts(demandPredicate)
 	var unproven []types.PredicateExpr
 	for _, conjunct := range conjuncts {
 		if !c.demandHolds(predicateToSyntax(conjunct, args)) {
@@ -1268,34 +1289,33 @@ func (c *Checker) dischargePrecondition(n *syntax.Call, precondition *types.Prec
 	predicate := predicateToSyntax(unprovenDemand, args)
 	replace := make(map[string]string, len(precondition.Params))
 	for i, name := range precondition.Params {
-		if i < len(n.Arguments) {
-			replace[name] = c.argumentText(n.Arguments[i])
+		if i < len(site.Arguments) {
+			replace[name] = c.argumentText(site.Arguments[i])
 		}
 	}
-	callee := c.preconditionCalleeName(n.Function)
 	demand := types.PredicateString(unprovenDemand, replace)
 	partial := len(unproven) < len(conjuncts)
-	subject := callee + " requires " + demand
+	subject := site.Callee + " requires " + demand
 	if partial {
 		// The whole demand stays in the text so the reader sees what the callee asks
 		// for; the clause names the conjuncts that are not proven.
-		subject = callee + " requires " + types.PredicateString(precondition.Predicate, replace) +
+		subject = site.Callee + " requires " + types.PredicateString(demandPredicate, replace) +
 			", of which " + demand + " " + notKnownVerb(len(unproven)) + " not known here"
 	}
 	subject += c.declaredAt(precondition.Predicate)
 	if ok := c.boundButUntested(predicate, local); ok != "" {
-		c.report(n.Span, "call", subject+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
+		c.report(site.Span, "call", subject+". "+ok+" is true only if it holds, but nothing here tests "+ok+". Use if "+ok+" then ...", nil, nil)
 		return
 	}
 	if near, found := c.nearFact(predicate); found {
-		c.report(n.Span, "call", subject+". "+c.nearFactMessage(near, predicate), nil, nil)
+		c.report(site.Span, "call", subject+". "+c.nearFactMessage(near, predicate), nil, nil)
 		return
 	}
 	if partial {
-		c.report(n.Span, "call", subject, nil, nil)
+		c.report(site.Span, "call", subject, nil, nil)
 		return
 	}
-	c.report(n.Span, "call", subject+", which is not known here", nil, nil)
+	c.report(site.Span, "call", subject+", which is not known here", nil, nil)
 }
 
 // demandHolds reports whether one conjunct of a requires demand is already
@@ -1755,7 +1775,7 @@ func (c *Checker) copyCallType(from, to *syntax.Call) *syntax.Call {
 // the call. The facts are copies: the scopes that built them are gone by the time
 // the demand is discharged.
 type deferredDemand struct {
-	call         *syntax.Call
+	site         demandSite
 	precondition *types.Precondition
 	local        map[string]localBinding
 	known        []fact
@@ -1764,10 +1784,10 @@ type deferredDemand struct {
 	binding      string
 }
 
-// deferDemand queues a call's `requires` obligation for dischargeDemands.
-func (c *Checker) deferDemand(call *syntax.Call, precondition *types.Precondition, local map[string]localBinding) {
+// deferDemand queues a call site's `requires` obligation for dischargeDemands.
+func (c *Checker) deferDemand(site demandSite, precondition *types.Precondition, local map[string]localBinding) {
 	c.demands = append(c.demands, deferredDemand{
-		call: call, precondition: precondition, local: maps.Clone(local),
+		site: site, precondition: precondition, local: maps.Clone(local),
 		known: slices.Clone(c.knownFacts), branch: slices.Clone(c.branchFacts),
 		bounds: copyBounds(c.bounds), binding: c.currentBindingName,
 	})
@@ -1781,7 +1801,7 @@ func (c *Checker) dischargeDemands() {
 	known, branch, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
 	for _, d := range queued {
 		c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = d.known, d.branch, d.bounds, d.binding
-		c.dischargePrecondition(d.call, d.precondition, d.local)
+		c.dischargePrecondition(d.site, d.precondition, d.local)
 	}
 	c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding
 }
@@ -3289,6 +3309,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		}
 	}
 	declared = c.elaboratePredicates(declared)
+	c.checkFactSelection(span, name, t, declared)
 	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
 	var resolved []types.Predicate
 	solve := func() {
@@ -4500,7 +4521,10 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	if function, ok := c.u.Resolve(expected).(types.Func); ok {
 		if precondition := function.Precondition(); precondition != nil {
 			requires = c.checkPredicateDemands(precondition.Predicate, precondition.Params, child, lambda.Info().Span)
-			assumed := fact{atom: c.predicateSyntax(precondition.Predicate, precondition.Params, child)}
+			// The body may rely on the demand as a caller's discharge reads it: a protocol
+			// fact whose implementation the parameter types select is its body here too.
+			known, _ := c.expandProtocolFacts(precondition.Predicate, factScopeOf(precondition.Params, function.Parameters(), nil))
+			assumed := fact{atom: c.predicateSyntax(known, precondition.Params, child)}
 			c.knownFacts = append(append([]fact(nil), c.knownFacts...), assumed)
 		}
 		if rf != nil && c.proofResult(rf.expected) {
@@ -5011,7 +5035,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		if function.Precondition() != nil {
 			// The demand is checked after the body, so it keeps the whole type now.
-			c.deferDemand(n, c.u.Resolve(function).(types.Func).Precondition(), local)
+			c.deferDemand(demandSite{Span: n.Span, Callee: c.preconditionCalleeName(n.Function), Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
+				c.u.Resolve(function).(types.Func).Precondition(), local)
 		}
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
@@ -5131,7 +5156,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		return &Update{ExprInfo: info(types.Record(output)), Base: base, Fields: fields}
 	case *syntax.Select:
 		if qualifier, ok := n.Value.(*syntax.Name); ok {
-			if protocol, found := c.protocols[c.identities[qualifier.Text]]; found {
+			if protocol, protocolID, found := c.qualifierProtocol(qualifier); found {
 				for _, method := range protocol.declaration.Methods {
 					if method.Name != n.Field {
 						continue
@@ -5143,12 +5168,15 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 						replacements[parameter.Name] = target
 						arguments[i] = target
 					}
-					predicates := []types.Predicate{{Module: c.identities[qualifier.Text].Module, Protocol: protocol.declaration.Name, Args: arguments}}
+					predicates := []types.Predicate{{Module: protocolID.Module, Protocol: protocol.declaration.Name, Args: arguments}}
 					predicates = append(predicates, protocol.constraints[method.Name]...)
 					qualified := c.u.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
 					instance := c.u.InstantiateQualified(qualified)
 					c.activePredicates = append(c.activePredicates, instance.Predicates...)
 					return &Select{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Field: method.Name, Protocol: protocol.declaration.Name}
+				}
+				if fact, declared := protocolFactNamed(protocol, n.Field); declared {
+					return c.inferProtocolFact(n, qualifier.Text, protocol, fact)
 				}
 				c.report(n.Span, n.Field, "protocol: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
 				return &Select{ExprInfo: info(c.freshType()), Field: n.Field, Protocol: qualifier.Text}
@@ -5280,6 +5308,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				c.activePredicates = append(c.activePredicates, reduced...)
 				predicates = []types.Predicate{predicate}
 				out = c.u.Resolve(out)
+				c.deferOperatorDemand(n, predicate, local)
 			}
 			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.Concat:

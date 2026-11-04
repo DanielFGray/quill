@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: protocol-fact-true-unifies-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#preconditions. A precondition that expands to true equals no precondition.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+twice : ((float, float) -> float, float) -> float
+twice = (f, v) -> f(v, v)
+
+viaMethod : (v: float) -> float
+viaMethod = v -> twice(Quotient.quot, v)
+
+main = ok(())

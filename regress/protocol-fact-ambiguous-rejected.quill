@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: protocol-fact-ambiguous-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Pair.ok is ambiguous
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. Two constraints of one protocol that both match a fact use are an ambiguity.
+protocol Pair<a, b> {
+  fact ok(x: a),
+  m: (x: a, y: b) -> a requires ok(x)
+}
+
+ambiguous : (Pair<t, u>, Pair<t, v>) => (x: t, y: u, z: v) -> t requires Pair.ok(x)
+ambiguous = (x, y, z) -> x
+
+main = ok(())

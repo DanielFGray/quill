@@ -249,6 +249,8 @@ var productionCases = []productionCase{
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
 	{"P14i", "alias Name<a>=a", "alias Name<a>=var(a)"},
+	{"P14n", "protocol Q<a>{fact nz(y: a),quot:(x: a,y: a)->a requires nz(y)}", "protocol Q<a>{fact nz(y:var(a)),quot:(var(a), var(a)) -> var(a)}"},
+	{"P14o", "implement Q<int>{fact nz(y)=y!=0,quot=(x,y)->x}", "implement Q<int>{fact nz(y)=y != 0,quot=lambda(x,y,name(x))}"},
 	{"P14m", "pub fact seen(who,post)=post.n>0", "pub fact seen(who,post)=post.n > 0"},
 	{"P14j", "type Flag=|On derive(Decode,Encode)", "adt Flag=On{};implement Decode<Flag>{};implement Encode<Flag>{}"},
 	{"P13a", "service io:{fetch:unit->int} default ioLayer", "service io={fetch:(unit -> int)|never}default ioLayer"},
@@ -364,8 +366,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 137 {
-		t.Fatalf("have %d cases, want 137", len(productionCases))
+	if len(productionCases) != 139 {
+		t.Fatalf("have %d cases, want 139", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1452,6 +1454,13 @@ func describeFile(file *syntax.File) string {
 				prefix = "pub protocol "
 			}
 			var methods []string
+			for _, fact := range d.Facts {
+				typed := make([]string, len(fact.Params))
+				for i, name := range fact.Params {
+					typed[i] = name + ":" + describeType(fact.Types[i], file)
+				}
+				methods = append(methods, "fact "+fact.Name+"("+strings.Join(typed, ",")+")")
+			}
 			for _, method := range d.Methods {
 				methods = append(methods, method.Name+":"+describeConstraintPrefix(method.Constraints, file)+describeType(method.Type, file))
 			}
@@ -1469,6 +1478,9 @@ func describeFile(file *syntax.File) string {
 			parts = append(parts, prefix+d.Name+"<"+strings.Join(params, ",")+">"+strings.Join(dependencies, "")+"{"+strings.Join(methods, ",")+"}")
 		case *syntax.ImplementDecl:
 			var methods []string
+			for _, fact := range d.Facts {
+				methods = append(methods, "fact "+fact.Name+"("+strings.Join(fact.Params, ",")+")="+types.PredicateString(fact.Body, nil))
+			}
 			for _, method := range d.Methods {
 				methods = append(methods, method.Name+"="+describeExpr(method.Body))
 			}

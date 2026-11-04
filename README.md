@@ -67,6 +67,7 @@ The notices file includes their MIT license.
 - **Nelson and Oppen, ["Fast decision procedures based on congruence closure" (JACM 1980)](https://doi.org/10.1145/322186.322198)** — equality with congruence in the decider ([refinement-decider](doc/design.md#refinement-decider)).
 - **Ada 2012 contracts; Moy, Dimoulas, Felleisen, ["Effectful Software Contracts" (POPL 2024)](https://doi.org/10.1145/3632930)** — precondition design ([preconditions](doc/design.md#preconditions)).
 - **[Liquid Haskell specifications](https://ucsd-progsys.github.io/liquidhaskell/specifications/)** — literals, records and constructors as terms of a refinement predicate ([predicate-terms](doc/design.md#predicate-terms)).
+- **Chakravarty, Keller, Peyton Jones and Marlow, ["Associated Types with Class" (POPL 2005)](https://doi.org/10.1145/1040305.1040306)** — an associated member of a class, here a predicate, that each instance defines and a use resolves by the instance ([protocol-facts](doc/design.md#protocol-facts)).
 
 ### Linearity
 - **Tang et al., ["Soundly Handling Linearity" (POPL 2024)](https://arxiv.org/abs/2307.09383)** — linear types in effect systems.

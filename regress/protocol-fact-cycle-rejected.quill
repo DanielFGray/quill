@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: protocol-fact-cycle-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: the fact Cyc.c expands through itself
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A fact body that expands to itself is refused.
+protocol Cyc<a> { fact c(x: a), d: (x: a) -> a requires c(x) }
+implement Cyc<int> { fact c(x) = Cyc.c(x), d = x -> x }
+
+main = ok(())

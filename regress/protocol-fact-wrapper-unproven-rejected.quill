@@ -1,0 +1,32 @@
+-- quill-regress
+-- id: protocol-fact-wrapper-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: wrap requires b.num != 0, which is not known here
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. A call of the generic wrapper at a type demands the expanded body.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+wrap : Quotient<a> => (x: a, y: a) -> a requires Quotient.nonzero(y)
+wrap = (x, y) -> Quotient.quot(x, y)
+
+use : (a: Rational, b: Rational) -> Rational
+use = (a, b) -> wrap(a, b)
+
+main = ok(())

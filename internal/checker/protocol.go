@@ -67,6 +67,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				c.reportUnify(protocol.Span, protocol.Name, "protocol: cannot infer parameter kind: "+err.Error(), nil, nil, err)
 			}
 		}
+		c.validateProtocolFacts(protocol, c.protocols[c.identities[protocol.Name]].declaration)
 		info := c.protocols[c.identities[protocol.Name]]
 		info.paramKinds = make([]string, len(protocol.Params))
 		for i, parameter := range protocol.Params {
@@ -106,6 +107,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !c.validateFundepCoverage(protocol.declaration, implementation) {
 			continue
 		}
+		c.validateImplementationFacts(implementation, protocol, c.identities[implementation.Protocol])
 		validHead := true
 		for i, argument := range implementation.Args {
 			if applied, ok := argument.(types.Apply); ok {

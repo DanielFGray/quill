@@ -658,7 +658,7 @@ func (p *parser) readProtocolDecl(public bool, pubTok Token) (Decl, *Diagnostic)
 			}
 		}
 	}
-	methods, err := p.readProtocolMethods()
+	methods, facts, err := p.readProtocolMethods()
 	if err != nil {
 		return nil, err
 	}
@@ -670,7 +670,7 @@ func (p *parser) readProtocolDecl(public bool, pubTok Token) (Decl, *Diagnostic)
 	for i, param := range params {
 		paramVars[i] = p.annotationVar(param.Name)
 	}
-	return &ProtocolDecl{Span: span, Public: public, Name: name.Text, Params: paramVars, Fundeps: fundeps, Requires: requires, Methods: methods}, nil
+	return &ProtocolDecl{Span: span, Public: public, Name: name.Text, Params: paramVars, Fundeps: fundeps, Requires: requires, Methods: methods, Facts: facts}, nil
 }
 
 func (p *parser) readFundepParameters() ([]string, *Diagnostic) {
@@ -687,11 +687,77 @@ func (p *parser) readFundepParameters() ([]string, *Diagnostic) {
 	}
 }
 
-func (p *parser) readProtocolMethods() ([]ProtocolMethod, *Diagnostic) {
+// protocolMember is one entry of a protocol body: a method or a fact.
+type protocolMember struct {
+	method ProtocolMethod
+	fact   *ProtocolFact
+}
+
+func (p *parser) readProtocolMethods() ([]ProtocolMethod, []ProtocolFact, *Diagnostic) {
 	if _, err := p.expect(LBrace, "P14g ProtocolMethods"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return readItems(p, RBrace, "P14g ProtocolMethods", p.readProtocolMethod)
+	members, err := readItems(p, RBrace, "P14g ProtocolMethods", p.readProtocolMember)
+	if err != nil {
+		return nil, nil, err
+	}
+	var methods []ProtocolMethod
+	var facts []ProtocolFact
+	for _, member := range members {
+		if member.fact != nil {
+			facts = append(facts, *member.fact)
+		} else {
+			methods = append(methods, member.method)
+		}
+	}
+	return methods, facts, nil
+}
+
+// readProtocolMember reads a method, or a fact when `fact` is followed by a name: a
+// method may still be called `fact`.
+func (p *parser) readProtocolMember() (protocolMember, *Diagnostic) {
+	if token := p.token(); token.Kind == LowerName && token.Text == factKeyword && p.peek(1).Kind == LowerName {
+		fact, err := p.readProtocolFact()
+		return protocolMember{fact: &fact}, err
+	}
+	method, err := p.readProtocolMethod()
+	return protocolMember{method: method}, err
+}
+
+// readProtocolFact reads P14n: `fact divisible(x: a, y: b)`.
+func (p *parser) readProtocolFact() (ProtocolFact, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(LowerName, "P14n ProtocolFact")
+	if err != nil {
+		return ProtocolFact{}, err
+	}
+	if _, err := p.expect(LParen, "P14n ProtocolFact"); err != nil {
+		return ProtocolFact{}, err
+	}
+	fact := ProtocolFact{Name: name.Text}
+	for p.token().Kind != RParen {
+		parameter, err := p.expect(LowerName, "P14n ProtocolFact")
+		if err != nil {
+			return ProtocolFact{}, err
+		}
+		if _, err := p.expect(Colon, "P14n ProtocolFact"); err != nil {
+			return ProtocolFact{}, err
+		}
+		typ, err := p.readType(false)
+		if err != nil {
+			return ProtocolFact{}, err
+		}
+		fact.Params = append(fact.Params, parameter.Text)
+		fact.Types = append(fact.Types, typ)
+		if !p.match(Comma) {
+			break
+		}
+	}
+	if _, err := p.expect(RParen, "P14n ProtocolFact"); err != nil {
+		return ProtocolFact{}, err
+	}
+	fact.Span = p.span(start)
+	return fact, nil
 }
 
 func (p *parser) readProtocolMethod() (ProtocolMethod, *Diagnostic) {
@@ -732,18 +798,69 @@ func (p *parser) readImplementDecl() (Decl, *Diagnostic) {
 	} else if len(context) > 0 {
 		return nil, p.fail("P14c ImplementDecl", "use => after implementation context")
 	}
-	methods, err := p.readImplementMethods()
+	methods, facts, err := p.readImplementMethods()
 	if err != nil {
 		return nil, err
 	}
-	return &ImplementDecl{Span: p.span(start), Context: context, Protocol: constraint.Protocol, Args: constraint.Args, Methods: methods}, nil
+	return &ImplementDecl{Span: p.span(start), Context: context, Protocol: constraint.Protocol, Args: constraint.Args, Methods: methods, Facts: facts}, nil
 }
 
-func (p *parser) readImplementMethods() ([]ImplementationMethod, *Diagnostic) {
+// implementMember is one entry of an implementation body: a method or a fact.
+type implementMember struct {
+	method ImplementationMethod
+	fact   *ImplementationFact
+}
+
+func (p *parser) readImplementMethods() ([]ImplementationMethod, []ImplementationFact, *Diagnostic) {
 	if _, err := p.expect(LBrace, "P14c ImplementDecl"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return readItems(p, RBrace, "P14c ImplementDecl", p.readImplementMethod)
+	members, err := readItems(p, RBrace, "P14c ImplementDecl", p.readImplementMember)
+	if err != nil {
+		return nil, nil, err
+	}
+	var methods []ImplementationMethod
+	var facts []ImplementationFact
+	for _, member := range members {
+		if member.fact != nil {
+			facts = append(facts, *member.fact)
+		} else {
+			methods = append(methods, member.method)
+		}
+	}
+	return methods, facts, nil
+}
+
+// readImplementMember reads a method, or a fact when `fact` is followed by a name: a
+// method may still be called `fact`.
+func (p *parser) readImplementMember() (implementMember, *Diagnostic) {
+	if token := p.token(); token.Kind == LowerName && token.Text == factKeyword && p.peek(1).Kind == LowerName {
+		fact, err := p.readImplementationFact()
+		return implementMember{fact: &fact}, err
+	}
+	method, err := p.readImplementMethod()
+	return implementMember{method: method}, err
+}
+
+// readImplementationFact reads P14o: `fact divisible(x, y) = y != 0`.
+func (p *parser) readImplementationFact() (ImplementationFact, *Diagnostic) {
+	start := p.take()
+	name, err := p.expect(LowerName, "P14o ImplementFact")
+	if err != nil {
+		return ImplementationFact{}, err
+	}
+	params, err := p.readPredicateParams()
+	if err != nil {
+		return ImplementationFact{}, err
+	}
+	if _, err := p.expect(Assign, "P14o ImplementFact"); err != nil {
+		return ImplementationFact{}, err
+	}
+	body, err := p.readPredicateBody("P14o ImplementFact", "a fact body must be a predicate")
+	if err != nil {
+		return ImplementationFact{}, err
+	}
+	return ImplementationFact{Span: p.span(start), Name: name.Text, Params: params, Body: body}, nil
 }
 
 func (p *parser) readImplementMethod() (ImplementationMethod, *Diagnostic) {

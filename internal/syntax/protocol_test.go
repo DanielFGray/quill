@@ -161,3 +161,34 @@ func TestImplementationContextSyntaxSharesHeadVariablesAndDefersRules(t *testing
 		}
 	}
 }
+
+func TestProtocolFactsStayOutOfTheMethods(t *testing.T) {
+	file, diagnostics := syntax.Parse("facts.quill", `protocol Div<a, b, out> | a, b -> out {
+  quot: (x: a, y: b) -> out requires divisible(x, y),
+  fact divisible(x: a, y: b),
+  fact: a -> a
+}
+implement Div<float, float, float> {
+  fact divisible(x, y) = true,
+  fact = x -> x,
+  quot = (x, y) -> x
+}`)
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	protocol := file.Declarations[0].(*syntax.ProtocolDecl)
+	if len(protocol.Facts) != 1 || protocol.Facts[0].Name != "divisible" || !reflect.DeepEqual(protocol.Facts[0].Params, []string{"x", "y"}) || len(protocol.Facts[0].Types) != 2 {
+		t.Fatalf("protocol fact lost: %#v", protocol.Facts)
+	}
+	if len(protocol.Methods) != 2 || protocol.Methods[0].Name != "quot" || protocol.Methods[1].Name != "fact" {
+		t.Fatalf("a method named fact must stay a method: %#v", protocol.Methods)
+	}
+	function, ok := protocol.Methods[0].Type.(types.Func)
+	if !ok || function.Precondition() == nil {
+		t.Fatalf("the method lost its requires: %#v", protocol.Methods[0].Type)
+	}
+	implementation := file.Declarations[1].(*syntax.ImplementDecl)
+	if len(implementation.Facts) != 1 || implementation.Facts[0].Name != "divisible" || len(implementation.Methods) != 2 {
+		t.Fatalf("implementation fact lost: %#v", implementation)
+	}
+}

@@ -558,11 +558,19 @@ func (c *Checker) ownerNote(goal types.PredicateExpr) string {
 // declare `isOwnerOf`; a demand of one is not met by the other's fact. A name a function
 // parameter shadows is not a fact.
 func (c *Checker) qualifyFacts(t types.Type) types.Type {
-	if len(c.facts) == 0 {
+	protocolFacts := c.hasProtocolFacts()
+	if len(c.facts) == 0 && !protocolFacts {
 		return t
 	}
 	return types.MapPredicates(t, func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
 		return mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
+			if protocolFacts && name.Module == "" && name.ID == 0 && !slices.Contains(bound, name.Name) {
+				// A protocol named in a fact use keeps the module that declares it.
+				if id := c.identities[name.Name]; c.protocols[id].declaration != nil && len(c.protocols[id].declaration.Facts) > 0 {
+					name.Module = id.Module
+					return name
+				}
+			}
 			fact, ok := c.facts[name.Name]
 			if !ok || name.Module != "" || name.ID != 0 || slices.Contains(bound, name.Name) {
 				return name

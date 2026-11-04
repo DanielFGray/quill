@@ -1,0 +1,29 @@
+-- quill-regress
+-- id: protocol-fact-generic-omitted-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Quotient.nonzero(y), which is not known here
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#protocol-facts. In generic code the fact is opaque and known only from the function's own requires.
+type Rational = Frac { num: int, den: int }
+
+protocol Quotient<a> {
+  fact nonzero(y: a),
+  quot: (x: a, y: a) -> a requires nonzero(y)
+}
+
+implement Quotient<Rational> {
+  fact nonzero(y) = y.num != 0,
+  quot = (x, y) -> x
+}
+
+implement Quotient<float> {
+  fact nonzero(y) = true,
+  quot = (x, y) -> x / y
+}
+
+wrap : Quotient<a> => (x: a, y: a) -> a
+wrap = (x, y) -> Quotient.quot(x, y)
+
+main = ok(())

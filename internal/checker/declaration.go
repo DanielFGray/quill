@@ -137,10 +137,18 @@ func (c *Checker) elaboratePredicates(predicates []types.Predicate) []types.Pred
 
 func (c *Checker) elaborateProtocol(declaration *syntax.ProtocolDecl) *syntax.ProtocolDecl {
 	resolved := *declaration
+	resolved.Facts = append([]syntax.ProtocolFact(nil), declaration.Facts...)
+	self := c.identities[declaration.Name]
 	resolved.Methods = append([]syntax.ProtocolMethod(nil), declaration.Methods...)
 	for i := range resolved.Methods {
-		resolved.Methods[i].Type = c.expandAliases(resolved.Methods[i].Type)
+		resolved.Methods[i].Type = c.expandAliases(qualifyProtocolFactHeads(resolved.Methods[i].Type, declaration.Name, self, declaration.Facts))
 		resolved.Methods[i].Constraints = c.elaborateConstraints(resolved.Methods[i].Constraints)
+	}
+	for i := range resolved.Facts {
+		resolved.Facts[i].Types = append([]types.Type(nil), declaration.Facts[i].Types...)
+		for j, typ := range resolved.Facts[i].Types {
+			resolved.Facts[i].Types[j] = c.expandAliases(typ)
+		}
 	}
 	resolved.Requires = c.elaborateConstraints(resolved.Requires)
 	return &resolved
