@@ -70,3 +70,39 @@ argument as it proves a `requires` (design.md#precondition-discharge).
 
 The class `rejected-by-checker` on a refined variable in a record field (ts-d480a1) has
 no input: the generator keeps refined variables out of that position.
+
+## The refinement sweep standard (ts-eb49cd)
+
+`TestSweep` in `internal/gen/sweep_test.go` counts the oracle's classes over seeded
+inputs and prints each input that is not ok. A plain `go test` skips it (it compiles
+and runs 1500 programs under node, about 200 seconds); set `QUILL_SWEEP=1`:
+
+    QUILL_SWEEP=1 SWEEP_OUT=/tmp/sweep nice -n 19 go test ./internal/gen -run '^TestSweep$' -v -parallel 1 -timeout 0
+
+`SWEEP_FIRST`, `SWEEP_SEEDS`, `SWEEP_BYTES` (a number, or `mixed`) and `SWEEP_OUT`
+(writes each non-ok input as a fuzz corpus file) are described in the test's comment.
+
+The standard, so counts from two slices compare: **seeds 0..1499 at 512 bytes**
+(the defaults). Result at 0b77c1b: ok 1490, rejected-by-checker 5, discarded 5.
+The earlier form, **`mixed`** (120+(seed%100)*3 bytes), gives ok 1500: the short
+inputs never reach the gaps below, so keep it only as a check that a change did not
+break the easy cases. The 512-byte form reaches deeper nesting and is the one to report.
+
+Every non-ok seed of the standard, minimised and classified:
+
+- `branch-join-refined-vs-int-field-seed824`, `-seed869`, `-seed1308`, and
+  `branch-join-refined-vs-int-field.quill` (smallest program): checker gap. Two branches
+  of an `if` or `match` with no expected type are record literals whose fields differ
+  only by `R1` against `int`; the checker joins them as a union and says
+  `{ a: R1 } has no tag at run time`.
+- `constructor-arg-literal-refined-field-seed1445`, `-seed1468`, and
+  `constructor-arg-literal-refined-field.quill` (smallest program): checker gap. A
+  record literal with a refined variable in a field, as the argument of a constructor
+  whose field is `{ a: int }`, is not flowed part by part (the ts-d480a1 fix covers
+  call arguments, not constructor applications).
+- `validate-refuses-call-under-contradictory-facts-seed668`, `-seed820`, `-seed1165`,
+  `-seed1291`, `-seed1436`: class `discarded`, a defect in the generator's own
+  validation (`Program.Validate`, refine.go). A call sits under nested conditions that
+  cannot both hold (`p0 <= -4`, then `p0 >= 7`). The checker accepts all five
+  programs (checked with `inspect.Compile`); `Validate` does not treat inconsistent
+  facts as proving every demand, so it drops the input.

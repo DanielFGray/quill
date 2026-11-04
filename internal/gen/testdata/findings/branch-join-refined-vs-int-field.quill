@@ -1,0 +1,4 @@
+type R1 = int where n -> n <= 7
+
+f : (p0: R1) -> int
+f = p0 -> (if true then { a: p0 } else { a: 0 }).a
