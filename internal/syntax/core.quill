@@ -205,3 +205,16 @@ implement Append<string> {
 implement Append<Array<a>> {
   append = (left, right) -> [...left, ...right]
 }
+
+-- do blocks and their binds go through Monad (design.md#monad-blocks); Monad
+-- requires Functor. Their instances are in the prelude, which declares Option
+-- and Result (design.md#prelude-module). An Effect block keeps its generator
+-- lowering and needs neither.
+protocol Functor<f> {
+  map: (a -> b, f<a>) -> f<b>
+}
+
+protocol Monad<m> requires Functor<m> {
+  of: a -> m<a>,
+  flatMap: (a -> m<b>, m<a>) -> m<b>
+}

@@ -13,7 +13,7 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 	}{
 		{
 			name:       "duplicate method",
-			source:     `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b>, map: a -> f<a> }`,
+			source:     `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b>, map: a -> f<a> }`,
 			diagnostic: "duplicate method",
 		},
 		{
@@ -23,7 +23,7 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 		},
 		{
 			name:       "unknown superclass",
-			source:     `protocol Monad<m> requires Missing<m> { pure: a -> m<a> }`,
+			source:     `protocol Chainable<m> requires Missing<m> { pure: a -> m<a> }`,
 			diagnostic: "unknown protocol",
 		},
 		{
@@ -33,12 +33,12 @@ func TestProtocolDeclarationAndImplementationValidation(t *testing.T) {
 		},
 		{
 			name:       "missing implementation method",
-			source:     "import \"quill/prelude\"\nprotocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> {}",
+			source:     "import \"quill/prelude\"\nprotocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Mappable<Option> {}",
 			diagnostic: "missing implementation method",
 		},
 		{
 			name:       "extra implementation method",
-			source:     "import \"quill/prelude\"\nprotocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Functor<Option> { nope = x -> x }",
+			source:     "import \"quill/prelude\"\nprotocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }\nimplement Mappable<Option> { nope = x -> x }",
 			diagnostic: "extra implementation method",
 		},
 		{
@@ -63,11 +63,11 @@ implement P<{ read: int }> { use = x -> x }`,
 		},
 		{
 			name: "missing superclass implementation",
-			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
+			source: `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Chainable<m> requires Mappable<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 type Box<a> = MkBox{ value: a }
-implement Monad<Box> { flatMap = (f, xs) -> xs }`,
-			diagnostic: "missing superclass implementation Functor",
+implement Chainable<Box> { flatMap = (f, xs) -> xs }`,
+			diagnostic: "missing superclass implementation Mappable",
 		},
 	}
 	for _, test := range tests {
@@ -89,10 +89,10 @@ implement Monad<Box> { flatMap = (f, xs) -> xs }`,
 
 func TestQualifiedMethodInfersConstraintOnFunctionBinding(t *testing.T) {
 	source := `import "quill/prelude"
-protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-implement Functor<Option> { map = (f, xs) -> xs }
+protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
+implement Mappable<Option> { map = (f, xs) -> xs }
 id = x -> x
-mapped = x -> Functor.map(id, x)
+mapped = x -> Mappable.map(id, x)
 forwarded = xs -> mapped(xs)`
 	file, parseDiagnostics := syntax.Parse("protocol-inference.quill", source)
 	if len(parseDiagnostics) != 0 {
@@ -105,7 +105,7 @@ forwarded = xs -> mapped(xs)`
 	found := map[string]bool{}
 	for _, binding := range program.Bindings {
 		if binding.Name == "mapped" || binding.Name == "forwarded" {
-			if len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Functor" {
+			if len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Mappable" {
 				t.Fatalf("mapped constraints = %#v", binding.Dictionaries)
 			}
 			found[binding.Name] = true
@@ -136,10 +136,10 @@ forwarded = xs -> mapped(xs)`
 }
 
 func TestImplementationMethodGetsDictionaryForConstrainedAlias(t *testing.T) {
-	source := `protocol Functor<f> { map: (a -> b, f<a>) -> f<b> }
-map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
+	source := `protocol Mappable<f> { map: (a -> b, f<a>) -> f<b> }
+map : (Mappable<f>) => (a -> b, f<a>) -> f<b> = Mappable.map
 type Tree<a> = Tip { value: a } | Fork { left: Tree<a>, right: Tree<a> }
-implement Functor<Tree> {
+implement Mappable<Tree> {
   map = (f, tree) -> match tree {
     Tip { value: value } -> Tip { value: f(value) },
     Fork { left: left, right: right } -> Fork { left: map(f, left), right: map(f, right) }
@@ -160,8 +160,8 @@ implement Functor<Tree> {
 	if use == nil || len(use.Info().Dictionaries) != 1 {
 		t.Fatalf("bare alias dictionary = %#v, want one resolved dictionary", use)
 	}
-	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != (NewImplementationKey(DeclarationID{Module: "protocol-instance-alias.quill", Name: "Functor"}, DeclarationID{Module: "protocol-instance-alias.quill", Name: "Tree"})) {
-		t.Fatalf("bare alias dictionary = %#v, want Functor/Tree implementation", use.Info().Dictionaries[0])
+	if dictionary, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || dictionary.Key != (NewImplementationKey(DeclarationID{Module: "protocol-instance-alias.quill", Name: "Mappable"}, DeclarationID{Module: "protocol-instance-alias.quill", Name: "Tree"})) {
+		t.Fatalf("bare alias dictionary = %#v, want Mappable/Tree implementation", use.Info().Dictionaries[0])
 	}
 }
 
@@ -171,22 +171,22 @@ func TestProtocolConstraintRules(t *testing.T) {
 	}{
 		{
 			name: "superclass entails method requirement",
-			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
+			source: `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Chainable<m> requires Mappable<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 id = x -> x
-mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`,
+mapped : Chainable<m> => m<int> -> m<int> = xs -> Mappable.map(id, xs)`,
 		},
 		{
 			name: "signature missing inferred constraint",
-			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+			source: `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
 id = x -> x
-bad : f<int> -> f<int> = xs -> Functor.map(id, xs)`,
-			diagnostic: "missing constraint Functor",
+bad : f<int> -> f<int> = xs -> Mappable.map(id, xs)`,
+			diagnostic: "missing constraint Mappable",
 		},
 		{
 			name: "unresolved value binding",
-			source: `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-value = Functor.map`,
+			source: `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
+value = Mappable.map`,
 			diagnostic: "value binding has unresolved constraint",
 		},
 		{
@@ -264,10 +264,10 @@ implement P<int> { use = x -> 1 }`,
 }
 
 func TestSuperclassElaboratesToProjectionOfConstraintParameter(t *testing.T) {
-	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
-protocol Monad<m> requires Functor<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
+	source := `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
+protocol Chainable<m> requires Mappable<m> { flatMap: ((a -> m<b>), m<a>) -> m<b> }
 id = x -> x
-mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
+mapped : Chainable<m> => m<int> -> m<int> = xs -> Mappable.map(id, xs)`
 	file, parseDiagnostics := syntax.Parse("protocol-projection.quill", source)
 	if len(parseDiagnostics) != 0 {
 		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
@@ -285,7 +285,7 @@ mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 			t.Fatalf("superclass use elaboration = %#v", use)
 		}
 		projection, ok := use.Info().Dictionaries[0].(ProjectionDictionary)
-		if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != (DeclarationID{Module: "protocol-projection.quill", Name: "Functor"}) {
+		if !ok || projection.Index != 0 || len(projection.Path) != 1 || projection.Path[0] != (DeclarationID{Module: "protocol-projection.quill", Name: "Mappable"}) {
 			t.Fatalf("superclass dictionary = %#v", use.Info().Dictionaries[0])
 		}
 		return
@@ -294,11 +294,11 @@ mapped : Monad<m> => m<int> -> m<int> = xs -> Functor.map(id, xs)`
 }
 
 func TestConcreteQualifiedUseResolvesItsImplementation(t *testing.T) {
-	source := `protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+	source := `protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
 type Box<a> = MkBox{ value: a }
-implement Functor<Box> { map = (f, xs) -> xs }
+implement Mappable<Box> { map = (f, xs) -> xs }
 id = x -> x
-result = Functor.map(id, MkBox{value: 1})`
+result = Mappable.map(id, MkBox{value: 1})`
 	file, parseDiagnostics := syntax.Parse("protocol-concrete.quill", source)
 	if len(parseDiagnostics) != 0 {
 		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
@@ -316,7 +316,7 @@ result = Functor.map(id, MkBox{value: 1})`
 			if use == nil || len(use.Info().Dictionaries) != 1 {
 				t.Fatalf("concrete method elaboration = %#v", use)
 			}
-			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != (NewImplementationKey(DeclarationID{Module: "protocol-concrete.quill", Name: "Functor"}, DeclarationID{Module: "protocol-concrete.quill", Name: "Box"})) {
+			if source, ok := use.Info().Dictionaries[0].(ImplementationDictionary); !ok || source.Key != (NewImplementationKey(DeclarationID{Module: "protocol-concrete.quill", Name: "Mappable"}, DeclarationID{Module: "protocol-concrete.quill", Name: "Box"})) {
 				t.Fatalf("concrete method dictionary = %#v", use.Info().Dictionaries[0])
 			}
 			return
@@ -330,7 +330,7 @@ func findProtocolUse(expression Expr, method bool) Expr {
 		return nil
 	}
 	if _, ok := expression.(*Select); ok == method {
-		if use, ok := expression.(*Select); ok && use.Protocol == "Functor" {
+		if use, ok := expression.(*Select); ok && use.Protocol == "Mappable" {
 			return use
 		}
 	}

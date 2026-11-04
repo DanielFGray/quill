@@ -1,15 +1,15 @@
 -- showcase: compiles
 -- A protocol over a type constructor, an instance, and a bare method binding.
 
-protocol Functor<f> {
+protocol Mappable<f> {
   map: (a -> b, f<a>) -> f<b>
 }
 
-map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
+map : (Mappable<f>) => (a -> b, f<a>) -> f<b> = Mappable.map
 
 type Box<a> = MkBox { value: a }
 
-implement Functor<Box> {
+implement Mappable<Box> {
   map = (f, box) -> match box {
     MkBox { value: x } -> MkBox { value: f(x) }
   }

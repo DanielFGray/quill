@@ -2561,7 +2561,8 @@ func (c *Checker) installPreludeBuiltins() {
 // checker calls it only when the file binds the name Option to the prelude's
 // declaration, so a file without that import has neither.
 func (c *Checker) installPreludeOption() {
-	// getOrElse, map and andThen are the operations the engine's null sites ask for.
+	// getOrElse, map and andThen are the operations the engine's null sites ask for;
+	// isSome and isNone test the tag.
 	absent, present := c.freshType(), c.freshType()
 	optionCon := types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}
 	optionA := types.Apply{Con: optionCon, Args: []types.Type{absent}}
@@ -2570,6 +2571,8 @@ func (c *Checker) installPreludeOption() {
 		types.Entry{Label: "getOrElse", Type: types.Function([]types.Type{optionA, absent}, absent)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
 		types.Entry{Label: "andThen", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, optionB)}, optionB)},
+		types.Entry{Label: "isSome", Type: types.Function([]types.Type{optionA}, types.Bool)},
+		types.Entry{Label: "isNone", Type: types.Function([]types.Type{optionA}, types.Bool)},
 	))
 	arrayElement := c.freshType()
 	option := types.Apply{Con: optionCon, Args: []types.Type{arrayElement}}

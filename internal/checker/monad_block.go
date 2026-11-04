@@ -19,7 +19,10 @@ type blockInference struct {
 	effects      []types.Type
 	requirements []types.Type
 	monad        types.Type
-	mode         blockMonadMode
+	// first is the type of the block's first monadic step, so a step of another
+	// kind can name both types.
+	first types.Type
+	mode  blockMonadMode
 }
 
 func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBinding, expected types.Type) Expr {
@@ -118,9 +121,15 @@ func (c *Checker) inferPureBlockStep(expression *syntax.DoExpr, step syntax.Step
 }
 
 func (c *Checker) recordBlockMonad(span syntax.Span, value Expr, isEffect bool, requirement, effect, result, constructor, genericResult types.Type, state *blockInference) {
+	if state.first == nil {
+		state.first = value.Info().Type
+	}
 	if isEffect {
 		if state.mode == blockMonadGeneric {
-			c.report(span, "block bind", "a block cannot sequence Effect and another Monad", nil, value.Info().Type)
+			// The block keeps its first kind, so a later step is judged against
+			// that kind and not against the one refused here.
+			c.reportBlockMix(span, "block bind", state, value)
+			return
 		}
 		state.mode = blockMonadEffect
 		state.requirements = append(state.requirements, requirement)
@@ -129,7 +138,7 @@ func (c *Checker) recordBlockMonad(span syntax.Span, value Expr, isEffect bool, 
 		return
 	}
 	if state.mode == blockMonadEffect {
-		c.report(span, "block bind", "a block cannot sequence Effect and another Monad", nil, value.Info().Type)
+		c.reportBlockMix(span, "block bind", state, value)
 	} else if state.mode == blockMonadNone {
 		state.mode = blockMonadGeneric
 		state.monad = constructor
@@ -137,6 +146,14 @@ func (c *Checker) recordBlockMonad(span syntax.Span, value Expr, isEffect bool, 
 		c.unify(span, "block monad", state.monad, constructor)
 	}
 	state.last = genericResult
+}
+
+// reportBlockMix refuses a step whose monad differs in kind from the block's
+// earlier steps: an Effect block lowers to a generator, and any other Monad goes
+// through its dictionary, so one block cannot hold both.
+func (c *Checker) reportBlockMix(span syntax.Span, name string, state *blockInference, value Expr) {
+	message := "a block cannot sequence " + types.Print(c.u.Resolve(state.first)) + " and " + types.Print(c.u.Resolve(value.Info().Type))
+	c.report(span, name, message, nil, nil)
 }
 
 func (c *Checker) bindBlockResult(step syntax.Step, value Expr, child map[string]localBinding, name string, isEffect bool, result, genericResult types.Type) {
@@ -168,7 +185,7 @@ func (c *Checker) inferBlockResult(expression *syntax.DoExpr, value Expr, child 
 		state.last = genericResult
 		state.steps = append(state.steps, Step{Value: value, Kind: syntax.EffectStep})
 	} else if isMonad && state.mode == blockMonadEffect {
-		c.report(expression.Result.Info().Span, "block result", "a block cannot sequence Effect and another Monad", nil, value.Info().Type)
+		c.reportBlockMix(expression.Result.Info().Span, "block result", state, value)
 		state.last = genericResult
 		state.steps = append(state.steps, Step{Value: value, Kind: syntax.EffectStep})
 	} else {

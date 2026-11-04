@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: option-effect-do-block-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: a block cannot sequence Option<int> and Effect<
+-- feature: monad-blocks
+-- role: must-reject
+-- note: An Effect block lowers to a generator and an Option block calls Monad.flatMap, so one block cannot bind both. The diagnostic names the two types.
+import "quill/prelude"
+
+mixed : (Array<int>, int) -> Option<int>
+mixed = (xs, i) -> do {
+  x <- Array.get(xs, i),
+  y <- ok(x),
+  Some { value: y }
+}

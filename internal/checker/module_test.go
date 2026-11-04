@@ -244,22 +244,22 @@ func TestFileWithoutImportsStillChecks(t *testing.T) {
 
 func TestPublicProtocolAndImplementationCrossModule(t *testing.T) {
 	lib := parseModule(t, "lib.quill", `
-pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+pub protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
 pub type Box<a> = MkBox{ value: a }
-implement Functor<Box> { map = (f, xs) -> xs }
+implement Mappable<Box> { map = (f, xs) -> xs }
 `)
 	app := parseModule(t, "app.quill", `
-import "lib.quill" { Functor, Box, MkBox }
+import "lib.quill" { Mappable, Box, MkBox }
 id = x -> x
-mapped = x -> Functor.map(id, x)
-concrete = Functor.map(id, MkBox{value: 1})
+mapped = x -> Mappable.map(id, x)
+concrete = Mappable.map(id, MkBox{value: 1})
 `)
 	programs, diagnostics := CheckAll([]*syntax.File{lib, app})
 	if len(diagnostics) != 0 {
 		t.Fatalf("diagnostics: %v", diagnostics)
 	}
 	for _, binding := range programs["app.quill"].Bindings {
-		if binding.Name == "mapped" && (len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Functor") {
+		if binding.Name == "mapped" && (len(binding.Dictionaries) != 1 || binding.Dictionaries[0].Protocol != "Mappable") {
 			t.Fatalf("imported protocol constraint = %#v", binding.Dictionaries)
 		}
 		if binding.Name == "concrete" && len(binding.Dictionaries) != 0 {
@@ -309,16 +309,16 @@ other = MkBox{value: "s"}
 
 func TestProtocolImplementationOrphanAndGlobalCoherence(t *testing.T) {
 	protocol := parseModule(t, "protocol.quill", `
-pub protocol Functor<f> { map: ((a -> b), f<a>) -> f<b> }
+pub protocol Mappable<f> { map: ((a -> b), f<a>) -> f<b> }
 `)
 	typesModule := parseModule(t, "types.quill", `
 pub type Box<a> = MkBox{ value: a }
 `)
 	instance := func(path string) *syntax.File {
 		return parseModule(t, path, `
-import "protocol.quill" { Functor }
+import "protocol.quill" { Mappable }
 import "types.quill" { Box, MkBox }
-implement Functor<Box> { map = (f, xs) -> xs }
+implement Mappable<Box> { map = (f, xs) -> xs }
 `)
 	}
 	_, diagnostics := CheckAll([]*syntax.File{protocol, typesModule, instance("one.quill"), instance("two.quill")})

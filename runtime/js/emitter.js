@@ -5,6 +5,8 @@ export { gen } from './effect.js';
 
 const option = {
   getOrElse: (opt, fallback) => opt._tag === "Some" ? opt.value : fallback,
+  isSome: (opt) => opt._tag === "Some",
+  isNone: (opt) => opt._tag === "None",
   map: (opt, f) => opt._tag === "Some" ? { _tag: "Some", value: f(opt.value) } : { _tag: "None" },
   andThen: (opt, f) => opt._tag === "Some" ? f(opt.value) : { _tag: "None" },
   // The D forms are what marked code calls in place of map and andThen

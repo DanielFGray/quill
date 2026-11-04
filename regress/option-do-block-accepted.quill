@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: option-do-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: monad-blocks
+-- role: must-compile
+-- note: A do block over Option stops at the first None through the prelude's Monad, with no local protocol and no parentheses before the pipe.
+import "quill/prelude"
+
+pick = (xs, i) -> do {
+  x <- Array.get(xs, i),
+  y <- Array.get(xs, x),
+  Some { value: x + y }
+} |> Option.getOrElse(0)

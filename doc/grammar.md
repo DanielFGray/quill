@@ -751,7 +751,7 @@ omission means no declared default.
 ## 5. Expressions
 
 ```
-P30  Expr          ::= Lambda | Let | If | Provide | Match | Block | DoBlock | OpExpr
+P30  Expr          ::= Lambda | Let | If | Provide | Match | Block | OpExpr
 P30a Let           ::= "let" LocalBinding { "," LocalBinding } "in" Expr
 P30b LocalBinding  ::= LowerName "=" Expr
 P30c If            ::= "if" Expr "then" Expr "else" Expr
@@ -775,7 +775,7 @@ P37d CmpOp          ::= "==" | "!=" | "<" | "<=" | ">" | ">="
 P37f AddExpr        ::= MulExpr { ("+" | "-" | "++") MulExpr }
 P37g MulExpr        ::= Unary { ("*" | "/") Unary }
 P38  Unary          ::= "-" NotExpr | Postfix
-P39  Postfix       ::= Atom { Suffix }
+P39  Postfix       ::= Atom { Suffix } | DoBlock
 P40  Suffix        ::= Args | BracedPayload | FieldAccess
 P41  Args          ::= "(" [ Arg { "," Arg } [ "," ] ] ")"
 P41a Arg           ::= Expr | "_"
@@ -848,6 +848,11 @@ the first argument of the call on its right, and `x |> f(a, _)` puts it where th
 `x -> x |> f(a)` is `x -> (x |> f(a))`. Its right side is one call `f(args)`
 where `f` is a name or a field access (P37j); a bare name such as `x |> f` is a
 syntax error. The parser rewrites the pipe to a plain call, so it costs nothing.
+
+A do block (P35) ends in a brace, so it is a Postfix (P39) and an operand of `|>` and of
+every binary operator: `do { ... } |> f()` and `do { ... } == x` need no parentheses. It
+takes no suffix, so `do { ... }(x)` needs `(do { ... })(x)`. A match is not an operand:
+`match x { ... } |> f()` is a syntax error until it is parenthesised.
 
 A call supplies every parameter in one suffix: `f(a, b)`. A space before `(` does
 not change the call, so `f (x)` is `f(x)`. A space before `{` does not change a

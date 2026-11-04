@@ -14,6 +14,55 @@ const preludeSource = `pub type Option<a> = | None | Some { value: a }
 
 pub type Result<e, a> = | Err { cause: e } | Ok { value: a }
 
+implement Functor<Option> {
+  map = (f, option) -> match option {
+    None -> None,
+    Some { value } -> Some { value: f(value) }
+  }
+}
+
+implement Monad<Option> {
+  of = value -> Some { value },
+  flatMap = (f, option) -> match option {
+    None -> None,
+    Some { value } -> f(value)
+  }
+}
+
+implement Functor<Result<e>> {
+  map = (f, result) -> match result {
+    Err { cause } -> Err { cause },
+    Ok { value } -> Ok { value: f(value) }
+  }
+}
+
+implement Monad<Result<e>> {
+  of = value -> Ok { value },
+  flatMap = (f, result) -> match result {
+    Err { cause } -> Err { cause },
+    Ok { value } -> f(value)
+  }
+}
+
+implement Functor<Array> {
+  map = (f, values) -> Array.map(values, f)
+}
+
+implement Functor<Effect<requirements, errors>> {
+  map = (f, effect) -> do {
+    value <- effect,
+    ok(f(value))
+  }
+}
+
+implement Monad<Effect<requirements, errors>> {
+  of = value -> ok(value),
+  flatMap = (f, effect) -> do {
+    value <- effect,
+    f(value)
+  }
+}
+
 pub type DecodeFailure = | FailedAt { path: string, expected: string, found: string }
 
 pub type DecodeError = | DecodeFailed { failures: Array<DecodeFailure> }

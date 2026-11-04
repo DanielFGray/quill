@@ -4,17 +4,10 @@
 
 import "quill/prelude"
 
-protocol Functor<f> {
-  map: (a -> b, f<a>) -> f<b>
-}
-
+-- Functor and Monad are core protocols, and the prelude implements them for Option
+-- and for its Result. This program's own Result below gets its own instances.
 protocol Foldable<f> {
   fold: ((b, a) -> b, b, f<a>) -> b
-}
-
-protocol Monad<m> requires Functor<m> {
-  of: a -> m<a>,
-  flatMap: (a -> m<b>, m<a>) -> m<b>
 }
 
 map : (Functor<f>) => (a -> b, f<a>) -> f<b> = Functor.map
@@ -30,25 +23,10 @@ type Tree<value> =
   | Tip { value: value }
   | Fork { left: Tree<value>, right: Tree<value> }
 
-implement Functor<Option> {
-  map = (f, option) -> match option {
-    None -> None,
-    Some { value: x } -> Some { value: f(x) }
-  }
-}
-
 implement Foldable<Option> {
   fold = (step, initial, option) -> match option {
     None -> initial,
     Some { value: x } -> step(initial, x)
-  }
-}
-
-implement Monad<Option> {
-  of = value -> Some { value },
-  flatMap = (f, option) -> match option {
-    None -> None,
-    Some { value: x } -> f(x)
   }
 }
 
@@ -95,27 +73,8 @@ implement Foldable<Tree> {
   }
 }
 
-implement Functor<Array> {
-  map = (f, values) -> Array.map(values, f)
-}
-
 implement Foldable<Array> {
   fold = (step, initial, values) -> Array.fold(values, initial, step)
-}
-
-implement Functor<Effect<requirements, errors>> {
-  map = (f, effect) -> do {
-    value <- effect,
-    ok(f(value))
-  }
-}
-
-implement Monad<Effect<requirements, errors>> {
-  of = value -> ok(value),
-  flatMap = (f, effect) -> do {
-    value <- effect,
-    f(value)
-  }
 }
 
 sum = values -> fold((acc, value) -> acc + value, 0, values)

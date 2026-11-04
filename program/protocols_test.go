@@ -55,8 +55,10 @@ func TestProtocolsProgramChecksAndRecordsDictionaryChoices(t *testing.T) {
 		"fold":    {"Foldable"},
 		"of":      {"Monad"},
 		// Monad's requires Functor projects from its dictionary, so tryFold has
-		// two parameters rather than a third. resolvePredicates sorts by name.
-		"tryFold": {"Foldable", "Monad"},
+		// two parameters rather than a third. normalizePredicates sorts by the
+		// protocol's module, then by name: Monad is a core protocol and Foldable
+		// is this program's.
+		"tryFold": {"Monad", "Foldable"},
 	} {
 		binding, ok := bindings[name]
 		if !ok {
@@ -181,7 +183,9 @@ func TestProtocolsProgramRunsThroughTheShippedRuntime(t *testing.T) {
 	if len(parseDiagnostics) != 0 {
 		t.Fatalf("parse diagnostics: %v", parseDiagnostics)
 	}
-	program, diagnostics := checker.Check(file)
+	// The program's Option and Result dictionaries come from the prelude, so the
+	// prelude module is emitted beside it.
+	programs, diagnostics := checker.CheckAll([]*syntax.File{file})
 	if len(diagnostics) != 0 {
 		t.Fatalf("check diagnostics: %v", diagnostics)
 	}
@@ -193,8 +197,17 @@ func TestProtocolsProgramRunsThroughTheShippedRuntime(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "core.mjs"), []byte(emit.Emit(program, runtime)), 0o600); err != nil {
-		t.Fatal(err)
+	for name, program := range programs {
+		path := filepath.Join(dir, strings.TrimSuffix(name, ".quill")+".js")
+		if name == "protocols/core.quill" {
+			path = filepath.Join(dir, "core.mjs")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(emit.Emit(program, runtime)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	runner := `import * as p from "./core.mjs";
 	import { Run } from ` + strconv.Quote(runtime) + `;
@@ -461,7 +474,16 @@ func protocolFixtureKey(protocol, constructor string) checker.ImplementationKey 
 	case "Array", "int", "string":
 		module = "<core>"
 	}
-	return checker.NewImplementationKey(checker.DeclarationID{Module: "protocols/core.quill", Name: protocol}, checker.DeclarationID{Module: module, Name: constructor})
+	return checker.NewImplementationKey(protocolFixtureID(protocol), checker.DeclarationID{Module: module, Name: constructor})
+}
+
+// protocolFixtureID names a protocol the fixture uses. Functor and Monad are core
+// protocols; Foldable, Eq and Show are declared by the program.
+func protocolFixtureID(protocol string) checker.DeclarationID {
+	if protocol == "Functor" || protocol == "Monad" {
+		return checker.DeclarationID{Module: "<core>", Name: protocol}
+	}
+	return checker.DeclarationID{Module: "protocols/core.quill", Name: protocol}
 }
 
 func findProtocolDictionary(expression checker.Expr, protocol string) checker.ImplementationKey {
@@ -469,7 +491,7 @@ func findProtocolDictionary(expression checker.Expr, protocol string) checker.Im
 		return checker.ImplementationKey{}
 	}
 	for _, source := range expression.Info().Dictionaries {
-		if implementation, ok := source.(checker.ImplementationDictionary); ok && implementation.Key.Protocol == (checker.DeclarationID{Module: "protocols/core.quill", Name: protocol}) {
+		if implementation, ok := source.(checker.ImplementationDictionary); ok && implementation.Key.Protocol == protocolFixtureID(protocol) {
 			return implementation.Key
 		}
 	}

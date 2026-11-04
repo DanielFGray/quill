@@ -1944,8 +1944,6 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return p.readIfExpr()
 	case Match:
 		return p.readMatch()
-	case Do:
-		return p.readDo()
 	case Provide:
 		return p.readProvide()
 	}
@@ -2184,7 +2182,13 @@ func (p *parser) readUnaryOrNot(minimum int) (Expr, *Diagnostic) {
 	return p.readUnary()
 }
 
+// readPostfix reads an atom and its suffixes. A do block ends in a brace, so it
+// is an operand of `|>` and of every binary operator (P39), but it takes no
+// suffix: `do { ... }(x)` needs the parentheses `(do { ... })(x)`.
 func (p *parser) readPostfix() (Expr, *Diagnostic) {
+	if p.token().Kind == Do {
+		return p.readDo()
+	}
 	value, err := p.readAtom()
 	if err != nil {
 		return nil, err

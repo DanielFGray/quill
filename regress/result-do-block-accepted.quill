@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: result-do-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: monad-blocks
+-- role: must-compile
+-- note: A do block over the prelude's Result binds through its Monad, and an Err ends the block.
+import "quill/prelude"
+
+half : int -> Result<string, int>
+half = n -> if rem(n, 2) == 0 then Ok { value: div(n, 2) } else Err { cause: "odd" }
+
+quarter : int -> Result<string, int>
+quarter = n -> do {
+  h <- half(n),
+  half(h)
+}

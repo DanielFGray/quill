@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: do-block-operand-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: monad-blocks
+-- role: must-compile
+-- note: A do block ends in a brace, so it is the left operand of the pipe and of a binary operator without parentheses.
+import "quill/prelude"
+
+total : Array<int> -> int
+total = xs -> do { x <- Array.get(xs, 0), Some { value: x } } |> Option.getOrElse(0)
+
+same : Array<int> -> bool
+same = xs -> do { x <- Array.get(xs, 0), Some { value: x } } == Some { value: 1 }

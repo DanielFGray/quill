@@ -797,9 +797,12 @@ in `A {}`, parse in either form.
   implementation abstracts over a capability](#no-capability-abstraction).
 - A function binding generalises with its constraints. A value binding with a
   constraint does not, as in Haskell's monomorphism restriction.
-- `do` and semicolon blocks compose through any Monad. Effect blocks keep their
+- <a id="monad-blocks"></a>`do` and semicolon blocks compose through any Monad. Effect blocks keep their
   generator lowering; generic blocks call the selected dictionary's `flatMap` and
-  `of`. The bare `fold` binding works over any Foldable, and the bare `tryFold`
+  `of`. One block holds one kind: a step of another kind is refused with a message
+  that names the block's first type and the step's, such as `a block cannot sequence
+  Option<int> and Effect<…>`. A `do` block ends in a brace, so it is an operand of `|>`
+  and of every binary operator, and takes no suffix without parentheses. The bare `fold` binding works over any Foldable, and the bare `tryFold`
   binding combines a Foldable with a Monad for effectful folds.
 - A constraint compiles to a dictionary argument, an ordinary JavaScript object, unless
   the function is [specialised](#operator-protocols).
@@ -808,9 +811,12 @@ in `A {}`, parse in either form.
 
 ### Protocol declarations are record-shaped
 
-- `protocol Functor<f> { map: (f<a>, a -> b) -> f<b> }`
-- `protocol Monad<m> requires Functor<m> { ... }`
-- `implement Functor<Array> { map = ... }`
+- `protocol Mappable<f> { map: (a -> b, f<a>) -> f<b> }`
+- `protocol Chainable<m> requires Mappable<m> { ... }`
+- `implement Mappable<Array> { map = ... }`
+
+(The core's own Functor and Monad have this shape; a program uses them and does not
+declare protocols with those names.)
 
 A protocol compiles to a dictionary, which is a record of its methods (Wadler and Blott,
 "How to make ad-hoc polymorphism less ad hoc", POPL 1989), so its declaration is written
@@ -2662,7 +2668,9 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    - `and`, `or` and `not`;
    - the protocols that syntax calls: Add, Sub, Mul, Div, Neg, Append, Eq, Ord, Monad and
      the Functor it requires, and the element protocol of [markup](#markup), with their
-     implementations for core types; `Gather`, whose automatic closed-record evidence
+     implementations for core types, except that the instances of Functor and Monad are
+     in the [prelude](#prelude-module), because most of the types they serve (Option and
+     Result) are declared there; `Gather`, whose automatic closed-record evidence
      types [record `all`](#all-over-records); and `div`.
 
    A match on an effect's failures is syntax, not a function.
@@ -2679,6 +2687,13 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    the common module set for loading, checking, inspection and emission. Instances
    are available through a module's import closure, not through unrelated roots
    checked in the same call. The core uses nothing from the prelude.
+   The prelude implements the core's Functor for Option, Result (`Result<e>`), Array and
+   Effect, and Monad for Option, Result and Effect, so a `do` block over an Option or a
+   Result needs no declaration in the program: the first `None` or `Err` ends the block.
+   A program cannot declare a protocol named Functor or Monad, because the core owns the
+   names. Option's functions are the namespace `Option`, which a file gets with the
+   prelude: `getOrElse(option, fallback)`, `map`, `andThen`, and the tests
+   `isSome(option)` and `isNone(option)`, each `Option<a> -> bool`.
    <a id="stdlib-modules"></a>The standard library is embedded the same way. Each `stdlib/<name>.quill`
    is the module `quill/<name>`, imported by that name (`import "quill/resource"`); a
    `_test.quill` file is not a module. A name that is embedded never resolves against the

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: option-is-some-none-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: parametric-types
+-- role: must-compile
+-- note: Option.isSome and Option.isNone take an Option and answer a bool.
+import "quill/prelude"
+
+present : bool = Option.isSome(Some { value: 7 })
+absent : bool = Option.isNone(None)

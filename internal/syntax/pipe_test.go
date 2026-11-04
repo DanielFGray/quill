@@ -34,6 +34,10 @@ func TestPipeRewritesToACall(t *testing.T) {
 		{"x == y |> f(a)", "call(name(f),==(name(x),name(y)),name(a))"},
 		{"x |> f(a) |> g(b)", "call(name(g),call(name(f),name(x),name(a)),name(b))"},
 		{"x |> a.b(c)", "call(select(name(a),b),name(x),name(c))"},
+		// A do block ends in a brace, so it is an operand with no parentheses.
+		{"do { a <- b, c } |> f(d)", "call(name(f),do[a<-name(b),name(c)],name(d))"},
+		{"do { a <- b, c } + d", "+(do[a<-name(b),name(c)],name(d))"},
+		{"d == do { a <- b, c }", "==(name(d),do[a<-name(b),name(c)])"},
 	}
 	for _, c := range cases {
 		if got := describeExpr(parseBody(t, "y="+c.source)); got != c.want {
