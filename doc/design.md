@@ -4117,7 +4117,10 @@ Same-type primitive instances in core remain one entry each: `Mul<int, int, int>
 **Inference.** A use of `*` introduces `Mul<a, b, out>` with independent operand
 types and a fresh result type. An instance determines `out` once the operand
 constructors are known. Equal determining arguments also imply equal outputs
-before instance selection, so repeated uses share one constraint. A function
+before instance selection, so repeated uses share one constraint. A constraint
+declared in the binding's signature takes part as one of those uses: under
+`(Add<a, a, a>, Rem<a, a, a>) =>`, the inner `+` of `(n + m) % m` has output `a`,
+so a `requires Rem.remainable(n + m, m)` checks. A function
 with unresolved operands generalises with that constraint. A determined output
 may be absent from the function's result without making its constraint ambiguous.
 When unknown operands leave several possible instances in a rejected binding,

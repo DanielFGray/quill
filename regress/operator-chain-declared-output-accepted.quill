@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: operator-chain-declared-output-accepted
+-- outcome: ACCEPTED
+-- feature: protocols
+-- role: must-compile
+-- note: design.md#operator-protocols. A declared Add<a, a, a> fixes the output of the inner `+` of a chained operator, so the written requires of the inferred form checks.
+type Clock = Hours { value: int }
+
+implement Add<Clock, Clock, Clock> {
+  add = (x, y) -> Hours { value: x.value + y.value }
+}
+
+implement Rem<Clock, Clock, Clock> {
+  fact remainable(x, y) = x.value < 100 and y.value != 0,
+  rem = (x, y) -> Hours { value: x.value % y.value }
+}
+
+chained : (Add<a, a, a>, Rem<a, a, a>) => (n: a, m: a) -> a requires Rem.remainable(n + m, m)
+chained = (n, m) -> (n + m) % m
+
+main = ok(())

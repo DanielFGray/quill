@@ -169,6 +169,9 @@ written = (n, m) -> n % m
 pub writtenTerm : Rem<a, a, a> => (n: a, m: a) -> a requires Rem.remainable(n, m) and Rem.remainable(n % m, m)
 writtenTerm = (n, m) -> n % m
 
+pub writtenChain : (Add<a, a, a>, Rem<a, a, a>) => (n: a, m: a) -> a requires Rem.remainable(n + m, m)
+writtenChain = (n, m) -> (n + m) % m
+
 main = ok(())
 `
 	writeFixture(t, filepath.Join(dir, "op.quill"), source)
@@ -193,6 +196,8 @@ console.log(JSON.stringify([
   attempt(() => m.written(rem, hours(30), hours(0))),
   attempt(() => m.writtenTerm(rem, hours(50), hours(30))),
   attempt(() => m.writtenTerm(rem, hours(50), hours(0))),
+  attempt(() => m.writtenChain(add, rem, hours(30), hours(30))),
+  attempt(() => m.writtenChain(add, rem, hours(60), hours(60))),
 ]));
 `
 	writeFixture(t, filepath.Join(out, "probe.mjs"), probe)
@@ -212,6 +217,8 @@ console.log(JSON.stringify([
 		"RefinementViolation: written requires Rem.remainable(n, m)",
 		"ok",
 		"RefinementViolation: writtenTerm requires Rem.remainable(n, m) and Rem.remainable(n % m, m)",
+		"ok",
+		"RefinementViolation: writtenChain requires Rem.remainable(n + m, m)",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("outcomes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

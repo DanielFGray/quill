@@ -74,3 +74,18 @@ implement P<int,string,int> {p=(a,c)->"different"}`, "functional dependency conf
 		})
 	}
 }
+
+func TestDeclaredConstraintFixesChainedOperatorOutput(t *testing.T) {
+	const prelude = `import "quill/prelude"
+`
+	_, diagnostics := checkSource(t, prelude+`chained : (Add<a, a, a>, Sub<a, a, a>) => (n: a, m: a) -> a
+chained = (n, m) -> (n + m) - m`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("declared Add<a, a, a> left the inner output open: %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, prelude+`chained : Sub<a, a, a> => (n: a, m: a) -> a
+chained = (n, m) -> (n + m) - m`)
+	if len(diagnostics) == 0 || !strings.Contains(diagnostics[0].Message, "ambiguous Add<a,a,?>") {
+		t.Fatalf("no declared constraint fixes the output: %v", diagnostics)
+	}
+}

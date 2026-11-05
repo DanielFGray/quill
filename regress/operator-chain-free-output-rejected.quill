@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: operator-chain-free-output-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: ambiguous Add<a,a,?>
+-- feature: protocols
+-- role: must-reject
+-- note: design.md#operator-protocols. No declared constraint fixes the output of the inner `+`, so the call stays ambiguous.
+type Clock = Hours { value: int }
+
+implement Add<Clock, Clock, Clock> {
+  add = (x, y) -> Hours { value: x.value + y.value }
+}
+
+implement Rem<Clock, Clock, Clock> {
+  fact remainable(x, y) = x.value < 100 and y.value != 0,
+  rem = (x, y) -> Hours { value: x.value % y.value }
+}
+
+chained : Rem<a, a, a> => (n: a, m: a) -> a
+chained = (n, m) -> (n + m) % m
+
+main = ok(())

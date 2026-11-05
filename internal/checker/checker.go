@@ -3638,6 +3638,12 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	solve := func() {
 		c.checkAssumed(name, span, body, t, check)
 		declared = c.resolvePredicates(declared, span)
+		if hasSignature {
+			// A declared constraint fixes the output of the same operator at the same
+			// operands, so a use inside the body, such as the inner `+` of
+			// `(n + m) % m`, takes its output from it.
+			c.improvePredicates(slices.Concat(declared, c.activePredicates), span)
+		}
 		resolved = c.resolvePredicates(c.activePredicates, span)
 		if hasSignature {
 			for _, predicate := range resolved {
