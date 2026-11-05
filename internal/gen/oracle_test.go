@@ -35,8 +35,15 @@ const (
 	// classCompleteness: the checker rejected a call because it could not prove a demand
 	// that follows from the facts in scope, by the generator's own closure (refine.go).
 	// The decider failed inside the fragment it claims to decide.
-	classCompleteness    = "completeness-gap"
-	runTimeout           = 20 * time.Second
+	classCompleteness = "completeness-gap"
+	runTimeout        = 20 * time.Second
+	// classLemmaUnsound: the checker accepted a lemma, and its claim is false for the
+	// arguments of a call the program makes. The reference evaluator and the checked run
+	// both say so: the prover proved a false claim.
+	classLemmaUnsound = "lemma-unsound"
+	// classLemmaDisagree: the reference evaluator and the checked run disagree about
+	// whether an accepted lemma holds on a call, so one of them is wrong.
+	classLemmaDisagree   = "lemma-oracle-disagree"
 	runtimeIndexRelative = "../../runtime/js/index.js"
 )
 
@@ -66,22 +73,39 @@ if (!exit.isSuccess()) {
 console.log(JSON.stringify(result));
 `
 
-// check compiles the program in checked mode, runs it under node, and compares the
-// lines it printed with want. It is oracle O2; a rejection by the checker is O1.
-func check(p *Program, want []string) outcome {
-	dir, failed := build(p)
+// check builds the program in checked mode, runs it under node, and compares the lines
+// it printed with the evaluator's. It is oracle O2; a rejection by the checker is O1.
+// It returns the outcome and the number of entries that call a lemma the checker
+// accepted, which the checked run covered.
+//
+// A lemma the checker rejects is not a finding (build): the run is of the program
+// without it, and the lines the run is compared with are the evaluator's for that
+// program.
+func check(p *Program) (outcome, int) {
+	dir, built, failed := build(p)
 	if failed != nil {
-		return *failed
+		return *failed, 0
 	}
 	defer os.RemoveAll(dir)
+	want, _, violation, err := built.run()
+	if err != nil {
+		return outcome{classGeneratorBug, err.Error()}, 0
+	}
+	got := settleLemmas(built, runBuilt(dir, want), violation)
+	if got.Class == classOK && built.Wire != nil {
+		got = runWire(dir, built.Wire)
+	}
+	return got, built.LemmaCalls()
+}
+
+// runBuilt writes the runner into dir, which holds a build, and runs it under node
+// against want, the lines the program should print.
+func runBuilt(dir string, want []string) outcome {
 	script := filepath.Join(dir, "run.mjs")
 	if err := os.WriteFile(script, []byte(runner), 0o644); err != nil {
 		return outcome{classGeneratorBug, err.Error()}
 	}
-	if got := runNode(dir, script, want); got.Class != classOK || p.Wire == nil {
-		return got
-	}
-	return runWire(dir, p.Wire)
+	return runNode(dir, script, want)
 }
 
 // classifyDiagnostics names the class of a rejection. A rejection that says a guarded
@@ -120,6 +144,9 @@ func runNode(dir, script string, want []string) outcome {
 		} else if strings.Contains(stderr.String(), "RefinementViolation") {
 			// An entry runs when the module loads, before $run can report a defect.
 			class = classSoundness
+		}
+		if class == classSoundness {
+			return outcome{class, violationLine(stderr.String())}
 		}
 		return outcome{class, errorLine(stderr.String())}
 	}
@@ -171,51 +198,119 @@ func TestOracleAgreesOnAHandWrittenProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := check(p, want); got.Class != classOK {
+	if got, _ := check(p); got.Class != classOK {
 		t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, p.Source())
 	}
-	if got := check(p, append(slices.Clone(want), "i 99")); got.Class != classMismatch {
+	dir, _, failed := build(p)
+	if failed != nil {
+		t.Fatalf("%s: %s", failed.Class, failed.Detail)
+	}
+	defer os.RemoveAll(dir)
+	if got := runBuilt(dir, append(slices.Clone(want), "i 99")); got.Class != classMismatch {
 		t.Fatalf("a wrong expectation must be a mismatch, got %s: %s", got.Class, got.Detail)
 	}
 }
 
-// build compiles the program in checked mode and writes the emitted modules into a
-// new directory, which the caller removes. A non-nil outcome means it did not get
-// that far.
-func build(p *Program) (string, *outcome) {
+// build compiles the program in checked mode and writes the emitted modules into a new
+// directory, which the caller removes. A non-nil outcome means it did not get that far.
+// It drops each lemma the checker rejects and builds again, so a rejected lemma is not a
+// finding. It returns the program it built: p, or p without the rejected lemmas and the
+// calls of them. A rejection that no lemma explains is classified by its diagnostic.
+func build(p *Program) (string, *Program, *outcome) {
 	runtimePath, err := filepath.Abs(runtimeIndexRelative)
 	if err != nil {
-		return "", &outcome{classGeneratorBug, err.Error()}
+		return "", p, &outcome{classGeneratorBug, err.Error()}
 	}
-	files := []inspect.SourceFile{{Name: "program.quill", Source: p.Source()}}
-	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
-	if len(result.Diagnostics) > 0 {
-		failed := classifyDiagnostics(p, result.Diagnostics)
-		return "", &failed
+	kept := p
+	for {
+		files := []inspect.SourceFile{{Name: "program.quill", Source: kept.Source()}}
+		result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
+		if len(result.Diagnostics) == 0 {
+			return writeBuild(kept, result)
+		}
+		rejected := rejectedLemmas(kept, result.Diagnostics)
+		if len(rejected) == 0 {
+			failed := classifyDiagnostics(kept, result.Diagnostics)
+			return "", kept, &failed
+		}
+		kept = kept.WithoutLemmas(rejected)
 	}
+}
+
+func writeBuild(p *Program, result inspect.Result) (string, *Program, *outcome) {
 	dir, err := os.MkdirTemp("", "gen-run-")
 	if err != nil {
-		return "", &outcome{classGeneratorBug, err.Error()}
+		return "", p, &outcome{classGeneratorBug, err.Error()}
 	}
 	for _, f := range result.Files {
 		path := filepath.Join(dir, f.Module)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			os.RemoveAll(dir)
-			return "", &outcome{classGeneratorBug, err.Error()}
+			return "", p, &outcome{classGeneratorBug, err.Error()}
 		}
 		if err := os.WriteFile(path, []byte(f.Emitted), 0o644); err != nil {
 			os.RemoveAll(dir)
-			return "", &outcome{classGeneratorBug, err.Error()}
+			return "", p, &outcome{classGeneratorBug, err.Error()}
 		}
 	}
-	return dir, nil
+	return dir, p, nil
+}
+
+// rejectedLemmas names the lemmas whose declaration holds a diagnostic. A diagnostic is
+// placed by its line, in the ranges the printer reports (SourceDeclarations). A
+// diagnostic in a parse, an internal phase, or any other declaration (an entry that calls
+// a lemma included) names no lemma.
+func rejectedLemmas(p *Program, diagnostics []inspect.Diagnostic) map[string]bool {
+	_, declarations := p.SourceDeclarations()
+	names := p.lemmaNames()
+	out := map[string]bool{}
+	for _, d := range diagnostics {
+		if d.Phase == inspect.PhaseParse || d.Phase == inspect.PhaseInternal {
+			continue
+		}
+		line := d.Span.Start.Line
+		for _, declaration := range declarations {
+			if names[declaration.Name] && declaration.First <= line && line <= declaration.Last {
+				out[declaration.Name] = true
+			}
+		}
+	}
+	return out
+}
+
+// settleLemmas reconciles the checked run with the evaluator's verdict on the lemmas
+// the checker accepted. expected is the first clause the evaluator finds false, or nil.
+// The run and the evaluator must agree on whether a clause fails and on which lemma. When
+// the run fails in another class, that class is kept and the evaluator's verdict is added
+// to its detail.
+func settleLemmas(p *Program, got outcome, expected *LemmaViolation) outcome {
+	ran, refused := "", false
+	if got.Class == classSoundness {
+		ran, refused = p.lemmaNamed(got.Detail)
+	}
+	switch {
+	case expected != nil && refused && ran == expected.Lemma:
+		return outcome{classLemmaUnsound, fmt.Sprintf("the checker accepted %s, and %s is false on a call: %s", expected.Lemma, expected.What, got.Detail)}
+	case expected != nil && refused:
+		return outcome{classLemmaDisagree, fmt.Sprintf("the evaluator finds %s false, the checked run refuses %s: %s", expected, ran, got.Detail)}
+	case expected != nil && (got.Class == classOK || got.Class == classMismatch):
+		return outcome{classLemmaDisagree, fmt.Sprintf("the evaluator finds %s false, and the checked run does not refuse it", expected)}
+	case expected == nil && refused:
+		return outcome{classLemmaDisagree, fmt.Sprintf("the checked run refuses %s, and the evaluator finds every lemma clause true: %s", ran, got.Detail)}
+	}
+	if expected != nil {
+		// The run failed in another way. That class stays, and the verdict on the lemma is
+		// not lost with it.
+		got.Detail += fmt.Sprintf(" (the evaluator also finds %s false)", expected)
+	}
+	return got
 }
 
 // refinementDemand reports whether a checker message is about a demand the program
 // states: "f requires <predicate>, which is not known here" for a requires clause, and
 // "x is int, and R0 needs <predicate>. Check it: ..." for a refined parameter.
 func refinementDemand(p *Program, message string) bool {
-	for _, f := range p.Funcs {
+	for _, f := range append(slices.Clone(p.Funcs), p.Lemmas...) {
 		if f.guarded() && strings.HasPrefix(message, f.Name+" requires ") {
 			return true
 		}
@@ -226,4 +321,21 @@ func refinementDemand(p *Program, message string) bool {
 		}
 	}
 	return false
+}
+
+// violationLine picks the line of node's stderr that holds the refusal's message. Node
+// first prints the source line of the throw, which holds the words " claims " too, so the
+// line that starts with the error's name comes first: "RefinementViolation: <message>".
+func violationLine(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "RefinementViolation:") {
+			return strings.TrimSpace(line)
+		}
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, " claims ") || strings.Contains(line, " requires ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return errorLine(stderr)
 }

@@ -1,7 +1,5 @@
 package gen
 
-import "slices"
-
 // Tag names the kind of an Expr node.
 type Tag uint8
 
@@ -30,9 +28,10 @@ const (
 	NLam
 	NApply
 	NCapture
+	NProof
 )
 
-var tagNames = [...]string{"IntLit", "BoolLit", "StrLit", "Var", "Bin", "Not", "Neg", "If", "MatchBool", "Rec", "Field", "Ctor", "Match", "Call", "Let", "Ok", "Fail", "Do", "Catch", "Out", "Svc", "Lam", "Apply", "Capture"}
+var tagNames = [...]string{"IntLit", "BoolLit", "StrLit", "Var", "Bin", "Not", "Neg", "If", "MatchBool", "Rec", "Field", "Ctor", "Match", "Call", "Let", "Ok", "Fail", "Do", "Catch", "Out", "Svc", "Lam", "Apply", "Capture", "Proof"}
 
 func (t Tag) String() string { return tagNames[t] }
 
@@ -63,6 +62,7 @@ func (t Tag) String() string { return tagNames[t] }
 //	NApply                      Kids[0] is the function value; Kids[1:] are the arguments
 //	NCapture                    Name is a top-level function; Kids are its arguments except
 //	                            the one at index Int, which is written `_`
+//	NProof                      no field; the end of a lemma body, a value of type Proof
 type Expr struct {
 	Tag   Tag
 	Type  Type
@@ -113,6 +113,10 @@ type Program struct {
 	// Refined are the refined int types that guarded functions take (refine.go).
 	Refined []RefinedType
 	Funcs   []*Func
+	// Lemmas are the functions whose result is Proof, printed after Funcs and before the
+	// entries (lemma.go). A lemma is a Func with a Claim; it is not a root of the tree for
+	// the mutation operators or the shrinker, which see only the calls the entries make.
+	Lemmas  []*Func
 	Entries []*Entry
 	// Main holds one step per observed entry, each an Eff that prints.
 	Main []*Expr
@@ -182,6 +186,10 @@ type Func struct {
 	// parameters (refine.go), or nil. It is not a root of the tree: Validate, the
 	// evaluator and the shrinker read it.
 	Requires *Expr
+	// Claim is the predicate P of a lemma whose result is Proof<P>, over the parameters; nil
+	// for a function. The body of a lemma has type Proof and is built of if, match, lemma
+	// calls and NProof.
+	Claim *Expr
 }
 
 // Param is one function parameter. Refined names the refined int type that the
@@ -259,6 +267,9 @@ func (p *Program) Size() int {
 	for _, r := range p.Roots() {
 		n += r.Size()
 	}
+	for _, l := range p.Lemmas {
+		n += l.Claim.Size() + l.Body.Size()
+	}
 	return n
 }
 
@@ -286,13 +297,10 @@ func (p *Program) Clone() *Program {
 		c.Services = append(c.Services, &copied)
 	}
 	for _, f := range p.Funcs {
-		copied := *f
-		copied.Params = slices.Clone(f.Params)
-		copied.Body = f.Body.Clone()
-		if f.Requires != nil {
-			copied.Requires = f.Requires.Clone()
-		}
-		c.Funcs = append(c.Funcs, &copied)
+		c.Funcs = append(c.Funcs, f.Clone())
+	}
+	for _, l := range p.Lemmas {
+		c.Lemmas = append(c.Lemmas, l.Clone())
 	}
 	for _, e := range p.Entries {
 		copied := *e

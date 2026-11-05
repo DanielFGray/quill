@@ -16,7 +16,7 @@ import "testing"
 // input for each operator. A longer search runs outside the gate (internal/gen/README.md).
 func FuzzMutantsRejected(f *testing.F) {
 	f.Fuzz(func(t *testing.T, program, picks []byte, operator uint8) {
-		result, _, err := Generate(program)
+		result, _, err := generateWithoutLemmas(program)
 		if err != nil {
 			return
 		}

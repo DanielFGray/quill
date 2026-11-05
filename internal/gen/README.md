@@ -13,11 +13,38 @@ lists the known findings.
 | `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection | about 4 ms to 40 ms, no node |
 
 `go test ./internal/gen/...` runs only the checked-in seeds
-(`testdata/fuzz/<Target>/`): 10 for the first target, 11 for the second (one for each
-operator). That takes about 2 seconds. A seed stays in the corpus when it adds
+(`testdata/fuzz/<Target>/`): 29 for the first target, 16 for the second (the second holds one for each
+operator and the fixed findings). That takes about 18 seconds, most of it node start-up in the first. A seed stays in the corpus when it adds
 coverage of the compiler (checker, emitter, syntax, types, decider) that the other
 seeds do not, or when it guards a fixed finding. To check this, run each seed with
 `-coverprofile -coverpkg=...` and keep the greedy cover.
+`lemma-induction-with-case-split-seed8` is the seed with an accepted lemma call: against
+the other seeds it covers 224 more blocks of the checker, decider, emitter, parser and types
+(67 in `checker/unfold.go`, 49 in `checker/totality.go`, 48 in `emit/boundary.go`).
+
+## Lemmas
+
+About one program in four also declares lemmas (design.md#lemmas), written by the same
+generator after everything else, so a program without lemmas keeps its text. A lemma is
+in `Program.Lemmas`; its claim, written over the program's plain pure functions
+(`lemma_gen.go`), is a predicate, because `Proof<...>` takes nothing else. A lemma is
+one of three shapes: an unfold (a function equals its body, or a ground value, under a
+requires clause), an induction (two folds over a recursive type agree) or a restatement
+of an earlier lemma. A claim is false about one time in four. `main` calls each lemma on
+generated arguments, one call per entry.
+
+The checker accepts or rejects each lemma, and the generator does not know which. The
+oracle drops a rejected lemma and the entries that call it (`build`, which places a diagnostic by the line ranges the printer reports,
+`SourceDeclarations`) and builds again, so a rejected lemma is not a finding. For an accepted lemma two oracles run: the
+checked run, which refuses a false claim with `<lemma> claims <P>`, and the reference
+evaluator (`LemmaViolation`), which evaluates the requires clause and the claim on the
+call's arguments. A false claim that the checker accepted is `lemma-unsound`; the two
+oracles disagreeing is `lemma-oracle-disagree`. `TestSweep` prints how many programs
+write a lemma and how many keep an accepted call.
+
+Mutation tests use `generateWithoutLemmas`: they expect one named diagnostic, and a
+rejected lemma would add another. The shrinker drops a lemma with the entries that call
+it (`WithoutLemmas`).
 
 ## Long run
 

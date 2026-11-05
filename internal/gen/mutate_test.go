@@ -268,7 +268,7 @@ func TestMutationTable(t *testing.T) {
 		stats[op.Name] = &operatorStats{}
 	}
 	for seed := uint64(0); seed < mutationSeeds; seed++ {
-		result, _, err := Generate(seedBytes(seed, 80+int(seed%20)*12))
+		result, _, err := generateWithoutLemmas(seedBytes(seed, 80+int(seed%20)*12))
 		if err != nil {
 			continue
 		}

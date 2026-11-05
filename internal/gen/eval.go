@@ -78,21 +78,20 @@ func (p *Program) Evaluate() ([]string, error) {
 // Trace runs the program like Evaluate and also returns the lambda and capture nodes
 // the run applied.
 func (p *Program) Trace() ([]string, map[*Expr]bool, error) {
-	ev := &evaluator{funcs: map[string]*Func{}, services: map[string]*Service{}, refined: map[string]RefinedType{}, fuel: fuelSize, applied: map[*Expr]bool{}}
-	for _, r := range p.Refined {
-		ev.refined[r.Name] = r
-	}
-	for _, f := range p.Funcs {
-		ev.funcs[f.Name] = f
-	}
-	for _, s := range p.Services {
-		ev.services[s.Name] = s
-	}
+	lines, applied, _, err := p.run()
+	return lines, applied, err
+}
+
+// run is Trace and also returns the first lemma claim or requires clause the run finds
+// false. A false one does not stop the run: the lines it returns are those of a run in
+// which every lemma held (lemma.go).
+func (p *Program) run() ([]string, map[*Expr]bool, *LemmaViolation, error) {
+	ev := p.newEvaluator()
 	var globals *frame
 	for _, e := range p.Entries {
 		v, err := ev.eval(e.Body, nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		globals = &frame{name: e.Name, val: v, up: globals}
 	}
@@ -100,14 +99,29 @@ func (p *Program) Trace() ([]string, map[*Expr]bool, error) {
 	for _, step := range p.Main {
 		v, err := ev.eval(step, globals)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if v.Eff.Failed {
-			return nil, nil, fmt.Errorf("gen: main failed with %s %q, and a generated main cannot fail", v.Eff.Tag, v.Eff.Why)
+			return nil, nil, nil, fmt.Errorf("gen: main failed with %s %q, and a generated main cannot fail", v.Eff.Tag, v.Eff.Why)
 		}
 		lines = append(lines, v.Eff.Lines...)
 	}
-	return lines, ev.applied, nil
+	return lines, ev.applied, ev.violation, nil
+}
+
+// newEvaluator is the evaluator of p's declarations, with no entry run yet.
+func (p *Program) newEvaluator() *evaluator {
+	ev := &evaluator{funcs: map[string]*Func{}, services: map[string]*Service{}, refined: map[string]RefinedType{}, fuel: fuelSize, applied: map[*Expr]bool{}}
+	for _, r := range p.Refined {
+		ev.refined[r.Name] = r
+	}
+	for _, f := range append(slices.Clone(p.Funcs), p.Lemmas...) {
+		ev.funcs[f.Name] = f
+	}
+	for _, s := range p.Services {
+		ev.services[s.Name] = s
+	}
+	return ev
 }
 
 type evaluator struct {
@@ -116,6 +130,8 @@ type evaluator struct {
 	refined  map[string]RefinedType
 	fuel     int
 	applied  map[*Expr]bool
+	// violation is the first lemma claim or requires clause found false (lemma.go).
+	violation *LemmaViolation
 }
 
 // frame is one binding in a linked environment.
@@ -206,6 +222,8 @@ func (ev *evaluator) eval(e *Expr, env *frame) (Value, error) {
 	case NOut:
 		v, err := ev.eval(e.Kids[0], env)
 		return Value{Kind: KEff, Eff: &Outcome{Lines: []string{outLine(e.Name, v)}, Val: Value{Kind: KUnit}}}, err
+	case NProof:
+		return Value{Kind: KProof}, nil
 	}
 	panic("gen: unknown node tag")
 }
@@ -315,6 +333,9 @@ func (ev *evaluator) call(e *Expr, env *frame) (Value, error) {
 			return Value{}, err
 		}
 		inner = &frame{name: fn.Params[i].Name, val: v, up: inner}
+	}
+	if fn.Claim != nil {
+		return ev.lemmaCall(fn, inner)
 	}
 	if err := ev.demandHolds(fn, inner); err != nil {
 		return Value{}, err

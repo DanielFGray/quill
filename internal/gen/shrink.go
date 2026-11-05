@@ -121,6 +121,15 @@ func children(e *Expr) []*Expr {
 // first so a later declaration goes before the earlier one it depends on.
 func (s *shrinker) dropDeclarations() bool {
 	progress := false
+	for i := len(s.current.Lemmas) - 1; i >= 0 && s.budget > 0; i-- {
+		saved := s.current
+		s.current = saved.WithoutLemmas(map[string]bool{saved.Lemmas[i].Name: true})
+		if s.accepts() {
+			progress = true
+		} else {
+			s.current = saved
+		}
+	}
 	for i := len(s.current.Funcs) - 1; i >= 0 && s.budget > 0; i-- {
 		saved := s.current.Funcs
 		s.current.Funcs = append(append([]*Func(nil), saved[:i]...), saved[i+1:]...)
@@ -160,19 +169,28 @@ func (s *shrinker) dropDeclarations() bool {
 // dropData removes data type i with the functions whose signature names it, and
 // keeps the edit only when the result is accepted.
 func (s *shrinker) dropData(i int) bool {
-	datas, funcs := s.current.Datas, s.current.Funcs
-	name := datas[i].Name
-	s.current.Datas = append(append([]Data(nil), datas[:i]...), datas[i+1:]...)
-	s.current.Funcs = nil
-	for _, f := range funcs {
-		if !funcMentions(f, name) {
-			s.current.Funcs = append(s.current.Funcs, f)
+	saved := s.current
+	name := saved.Datas[i].Name
+	lemmas := map[string]bool{}
+	for _, l := range saved.Lemmas {
+		if funcMentions(l, name) {
+			lemmas[l.Name] = true
 		}
 	}
+	// A copy without the lemmas that name the type, so saved stays what to return to.
+	next := saved.WithoutLemmas(lemmas)
+	next.Datas = append(append([]Data(nil), next.Datas[:i]...), next.Datas[i+1:]...)
+	next.Funcs = nil
+	for _, f := range saved.Funcs {
+		if !funcMentions(f, name) {
+			next.Funcs = append(next.Funcs, f.Clone())
+		}
+	}
+	s.current = next
 	if s.accepts() {
 		return true
 	}
-	s.current.Datas, s.current.Funcs = datas, funcs
+	s.current = saved
 	return false
 }
 

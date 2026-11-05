@@ -141,7 +141,7 @@ func TestGeneratedProgramsApplyEachFunctionForm(t *testing.T) {
 	for _, form := range forms {
 		t.Run(form.name, func(t *testing.T) {
 			result := firstFunctionProgram(t, form.name, form.want)
-			if got := check(result.Program, result.Expected); got.Class != classOK {
+			if got, _ := check(result.Program); got.Class != classOK {
 				t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, result.Program.Source())
 			}
 		})

@@ -45,7 +45,7 @@ console.log(JSON.stringify(results, (_, v) => (v === undefined ? "\u0000undefine
 // Encode(v) equals it, Decode of it gives v back, and Decode of each edited copy
 // fails at the edited path.
 func checkWire(p *Program) outcome {
-	dir, failed := build(p)
+	dir, _, failed := build(p)
 	if failed != nil {
 		return *failed
 	}

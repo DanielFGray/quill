@@ -17,6 +17,22 @@ const outEntry = "out: { putInt: int -> unit, putBool: bool -> unit, putStr: str
 // depend on operator precedence: the precedence rules are not under test here.
 func (p *Program) Source() string { return printer{}.program(p) }
 
+// Declaration is where one top-level function, lemma, entry or main lies in the printed
+// source: the lines of its signature and its definition, counted from 1 and inclusive.
+type Declaration struct {
+	Name        string
+	First, Last int
+}
+
+// SourceDeclarations prints the program and reports where each of its functions,
+// lemmas, entries and main lies, in the same pass that prints them. A checker
+// diagnostic names a line, and the declaration that holds the line is what it blames.
+func (p *Program) SourceDeclarations() (string, []Declaration) {
+	var declarations []Declaration
+	source := printer{declarations: &declarations}.program(p)
+	return source, declarations
+}
+
 // SourceMarking prints the program and finds the byte range of the text printed for
 // node, which must be a node of p. The range is what a checker diagnostic is compared
 // with to see whether it blames the node.
@@ -41,6 +57,8 @@ type printer struct {
 	mark        *Expr
 	open, close rune
 	services    []*Service
+	// declarations, when set, receives the line range of each declaration printed.
+	declarations *[]Declaration
 }
 
 // unusedRunes returns two private-use runes that do not occur in source.
@@ -84,13 +102,23 @@ func (pr printer) program(p *Program) string {
 	if p.Wire != nil {
 		b.WriteString(p.Wire.source())
 	}
+	// declare writes one declaration after a blank line and records the lines it fills.
+	declare := func(name, signature, definition string) {
+		first := strings.Count(b.String(), "\n") + 2
+		b.WriteString("\n" + name + " : " + signature + "\n")
+		b.WriteString(name + " = " + definition + "\n")
+		if pr.declarations != nil {
+			*pr.declarations = append(*pr.declarations, Declaration{name, first, strings.Count(b.String(), "\n")})
+		}
+	}
 	for _, f := range p.Funcs {
-		b.WriteString("\n" + f.Name + " : " + pr.signature(f) + "\n")
-		b.WriteString(f.Name + " = " + pr.lambda(f) + "\n")
+		declare(f.Name, pr.signature(f), pr.lambda(f))
+	}
+	for _, l := range p.Lemmas {
+		declare(l.Name, pr.lemmaSignature(l), pr.lambda(l))
 	}
 	for _, e := range p.Entries {
-		b.WriteString("\n" + e.Name + " : " + pr.typeOf(e.Type) + "\n")
-		b.WriteString(e.Name + " = " + pr.expr(e.Body) + "\n")
+		declare(e.Name, pr.typeOf(e.Type), pr.expr(e.Body))
 	}
 	// Main still needs a defaulted service no provide covers: it stays in the row
 	// (design.md#defaults-stay-in-r), and the host contract is out alone.
@@ -247,6 +275,20 @@ func (pr printer) signature(f *Func) string {
 	return pr.paramList(f.Params) + " -> " + pr.typeOf(f.Result)
 }
 
+// lemmaSignature prints a lemma's type: named parameters, the claim as the Proof's
+// predicate, and the hypothesis.
+func (pr printer) lemmaSignature(l *Func) string {
+	params := make([]string, len(l.Params))
+	for i, p := range l.Params {
+		params[i] = p.Name + ": " + pr.typeOf(p.Type)
+	}
+	text := "(" + strings.Join(params, ", ") + ") -> Proof<" + pr.expr(l.Claim) + ">"
+	if l.Requires != nil {
+		text += " requires " + pr.expr(l.Requires)
+	}
+	return text
+}
+
 // paramType prints the type a signature writes for p: its refined type, else its own.
 func (pr printer) paramType(p Param) string {
 	if p.Refined != "" {
@@ -352,6 +394,8 @@ func (pr printer) form(e *Expr) string {
 		return pr.lambdaText(e.Names, e.Kids[0])
 	case NApply:
 		return pr.operand(e.Kids[0]) + "(" + pr.argList(e.Kids[1:]) + ")"
+	case NProof:
+		return "proof"
 	case NCapture:
 		args := make([]string, 0, len(e.Kids)+1)
 		for _, k := range e.Kids {

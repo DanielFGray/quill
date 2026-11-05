@@ -36,7 +36,10 @@ func (p *Program) Validate() error {
 			return fmt.Errorf("func %s: %w", f.Name, err)
 		}
 	}
-	v.callable, v.self = p.Funcs, nil
+	if err := v.validateLemmas(); err != nil {
+		return err
+	}
+	v.callable, v.self = append(append([]*Func(nil), p.Funcs...), p.Lemmas...), nil
 	for _, e := range p.Entries {
 		if err := v.check(e.Body, e.Type, scope{}); err != nil {
 			return fmt.Errorf("entry %s: %w", e.Name, err)
@@ -173,7 +176,7 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		if err := arity(2); err != nil {
 			return err
 		}
-		if !isValue(e.Kids[0].Type) {
+		if !isValue(e.Kids[0].Type) && e.Kids[0].Type.Kind != KProof {
 			return fmt.Errorf("let binds %s", e.Kids[0].Type)
 		}
 		return firstError(need(e.Kids[0], e.Kids[0].Type, env), need(e.Kids[1], want, env.with(e.Bind, e.Kids[0].Type)))
@@ -202,6 +205,8 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		return v.checkApply(e, want, env)
 	case NCapture:
 		return v.checkCapture(e, want, env)
+	case NProof:
+		return expectKind(e, want, KProof)
 	case NOut:
 		argument, known := outMethods[e.Name]
 		if err := firstError(expectKind(e, want, KEff), arity(1)); err != nil {
@@ -810,6 +815,13 @@ func (p *Program) checkDeclarations() error {
 		}
 		for _, param := range f.Params {
 			if err := use("func "+f.Name+" parameter "+param.Name, param.Type); err != nil {
+				return err
+			}
+		}
+	}
+	for _, l := range p.Lemmas {
+		for _, param := range l.Params {
+			if err := use("lemma "+l.Name+" parameter "+param.Name, param.Type); err != nil {
 				return err
 			}
 		}

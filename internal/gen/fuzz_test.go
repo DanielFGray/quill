@@ -27,24 +27,23 @@ func FuzzGeneratedProgramsRun(f *testing.F) {
 		if err != nil {
 			return
 		}
-		got := check(result.Program, result.Expected)
+		got, _ := check(result.Program)
 		switch got.Class {
 		case classOK:
 			return
 		case classGeneratorBug:
 			t.Fatalf("generator defect: %s\n%s", got.Detail, result.Program.Source())
 		}
+		// A candidate the evaluator cannot run is a generator-bug outcome, never the class.
 		sameClass := func(q *Program) bool {
-			want, err := q.Evaluate()
-			return err == nil && check(q, want).Class == got.Class
+			candidate, _ := check(q)
+			return candidate.Class == got.Class
 		}
 		// The report names the class and detail of the program it prints, which the
 		// shrinker kept only for its class.
 		small := Shrink(result.Program, sameClass, shrinkBudget)
 		final := got
-		if want, err := small.Evaluate(); err == nil {
-			final = check(small, want)
-		}
+		final, _ = check(small)
 		t.Errorf("%s: %s\nminimised from %d to %d nodes:\n%s", final.Class, final.Detail, result.Program.Size(), small.Size(), small.Source())
 	})
 }

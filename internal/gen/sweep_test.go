@@ -48,6 +48,7 @@ func TestSweep(t *testing.T) {
 	}
 
 	counts := map[string]int{}
+	withLemma, withAccepted := 0, 0
 	for seed := uint64(first); seed < uint64(first+seeds); seed++ {
 		data := seedBytes(seed, size(seed))
 		result, _, err := Generate(data)
@@ -57,7 +58,13 @@ func TestSweep(t *testing.T) {
 			sweepWrite(t, out, seed, data)
 			continue
 		}
-		got := check(result.Program, result.Expected)
+		got, accepted := check(result.Program)
+		if len(result.Program.Lemmas) > 0 {
+			withLemma++
+		}
+		if accepted > 0 {
+			withAccepted++
+		}
 		counts[got.Class]++
 		if got.Class != classOK {
 			fmt.Printf("seed %d: %s: %s\n", seed, got.Class, firstLine(got.Detail))
@@ -75,6 +82,7 @@ func TestSweep(t *testing.T) {
 		parts = append(parts, fmt.Sprintf("%s %d", c, counts[c]))
 	}
 	fmt.Printf("sweep seeds %d..%d, %s bytes: %s\n", first, first+seeds-1, bytesLabel(), strings.Join(parts, ", "))
+	fmt.Printf("sweep lemmas: %d programs write a lemma, %d keep an accepted lemma call\n", withLemma, withAccepted)
 }
 
 func bytesLabel() string {

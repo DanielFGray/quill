@@ -182,28 +182,34 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 	}
 	vars := env.ofType(want)
 	add(len(vars) > 0, "var", func() *Expr { return mk(NVar, want).named(vars[g.src.Pick(len(vars))]) })
-	add(true, "if", func() *Expr {
-		// The then-branch is written knowing what the condition says.
+	add(!g.unfoldable || len(env.intNames()) > 0, "if", func() *Expr {
+		// The then-branch is written knowing what the condition says. Unfolding decides a
+		// condition only from the facts it holds, so an unfoldable body compares an int name
+		// with a literal (design.md#lemmas item 1).
 		cond := sub(BoolT())
+		if g.unfoldable {
+			names := env.intNames()
+			cond = compare([]string{"<=", ">=", "=="}[g.src.Pick(3)], intVar(names[g.src.Pick(len(names))]), intLit(int64(g.src.Pick(11))-5))
+		}
 		return mk(NIf, want, cond, g.expr(want, d, env.assuming(cond)), sub(want))
 	})
-	add(true, "match.bool", func() *Expr { return mk(NMatchBool, want, sub(BoolT()), sub(want), sub(want)) })
+	add(!g.unfoldable, "match.bool", func() *Expr { return mk(NMatchBool, want, sub(BoolT()), sub(want), sub(want)) })
 	add(true, "let", func() *Expr { return g.let(want, d, env) })
-	add(true, "let.fun", func() *Expr { return g.letFun(want, d, env) })
+	add(!g.unfoldable, "let.fun", func() *Expr { return g.letFun(want, d, env) })
 	// The checker infers the row of a record field that holds a function, so the
 	// field rule builds only a pure function.
 	add(want.Kind != KEff && (want.Kind != KFun || want.pure()), "field", func() *Expr { return g.field(want, d, env) })
 	heads := g.applicable(want, env)
-	special(len(heads) > 0, "apply", func() *Expr { return g.apply(heads[g.src.Pick(len(heads))], want, d, env) })
+	special(len(heads) > 0 && !g.unfoldable, "apply", func() *Expr { return g.apply(heads[g.src.Pick(len(heads))], want, d, env) })
 	// A lambda applied where it is written has no declared type, so its result is pure.
-	add(want.Kind != KEff, "apply.lambda", func() *Expr {
+	add(want.Kind != KEff && !g.unfoldable, "apply.lambda", func() *Expr {
 		head := g.lambda(chosen(FunT(g.argTypes(), want)), env, func(inner scope, result Type) *Expr { return g.expr(result, d, inner) })
 		return g.applyTo(head, d, env)
 	})
-	add(len(g.p.Datas) > 0, "match.data", func() *Expr { return g.matchData(want, d, env) })
+	add(len(g.p.Datas) > 0 && !g.unfoldable, "match.data", func() *Expr { return g.matchData(want, d, env) })
 	var callees []*Func
 	for _, f := range g.p.Funcs {
-		if fits(f.Result, want) && !f.guarded() {
+		if fits(f.Result, want) && !f.guarded() && (!g.unfoldable || g.unfoldableFuncs[f.Name]) {
 			callees = append(callees, f)
 		}
 	}
@@ -238,7 +244,7 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 		return e
 	})
 	guards := g.guardsFor(want)
-	special(len(guards) > 0 && len(env.intNames()) > 0, "call.guarded", func() *Expr { return g.narrowed(guards[g.src.Pick(len(guards))], want, d, env) })
+	special(len(guards) > 0 && !g.unfoldable && len(env.intNames()) > 0, "call.guarded", func() *Expr { return g.narrowed(guards[g.src.Pick(len(guards))], want, d, env) })
 	return rs
 }
 

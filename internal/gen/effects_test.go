@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
@@ -108,7 +109,7 @@ func TestEvaluatorSelectsTheArmTheProvidedLayerImplies(t *testing.T) {
 
 func TestOracleAgreesOnAProgramWithTagsServicesAndBoundaries(t *testing.T) {
 	p := effectsProgram()
-	if got := check(p, effectsLines); got.Class != classOK {
+	if got, _ := check(p); got.Class != classOK {
 		t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, p.Source())
 	}
 }
@@ -126,7 +127,14 @@ func TestOracleSeesAWrongValueAtABoundary(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	got := check(p, effectsLines)
+	// The run is held to the lines of the program before the edit, as a wrong emitter
+	// would print them.
+	dir, _, failed := build(p)
+	if failed != nil {
+		t.Fatalf("%s: %s", failed.Class, failed.Detail)
+	}
+	defer os.RemoveAll(dir)
+	got := runBuilt(dir, effectsLines)
 	if got.Class != classMismatch {
 		t.Fatalf("a wrong boundary value must be a mismatch, got %s: %s", got.Class, got.Detail)
 	}
@@ -398,7 +406,7 @@ func TestGeneratedProgramsUseEachAddition(t *testing.T) {
 	for _, use := range uses {
 		t.Run(use.name, func(t *testing.T) {
 			result := firstProgram(t, use.name, func(f features) bool { return use.want(f) && !f.restArm && !f.orPattern })
-			if got := check(result.Program, result.Expected); got.Class != classOK {
+			if got, _ := check(result.Program); got.Class != classOK {
 				t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, result.Program.Source())
 			}
 		})
@@ -419,7 +427,7 @@ func TestGeneratedProgramsUseRestArmsAndOrPatterns(t *testing.T) {
 	} {
 		t.Run(form.name, func(t *testing.T) {
 			result := firstProgram(t, form.name, form.want)
-			if got := check(result.Program, result.Expected); got.Class != classOK {
+			if got, _ := check(result.Program); got.Class != classOK {
 				t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, result.Program.Source())
 			}
 		})

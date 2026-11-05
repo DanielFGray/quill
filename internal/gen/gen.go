@@ -60,7 +60,7 @@ type Result struct {
 // Generate builds a program from data. The error means the bytes gave a program that
 // is not a usable test, which the fuzz target discards; stats are filled either way.
 func Generate(data []byte) (*Result, *Stats, error) {
-	g := &generator{src: NewSource(data), stats: &Stats{Fired: map[string]int{}}, p: &Program{}}
+	g := &generator{src: NewSource(data), stats: &Stats{Fired: map[string]int{}}, p: &Program{}, unfoldableFuncs: map[string]bool{}}
 	g.program()
 	if err := g.p.Validate(); err != nil {
 		g.stats.Failures++
@@ -85,6 +85,13 @@ type generator struct {
 	ctors  int
 	// openArms lets an Effect match use a rest arm and an or-pattern of tags.
 	openArms bool
+	// unfoldable keeps a body to the fragment the lemma prover unfolds (design.md#lemmas
+	// item 1): a function value stays an atom, so a body has no lambda, application or
+	// partial application, and an undecided condition needs a case split the proof must
+	// write, so an if tests an int name against a literal and a data match is left out.
+	// unfoldableFuncs are the functions written in it, the only ones such a body may call.
+	unfoldable      bool
+	unfoldableFuncs map[string]bool
 }
 
 const (
@@ -107,7 +114,7 @@ func (g *generator) program() {
 	}
 	for _, d := range g.p.Datas {
 		if recursiveCtor(d) >= 0 && g.src.Pick(3) != 0 {
-			g.p.Funcs = append(g.p.Funcs, g.foldFunc(d))
+			g.p.Funcs = append(g.p.Funcs, g.foldFunc(d, nil))
 		}
 	}
 	for n := g.src.Pick(4); n > 0; n-- {
@@ -122,6 +129,7 @@ func (g *generator) program() {
 	}
 	g.wire()
 	g.refined()
+	g.lemmas()
 }
 
 func (g *generator) fresh() string {
@@ -357,13 +365,19 @@ func (g *generator) entry() *Entry {
 	return e
 }
 
-// foldFunc is a structurally recursive function over d: it matches its parameter
+// foldFunc is a structurally recursive function over d, with the result type want or,
+// when nil, one it draws. It matches its parameter
 // and, in each arm, binds the result of calling itself on every field of type d
 // before it builds its answer. The recursion is on a field of the argument, so it
 // stops on any finite value.
-func (g *generator) foldFunc(d Data) *Func {
+func (g *generator) foldFunc(d Data, want *Type) *Func {
 	g.fire("fold")
-	result := g.simpleType(0)
+	var result Type
+	if want != nil {
+		result = *want
+	} else {
+		result = g.simpleType(0)
+	}
 	f := &Func{Name: fmt.Sprintf("f%d", len(g.p.Funcs)), Params: []Param{{Name: "p0", Type: DataT(d.Name)}}, Result: result}
 	g.budget = bodyBudget
 	match := mk(NMatch, result, mk(NVar, DataT(d.Name)).named("p0"))

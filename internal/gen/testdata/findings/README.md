@@ -71,6 +71,21 @@ argument as it proves a `requires` (design.md#precondition-discharge).
 The class `rejected-by-checker` on a refined variable in a record field (ts-d480a1) has
 no input: the generator keeps refined variables out of that position.
 
+## Lemma classes (ts-18daf4)
+
+Class `lemma-unsound`: the checker accepted a lemma whose claim the reference evaluator
+finds false on the arguments of a call the program makes, and the checked run refuses
+the same lemma. The prover proved a false claim.
+
+Class `lemma-oracle-disagree`: the reference evaluator and the checked run disagree
+about whether an accepted lemma holds on a call. One of the two is wrong.
+
+A lemma the checker rejects, and a program whose only rejection is a lemma, are not
+findings. A rejection that no lemma explains (an entry-site `requires` message, for
+example) is a `completeness-gap`.
+
+No input of either class exists yet: the standard sweep below found none.
+
 ## The refinement sweep standard (ts-eb49cd)
 
 `TestSweep` in `internal/gen/sweep_test.go` counts the oracle's classes over seeded
@@ -82,6 +97,7 @@ and runs 1500 programs under node, about 200 seconds); set `QUILL_SWEEP=1`:
 `SWEEP_FIRST`, `SWEEP_SEEDS`, `SWEEP_BYTES` (a number, or `mixed`) and `SWEEP_OUT`
 (writes each non-ok input as a fuzz corpus file) are described in the test's comment.
 
+(the defaults). Result with lemmas (ts-18daf4): ok 1500, no non-ok seed; 403 programs write a lemma and 121 of them (8.1%) keep an accepted lemma call; 193.3 s against 192.5 s without lemmas.
 (the defaults). Result after ts-bdb622: ok 1500, no non-ok seed (ok 1495, discarded 5 before it; ok 1490, rejected-by-checker 5, discarded 5 at 0b77c1b).
 (the defaults). Result after ts-176a35 and ts-e8be2d: ok 1495, discarded 5 (ok 1490, rejected-by-checker 5, discarded 5 at 0b77c1b).
 The earlier form, **`mixed`** (120+(seed%100)*3 bytes), gives ok 1500: the short

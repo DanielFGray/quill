@@ -74,7 +74,7 @@ func TestOracleRunsAGuardedCallUnderNarrowing(t *testing.T) {
 			t.Errorf("the source lacks %q:\n%s", text, source)
 		}
 	}
-	if got := check(p, want); got.Class != classOK {
+	if got, _ := check(p); got.Class != classOK {
 		t.Fatalf("oracle says %s: %s\n%s", got.Class, got.Detail, source)
 	}
 }

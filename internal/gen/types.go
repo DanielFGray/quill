@@ -18,6 +18,9 @@ const (
 	KData
 	KEff
 	KFun
+	// KProof is the type of a lemma call and of a lemma body: evidence of a claim. The
+	// generator keeps the claim on the lemma, not in the type, so every Proof is equal.
+	KProof
 )
 
 // Type is the generator's own type grammar. It has no relation to the compiler's
@@ -58,6 +61,9 @@ func IntT() Type  { return Type{Kind: KInt} }
 func BoolT() Type { return Type{Kind: KBool} }
 func StrT() Type  { return Type{Kind: KStr} }
 func UnitT() Type { return Type{Kind: KUnit} }
+
+// ProofT is the type a lemma returns.
+func ProofT() Type { return Type{Kind: KProof} }
 
 func DataT(name string) Type { return Type{Kind: KData, Name: name} }
 
@@ -202,6 +208,8 @@ func (t Type) String() string {
 		return effectType("{ "+strings.Join(t.Reqs, ", ")+" }", t)
 	case KFun:
 		return funType(t, Type.String)
+	case KProof:
+		return "Proof"
 	}
 	panic("gen: unknown type kind")
 }
@@ -232,7 +240,9 @@ func effectType(requirement string, t Type) string {
 // isSimple reports whether t can be the type of a value a program prints: an Eff,
 // the unit type and a function are not, and so cannot be a success type, a member
 // result or an entry.
-func isSimple(t Type) bool { return t.Kind != KEff && t.Kind != KUnit && t.Kind != KFun }
+func isSimple(t Type) bool {
+	return t.Kind != KEff && t.Kind != KUnit && t.Kind != KFun && t.Kind != KProof
+}
 
 // isValue reports whether t can be the type of a parameter or a let-bound name: a
 // simple type or a function type.
