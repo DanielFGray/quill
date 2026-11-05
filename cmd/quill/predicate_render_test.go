@@ -142,3 +142,78 @@ console.log(JSON.stringify([
 		t.Fatalf("outcomes %q: want ok for a paid account and a RefinementViolation for a free one", got)
 	}
 }
+
+// TestCheckedRunGenericOperatorsUseTheInstance runs clauses whose terms apply `+` and `%`
+// to a generic type: an inferred precondition (the unannotated wrapper's demand) and
+// written ones. The instance for a record type defines both operations and a fact over
+// their results, so a clause that applied JavaScript's operators to the records would
+// compute a string or NaN and judge the fact wrongly (design.md#operator-protocols).
+func TestCheckedRunGenericOperatorsUseTheInstance(t *testing.T) {
+	dir := t.TempDir()
+	source := `type Clock = Hours { value: int }
+
+implement Add<Clock, Clock, Clock> {
+  add = (x, y) -> Hours { value: x.value + y.value }
+}
+
+implement Rem<Clock, Clock, Clock> {
+  fact remainable(x, y) = x.value < 100 and y.value != 0,
+  rem = (x, y) -> Hours { value: x.value % y.value }
+}
+
+pub inferred = (n, m) -> (n + m) % m
+
+pub written : Rem<a, a, a> => (n: a, m: a) -> a requires Rem.remainable(n, m)
+written = (n, m) -> n % m
+
+pub writtenTerm : Rem<a, a, a> => (n: a, m: a) -> a requires Rem.remainable(n, m) and Rem.remainable(n % m, m)
+writtenTerm = (n, m) -> n % m
+
+main = ok(())
+`
+	writeFixture(t, filepath.Join(dir, "op.quill"), source)
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := build(filepath.Join(dir, "op.quill"), runtime, out, true, false); err != nil {
+		t.Fatal(err)
+	}
+	probe := `import * as m from "./op.js";
+const dictionary = (protocol) => m[Object.keys(m).find((name) => name.startsWith("__quill_dictionary_") && Buffer.from(name.slice(19), "hex").toString().includes('"' + protocol + '"'))];
+const add = dictionary("Add"), rem = dictionary("Rem");
+const attempt = (run) => { try { run(); return "ok"; } catch (thrown) { return thrown.name + ": " + thrown.message.split(";")[0]; } };
+const hours = (value) => ({ _tag: "Hours", value });
+console.log(JSON.stringify([
+  attempt(() => m.inferred(add, rem, hours(30), hours(30))),
+  attempt(() => m.inferred(add, rem, hours(60), hours(60))),
+  attempt(() => m.inferred(add, rem, hours(5), hours(0))),
+  attempt(() => m.written(rem, hours(30), hours(7))),
+  attempt(() => m.written(rem, hours(30), hours(0))),
+  attempt(() => m.writtenTerm(rem, hours(50), hours(30))),
+  attempt(() => m.writtenTerm(rem, hours(50), hours(0))),
+]));
+`
+	writeFixture(t, filepath.Join(out, "probe.mjs"), probe)
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "probe.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("probe output %q: %v", stdout, err)
+	}
+	want := []string{
+		"ok",
+		"RefinementViolation: inferred requires Rem.remainable(n + m, m)",
+		"RefinementViolation: inferred requires Rem.remainable(n + m, m)",
+		"ok",
+		"RefinementViolation: written requires Rem.remainable(n, m)",
+		"ok",
+		"RefinementViolation: writtenTerm requires Rem.remainable(n, m) and Rem.remainable(n % m, m)",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("outcomes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
