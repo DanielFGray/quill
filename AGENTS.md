@@ -13,6 +13,11 @@ tasks show <id>                  # goal, scope, decisions, definition of done
 git log --oneline                # what landed, and where to revert to
 ```
 
+To read one field of a task, use `--json` and `jq`, not `sed` or `rg` on the printed
+form: `tasks show <id> --json | jq -r '.description'`, `.status`, `.logs[-1].message`
+(the newest log entry), or `tasks -p quill list --json | jq -r '.[] | select(.status ==
+"open") | .id'`.
+
 The design record is `doc/design.md`: the current design, one entry per decision, each
 with a name anchor. A change rewrites the entry into its new current state, and
 `git log doc/design.md` says why it changed. Cite an entry as `design.md#name`.
