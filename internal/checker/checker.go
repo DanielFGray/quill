@@ -385,6 +385,9 @@ type Program struct {
 	// module bindings: the emitter writes their dictionaries inline, and a checked build
 	// adds these facts to them.
 	PrimitiveFacts map[ImplementationKey][]CheckedFact
+	// InlineTests holds the typed test of each inline refinement a checked build tests: an
+	// `assume`d result fact and a derived Decode's refinement (design.md#checked-run item 4).
+	InlineTests map[InlineSite]*CheckedClause
 	// Obligations lists every result fact this module states by `assume`, with its location
 	// (design.md#assume).
 	Obligations []Obligation
@@ -3422,6 +3425,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		program.Bindings[i].Clause = c.checkedClause(program.Bindings[i], program.BodilessFacts)
 	}
 	program.PrimitiveFacts = c.primitiveFacts()
+	program.InlineTests = c.checkedInlineTests(program)
 	c.auditResidualTypes(file, program)
 	c.auditBounded(file, program)
 	c.auditStacksafe(file, program)

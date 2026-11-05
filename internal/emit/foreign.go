@@ -288,18 +288,19 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 	// An assumed member's result passes through the test of its declared facts in a checked
 	// build. The facts may name the parameters, so the given arguments are bound once, to the
 	// names the test reads (design.md#assume).
-	names := map[string]string{}
+	names := guardScope{}
 	supplied := values
 	boundArguments := append([]string(nil), values...)
+	declaredTypes := checker.DeclaredParams(binding.Type)
 	for i, name := range declaredParameterNames(binding.Type) {
 		if name == "" {
 			continue
 		}
 		if i < len(values) {
 			boundArguments[i] = e.temp("g")
-			names[name] = boundArguments[i]
+			names[name] = guardName{js: boundArguments[i], kind: declaredTypes[i]}
 		} else if i-len(values) < len(rest) {
-			names[name] = rest[i-len(values)]
+			names[name] = guardName{js: rest[i-len(values)], kind: declaredTypes[i]}
 		}
 	}
 	guard, guarded := e.foreignResultGuard(binding.Name, checker.DeclaredResult(binding.Type), names)

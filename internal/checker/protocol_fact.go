@@ -752,19 +752,30 @@ func (c *Checker) checkedRequires(binding Binding) types.PredicateExpr {
 	return position(expander.expand(binding.Requires))
 }
 
-// CheckedFact is one fact an implementation defines: its parameters and its body, a
+// CheckedFact is one fact an implementation defines: its parameters, its body, a
 // predicate whose comparisons carry their operand types where the implementation's types
-// are known.
+// are known, and Test, the body as a typed bool expression over the parameters for the
+// emitter to lower. Test is nil when a parameter's type holds a variable or the body could
+// not be typed, and a checked build refuses the fact then.
 type CheckedFact struct {
 	Name   string
 	Params []string
 	Body   types.PredicateExpr
+	Test   Expr
 }
 
-func checkedFacts(implementation *syntax.ImplementDecl) []CheckedFact {
+// checkedFacts is the facts an implementation defines, each typed in this module.
+func (c *Checker) checkedFacts(implementation *syntax.ImplementDecl, registered implementationInfo, protocol protocolInfo) []CheckedFact {
 	facts := make([]CheckedFact, len(implementation.Facts))
 	for i, fact := range implementation.Facts {
 		facts[i] = CheckedFact{Name: fact.Name, Params: fact.Params, Body: fact.Body}
+		if parameterTypes, closed := c.factParameterTypes(fact, registered, protocol); closed {
+			body := c.expandPredicateAliasExpr(fact.Body)
+			body, problems := c.expandProtocolFacts(body, factScopeOf(fact.Params, parameterTypes, nil))
+			if len(problems) == 0 {
+				facts[i].Test = c.typedTest(body, fact.Params, parameterTypes, types.Qualified{Type: types.Bool})
+			}
+		}
 	}
 	return facts
 }
@@ -776,19 +787,20 @@ func (c *Checker) primitiveFacts() map[ImplementationKey][]CheckedFact {
 	for _, registry := range []map[ImplementationKey]implementationInfo{c.implementations, c.externalImplementations} {
 		for key, info := range registry {
 			if info.declaration != nil && len(info.declaration.Facts) > 0 && isCoreOperatorPrimitive(key) {
-				facts[key] = checkedFacts(info.declaration)
+				if protocol, found := c.protocols[key.Protocol]; found {
+					facts[key] = c.checkedFacts(info.declaration, info, protocol)
+				}
 			}
 		}
 	}
 	return facts
 }
 
-// typeImplementationFacts records, on the body of each fact an implementation defines, the
-// operand type of each comparison, with the fact's parameters typed as the implementation
-// types the protocol's parameters. Expanding the fact at a use then yields a body the
-// emitter can render. A fact whose parameter types still hold a variable stays untyped, and
-// a checked build refuses a comparison with no type.
-func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, registered implementationInfo, protocol protocolInfo) {
+// factParameterTypes is the types of a fact's parameters as the implementation types the
+// protocol's: the declared parameter types with the protocol's own parameters replaced by
+// the implementation's arguments. It reports false when the fact does not match the
+// protocol's declaration or a type still holds a variable.
+func (c *Checker) factParameterTypes(fact syntax.ImplementationFact, registered implementationInfo, protocol protocolInfo) ([]types.Type, bool) {
 	replacements := map[string]types.Type{}
 	for i, parameter := range protocol.declaration.Params {
 		if i < len(registered.args) {
@@ -796,21 +808,35 @@ func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, 
 		}
 	}
 	substitute := c.u.Substituter(replacements)
+	declared, found := protocolFactNamed(protocol, fact.Name)
+	if !found || len(declared.Types) != len(fact.Params) {
+		return nil, false
+	}
+	parameterTypes := make([]types.Type, len(fact.Params))
+	for i := range fact.Params {
+		parameterTypes[i] = substitute(declared.Types[i])
+		if types.HasFreeVariable(parameterTypes[i]) {
+			return nil, false
+		}
+	}
+	return parameterTypes, true
+}
+
+// typeImplementationFacts records, on the body of each fact an implementation defines, the
+// operand type of each comparison, with the fact's parameters typed as the implementation
+// types the protocol's parameters. Expanding the fact at a use then yields a body whose
+// comparisons carry their operand types, which the decider reads. A fact whose parameter
+// types still hold a variable stays untyped.
+func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, registered implementationInfo, protocol protocolInfo) {
 	for i := range implementation.Facts {
 		fact := &implementation.Facts[i]
-		declared, found := protocolFactNamed(protocol, fact.Name)
-		if !found || len(declared.Types) != len(fact.Params) {
+		parameterTypes, closed := c.factParameterTypes(*fact, registered, protocol)
+		if !closed {
 			continue
 		}
 		local := map[string]localBinding{}
-		closed := true
 		for j, parameter := range fact.Params {
-			parameterType := substitute(declared.Types[j])
-			closed = closed && !types.HasFreeVariable(parameterType)
-			c.bindLocal(local, parameter, parameterType)
-		}
-		if !closed {
-			continue
+			c.bindLocal(local, parameter, parameterTypes[j])
 		}
 		diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
 		c.demands = nil

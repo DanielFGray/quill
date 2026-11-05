@@ -18,7 +18,7 @@ program/config-fallback/today.quill foreign-trust=1
 program/file_fanout/fanout.quill foreign-trust=1
 regress/assume-expression-owner-accepted.quill assume=1
 regress/assume-foreign-owned-accepted.quill assume=2
-regress/assume-layer-accepted.quill assume=1 checked-refused=1
+regress/assume-layer-accepted.quill assume=1
 regress/emit-foreign-members.quill foreign-trust=11
 regress/foreign-binding-let-argument.quill foreign-trust=1
 regress/foreign-call-as-name.quill foreign-trust=1

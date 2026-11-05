@@ -1783,11 +1783,24 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    Effect it reads sequenced in source order before the test over their results
    (item 1). Only a function that returns a value, not an Effect, stops the build when its
    clause reads one: it has no Effect to test the clause in. A clause the checker could not
-   type also stops the build. A predicate outside a `requires` clause (the result guard of an `assume`
-   declaration, a derived Decode of an inline refinement, an implementation's fact body)
-   has no typed expression yet. It renders from the checker's predicate form, which holds
-   comparisons, arithmetic, `Array.length` and `Array.at` and refuses any other call. The
-   stop names the clause and, for a call, the callee and the reason. It is never skipped.
+   type also stops the build. The other predicates a checked build tests are typed the
+   same way and lowered by the same expression emitter: the result facts of an `assume`
+   declaration or foreign member, the refinement of a derived Decode, and the body of an
+   implementation's fact. There is no second renderer. The checker types each one where
+   it reads the predicate and keeps the tree beside the data the emitter holds at the use:
+   a fact body is a field of the implementation's `CheckedFact` (`Test`), typed in each
+   module that emits it, since a core operator's facts are emitted into every module. An
+   inline refinement sits inside a type, which cannot hold an expression, so
+   `Program.InlineTests` maps an `InlineSite` to its `CheckedClause`. The site is the
+   refinement as printed plus the types of the enclosing parameters its predicate names,
+   which is all the typed test depends on and all the emitter has at a guard. A path
+   through the declared type would need the checker and the emitter to walk that type the
+   same way; a site does not. A derived refinement names only its binder, so its site
+   needs no scope. A predicate with no entry has no testable conjunct. One with an entry
+   and no tree, or a tree that reads an Effect, stops the build. A derived Decode also
+   stops at a conjunct that names a bodiless fact, since the decoder mints a refined
+   value from the whole test.
+   The stop names the predicate and the reason. It is never skipped.
    The emitter does not stop at the first such demand: it records each one it cannot test
    (`emit.Module.Refused`) and leaves it out, and the build then fails with the first.
    [The proof-gap ledger](#proof-gap-ledger) counts them all.

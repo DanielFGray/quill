@@ -96,18 +96,21 @@ func TestCheckedRunTestsAnAssumedBinding(t *testing.T) {
 	}
 }
 
-// A fact with a body in an assumed result cannot be rendered yet, so a checked build refuses it
-// by name instead of leaving it untested; a release build emits as before.
-func TestCheckedBuildRefusesAnAssumedFactWithABody(t *testing.T) {
+// A fact with a body in an assumed result is tested: the checker's typed body is lowered into
+// the guard, so a checked build refuses nothing and the release build has no guard.
+func TestCheckedBuildTestsAnAssumedFactWithABody(t *testing.T) {
 	const source = `fact positive(n) = n > 0
 assume pick : (n: int) -> int where r -> positive(r)
 pick = n -> n
 `
 	program := checkSource(t, "app.quill", source)
-	EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{})
+	release := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{})
+	if strings.Contains(release.JS, "RefinementViolation") {
+		t.Errorf("a release build tests the fact:\n%s", release.JS)
+	}
 	module := EmitModule(program, absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: true})
-	if len(module.Refused) != 1 || !strings.Contains(module.Refused[0].Reason, "a call to positive(r)") {
-		t.Errorf("refused = %v", module.Refused)
+	if len(module.Refused) != 0 || !strings.Contains(module.JS, "RefinementViolation") {
+		t.Errorf("refused = %v; module:\n%s", module.Refused, module.JS)
 	}
 }
 
@@ -172,10 +175,16 @@ nonTailSum = xs -> match xs {
 // although the emitter reads a function's demands more than once.
 func TestCheckedBuildCollectsEveryRefusal(t *testing.T) {
 	const source = `fact positive(n) = n > 0
-assume pick : (n: int) -> int where r -> positive(r)
-pick = n -> n
-assume other : (n: int) -> int where r -> positive(r)
-other = n -> n
+assume pick : (xs: Array<int>) -> int where r -> r >= 0
+pick = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> x + pick(rest)
+}
+assume other : (xs: Array<int>) -> int where r -> r >= 0
+other = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> x + other(rest)
+}
 pub f : (n: int) -> int
 f = n -> assume(n, positive(n))
 `

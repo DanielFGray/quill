@@ -102,30 +102,40 @@ func (c *Checker) checkedClause(binding Binding, bodiless map[FactKey]bool) *Che
 	if len(precondition.Params) != len(function.Parameters()) {
 		return clause
 	}
-	local := map[string]localBinding{}
-	for i, name := range precondition.Params {
-		c.bindLocal(local, name, function.Parameters()[i])
-	}
-	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
-	c.demands = nil
-	c.u.Rigidly(types.Qualified{Type: binding.Type, Predicates: binding.Dictionaries}, func() {
-		tree := c.inferPredicate(clause.Predicate, precondition.Params, local, syntax.Span{})
-		// The uses in the clause meet the constraints the binding already holds, which fix
-		// the types that a use alone leaves open (a functional dependency's result).
-		c.improveToFixpoint(append(slices.Clone(binding.Dictionaries), c.activePredicates...))
-		c.resolveTypes(tree, c.u.Resolver())
-		c.elaborateDictionaries(tree, binding.Dictionaries)
-		clause.Test = tree
-	})
-	typed := len(c.diagnostics) == diagnostics
-	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
-	if !typed {
-		clause.Test = nil
-	}
+	clause.Test = c.typedTest(clause.Predicate, precondition.Params, function.Parameters(), types.Qualified{Type: binding.Type, Predicates: binding.Dictionaries})
 	if clause.Test != nil {
 		clause.Test, clause.Unsequenced = sequenceReads(clause.Test)
 	}
 	return clause
+}
+
+// typedTest types pred as a bool expression over the names, each bound to its type, with the
+// type variables of signature held rigid and its predicates as the dictionaries in scope. It
+// reports nothing: the callers that check a predicate already reported what it demands. It
+// returns nil when the checker could not type it. The tree is resolved and its dictionaries
+// are elaborated, so the emitter lowers it as it lowers any expression.
+func (c *Checker) typedTest(pred types.PredicateExpr, names []string, nameTypes []types.Type, signature types.Qualified) Expr {
+	local := map[string]localBinding{}
+	for i, name := range names {
+		c.bindLocal(local, name, nameTypes[i])
+	}
+	var tree Expr
+	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
+	c.demands = nil
+	c.u.Rigidly(signature, func() {
+		tree = c.inferPredicate(pred, names, local, syntax.Span{})
+		// The uses in the predicate meet the constraints the signature already holds, which
+		// fix the types that a use alone leaves open (a functional dependency's result).
+		c.improveToFixpoint(append(slices.Clone(signature.Predicates), c.activePredicates...))
+		c.resolveTypes(tree, c.u.Resolver())
+		c.elaborateDictionaries(tree, signature.Predicates)
+	})
+	typed := len(c.diagnostics) == diagnostics
+	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
+	if !typed {
+		return nil
+	}
+	return tree
 }
 
 // WalkExpr visits every node of x, depth first in source order.
@@ -324,4 +334,9 @@ func callResult(t types.Type) types.Type {
 		}
 		t = arrow.Result()
 	}
+}
+
+// NamesBodilessFact reports whether pred calls a fact with no body, which a run cannot test.
+func NamesBodilessFact(bodiless map[FactKey]bool, pred types.PredicateExpr) bool {
+	return namesBodilessFact(bodiless, pred)
 }

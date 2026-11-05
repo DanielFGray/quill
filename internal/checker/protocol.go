@@ -635,7 +635,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if isCoreOperatorPrimitive(registered.key) {
 			continue
 		}
-		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context, Methods: methods, Facts: checkedFacts(implementation)}
+		checkedImplementation := CheckedImplementation{Key: registered.key, Module: registered.owner, Head: c.completeTypeConstructors(implementation.Args[0]), Context: registered.context, Methods: methods, Facts: c.checkedFacts(implementation, registered, protocol)}
 		if implementation.DerivedFrom != nil {
 			checkedImplementation.Derived = c.derivedShape(implementation.DerivedFrom)
 		}

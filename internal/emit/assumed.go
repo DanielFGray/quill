@@ -27,7 +27,7 @@ func assumedNames(program *checker.Program) map[string]bool {
 
 // assumedGuard returns a one-argument JavaScript function that returns its argument after testing
 // the pure result facts of t, and false when there is nothing to test.
-func (e *emitter) assumedGuard(who string, t types.Type, names map[string]string) (guard string, guarded bool) {
+func (e *emitter) assumedGuard(who string, t types.Type, names guardScope) (guard string, guarded bool) {
 	e.attempt(func() {
 		guard, guarded = e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who]}, t, names)
 	})
@@ -37,7 +37,7 @@ func (e *emitter) assumedGuard(who string, t types.Type, names map[string]string
 // foreignResultGuard is assumedGuard for a foreign member's result. A -check-int build also tests
 // each int the declared type reaches, because only foreign code can return an int that is not a
 // safe integer or is -0: every Quill operation keeps the int contract.
-func (e *emitter) foreignResultGuard(who string, t types.Type, names map[string]string) (guard string, guarded bool) {
+func (e *emitter) foreignResultGuard(who string, t types.Type, names guardScope) (guard string, guarded bool) {
 	e.attempt(func() {
 		guard, guarded = e.resultGuard(guardSubject{name: who, facts: e.checked && e.assumed[who], ints: e.checkInt}, t, names)
 	})
@@ -55,7 +55,7 @@ type guardSubject struct {
 
 // resultGuard builds the guard for one type. names maps the parameter names of the enclosing
 // function types to the JavaScript that holds their arguments.
-func (e *emitter) resultGuard(who guardSubject, t types.Type, names map[string]string) (string, bool) {
+func (e *emitter) resultGuard(who guardSubject, t types.Type, names guardScope) (string, bool) {
 	if !who.facts && !who.ints {
 		return "", false
 	}
@@ -92,7 +92,7 @@ func (e *emitter) resultGuard(who guardSubject, t types.Type, names map[string]s
 	return "", false
 }
 
-func (e *emitter) inlineGuard(who guardSubject, inline types.Inline, value string, names map[string]string) (string, bool) {
+func (e *emitter) inlineGuard(who guardSubject, inline types.Inline, value string, names guardScope) (string, bool) {
 	var checks []string
 	if who.ints && types.Equal(inline.Base, types.Int) {
 		checks = append(checks, intViolation(who.name, value))
@@ -115,36 +115,56 @@ func intViolation(who, value string) string {
 		strconv.Quote("int result of "+who+" out of range: ") + " + (Object.is(" + value + ", -0) ? \"-0\" : String(" + value + ")));"
 }
 
-// factViolation is the statement that throws when value breaks the pure result facts of inline.
-func (e *emitter) factViolation(who string, inline types.Inline, value string, names map[string]string) (string, bool) {
-	predicate := inline.Predicate
-	isBool := false
-	if implies, ok := predicate.(types.PredImplies); ok {
-		predicate, isBool = implies.Right, true
+// guardScope holds the parameters of the enclosing function types: the JavaScript that holds
+// each argument, and its declared type, which keys the checker's typed test of a predicate
+// that names it (checker.SiteOf).
+type guardScope map[string]guardName
+
+type guardName struct {
+	js   string
+	kind types.Type
+}
+
+// kinds is the types of the names in scope.
+func (s guardScope) kinds() map[string]types.Type {
+	kinds := make(map[string]types.Type, len(s))
+	for name, entry := range s {
+		kinds[name] = entry.kind
 	}
-	tested := e.testableConjuncts(predicate)
-	if len(tested) == 0 {
-		return "", false
+	return kinds
+}
+
+// factViolation is the statement that throws when value breaks the pure result facts of
+// inline: the checker's typed test of its predicate, lowered as any expression is.
+func (e *emitter) factViolation(who string, inline types.Inline, value string, scope guardScope) (string, bool) {
+	clause, found := e.inlineTests[checker.SiteOf(inline, scope.kinds())]
+	if !found {
+		return "", false // nothing in the predicate is testable
 	}
-	scope := make(map[string]string, len(names)+1)
-	for name, javascript := range names {
-		scope[name] = javascript
+	names, emitted := clause.Params, make([]string, len(clause.Params))
+	for i, name := range names {
+		if name == inline.Binder {
+			emitted[i] = value
+		} else if entry, inScope := scope[name]; inScope {
+			emitted[i] = entry.js
+		} else {
+			refuse("checked build: %s states a result fact that names %s, which is not a parameter of the member", who, name)
+		}
 	}
-	scope[inline.Binder] = value
-	text, prec := e.predicateJS(checker.Conjoin(tested), scope, who)
+	text, prec := e.lowerTest(clause.Test, names, emitted, who)
 	condition := "!" + e.parenthesizeOperand(text, prec, precUnary, false)
-	if isBool {
+	if _, isBool := inline.Predicate.(types.PredImplies); isBool {
 		// A bool result states its fact only when true.
 		condition = value + " && " + condition
 	}
-	clause := types.PredicateString(checker.Conjoin(tested), nil)
-	return violation(condition, strconv.Quote(who+" was assumed to return a value with "+clause+"; result "), "String("+value+")"), true
+	message := strconv.Quote(who + " was assumed to return a value with " + types.PredicateString(clause.Predicate, nil) + "; result ")
+	return violation(condition, message, "String("+value+")"), true
 }
 
-func (e *emitter) functionGuard(who guardSubject, function types.Func, value string, names map[string]string) (string, bool) {
-	scope := make(map[string]string, len(names))
-	for name, javascript := range names {
-		scope[name] = javascript
+func (e *emitter) functionGuard(who guardSubject, function types.Func, value string, names guardScope) (string, bool) {
+	scope := make(guardScope, len(names))
+	for name, entry := range names {
+		scope[name] = entry
 	}
 	parameters := make([]string, len(function.Parameters()))
 	for i := range parameters {
@@ -152,7 +172,7 @@ func (e *emitter) functionGuard(who guardSubject, function types.Func, value str
 	}
 	for i, name := range function.ParameterNames() {
 		if name != "" && i < len(parameters) {
-			scope[name] = parameters[i]
+			scope[name] = guardName{js: parameters[i], kind: function.Parameters()[i]}
 		}
 	}
 	guard, ok := e.resultGuard(who, function.Result(), scope)
@@ -163,7 +183,7 @@ func (e *emitter) functionGuard(who guardSubject, function types.Func, value str
 	return "(" + value + ") => (" + arguments + ") => (" + guard + ")(" + value + "(" + arguments + "))", true
 }
 
-func (e *emitter) recordGuard(who guardSubject, record types.RecordType, value string, names map[string]string) (string, bool) {
+func (e *emitter) recordGuard(who guardSubject, record types.RecordType, value string, names guardScope) (string, bool) {
 	var fields []string
 	for row := record.Row(); ; {
 		member, isMember := row.(types.RowExtend)

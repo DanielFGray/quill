@@ -78,6 +78,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		checkInt:          options.CheckInt,
 		refinements:       program.Refinements,
 		bodilessFacts:     program.BodilessFacts,
+		inlineTests:       program.InlineTests,
 		primitiveFacts:    program.PrimitiveFacts,
 		assumed:           assumedNames(program),
 		renamedTop:        renamedTop,
@@ -107,6 +108,9 @@ type emitter struct {
 	refinements map[string]checker.Refinement
 	// bodilessFacts names the facts a checked build cannot test (checker.Program.BodilessFacts).
 	bodilessFacts map[checker.FactKey]bool
+	// inlineTests are the checker's typed tests of the inline refinements a checked build
+	// tests (checker.Program.InlineTests).
+	inlineTests map[checker.InlineSite]*checker.CheckedClause
 	// primitiveFacts are the facts of the inline operator dictionaries, which a checked
 	// build adds to them (checker.Program.PrimitiveFacts).
 	primitiveFacts map[checker.ImplementationKey][]checker.CheckedFact
