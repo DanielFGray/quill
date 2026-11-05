@@ -206,7 +206,7 @@ func (e *emitter) markedFunction(bind checker.Binding) {
 
 	// The body is lowered into a scratch writer: its text holds tokens until
 	// renderDeep writes it twice.
-	e.entryChecks = e.demandChecks(bind, params)
+	e.entryChecks, e.entryEffect = e.demandChecks(bind, params)
 	lowering := e.beginDeepLowering(true)
 	var block bool
 	e.withLocals(allParams, func() {

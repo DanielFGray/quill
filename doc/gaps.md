@@ -20,9 +20,6 @@ regress/assume-expression-owner-accepted.quill assume=1
 regress/assume-foreign-owned-accepted.quill assume=2
 regress/assume-layer-accepted.quill assume=1 checked-refused=1
 regress/emit-foreign-members.quill foreign-trust=11
-regress/fact-atom-call-demand-established-accepted.quill checked-refused=1
-regress/fact-compose-chain.quill checked-refused=1
-regress/fact-proof-chain.quill checked-refused=1
 regress/foreign-binding-let-argument.quill foreign-trust=1
 regress/foreign-call-as-name.quill foreign-trust=1
 regress/foreign-call-default.quill foreign-trust=1

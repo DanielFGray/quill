@@ -137,9 +137,9 @@ func arrayElementsModule(parameter, arguments string) string {
 		"pub outer : (" + parameter + ", i: int, j: int) -> int\n  requires " + clause + "\nouter = (" + arguments + ") -> pick(a, i, j)\n"
 }
 
-// TestCheckedRunRefusesEffectfulPredicateInRequires names the refusal for a callee
-// that is not pure: an Effect has no value to test at run time, so the build stops
-// and names the callee.
+// TestCheckedRunRefusesEffectfulPredicateInRequires names the refusal for a function that
+// returns a value but whose clause reads an Effect: it has no Effect to test the clause in,
+// so the build stops and names the callee.
 func TestCheckedRunRefusesEffectfulPredicateInRequires(t *testing.T) {
 	src := t.TempDir()
 	writeFixture(t, filepath.Join(src, "a.quill"), "service gate : { open: int -> bool }\n\npub half : (n: int) -> int\n  requires gate.open(n)\nhalf = n -> n\n")
@@ -147,7 +147,7 @@ func TestCheckedRunRefusesEffectfulPredicateInRequires(t *testing.T) {
 	if err == nil {
 		t.Fatal("checked build accepted a requires clause that calls an effectful check")
 	}
-	if !strings.Contains(err.Error(), "half requires calls") {
+	if !strings.Contains(err.Error(), "half requires reads gate.open, an Effect") {
 		t.Fatalf("refusal does not name the callee:\n%v", err)
 	}
 }
@@ -249,20 +249,83 @@ func TestCheckedRunGenericCalleeInRequires(t *testing.T) {
 	requireViolation(t, violation, "use requires a == b and positive(apply(double, a)); arguments {\"a\":-1,\"b\":-1}")
 }
 
-// TestCheckedBuildRefusesServiceFactPrograms pins the reason three regress programs stay
-// refused: their clauses call a service method, whose result is an Effect to run, so
-// entry has no bool to test.
-func TestCheckedBuildRefusesServiceFactPrograms(t *testing.T) {
-	for _, name := range []string{"fact-atom-call-demand-established-accepted", "fact-compose-chain", "fact-proof-chain"} {
-		source, err := os.ReadFile(filepath.Join("..", "..", "regress", name+".quill"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := t.TempDir()
-		writeFixture(t, filepath.Join(src, "a.quill"), string(source))
-		err = build(filepath.Join(src, "a.quill"), "./runtime.js", t.TempDir(), true, false)
-		if err == nil || !strings.Contains(err.Error(), "an effectful check") {
-			t.Errorf("%s: checked build = %v; want a refusal that names an effectful check", name, err)
-		}
+// runEffectUnderNode calls an exported Effect function under the runtime, with the given
+// service map (a JavaScript expression), and reports how the Effect ended: its value as
+// JSON, or the defect it died of. The runtime reports a throw inside a step as the string
+// "panic in a step: <message>".
+func runEffectUnderNode(t *testing.T, out, fn, services string, args ...string) (value, defect string) {
+	t.Helper()
+	if _, err := testutil.NodeCommand(nil, "node", "--version").Output(); err != nil {
+		t.Skip("node is not on the PATH; checked build runtime test needs node")
 	}
+	runtime, err := filepath.Abs("../../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDriveModule(t, out)
+	driver := `import { Run } from ` + mustJSON(t, runtime) + `;
+const { ` + fn + ` } = await import("./a.js");
+const exit = await Run(` + fn + `(` + strings.Join(args, ", ") + `), new Map(Object.entries(` + services + `)));
+const result = { value: null, defect: null };
+if (exit.isSuccess()) [result.value] = exit.value();
+else {
+  const [cause] = exit.cause();
+  result.defect = cause.isDefect() ? String(cause.defect()[0]) : "a typed failure";
+}
+console.log(JSON.stringify(result));
+`
+	writeFixture(t, filepath.Join(out, "drive.mjs"), driver)
+	stdout, err := testutil.NodeCommand(nil, "node", filepath.Join(out, "drive.mjs")).Output()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, stdout)
+	}
+	var result struct {
+		Value  json.RawMessage `json:"value"`
+		Defect string          `json:"defect"`
+	}
+	if err := json.Unmarshal(stdout, &result); err != nil {
+		t.Fatalf("driver output %q: %v", stdout, err)
+	}
+	return string(result.Value), result.Defect
+}
+
+// TestCheckedRunTestsServiceClauseInsideEffect runs the three programs whose `requires`
+// reads a service method. The clause is the first step of the function's Effect: building
+// the Effect tests nothing, running it with a policy that denies the argument dies of a
+// RefinementViolation before the body's services are read, and running it with a policy
+// that allows the argument returns the body's value.
+func TestCheckedRunTestsServiceClauseInsideEffect(t *testing.T) {
+	const clause = "panic in a step: measure requires policy.isPublic(path) or policy.owns(user, path); arguments {\"user\":\"u\",\"path\":\"p\"}"
+	bodyServices := `file: { readFile: () => "abc" }, count: { countChars: (s) => s.length }`
+	for _, name := range []string{"fact-compose-chain", "fact-proof-chain"} {
+		t.Run(name, func(t *testing.T) {
+			out := buildRegressChecked(t, name, "\nmeasure : ", "\npub measure : ")
+			denies := `{ policy: { isPublic: () => false, owns: () => false }, ` + bodyServices + ` }`
+			if value, defect := runEffectUnderNode(t, out, "measure", denies, `"u"`, `"p"`); defect != clause {
+				t.Errorf("denied: value %s, defect %q; want defect %q", value, defect, clause)
+			}
+			owner := `{ policy: { isPublic: () => false, owns: () => true }, ` + bodyServices + ` }`
+			if value, defect := runEffectUnderNode(t, out, "measure", owner, `"u"`, `"p"`); defect != "" || value != "3" {
+				t.Errorf("owner: value %s, defect %q; want 3", value, defect)
+			}
+		})
+	}
+	t.Run("fact-atom-call-demand-established-accepted", func(t *testing.T) {
+		out := buildRegressChecked(t, "fact-atom-call-demand-established-accepted", "\nmeasure : ", "\npub measure : ")
+		// An empty array fails the bound on the left of `and`, so the service on the right is
+		// never read: the policy here throws a different error if it is.
+		unread := `{ policy: { allows: () => { throw new Error("read past the bound"); } } }`
+		_, defect := runEffectUnderNode(t, out, "measure", unread, "[]")
+		if !strings.HasPrefix(defect, "panic in a step: measure requires 0 < Array.length(xs) and ") {
+			t.Errorf("empty: defect %q; want a violation of the bound", defect)
+		}
+		denies := `{ policy: { allows: () => false } }`
+		if _, defect := runEffectUnderNode(t, out, "measure", denies, "[1]"); !strings.HasPrefix(defect, "panic in a step: measure requires ") {
+			t.Errorf("denied: defect %q; want a violation", defect)
+		}
+		allows := `{ policy: { allows: () => true } }`
+		if value, defect := runEffectUnderNode(t, out, "measure", allows, "[1]"); defect != "" || value != "0" {
+			t.Errorf("allowed: value %s, defect %q; want 0", value, defect)
+		}
+	})
 }

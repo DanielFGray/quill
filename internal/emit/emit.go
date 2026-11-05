@@ -118,6 +118,8 @@ type emitter struct {
 	// entryChecks holds the assertions the next blockBody writes before the body.
 	// blockBody takes them when it starts, so a nested body never sees them.
 	entryChecks []string
+	// entryEffect is the clause a function tests inside its own Effect; blockBody takes it with entryChecks.
+	entryEffect *entryEffect
 	// locals holds every name the current scope binds: parameters, match
 	// bindings, lifted let bindings, imports.
 	locals map[string]bool
@@ -1019,13 +1021,13 @@ func (e *emitter) topFunction(bind checker.Binding) {
 	defer func() {
 		e.dictionaryParams = oldDictionaryParams
 	}()
-	checks := e.demandChecks(bind, params)
+	checks, effect := e.demandChecks(bind, params)
 	e.withLocals(append(append([]string{}, dictionaryParams...), params...), func() {
 		e.stack = append(e.stack, tailContext{name: bind.Name, params: params, dictionaries: dictionaryParams})
 		defer func() { e.stack = e.stack[:len(e.stack)-1] }()
 		allParams := append(append([]string{}, dictionaryParams...), params...)
 		e.f("(%s) => ", strings.Join(allParams, ", "))
-		e.entryChecks = checks
+		e.entryChecks, e.entryEffect = checks, effect
 		e.blockBody(body)
 	})
 }
@@ -1047,7 +1049,8 @@ func (e *emitter) refuseUncheckedLoop(bind checker.Binding) {
 	oldDictionaryParams := e.dictionaryParams
 	e.dictionaryParams = make([]string, len(bind.Dictionaries))
 	defer func() { e.dictionaryParams = oldDictionaryParams }()
-	if len(e.demandChecks(bind, params)) > 0 {
+	checks, effect := e.demandChecks(bind, params)
+	if len(checks) > 0 || effect != nil {
 		e.attempt(func() {
 			refuse("checked build: %s is emitted as a shared loop, and its demands are not checked there yet", bind.Name)
 		})
@@ -1075,8 +1078,11 @@ func lambdaChain(x checker.Expr) ([]string, checker.Expr) {
 func (e *emitter) blockBody(body checker.Expr) bool {
 	// The entry checks belong to this body only. Taking them here, before any
 	// nested body is written, keeps a lambda inside the body from claiming them.
-	checks := e.entryChecks
-	e.entryChecks = nil
+	checks, effect := e.entryChecks, e.entryEffect
+	e.entryChecks, e.entryEffect = nil, nil
+	if effect != nil {
+		return e.guardedBody(body, checks, effect)
+	}
 	// A self tail call in any tail position becomes a loop, so pure tail
 	// recursion is not bounded by the JavaScript stack (design.md#stack-safe-recursion). The trial run
 	// is the same walk that rewrites, so `while (true)` appears only around a

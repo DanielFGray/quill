@@ -14,13 +14,13 @@ import (
 // build or for a function with no demand. A demand the emitter cannot render is
 // recorded as a refusal (attempt) and left out, so no demand is dropped without a
 // word: the build fails with the refusals (Module.Refused).
-func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
+func (e *emitter) demandChecks(bind checker.Binding, params []string) ([]string, *entryEffect) {
 	if !e.checked {
-		return nil
+		return nil, nil
 	}
 	function, ok := bind.Type.(types.Func)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	argumentsJSON := "JSON.stringify({ " + strings.Join(params, ", ") + " })"
 	var checks []string
@@ -39,21 +39,28 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) []string {
 				strconv.Quote(bind.Name+" expects "+refined.Name+" ("+ref.Text+"); arguments "), argumentsJSON))
 		})
 	}
+	var effect *entryEffect
 	e.attempt(func() {
-		if check, ok := e.requiresCheck(bind, params, argumentsJSON); ok {
-			checks = append(checks, check)
+		if check, deferred, ok := e.requiresCheck(bind, function, params, argumentsJSON); ok {
+			if deferred != nil {
+				effect = deferred
+			} else {
+				checks = append(checks, check)
+			}
 		}
 	})
-	return checks
+	return checks, effect
 }
 
 // requiresCheck is the statement that tests bind's `requires` clause: the checker's typed
-// clause, lowered as any expression is, with the function's own dictionaries. It reports
-// false when no conjunct can be tested.
-func (e *emitter) requiresCheck(bind checker.Binding, params []string, argumentsJSON string) (string, bool) {
+// clause, lowered as any expression is, with the function's own dictionaries. A clause
+// that reads an Effect (a service method) has no value at entry, so it comes back as an
+// entryEffect that the function's own Effect tests as its first step. It reports false
+// when no conjunct can be tested.
+func (e *emitter) requiresCheck(bind checker.Binding, function types.Func, params []string, argumentsJSON string) (string, *entryEffect, bool) {
 	clause := bind.Clause
 	if clause == nil {
-		return "", false
+		return "", nil, false
 	}
 	if len(clause.Params) != len(params) {
 		refuse("checked build: %s has %d parameters but its requires names %d; the clause cannot be checked", bind.Name, len(params), len(clause.Params))
@@ -61,37 +68,39 @@ func (e *emitter) requiresCheck(bind checker.Binding, params []string, arguments
 	if clause.Test == nil {
 		refuse("checked build: %s requires %s, which the checker could not type, so the clause cannot be checked", bind.Name, types.PredicateString(clause.Predicate, nil))
 	}
-	refuseEffectfulCalls(bind.Name, clause.Test)
+	if clause.Unsequenced != "" {
+		refuse("checked build: %s requires reads an Effect inside a form (%s) whose operands the check cannot sequence", bind.Name, clause.Unsequenced)
+	}
+	message := strconv.Quote(bind.Name + " requires " + types.PredicateString(clause.Predicate, nil) + "; arguments ")
+	if isEffectType(clause.Test.Info().Type) {
+		if !isEffectType(function.Result()) {
+			refuse("checked build: %s requires reads %s, an Effect, but %s returns a value: it has no Effect to test the clause in", bind.Name, effectfulCallee(clause.Test), bind.Name)
+		}
+		var test string
+		e.withClauseParams(clause.Params, params, func() {
+			test = e.eff(clause.Test)
+		})
+		return "", &entryEffect{test: test, violation: func(holds string) string {
+			return violation("!"+holds, message, argumentsJSON)
+		}}, true
+	}
 	var condition string
 	e.withClauseParams(clause.Params, params, func() {
 		text, prec := e.jsLowered(clause.Test, nil)
 		condition = "!" + e.parenthesizeOperand(text, prec, precUnary, false)
 	})
-	message := strconv.Quote(bind.Name + " requires " + types.PredicateString(clause.Predicate, nil) + "; arguments ")
-	return violation(condition, message, argumentsJSON), true
+	return violation(condition, message, argumentsJSON), nil, true
 }
 
-// refuseEffectfulCalls stops a checked build at a clause that calls a function whose
-// result is an Effect. An Effect is a description to run, so it has no bool to test at
-// entry, and testing the description itself would always pass. A service method is one.
-func refuseEffectfulCalls(function string, test checker.Expr) {
+// effectfulCallee names the first service method a clause reads.
+func effectfulCallee(test checker.Expr) string {
+	name := "an Effect"
 	checker.WalkExpr(test, func(node checker.Expr) {
-		call, isCall := node.(*checker.Call)
-		if !isCall {
-			return
-		}
-		var result types.Type = call.Function.Info().Type
-		for {
-			arrow, isArrow := result.(types.Func)
-			if !isArrow {
-				break
-			}
-			result = arrow.Result()
-		}
-		if isEffectType(result) {
-			refuse("checked build: %s requires calls %s, an effectful check: an Effect has no value to test at run time", function, exprText(call.Function))
+		if selected, ok := node.(*checker.Select); ok && selected.ServiceLabel != "" && name == "an Effect" {
+			name = exprText(selected)
 		}
 	})
+	return name
 }
 
 // exprText names a callee for a refusal.
@@ -388,4 +397,46 @@ func violation(condition, message, arguments string) string {
 // test (checker.TestableConjuncts).
 func (e *emitter) testableConjuncts(clause types.PredicateExpr) []types.PredicateExpr {
 	return checker.TestableConjuncts(e.bodilessFacts, clause)
+}
+
+// entryEffect is a `requires` clause that reads a service or calls another function whose
+// result is an Effect. Such a clause has no bool at function entry: its test is the first
+// step of the function's own Effect (design.md#checked-run item 1).
+type entryEffect struct {
+	// test is the Effect text whose success value is the clause's truth.
+	test string
+	// violation is the statement that throws when `holds` is false.
+	violation func(holds string) string
+}
+
+// guardedBody writes an Effect-typed body behind an effectful clause: the Effect of the
+// function first runs the clause, throws the violation when it is false, and only then
+// runs the body. The body is the one blockBody would write without the clause. The
+// refined-parameter checks stay before the Effect, as they do for any function.
+func (e *emitter) guardedBody(body checker.Expr, checks []string, effect *entryEffect) bool {
+	if !isEffectType(body.Info().Type) {
+		refuse("checked build: a requires that reads an Effect needs an Effect-typed body to test it in")
+	}
+	outer := e.w
+	e.w = newWriter(nil)
+	wroteBlock := e.blockBody(body)
+	inner := e.w.text.String()
+	e.w = outer
+
+	holds := e.fresh("holds")
+	var steps strings.Builder
+	steps.WriteString(indent(effect.violation(holds), "    "))
+	if wroteBlock {
+		steps.WriteString(strings.TrimSuffix(strings.TrimPrefix(inner, "{\n"), "}"))
+	} else {
+		steps.WriteString("    return " + inner + ";\n")
+	}
+	e.str("{\n")
+	for _, check := range checks {
+		e.str(indent(check, "  "))
+	}
+	e.str("  return " + e.use("FlatMap") + "(" + effect.test + ", (" + holds + ") => {\n")
+	e.str(steps.String())
+	e.str("  });\n}")
+	return true
 }

@@ -1,7 +1,9 @@
 package checker
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -10,7 +12,8 @@ import (
 // CheckedClause is the part of a binding's `requires` clause that a checked build
 // tests at entry (design.md#checked-run). Test is the clause as a typed bool
 // expression over the function's parameters, which the emitter lowers as it lowers
-// any expression; its dictionaries are resolved against the binding's own, as a body
+// any expression. A clause that reads an Effect (a service method) has no bool at entry,
+// so Test is the Effect of that bool: a do block that binds each read in source order; its dictionaries are resolved against the binding's own, as a body
 // call's are. Predicate is the same clause as the checker's predicate form, for the
 // violation message. Test is nil when the checker could not type the clause, and the
 // emitter refuses the build then.
@@ -19,6 +22,9 @@ type CheckedClause struct {
 	// Params names the parameters Test reads, in the order of the function's.
 	Params []string
 	Test   Expr
+	// Unsequenced names the form of a clause that reads an Effect inside an expression
+	// sequenceReads cannot order; Test is then the unsequenced typed clause.
+	Unsequenced string
 }
 
 // FactMember is the dictionary member that holds a protocol fact. The `$` keeps it
@@ -111,13 +117,13 @@ func (c *Checker) checkedClause(binding Binding, bodiless map[FactKey]bool) *Che
 		c.elaborateDictionaries(tree, binding.Dictionaries)
 		clause.Test = tree
 	})
-	for _, d := range c.diagnostics[diagnostics:] {
-		println("DBG", d.Message)
-	}
 	typed := len(c.diagnostics) == diagnostics
 	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
 	if !typed {
 		clause.Test = nil
+	}
+	if clause.Test != nil {
+		clause.Test, clause.Unsequenced = sequenceReads(clause.Test)
 	}
 	return clause
 }
@@ -144,5 +150,178 @@ func (c *Checker) improveToFixpoint(predicates []types.Predicate) {
 		if slices.Equal(before, after) {
 			return
 		}
+	}
+}
+
+// sequenceReads turns a clause whose calls read an Effect (a service method) into the
+// Effect of its truth, as a `do` block the emitter lowers like any other: each read is a
+// step that binds its result in source order, and the block ends with `ok` of the test over
+// those results. `and` and `or` are `if`/`else` over the left result, so a read on the right
+// runs only when the left leaves the answer open. A clause that reads no Effect comes back
+// unchanged. A form whose operands the block cannot sequence leaves the clause unchanged
+// too, and the second result reports the form so the emitter can refuse by name.
+func sequenceReads(test Expr) (Expr, string) {
+	if !readsEffect(test) {
+		return test, ""
+	}
+	s := &readSequencer{}
+	effect := s.truth(test)
+	return effect, s.unsupported
+}
+
+type readSequencer struct {
+	next        int
+	unsupported string
+}
+
+// effectOfBool is the type of an Effect whose value is a bool. The environment and error
+// rows are left empty: the emitter lowers by shape, and the function's own type states the
+// services it needs.
+var effectOfBool = types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, types.Bool)
+
+func (s *readSequencer) ok(info ExprInfo, value Expr) Expr {
+	info.Type = effectOfBool
+	callee := &Name{ExprInfo: ExprInfo{Span: info.Span, Type: types.Function([]types.Type{types.Bool}, effectOfBool)}, Text: "ok", Intrinsic: OkIntrinsic}
+	return &Call{ExprInfo: info, Function: callee, Arguments: []Expr{value}}
+}
+
+func (s *readSequencer) boolean(info ExprInfo, value bool) Expr {
+	text := "false"
+	if value {
+		text = "true"
+	}
+	return s.ok(info, &Literal{ExprInfo: ExprInfo{Span: info.Span, Type: types.Bool}, Value: text})
+}
+
+// truth is the Effect of x's truth.
+func (s *readSequencer) truth(x Expr) Expr {
+	info := ExprInfo{Span: x.Info().Span, Type: effectOfBool}
+	if !readsEffect(x) {
+		return s.ok(info, x)
+	}
+	if n, ok := x.(*Binary); ok && (n.Operator == syntax.And || n.Operator == syntax.Or) {
+		return s.branch(info, n)
+	}
+	var steps []Step
+	pure := s.lift(x, &steps)
+	steps = append(steps, Step{Value: s.ok(info, pure), Kind: syntax.EffectStep})
+	return &Do{ExprInfo: info, Steps: steps}
+}
+
+// branch is `left and right` as `if left then right else false`, and `or` as
+// `if left then true else right`, over the Effect of each side.
+func (s *readSequencer) branch(info ExprInfo, n *Binary) Expr {
+	left := s.fresh()
+	test := &Name{ExprInfo: ExprInfo{Span: n.Left.Info().Span, Type: types.Bool}, Text: left}
+	right := s.truth(n.Right)
+	var choice Expr
+	if n.Operator == syntax.And {
+		choice = &If{ExprInfo: info, Condition: test, Then: right, Else: s.boolean(info, false)}
+	} else {
+		choice = &If{ExprInfo: info, Condition: test, Then: s.boolean(info, true), Else: right}
+	}
+	return &Do{ExprInfo: info, Steps: []Step{
+		{Name: left, Value: s.truth(n.Left), Kind: syntax.EffectStep},
+		{Value: choice, Kind: syntax.EffectStep},
+	}}
+}
+
+func (s *readSequencer) fresh() string {
+	name := "$read" + strconv.Itoa(s.next)
+	s.next++
+	return name
+}
+
+// lift copies x with each read replaced by a name bound by a step, in source order.
+func (s *readSequencer) lift(x Expr, steps *[]Step) Expr {
+	if !readsEffect(x) {
+		return x
+	}
+	bind := func(info ExprInfo, effect Expr) Expr {
+		name := s.fresh()
+		*steps = append(*steps, Step{Name: name, Value: effect, Kind: syntax.EffectStep})
+		return &Name{ExprInfo: ExprInfo{Span: info.Span, Type: types.Bool}, Text: name}
+	}
+	switch n := x.(type) {
+	case *Binary:
+		if n.Operator == syntax.And || n.Operator == syntax.Or {
+			return bind(n.ExprInfo, s.branch(ExprInfo{Span: n.Span, Type: effectOfBool}, n))
+		}
+		left := s.lift(n.Left, steps)
+		return &Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: left, Right: s.lift(n.Right, steps)}
+	case *Unary:
+		return &Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: s.lift(n.Operand, steps)}
+	case *Select:
+		copied := *n
+		copied.Value = s.lift(n.Value, steps)
+		return &copied
+	case *Call:
+		function := s.lift(n.Function, steps)
+		arguments := make([]Expr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			arguments[i] = s.lift(argument, steps)
+		}
+		call := &Call{ExprInfo: n.ExprInfo, Function: function, Arguments: arguments}
+		if !callReadsEffect(n) {
+			return call
+		}
+		call.Info().Type = callResult(n.Function.Info().Type)
+		return bind(n.ExprInfo, call)
+	case *Tuple:
+		elements := make([]Expr, len(n.Elements))
+		for i, element := range n.Elements {
+			elements[i] = s.lift(element, steps)
+		}
+		return &Tuple{ExprInfo: n.ExprInfo, Elements: elements}
+	case *Construct:
+		copied := *n
+		copied.Fields = s.liftFields(n.Fields, steps)
+		return &copied
+	case *Record:
+		copied := *n
+		copied.Fields = s.liftFields(n.Fields, steps)
+		return &copied
+	}
+	if s.unsupported == "" {
+		s.unsupported = fmt.Sprintf("%T", x)
+	}
+	return x
+}
+
+func (s *readSequencer) liftFields(fields []RecordField, steps *[]Step) []RecordField {
+	lifted := make([]RecordField, len(fields))
+	for i, field := range fields {
+		lifted[i] = field
+		lifted[i].Value = s.lift(field.Value, steps)
+	}
+	return lifted
+}
+
+// readsEffect reports whether evaluating x calls a function whose result is an Effect.
+func readsEffect(x Expr) bool {
+	found := false
+	WalkExpr(x, func(node Expr) {
+		if call, ok := node.(*Call); ok && callReadsEffect(call) {
+			found = true
+		}
+	})
+	return found
+}
+
+// callReadsEffect reports whether call's function ends in an Effect, however many
+// arguments it takes: a service method is one.
+func callReadsEffect(call *Call) bool {
+	_, _, _, ok := types.EffectParts(callResult(call.Function.Info().Type))
+	return ok
+}
+
+// callResult is the type a function type ends in.
+func callResult(t types.Type) types.Type {
+	for {
+		arrow, isArrow := t.(types.Func)
+		if !isArrow {
+			return t
+		}
+		t = arrow.Result()
 	}
 }

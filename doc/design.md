@@ -1741,7 +1741,13 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    type when it is `pub`, and the checked module imports it. The predicate is emitted
    once, in the declaring module, and no other module copies it. The effect of a function is built when the function
    is called, so an effectful function tests its demands at that call, which is the call
-   the checker proved.
+   the checker proved. A clause that reads an Effect, such as a service method, has no bool
+   at that call. The function's own Effect tests it as its first step: the Effect reads
+   the services the clause names, throws the violation when the clause is false, and only
+   then runs the body. The test therefore runs exactly when the body would, and an Effect
+   that is never run checks nothing. `and` and `or` read the right operand only when the
+   left leaves the answer open, as in a pure clause, so a bound on the left still guards
+   a read on the right.
 2. **How a failure shows.** The assertion throws an `Error` named `RefinementViolation`.
    Its message names the function, the clause or the refined type, and the arguments:
    `RefinementViolation: <function> requires <clause>; arguments {…}`, or
@@ -1773,10 +1779,11 @@ source of this idea is Executable Refinement Types ([arXiv 1403.3336](https://ar
    index read, `(xs)[i]`. The checker accepts a read only when the conjuncts before it
    entail its bounds ([index reads](#predicate-demands)), and JavaScript `&&` and `||` skip
    the right side in the same order, so the emitted read never sees an index out of range.
-   A clause that calls a function whose result is an Effect, such as a service method,
-   stops the build: an Effect is a description to run, so entry has no bool to test, and
-   testing the description would always pass. A clause the checker could not type also
-   stops it. A predicate outside a `requires` clause (the result guard of an `assume`
+   A clause that reads an Effect is lowered by the same expression emitter, with each
+   Effect it reads sequenced in source order before the test over their results
+   (item 1). Only a function that returns a value, not an Effect, stops the build when its
+   clause reads one: it has no Effect to test the clause in. A clause the checker could not
+   type also stops the build. A predicate outside a `requires` clause (the result guard of an `assume`
    declaration, a derived Decode of an inline refinement, an implementation's fact body)
    has no typed expression yet. It renders from the checker's predicate form, which holds
    comparisons, arithmetic, `Array.length` and `Array.at` and refuses any other call. The
