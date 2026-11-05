@@ -268,7 +268,7 @@ func operatorPrimitiveDictionary(key checker.ImplementationKey) (string, bool) {
 // settings of this build. A generic body calls the dictionary where the direct
 // path applies the operator, so under -check-int the int bodies route through
 // $checkInt and both paths keep the int contract (design.md#numbers-and-conditions).
-// The op string is the one the direct binary and unary paths pass to $checkInt,
+// The op string is the one the direct binary path passes to $checkInt,
 // so a generic call throws the message its specialised copy throws.
 func (e *emitter) operatorDictionary(key checker.ImplementationKey) (string, bool) {
 	text, ok := operatorPrimitiveDictionary(key)
@@ -292,9 +292,6 @@ func (e *emitter) operatorDictionary(key checker.ImplementationKey) (string, boo
 	case checker.CoreMulDeclarationID:
 		e.intChecksUsed = true
 		return "({ mul: (a, b) => $checkInt(\"*\", a, b) })", true
-	case checker.CoreNegDeclarationID:
-		e.intChecksUsed = true
-		return "({ neg: (a) => $checkInt(\"unary -\", a, 0) })", true
 	}
 	return text, true
 }

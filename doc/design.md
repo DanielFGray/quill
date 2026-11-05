@@ -216,8 +216,12 @@ throw in foreign code, an interruption, or a failed run-time check
 the checker trusts something it does not prove:
 
 1. **The int contract.** Every int value and intermediate result is a safe integer
-   and never `-0` ([numbers](#numbers-and-conditions)). A default build does not test this, and
-   `-check-int` does.
+   and never `-0` ([numbers](#numbers-and-conditions)). A default build does not test this. `-check-int`
+   tests every int that crosses from the host: a foreign result, a callback's argument, a
+   public function's parameter and a service member's answer, inside any shape the type
+   names (the boundary walk in [numbers](#numbers-and-conditions)). Two places read nothing: a
+   type with no constructor in scope, and a function that is a field of a host-made object
+   (its later arguments and results go untested; see the limit in numbers).
 2. **Each `assume` is true.** This covers a bodiless fact that its own module assumes, a
    foreign result that its declaration assumes, and a service check atom that a layer
    answers ([where a fact comes from](#no-forged-facts)). The compiler lists each site.
@@ -261,7 +265,11 @@ size.
 - <a id="js-callers-get-plain-functions"></a>An exported pure function stays a plain
   JavaScript function at [its type's arity](#arity-from-type), and it returns a plain
   value. A [`stacksafe` export](#stacksafe-exports) keeps this: JavaScript sees the
-  plain-arity `f`, and Quill importers call the hidden deep entry `f$d`.
+  plain-arity `f`, and Quill importers call the hidden deep entry `f$d`. Under
+  [`-check-int`](#numbers-and-conditions) a public binding keeps its definition as a local,
+  and the module exports a wrapper of the same arity that tests the ints a JavaScript caller
+  passes, in the parameters and in the arguments of any function it passes. Calls inside
+  the module, and the hidden deep entry, stay unwrapped.
 - [Stack safety](#stack-safe-recursion) is opt-in, and unmarked code pays nothing. A
   `let bounded` binding runs in constant stack. A `let stacksafe` group does not
   overflow the host stack, at +36.5% gzip on the unifier and parser together
@@ -2764,19 +2772,48 @@ Automatic Ord for user types by declaration order remains separate
    proofs, and the checks below find the break at run time. A float and a term of
    unknown type have no contract, so no int-only rule applies to them. BigInt
    (proposed) is outside the contract: it has no range, and the decider does not
-   treat it as an int. `quill test` and the playground wrap each int-typed `+`, `-`, `*`, and unary minus
+   treat it as an int. `quill test` and the playground wrap each int-typed `+`, `-` and `*`
    with a helper that checks `Number.isSafeInteger` and throws an error naming the
    operation and operands. When an Effect step runs the operation, the runtime
    records the throw as a defect. The test runner builds each test Effect when it
    starts the test, so a pure expression in the test runs inside that defect boundary.
-   `quill build -check-int` enables the same check for a production build. The check
-   also tests each int a foreign member returns, at any depth its declared result type
-   reaches (an array element, a record field, an Effect's value): the value must be a
-   safe integer and not `-0`, and a failure throws an error naming the member. Only
-   foreign code can return such an int, because every Quill operation keeps the
-   contract. A member that is also `assume`d in a `-checked` build gets one wrapper
-   that does both tests. A default build emits these operations unchanged and wraps no
-   foreign member. Float and BigInt operations do not use the
+   `quill build -check-int` enables the same check for a production build. Only the
+   host can supply an int that breaks the contract, because every Quill operation keeps
+   it, so unary minus (which maps a safe int to a safe int) has no check of its own. The
+   check tests each int that crosses from the host with one walk of the declared type,
+   the boundary walk (`internal/emit/boundary.go`). The walk goes through an array
+   element, a record field, a tuple element, an `Option` value, an Effect or Promise
+   value, and the fields of every declared data type at its type arguments, and a failure
+   throws an error that names the member. It runs in both directions of a function value:
+   a function that a value carries across the boundary is wrapped so that the arguments
+   the other side passes to it are tested when it is called. The sites are:
+   - a foreign member's result;
+   - the arguments a foreign member passes to a Quill function it was given (a callback);
+   - the parameters of a top-level binding, which JavaScript calls (every top-level binding
+     is a module export, `pub` or not): the module exports a wrapper of the same arity, and calls inside the module stay unwrapped
+     ([js-callers-get-plain-functions](#js-callers-get-plain-functions));
+   - the answers of a service member, and the arguments it passes to a Quill function it
+     was given, at each read of the member in any module.
+
+   A member that is also `assume`d in a `-checked` build gets one wrapper
+   that does both tests. A default build emits these operations unchanged and wraps nothing.
+   A foreign member that declares a type variable in its result is tested at the type its
+   use gives the variable. A data type is read from its constructors, or from the shape an
+   import carries when the importer did not name them. An opaque or foreign type has no
+   constructor to read, and its ints go untested. A guard returns the value it was given
+   unless it must wrap a function value inside it. A value the host made is never rebuilt,
+   because it may have a brand, prototype getters or methods that read their receiver,
+   and a copy or a proxy would lose them: its ints are tested in place and the same object
+   is returned. The limit follows: a function that is a field, element or case field of a
+   host-made object is not wrapped, and the ints it is later called with or returns go
+   untested, as do the ints of an opaque or foreign type. A bare function value is wrapped,
+   since a function has no receiver to lose. A value Quill made and hands to the host is
+   plain data, so a record, tuple, `Option`, array or data value that holds a function to
+   wrap is copied along that path. A function value that crosses in one direction always gets the
+   same wrapper (a `WeakMap` per function type and direction in the module), so a host
+   that matches callbacks by identity (`on(f)` then `off(f)`) finds its match. The wrapper
+   is per module, and its messages name the site that first wrapped the function. A deep data value costs a recursion
+   per crossing, which a check build accepts. Float and BigInt operations do not use the
    helper. The proposed Int32 and UInt32 operations wrap. The
    playground enables the check because it runs development code.
    [Number.isSafeInteger](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.issafeinteger) implements
@@ -3907,7 +3944,7 @@ slices are filed in order under ts-20e116.
 | "Such support is missing" (a compact opt-in emitter) | the same section | `stacksafe` is that support, at the cost of item 8 |
 | "Compiler work required": extend `mutual.go` with return states | the same section | the depth argument and generator copy; `mutual.go` serves `bounded` only |
 | `bench/RESULTS.md` "overflow is a programmer bug" | its recursion section | this entry, for marked code; the section stays as history |
-| An exported function's `.length` is its type's arity | [js-callers-get-plain-functions](#js-callers-get-plain-functions) | kept: the marked export has a plain `f` and a hidden `f$d` |
+| An exported function's `.length` is its type's arity | [js-callers-get-plain-functions](#js-callers-get-plain-functions) | kept: the marked export has a plain `f` and a hidden `f$d`; a `-check-int` wrapper keeps the arity |
 | Arity is the declared arity at every call | [arity-from-type](#arity-from-type) | kept for every function except a call from marked code to a Quill function value, which has one more argument |
 
 <a id="full-depth-unifier-restoration"></a>

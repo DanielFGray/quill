@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"sort"
+
 	"quill/internal/types"
 )
 
@@ -13,8 +15,12 @@ type namedTypeShape struct {
 	// tests is the run-time tests that pick out a value of the type as a union
 	// case (types.Unifier.DeclareCases). It travels with the shape so an importer
 	// knows them whichever constructors it imports.
-	tests        []string
-	dependencies map[DeclarationID]*namedTypeShape
+	tests []string
+	// cases and representation are the constructors of the type, which the emitter's boundary
+	// walk reads (Program.DataShape).
+	cases          []shapeCase
+	representation types.Representation
+	dependencies   map[DeclarationID]*namedTypeShape
 }
 
 func (c *Checker) buildNamedTypeShape(identity DeclarationID, shapes map[DeclarationID]*namedTypeShape) *namedTypeShape {
@@ -31,6 +37,15 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, shapes map[Declara
 		tests:        c.caseTests(identity),
 	}
 	shapes[identity] = shape
+	names := []string{}
+	for name, constructor := range c.constructors {
+		if constructor.parent == identity {
+			names = append(names, name)
+			shape.representation = constructor.repr
+		}
+	}
+	sort.Strings(names)
+	shape.cases = c.shapeCases(names)
 	for _, constructor := range c.constructors {
 		if constructor.parent != identity {
 			continue

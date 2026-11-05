@@ -367,8 +367,10 @@ type Program struct {
 	Imports        []ImportRef
 	Foreign        []ForeignBinding // every `import foreign` member, in source order
 	foreignTrusted int
-	DefaultLayers  []Layer
-	HostServices   []HostService
+	// dataShape answers Program.DataShape from the checker that built the program.
+	dataShape     func(types.Apply) (*Derivation, bool)
+	DefaultLayers []Layer
+	HostServices  []HostService
 	// RefinedTypes are the named refined types this module declares. The emitter
 	// writes a `check` function for each, in declaration order.
 	RefinedTypes []RefinedType
@@ -3357,7 +3359,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, c.makeUnion(names, cases, tail))
 	}
-	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}}
+	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}, dataShape: c.dataShape}
 	for key, fact := range c.allFacts {
 		if fact.body == nil {
 			program.BodilessFacts[key] = true

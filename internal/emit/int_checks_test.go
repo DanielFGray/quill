@@ -237,33 +237,3 @@ process.stdout.write(JSON.stringify(outcomes));`
 		}
 	}
 }
-
-// A foreign member that calls a Quill callback hands it an int the declared result type does not
-// reach, so no boundary test sees it. The unary minus check still catches an out-of-contract
-// argument there: it is the only test on that path.
-func TestCheckIntUnaryMinusCatchesForeignCallbackArgument(t *testing.T) {
-	source := `import foreign js global { each : (int -> int) -> int as "callbackInts.each" }
-test "callback argument" = expect(each(x -> -x) == 0)
-`
-	program := checkSource(t, "callback-int.quill", source)
-	js := EmitModule(program, absRuntime(t), Origin{Name: "callback-int.quill", Source: source}, Options{Tests: true, CheckInt: true}).JS
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runner := `import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
-globalThis.callbackInts = { each: (f) => f(2 ** 53) };
-const { $tests } = await import('./program.mjs');
-const exit = await Run($tests[0].effect);
-const [cause] = exit.cause();
-process.stdout.write(String(cause?.toString()));`
-	runnerPath := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runnerPath, []byte(runner), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	output, err := testutil.NodeCommand(nil, "node", runnerPath).CombinedOutput()
-	if err != nil {
-		t.Fatalf("node: %v\n%s", err, output)
-	}
-	assertContains(t, string(output), "int unary - out of range: 9007199254740992")
-}

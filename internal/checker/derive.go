@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"sort"
+
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -25,30 +27,95 @@ func (c *Checker) derivesProtocol(implementation *syntax.ImplementDecl) bool {
 // rigid types the constructors carry, so a parameter of the type is the same variable
 // the implementation's context names.
 func (c *Checker) derivedShape(d *syntax.TypeDecl) *Derivation {
-	representation := typeRepresentation(d)
-	if representation == types.PlainObject {
-		return &Derivation{Representation: representation, Shape: types.Record(types.Row(c.constructorEntries(d.Constructors[0].Name)...))}
+	names := make([]string, len(d.Constructors))
+	for i, ctor := range d.Constructors {
+		names[i] = ctor.Name
 	}
-	var row types.Type = types.RowEmpty{}
-	for i := len(d.Constructors) - 1; i >= 0; i-- {
-		ctor := d.Constructors[i]
-		var payload types.Type = types.RowEmpty{}
-		if len(ctor.Fields) > 0 {
-			payload = types.Record(types.Row(c.constructorEntries(ctor.Name)...))
-		}
-		row = types.Case(ctor.Name, payload, row)
-	}
-	return &Derivation{Representation: representation, Shape: row}
+	return shapeOf(typeRepresentation(d), c.shapeCases(names), func(t types.Type) types.Type { return t })
 }
 
-// constructorEntries lists a constructor's fields in declaration order.
-func (c *Checker) constructorEntries(name string) []types.Entry {
-	ctor := c.constructors[name]
-	entries := make([]types.Entry, len(ctor.order))
-	for i, label := range ctor.order {
-		entries[i] = types.Entry{Label: label, Type: ctor.fields[label]}
+// DataShape returns the declared data type that app names, with its field types at app's
+// arguments, or false when the module has no record of the type's constructors (a foreign
+// type, a primitive). The emitter's boundary walk reads the values of such a type through it.
+func (p *Program) DataShape(app types.Apply) (*Derivation, bool) {
+	if p.dataShape == nil {
+		return nil, false
 	}
-	return entries
+	return p.dataShape(app)
+}
+
+// dataShape is Program.DataShape. The constructors come from the table of this module, and
+// from the shape an import carries for a type whose constructors the module did not name: the
+// shape grants no access to a constructor, and a boundary test needs none. The table does not
+// keep declaration order, and no reader of the shape needs it, so the constructors come in
+// name order.
+func (c *Checker) dataShape(app types.Apply) (*Derivation, bool) {
+	id := constructorID(app.Con)
+	var names []string
+	for name, ctor := range c.constructors {
+		if ctor.parent == id {
+			names = append(names, name)
+		}
+	}
+	var cases []shapeCase
+	representation := types.NotData
+	if len(names) > 0 {
+		sort.Strings(names)
+		cases = c.shapeCases(names)
+		representation = c.constructors[names[0]].repr
+	} else if shape := c.namedTypeShapes[id]; shape != nil && len(shape.cases) > 0 {
+		cases, representation = shape.cases, shape.representation
+	} else {
+		return nil, false
+	}
+	replacements := map[string]types.Type{}
+	for i, param := range c.typeParams[id] {
+		if i < len(app.Args) {
+			replacements[rigidParamName(id, param.Name)] = app.Args[i]
+		}
+	}
+	return shapeOf(representation, cases, c.u.Substituter(replacements)), true
+}
+
+// shapeCase is one constructor of a declared type: its name and its fields in declaration order.
+type shapeCase struct {
+	name   string
+	order  []string
+	fields map[string]types.Type
+}
+
+// shapeCases reads the named constructors from the table.
+func (c *Checker) shapeCases(names []string) []shapeCase {
+	cases := make([]shapeCase, len(names))
+	for i, name := range names {
+		ctor := c.constructors[name]
+		cases[i] = shapeCase{name: name, order: ctor.order, fields: ctor.fields}
+	}
+	return cases
+}
+
+// shapeOf builds the derivation of the constructors given, in that order. Each field type
+// passes through substitute, which a derivation of the declaration itself leaves alone.
+func shapeOf(representation types.Representation, cases []shapeCase, substitute func(types.Type) types.Type) *Derivation {
+	entries := func(ctor shapeCase) []types.Entry {
+		entries := make([]types.Entry, len(ctor.order))
+		for i, label := range ctor.order {
+			entries[i] = types.Entry{Label: label, Type: substitute(ctor.fields[label])}
+		}
+		return entries
+	}
+	if representation == types.PlainObject {
+		return &Derivation{Representation: representation, Shape: types.Record(types.Row(entries(cases[0])...))}
+	}
+	var row types.Type = types.RowEmpty{}
+	for i := len(cases) - 1; i >= 0; i-- {
+		var payload types.Type = types.RowEmpty{}
+		if fields := entries(cases[i]); len(fields) > 0 {
+			payload = types.Record(types.Row(fields...))
+		}
+		row = types.Case(cases[i].name, payload, row)
+	}
+	return &Derivation{Representation: representation, Shape: row}
 }
 
 // derivation is what one derived implementation has to write for each field: the

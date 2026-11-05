@@ -76,6 +76,10 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		w:                 newWriter(origin),
 		checked:           options.Checked,
 		checkInt:          options.CheckInt,
+		data:              program.DataShape,
+		dataGuards:        map[string]string{},
+		wrappers:          map[string]string{},
+		exportGuards:      map[string]exportGuard{},
 		refinements:       program.Refinements,
 		bodilessFacts:     program.BodilessFacts,
 		inlineTests:       program.InlineTests,
@@ -103,6 +107,19 @@ type emitter struct {
 	refused       []Unlowerable
 	checkInt      bool
 	intChecksUsed bool
+	// data answers checker.Program.DataShape, which the boundary walk reads declared types through.
+	data func(types.Apply) (*checker.Derivation, bool)
+	// dataGuards maps a data type at a position of the boundary walk to the named function that
+	// guards it, and guardDefs holds those functions, which the module defines before its body.
+	dataGuards map[string]string
+	// needs memoises the boundary walk's classification of each type, and wrappers names the
+	// WeakMap that gives a function value one wrapper per direction.
+	needs     needMemo
+	wrappers  map[string]string
+	guardDefs []string
+	// exportGuards holds the guard of each public binding that a -check-int build tests at the
+	// boundary (design.md#guarantee condition 1), by the binding's local name.
+	exportGuards map[string]exportGuard
 	// refinements maps each refined type this module can name to its declaring
 	// module and predicate text (checker.Program.Refinements).
 	refinements map[string]checker.Refinement
@@ -532,6 +549,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	e.w = scratch
 	e.runtimeImports = map[string]bool{}
 	e.emitterImports = map[string]string{}
+	e.planExportGuards(program)
 
 	first := true
 	for _, refined := range program.RefinedTypes {
@@ -570,6 +588,9 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			}
 			first = false
 			e.emitMutual(plan)
+			for _, name := range item.bindings {
+				e.emitExportGuard(name)
+			}
 			continue
 		}
 		for _, name := range item.bindings {
@@ -580,6 +601,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 				first = false
 				text := e.bindingText(bind)
 				e.str(text)
+				e.emitExportGuard(name)
 			}
 		}
 	}
@@ -587,15 +609,20 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	if withTests {
 		e.emitTests(program.Tests)
 	}
-	exportNames := make([]string, 0, len(e.renamedTop))
-	for source := range e.renamedTop {
+	locals := e.exportedLocals()
+	exportNames := make([]string, 0, len(locals))
+	for source := range locals {
 		exportNames = append(exportNames, source)
 	}
 	sort.Strings(exportNames)
 	for _, source := range exportNames {
-		local := e.renamedTop[source]
+		local := locals[source]
 		if _, emitted := bindings[local]; emitted {
-			e.f("export { %s as %s };\n", local, source)
+			exported := local
+			if guard, guarded := e.exportGuards[local]; guarded {
+				exported = guard.local
+			}
+			e.f("export { %s as %s };\n", exported, source)
 			continue
 		}
 		if binding, isForeign := e.foreign[local]; isForeign && binding.Public {
@@ -671,12 +698,15 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	}
 	if e.intChecksUsed {
 		e.str(`const $checkInt = (op, a, b) => {
-  const value = op === "unary -" ? 0 - a : op === "+" ? a + b : op === "-" ? a - b : a * b + 0;
-  if (!Number.isSafeInteger(value)) throw new Error("int " + op + " out of range: " + (op === "unary -" ? String(a) : String(a) + " " + op + " " + String(b)));
+  const value = op === "+" ? a + b : op === "-" ? a - b : a * b + 0;
+  if (!Number.isSafeInteger(value)) throw new Error("int " + op + " out of range: " + String(a) + " " + op + " " + String(b));
   return value;
 };
 
 `)
+	}
+	for _, definition := range e.guardDefs {
+		e.str(definition + "\n")
 	}
 	// The body was written above the import block's line count, so its source
 	// map marks shift down by exactly that many lines.
@@ -725,7 +755,7 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 			e.f("(%s) => ", strings.Join(args, ", "))
 			// The host value crosses raw: the declared method type decides at the
 			// call site whether the result is an Effect (design.md#foreign-purity). No run-time test
-			// of the value here, which is what design.md#type-directed-emission removes.
+			// of the value here: a read of the member tests its ints when -check-int is on (serviceBody), which design.md#type-directed-emission leaves alone.
 			e.f("%s[%s](%s)", capability, strconv.Quote(method.Label), strings.Join(args, ", "))
 		}
 		e.str(" });\n")
@@ -923,6 +953,9 @@ func (e *emitter) initializer(bind checker.Binding) {
 
 // Reserved source names are valid export names but need distinct local identifiers.
 func (e *emitter) bindingHead(name string) string {
+	if _, guarded := e.exportGuards[name]; guarded {
+		return "const " + name + " = "
+	}
 	for _, local := range e.renamedTop {
 		if local == name {
 			return "const " + name + " = "
@@ -2013,10 +2046,6 @@ func (e *emitter) pureLowered(x checker.Expr, stmts *[]string) (string, int) {
 			return "!" + e.parenthesizeOperand(operand, prec, precUnary, false), precUnary
 		}
 		operand, operandPrec := e.jsLowered(n.Operand, stmts)
-		if e.checkInt && n.Operator == syntax.Minus && types.Equal(n.Info().Type, types.Int) {
-			e.intChecksUsed = true
-			return "$checkInt(\"unary -\", " + operand + ", 0)", precPostfix
-		}
 		// Unary minus at int is 0 - a, which is +0 at 0 where -a is -0
 		// (design.md#int-division). At float it is the plain operator; any other
 		// type calls its Neg dictionary (design.md#operator-protocols).
@@ -2396,9 +2425,7 @@ func (e *emitter) serviceValue(n *checker.Select) (string, int) {
 	for i := range domains {
 		args[i] = e.temp("a")
 	}
-	result := "$cap." + n.Field + "(" + strings.Join(args, ", ") + ")"
-	result = e.serviceResult(n.ServiceLabel, n.Field, n.Info().Type, result)
-	body := result
+	body := e.serviceBody(n, args)
 	e.w.at(n.Info().Span)
 	inner := e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(n.ServiceLabel) + "), ($cap) => " + body + ")"
 	if len(args) == 0 {
@@ -2474,11 +2501,9 @@ func rowEntry(row types.Type, label string) (types.Type, bool) {
 // serviceCall emits a call whose head is a service method selection.
 func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stmts *[]string) string {
 	label := selected.ServiceLabel
-	method := selected.Field
 	values := e.callArgs(args, stmts)
 	apply := func(callArgs []string) string {
-		result := "$cap." + method + "(" + strings.Join(callArgs, ", ") + ")"
-		result = e.serviceResult(selected.ServiceLabel, selected.Field, selected.Info().Type, result)
+		result := e.serviceBody(selected, callArgs)
 		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(label) + "), ($cap) => " + result + ")"
 	}
 	return apply(values)

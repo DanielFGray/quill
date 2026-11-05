@@ -303,7 +303,7 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 			names[name] = guardName{js: rest[i-len(values)], kind: declaredTypes[i]}
 		}
 	}
-	guard, guarded := e.foreignResultGuard(binding.Name, checker.DeclaredResult(binding.Type), names)
+	guard, guarded := e.foreignResultGuard(binding.Name, e.instanceResult(mark, binding, len(given)), names)
 	if guarded {
 		// An unnamed argument is an arbitrary expression, so it gets a name too: the wrapper
 		// takes every argument as an arrow parameter.
@@ -314,7 +314,7 @@ func (e *emitter) foreignUse(mark checker.Expr, binding checker.ForeignBinding, 
 		}
 		values = boundArguments
 	}
-	operation := e.foreignOperation(binding, append(append([]string(nil), values...), rest...), declared)
+	operation := e.foreignOperation(binding, e.callbackArguments(binding, append(append([]string(nil), values...), rest...), declared), declared)
 	operation = e.foreignConversion(binding, operation)
 	if guarded {
 		operation = "(" + guard + ")(" + operation + ")"
