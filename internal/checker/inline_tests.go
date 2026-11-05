@@ -122,7 +122,7 @@ func (c *Checker) derivedInlineTests(shape types.Type, bodiless map[FactKey]bool
 }
 
 // checkedInlineTests types the inline refinements a checked build tests: the result facts
-// of each `assume`d binding and foreign member, and the refinements inside a derived
+// of each `assume`d binding and foreign member, the claim of each lemma, and the refinements inside a derived
 // implementation's shape.
 func (c *Checker) checkedInlineTests(program *Program) map[InlineSite]*CheckedClause {
 	out := map[InlineSite]*CheckedClause{}
@@ -133,7 +133,7 @@ func (c *Checker) checkedInlineTests(program *Program) map[InlineSite]*CheckedCl
 		}
 	}
 	for _, binding := range program.Bindings {
-		if assumed[binding.Name] {
+		if assumed[binding.Name] || binding.Lemma {
 			c.inlineTests(binding.Type, nil, program.BodilessFacts, out)
 		}
 	}

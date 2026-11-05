@@ -317,6 +317,9 @@ type Binding struct {
 	// Clause is the part of Requires a checked build tests, typed as an expression
 	// (design.md#checked-run), or nil when there is none.
 	Clause *CheckedClause
+	// Lemma says the binding is a lemma: a function whose result is Proof<P>
+	// (design.md#lemmas). A checked build tests P where the lemma returns.
+	Lemma bool
 }
 
 // Test is one checked P17e declaration. Value is an Effect with empty
@@ -3429,6 +3432,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	for i := range program.Bindings {
 		program.Bindings[i].Requires = c.checkedRequires(program.Bindings[i])
 		program.Bindings[i].Clause = c.checkedClause(program.Bindings[i], program.BodilessFacts)
+		_, program.Bindings[i].Lemma = c.lemmaPredicate(program.Bindings[i])
 	}
 	program.PrimitiveFacts = c.primitiveFacts()
 	program.InlineTests = c.checkedInlineTests(program)

@@ -922,7 +922,7 @@ func (e *emitter) binding(bind checker.Binding) {
 func (e *emitter) initializer(bind checker.Binding) {
 	// An assumed binding's value passes through the test of its declared result facts in a
 	// checked build (design.md#assume).
-	guard, guarded := e.assumedGuard(bind.Name, bind.Type, nil)
+	guard, guarded := e.assumedGuard(bind)
 	if guarded {
 		defer e.str(")")
 	}

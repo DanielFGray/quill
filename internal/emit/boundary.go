@@ -52,6 +52,8 @@ type guardSubject struct {
 	name string
 	// facts tests the pure result facts an `assume` declares (design.md#assume).
 	facts bool
+	// lemma says the binding is a lemma, whose fact is its claim (design.md#lemmas item 6).
+	lemma bool
 	// ints tests the int contract of each int the host supplies.
 	ints bool
 	// incoming says the value being walked came from the host. Only an incoming int is tested:
@@ -348,7 +350,7 @@ func (e *emitter) inlineGuard(who guardSubject, inline types.Inline, value strin
 		checks = append(checks, intViolation(who.here, value))
 	}
 	if who.facts {
-		if check, ok := e.factViolation(who.name, inline, value, names); ok {
+		if check, ok := e.factViolation(who, inline, value, names); ok {
 			checks = append(checks, check)
 		}
 	}

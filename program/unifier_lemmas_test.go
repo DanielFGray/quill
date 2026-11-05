@@ -2,10 +2,13 @@ package program_test
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"quill/internal/checker"
+	"quill/internal/emit"
 	"quill/internal/syntax"
 )
 
@@ -92,5 +95,64 @@ func BenchmarkUnifierLemmas(b *testing.B) {
 			b.Fatalf("parse: %v", parseErrors)
 		}
 		checker.Check(file)
+	}
+}
+
+// unifierLemmaRun calls four of the union-find lemmas on a small input, from a main that
+// the test appends to the shipped sources.
+const unifierLemmaRun = `
+
+main =
+  let links = pJoin(pJoin(PNoLinks, 1, 2), 3, 2) in
+  let p1 = keepsOldLink(links, 1, 2, 3) in
+  let p2 = mergedParent(links, 1, 2) in
+  let p3 = mergedNotRoot(links, 1, 2) in
+  let p4 = emptyForestRoot(4, 5) in
+  ok(pParent(links, 3))
+`
+
+// TestUnifierLemmasHoldInACheckedRun builds the lemma program with -checked, and runs lemma
+// calls on a union-find input. Each lemma's claim is tested where the lemma returns
+// (design.md#lemmas item 6), so a claim that fails at run time fails the run. The program
+// has no entry of its own: the main is the test's.
+func TestUnifierLemmasHoldInACheckedRun(t *testing.T) {
+	source := unifierLemmasSource(t) + unifierLemmaRun
+	file, parseErrors := syntax.Parse("unifier-lemmas.quill", source)
+	if len(parseErrors) != 0 {
+		t.Fatalf("parse: %v", parseErrors)
+	}
+	program, diagnostics := checker.Check(file)
+	if len(diagnostics) != 0 {
+		t.Fatalf("check: %v", diagnostics)
+	}
+	runtime, err := filepath.Abs("../runtime/js/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := emit.EmitModule(program, runtime, emit.Origin{Name: "unifier-lemmas.quill", Source: source}, emit.Options{Checked: true})
+	if len(module.Refused) != 0 {
+		t.Fatalf("a checked build refused: %v", module.Refused)
+	}
+	if !strings.Contains(module.JS, "keepsOldLink claims") {
+		t.Fatal("the checked build does not test keepsOldLink's claim")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(module.JS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(`import { $run } from "./program.mjs";
+const exit = await $run();
+const [value, ok] = exit.value();
+if (!ok) { console.error(String(exit.cause()[0].name ?? exit.cause()[0])); process.exit(1); }
+process.stdout.write(String(value));`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "2" {
+		t.Fatalf("the run printed %q, want 2", got)
 	}
 }

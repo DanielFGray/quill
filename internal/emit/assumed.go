@@ -1,7 +1,10 @@
 package emit
 
 import (
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"quill/internal/checker"
 	"quill/internal/types"
@@ -25,10 +28,15 @@ func assumedNames(program *checker.Program) map[string]bool {
 }
 
 // assumedGuard returns a one-argument JavaScript function that returns its argument after testing
-// the pure result facts of t, and false when there is nothing to test.
-func (e *emitter) assumedGuard(who string, t types.Type, names guardScope) (guard string, guarded bool) {
+// the pure result facts of the binding's type, and false when there is nothing to test. A lemma's
+// result fact is its claim P, tested where the lemma returns (design.md#lemmas item 6).
+func (e *emitter) assumedGuard(bind checker.Binding) (guard string, guarded bool) {
 	e.attempt(func() {
-		guard, guarded = e.boundaryGuard(guardSubject{name: who, facts: e.checked && e.assumed[who]}, t, names)
+		subject := guardSubject{name: bind.Name, facts: e.checked && (e.assumed[bind.Name] || bind.Lemma), lemma: bind.Lemma, lead: len(bind.Dictionaries)}
+		guard, guarded = e.boundaryGuard(subject, bind.Type, nil)
+		if guarded && bind.Lemma && len(bind.Dictionaries) > 0 {
+			refuse("checked build: lemma %s takes protocol dictionaries, and its claim is tested outside the body, where they are not in scope", bind.Name)
+		}
 	})
 	return guard, guarded
 }
@@ -64,7 +72,8 @@ func (s guardScope) kinds() map[string]types.Type {
 
 // factViolation is the statement that throws when value breaks the pure result facts of
 // inline: the checker's typed test of its predicate, lowered as any expression is.
-func (e *emitter) factViolation(who string, inline types.Inline, value string, scope guardScope) (string, bool) {
+func (e *emitter) factViolation(subject guardSubject, inline types.Inline, value string, scope guardScope) (string, bool) {
+	who := subject.name
 	clause, found := e.inlineTests[checker.SiteOf(inline, scope.kinds())]
 	if !found {
 		return "", false // nothing in the predicate is testable
@@ -85,8 +94,24 @@ func (e *emitter) factViolation(who string, inline types.Inline, value string, s
 		// A bool result states its fact only when true.
 		condition = value + " && " + condition
 	}
+	if subject.lemma {
+		// The claim is about the arguments alone: the result is the unit proof.
+		message := strconv.Quote(who + " claims " + types.PredicateString(clause.Predicate, nil) + "; arguments ")
+		return violation(condition, message, lemmaArguments(scope)), true
+	}
 	message := strconv.Quote(who + " was assumed to return a value with " + types.PredicateString(clause.Predicate, nil) + "; result ")
 	return violation(condition, message, "String("+value+")"), true
+}
+
+// lemmaArguments is the JavaScript that renders the arguments a lemma was called with, as
+// JSON keyed by parameter name.
+func lemmaArguments(scope guardScope) string {
+	names := slices.Sorted(maps.Keys(scope))
+	fields := make([]string, len(names))
+	for i, name := range names {
+		fields[i] = name + ": " + scope[name].js
+	}
+	return "JSON.stringify({ " + strings.Join(fields, ", ") + " })"
 }
 
 // hasTestableFact reports whether t holds an inline refinement a checked build could test.

@@ -1526,7 +1526,26 @@ that the checker knows to hold at a point in the program.
        claim P after the call returns ([checked run](#checked-run)). A failed
        assertion of an accepted lemma, in a run that meets the
        [conditions](#guarantee), is a checker bug. The fuzz tests use this as their
-       oracle.
+       oracle. Built (2026-11-05). The claim is the result fact of the lemma's type, so
+       it takes the path of an `assume`d binding's result fact: the checker types P in
+       `Program.InlineTests`, keyed by the refinement and the parameters it names
+       (`Binding.Lemma` selects the lemma bindings), and the emitter wraps the lemma
+       in the same boundary guard, which lowers the typed test with the ordinary
+       expression lowering (`factViolation`). `Binding.Clause` was not used: it is the
+       test of a `requires` at entry, and P is a fact about the result, which the
+       result-fact table already holds with the parameters in scope. The lemma keeps
+       its body, and every call is covered once because the test is in the lemma's
+       wrapper, where it returns. A failure throws the violation of
+       [checked run](#checked-run) item 2: `RefinementViolation: <lemma> claims <P as
+       written>; arguments {…}`, with the arguments keyed by parameter name. A Proof
+       parameter has no value and is left out of the arguments. As in a result fact, a
+       claim that names a fact with no body is tested on its decidable conjuncts only
+       (`resultFact`). Two shapes stop the build with a named refusal: a lemma
+       emitted as a shared loop, and a lemma that takes protocol dictionaries (the
+       wrapper stands outside the body, where they are not in scope). A default build
+       emits no test. `program/unifier_lemmas_test.go` runs four of the union-find
+       lemmas on a small input under `-checked`; `unifier.quill` has no entry of its
+       own, so the test adds a `main`.
     7. **Erasure.** A production build removes each direct call of a known lemma. It
        keeps the evaluation of each argument that is not a name or a literal, so an
        argument that does not return still stops the run.
