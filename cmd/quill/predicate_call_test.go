@@ -251,8 +251,8 @@ func TestCheckedRunGenericCalleeInRequires(t *testing.T) {
 
 // runEffectUnderNode calls an exported Effect function under the runtime, with the given
 // service map (a JavaScript expression), and reports how the Effect ended: its value as
-// JSON, or the defect it died of. The runtime reports a throw inside a step as the string
-// "panic in a step: <message>".
+// JSON, or the defect it died of, read as "<name>: <message>" from its JsError. The runtime
+// takes a throw inside a step as a Die holding that JsError.
 func runEffectUnderNode(t *testing.T, out, fn, services string, args ...string) (value, defect string) {
 	t.Helper()
 	if _, err := testutil.NodeCommand(nil, "node", "--version").Output(); err != nil {
@@ -270,7 +270,7 @@ const result = { value: null, defect: null };
 if (exit.isSuccess()) [result.value] = exit.value();
 else {
   const [cause] = exit.cause();
-  result.defect = cause.isDefect() ? String(cause.defect()[0]) : "a typed failure";
+  result.defect = cause.isDefect() ? cause.defect()[0].name + ": " + cause.defect()[0].message : "a typed failure";
 }
 console.log(JSON.stringify(result));
 `
@@ -295,7 +295,7 @@ console.log(JSON.stringify(result));
 // RefinementViolation before the body's services are read, and running it with a policy
 // that allows the argument returns the body's value.
 func TestCheckedRunTestsServiceClauseInsideEffect(t *testing.T) {
-	const clause = "panic in a step: measure requires policy.isPublic(path) or policy.owns(user, path); arguments {\"user\":\"u\",\"path\":\"p\"}"
+	const clause = "RefinementViolation: measure requires policy.isPublic(path) or policy.owns(user, path); arguments {\"user\":\"u\",\"path\":\"p\"}"
 	bodyServices := `file: { readFile: () => "abc" }, count: { countChars: (s) => s.length }`
 	for _, name := range []string{"fact-compose-chain", "fact-proof-chain"} {
 		t.Run(name, func(t *testing.T) {
@@ -316,11 +316,11 @@ func TestCheckedRunTestsServiceClauseInsideEffect(t *testing.T) {
 		// never read: the policy here throws a different error if it is.
 		unread := `{ policy: { allows: () => { throw new Error("read past the bound"); } } }`
 		_, defect := runEffectUnderNode(t, out, "measure", unread, "[]")
-		if !strings.HasPrefix(defect, "panic in a step: measure requires 0 < Array.length(xs) and ") {
+		if !strings.HasPrefix(defect, "RefinementViolation: measure requires 0 < Array.length(xs) and ") {
 			t.Errorf("empty: defect %q; want a violation of the bound", defect)
 		}
 		denies := `{ policy: { allows: () => false } }`
-		if _, defect := runEffectUnderNode(t, out, "measure", denies, "[1]"); !strings.HasPrefix(defect, "panic in a step: measure requires ") {
+		if _, defect := runEffectUnderNode(t, out, "measure", denies, "[1]"); !strings.HasPrefix(defect, "RefinementViolation: measure requires ") {
 			t.Errorf("denied: defect %q; want a violation", defect)
 		}
 		allows := `{ policy: { allows: () => true } }`

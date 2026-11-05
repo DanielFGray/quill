@@ -3,7 +3,7 @@ import * as rt from '../js/index.js';
 function renderReasons(cause, renderValue) {
   return cause.reasons().map((r) => {
     if (r.tag === 'Fail') return { kind: 'typed-failure', value: renderValue(r.error) };
-    if (r.tag === 'Die') return { kind: 'defect', payload: String(r.defect) };
+    if (r.tag === 'Die') return { kind: 'defect', payload: rt.DefectText(r.defect) };
     return { kind: 'interruption', by: r.by };
   });
 }
@@ -126,7 +126,7 @@ function summarizeExit(exit) {
     return { kind: 'typed-failure', value: cause.typed()[0] };
   }
   if (cause.isDefect() && !cause.isFailure() && !cause.isInterrupted()) {
-    return { kind: 'defect', value: String(cause.defect()[0]) };
+    return { kind: 'defect', value: rt.DefectText(cause.defect()[0]) };
   }
   if (cause.isInterrupted() && !cause.isFailure() && !cause.isDefect()) {
     return { kind: 'interruption', by: cause.interruptedBy()[0] };

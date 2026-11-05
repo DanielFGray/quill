@@ -92,7 +92,7 @@ func TestRunTestsChecksIntArithmetic(t *testing.T) {
 	if status != 1 {
 		t.Fatalf("status %d, want 1; output:\n%s", status, out.String())
 	}
-	want := "FAIL overflow.quill: int overflow: defect: panic in a step: int + out of range: 9007199254740991 + 1"
+	want := "FAIL overflow.quill: int overflow: defect: Error: int + out of range: 9007199254740991 + 1"
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("output lacks %q; output:\n%s", want, out.String())
 	}

@@ -37,12 +37,19 @@ class Cause {
     if (this.#reasons.length === 0) return 'no cause';
     return this.#reasons.map((r) => {
       if (r.tag === 'Fail') return 'typed failure: ' + r.error;
-      if (r.tag === 'Die') return 'defect: ' + r.defect;
+      if (r.tag === 'Die') return 'defect: ' + DefectText(r.defect);
       // Constructors admit only these three channels, so the remaining reason
       // is interruption; a payload never silently changes its channel.
       return 'interrupted: fiber ' + r.by;
     }).join('; ');
   }
+}
+// DefectText is how a person reads a defect payload: a JsError (a host or step throw)
+// as "<name>: <message>", the form a JavaScript Error prints in, and any other payload
+// as String shows it. design.md#js-error.
+function DefectText(defect) {
+  if (defect !== null && typeof defect === 'object' && defect._tag === 'JsError') return defect.name + ': ' + defect.message;
+  return String(defect);
 }
 // FailCause records the typed error promised by the program; only this channel reaches typed handlers. Effect 4.0.0 packages/effect/src/Cause.ts fail.
 function FailCause(error) { return new Cause(BUILT, [Object.freeze({ tag: 'Fail', error })]); }
@@ -140,6 +147,7 @@ function ExitHasInterrupts(exit) {
 
 export {
   Cause,
+  DefectText,
   ExitHasInterrupts,
   Exit,
   FailCause,

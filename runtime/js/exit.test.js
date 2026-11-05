@@ -75,7 +75,10 @@ test('a step that throws is a defect and not a crash', async () => {
   assert.ok(c.isDefect(), `want a defect for a throw, got ${c}`);
   assert.ok(!c.isFailure(), 'a throw became a typed failure');
   const [payload] = c.defect();
-  assert.equal(payload, 'panic in a step: the index was out of range');
+  assert.equal(payload._tag, 'JsError');
+  assert.equal(payload.name, 'Error');
+  assert.equal(payload.message, 'the index was out of range');
+  assert.equal(String(c), 'defect: Error: the index was out of range');
 });
 
 test('a step that throws something that is not an error is a defect carrying what it threw', async () => {
@@ -84,7 +87,9 @@ test('a step that throws something that is not an error is a defect carrying wha
   })));
   assert.ok(c.isDefect(), `want a defect, got ${c}`);
   const [payload] = c.defect();
-  assert.equal(payload, 'panic in a step: a bare string');
+  assert.equal(payload._tag, 'JsError');
+  assert.equal(payload.message, 'a bare string');
+  assert.equal(payload.original, 'a bare string');
 });
 
 // A description with no program in it is a bug. The Go machine reads the missing
@@ -191,4 +196,13 @@ test('a map of a value is a value and a map of a cause is that cause', async () 
   assert.ok(c.isDefect(), `want the defect to pass through, got ${c}`);
   const [payload] = c.defect();
   assert.equal(payload, 'a bug');
+});
+
+test('a throw that names its error keeps the name on the JsError defect', async () => {
+  const c = cause(assert, await Run(Sync(() => {
+    throw Object.assign(new Error('x requires y'), { name: 'RefinementViolation' });
+  })));
+  const [payload] = c.defect();
+  assert.equal(payload.name, 'RefinementViolation');
+  assert.equal(String(c), 'defect: RefinementViolation: x requires y');
 });

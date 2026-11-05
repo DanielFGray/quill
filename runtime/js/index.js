@@ -28,6 +28,7 @@ export {
   Exit,
   FailCause,
   DieCause,
+  DefectText,
   InterruptCause,
   CombineCause,
   Succeeded,

@@ -558,7 +558,7 @@ function render(spec, log, exit, snapshots) {
       out.value = renderValue(exit.cause()[0].typed()[0]);
       break;
     case 'defect':
-      out.payload = String(exit.cause()[0].defect()[0]);
+      out.payload = rt.DefectText(exit.cause()[0].defect()[0]);
       break;
     case 'interruption':
       out.by = exit.cause()[0].interruptedBy()[0];

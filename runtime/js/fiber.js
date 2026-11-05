@@ -1,5 +1,5 @@
 import { DieCause, InterruptCause, CombineCause, Succeeded, Failed } from './cause.js';
-import { failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram, generatorNextProgram } from './effect.js';
+import { JsError, failureProgram, valueProgram, stepProgram, fromProgram, bind, exitProgram, generatorNextProgram } from './effect.js';
 import { masked } from './mask.js';
 import { awaitFibers } from './fork.js';
 import { NewScope, withScope } from './scope.js';
@@ -381,7 +381,7 @@ class Fiber {
       // or a function that returned a zero Effect.
       return failureProgram(DieCause(NO_PROGRAM));
     } catch (thrown) {
-      return failureProgram(DieCause(`panic in a step: ${messageOf(thrown)}`));
+      return failureProgram(DieCause(JsError(thrown)));
     }
   }
 
@@ -410,22 +410,6 @@ class Fiber {
     this.observers = [];
     for (const observer of observers) observer(exit);
   }
-}
-
-// A thrown value is a program's bug, and a defect carries any value at all. Go
-// recovers whatever was panicked with and prints it with %v, which calls the
-// Error method of an error value. An Error is JavaScript's error value and its
-// message is the part that answers, so that is what is read, and anything else is
-// printed as it stands.
-function messageOf(thrown) {
-  if (
-    thrown !== null
-    && typeof thrown === 'object'
-    && typeof thrown.message === 'string'
-  ) {
-    return thrown.message;
-  }
-  return String(thrown);
 }
 
 export { Run, Scheduler, Fiber };

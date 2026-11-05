@@ -223,18 +223,18 @@ test('direct Quill-shaped concurrency tags are accepted', async () => {
 test('malformed Bounded limit fails instead of hanging', async () => {
   const zero = cause(assert, await Run(ForEach({ _tag: 'Bounded', limit: 0 }, [1], (n) => Succeed(n))));
   assert.equal(zero.isDefect(), true);
-  assert.match(String(zero.defect()[0]), /positive integer limit/);
+  assert.match(zero.defect()[0].message, /positive integer limit/);
   const negative = cause(assert, await Run(ForEach({ _tag: 'Bounded', limit: -2 }, [1], (n) => Succeed(n))));
-  assert.match(String(negative.defect()[0]), /positive integer limit/);
+  assert.match(negative.defect()[0].message, /positive integer limit/);
   assert.throws(() => Bounded(0), { name: 'RangeError', message: /positive integer limit/ });
 });
 
 test('unknown concurrency tag fails instead of becoming sequential', async () => {
   const legacy = cause(assert, await Run(ForEach({ _tag: 'sequential' }, [1], (n) => Succeed(n))));
   assert.equal(legacy.isDefect(), true);
-  assert.match(String(legacy.defect()[0]), /unknown concurrency policy/);
+  assert.match(legacy.defect()[0].message, /unknown concurrency policy/);
   const wrongField = cause(assert, await Run(ForEach({ tag: 'Sequential' }, [1], (n) => Succeed(n))));
-  assert.match(String(wrongField.defect()[0]), /unknown concurrency policy/);
+  assert.match(wrongField.defect()[0].message, /unknown concurrency policy/);
 });
 
 test('race starts both sides and cancels a queued loser during startup', async () => {

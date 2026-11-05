@@ -776,14 +776,14 @@
     },
     {
       "name": "a step that throws is a defect",
-      "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The message is the one the machine wrote.",
+      "why": "A bug in the program is a defect and is a cause like any other, so it travels the failure path and does not skip an open scope. The defect is a JsError built from the thrown value, the same value a host throw becomes, and it prints as name: message.",
       "program": {
         "tag": "step",
         "throw": "the index was out of range"
       },
       "expected": {
         "kind": "defect",
-        "message": "panic in a step: the index was out of range"
+        "message": "Error: the index was out of range"
       }
     },
     {
@@ -2269,7 +2269,7 @@
           },
           {
             "kind": "defect",
-            "payload": "panic in a step: cleanup"
+            "payload": "Error: cleanup"
           }
         ]
       }
@@ -3136,7 +3136,7 @@
           },
           {
             "kind": "defect",
-            "payload": "panic in a step: second failed"
+            "payload": "Error: second failed"
           },
           {
             "kind": "typed-failure",
@@ -5667,7 +5667,7 @@
       },
       "expected": {
         "kind": "defect",
-        "message": "[object Object]"
+        "message": "NetworkError: offline"
       }
     },
     {
@@ -5763,7 +5763,7 @@
       },
       "expected": {
         "kind": "defect",
-        "message": "[object Object]"
+        "message": "RangeError: bad host call"
       }
     },
     {
@@ -6286,7 +6286,7 @@
       },
       "expected": {
         "kind": "defect",
-        "message": "[object Object]"
+        "message": "RangeError: bad host call"
       }
     },
     {
@@ -6337,7 +6337,7 @@
       },
       "expected": {
         "kind": "defect",
-        "message": "[object Object]"
+        "message": "NetworkError: offline"
       }
     },
     {

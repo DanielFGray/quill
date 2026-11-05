@@ -3264,7 +3264,10 @@ the conversion.
    core's JsError carries the name, the message, the stack and the original value.
    `trySync` and `tryPromise` make a throw or a rejection a typed failure, with
    JsError in E. `sync` and `promise` make it a defect, with E `never`. Host services
-   follow the same rule. Sources: Effect 4's
+   follow the same rule. A throw anywhere else in a runtime step is also a defect holding
+   a JsError built from the thrown value, so one throw has one representation. A JsError
+   defect prints as `<name>: <message>` (`DefectText` in the runtime's cause module).
+   Sources: Effect 4's
    [`tryPromise`](https://effect.website/docs/v4/getting-started/creating-effects), and [wasm-bindgen's `catch`](https://wasm-bindgen.github.io/wasm-bindgen/reference/attributes/on-js-imports/catch.html).
 5. <a id="sync-or-async"></a>**Sync or async is written, not tested.** `sync` and
    `trySync` run a thunk that answers at once. `promise` and `tryPromise` run a thunk
