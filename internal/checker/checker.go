@@ -621,6 +621,10 @@ type Checker struct {
 	// discharged once every body is inferred (dischargeDemands), because purity of
 	// a call depends on its solved type, and a type can depend on any binding.
 	demands []deferredDemand
+	// unfoldBodies indexes the functions of the module by name, and unfoldNote is what the
+	// last unfolding run left for a proof that failed (unfold.go).
+	unfoldBodies map[string]unfoldDeclaration
+	unfoldNote   string
 	// totality is the state the lemma totality check keeps (totality.go).
 	totality     totalityState
 	branchFacts  []branchFact
@@ -1688,12 +1692,12 @@ func (c *Checker) differingParameter(aliasName string, factAtom, demand syntax.E
 	return "argument"
 }
 
-// entails reports whether demand follows from the facts in hand by implication
+// entailsPlain reports whether demand follows from the facts in hand by implication
 // (design.md#implication): the same atom compared by binding identity, an alias name compared
 // before its expansion and expanded after, `A and B` gives A, and A gives
 // `A or B`. The decider decides the propositional part over syntax atoms; alias
 // expansion is the checker's.
-func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
+func (c *Checker) entailsPlain(demand syntax.Expr, facts []syntax.Expr) bool {
 	demand = c.constructorTerms(demand)
 	convertedFacts := make([]syntax.Expr, len(facts))
 	for i, fact := range facts {
@@ -4937,8 +4941,9 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 		if tail == nil {
 			tail = name
 		}
+		c.unfoldNote = ""
 		if !c.inlineFactKnownAt(proof, local, tail) {
-			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.ownerNote(proof.Predicate), nil, nil)
+			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.ownerNote(proof.Predicate)+c.takeUnfoldNote(), nil, nil)
 		}
 		return &Literal{ExprInfo: info(proof), Value: ""}
 	}

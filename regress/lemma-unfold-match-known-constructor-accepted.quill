@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: lemma-unfold-match-known-constructor-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 1. A match arm is taken when the scrutinee is a known constructor: a literal Box, or a parameter that a requires equates with Dot.
+
+type Shape = Dot | Box { size: int }
+
+area : (s: Shape) -> int
+area = s -> match s { Dot -> 0, Box { size } -> size }
+
+literalBox : (k: int) -> Proof<area(Box { size: k }) == k>
+literalBox = k -> proof
+
+knownDot : (s: Shape) -> Proof<area(s) == 0>
+  requires s == Dot
+knownDot = s -> proof

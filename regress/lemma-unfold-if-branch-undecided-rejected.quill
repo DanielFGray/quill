@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-if-branch-undecided-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: cannot unfold f(n): a condition is not decided here
+-- note: design.md#lemmas item 1. Nothing decides n > 0, so neither branch is taken and f(n) stays an atom. The diagnostic says which call stayed folded.
+
+f : (n: int) -> int
+f = n -> if n > 0 then 1 else 0
+
+undecided : (n: int) -> Proof<f(n) == 1>
+undecided = n -> proof

@@ -1073,6 +1073,7 @@ type cterm struct {
 	value   string
 	op      syntax.Kind
 	field   string
+	fields  []string // a construction's field names, in the order of args
 	args    []int
 	expr    syntax.Expr
 }
@@ -1153,8 +1154,10 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 		}
 		args := make([]int, len(n.Fields))
 		key := "K" + name.Text
+		names := make([]string, len(n.Fields))
 		var fieldNames strings.Builder
 		for i, field := range n.Fields {
+			names[i] = field.Name
 			args[i] = c.index(field.Value)
 			key += "#" + field.Name + "=" + strconv.Itoa(args[i])
 			fieldNames.WriteString(strconv.Quote(field.Name))
@@ -1163,7 +1166,7 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 			return i
 		}
 		termArgs := append([]int(nil), args...)
-		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: name.Text, field: fieldNames.String(), args: termArgs, expr: x})
+		i := c.newTerm(cterm{kind: ctConstruct, key: key, text: name.Text, field: fieldNames.String(), fields: names, args: termArgs, expr: x})
 		c.byKey[key] = i
 		return i
 	case *syntax.RecordExpr:
@@ -1488,6 +1491,35 @@ func (c *congruence) injectConstructs() bool {
 		for k := range t.args {
 			if c.noFloat(c.terms[t.args[k]].expr) && c.noFloat(c.terms[other.args[k]].expr) && c.union(t.args[k], other.args[k]) {
 				merged = true
+			}
+		}
+	}
+	if c.projectConstructs() {
+		merged = true
+	}
+	return merged
+}
+
+// projectConstructs applies projection: a selection `v.f`, where v is in one class with a
+// construction that has the field f, equals that field's value. It merges only a field
+// the checker's types show holds no float, as injectivity does. It reports whether it
+// merged anything.
+func (c *congruence) projectConstructs() bool {
+	merged := false
+	for i, t := range c.terms {
+		if t.kind != ctSelect {
+			continue
+		}
+		root := c.find(t.args[0])
+		for _, j := range c.constructs {
+			construct := c.terms[j]
+			if construct.fields == nil || c.find(j) != root {
+				continue
+			}
+			for k, name := range construct.fields {
+				if name == t.field && c.noFloat(c.terms[construct.args[k]].expr) && c.union(i, construct.args[k]) {
+					merged = true
+				}
 			}
 		}
 	}

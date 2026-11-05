@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-function-value-opaque-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: this proof must establish h(x) == h(x) + 1
+-- note: design.md#lemmas item 5. apply calls its parameter f, so apply(h, x) is not h(x): the totality check does not follow function values, and an equation that linked them would prove h(x) == h(x) + 1 for the helper that recurses through apply.
+
+apply : (f: int -> int, x: int) -> int
+apply = (f, x) -> f(x)
+
+let rec h : (x: int) -> int = x -> apply(h, x) + 1
+
+contradiction : (x: int) -> Proof<h(x) == h(x) + 1>
+contradiction = x -> proof

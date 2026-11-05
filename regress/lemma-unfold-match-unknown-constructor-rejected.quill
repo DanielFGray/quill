@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-match-unknown-constructor-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: cannot unfold area(s): a match scrutinee is not a known constructor
+-- note: design.md#lemmas item 1. Nothing says which constructor s is, so no arm is taken and area(s) stays an atom.
+
+type Shape = Dot | Box { size: int }
+
+area : (s: Shape) -> int
+area = s -> match s { Dot -> 0, Box { size } -> size }
+
+unknownShape : (s: Shape) -> Proof<area(s) == 0>
+unknownShape = s -> proof

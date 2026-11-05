@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-offset-chain-overflow-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: this proof must establish shift(y) == y + 1
+-- note: design.md#refinement-decider. The unfolded body is the chain (y + (2^53 - 1) + 2) - (2^53 - 1), whose partial sum leaves the int range. The decider keeps the whole term, so shift(y) is not read as y + 1.
+
+shift : (y: int) -> int
+shift = y -> ((y + 9007199254740991) + 2) - 9007199254740991
+
+chain : (y: int) -> Proof<shift(y) == y + 1>
+chain = y -> proof

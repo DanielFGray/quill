@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-round-cap-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: unfolding stopped at its cap of 4 rounds
+-- note: design.md#lemmas item 1. count(4) needs five unfolding rounds (count(4) to count(0)), one more than the cap of four, so the proof fails and the diagnostic names the cap.
+
+let rec count : (n: int) -> int = n -> if n <= 0 then 0 else 1 + count(n - 1)
+
+withinCap : Proof<count(3) == 3>
+withinCap = proof
+
+pastCap : Proof<count(4) == 4>
+pastCap = proof

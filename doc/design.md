@@ -1433,7 +1433,9 @@ that the checker knows to hold at a point in the program.
     properties of the Quill unifier.
 
     **Status.** Decided on 2026-11-03, and built in the slices below. Until slice 5,
-    lemma calls stay in the emitted code. The design was deliberated with two council
+    lemma calls stay in the emitted code. Slice 3, unfolding (items 1 to 3), is built
+    (2026-11-05, `internal/checker/unfold.go`); `program/compiler/types/lemmas/unifier.quill`
+    checks with no diagnostics and is in the gate (`program/unifier_lemmas_test.go`). The design was deliberated with two council
     members, and `tasks show ts-e332f4` records the rulings. An earlier version was
     built and removed on 2026-10-12, because no program used it. `git log
     doc/design.md` has that removal.
@@ -1449,6 +1451,24 @@ that the checker knows to hold at a point in the program.
        Logical Evaluation in Liquid Haskell ([Vazou et al., POPL
        2018](https://arxiv.org/abs/1711.03842)). Ordinary functions do not pay this
        cost.
+
+       The checker tries unfolding only when the decider has not proved the fact, and
+       only in a lemma: the lemma's proof tail and the `requires` of each call in its body.
+       The unfolder states `call == value` as a fact for the decider and decides nothing
+       itself: each `if` condition is put to the decider as a fact to prove or refute, and each `match`
+       scrutinee is put to it as `scrutinee == C { f: scrutinee.f }` for each constructor `C`
+       of its type; the arm is taken only when exactly one is given. So
+       congruence and [constructor equality](#lemmas) (item 4) apply to the new terms
+       unchanged. Calls that decide a branch unfold inside the same round, so a round is
+       one reading of every call the goal and the facts mention; a step is one call
+       unfolded, which means its `requires` held and its body was evaluated. A cap counts as reached only when the proof then fails, and the diagnostic
+       names it. A call that stays folded is an atom: a function value, a record field, a
+       foreign, imported (only a function of the same module unfolds), core, protocol or
+       lemma callee, a call whose `requires` is not known, and a call under a branch the
+       facts do not decide. The diagnostic of a failed proof lists the last two as
+       `cannot unfold f(x): why`. A body that calls one of its own variables, as `apply`
+       calls `f`, is not unfolded at all ([item 5](#lemmas)). A value read while an operand
+       is assumed (item 3) is stated as the implication `not assumption or call == value`.
     2. **A call unfolds only when its `requires` holds.** The callee's `requires` must
        be known for the arguments. A predicate can name a call that the program could
        not make, and its body says nothing about that call. Partial operations already
@@ -1470,6 +1490,9 @@ that the checker knows to hold at a point in the program.
        values. Distinctness holds for any two constructors, and a plain record follows
        the same field rule. Two constructors in one class make the facts false, so they
        prove any goal.
+       A selection `v.f` of a value in one class with a construction that has the field `f`
+       equals that field's value (`projectConstructs`), for a field the types show holds no
+       float. Unfolding uses this to read the fields of a scrutinee it has decided.
     5. **Totality.** A lemma, and every function it unfolds or calls (helpers,
        imported functions, calls in predicates), must be pure and must terminate.
        Pure means it calls no service, check or foreign function. Exhaustive matches
@@ -1497,7 +1520,8 @@ that the checker knows to hold at a point in the program.
        A non-lemma function that recurses only through a function value, as in
        `h = (x) -> Array.head(Array.map([x], h))`, is not checked for termination. This
        is sound only while unfolding keeps a call through a function value opaque, so no
-       equation links `Array.map([x], h)` to `h(x)`; slice 3 must keep that.
+       equation links `Array.map([x], h)` to `h(x)`; unfolding keeps that by refusing a body
+       that calls one of its own variables.
     6. **Checked run.** `quill build -checked` keeps each lemma call and asserts its
        claim P after the call returns ([checked run](#checked-run)). A failed
        assertion of an accepted lemma, in a run that meets the

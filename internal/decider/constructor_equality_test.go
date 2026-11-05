@@ -164,3 +164,39 @@ func TestInjectivityCanContradict(t *testing.T) {
 		t.Error("an equation with no field rule must not prove an unrelated goal")
 	}
 }
+
+// A selection of a value that equals a construction is the construction's field, when the
+// field holds no float. Another field, or a float field, gives nothing.
+func TestProjectionOfAKnownConstruction(t *testing.T) {
+	if !entailsBound(t, "n.f == x", "n == C { f: x, g: y }") {
+		t.Error("n == C {f: x, g: y} must give n.f == x")
+	}
+	if !entailsBound(t, "n.g == y", "n == C { f: x, g: y }") {
+		t.Error("n == C {f: x, g: y} must give n.g == y")
+	}
+	if entailsBound(t, "n.f == y", "n == C { f: x, g: y }") {
+		t.Error("n.f is x, not y")
+	}
+	// The guard reads the construction's field, so it shows through a consequence of the
+	// merge: congruence gives h(n.f) == h(x) for a pure, float-free h only when n.f and x
+	// are one term.
+	project := func(floatFree ...string) bool {
+		named := namesTyping(floatFree...)
+		typing := Typing{
+			Pure:    func(*syntax.Call) bool { return true },
+			IsInt:   func(syntax.Expr) bool { return false },
+			NoFloat: func(x syntax.Expr) bool { _, isCall := x.(*syntax.Call); return isCall || named.NoFloat(x) },
+		}
+		bindings := Bindings{}
+		goal, fact := val(t, "h(n.f) == h(x)"), val(t, "n == C { f: x, g: y }")
+		bindNames(t, bindings, 1, "n", goal)
+		bindNames(t, bindings, 1, "n", fact)
+		return Entails(goal, []syntax.Expr{fact}, bindings, typing)
+	}
+	if !project("n", "x", "y") {
+		t.Error("with x float-free, n == C {f: x, g: y} must give h(n.f) == h(x)")
+	}
+	if project("n", "y") {
+		t.Error("x holds a float, so n.f must not merge with x")
+	}
+}

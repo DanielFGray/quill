@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-unfold-match-decider-constructor-unknown-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: this proof must establish area(s) == 0
+-- note: design.md#lemmas item 1. The twin of the accepted case: t is unknown, so no constructor of Shape is given for s and the match stays folded.
+
+type Shape = Dot | Box { size: int }
+
+area : (s: Shape) -> int
+area = s -> match s { Dot -> 0, Box { size } -> size }
+
+sameUnknown : (s: Shape, t: Shape) -> Proof<area(s) == 0>
+  requires s == t
+sameUnknown = (s, t) -> proof

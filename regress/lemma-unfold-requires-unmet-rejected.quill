@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-unfold-requires-unmet-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: cannot unfold safe(n): its requires n > 0 is not known here
+-- note: design.md#lemmas item 2. safe has the requires n > 0. Where the left operand of or does not give it, safe(n) is not unfolded and stays folded.
+
+safe : (n: int) -> int
+  requires n > 0
+safe = n -> n
+
+leftOperand : (n: int) -> Proof<safe(n) == n or n > 0>
+leftOperand = n -> proof

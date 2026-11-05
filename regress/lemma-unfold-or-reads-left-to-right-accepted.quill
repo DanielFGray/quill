@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-or-reads-left-to-right-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 3. In the right operand of or, the denial of the left operand is a fact: not (n <= 0) gives safe's requires n > 0, so safe(n) unfolds. In the right operand of and, the left operand is the fact.
+
+safe : (n: int) -> int
+  requires n > 0
+safe = n -> n
+
+rightOfOr : (n: int) -> Proof<n <= 0 or safe(n) == n>
+rightOfOr = n -> proof
+
+rightOfAnd : (n: int) -> Proof<n <= 0 or (0 < n and safe(n) == n)>
+rightOfAnd = n -> proof

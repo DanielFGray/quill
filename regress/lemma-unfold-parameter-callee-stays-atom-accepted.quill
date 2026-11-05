@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-unfold-parameter-callee-stays-atom-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 1. g and r.holds are not unfoldable, so they stay atoms and congruence proves g(a) == g(b) and r.holds(a) == r.holds(b); the unfoldable inc2 in the same goal needs the unfolding run to start, and it must not reject the goal for the atoms it cannot unfold.
+
+
+
+inc2 : (n: int) -> int
+inc2 = n -> n + 1
+
+parameterAtom : (g: int -> int, a: int, b: int) -> Proof<g(a) == g(b) and inc2(a) == b + 1>
+  requires a == b
+parameterAtom = (g, a, b) -> proof
+
+fieldAtom : (r: { holds: int -> int }, a: int, b: int) -> Proof<r.holds(a) == r.holds(b) and inc2(a) == b + 1>
+  requires a == b
+fieldAtom = (r, a, b) -> proof

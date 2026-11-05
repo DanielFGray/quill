@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-unfold-if-branch-decided-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 1. A lemma unfolds f(n) and takes the then-branch, because the decider proves the condition n > 0 from the requires; the else-branch is never read.
+
+f : (n: int) -> int
+f = n -> if n > 0 then 1 else 0
+
+taken : (n: int) -> Proof<f(n) == 1>
+  requires n > 0
+taken = n -> proof
+
+other : (n: int) -> Proof<f(n) == 0>
+  requires n <= 0
+other = n -> proof

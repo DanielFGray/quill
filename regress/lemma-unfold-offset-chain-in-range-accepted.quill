@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-unfold-offset-chain-in-range-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#refinement-decider. The unfolded body y + 1 - 1 keeps every partial sum inside the int range, so the decider reads it as y.
+
+roundTrip : (n: int) -> int
+roundTrip = n -> n + 1 - 1
+
+backToStart : (n: int) -> Proof<roundTrip(n) == n>
+backToStart = n -> proof

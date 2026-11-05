@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: lemma-unfold-match-decider-constructor-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas item 1. A match scrutinee's constructor is decided by the decider, not by a direct equation: s == t and t == Dot give s == Dot by congruence.
+
+type Shape = Dot | Box { size: int }
+
+area : (s: Shape) -> int
+area = s -> match s { Dot -> 0, Box { size } -> size }
+
+sameDot : (s: Shape, t: Shape) -> Proof<area(s) == 0>
+  requires s == t and t == Dot
+sameDot = (s, t) -> proof
+
+sameBox : (s: Shape, t: Shape, k: int) -> Proof<area(s) == k>
+  requires s == t and t == Box { size: k }
+sameBox = (s, t, k) -> proof
