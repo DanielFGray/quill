@@ -1422,7 +1422,7 @@ that the checker knows to hold at a point in the program.
 
     Outside a [lemma](#lemmas), the checker never reads a function's body to prove a
     fact about a call to it.
-14. <a id="lemmas"></a>**Lemmas.** A lemma is a top-level function whose result is
+14. <a id="lemmas"></a>**Lemmas.** A lemma is a top-level function, with one parameter list, whose result is
     `Proof<P>`. Its parameters stand for "every value", so the logic needs no
     quantifier. Its `requires` is the hypothesis, `match` and `if` are its case splits,
     and a recursive call on a smaller argument is its induction step:
@@ -1432,8 +1432,13 @@ that the checker knows to hold at a point in the program.
     `program/compiler/types/lemmas/unifier.quill`, which states the union-find
     properties of the Quill unifier.
 
-    **Status.** Decided on 2026-11-03, and built in the slices below. Until slice 5,
-    lemma calls stay in the emitted code. Slice 3, unfolding (items 1 to 3), is built
+    A top-level binding whose type is `Proof<P>` itself, such as `withinCap :
+    Proof<count(3) == 3>`, is a proof constant, not a lemma. It has no parameters to
+    stand for every value, so it needs no totality check, and a program passes it as a
+    proof argument, which the rule against using a lemma as a value would forbid. The
+    checker unfolds while it proves P, as item 1 does for a lemma.
+
+    **Status.** Decided on 2026-11-03, and all slices are built. Slice 3, unfolding (items 1 to 3), is built
     (2026-11-05, `internal/checker/unfold.go`); `program/compiler/types/lemmas/unifier.quill`
     checks with no diagnostics and is in the gate (`program/unifier_lemmas_test.go`). The design was deliberated with two council
     members, and `tasks show ts-e332f4` records the rulings. An earlier version was
@@ -1548,7 +1553,22 @@ that the checker knows to hold at a point in the program.
        own, so the test adds a `main`.
     7. **Erasure.** A production build removes each direct call of a known lemma. It
        keeps the evaluation of each argument that is not a name or a literal, so an
-       argument that does not return still stops the run.
+       argument that does not return still stops the run. Built (2026-11-05). The emitter
+       erases a call (`isLemmaCall`) when its callee is a name whose declaration the checker
+       recorded in `Program.Lemmas`. `Program.Lemmas` holds what `isLemma`
+       accepts, that is, the lemmas this module names and the imported ones; it is the one
+       definition of a lemma, so a binding whose value is not a lambda is never erased, and a
+       foreign member or a local has no entry. A default
+       build lowers such a call to the proof value `null`, or to `(arg1, …, null)` when an
+       argument is neither a name nor a literal; a `-checked` build keeps the call
+       (item 6). A call through a local or parameter of function type stays. The checker
+       rejects a lemma used as a value in every expression the program owns, main,
+       implementation methods and test bodies included (`auditLemmaReferences`, over
+       `expressionRoots`), so a call is the only way a lemma is referenced. A `pub` lemma
+       stays in the module. The emitter has no dead-code pass, so an unreferenced lemma
+       stays in the emitted module; a bundler's tree shaking drops it
+       (`TestBundleDropsUnusedBindingsEmitterHelpersAndRuntimePrimitives` shows it for
+       unreferenced bindings).
 
     **Slices, in order:** totality (5), constructor equality (4), unfolding (1–3),
     with `unifier.quill` in the gate, checked-run assertion (6), erasure (7). Done

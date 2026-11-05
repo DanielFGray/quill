@@ -351,6 +351,10 @@ type Program struct {
 	Bindings        []Binding
 	Implementations []CheckedImplementation
 	Main            *Binding
+	// Lemmas holds the declaration of every top-level lemma the program names, this module's
+	// and imported (design.md#lemmas): what isLemma accepts, keyed by Name.Declaration. A
+	// production build erases a direct call whose callee is in it (item 7).
+	Lemmas map[DeclarationID]bool
 	// Tests are the file's test declarations, in source order. They bind no name,
 	// so no binding refers to them, and Order does not hold them.
 	Tests []Test
@@ -3469,6 +3473,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.resolveTypes(program.Tests[i].Value, c.u.Resolver())
 		c.elaborateDictionaries(program.Tests[i].Value, nil)
 	}
+	c.auditLemmaReferences(program)
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}

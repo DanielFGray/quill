@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -116,6 +117,17 @@ main =
 // (design.md#lemmas item 6), so a claim that fails at run time fails the run. The program
 // has no entry of its own: the main is the test's.
 func TestUnifierLemmasHoldInACheckedRun(t *testing.T) {
+	runUnifierLemmas(t, true)
+}
+
+// TestUnifierLemmasAreErasedInADefaultRun builds the same program without -checked: the
+// emitted code calls no lemma, and the run prints the same result (design.md#lemmas item 7).
+func TestUnifierLemmasAreErasedInADefaultRun(t *testing.T) {
+	runUnifierLemmas(t, false)
+}
+
+func runUnifierLemmas(t *testing.T, checked bool) {
+	t.Helper()
 	source := unifierLemmasSource(t) + unifierLemmaRun
 	file, parseErrors := syntax.Parse("unifier-lemmas.quill", source)
 	if len(parseErrors) != 0 {
@@ -129,12 +141,20 @@ func TestUnifierLemmasHoldInACheckedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := emit.EmitModule(program, runtime, emit.Origin{Name: "unifier-lemmas.quill", Source: source}, emit.Options{Checked: true})
+	module := emit.EmitModule(program, runtime, emit.Origin{Name: "unifier-lemmas.quill", Source: source}, emit.Options{Checked: checked})
 	if len(module.Refused) != 0 {
-		t.Fatalf("a checked build refused: %v", module.Refused)
+		t.Fatalf("a build refused: %v", module.Refused)
 	}
-	if !strings.Contains(module.JS, "keepsOldLink claims") {
-		t.Fatal("the checked build does not test keepsOldLink's claim")
+	called := regexp.MustCompile(`keepsOldLink\(links, 1, 2, 3\)`).MatchString(module.JS)
+	if checked {
+		if !strings.Contains(module.JS, "keepsOldLink claims") {
+			t.Fatal("the checked build does not test keepsOldLink's claim")
+		}
+		if !called {
+			t.Fatal("the checked build erased the call of keepsOldLink")
+		}
+	} else if called {
+		t.Fatal("the default build calls keepsOldLink")
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(module.JS), 0o600); err != nil {

@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: lemma-impl-method-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `small` is used as a value
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 7. The reference audit reads every expression the program owns, implementation methods included: a lemma passed on from a method would be called where erasure cannot see it.
+small : (n: int) -> Proof<n + 0 == n>
+small = n -> proof
+
+keep : ((n: int) -> Proof<n + 0 == n>) -> int
+keep = f -> 1
+
+protocol Sized<a> {
+  size: a -> int
+}
+
+implement Sized<string> {
+  size = s -> keep(small)
+}
+
+main = ok(())

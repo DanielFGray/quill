@@ -146,7 +146,6 @@ func (c *Checker) auditTotality(program *Program) {
 			spans[d.Name] = d.Span
 		}
 	}
-	c.auditLemmaReferences(program)
 	reached := map[functionRef]bool{}
 	for _, lemma := range lemmas {
 		c.checkLemmaTotality(lemma, spans[lemma], reached)
@@ -217,21 +216,23 @@ func (c *Checker) ownerOf(module string) *Checker {
 	return c.totality.registry[module]
 }
 
-// lemmaPredicate returns the predicate P of a binding whose result, after every arrow,
-// is Proof<P>.
+// lemmaPredicate returns the predicate P of a binding that is a lemma: a lambda whose type is a
+// function with one parameter list whose result is Proof<P> (design.md#lemmas). A function
+// that returns a function is not one, even when the last result is a Proof.
 func (c *Checker) lemmaPredicate(binding Binding) (types.PredicateExpr, bool) {
 	if _, isFunction := binding.Value.(*Lambda); !isFunction {
 		return nil, false
 	}
-	t := c.u.Resolve(binding.Type)
-	for {
-		function, ok := t.(types.Func)
-		if !ok {
-			break
-		}
-		t = c.u.Resolve(function.Result())
+	return c.functionProofPredicate(binding.Type)
+}
+
+// functionProofPredicate returns the predicate P when t is a function type whose result is Proof<P>.
+func (c *Checker) functionProofPredicate(t types.Type) (types.PredicateExpr, bool) {
+	function, ok := c.u.Resolve(t).(types.Func)
+	if !ok {
+		return nil, false
 	}
-	inline, ok := t.(types.Inline)
+	inline, ok := c.u.Resolve(function.Result()).(types.Inline)
 	if !ok || !types.Equal(inline.Base, types.Unit) {
 		return nil, false
 	}
@@ -776,25 +777,24 @@ func (e descentEnv) with(name string, facts nameFacts) descentEnv {
 }
 
 // auditLemmaReferences rejects every reference to a top-level lemma that is not the callee
-// of a direct call. A lemma passed on, bound or returned would be called where the totality
-// check and the erasure of lemma calls cannot see it.
+// of a direct call, in every expression the program owns (expressionRoots). A lemma passed on,
+// bound or returned would be called where the totality check and the erasure of lemma calls
+// cannot see it.
 func (c *Checker) auditLemmaReferences(program *Program) {
-	for _, binding := range program.Bindings {
-		if binding.Value == nil {
-			continue
+	walkChecked(program, func(x, parent Expr) {
+		name, ok := x.(*Name)
+		if !ok || !c.isLemma(name.Declaration) {
+			return
 		}
-		callees := map[Expr]bool{}
-		walkDescent(binding.Value, nil, func(x Expr, _ descentEnv) {
-			switch n := x.(type) {
-			case *Call:
-				callees[n.Function] = true
-			case *Name:
-				if !callees[n] && c.isLemma(n.Declaration) {
-					c.report(n.Span, n.Text, "lemma `"+n.Text+"` is used as a value in `"+binding.Name+"`; lemmas are called directly, never passed, bound or returned", nil, nil)
-				}
-			}
-		})
-	}
+		if program.Lemmas == nil {
+			program.Lemmas = map[DeclarationID]bool{}
+		}
+		program.Lemmas[name.Declaration] = true
+		if call, isCall := parent.(*Call); isCall && call.Function == x {
+			return
+		}
+		c.report(name.Span, name.Text, "lemma `"+name.Text+"` is used as a value; lemmas are called directly, never passed, bound or returned", nil, nil)
+	})
 }
 
 // isLemma reports whether a declaration is a top-level lemma.

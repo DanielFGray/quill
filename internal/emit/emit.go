@@ -89,6 +89,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	}
 	e.stacksafe = stacksafeNames(program, renamedTop)
 	e.importedMarked = program.ImportedMarked
+	e.lemmas = program.Lemmas
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap(), Refused: e.refused}
@@ -184,6 +185,8 @@ type emitter struct {
 	// bindings whose interface carries the mark.
 	stacksafe      map[string]bool
 	importedMarked map[string]bool
+	// lemmas is checker.Program.Lemmas: the declarations a default build erases calls of.
+	lemmas map[checker.DeclarationID]bool
 	// deepFrame is set while a marked function's own frame is lowered; its calls to
 	// marked functions are tokens (see stacksafe.go). generatorCopy holds the copy
 	// markedFunction wrote, for binding to place after the plain form's line.
@@ -2119,11 +2122,40 @@ func (e *emitter) lambdaWithPrefix(n *checker.Lambda, prefix []string) string {
 	return out
 }
 
-// call emits one direct call with every checked argument.
+// isLemmaCall reports whether n calls a lemma: its callee is a name whose declaration the
+// checker recorded in Program.Lemmas, the one definition of a lemma (design.md#lemmas). A local
+// or parameter has no declaration, and a foreign member or an intrinsic is never recorded.
+func (e *emitter) isLemmaCall(n *checker.Call) bool {
+	name, ok := n.Function.(*checker.Name)
+	return ok && e.lemmas[name.Declaration]
+}
+
+// erasedLemmaCall lowers a direct call of a lemma in a default build to the proof value
+// (design.md#lemmas item 7). An argument that is not a name or a literal is still evaluated, in
+// source order, because it may not return.
+func (e *emitter) erasedLemmaCall(args []checker.Expr, stmts *[]string) (string, int) {
+	var effects []string
+	for _, arg := range args {
+		switch arg.(type) {
+		case *checker.Name, *checker.Literal:
+			continue
+		}
+		text, _ := e.jsLowered(arg, stmts)
+		effects = append(effects, text)
+	}
+	if len(effects) == 0 {
+		return "null", precPostfix
+	}
+	return "(" + strings.Join(append(effects, "null"), ", ") + ")", precPostfix
+}
+
 // call emits a call. Every form it writes is postfix except a partial application
 // of a foreign member, which is an arrow (foreignUse reports that).
 func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 	head, args := n.Function, n.Arguments
+	if !e.checked && e.isLemmaCall(n) {
+		return e.erasedLemmaCall(args, stmts)
+	}
 	if name, ok := head.(*checker.Name); ok {
 		if len(e.stack) > 0 {
 			loop := &e.stack[len(e.stack)-1]

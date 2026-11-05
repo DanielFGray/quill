@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-main-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `small` is used as a value
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 7. The reference audit reads main like any binding: a lemma passed on from main would be called where erasure cannot see it.
+small : (n: int) -> Proof<n + 0 == n>
+small = n -> proof
+keep : ((n: int) -> Proof<n + 0 == n>) -> int
+keep = f -> 1
+main = ok(keep(small))

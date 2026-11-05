@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: lemma-test-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lemma `small` is used as a value
+-- feature: lemmas
+-- role: must-reject
+-- note: design.md#lemmas item 7. The reference audit reads every expression the program owns, test bodies included: a lemma passed on from a test would be called where erasure cannot see it.
+small : (n: int) -> Proof<n + 0 == n>
+small = n -> proof
+
+keep : ((n: int) -> Proof<n + 0 == n>) -> int
+keep = f -> 1
+
+test "a lemma passed from a test" = expect(keep(small) == 1)
+
+main = ok(())

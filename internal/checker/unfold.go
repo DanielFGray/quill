@@ -48,24 +48,19 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 	return c.unfoldEntails(demand, facts)
 }
 
-// inLemma reports whether the binding being checked is a lemma: its result, after every
-// arrow, is a Proof.
+// inLemma reports whether the binding being checked proves a statement, which is where unfolding
+// runs: a lemma (a function with one parameter list whose result is a Proof), or a binding that
+// is itself a Proof, such as `p : Proof<count(3) == 3>`.
 func (c *Checker) inLemma() bool {
 	declared, ok := c.env[c.currentBindingName]
-	return ok && c.isProofType(declared)
-}
-
-func (c *Checker) isProofType(t types.Type) bool {
-	for {
-		t = c.u.Resolve(t)
-		function, ok := t.(types.Func)
-		if !ok {
-			break
-		}
-		t = function.Result()
+	if !ok {
+		return false
 	}
-	inline, ok := t.(types.Inline)
-	return ok && types.Equal(inline.Base, types.Unit)
+	if _, isLemma := c.functionProofPredicate(declared); isLemma {
+		return true
+	}
+	inline, isInline := c.u.Resolve(declared).(types.Inline)
+	return isInline && types.Equal(inline.Base, types.Unit)
 }
 
 // takeUnfoldNote returns and clears the sentence a failed proof adds to its diagnostic: the cap the last
@@ -128,7 +123,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 	if !typed || c.open[name.Text] {
 		return unfoldable{}, "its type is not final here"
 	}
-	if c.isProofType(declared) {
+	if _, isLemma := c.functionProofPredicate(declared); isLemma {
 		return unfoldable{}, "it is a lemma"
 	}
 	if !c.pureType(declared) {
