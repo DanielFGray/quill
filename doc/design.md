@@ -21,12 +21,12 @@ An entry holds three things:
 
 Other content goes where it belongs. A measurement keeps its headline number here and
 its full record in `bench/RESULTS.md`. A rejected alternative stays only when a reader
-would otherwise propose it again. What is built, blocked or next is in prog and in the
+would otherwise propose it again. What is built, blocked or next is in the task store and in the
 generated `doc/features.md`, never here.
 
 An entry with no evidence says **Unsourced** and names the paper or measurement that
 would settle it. Such an entry is provisional (AGENTS.md, "A feature nobody has
-stress-tested is not load-bearing"), and prog tracks the work to source it. An entry
+stress-tested is not load-bearing"), and the task store tracks the work to source it. An entry
 that follows from other entries names them; it is as strong as they are.
 
 Section 1 is different. It states the goals, which are not argued: every other entry is
@@ -1529,7 +1529,7 @@ Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](ht
 list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
 program is `program/posts` (`schema.quill` and `posts.quill`), which parses end to end
 and does not yet check: the label shorthand and the second record spread are built, and the remaining
-gaps are in `program/posts/DEFECTS.md` (P8 to P13), each a prog task. The threat model is mistakes in the application's own code, not
+gaps are in `program/posts/DEFECTS.md` (P8 to P13), each a task in the task store. The threat model is mistakes in the application's own code, not
 untrusted code, so a test constructor such as `signedInAs` may stay beside the production
 one.
 
@@ -3387,7 +3387,7 @@ in the same way.
    standard library file is an ordinary module and is refused. `import foreign js
    "quill/runtime"` is refused too (S28). `acquireRelease` is the core's runtime member,
    not a compiler intrinsic. The clock's `Now` is an Effect, so `ClockSurface.now` returns
-   one. The decision and its council record are on prog task ts-474092.
+   one. The decision and its council record are on task ts-474092.
 2. <a id="effect-callbacks"></a>**A host callback is a plain function.** F1 refuses a
    host member whose callback returns Effect, so no dispatcher runs Quill Effects for
    the host. Effect enters a callback through a run form, and the callback is an
@@ -3417,7 +3417,7 @@ in the same way.
    a promise that never settles. For a requestAnimationFrame-shaped callback (node, a fake
    rAF, 10,000 calls, each running a small Effect), `forkWith` took 3.80 µs a call and the
    dispatcher 4.72 µs by median, but the paired per-sample difference did not resolve (20
-   of 21 samples favoured `forkWith`; [bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurement 4). The decision and its council record are on prog task
+   of 21 samples favoured `forkWith`; [bench/RESULTS.md](../bench/RESULTS.md#ffi-boundary-explicit-entry-forms-against-the-marked-call), measurement 4). The decision and its council record are on task
    ts-f03d75 (D3, D4).
    Sources: the [cats-effect Dispatcher](https://javadoc.io/static/org.typelevel/cats-effect-std_native0.4_3/3.6-0142603/cats/effect/std/Dispatcher.html), and Effect's
    [`Runtime.runFork`](https://effect.website/docs/v4/runtime) over a captured context.
@@ -4528,7 +4528,7 @@ compensation; storage.
 
 <a id="open-questions"></a>
 
-The queued design rounds live in prog, one task each.
+The queued design rounds live in the task store, one task each.
 
 ---
 

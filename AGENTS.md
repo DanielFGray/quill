@@ -7,9 +7,9 @@ open questions, no record of what landed. That information goes stale, and an ag
 trusts a stale document is worse off than one that never read it.
 
 ```bash
-prog -p quill ready              # unblocked work
-prog -p quill list               # everything, including blocked
-prog show <id>                   # goal, scope, decisions, definition of done
+tasks -p quill ready             # unblocked work
+tasks -p quill list              # everything, including blocked
+tasks show <id>                  # goal, scope, decisions, definition of done
 git log --oneline                # what landed, and where to revert to
 ```
 
@@ -18,13 +18,9 @@ with a name anchor. A change rewrites the entry into its new current state, and
 `git log doc/design.md` says why it changed. Cite an entry as `design.md#name`.
 
 Durable knowledge goes where the next agent will see it: a rule every session needs goes
-in this file, a design decision goes in `doc/design.md`, and a finding an agent looks up
-when relevant goes in a prog learning (`-c quill`). Not in an agent's private memory,
+in this file, a design decision goes in `doc/design.md`, and a finding about one piece of
+work goes in a note on its task (`tasks log <id> -`). Not in an agent's private memory,
 which no other agent can read.
-
-`prog ready` over-reports. Use `prog ready -p quill`: prog cannot tell an unauthorised
-idea from an authorised slice, so a filed proposal appears beside real work. Each such
-task says so in its first line. Read it before you claim it.
 
 To learn what a package is, read its code and its tests. To learn why it is that way,
 read the decision record and `git log` on the file.
