@@ -262,11 +262,7 @@ type PredBool struct {
 type PredRecord struct {
 	Constructor string
 	Fields      []PredField
-	// Representation is how the constructor's values look once the checker has
-	// resolved it; it is NotData for an anonymous record or an unresolved source
-	// predicate.
-	Representation Representation
-	At             Span
+	At          Span
 }
 type PredField struct {
 	Name  string
@@ -283,26 +279,15 @@ type PredArray struct {
 type PredUnary struct {
 	Op      string
 	Operand PredicateExpr
-	// Type is the type the checker inferred for Operand. The parser leaves it
-	// nil; the checker sets it on a `requires` clause, because an int negation
-	// renders differently from a float one (design.md#numbers-and-conditions).
-	// Equality of predicates ignores it, as it ignores PredBinary's Operand.
-	Type Type
-	At   Span
+	At      Span
 }
 
 // PredBinary is a comparison, `and`/`or`, or an arithmetic operation. Op is the
 // operator as Quill source spells it: "and", "or", "==", "!=", "<", "<=", ">",
 // ">=", "+", "-", "*".
-//
-// Operand is the type the checker inferred for Left and Right. The parser leaves
-// it nil; the checker sets it on a `requires` clause, because an equality
-// renders differently for scalars and data (design.md#checked-run). Equality of
-// predicates ignores it: it is derived from the same syntax.
 type PredBinary struct {
 	Op          string
 	Left, Right PredicateExpr
-	Operand     Type
 	At          Span
 }
 
@@ -322,7 +307,7 @@ type PredSelect struct {
 // it to select an implementation by the types of its term arguments
 // (design.md#protocol-facts). A type that still holds a variable is not recorded,
 // because the predicate a function type stores is not instantiated with the type.
-// Equality of predicates ignores it, as it ignores PredBinary's Operand.
+// Equality of predicates ignores it.
 //
 // Constraint and Dictionary serve a checked build, which calls a protocol fact that no
 // implementation expands through the dictionary of a constraint. The checker sets

@@ -16,15 +16,15 @@ func TestTypedRequiresDoesNotWriteIntoItsInput(t *testing.T) {
 	unmarked := types.PredInt{Text: "2"}
 
 	t.Run("call arguments", func(t *testing.T) {
-		arguments := []types.PredicateExpr{types.PredBinary{Op: "==", Left: marked, Right: unmarked}}
+		arguments := []types.PredicateExpr{types.PredCall{Function: types.PredName{Name: "g"}, Arguments: []types.PredicateExpr{marked}}}
 		input := types.PredCall{Function: types.PredName{Name: "f"}, Arguments: arguments}
-		tree := &Call{Arguments: []Expr{&Binary{Left: literal(), Right: literal()}}}
+		tree := &Call{Arguments: []Expr{&Call{Arguments: []Expr{literal()}}}}
 		out := c.typedRequires(input, tree).(types.PredCall)
-		if arguments[0].(types.PredBinary).Operand != nil {
-			t.Fatal("typedRequires wrote the operand type into the caller's argument slice")
+		if arguments[0].(types.PredCall).ArgTypes != nil {
+			t.Fatal("typedRequires wrote argument types into the caller's argument slice")
 		}
-		if out.Arguments[0].(types.PredBinary).Operand == nil {
-			t.Fatal("the copy has no operand type")
+		if out.Arguments[0].(types.PredCall).ArgTypes == nil {
+			t.Fatal("the copy has no argument types")
 		}
 	})
 

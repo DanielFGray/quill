@@ -88,12 +88,11 @@ func (c *Checker) inferPredicate(pred types.PredicateExpr, params []string, loca
 	return checked
 }
 
-// typedRequires copies pred with the operand type of each comparison, read from
-// the checked tree that pred was inferred as. The two trees have the same shape
-// for the forms a `requires` clause uses, so a node that does not match keeps a
-// nil operand type, and the emitter refuses that comparison rather than guess
-// its equality. Calls keep nil types below them: a comparison inside a call
-// argument is not typed.
+// typedRequires copies pred with what the checked tree that pred was inferred as
+// knows: each call's argument types, which select a protocol fact's
+// implementation, and each constructor call as a record. The two trees have the
+// same shape for the forms a `requires` clause uses, so a node that does not
+// match is copied unchanged.
 func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.PredicateExpr {
 	switch p := pred.(type) {
 	case types.PredBinary:
@@ -101,7 +100,6 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		if !ok {
 			return p
 		}
-		p.Operand = c.u.Resolve(binary.Left.Info().Type)
 		p.Left = c.typedRequires(p.Left, binary.Left)
 		p.Right = c.typedRequires(p.Right, binary.Right)
 		return p
@@ -110,7 +108,6 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 		if !ok {
 			return p
 		}
-		p.Type = c.u.Resolve(unary.Operand.Info().Type)
 		p.Operand = c.typedRequires(p.Operand, unary.Operand)
 		return p
 	case types.PredRecord:
@@ -118,7 +115,6 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 			p.Fields = c.typedPredicateFields(p.Fields, record.Fields)
 		}
 		if construct, ok := tree.(*Construct); ok {
-			p.Representation = construct.Representation
 			p.Fields = c.typedPredicateFields(p.Fields, construct.Fields)
 		}
 		return p
@@ -130,7 +126,7 @@ func (c *Checker) typedRequires(pred types.PredicateExpr, tree Expr) types.Predi
 			for i, field := range construct.Fields {
 				fields[i] = types.PredField{Name: field.Label, Value: c.typedRequires(p.Arguments[i], field.Value)}
 			}
-			return types.PredRecord{Constructor: construct.Constructor, Representation: construct.Representation, Fields: fields, At: p.At}
+			return types.PredRecord{Constructor: construct.Constructor, Fields: fields, At: p.At}
 		}
 		if call, ok := tree.(*Call); ok {
 			arguments := slices.Clone(p.Arguments)

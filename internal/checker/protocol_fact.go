@@ -410,9 +410,9 @@ func mapPredCalls(pred types.PredicateExpr, rewrite func(types.PredCall) (types.
 		}
 		return types.PredCall{Function: p.Function, Arguments: arguments, ArgTypes: p.ArgTypes, Constraint: p.Constraint, At: p.At}
 	case types.PredBinary:
-		return types.PredBinary{Op: p.Op, Left: walk(p.Left), Right: walk(p.Right), Operand: p.Operand, At: p.At}
+		return types.PredBinary{Op: p.Op, Left: walk(p.Left), Right: walk(p.Right), At: p.At}
 	case types.PredUnary:
-		return types.PredUnary{Op: p.Op, Operand: walk(p.Operand), Type: p.Type, At: p.At}
+		return types.PredUnary{Op: p.Op, Operand: walk(p.Operand), At: p.At}
 	case types.PredSelect:
 		return types.PredSelect{Value: walk(p.Value), Field: p.Field, At: p.At}
 	case types.PredImplies:

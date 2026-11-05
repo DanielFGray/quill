@@ -329,8 +329,8 @@ func orEmpty(items []any) []any {
 	return items
 }
 
-// predicate writes a precondition predicate. Operand and Representation are
-// filled by the checker, so the dump leaves them out.
+// predicate writes a precondition predicate. ArgTypes, Constraint and Dictionary
+// are filled by the checker, so the dump leaves them out.
 func (c *canonizer) predicate(p types.PredicateExpr) any {
 	node := func(name string, at types.Span, members ...Member) Object {
 		return append(append(Object{{"node", name}}, members...), Member{"at", typesSpan(at)})
