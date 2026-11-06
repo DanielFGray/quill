@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-join-lambda-param-record-field-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. { c: p1 } with p1 an int and { c: p0 } with p0 an R1 are known parts, so they join part by part to { c: int } and field c is an int.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> int
+f = (p0, p1) -> (match false { true -> { c: p1 }, false -> { c: p0 } }).c
+
+main = ok(f(1, 2))

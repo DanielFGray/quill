@@ -58,6 +58,7 @@ The notices file includes their MIT license.
 ### Inference and diagnostics
 - **Henglein, ["Type Inference with Polymorphic Recursion" (TOPLAS 1993)](https://doi.org/10.1145/169701.169692)** — why a recursive body sees one type without a signature ([let-rec](doc/design.md#let-rec)).
 - **Balik, Jedras, Polesiuk, ["Deciding not to Decide" (ESOP 2026)](https://arxiv.org/abs/2510.20532)** — inference strategies.
+- **Xie and Oliveira, ["Let Arguments Go First" (ESOP 2018)](https://doi.org/10.1007/978-3-319-89884-1_10)** — the type of an applied lambda's argument becomes its parameter's type, as a `let` binding does ([applied-lambda](doc/design.md#applied-lambda)).
 - **Gordon and Yun, ["Error Localization for Sequential Effect Systems" (SAS 2023)](https://arxiv.org/abs/2307.15777)** — checker diagnostics.
 - **Poulsen and van der Rest, ["Hefty Algebras" (POPL 2023)](https://doi.org/10.1145/3571255)** — what the [direct type representation](doc/design.md#parser-produces-types) gave up.
 

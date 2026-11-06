@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: applied-lambda-union-join-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: do not unify
+-- feature: value-unions
+-- role: must-reject
+-- note: design.md#applied-lambda. An applied lambda is typed as let v7 = 0 in ... is: v7 is an int, so the join of bool and int is a union that != refuses against int. The let form is refused with the same message.
+f : int -> bool
+f = p -> ((v7, v8) -> (if false then false else 0) != v7)(0, 0)
+
+main = ok(1)

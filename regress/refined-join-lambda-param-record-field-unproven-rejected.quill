@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-join-lambda-param-record-field-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n >= (-3)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#union-joins. The joined field c is the base int, which does not enter R1 unproven.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> R1
+f = (p0, p1) -> (match false { true -> { c: p1 }, false -> { c: p0 } }).c
+
+main = ok(1)

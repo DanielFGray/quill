@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: array-spread-order-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. An array literal folds its non-spread elements first and unifies each spread with Array<fold>, so [...xs, p0] and [p0, ...xs] give the same element type R1 although xs is unknown when the literal is checked.
+type R1 = int where n -> n >= (-3)
+
+takes : Array<R1> -> int
+takes = xs -> 0
+
+f : (p0: R1, ys: Array<R1>) -> int
+f = (p0, ys) -> let a = (xs -> [...xs, p0]), b = (xs -> [p0, ...xs]) in takes(a(ys)) + takes(b(ys))
+
+main = ok(f(1, []))

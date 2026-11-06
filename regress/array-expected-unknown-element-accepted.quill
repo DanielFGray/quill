@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: array-expected-unknown-element-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. The only element of [v] is a lambda parameter still unknown, and the first element is the fold, so the literal is Array of that unknown; the call then gives it R1 and the expected Array<R1> holds.
+type R1 = int where n -> n >= (-3)
+
+k : (p0: R1) -> Array<R1>
+k = p0 -> let mk = (v -> [v]) in mk(p0)
+
+main = ok(1)

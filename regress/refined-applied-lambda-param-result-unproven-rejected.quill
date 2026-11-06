@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-applied-lambda-param-result-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n >= (-3)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#applied-lambda. The applied lambda's parameter is an int, so the join with R1 is the base int, which does not enter R1 unproven.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> R1
+f = (p0, p1) -> (v -> if true then v else p0)(p1)
+
+main = ok(1)

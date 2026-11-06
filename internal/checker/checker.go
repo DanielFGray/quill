@@ -1146,6 +1146,9 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 	_, aRefined := a.(types.Refined)
 	_, bRefined := b.(types.Refined)
 	if !aVar && !bVar && !aRefined && !bRefined {
+		if joined, ok := c.joinFlowParts(a, b); ok {
+			return joined
+		}
 		if c.unifyAt(unifySite{span: span, name: name}, a, b) == nil {
 			return c.u.Resolve(a)
 		}
@@ -1155,9 +1158,6 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 		widenedB := c.widenInlineRefinements(c.u.Resolve(b), types.Covariant)
 		if c.unifyAt(unifySite{span: span, name: name}, widenedA, widenedB) == nil {
 			return c.u.Resolve(widenedA)
-		}
-		if joined, ok := c.joinFlowParts(a, b); ok {
-			return joined
 		}
 		if joined, ok := c.joinEffects(span, name, a, b, at); ok {
 			return joined
@@ -1215,7 +1215,16 @@ func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
 	br, bRefined := b.(types.Refined)
 	ai, aInline := a.(types.Inline)
 	bi, bInline := b.(types.Inline)
+	_, aVar := a.(types.Var)
+	_, bVar := b.(types.Var)
 	switch {
+	case aVar || bVar:
+		// An unknown part is an unknown sibling: it unifies and takes the other's
+		// type, as it does at the top of a join.
+		if c.u.Unify(a, b) != nil {
+			return nil, false
+		}
+		return c.u.Resolve(a), true
 	case aInline && bInline && types.Equal(c.u.Resolve(ai), c.u.Resolve(bi)):
 		return a, true
 	case aInline || bInline:
@@ -1244,9 +1253,28 @@ func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
 		}
 		return c.u.Resolve(baseA), true
 	}
+	// Closed records and tuples join part by part before they unify whole:
+	// unifying whole would bind an unknown part to a refined sibling part, where
+	// the join promises only the base.
+	var joined types.Type
+	if c.u.Transact(func() error {
+		var ok bool
+		if joined, ok = c.joinFlowStructure(a, b); !ok {
+			return errNoFlowJoin
+		}
+		return nil
+	}) == nil {
+		return joined, true
+	}
 	if c.u.Unify(a, b) == nil {
 		return a, true
 	}
+	return nil, false
+}
+
+// joinFlowStructure joins two closed records or two tuples of the same shape part
+// by part. It reports false when the siblings are not that shape.
+func (c *Checker) joinFlowStructure(a, b types.Type) (types.Type, bool) {
 	if left, ok := a.(types.RecordType); ok {
 		right, ok := b.(types.RecordType)
 		if !ok {
@@ -5286,7 +5314,13 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		args := make([]Expr, len(n.Arguments))
 		var fn Expr
-		if lambda, isLambda := n.Function.(*syntax.Lambda); isLambda && expected != nil && len(lambda.Parameters) == len(n.Arguments) {
+		if lambda, isLambda := n.Function.(*syntax.Lambda); isLambda && len(lambda.Parameters) == len(n.Arguments) {
+			// An applied lambda types each parameter by its argument, as `let` types
+			// its binding, so the body is checked against the arguments' own types.
+			result := expected
+			if result == nil {
+				result = c.freshType()
+			}
 			parameterTypes := make([]types.Type, len(n.Arguments))
 			names := make([]string, len(n.Arguments))
 			for i, argument := range n.Arguments {
@@ -5294,7 +5328,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				parameterTypes[i] = args[i].Info().Type
 				names[i] = lambda.Parameters[i].Name
 			}
-			fn = c.inferLambda(lambda, local, types.NamedFunction(parameterTypes, names, expected), nil)
+			fn = c.inferLambda(lambda, local, types.NamedFunction(parameterTypes, names, result), nil)
 		} else {
 			fn = c.infer(n.Function, local, nil)
 		}
@@ -5751,7 +5785,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.IfExpr:
 		return c.inferIf(n, local, expected)
 	case *syntax.Array:
-		var element types.Type = c.freshType()
+		// element is the fold of the elements so far, nil until the first one gives
+		// it a type. An empty literal gets a fresh element type.
+		var element types.Type
 		// An expected union element type is check mode: each element injects
 		// into it (design.md#union-joins), where siblings alone would refuse.
 		expectedUnion, injecting := types.UnionType{}, false
@@ -5763,10 +5799,13 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 		}
 		if injecting {
+			// Check mode: the element type is the context's union, not a fold of
+			// the elements.
 			element = expectedUnion
 		}
 		values := make([]ArrayElement, 0, len(n.Elements))
 		var elementAt syntax.Span // where the element type so far came from: the first element
+		var spreads []Expr
 		for _, item := range n.Elements {
 			var itemWant types.Type
 			if !item.Spread {
@@ -5775,18 +5814,29 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			value := c.infer(item.Value, local, itemWant)
 			values = append(values, ArrayElement{Value: value, Spread: item.Spread})
 			if item.Spread {
-				c.unify(item.Value.Info().Span, "array spread", types.ArrayOf(element), value.Info().Type)
+				spreads = append(spreads, value)
 			} else if injecting {
 				c.inject(item.Value.Info().Span, "array element", expectedUnion, value.Info().Type)
 			} else {
 				// Elements are siblings with no direction between them: each
 				// one joins the accumulated element type (design.md#refined-types-are-nominal).
 				elementType := c.flowPart(item.Value.Info().Span, "array element", wantElement, value, item.Value)
-				element = c.joinBranches(item.Value.Info().Span, "array element", element, elementType, [2]syntax.Span{elementAt, item.Value.Info().Span})
-				if elementAt == (syntax.Span{}) {
+				if element == nil {
+					// The fold has no seed: the first element is the accumulated type.
+					element = elementType
 					elementAt = item.Value.Info().Span
+				} else {
+					element = c.joinBranches(item.Value.Info().Span, "array element", element, elementType, [2]syntax.Span{elementAt, item.Value.Info().Span})
 				}
 			}
+		}
+		// A spread is an array of the whole fold, so it unifies after every element
+		// has joined: no spread meets a fold that has no element yet.
+		if element == nil {
+			element = c.freshType()
+		}
+		for _, spread := range spreads {
+			c.unify(spread.Info().Span, "array spread", types.ArrayOf(element), spread.Info().Type)
 		}
 		return &Array{ExprInfo: info(types.ArrayOf(element)), Elements: values}
 	case *syntax.Tuple:

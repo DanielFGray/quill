@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: refined-applied-lambda-param-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#applied-lambda. An applied lambda is typed as a let is: its parameter v takes the argument's type int before the body is checked, so the branch join of v and R1 is the base int and no parameter is unknown.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> int
+f = (p0, p1) -> (v -> if true then v else p0)(p1)
+
+main = ok(f(1, 2))

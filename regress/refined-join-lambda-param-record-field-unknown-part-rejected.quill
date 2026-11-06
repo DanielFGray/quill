@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-join-lambda-param-record-field-unknown-part-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n >= (-3)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#union-joins, the stated limit. g is not applied at once, so its parameter v is unknown where { c: v } meets { c: R1 }; the unknown part unifies and takes R1, and g(p1) then needs an R1 of an int. Deferred joins (ts-aa849a) would let v stay free and accept this program.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> int
+f = (p0, p1) -> let g = (v -> match false { true -> { c: v }, false -> { c: p0 } }) in g(p1).c
+
+main = ok(f(1, 2))
