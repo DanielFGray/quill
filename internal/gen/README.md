@@ -13,7 +13,7 @@ lists the known findings.
 | `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection | about 4 ms to 40 ms, no node |
 
 `go test ./internal/gen/...` runs only the checked-in seeds
-(`testdata/fuzz/<Target>/`): 29 for the first target, 16 for the second (the second holds one for each
+(`testdata/fuzz/<Target>/`): 30 for the first target, 16 for the second (the second holds one for each
 operator and the fixed findings). That takes about 18 seconds, most of it node start-up in the first. A seed stays in the corpus when it adds
 coverage of the compiler (checker, emitter, syntax, types, decider) that the other
 seeds do not, or when it guards a fixed finding. To check this, run each seed with
@@ -21,6 +21,10 @@ seeds do not, or when it guards a fixed finding. To check this, run each seed wi
 `lemma-induction-with-case-split-seed8` is the seed with an accepted lemma call: against
 the other seeds it covers 224 more blocks of the checker, decider, emitter, parser and types
 (67 in `checker/unfold.go`, 49 in `checker/totality.go`, 48 in `emit/boundary.go`).
+`lemma-split-on-call-result-seed4` is the seed whose lemma proof splits on a condition
+that reads a call's result (`if (f3(v50) == 1)`, from a `let` in an induction arm's
+body): against the other seeds it covers 28 more blocks (9 in `decider/decider.go`, 7 in
+`checker/unfold.go`, 7 in `emit/derive_decode.go`).
 
 ## Lemmas
 
@@ -32,6 +36,12 @@ one of three shapes: an unfold (a function equals its body, or a ground value, u
 requires clause), an induction (two folds over a recursive type agree) or a restatement
 of an earlier lemma. A claim is false about one time in four. `main` calls each lemma on
 generated arguments, one call per entry.
+
+A lemma's proof follows the subject body the prover unfolds (`generator.split`). Where the
+body branches, at any depth (under an operator, in a `let` value), the proof branches the
+same way, on the condition or the value written in the lemma's terms: a `let` name is
+replaced by the value it was bound to, so a condition on a call's result reads
+`if (f3(v50) == 1)`. A condition the proof cannot name, or a lambda, ends the split.
 
 The checker accepts or rejects each lemma, and the generator does not know which. The
 oracle drops a rejected lemma and the entries that call it (`build`, which places a diagnostic by the line ranges the printer reports,

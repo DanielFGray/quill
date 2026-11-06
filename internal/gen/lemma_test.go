@@ -212,3 +212,30 @@ func TestRejectedLemmasArePlacedByThePrintersRanges(t *testing.T) {
 		t.Errorf("the lemma's range %d-%d holds %q and %q", lemma.First, lemma.Last, lineText[lemma.First-1], lineText[lemma.Last-1])
 	}
 }
+
+// TestSplitFollowsTheBodyThroughALetAndAnOperator: the body is
+// `let v = f1(p0) in -(if v == 1 then 3 else 4)`. The branch sits under an operator and
+// reads the let's name, so the proof splits on the condition with the name replaced by
+// the call: `if f1(a0) == 1`.
+func TestSplitFollowsTheBodyThroughALetAndAnOperator(t *testing.T) {
+	call := mk(NCall, IntT(), intVar("p0")).named("f1")
+	branch := mk(NIf, IntT(), compare("==", intVar("v"), intLit(1)), intLit(3), intLit(4))
+	body := mkLet(IntT(), "v", call, mk(NNeg, IntT(), branch))
+	sub := map[string]*Expr{"p0": intVar("a0")}
+
+	got := (&generator{}).split(body, sub, map[string]bool{"a0": true}, 4)
+
+	if got.Tag != NIf {
+		t.Fatalf("the proof does not split: %v", got.Tag)
+	}
+	want := printer{}.expr(compare("==", mk(NCall, IntT(), intVar("a0")).named("f1"), intLit(1)))
+	pr := printer{}
+	if pr.expr(got.Kids[0]) != want {
+		t.Errorf("split on %s, want %s", pr.expr(got.Kids[0]), want)
+	}
+	for _, leaf := range got.Kids[1:] {
+		if leaf.Tag != NProof {
+			t.Errorf("a branch is %v, want proof", leaf.Tag)
+		}
+	}
+}

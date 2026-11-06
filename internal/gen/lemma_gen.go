@@ -276,51 +276,112 @@ func plainTerm(e *Expr) bool {
 	return plain
 }
 
-// split writes the case analysis of a function body as the body of a lemma: an if on
-// the same condition, a match on the same parameter, and proof at the leaves. It stops
-// at a let, a lambda and any condition that reads a name the lemma does not bind.
+// split writes the case analysis of a function body as the body of a lemma, following
+// the order in which the prover unfolds it: where the body branches (an if on a
+// condition, a match on a value) at any depth, the proof branches the same way, and a
+// let gives its name the value it was bound to, so a later condition that reads the name
+// is written in terms the lemma can name (the parameters, the fields an arm binds, a call
+// of a function). The proof is Proof at the leaves. It stops at a form the proof cannot
+// name (a lambda, a condition that reads an unbound name) and after depth branches.
 func (g *generator) split(body *Expr, sub map[string]*Expr, scope map[string]bool, depth int) *Expr {
+	return g.cases(body, sub, scope, depth, func(*Expr, map[string]*Expr, map[string]bool) *Expr { return mk(NProof, ProofT()) })
+}
+
+// cases splits e, then calls rest once on each path with the value e has there (nil when
+// the proof cannot name it) and the names bound along the path.
+func (g *generator) cases(e *Expr, sub map[string]*Expr, scope map[string]bool, depth int, rest func(*Expr, map[string]*Expr, map[string]bool) *Expr) *Expr {
 	proof := func() *Expr { return mk(NProof, ProofT()) }
-	if depth == 0 {
-		return proof()
-	}
-	switch body.Tag {
+	switch e.Tag {
 	case NIf:
-		cond := substituted(body.Kids[0], sub)
-		if !readsOnly(cond, scope) {
-			return proof()
-		}
-		return mk(NIf, ProofT(), cond, g.split(body.Kids[1], sub, scope, depth-1), g.split(body.Kids[2], sub, scope, depth-1))
-	case NMatch:
-		scrutinee := body.Kids[0]
-		scrutinee = substituted(scrutinee, sub)
-		if scrutinee.Tag != NVar || !scope[scrutinee.Name] {
-			return proof()
-		}
-		match := mk(NMatch, ProofT(), scrutinee)
-		for _, arm := range body.Arms {
-			inner := copyScope(scope)
-			for _, v := range arm.Vars {
-				inner[v] = true
+		return g.cases(e.Kids[0], sub, scope, depth, func(cond *Expr, sub map[string]*Expr, scope map[string]bool) *Expr {
+			if cond == nil || !readsOnly(cond, scope) {
+				return proof()
 			}
-			match.Arms = append(match.Arms, Arm{Ctor: arm.Ctor, Fields: arm.Fields, Vars: arm.Vars, Body: g.split(arm.Body, sub, inner, depth-1)})
-		}
-		return match
+			if cond.Tag == NBoolLit {
+				// The prover decides a literal condition without help.
+				if cond.Bool {
+					return g.cases(e.Kids[1], sub, scope, depth, rest)
+				}
+				return g.cases(e.Kids[2], sub, scope, depth, rest)
+			}
+			if depth == 0 {
+				return proof()
+			}
+			return mk(NIf, ProofT(), cond, g.cases(e.Kids[1], sub, scope, depth-1, rest), g.cases(e.Kids[2], sub, scope, depth-1, rest))
+		})
+	case NMatch:
+		return g.cases(e.Kids[0], sub, scope, depth, func(scrutinee *Expr, sub map[string]*Expr, scope map[string]bool) *Expr {
+			if scrutinee == nil || !readsOnly(scrutinee, scope) {
+				return proof()
+			}
+			if scrutinee.Tag == NCtor {
+				// The prover reads the constructor itself; take the arm it matches.
+				for _, arm := range e.Arms {
+					if arm.Ctor == scrutinee.Name {
+						inner := copySub(sub)
+						for i, field := range arm.Fields {
+							for j, name := range scrutinee.Names {
+								if name == field && i < len(arm.Vars) && arm.Vars[i] != "" && arm.Vars[i] != "_" {
+									inner[arm.Vars[i]] = scrutinee.Kids[j]
+								}
+							}
+						}
+						return g.cases(arm.Body, inner, scope, depth, rest)
+					}
+				}
+				return proof()
+			}
+			if depth == 0 {
+				return proof()
+			}
+			match := mk(NMatch, ProofT(), scrutinee)
+			for _, arm := range e.Arms {
+				inner := copyScope(scope)
+				for _, v := range arm.Vars {
+					inner[v] = true
+				}
+				match.Arms = append(match.Arms, Arm{Ctor: arm.Ctor, Fields: arm.Fields, Vars: arm.Vars, Body: g.cases(arm.Body, sub, inner, depth-1, rest)})
+			}
+			return match
+		})
 	case NLet:
-		// The let equates its name with its value, so a condition that reads the name is
-		// read with the value in its place.
-		value := substituted(body.Kids[0], sub)
-		if !plainTerm(value) || !readsOnly(value, scope) {
-			return proof()
-		}
-		inner := make(map[string]*Expr, len(sub)+1)
-		for name, term := range sub {
-			inner[name] = term
-		}
-		inner[body.Bind] = value
-		return g.split(body.Kids[1], inner, scope, depth)
+		return g.cases(e.Kids[0], sub, scope, depth, func(value *Expr, sub map[string]*Expr, scope map[string]bool) *Expr {
+			inner := copySub(sub)
+			if value != nil {
+				inner[e.Bind] = value
+			} else {
+				delete(inner, e.Bind)
+			}
+			return g.cases(e.Kids[1], inner, scope, depth, rest)
+		})
+	case NLam, NApply, NCapture, NProof:
+		return proof()
+	case NVar:
+		return rest(substituted(e, sub), sub, scope)
 	}
-	return proof()
+	if len(e.Kids) == 0 {
+		return rest(e.Clone(), sub, scope)
+	}
+	// Any other form reads its operands in order; each may branch.
+	values := make([]*Expr, len(e.Kids))
+	var operand func(i int, sub map[string]*Expr, scope map[string]bool) *Expr
+	operand = func(i int, sub map[string]*Expr, scope map[string]bool) *Expr {
+		if i == len(e.Kids) {
+			built := e.Clone()
+			for j, v := range values {
+				if v == nil {
+					return rest(nil, sub, scope)
+				}
+				built.Kids[j] = v
+			}
+			return rest(built, sub, scope)
+		}
+		return g.cases(e.Kids[i], sub, scope, depth, func(v *Expr, sub map[string]*Expr, scope map[string]bool) *Expr {
+			values[i] = v
+			return operand(i+1, sub, scope)
+		})
+	}
+	return operand(0, sub, scope)
 }
 
 func copyScope(m map[string]bool) map[string]bool {
@@ -540,4 +601,12 @@ func (p *Program) argumentsMeet(l *Func, args []*Expr) bool {
 	}
 	held, err := ev.eval(l.Requires, env)
 	return err == nil && held.B
+}
+
+func copySub(m map[string]*Expr) map[string]*Expr {
+	out := make(map[string]*Expr, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
