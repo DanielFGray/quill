@@ -68,6 +68,15 @@ refined variable passed as a refined argument) moved to
 `testdata/fuzz/FuzzGeneratedProgramsRun/` when the checker began to prove a refined
 argument as it proves a `requires` (design.md#precondition-discharge).
 
+`refined-variable-as-refined-arg-seed993` (the fourth) no longer shows that finding. The
+generator now gives a body the predicate of each refined parameter as a fact, so the
+call it makes sits in a branch those facts make dead, and the regress cases
+`refined-arg-strict-bound-accepted`, `refined-arg-chained-facts-accepted` and
+`refined-parameter-gives-fact-accepted` guard the original gap. The seed stays for
+coverage: it is the one block (`checker/checker.go:876`, a refined value of another
+refined type accepted once its predicate is proven) that no other seed of
+`FuzzGeneratedProgramsRun` covers, measured 2026-11-05.
+
 The class `rejected-by-checker` on a refined variable in a record field (ts-d480a1) has
 no input: the generator keeps refined variables out of that position.
 
@@ -91,6 +100,25 @@ findings. A rejection that no lemma explains (an entry-site `requires` message, 
 example) is a `completeness-gap`.
 
 No input of these classes exists yet: the standard sweep below found none, and a 2 minute `FuzzMutantsRejected` run (11709 execs) found none for the lemma operators.
+
+## Refinement mutants (ts-cd5351)
+
+Five operators (`weaken-guard`, `widen-offset`, `drop-conjunct`, `drop-narrowing`,
+`strengthen-requires`, indexes 13 to 17 of `Operators`) edit a fact a guarded call relies
+on. They break the rule "a call meets the demands of a guarded function from the facts in
+scope" (design.md#narrowing, design.md#refinement-decider). The class of an accepted
+mutant is the same as for the lemma operators: a decider soundness finding, reported with
+the operator's name in the failure message. No such class exists yet: 600 seeds of 512
+bytes made 378 mutants and the checker rejected all of them, and a 110 second
+`FuzzMutantsRejected` run (22505 execs) found none.
+
+The first sweep did keep seven mutants the checker accepted. None was a finding: in each
+the mutated call was dead code or its demand followed from a fact that `Validate` did not
+model, and the checker was right. `Validate` now models those facts (a refined parameter's
+predicate in the body, the negation of a comparison in the else-branch of an `if`, an arm
+of a `match` on a constructor literal that names another constructor). A new accepted
+mutant of this kind is a gap in `Validate` until a hand check of its demand says
+otherwise: look for another fact the checker uses before reporting a finding.
 
 ## The refinement sweep standard (ts-eb49cd)
 

@@ -250,10 +250,11 @@ func (g *generator) rules(want Type, d int, env scope) []rule {
 
 // lambda builds a function value of type want: a fresh name for each parameter, and
 // the body body makes in a scope that holds them and every name in env, so the body
-// captures outer names.
+// captures outer names. The body starts with no facts: a function value may run where
+// the facts of its enclosing scope do not hold (scope.forgetting), as Validate reads it.
 func (g *generator) lambda(want Type, env scope, body func(scope, Type) *Expr) *Expr {
 	e := mk(NLam, want)
-	inner := env
+	inner := env.forgetting()
 	for _, arg := range want.Args {
 		name := g.fresh()
 		e.Names = append(e.Names, name)

@@ -13,7 +13,7 @@ lists the known findings.
 | `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection (a base with lemmas costs one more compile) | about 4 ms to 40 ms, no node |
 
 `go test ./internal/gen/...` runs only the checked-in seeds
-(`testdata/fuzz/<Target>/`): 30 for the first target, 18 for the second (the second holds one for each
+(`testdata/fuzz/<Target>/`): 30 for the first target, 23 for the second (the second holds one for each
 operator and the fixed findings). That takes about 18 seconds, most of it node start-up in the first. A seed stays in the corpus when it adds
 coverage of the compiler (checker, emitter, syntax, types, decider) that the other
 seeds do not, or when it guards a fixed finding. To check this, run each seed with
@@ -30,7 +30,11 @@ body); it covers 29 more blocks (8 in `decider/decider.go`, 7 in `emit/derive_de
 7 in `checker/unfold.go`).
 `false-claim` is the seed whose mutant makes the checker reject a lemma claim; it covers
 41 more blocks of the mutants target (15 in `checker/checker.go`, 13 in `emit/emit.go`,
-7 in `emit/derive_decode.go`). `drop-requires` is the seed whose mutant leaves a lemma's
+7 in `emit/derive_decode.go`). The five refinement seeds were chosen by the same greedy
+cover on 2026-11-05, in the order `weaken-guard`, `widen-offset`, `drop-conjunct`,
+`drop-narrowing`, `strengthen-requires`; against the 18 earlier seeds the first adds 194
+blocks (programs with a refined block cover the decider's refinement paths that no earlier
+seed reaches), and the others add 25, 50, 21 and 22 given the ones before them. `drop-requires` is the seed whose mutant leaves a lemma's
 proof without its hypothesis; it covers 93 more blocks (35 in `emit/emit.go`, 32 in
 `decider/decider.go`, 10 in `decider/linear.go`, 5 in `checker/unfold.go`).
 
@@ -97,6 +101,40 @@ the edited node at its own declaration.
 There is no operator that drops a case split from a lemma's proof. The claim stays true,
 and the decider may still prove it without the split, so an accepted mutant would not be
 a checker bug: no evaluator can say the proof is missing a case.
+
+## Refinement mutants
+
+Five operators edit the facts a call of a guarded function relies on (`mutate_refine.go`).
+Their judgement is `Validate`, as for the typing operators: it runs the generator's own
+difference-bound closure (`refine.go`), so a mutant is kept exactly when a demand no
+longer follows from the facts in scope, and an edit that leaves every demand following
+is `Discarded`. No operator has a second judgement. The checker must reject a kept
+mutant; one it accepts is a decider soundness finding.
+
+- `weaken-guard`: `<` to `<=` or `>` to `>=` in a narrowing condition.
+- `widen-offset`: an int literal of a narrowing condition moves one step toward the
+  weaker fact (`x + 2 >= y` to `x + 3 >= y`).
+- `drop-conjunct`: a narrowing condition with several conjuncts loses one.
+- `drop-narrowing`: a narrowing `if` is replaced by its then-branch.
+- `strengthen-requires`: a guarded function's requires clause gets stricter (`<=` to `<`,
+  or a literal one step stricter). A requires clause is no node of a declaration body, so
+  the site is a call of that function, and the clause changes in place for every call.
+
+A narrowing `if` is one whose condition lies wholly in the decided fragment and whose
+then-branch calls a guarded function. The sites are keyed by the node each operator
+returns (the comparison, the literal, the `if`, the call), so `MutateAt` and the shrinker
+find the same edit again.
+
+`Validate` has to know every fact the checker uses, or it would call a sound accept a
+finding. It knows five: a `requires` clause and the predicate of each refined parameter
+(`bodyFacts`), the condition of an enclosing `if` in its then-branch, the negation of a
+comparison, or of each side of an `or`, in its else-branch (`refuting`), and the dead
+arms of a `match` on a constructor literal (`unreachable`). The first mutant sweep
+(`TestMutationTable` seeds, 512 bytes) kept seven mutants that the checker accepted; each
+was dead code or a fact of one of the last three kinds, and the checker was right. The
+generator, `Validate` and lemma validation all read `bodyFacts`, one set, so a program
+is written against the facts the checker is given. Moving the generator to this set
+changed 56 of the first 1500 generated programs and two checked-in run seeds (a lambda body now starts with no facts in the generator, as in Validate).
 
 ## Long run
 

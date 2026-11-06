@@ -99,7 +99,7 @@ func (g *generator) guardedFunc(result Type) *Func {
 		}
 		trial := *f
 		trial.Requires = next
-		if consistent(g.p.ownFacts(&trial)) {
+		if consistent(g.p.bodyFacts(&trial)) {
 			f.Requires = next
 		}
 	}
@@ -107,7 +107,7 @@ func (g *generator) guardedFunc(result Type) *Func {
 	for _, p := range f.Params {
 		env = env.with(p.Name, p.inBody())
 	}
-	env.facts = g.p.ownFacts(f)
+	env.facts = g.p.bodyFacts(f)
 	g.budget = bodyBudget
 	if f.Result.Kind == KRec {
 		// The body is the literal itself, so its fields are where a parameter meets

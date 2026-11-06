@@ -42,6 +42,11 @@ var Operators = []Operator{
 	{Name: "unbound-name", Rule: "a name is used only inside its scope", edit: unboundName, breaks: illTyped},
 	{Name: "false-claim", Rule: "a lemma's claim holds for every argument its requires admits (design.md#lemmas)", edit: falseClaim, breaks: refutedBy},
 	{Name: "drop-requires", Rule: "a lemma's claim holds for every argument its requires admits (design.md#lemmas)", edit: dropRequires, breaks: refutedBy},
+	{Name: "weaken-guard", Rule: "a call meets the demands of a guarded function from the facts in scope; a strict comparison in a narrowing condition gives a strict fact (design.md#narrowing)", edit: weakenGuard, breaks: illTyped},
+	{Name: "widen-offset", Rule: "a call meets the demands of a guarded function from the facts in scope; an offset in a narrowing condition is the one that gives the demand (design.md#narrowing)", edit: widenOffset, breaks: illTyped},
+	{Name: "drop-conjunct", Rule: "a call meets the demands of a guarded function from the facts in scope; each conjunct of a narrowing condition is a fact the demand may need (design.md#narrowing)", edit: dropConjunct, breaks: illTyped},
+	{Name: "drop-narrowing", Rule: "a call meets the demands of a guarded function from the facts in scope; outside its narrowing if it has only the facts of the enclosing scope (design.md#narrowing)", edit: dropNarrowing, breaks: illTyped},
+	{Name: "strengthen-requires", Rule: "a call meets every demand of a guarded function's requires clause by the facts in scope (design.md#refinement-decider)", edit: strengthenRequires, breaks: illTyped},
 }
 
 // Status says what Mutate did.

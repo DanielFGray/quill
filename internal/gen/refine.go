@@ -168,6 +168,41 @@ func (s scope) assuming(cond *Expr) scope {
 	return s
 }
 
+// refuting returns the scope inside the else-branch of `if cond`. A false comparison
+// gives its negation, and a false `or` gives the negation of each side that is a
+// comparison in the fragment; a false `and` gives nothing (design.md#narrowing).
+func (s scope) refuting(cond *Expr) scope {
+	s.facts = append(slices.Clone(s.facts), refutedAtoms(cond)...)
+	return s
+}
+
+func refutedAtoms(e *Expr) []ineq {
+	if e.Tag != NBin {
+		return nil
+	}
+	negated := map[string]string{"<": ">=", ">": "<=", "<=": ">", ">=": "<"}
+	if e.Name == "or" {
+		return append(refutedAtoms(e.Kids[0]), refutedAtoms(e.Kids[1])...)
+	}
+	op, found := negated[e.Name]
+	if !found {
+		return nil
+	}
+	atoms, ok := atomsOf(compare(op, e.Kids[0], e.Kids[1]), nil, false)
+	if !ok {
+		return nil
+	}
+	return atoms
+}
+
+// unreachable returns the scope of code that never runs, such as the arm of a match on
+// a constructor literal that names another constructor. It holds the fact 1 <= 0, which
+// no int satisfies, so every demand follows there (design.md#implication).
+func (s scope) unreachable() scope {
+	s.facts = append(slices.Clone(s.facts), ineq{k: 1})
+	return s
+}
+
 // forgetting drops the facts, for a lambda body: a function value may run where the
 // facts do not hold, and the generator does not rely on a checker carrying them in.
 func (s scope) forgetting() scope {
@@ -276,17 +311,26 @@ func demandsOf(p *Program, fn *Func, args []*Expr) ([]ineq, error) {
 	return out, nil
 }
 
-// ownFacts are the facts a function's body starts with: its requires clause. The
-// predicate of a refined parameter is not one. A refined type is nominal, its value
-// flows to int or to the same type, and the design gives it no fact
-// (design.md#refined-types-are-nominal), so the generator never writes a demand that
-// only that predicate would meet.
-func (p *Program) ownFacts(f *Func) []ineq {
-	if f.Requires == nil {
-		return nil
+// bodyFacts are the facts a function's body starts with: its requires clause and the
+// predicate of each refined parameter, as a requires does
+// (design.md#precondition-discharge). Validate, the generator and lemma validation all
+// read this one set, so a program is written against the facts the checker is given.
+func (p *Program) bodyFacts(f *Func) []ineq {
+	var facts []ineq
+	if f.Requires != nil {
+		facts, _ = atomsOf(f.Requires, nil, false)
 	}
-	atoms, _ := atomsOf(f.Requires, nil, false)
-	return atoms
+	for _, param := range f.Params {
+		r, refined := p.refinedType(param.Refined)
+		if !refined {
+			continue
+		}
+		atoms, ok := atomsOf(r.Pred, map[string]lin{r.Bound: {coef: map[string]int64{param.Name: 1}}}, true)
+		if ok {
+			facts = append(facts, atoms...)
+		}
+	}
+	return facts
 }
 
 // checkRefined holds the refined types and the guards of the functions to the

@@ -149,6 +149,17 @@ func programFor(operator string) *Program {
 		return withLambda()
 	case "false-claim", "drop-requires":
 		return withDependentLemma()
+	case "weaken-guard":
+		return refinedDrive(compare("and", compare("<", intVar("p0"), intLit(9)), compare(">=", intVar("p0"), intLit(2))))
+	case "widen-offset":
+		return refinedDrive(compare("and", compare("<=", intVar("p0"), intLit(8)), compare(">=", intVar("p0"), intLit(2))))
+	case "drop-conjunct", "drop-narrowing":
+		return refinedProgram()
+	case "strengthen-requires":
+		p := refinedProgram()
+		p.Funcs[0].Requires = compare("<=", intVar("p1"), intVar("p0"))
+		p.Funcs[1].Body.Kids[1] = mk(NCall, IntT(), intVar("p0"), intVar("p0")).named("f0")
+		return p
 	}
 	return handWritten()
 }
@@ -301,9 +312,15 @@ func mutationTable(stats map[string]*operatorStats) string {
 // lemmaOperators names the operators that need a program with an accepted lemma.
 var lemmaOperators = map[string]bool{"false-claim": true, "drop-requires": true}
 
+// refinementOperators names the operators that need a program with a guarded function
+// called under a narrowing condition.
+var refinementOperators = map[string]bool{"weaken-guard": true, "widen-offset": true, "drop-conjunct": true, "drop-narrowing": true, "strengthen-requires": true}
+
 // mutationSeeds is how many generated programs the table test mutates with the
-// operators judged by Validate. A lemma operator needs a program with an accepted
-// lemma, which about one program in eight holds at 512 bytes, so it has its own count.
+// operators judged by Validate alone. A lemma operator needs a program with an accepted
+// lemma, which about one program in eight holds at 512 bytes. A refinement operator needs
+// a guarded call under a narrowing if, which the generator writes after the rest of the
+// program. Both have their own count and input size.
 const (
 	mutationSeeds      = 60
 	lemmaMutationSeeds = 150
@@ -314,17 +331,17 @@ const (
 // reported by FuzzMutantsRejected; here it is only counted, as is wrong blame.
 func TestMutationTable(t *testing.T) {
 	stats := map[string]*operatorStats{}
-	var typing, lemma []Operator
+	var typing, deep []Operator
 	for _, op := range Operators {
 		stats[op.Name] = &operatorStats{}
-		if lemmaOperators[op.Name] {
-			lemma = append(lemma, op)
+		if lemmaOperators[op.Name] || refinementOperators[op.Name] {
+			deep = append(deep, op)
 		} else {
 			typing = append(typing, op)
 		}
 	}
 	tabulate(t, stats, typing, mutationSeeds, func(seed uint64) int { return 80 + int(seed%20)*12 })
-	tabulate(t, stats, lemma, lemmaMutationSeeds, func(uint64) int { return 512 })
+	tabulate(t, stats, deep, lemmaMutationSeeds, func(uint64) int { return 512 })
 	for _, op := range Operators {
 		if s := stats[op.Name]; s.Made == 0 {
 			t.Errorf("operator %s made no mutant", op.Name)

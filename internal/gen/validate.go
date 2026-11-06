@@ -30,7 +30,7 @@ func (p *Program) Validate() error {
 		for _, param := range f.Params {
 			env = env.with(param.Name, param.inBody())
 		}
-		env.facts = p.ownFacts(f)
+		env.facts = p.bodyFacts(f)
 		v.sub = map[string]bool{}
 		if err := v.check(f.Body, f.Result, env); err != nil {
 			return fmt.Errorf("func %s: %w", f.Name, err)
@@ -133,11 +133,11 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		if err := arity(3); err != nil {
 			return err
 		}
-		then := env
+		then, otherwise := env, env
 		if e.Tag == NIf {
-			then = env.assuming(e.Kids[0])
+			then, otherwise = env.assuming(e.Kids[0]), env.refuting(e.Kids[0])
 		}
-		return firstError(need(e.Kids[0], BoolT(), env), need(e.Kids[1], want, then), need(e.Kids[2], want, env))
+		return firstError(need(e.Kids[0], BoolT(), env), need(e.Kids[1], want, then), need(e.Kids[2], want, otherwise))
 	case NRec:
 		return v.checkFields(e, want, want.Fields, env)
 	case NField:
@@ -307,6 +307,9 @@ func (v *validator) checkMatch(e *Expr, want Type, env scope) error {
 			return fmt.Errorf("arm %d of the match on %s is %s, want %s", i, data.Name, arm.Ctor, ctor.Name)
 		}
 		inner := env
+		if scrutinee.Tag == NCtor && scrutinee.Name != arm.Ctor {
+			inner = inner.unreachable()
+		}
 		for j, name := range arm.Vars {
 			if arm.Fields[j] != ctor.Fields[j].Name {
 				return fmt.Errorf("arm %s binds field %s, want %s", arm.Ctor, arm.Fields[j], ctor.Fields[j].Name)

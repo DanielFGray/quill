@@ -206,7 +206,7 @@ func (v *validator) validateLemmas() error {
 				return fmt.Errorf("requires of lemma %s is outside the decided fragment", l.Name)
 			}
 		}
-		env.facts = v.p.ownFacts(l)
+		env.facts = v.p.bodyFacts(l)
 		if err := v.check(l.Claim, BoolT(), env); err != nil {
 			return fmt.Errorf("claim of lemma %s: %w", l.Name, err)
 		}
