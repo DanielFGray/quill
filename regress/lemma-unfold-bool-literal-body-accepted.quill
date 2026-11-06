@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-unfold-bool-literal-body-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 1. A call whose body is the literal true unfolds to true.
+
+always : int -> bool
+always = p -> true
+
+claim : (a: int) -> Proof<always(a)>
+claim = a -> proof

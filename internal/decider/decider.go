@@ -699,6 +699,16 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			if statedEquality(binary, facts, bindings) {
 				return true
 			}
+			// A bool equals `true` exactly when it holds, and `false` exactly when its
+			// negation does.
+			if other, value, ok := BoolComparison(binary, bindings); ok {
+				if !value {
+					other = &syntax.Unary{Operator: syntax.Not, Operand: other}
+				}
+				if entailsClosed(other, facts, comparisons, cc, bindings) {
+					return true
+				}
+			}
 			if !cc.equal(binary.Left, binary.Right) {
 				// Ints are totally ordered, so two bounds that meet are an equality.
 				return cc.typing.isInt(binary.Left) && cc.typing.isInt(binary.Right) &&
@@ -753,6 +763,9 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 			return true
 		}
 	}
+	if value, ok := boolLiteral(demand, bindings); ok {
+		return value
+	}
 	switch n := demand.(type) {
 	case *syntax.Call:
 		return cc.equal(n, trueName)
@@ -762,6 +775,31 @@ func entailsClosed(demand syntax.Expr, facts []syntax.Expr, comparisons []*synta
 		}
 	}
 	return false
+}
+
+// BoolComparison splits `x == true` or `x == false` (either order) into x and the
+// literal's value.
+func BoolComparison(equality *syntax.Binary, bindings Bindings) (other syntax.Expr, value bool, ok bool) {
+	if value, ok := boolLiteral(equality.Right, bindings); ok {
+		return equality.Left, value, true
+	}
+	if value, ok := boolLiteral(equality.Left, bindings); ok {
+		return equality.Right, value, true
+	}
+	return nil, false, false
+}
+
+// boolLiteral reads the literal `true` or `false`, which is also the unshadowed name.
+func boolLiteral(x syntax.Expr, bindings Bindings) (value bool, ok bool) {
+	switch n := x.(type) {
+	case *syntax.Literal:
+		return n.Kind == syntax.True, n.Kind == syntax.True || n.Kind == syntax.False
+	case *syntax.Name:
+		if bindings[n] == 0 && (n.Text == "true" || n.Text == "false") {
+			return n.Text == "true", true
+		}
+	}
+	return false, false
 }
 
 // statedEquality reports whether a fact says `left == right`, in either order.
@@ -906,12 +944,48 @@ func intervalEntails(demand *syntax.Binary, comparisons []*syntax.Binary, cc *co
 	for _, cmp := range comparisons {
 		narrowFact(env, cc.canonical(cmp.Left), cc.canonical(cmp.Right), cmp.Operator, bindings, cc.typing.isInt)
 	}
+	cc.pinConstants(env)
 	canonical := &syntax.Binary{
 		Operator: demand.Operator,
 		Left:     cc.canonical(demand.Left),
 		Right:    cc.canonical(demand.Right),
 	}
 	return DecidePredicateEnv(canonical, env, bindings) == True
+}
+
+// pinConstants bounds every int name whose class holds an int literal to that
+// literal. An equation `a == -5` merges a with -5 in the closure and adds no
+// comparison, so without this the interval of an expression over a, such as
+// `-a`, would not know a's value.
+func (c *congruence) pinConstants(env map[Key]Interval) {
+	constants := map[int]float64{}
+	for i, term := range c.terms {
+		if !arithmeticOrLiteral(term.expr) || !c.typing.isInt(term.expr) {
+			continue
+		}
+		if value, closed := ClosedValue(term.expr); closed && value == math.Trunc(value) && math.Abs(value) <= maxSafeInt {
+			constants[c.find(i)] = value
+		}
+	}
+	if len(constants) == 0 {
+		return
+	}
+	for i, term := range c.terms {
+		value, ok := constants[c.find(i)]
+		if !ok || !c.typing.isInt(term.expr) {
+			continue
+		}
+		if key, named := KeyOf(term.expr, c.bindings); named {
+			mergeBound(env, key, Interval{Lo: value, Hi: value})
+		}
+	}
+}
+
+func arithmeticOrLiteral(x syntax.Expr) bool {
+	if literal, ok := x.(*syntax.Literal); ok {
+		return literal.Kind == syntax.IntLit
+	}
+	return arithmetic(x)
 }
 
 // narrowFact records one numeric comparison as an interval bound on its name
@@ -1124,11 +1198,11 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 		return c.atom(ctLiteral, literalKey(n.Kind, n.Value), "", 0, n.Kind, n.Value, x)
 	case *syntax.Select:
 		v := c.index(n.Value)
-		key := "S" + n.Field + "#" + strconv.Itoa(v)
+		key := "S" + n.Field + "#" + strconv.Quote(n.Constructor) + "#" + strconv.Itoa(v)
 		if i, ok := c.byKey[key]; ok {
 			return i
 		}
-		i := c.newTerm(cterm{kind: ctSelect, key: key, field: n.Field, args: []int{v}, expr: x})
+		i := c.newTerm(cterm{kind: ctSelect, key: key, field: n.Field, text: n.Constructor, args: []int{v}, expr: x})
 		c.byKey[key] = i
 		return i
 	case *syntax.Call:
@@ -1513,7 +1587,7 @@ func (c *congruence) projectConstructs() bool {
 		root := c.find(t.args[0])
 		for _, j := range c.constructs {
 			construct := c.terms[j]
-			if construct.fields == nil || c.find(j) != root {
+			if construct.fields == nil || c.find(j) != root || (t.text != "" && t.text != construct.text) {
 				continue
 			}
 			for k, name := range construct.fields {

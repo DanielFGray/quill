@@ -149,6 +149,7 @@ func writeExprKey(key *strings.Builder, expression syntax.Expr, bindings decider
 	case *syntax.Select:
 		key.WriteByte('s')
 		writeText(n.Field)
+		writeText(n.Constructor)
 		writeExprKey(key, n.Value, bindings)
 	case *syntax.Unary:
 		key.WriteByte('u')

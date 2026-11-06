@@ -50,7 +50,7 @@ func substituteName(predicate syntax.Expr, binder string, value syntax.Expr) syn
 		if field := literalRecordField(inner, n.Field); field != nil {
 			return field
 		}
-		return &syntax.Select{ExprInfo: n.ExprInfo, Value: inner, Field: n.Field}
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: inner, Field: n.Field, Constructor: n.Constructor}
 	case *syntax.Call:
 		arguments := make([]syntax.Expr, len(n.Arguments))
 		for i, argument := range n.Arguments {

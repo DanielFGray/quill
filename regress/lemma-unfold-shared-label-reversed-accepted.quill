@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-shared-label-reversed-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 1. The shared-label pair with the constructors declared in the other order gives the same verdict: a selection names its constructor.
+
+type Mixed = | B { size: string } | A { size: int }
+g1 : Mixed -> int
+g1 = m -> match m { A { size: n } -> n, B { size: t } -> 0 }
+g2 : Mixed -> int
+g2 = m -> match m { A { size: n } -> n + 0, B { size: t } -> 0 }
+equal : (m: Mixed) -> Proof<g1(m) == g2(m)>
+equal = m -> match m { A { size: n } -> proof, B { size: t } -> proof }

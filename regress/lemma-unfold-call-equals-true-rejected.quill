@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-unfold-call-equals-true-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish big(a) == true
+-- note: design.md#lemmas item 1. A call equals true only when its unfolded body holds; a >= 3 leaves a == 3.
+
+big : int -> bool
+big = p -> p > 3
+
+claim : (a: int) -> Proof<big(a) == true>
+  requires a >= 3
+claim = a -> proof

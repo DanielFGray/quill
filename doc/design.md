@@ -1076,7 +1076,11 @@ that the checker knows to hold at a point in the program.
    tightens a strict int bound by one. Over ints, a bound on a difference of two
    terms, `a - b <= k`, is the edge `a <= b + k`; `a - (b + k)` is read as
    `(a - b) - k`; a class that holds an int literal supplies `k`; and `a <= b` with
-   `b <= a` proves `a == b`. Difference-graph bounds, offsets and distances are exact
+   `b <= a` proves `a == b`. A class that holds a closed int also bounds each int name
+   in it to that value for the interval fold, because `a == -5` merges `a` with `-5`
+   and adds no comparison; so `-a == 5` follows. A bool equals `true` exactly when it
+   holds and `false` exactly when its negation does, and the literal `true` is a demand
+   every set of facts meets. Difference-graph bounds, offsets and distances are exact
    integers. An offset is an int within ±(2^53 - 1). A chain of offsets is summed
    innermost step first, and it is read only while every partial sum stays in that
    range; a chain that leaves it keeps its whole term. Distances use
@@ -1459,8 +1463,14 @@ that the checker knows to hold at a point in the program.
 
        The checker tries unfolding only when the decider has not proved the fact, and
        only in a lemma: the lemma's proof tail and the `requires` of each call in its body.
-       The unfolder states `call == value` as a fact for the decider and decides nothing
-       itself: each `if` condition is put to the decider as a fact to prove or refute, and each `match`
+       The unfolder states `call == value` as a fact for the decider, for a bool body as
+       for any other, and decides nothing itself. A demand `call == true` or `call ==
+       false` unfolds as the demand `call` or `not call` does. A match arm's variable
+       reads as a selection `scrutinee.field`, a term of its field's type. The unfolder builds
+       it for one constructor, so the selection records the type of that constructor's field
+       (`constructorSelection`). A field of a union exists per constructor, so that selection also names its constructor (`Select.Constructor`), which is part of its term identity in the checker and the decider; two constructors that share a label at different types give two terms, and projection joins a selection only with the field of its own constructor;
+       a checked source selection records its own. The decider then treats it as an int
+       where the field is one. Each `if` condition is put to the decider as a fact to prove or refute, and each `match`
        scrutinee is put to it as `scrutinee == C { f: scrutinee.f }` for each constructor `C`
        of its type; the arm is taken only when exactly one is given. So
        congruence and [constructor equality](#lemmas) (item 4) apply to the new terms

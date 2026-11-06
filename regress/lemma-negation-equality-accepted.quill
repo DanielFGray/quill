@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: lemma-negation-equality-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. Unary minus is linear arithmetic: a == -5 gives -a == 5.
+
+negated : (a: int) -> Proof<(-a) == 5>
+  requires a == (-5)
+negated = a -> proof

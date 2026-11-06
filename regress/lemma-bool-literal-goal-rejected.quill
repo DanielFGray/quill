@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: lemma-bool-literal-goal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish false
+-- note: design.md#lemmas item 1. The goal false holds under no consistent facts.
+
+impossible : (a: int) -> Proof<false>
+impossible = a -> proof

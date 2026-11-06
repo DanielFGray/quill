@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lemma-bool-literal-goal-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 1. The goal true holds under any facts.
+
+trivial : (a: int) -> Proof<true>
+trivial = a -> proof

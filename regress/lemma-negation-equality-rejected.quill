@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: lemma-negation-equality-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish -a == 6
+-- note: design.md#refinement-decider. a == -5 gives -a == 5 and no other value.
+
+negated : (a: int) -> Proof<(-a) == 6>
+  requires a == (-5)
+negated = a -> proof

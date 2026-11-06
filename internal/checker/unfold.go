@@ -441,29 +441,13 @@ func (u *unfoldRun) requiresFails(call *syntax.Call) string {
 }
 
 // equation states `call == value` when value is a term the decider may equate with the
-// call: not a float (the emitted == is false for NaN) and not a truth value, which the
-// run states as a fact instead.
+// call: not a float (the emitted == is false for NaN). A bool body is a term too: the
+// closure equates `f(a)` with `a > 3`, and a call known true also states its body (stateBody).
 func (u *unfoldRun) equation(call *syntax.Call, value syntax.Expr) (syntax.Expr, bool) {
-	if u.c.termKind(call)&kindNoFloat == 0 || isTruthExpression(value) {
+	if u.c.termKind(call)&kindNoFloat == 0 {
 		return nil, false
 	}
 	return &syntax.Binary{Operator: syntax.Equal, Left: call, Right: value, Identity: true}, true
-}
-
-// isTruthExpression reports whether x is built with a boolean operator or comparison.
-func isTruthExpression(x syntax.Expr) bool {
-	switch n := x.(type) {
-	case *syntax.Binary:
-		switch n.Operator {
-		case syntax.And, syntax.Or, syntax.Equal, syntax.NotEqual, syntax.Less, syntax.LessEqual, syntax.Greater, syntax.GreaterEqual:
-			return true
-		}
-	case *syntax.Unary:
-		return n.Operator == syntax.Not
-	case *syntax.Literal:
-		return n.Kind == syntax.True || n.Kind == syntax.False
-	}
-	return false
 }
 
 // stateBody adds the body of a fact that is a call, or the denial of a call. A call known
@@ -507,6 +491,15 @@ func (u *unfoldRun) expandDemand(demand syntax.Expr) (syntax.Expr, bool) {
 			}
 		}
 	case *syntax.Binary:
+		if n.Operator == syntax.Equal {
+			// `call == true` states what `call` states, and `call == false` its denial.
+			if operand, value, ok := decider.BoolComparison(n, u.c.bindings); ok {
+				if !value {
+					operand = &syntax.Unary{Operator: syntax.Not, Operand: operand}
+				}
+				return u.expandDemand(operand)
+			}
+		}
 		if n.Operator == syntax.And || n.Operator == syntax.Or {
 			left, changedLeft := u.expandDemand(n.Left)
 			mark := len(u.assume)
@@ -624,7 +617,7 @@ func (u *unfoldRun) eval(x syntax.Expr, env map[string]syntax.Expr) (syntax.Expr
 		if field := literalRecordField(u.c.constructorTerms(base), n.Field); field != nil {
 			return field, ""
 		}
-		return &syntax.Select{ExprInfo: n.ExprInfo, Value: base, Field: n.Field, Constraint: n.Constraint}, ""
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: base, Field: n.Field, Constructor: n.Constructor, Constraint: n.Constraint}, ""
 	case *syntax.Construct:
 		fields, stuck := u.evalFields(n.Fields, env)
 		if stuck != "" {
@@ -984,13 +977,11 @@ func (u *unfoldRun) constructorOf(value syntax.Expr, name string) *syntax.Constr
 		return nil
 	}
 	var given *syntax.Construct
-	for sibling, con := range u.c.constructors {
-		if con.parent != pattern.parent {
-			continue
-		}
+	for _, sibling := range u.c.siblingNames(pattern.parent) {
+		con := u.c.constructors[sibling]
 		fields := make([]syntax.PayloadField, len(con.order))
 		for i, field := range con.order {
-			fields[i] = syntax.PayloadField{Name: field, Value: &syntax.Select{Value: value, Field: field}}
+			fields[i] = syntax.PayloadField{Name: field, Value: u.c.constructorSelection(value, sibling, field)}
 		}
 		probe := &syntax.Construct{Constructor: &syntax.Name{Text: sibling, Kind: syntax.UpperName}, Fields: fields}
 		if !u.holds(matchFactEqual(value, probe, true)) {

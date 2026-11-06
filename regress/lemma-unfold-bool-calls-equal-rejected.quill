@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-bool-calls-equal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish f(a) == g(a)
+-- note: design.md#lemmas item 1. Two bool functions with different bodies give calls the facts do not equate.
+
+f : int -> bool
+f = p -> p > 3
+g : int -> bool
+g = p -> p > 4
+
+same : (a: int) -> Proof<f(a) == g(a)>
+same = a -> proof

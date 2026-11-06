@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"slices"
+
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -14,7 +16,16 @@ const selectionDepth = 4
 // name or another selection, read from the checker's types. It is nil when the
 // base has no type here or no such field. The selection is a decider term of
 // that type, keyed by its base name and field path (design.md#refinement-decider).
+// A selection that records its own type has it: a checked source selection, or one
+// built for a constructor (constructorSelection).
 func (c *Checker) selectedFieldType(selection *syntax.Select) types.Type {
+	// A type still a variable says nothing yet (inference may not have solved it),
+	// so the base's fields answer instead.
+	if recorded := selection.Type; recorded != nil {
+		if resolved := c.u.Resolve(recorded); !isTypeVar(resolved) {
+			return resolved
+		}
+	}
 	base := c.termType(selection.Value)
 	if base == nil {
 		return nil
@@ -53,24 +64,29 @@ func (c *Checker) fieldsOf(t types.Type) []types.Entry {
 		if len(constructors) != 1 {
 			return nil
 		}
-		// The instance's type arguments reach the fields through unification with
-		// a fresh copy of the constructor's result, as field inference does.
-		result, named := c.instantiateConstructor(constructors[0])
-		if function, ok := result.(types.Func); ok {
-			result = function.Result()
-		}
-		if c.u.Unify(resolved, result) != nil {
-			return nil
-		}
-		fields := make([]types.Entry, 0, len(named))
-		for _, label := range constructors[0].order {
-			if field, ok := named[label]; ok {
-				fields = append(fields, types.Entry{Label: label, Type: c.u.Resolve(field)})
-			}
-		}
-		return fields
+		return c.constructorFields(n, constructors[0])
 	}
 	return nil
+}
+
+// constructorFields lists the fields of one constructor at the instance of its type
+// that resolved names. The instance's type arguments reach the fields through
+// unification with a fresh copy of the constructor's result, as field inference does.
+func (c *Checker) constructorFields(resolved types.Type, constructor constructor) []types.Entry {
+	result, named := c.instantiateConstructor(constructor)
+	if function, ok := result.(types.Func); ok {
+		result = function.Result()
+	}
+	if c.u.Unify(resolved, result) != nil {
+		return nil
+	}
+	fields := make([]types.Entry, 0, len(named))
+	for _, label := range constructor.order {
+		if field, ok := named[label]; ok {
+			fields = append(fields, types.Entry{Label: label, Type: c.u.Resolve(field)})
+		}
+	}
+	return fields
 }
 
 // selectionFacts lists the refinements that the fields of value hold, at any
@@ -98,4 +114,54 @@ func (c *Checker) refinementFacts(value syntax.Expr, t types.Type, depth int) []
 		}
 	}
 	return append(facts, c.selectionFacts(value, t, depth)...)
+}
+
+// constructorSelection builds `value.field` for a field of the constructor named
+// name, typed by that constructor: the field's type at value's instance of the
+// constructor's type. A union has no one type for a label, so a selection built for
+// one constructor carries its type with it, and selectedFieldType reads it back.
+// With no known type for value the field has the constructor's own declared type. Of a
+// union with several constructors the selection also names the constructor (Select.Constructor).
+func (c *Checker) constructorSelection(value syntax.Expr, name, field string) *syntax.Select {
+	selection := &syntax.Select{Value: value, Field: field}
+	con, ok := c.constructors[name]
+	if !ok {
+		return selection
+	}
+	if len(c.constructorsOf(con.parent)) > 1 {
+		selection.Constructor = name
+	}
+	var entries []types.Entry
+	if base := c.termType(value); base != nil {
+		entries = c.constructorFields(c.u.Head(base), con)
+	} else {
+		_, named := c.instantiateConstructor(con)
+		for label, typ := range named {
+			entries = append(entries, types.Entry{Label: label, Type: c.u.Resolve(typ)})
+		}
+	}
+	for _, entry := range entries {
+		if entry.Label == field {
+			selection.Type = entry.Type
+		}
+	}
+	return selection
+}
+
+func isTypeVar(t types.Type) bool {
+	_, ok := t.(types.Var)
+	return ok
+}
+
+// siblingNames lists the constructor names of a type in declaration order, so a
+// reading that visits each constructor gives one verdict whatever the map order.
+func (c *Checker) siblingNames(parent DeclarationID) []string {
+	var names []string
+	for name, con := range c.constructors {
+		if con.parent == parent {
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return c.constructors[a].ordinal - c.constructors[b].ordinal })
+	return names
 }

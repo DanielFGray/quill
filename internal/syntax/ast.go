@@ -425,6 +425,11 @@ type Select struct {
 	// Constraint is the protocol constraint whose dictionary defines the fact this
 	// selection names. Only a checked build's clause sets it (types.PredCall.Constraint).
 	Constraint *types.Predicate
+	// Constructor names the constructor of a union value whose field this selection reads.
+	// A field of a union exists per constructor, so the name is part of the selection's
+	// identity. Only the checker's constructorSelection sets it; it is empty for a record or
+	// a single-constructor type, where the field is unambiguous.
+	Constructor string
 }
 type Unary struct {
 	ExprInfo

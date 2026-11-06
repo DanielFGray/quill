@@ -486,12 +486,13 @@ func (d Diagnostic) Error() string {
 }
 
 type constructor struct {
-	typ    types.Type
-	fields map[string]types.Type
-	order  []string // field names in declaration order
-	parent DeclarationID
-	opaque bool                 // the parent type is `opaque type`: only parent.Module uses this constructor
-	repr   types.Representation // decided once for the whole declaring type, so an import of one constructor still knows it
+	typ     types.Type
+	fields  map[string]types.Type
+	order   []string // field names in declaration order
+	parent  DeclarationID
+	ordinal int                  // position among the parent's constructors, in declaration order
+	opaque  bool                 // the parent type is `opaque type`: only parent.Module uses this constructor
+	repr    types.Representation // decided once for the whole declaring type, so an import of one constructor still knows it
 }
 
 // typeRepresentation answers the representation of a declared type.
@@ -1784,7 +1785,7 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 		}
 		return c.copyCallType(n, &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: args})
 	case *syntax.Select:
-		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field, Constraint: n.Constraint}
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field, Constructor: n.Constructor, Constraint: n.Constraint}
 	case *syntax.Name:
 		if term, constructor := constructorValue(n, nil, c.constructors, c.bindings); constructor {
 			return term
@@ -3177,7 +3178,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 			}
 			members := make([]string, 0, len(d.Constructors))
-			for _, ctor := range d.Constructors {
+			for ordinal, ctor := range d.Constructors {
 				fields := map[string]types.Type{}
 				for _, f := range ctor.Fields {
 					fields[f.Name] = c.rigid(c.expandAliases(f.Type), owner, params)
@@ -3190,7 +3191,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], opaque: d.Opaque, repr: typeRepresentation(d)}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)}
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
@@ -6759,7 +6760,7 @@ func (c *Checker) matchPatternFact(scrutinee syntax.Expr, pattern syntax.Pattern
 		}
 		facts := []syntax.Expr{matchFactEqual(scrutinee, term, true)}
 		for _, field := range pattern.Fields {
-			fieldTerm := &syntax.Select{Value: scrutinee, Field: field.Name}
+			fieldTerm := c.constructorSelection(scrutinee, pattern.Name, field.Name)
 			if field.Pattern == nil {
 				binding, found := c.patternBindingTerm(field.Binding, child)
 				if !found {

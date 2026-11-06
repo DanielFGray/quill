@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-bool-literal-body-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish nothing(a)
+-- note: design.md#lemmas item 1. A call whose body is the literal false unfolds to false.
+
+nothing : int -> bool
+nothing = p -> false
+
+claim : (a: int) -> Proof<nothing(a)>
+claim = a -> proof

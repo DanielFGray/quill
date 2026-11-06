@@ -382,7 +382,7 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[FactKey]bo
 	case *syntax.Unary:
 		return &syntax.Unary{Operator: n.Operator, Operand: c.expandPredicateAliasSeen(n.Operand, seen)}
 	case *syntax.Select:
-		return &syntax.Select{Value: c.expandPredicateAliasSeen(n.Value, seen), Field: n.Field}
+		return &syntax.Select{Value: c.expandPredicateAliasSeen(n.Value, seen), Field: n.Field, Constructor: n.Constructor}
 	}
 	return expr
 }

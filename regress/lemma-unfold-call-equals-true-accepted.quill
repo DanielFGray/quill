@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: lemma-unfold-call-equals-true-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 1. A call equals true when its unfolded body holds.
+
+big : int -> bool
+big = p -> p > 3
+
+claim : (a: int) -> Proof<big(a) == true>
+  requires a >= 5
+claim = a -> proof

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: lemma-unfold-union-field-offset-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#lemmas item 1. A match arm's variable is a field of a union value, which the decider reads as an int, so n + 0 is n.
+
+type Shape = | Dot | Box { size: int }
+f1 : Shape -> int
+f1 = s -> match s { Dot -> 0, Box { size: n } -> n }
+f2 : Shape -> int
+f2 = s -> match s { Dot -> 0, Box { size: n } -> n + 0 }
+equal : (s: Shape) -> Proof<f1(s) == f2(s)>
+equal = s -> match s { Dot -> proof, Box { size: n } -> proof }

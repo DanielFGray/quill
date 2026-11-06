@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lemma-unfold-union-field-offset-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: proof-values
+-- role: must-reject
+-- diagnostic: this proof must establish f1(s) == f2(s)
+-- note: design.md#lemmas item 1. A body that adds 1 to the field is a different value from the field.
+
+type Shape = | Dot | Box { size: int }
+f1 : Shape -> int
+f1 = s -> match s { Dot -> 0, Box { size: n } -> n }
+f2 : Shape -> int
+f2 = s -> match s { Dot -> 0, Box { size: n } -> n + 1 }
+equal : (s: Shape) -> Proof<f1(s) == f2(s)>
+equal = s -> match s { Dot -> proof, Box { size: n } -> proof }
