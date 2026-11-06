@@ -126,10 +126,19 @@ returns (the comparison, the literal, the `if`, the call), so `MutateAt` and the
 find the same edit again.
 
 `Validate` has to know every fact the checker uses, or it would call a sound accept a
-finding. It knows five: a `requires` clause and the predicate of each refined parameter
-(`bodyFacts`), the condition of an enclosing `if` in its then-branch, the negation of a
-comparison, or of each side of an `or`, in its else-branch (`refuting`), and the dead
-arms of a `match` on a constructor literal (`unreachable`). The first mutant sweep
+finding. It knows these: a `requires` clause and the predicate of each refined parameter
+(`bodyFacts`), the condition of an enclosing `if` or bool `match` in its then-branch or
+`true` arm, the negation of a comparison, or of each side of an `or`, in its else-branch
+or `false` arm (`refuting`), `not e` as the other branch's fact of `e`, and a dead branch
+(`unreachable`): the arm of a `match` on a constructor literal that names another
+constructor, and a branch whose facts evaluate to false (`deadIfTrue`, `deadIfFalse`): a
+fact with no free name has one value, so the checker and `Validate` both decide it by
+evaluating it (design.md#implication), through `not`, `and` and `or` (an `or` is dead
+when both sides are, a refuted `or` when either side is). A closed condition under a `let`
+or a lambda application is not evaluated by either. A `let` of an int term in the
+fragment knows `name == term` (`scope.bound`, design.md#let-equations).
+`TestValidateAgreesWithTheCheckerOnAClosedBranch` holds `Validate` and the compiler to the
+same verdict on each closed form, so a drift between them fails the gate. The first mutant sweep
 (`TestMutationTable` seeds, 512 bytes) kept seven mutants that the checker accepted; each
 was dead code or a fact of one of the last three kinds, and the checker was right. The
 generator, `Validate` and lemma validation all read `bodyFacts`, one set, so a program

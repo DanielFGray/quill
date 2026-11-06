@@ -133,10 +133,8 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		if err := arity(3); err != nil {
 			return err
 		}
-		then, otherwise := env, env
-		if e.Tag == NIf {
-			then, otherwise = env.assuming(e.Kids[0]), env.refuting(e.Kids[0])
-		}
+		// A bool match narrows as an `if` on its scrutinee (design.md#narrowing).
+		then, otherwise := env.assuming(e.Kids[0]), env.refuting(e.Kids[0])
 		return firstError(need(e.Kids[0], BoolT(), env), need(e.Kids[1], want, then), need(e.Kids[2], want, otherwise))
 	case NRec:
 		return v.checkFields(e, want, want.Fields, env)
@@ -179,7 +177,7 @@ func (v *validator) checkNode(e *Expr, want Type, env scope) error {
 		if !isValue(e.Kids[0].Type) && e.Kids[0].Type.Kind != KProof {
 			return fmt.Errorf("let binds %s", e.Kids[0].Type)
 		}
-		return firstError(need(e.Kids[0], e.Kids[0].Type, env), need(e.Kids[1], want, env.with(e.Bind, e.Kids[0].Type)))
+		return firstError(need(e.Kids[0], e.Kids[0].Type, env), need(e.Kids[1], want, env.bound(e.Bind, e.Kids[0])))
 	case NOk:
 		if err := firstError(expectKind(e, want, KEff), arity(1)); err != nil {
 			return err
@@ -257,7 +255,16 @@ func (v *validator) checkBin(e *Expr, want Type, env scope) error {
 			return fmt.Errorf("%s yields bool, and its context requires %s", e.Name, want)
 		}
 	}
-	return firstError(v.checkOperand(e.Kids[0], operand, env), v.checkOperand(e.Kids[1], operand, env))
+	// The right operand of `and` is checked with the left known, and of `or` with the left
+	// refuted, because both skip it otherwise (design.md#narrowing).
+	right := env
+	switch e.Name {
+	case "and":
+		right = env.assuming(e.Kids[0])
+	case "or":
+		right = env.refuting(e.Kids[0])
+	}
+	return firstError(v.checkOperand(e.Kids[0], operand, env), v.checkOperand(e.Kids[1], operand, right))
 }
 
 // checkFields checks a record literal or a constructor: the same names as the

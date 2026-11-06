@@ -225,3 +225,165 @@ func TestClassifyNamesTheTwoRefinementClasses(t *testing.T) {
 		t.Errorf("a RefinementViolation thrown at load is %s, want %s", got.Class, classSoundness)
 	}
 }
+
+// TestValidateAgreesWithTheCheckerOnAClosedBranch puts the guarded call, whose demand no
+// fact in scope meets, in a branch that its condition decides. A fact with no free name
+// has one value, so a branch whose facts evaluate to false cannot run and every demand
+// follows there (design.md#implication). Each case holds Validate and the compiler to
+// the same verdict, and to the one the case states: a call in a dead branch is accepted
+// by both, and a call in a live branch is refused by both. A rule that only one of them
+// follows makes the generator write calls the compiler refuses, or hides a compiler gap.
+func TestValidateAgreesWithTheCheckerOnAClosedBranch(t *testing.T) {
+	not := func(e *Expr) *Expr { return mk(NNot, BoolT(), e) }
+	yes, no := mk(NBoolLit, BoolT()), mk(NBoolLit, BoolT())
+	yes.Bool = true
+	closedFalse := compare("<", intLit(1), intLit(0))
+	closedTrue := compare("!=", intLit(0), intLit(1))
+	open := compare(">=", intVar("p0"), intLit(0))
+	cases := []struct {
+		name string
+		tag  Tag
+		cond *Expr
+		// inThen puts the call in the then-branch (the true arm of a match).
+		inThen bool
+		dead   bool
+	}{
+		{"then of if false", NIf, no, true, true},
+		{"else of if true", NIf, yes, false, true},
+		{"then of if true", NIf, yes, true, false},
+		{"else of if false", NIf, no, false, false},
+		{"else of if not false", NIf, not(no), false, true},
+		{"then of if not true", NIf, not(yes), true, true},
+		{"then of if a false comparison", NIf, closedFalse, true, true},
+		{"else of if a true comparison", NIf, closedTrue, false, true},
+		{"then of if a true comparison", NIf, closedTrue, true, false},
+		{"then of if a false conjunct", NIf, compare("and", open, no), true, true},
+		{"else of if a true disjunct", NIf, compare("or", open, yes), false, true},
+		{"else of if a true equality", NIf, compare("==", intLit(0), intLit(0)), false, true},
+		{"then of if a false disequality", NIf, compare("!=", intLit(0), intLit(0)), true, true},
+		{"else of if a true ordering", NIf, compare("<", intLit(1), intLit(2)), false, true},
+		{"else of if a true disjunct comparison", NIf, compare("or", open, compare("<", intLit(1), intLit(2))), false, true},
+		{"then of if a false sum comparison", NIf, compare("==", offset(intLit(1), 1), intLit(3)), true, true},
+		{"then of if an open condition", NIf, open, true, false},
+		{"then of if a false string equality", NIf, compare("==", str("a"), str("b")), true, true},
+		{"else of if a true string equality", NIf, compare("==", str("a"), str("a")), false, true},
+		{"then of if a true string equality", NIf, compare("==", str("a"), str("a")), true, false},
+		{"then of if different strings with a newline", NIf, compare("==", str("a\n"), str("b")), true, true},
+		{"then of if different strings with a backslash", NIf, compare("==", str("a\\"), str("b")), true, false},
+		{"else of if equal strings with a backslash", NIf, compare("==", str("a\\"), str("a\\")), false, true},
+		{"then of if an equation that meets the demand", NIf, compare("==", intVar("p0"), intLit(3)), true, true},
+		{"else of if an equation", NIf, compare("==", intVar("p0"), intLit(3)), false, false},
+		{"else of if not an open condition", NIf, not(open), false, false},
+		{"then of if not a true disjunct", NIf, not(compare("or", yes, open)), true, true},
+		{"then of if not a true equality", NIf, not(compare("==", intLit(0), intLit(0))), true, true},
+		{"else of if a true disequality of bools", NIf, compare("!=", no, yes), false, true},
+		{"then of if a false equality of bools", NIf, compare("==", no, yes), true, true},
+		{"then of if false or false", NIf, compare("or", no, no), true, true},
+		{"then of if false or an open condition", NIf, compare("or", no, open), true, false},
+		{"then of if false or a strict self comparison", NIf, compare("or", no, compare("<", intVar("p0"), intVar("p0"))), true, true},
+		{"false arm of match not false", NMatchBool, not(no), false, true},
+		{"true arm of match not false", NMatchBool, not(no), true, false},
+		{"false arm of match a true comparison", NMatchBool, closedTrue, false, true},
+		{"true arm of match false", NMatchBool, no, true, true},
+		{"false arm of match true", NMatchBool, yes, false, true},
+		{"false arm of match false", NMatchBool, no, false, false},
+		{"true arm of match a false comparison", NMatchBool, closedFalse, true, true},
+		{"true arm of match an open condition", NMatchBool, open, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := refinedProgram()
+			body := p.Funcs[1].Body
+			call := body.Kids[1]
+			body.Tag, body.Kids = c.tag, []*Expr{c.cond, lit(0), lit(0)}
+			if c.inThen {
+				body.Kids[1] = call
+			} else {
+				body.Kids[2] = call
+			}
+			err := p.Validate()
+			if dead := err == nil; dead != c.dead {
+				t.Fatalf("Validate = %v, the branch is dead: %v\n%s", err, c.dead, p.Source())
+			}
+			dir, _, failed := build(p)
+			if dir != "" {
+				os.RemoveAll(dir)
+			}
+			if accepted := failed == nil; accepted != c.dead {
+				t.Fatalf("the compiler accepts the program: %v, the branch is dead: %v\n%s", accepted, c.dead, p.Source())
+			}
+		})
+	}
+}
+
+// TestValidateKnowsALetEquation: `let v = 4 in guard(v + 1, v)` meets the demand because
+// the checker states `v == 4` in the body (design.md#let-equations); a value outside
+// the fragment gives no equation.
+func TestValidateKnowsALetEquation(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		value  *Expr
+		reject bool
+	}{
+		{"a literal", lit(4), false},
+		{"a negated literal", mk(NNeg, IntT(), mk(NNeg, IntT(), lit(4))), false},
+		{"an unconstrained parameter", offset(intVar("p0"), 0), true},
+		{"a product is outside the fragment", mk(NBin, IntT(), lit(2), lit(2)).named("*"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := refinedProgram()
+			call := mk(NCall, IntT(), offset(intVar("v1"), 1), intVar("v1")).named("f0")
+			p.Funcs[1].Body = mkLet(IntT(), "v1", c.value, call)
+			err := p.Validate()
+			if c.reject != (err != nil) {
+				t.Fatalf("Validate = %v, reject = %v\n%s", err, c.reject, p.Source())
+			}
+		})
+	}
+}
+
+// TestValidateAgreesWithTheCheckerOnAnOperand: the right operand of `and` is checked with
+// the left known, and of `or` with the left refuted (design.md#narrowing). The guarded
+// call stands in the right operand of a comparison; Validate and the compiler give the
+// same verdict.
+func TestValidateAgreesWithTheCheckerOnAnOperand(t *testing.T) {
+	yes, no := mk(NBoolLit, BoolT()), mk(NBoolLit, BoolT())
+	yes.Bool = true
+	open := compare(">=", intVar("p0"), intLit(0))
+	cases := []struct {
+		name     string
+		op       string
+		left     *Expr
+		accepted bool
+	}{
+		{"and after false", "and", no, true},
+		{"and after true", "and", yes, false},
+		{"and after an open condition", "and", open, false},
+		{"and after a bound that meets the demand", "and", compare("and", compare(">=", intVar("p0"), intLit(2)), compare("<=", intVar("p0"), intLit(6))), true},
+		{"or after true", "or", yes, true},
+		{"or after false", "or", no, false},
+		{"or after a disequation that meets the demand when refuted", "or", compare("!=", intVar("p0"), intLit(3)), true},
+		{"and after an equation that meets the demand", "and", compare("==", intVar("p0"), intLit(3)), true},
+		{"and after a disequation", "and", compare("!=", intVar("p0"), intLit(3)), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := refinedProgram()
+			body := p.Funcs[1].Body
+			call := body.Kids[1]
+			body.Kids[0] = compare(c.op, c.left, compare("==", call, lit(0)))
+			body.Kids[1] = lit(0)
+			err := p.Validate()
+			if accepted := err == nil; accepted != c.accepted {
+				t.Fatalf("Validate = %v, want accepted = %v\n%s", err, c.accepted, p.Source())
+			}
+			dir, _, failed := build(p)
+			if dir != "" {
+				os.RemoveAll(dir)
+			}
+			if accepted := failed == nil; accepted != c.accepted {
+				t.Fatalf("the compiler accepts the program: %v, want %v\n%s", accepted, c.accepted, p.Source())
+			}
+		})
+	}
+}

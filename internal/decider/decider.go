@@ -145,12 +145,51 @@ func foldInterval(pred syntax.Expr, binder string, env map[Key]Interval, binding
 		default:
 			return Unknown
 		}
+		if l, lok := n.Left.(*syntax.Literal); lok && l.Kind == syntax.StringLit {
+			if r, rok := n.Right.(*syntax.Literal); rok && r.Kind == syntax.StringLit && (n.Operator == syntax.Equal || n.Operator == syntax.NotEqual) {
+				// Value is the decoded text. Two spellings of one string may differ in escapes, so a
+				// difference decides only when neither text holds a backslash.
+				same := l.Value == r.Value
+				if !same && (strings.Contains(l.Value, `\`) || strings.Contains(r.Value, `\`)) {
+					return Unknown
+				}
+				if same == (n.Operator == syntax.Equal) {
+					return True
+				}
+				return False
+			}
+		}
+		if n.Operator == syntax.Equal || n.Operator == syntax.NotEqual {
+			// Two bool terms that each fold compare by value.
+			if l, r := foldInterval(n.Left, binder, env, bindings), foldInterval(n.Right, binder, env, bindings); l != Unknown && r != Unknown {
+				if (l == r) == (n.Operator == syntax.Equal) {
+					return True
+				}
+				return False
+			}
+		}
 		l, lok := intervalValue(n.Left, binder, env, bindings)
 		r, rok := intervalValue(n.Right, binder, env, bindings)
 		if !lok || !rok {
 			return Unknown
 		}
 		return compareIntervals(l, r, n.Operator, bindings)
+	case *syntax.Literal:
+		switch n.Kind {
+		case syntax.True:
+			return True
+		case syntax.False:
+			return False
+		}
+	case *syntax.Name:
+		if bindings[n] == 0 {
+			switch n.Text {
+			case "true":
+				return True
+			case "false":
+				return False
+			}
+		}
 	case *syntax.Unary:
 		if n.Operator == syntax.Not {
 			return not(foldInterval(n.Operand, binder, env, bindings))

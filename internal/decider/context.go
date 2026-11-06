@@ -77,6 +77,11 @@ func (x *Context) Assume(facts ...syntax.Expr) {
 	// equal arguments, not only under identical spelling. An impure call is an
 	// opaque term, so no other expression can merge with it.
 	for _, fact := range facts {
+		// A fact with no free name has one value, so it is decided by evaluating
+		// it; a fact that evaluates to false holds nowhere (design.md#implication).
+		if foldInterval(fact, "", nil, x.bindings) == False {
+			cc.unionExpr(falseName, trueName)
+		}
 		switch n := fact.(type) {
 		case *syntax.Binary:
 			// The comparison `p == q` is itself a bool term, so a branch

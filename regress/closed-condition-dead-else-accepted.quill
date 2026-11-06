@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: closed-condition-dead-else-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#implication. A fact with no free variable is decided by evaluating it, so the else of `if true` and of `if 0 == 0` knows `false` and meets every demand, as the else of `if not false` does.
+small : (a: int, b: int) -> int
+  requires b <= 3
+small = (a, b) -> a + b
+
+f = (a, b) -> if true then 0 else small(a, b)
+
+g = (a, b) -> if 0 == 0 then 0 else small(a, b)
+
+h = (a, b) -> if 0 != 0 then small(a, b) else 0
+
+main = ok(0)

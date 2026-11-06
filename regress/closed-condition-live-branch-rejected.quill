@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: closed-condition-live-branch-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: small requires b <= 3, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#implication. A closed condition that evaluates the other way leaves the branch live, so the demand still has to follow from the facts: the then-branch of `if true`.
+small : (a: int, b: int) -> int
+  requires b <= 3
+small = (a, b) -> a + b
+
+f = (a, b) -> if true then small(a, b) else 0
+
+main = ok(0)

@@ -95,6 +95,9 @@ func linOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
 	switch e.Tag {
 	case NIntLit:
 		return lin{k: e.Int, coef: map[string]int64{}}, true
+	case NNeg:
+		l, ok := linOf(e.Kids[0], sub, strict)
+		return l.negated(), ok
 	case NVar:
 		if e.Type.Kind != KInt {
 			return lin{}, false
@@ -141,6 +144,12 @@ func atomsOf(e *Expr, sub map[string]lin, strict bool) ([]ineq, bool) {
 	}
 	d := left.plus(right, -1)
 	switch e.Name {
+	case "==":
+		// An equation is two difference constraints.
+		low, high := d, d.negated()
+		a, aok := low.asIneq()
+		b, bok := high.asIneq()
+		return []ineq{a, b}, aok && bok
 	case "<":
 		d.k++
 	case "<=":
@@ -158,8 +167,22 @@ func atomsOf(e *Expr, sub map[string]lin, strict bool) ([]ineq, bool) {
 
 // assuming returns the scope inside the then-branch of `if cond`. The condition
 // gives facts only when the whole of it is in the fragment, so the facts are exactly
-// what the checker is told.
+// what the checker is told. `not e` is the else-branch fact of e. A condition the
+// checker reads as false leaves facts that no value satisfies (deadIfTrue).
 func (s scope) assuming(cond *Expr) scope {
+	if deadIfTrue(cond) {
+		return s.unreachable()
+	}
+	if cond.Tag == NBin && cond.Name == "or" {
+		// The checker splits a fact `a or b` into cases; the branch is dead when each
+		// case has facts no value satisfies.
+		if !consistent(s.assuming(cond.Kids[0]).facts) && !consistent(s.assuming(cond.Kids[1]).facts) {
+			return s.unreachable()
+		}
+	}
+	if cond.Tag == NNot {
+		return s.refuting(cond.Kids[0])
+	}
 	atoms, ok := atomsOf(cond, nil, false)
 	if !ok {
 		return s
@@ -170,17 +193,143 @@ func (s scope) assuming(cond *Expr) scope {
 
 // refuting returns the scope inside the else-branch of `if cond`. A false comparison
 // gives its negation, and a false `or` gives the negation of each side that is a
-// comparison in the fragment; a false `and` gives nothing (design.md#narrowing).
+// comparison in the fragment; a false `and` gives nothing. A false `not e` is a true
+// e. A condition the checker reads as true leaves facts that no value satisfies
+// (deadIfFalse; design.md#narrowing).
 func (s scope) refuting(cond *Expr) scope {
+	if deadIfFalse(cond) {
+		return s.unreachable()
+	}
+	if cond.Tag == NNot {
+		return s.assuming(cond.Kids[0])
+	}
 	s.facts = append(slices.Clone(s.facts), refutedAtoms(cond)...)
 	return s
+}
+
+// deadIfTrue reports whether the facts of a true cond are contradictory: a fact with no
+// free name is decided by evaluating it, so a conjunct that evaluates to false makes
+// the branch dead (design.md#implication). `assuming` splits an `or` into its cases and
+// is dead when each case is; `not e` is dead when e is dead if false.
+func deadIfTrue(cond *Expr) bool {
+	switch {
+	case cond.Tag == NNot:
+		return deadIfFalse(cond.Kids[0])
+	case cond.Tag == NBin && cond.Name == "and":
+		return deadIfTrue(cond.Kids[0]) || deadIfTrue(cond.Kids[1])
+	}
+	return foldsTo(cond, false)
+}
+
+// deadIfFalse reports whether the facts of a false cond are contradictory: `not e` is
+// dead when e is dead if true, a false `or` refutes each side, and a condition that
+// evaluates to true has the false fact `not true`.
+func deadIfFalse(cond *Expr) bool {
+	switch {
+	case cond.Tag == NNot:
+		return deadIfTrue(cond.Kids[0])
+	case cond.Tag == NBin && cond.Name == "or":
+		return deadIfFalse(cond.Kids[0]) || deadIfFalse(cond.Kids[1])
+	}
+	return foldsTo(cond, true)
+}
+
+func foldsTo(e *Expr, want bool) bool {
+	v, ok := foldBool(e)
+	return ok && v == want
+}
+
+// foldComparison evaluates a comparison of two terms made of literals: ints, or bools
+// for `==` and `!=`.
+func foldComparison(e *Expr) (value, closed bool) {
+	if e.Tag != NBin || len(e.Kids) != 2 {
+		return false, false
+	}
+	if e.Kids[0].Tag == NStrLit && e.Kids[1].Tag == NStrLit && (e.Name == "==" || e.Name == "!=") {
+		// The decider tells two different strings apart only when neither holds a backslash,
+		// because two spellings of one string may differ in escapes only.
+		l, r := e.Kids[0].Str, e.Kids[1].Str
+		if l != r && (strings.Contains(l, `\`) || strings.Contains(r, `\`)) {
+			return false, false
+		}
+		return (l == r) == (e.Name == "=="), true
+	}
+	if e.Kids[0].Type.Kind == KBool && (e.Name == "==" || e.Name == "!=") {
+		l, lok := foldBool(e.Kids[0])
+		r, rok := foldBool(e.Kids[1])
+		return (l == r) == (e.Name == "=="), lok && rok
+	}
+	l, lok := foldInt(e.Kids[0])
+	r, rok := foldInt(e.Kids[1])
+	if !lok || !rok {
+		return false, false
+	}
+	switch e.Name {
+	case "<":
+		return l < r, true
+	case "<=":
+		return l <= r, true
+	case ">":
+		return l > r, true
+	case ">=":
+		return l >= r, true
+	case "==":
+		return l == r, true
+	case "!=":
+		return l != r, true
+	}
+	return false, false
+}
+
+// foldBool evaluates a bool term made of literals, `not`, `and`, `or` and comparisons.
+func foldBool(e *Expr) (value, closed bool) {
+	switch e.Tag {
+	case NBoolLit:
+		return e.Bool, true
+	case NNot:
+		v, ok := foldBool(e.Kids[0])
+		return !v, ok
+	case NBin:
+		if e.Name == "and" || e.Name == "or" {
+			l, lok := foldBool(e.Kids[0])
+			r, rok := foldBool(e.Kids[1])
+			if e.Name == "and" {
+				return l && r, lok && rok
+			}
+			return l || r, lok && rok
+		}
+		return foldComparison(e)
+	}
+	return false, false
+}
+
+func foldInt(e *Expr) (int64, bool) {
+	switch e.Tag {
+	case NIntLit:
+		return e.Int, true
+	case NNeg:
+		v, ok := foldInt(e.Kids[0])
+		return -v, ok
+	case NBin:
+		if e.Name != "+" && e.Name != "-" && e.Name != "*" {
+			return 0, false
+		}
+		l, lok := foldInt(e.Kids[0])
+		r, rok := foldInt(e.Kids[1])
+		if !lok || !rok {
+			return 0, false
+		}
+		v, err := arithmetic(e.Name, l, r)
+		return v.I, err == nil
+	}
+	return 0, false
 }
 
 func refutedAtoms(e *Expr) []ineq {
 	if e.Tag != NBin {
 		return nil
 	}
-	negated := map[string]string{"<": ">=", ">": "<=", "<=": ">", ">=": "<"}
+	negated := map[string]string{"<": ">=", ">": "<=", "<=": ">", ">=": "<", "!=": "=="}
 	if e.Name == "or" {
 		return append(refutedAtoms(e.Kids[0]), refutedAtoms(e.Kids[1])...)
 	}
@@ -469,4 +618,25 @@ func (s scope) refinedNames() []string {
 		}
 	}
 	return out
+}
+
+// bound is s with name bound to value. A `let` of a pure int term makes `name == value`
+// known in its body (design.md#let-equations), as two difference constraints when the
+// term is in the fragment.
+func (s scope) bound(name string, value *Expr) scope {
+	s = s.with(name, value.Type)
+	if value.Type.Kind != KInt {
+		return s
+	}
+	term, ok := linOf(value, nil, false)
+	if !ok {
+		return s
+	}
+	self := lin{coef: map[string]int64{name: 1}}
+	for _, d := range []lin{self.plus(term, -1), term.plus(self, -1)} {
+		if c, ok := d.asIneq(); ok {
+			s.facts = append(slices.Clone(s.facts), c)
+		}
+	}
+	return s
 }

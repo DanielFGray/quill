@@ -678,7 +678,7 @@ func (g *generator) let(want Type, d int, env scope) *Expr {
 	bound := chosen(g.simpleType(1))
 	value := g.expr(bound, d, env)
 	name := g.fresh()
-	return mkLet(want, name, value, g.expr(want, d, env.with(name, bound)))
+	return mkLet(want, name, value, g.expr(want, d, env.bound(name, value)))
 }
 
 // field reads a field out of a record that holds a value of the wanted type.

@@ -1386,7 +1386,12 @@ that the checker knows to hold at a point in the program.
    each call's `requires` demand with the facts in hand and discharges every demand
    once all bodies of the module are inferred, so no demand reads a type that a later
    binding still decides. Facts that no
-   value satisfies meet every demand, because the branch cannot run. A demand that
+   value satisfies meet every demand, because the branch cannot run. A fact with no free
+   variable is decided by evaluating it, because a closed pure condition has one value:
+   `false`, `not true`, `0 != 0` and `1 < 0` are each a fact no value satisfies, so the
+   else of `if true` and the then of `if 0 != 0` are dead as the else of `if not false`
+   is. A closed condition under `let` or a lambda application is a term, not a fact
+   that the decider evaluates. A demand that
    needs more is an error that names the facts in hand.
 11. <a id="fact-lifetime"></a>**Lifetime.** A fact is known in its branch or in the rest
     of its do block, and it leaves that scope only as a Proof or a refined value. An
