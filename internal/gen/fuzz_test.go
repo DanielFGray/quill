@@ -2,6 +2,7 @@ package gen
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -18,32 +19,49 @@ const shrinkBudget = 150
 // A longer search runs outside the gate:
 //
 //	go test ./internal/gen -run '^$' -fuzz FuzzGeneratedProgramsRun -fuzztime 120s
+//
+// With QUILL_FUZZ_FINDINGS set to a directory, a finding is recorded there
+// (reportFinding) and the run goes on, instead of ending at the first failed exec.
 func FuzzGeneratedProgramsRun(f *testing.F) {
-	f.Fuzz(func(t *testing.T, data []byte) {
-		result, _, err := Generate(data)
-		if errors.Is(err, ErrDemand) {
-			t.Fatalf("generator defect: %v", err)
-		}
-		if err != nil {
-			return
-		}
-		got, _ := check(result.Program)
-		switch got.Class {
-		case classOK:
-			return
-		case classGeneratorBug:
-			t.Fatalf("generator defect: %s\n%s", got.Detail, result.Program.Source())
+	f.Fuzz(fuzzGeneratedProgramsRun)
+}
+
+func fuzzGeneratedProgramsRun(t *testing.T, data []byte) {
+	const target = "FuzzGeneratedProgramsRun"
+	input := corpusBody(data)
+	result, _, err := Generate(data)
+	if errors.Is(err, ErrDemand) {
+		reportFinding(t, target, "generator-defect", input, func(bool) string {
+			return fmt.Sprintf("generator defect: %v", err)
+		})
+		return
+	}
+	if err != nil {
+		return
+	}
+	got, _ := check(result.Program)
+	switch got.Class {
+	case classOK:
+		return
+	case classGeneratorBug:
+		reportFinding(t, target, "generator-defect", input, func(bool) string {
+			return fmt.Sprintf("generator defect: %s\n%s", got.Detail, result.Program.Source())
+		})
+		return
+	}
+	reportFinding(t, target, got.Class, input, func(shrink bool) string {
+		if !shrink {
+			return fmt.Sprintf("%s: %s\nnot minimised, %d nodes:\n%s", got.Class, got.Detail, result.Program.Size(), result.Program.Source())
 		}
 		// A candidate the evaluator cannot run is a generator-bug outcome, never the class.
 		sameClass := func(q *Program) bool {
 			candidate, _ := check(q)
 			return candidate.Class == got.Class
 		}
+		small := Shrink(result.Program, sameClass, shrinkBudget)
 		// The report names the class and detail of the program it prints, which the
 		// shrinker kept only for its class.
-		small := Shrink(result.Program, sameClass, shrinkBudget)
-		final := got
-		final, _ = check(small)
-		t.Errorf("%s: %s\nminimised from %d to %d nodes:\n%s", final.Class, final.Detail, result.Program.Size(), small.Size(), small.Source())
+		final, _ := check(small)
+		return fmt.Sprintf("%s: %s\nminimised from %d to %d nodes:\n%s", final.Class, final.Detail, result.Program.Size(), small.Size(), small.Source())
 	})
 }

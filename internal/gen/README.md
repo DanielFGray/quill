@@ -140,6 +140,7 @@ changed 56 of the first 1500 generated programs and two checked-in run seeds (a 
 
 ```sh
 # from the repository root; run one target at a time, each uses every core
+export QUILL_FUZZ_FINDINGS=/tmp/quill-findings
 go test ./internal/gen -run '^$' -fuzz FuzzGeneratedProgramsRun -fuzztime 8h -fuzzminimizetime 0
 go test ./internal/gen -run '^$' -fuzz FuzzMutantsRejected      -fuzztime 8h -fuzzminimizetime 0
 ```
@@ -149,6 +150,47 @@ finding itself, at the tree level (`Shrink`), and the engine's minimiser would o
 run the slow exec again.
 
 Wrap the command in `flock /tmp/quill-gate.lock` when other agents share the machine.
+
+### Keep going past a finding
+
+The engine ends a run at the first failed exec. With `QUILL_FUZZ_FINDINGS` set to a
+directory, a target records a finding there and returns without failing, so the run
+goes on until `-fuzztime`. Without it, a finding fails the target as before, and
+`go test` with the checked-in seeds is unchanged. Both targets record through
+`reportFinding` (`findings_test.go`). Its files use the corpus format that `TestSweep`
+writes for `SWEEP_OUT` (`corpusBody`).
+
+Under `$QUILL_FUZZ_FINDINGS/<Target>/`:
+
+- `<class>-<hash>` is the input, in the fuzz corpus format. Copy it to
+  `testdata/fuzz/<Target>/` as in "Promote a finding". The hash is of the input, so
+  one input found twice is one file.
+- `<class>-<hash>.txt` is the message: class, detail and program.
+- `summary.txt` lists each class with its count of findings, repeats included. The
+  count is the size in bytes of `<class>.count`.
+
+Shrinking is the slow part (up to `shrinkBudget` compile attempts). A target shrinks
+the first `shrinkFirst` (3) findings of each class and records later ones as the
+engine found them, marked "not minimised". Shrink one of those by hand: copy it to
+`testdata/fuzz/<Target>/` and run `go test` on it.
+
+A generator defect (`generator-defect`) is recorded the same way.
+
+### Restart
+
+The engine keeps the inputs that reached new coverage in its cache (see "Where
+state goes"). A restart reads that cache, so it resumes from it and runs the cached
+inputs once for baseline coverage before it mutates. The `testing` package says that
+"the fuzzing engine uses that instrumentation to find and cache inputs that expand
+coverage" (`go doc testing`, section "Fuzzing"), and `go help testflag` for `-fuzz`
+says that fuzzing occurs after the seed corpora have run
+([go.dev/doc/fuzz](https://go.dev/doc/fuzz) describes the same cache).
+
+The cache holds byte strings, not programs. After a change to the generator or to a
+mutation operator, the same bytes make other programs, so the old coverage no longer
+applies. Clear the cache then, and only for these targets:
+`rm -r "$(go env GOCACHE)/fuzz/quill/internal/gen"`. A finding directory from before
+the change holds inputs that may now pass; delete it.
 
 ## Where state goes
 

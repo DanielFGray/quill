@@ -108,8 +108,7 @@ func sweepWrite(t *testing.T, dir string, seed uint64, data []byte) {
 	if dir == "" {
 		return
 	}
-	body := fmt.Sprintf("go test fuzz v1\n[]byte(%q)\n", data)
-	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("seed-%d", seed)), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("seed-%d", seed)), []byte(corpusBody(data)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
