@@ -216,7 +216,7 @@ throw in foreign code, an interruption, or a failed run-time check
 the checker trusts something it does not prove:
 
 1. **The int contract.** Every int value and intermediate result is a safe integer
-   and never `-0` ([numbers](#numbers-and-conditions)). A default build does not test this. `-check-int`
+   and never `-0` ([numbers](#numbers-and-conditions), which says what each build tests). `-check-int`
    tests every int that crosses from the host: a foreign result, a callback's argument, a
    public function's parameter and a service member's answer, inside any shape the type
    names (the boundary walk in [numbers](#numbers-and-conditions)). Two places read nothing: a
@@ -1070,20 +1070,30 @@ that the checker knows to hold at a point in the program.
    casts that throw (Flanagan, POPL 2006).
 2. <a id="refinement-decider"></a>**The decider is our own.** It decides intervals plus
    difference bounds (`i - length(xs) < 0`) in polynomial time with no solver, inside
-   the browser compiler. A comparison between two terms that differ by a closed int
-   offset is a difference constraint; the decider solves the set by
+   the browser compiler. Every int sum, difference, negation and product with a closed
+   factor reduces to one linear form: a constant plus an integer coefficient per atom
+   (`internal/decider/linear.go`). An atom is a name, a call, a selection or a product
+   of two non-constant terms. The closure holds the form as the term, so
+   `a + (a + 5)` and `(a + 5) + a` are one term `2 * a + 5`, and `4 * a` is
+   `a + a + a + a`. A coefficient, product or constant outside ±(2^53 - 1) keeps the
+   expression whole. The difference graph reads the same form and nothing else. A
+   comparison whose two sides differ by one atom, or by two atoms of coefficients +1
+   and -1, and a constant is a difference constraint: `a - b <= k` is the edge
+   `a <= b + k`, a bound on one atom is an edge to the constant zero, and a class that
+   holds an int literal supplies that constant. Any other comparison gives each side
+   an edge endpoint, the term of its non-constant part at the offset of its constant,
+   so `2 * a + 5 <= b` is the edge `2 * a <= b - 5`. The decider solves the set by
    [Bellman-Ford](https://doi.org/10.1090/qam/102435) and
-   tightens a strict int bound by one. Over ints, a bound on a difference of two
-   terms, `a - b <= k`, is the edge `a <= b + k`; `a - (b + k)` is read as
-   `(a - b) - k`; a class that holds an int literal supplies `k`; and `a <= b` with
+   tightens a strict int bound by one. `a <= b` with
    `b <= a` proves `a == b`. A class that holds a closed int also bounds each int name
    in it to that value for the interval fold, because `a == -5` merges `a` with `-5`
    and adds no comparison; so `-a == 5` follows. A bool equals `true` exactly when it
    holds and `false` exactly when its negation does, and the literal `true` is a demand
    every set of facts meets. Difference-graph bounds, offsets and distances are exact
-   integers. An offset is an int within ±(2^53 - 1). A chain of offsets is summed
-   innermost step first, and it is read only while every partial sum stays in that
-   range; a chain that leaves it keeps its whole term. Distances use
+   integers; an offset is an int within ±(2^53 - 1). Reassociating a sum is sound under
+   the int contract below, which holds every int-typed term exact, and a proved int
+   identity holds in a default build only while the program's ints stay in range
+   ([numbers](#numbers-and-conditions) says what each build tests). Distances use
    [math/big](https://pkg.go.dev/math/big), not int64, because Bellman-Ford runs to its
    round limit when a negative cycle exists, and one walk can then sum more edges than
    there are vertices, each near 2^54, so no int64 bound holds. The decider assumes the [int contract](#numbers-and-conditions): an int-typed term
@@ -2842,17 +2852,22 @@ Automatic Ord for user types by declaration order remains separate
    The decider assumes the contract: it treats int
    arithmetic as exact and never NaN, with no further proof, so a proof is sound for
    every program that meets the contract. A program that breaks it is outside the
-   proofs, and the checks below find the break at run time. A float and a term of
+   proofs, and the checks below find the break at run time. A default build tests
+   none of it: it emits int operations unchanged, so a proved int identity holds in a
+   default build only while the program's ints stay in range. A float and a term of
    unknown type have no contract, so no int-only rule applies to them. BigInt
    (proposed) is outside the contract: it has no range, and the decider does not
-   treat it as an int. `quill test` and the playground wrap each int-typed `+`, `-` and `*`
-   with a helper that checks `Number.isSafeInteger` and throws an error naming the
-   operation and operands. When an Effect step runs the operation, the runtime
-   records the throw as a defect. The test runner builds each test Effect when it
-   starts the test, so a pure expression in the test runs inside that defect boundary.
-   `quill build -check-int` enables the same check for a production build. Only the
-   host can supply an int that breaks the contract, because every Quill operation keeps
-   it, so unary minus (which maps a safe int to a safe int) has no check of its own. The
+   treat it as an int.
+
+   Two things can break the contract: an int `+`, `-` or `*` whose result leaves the
+   safe range, and an int the host supplies. Every other Quill operation keeps it, so
+   unary minus (which maps a safe int to a safe int) has no check of its own. `quill
+   test`, the playground and `quill build -check-int` check both. They wrap each
+   int-typed `+`, `-` and `*` with a helper that checks `Number.isSafeInteger` and
+   throws an error naming the operation and operands. When an Effect step runs the
+   operation, the runtime records the throw as a defect. The test runner builds each
+   test Effect when it starts the test, so a pure expression in the test runs inside
+   that defect boundary. The
    check tests each int that crosses from the host with one walk of the declared type,
    the boundary walk (`internal/emit/boundary.go`). The walk goes through an array
    element, a record field, a tuple element, an `Option` value, an Effect or Promise
@@ -2903,7 +2918,7 @@ Automatic Ord for user types by declaration order remains separate
    binary64 value. It is an int only when every intermediate result is within
    ±(2^53 - 1): `(2^53 - 1 + 2) - (2^53 - 1)` folds to 1, not 2, and the proof holds of
    the 1 the program computes. An offset over an int is exact only inside that range,
-   as the [exact-offset rule](#refinement-decider) states.
+   as the [linear form](#refinement-decider) states.
 2. Every operator goes through an operator protocol. Int `/` and `%`
    (truncating) work on int, Int32, UInt32 and BigInt, and on float as JavaScript's `/` and `%`;
    user types may implement Div and Rem. `&`, `|`, `^`, `<<`,

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lemma-linear-repeated-atom-accepted
+-- outcome: ACCEPTED
+-- feature: proof-values
+-- role: must-compile
+-- note: design.md#refinement-decider. An int sum reduces to one linear form, a constant and a coefficient per atom, so a sum that repeats an atom is equal to every reordering of itself, and a product with a closed factor is a coefficient.
+
+repeatedAtom : (a: int) -> Proof<a + (a + 5) == (a + 5) + a>
+repeatedAtom = a -> proof
+
+closedFactor : (a: int) -> Proof<4 * a == a + a + a + a>
+closedFactor = a -> proof
+
+mixedAtoms : (a: int, b: int) -> Proof<a + b + a - 2 * b == 2 * a - b>
+mixedAtoms = (a, b) -> proof

@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: lemma-linear-induction-twin-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#refinement-decider. A recursive function and a copy with its sum operands swapped agree: after the induction call the arm's two sides are 2*v + 5 and 2*w + 5 with v == w, and the linear form makes the repeated atom equal.
+
+type Chain = End | Link { next: Chain }
+
+let rec twinA : (c: Chain) -> int = c -> match c {
+  End -> 0,
+  Link { next } -> (twinA(next) + 5) + twinA(next)
+}
+
+let rec twinB : (c: Chain) -> int = c -> match c {
+  End -> 0,
+  Link { next } -> twinB(next) + (twinB(next) + 5)
+}
+
+let rec twinsAgree : (c: Chain) -> Proof<twinA(c) == twinB(c)>
+  = c -> match c {
+  End -> proof,
+  Link { next } -> let rest = twinsAgree(next) in proof
+}

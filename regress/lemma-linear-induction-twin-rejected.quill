@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: lemma-linear-induction-twin-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: lemmas
+-- role: must-reject
+-- diagnostic: this proof must establish
+-- note: design.md#refinement-decider. The twin adds 6 where the original adds 5, so the arm's sides are 2*v + 5 and 2*w + 6 and the induction call does not close the gap.
+
+type Chain = End | Link { next: Chain }
+
+let rec twinA : (c: Chain) -> int = c -> match c {
+  End -> 0,
+  Link { next } -> (twinA(next) + 5) + twinA(next)
+}
+
+let rec twinB : (c: Chain) -> int = c -> match c {
+  End -> 0,
+  Link { next } -> twinB(next) + (twinB(next) + 6)
+}
+
+let rec twinsDiffer : (c: Chain) -> Proof<twinA(c) == twinB(c)>
+  = c -> match c {
+  End -> proof,
+  Link { next } -> let rest = twinsDiffer(next) in proof
+}

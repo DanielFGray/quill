@@ -859,7 +859,7 @@ func linearDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congrue
 		return false
 	}
 	graph := cc.differenceGraph(facts)
-	x, y, c, ok := graph.separation(left, right)
+	x, y, c, ok := graph.endpoints(left, right)
 	if !ok {
 		return false
 	}
@@ -873,7 +873,7 @@ func linearDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congrue
 			!cc.typing.isInt(stated.Left) || !cc.typing.isInt(stated.Right) {
 			continue
 		}
-		fx, fy, fc, factOk := graph.separation(stated.Left, stated.Right)
+		fx, fy, fc, factOk := graph.endpoints(stated.Left, stated.Right)
 		if !factOk {
 			continue
 		}
@@ -882,17 +882,6 @@ func linearDisequality(left, right syntax.Expr, facts []syntax.Expr, cc *congrue
 		}
 	}
 	return false
-}
-
-// separation reads `left != right` as `x - y != c` over graph vertices.
-func (g *differenceGraph) separation(left, right syntax.Expr) (x, y int, c int64, ok bool) {
-	left, right = g.moveDifference(left, right)
-	x, kx, okx := g.operand(left)
-	y, ky, oky := g.operand(right)
-	if !okx || !oky {
-		return 0, 0, 0, false
-	}
-	return x, y, ky - kx, true
 }
 
 // strictFromWeak decides `a < b` or `a > b` from the weak order and a stated
@@ -1280,129 +1269,22 @@ func (c *congruence) indexNode(x syntax.Expr) int {
 		c.byKey[key] = i
 		return i
 	case *syntax.Unary:
-		o := c.index(n.Operand)
-		key := "U" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(o)
-		if i, ok := c.byKey[key]; ok {
-			return i
+		if n.Operator == syntax.Minus && c.typing.isInt(n) {
+			if form, ok := c.linearize(n); ok {
+				return c.linearTerm(form)
+			}
 		}
-		i := c.newTerm(cterm{kind: ctUnary, key: key, op: n.Operator, args: []int{o}, expr: x})
-		c.byKey[key] = i
-		return i
+		return c.unaryOf(n, c.index(n.Operand))
 	case *syntax.Binary:
-		if folded, ok := c.foldOffsets(n); ok {
-			return c.index(folded)
+		if c.typing.isInt(n) && (n.Operator == syntax.Plus || n.Operator == syntax.Minus || n.Operator == syntax.Star) {
+			if form, ok := c.linearize(n); ok {
+				return c.linearTerm(form)
+			}
 		}
-		if moved, ok := c.moveOffsetOutOfSubtrahend(n); ok {
-			return c.index(moved)
-		}
-		l := c.index(n.Left)
-		r := c.index(n.Right)
-		key := "B" + strconv.Itoa(int(n.Operator)) + "#" + strconv.Itoa(l) + "#" + strconv.Itoa(r)
-		if i, ok := c.byKey[key]; ok {
-			return i
-		}
-		i := c.newTerm(cterm{kind: ctBinary, key: key, op: n.Operator, args: []int{l, r}, expr: x})
-		c.byKey[key] = i
-		return i
+		return c.binaryTerm(n)
 	default:
 		return c.opaqueTerm(x)
 	}
-}
-
-// foldOffsets rewrites a chain of additions and subtractions of closed ints to
-// one: `(t + 1) - 1` is `t`, and `(t + 1) + 1` is `t + 2`. The closure would
-// otherwise hold `fuel + 1 - 1` and `fuel` as unrelated terms, although they
-// are one int. It applies only to a chain, so the rewrite terminates.
-//
-// The fold needs t to be an int: a float rounds, and an int is exact by the int
-// contract (design.md#numbers-and-conditions).
-func (c *congruence) foldOffsets(n *syntax.Binary) (syntax.Expr, bool) {
-	if _, nested := offsetStep(n.Left); !nested {
-		return nil, false
-	}
-	base, total, ok := splitOffset(n)
-	if !ok || !c.typing.isInt(base) {
-		return nil, false
-	}
-	if total == 0 {
-		return base, true
-	}
-	operator, amount := syntax.Plus, total
-	if total < 0 {
-		operator, amount = syntax.Minus, -total
-	}
-	return &syntax.Binary{Operator: operator, Left: base, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatInt(amount, 10)}}, true
-}
-
-// moveOffsetOutOfSubtrahend rewrites `a - (b + k)` to `(a - b) - k` and
-// `a - (b - k)` to `(a - b) + k` over ints, so a difference with an offset on
-// its right shares a class with the same difference written with the offset
-// outside. The result's right side is shorter, so the rewrite terminates.
-func (c *congruence) moveOffsetOutOfSubtrahend(x syntax.Expr) (syntax.Expr, bool) {
-	n, ok := x.(*syntax.Binary)
-	if !ok || n.Operator != syntax.Minus {
-		return nil, false
-	}
-	step, ok := offsetStep(n.Right)
-	if !ok || step.amount == 0 || !c.typing.isInt(n.Left) || !c.typing.isInt(step.base) {
-		return nil, false
-	}
-	difference := &syntax.Binary{Operator: syntax.Minus, Left: n.Left, Right: step.base}
-	return shiftedBy(difference, -step.amount), true
-}
-
-// offsetStep reads `e + k` or `e - k` with a closed int k as (e, signed k).
-func offsetStep(x syntax.Expr) (offsetTerm, bool) {
-	binary, ok := x.(*syntax.Binary)
-	if !ok || (binary.Operator != syntax.Plus && binary.Operator != syntax.Minus) {
-		return offsetTerm{}, false
-	}
-	amount, closed := ClosedValue(binary.Right)
-	if closed && amount == math.Trunc(amount) && math.Abs(amount) <= maxSafeInt {
-		if binary.Operator == syntax.Minus {
-			amount = -amount
-		}
-		return offsetTerm{base: binary.Left, amount: int64(amount)}, true
-	}
-	// Addition commutes: `1 + n` is `n` offset by 1.
-	amount, closed = ClosedValue(binary.Left)
-	if binary.Operator == syntax.Plus && closed && amount == math.Trunc(amount) && math.Abs(amount) <= maxSafeInt {
-		return offsetTerm{base: binary.Right, amount: int64(amount)}, true
-	}
-	return offsetTerm{}, false
-}
-
-type offsetTerm struct {
-	base   syntax.Expr
-	amount int64
-}
-
-// splitOffset peels every closed-int step off x and sums them, innermost step
-// first, which is the order the expression computes them in. It fails when a
-// partial sum leaves ±(2^53 - 1): such a value is not an int under the contract,
-// so the chain is not rewritten and x stays whole.
-func splitOffset(x syntax.Expr) (syntax.Expr, int64, bool) {
-	var steps []offsetTerm
-	base := x
-	for {
-		step, ok := offsetStep(base)
-		if !ok {
-			break
-		}
-		steps = append(steps, step)
-		base = step.base
-	}
-	if len(steps) == 0 {
-		return x, 0, false
-	}
-	var total int64
-	for i := len(steps) - 1; i >= 0; i-- {
-		total += steps[i].amount
-		if total > maxSafeInt || total < -maxSafeInt {
-			return x, 0, false
-		}
-	}
-	return base, total, true
 }
 
 func (c *congruence) opaqueTerm(x syntax.Expr) int {
@@ -1791,12 +1673,20 @@ type differenceGraph struct {
 	nodes int
 }
 
+// nodeOfTerm returns the vertex for a closure term's class.
+func (g *differenceGraph) nodeOfTerm(term int) int {
+	return g.vertex(g.cc.find(term))
+}
+
 // node returns the vertex for a closure class; nil is the constant zero.
 func (g *differenceGraph) node(x syntax.Expr) int {
-	key := -1
-	if x != nil {
-		key = g.cc.find(g.cc.index(x))
+	if x == nil {
+		return g.vertex(-1)
 	}
+	return g.nodeOfTerm(g.cc.index(x))
+}
+
+func (g *differenceGraph) vertex(key int) int {
 	if i, ok := g.index[key]; ok {
 		return i
 	}
@@ -1805,25 +1695,80 @@ func (g *differenceGraph) node(x syntax.Expr) int {
 	return g.nodes - 1
 }
 
-// operand splits one side into a vertex and a closed offset.
-func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset int64, ok bool) {
-	if moved, shifted := g.cc.moveOffsetOutOfSubtrahend(x); shifted {
-		x = moved
+// endpoints reads `left op right` as `x - y op bound` over graph vertices, the
+// only reader of int structure the graph has. Over ints the two sides reduce to
+// linear forms (design.md#refinement-decider). When their difference is one atom
+// or two atoms of coefficients +1 and -1 and a constant, the vertices are those
+// atoms, or the constant zero, and the bound is the constant moved across: a bound
+// on `a - b`, on `a`, or on `-a`. Otherwise each side is the vertex of its
+// non-constant part at the offset of its constant, so `2 * a + 5 <= b` is an edge
+// from `2 * a` to `b`. A side the form cannot read, and any float side, is one
+// vertex at offset zero, or the constant zero when it is a closed integer. ok is
+// false when a closed side leaves the exact int range.
+func (g *differenceGraph) endpoints(left, right syntax.Expr) (x, y int, bound int64, ok bool) {
+	if g.cc.typing.isInt(left) && g.cc.typing.isInt(right) {
+		l, okLeft := g.cc.linearize(left)
+		r, okRight := g.cc.linearize(right)
+		if okLeft && okRight {
+			if x, y, bound, ok := g.unitDifference(l, r); ok {
+				return x, y, bound, true
+			}
+			x, kx := g.side(l)
+			y, ky := g.side(r)
+			return x, y, ky - kx, true
+		}
 	}
+	x, kx, okLeft := g.opaqueSide(left)
+	y, ky, okRight := g.opaqueSide(right)
+	return x, y, ky - kx, okLeft && okRight
+}
+
+// unitDifference reads `l - r` as `x - y + k` for atoms x and y, where a class
+// that holds an int literal counts as that constant (`m == 0` makes `m <= n` a
+// bound on n).
+func (g *differenceGraph) unitDifference(l, r linearForm) (x, y int, bound int64, ok bool) {
+	negated, ok := r.scaled(-1)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	difference, ok := l.plus(negated)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	difference, ok = g.cc.substituteConstants(difference)
+	if !ok || len(difference.coefficients) > 2 {
+		return 0, 0, 0, false
+	}
+	x, y = g.node(nil), g.node(nil)
+	var positive, negative bool
+	for atom, coefficient := range difference.coefficients {
+		switch {
+		case coefficient == 1 && !positive:
+			x, positive = g.nodeOfTerm(atom), true
+		case coefficient == -1 && !negative:
+			y, negative = g.nodeOfTerm(atom), true
+		default:
+			return 0, 0, 0, false
+		}
+	}
+	return x, y, -difference.constant, true
+}
+
+// side returns the vertex of a form's non-constant part and the form's constant.
+func (g *differenceGraph) side(f linearForm) (vertex int, offset int64) {
+	if len(f.coefficients) == 0 {
+		return g.node(nil), f.constant
+	}
+	variable := linearForm{coefficients: f.coefficients}
+	return g.nodeOfTerm(g.cc.linearTerm(variable)), f.constant
+}
+
+func (g *differenceGraph) opaqueSide(x syntax.Expr) (vertex int, offset int64, ok bool) {
 	if value, closed := ClosedValue(x); closed {
 		if value != math.Trunc(value) || math.Abs(value) > maxSafeInt {
 			return 0, 0, false
 		}
 		return g.node(nil), int64(value), true
-	}
-	if base, total, stepped := splitOffset(x); stepped {
-		// A step moves the term exactly only on an int, even when the steps sum to zero
-		// ((x + 1) - 1 can differ from x for a float); a float rounds, so the
-		// side adds no edge, which is sound and incomplete.
-		if !g.cc.typing.isInt(base) {
-			return 0, 0, false
-		}
-		return g.node(base), total, true
 	}
 	return g.node(x), 0, true
 }
@@ -1831,14 +1776,10 @@ func (g *differenceGraph) operand(x syntax.Expr) (vertex int, offset int64, ok b
 // add records `left op right`; an operator other than an ordering or an equality
 // adds nothing.
 func (g *differenceGraph) add(left, right syntax.Expr, operator syntax.Kind) {
-	left, right = g.moveDifference(left, right)
-	x, kx, okx := g.operand(left)
-	y, ky, oky := g.operand(right)
-	if !okx || !oky {
+	x, y, bound, ok := g.endpoints(left, right)
+	if !ok {
 		return
 	}
-	// left - right = (x - y) + (kx - ky); the bound on x - y moves the offsets across.
-	bound := ky - kx
 	// A strict bound closes by one only between ints, which the types decide.
 	whole := g.cc.typing.isInt(left) && g.cc.typing.isInt(right)
 	switch operator {
@@ -1855,48 +1796,6 @@ func (g *differenceGraph) add(left, right syntax.Expr, operator syntax.Kind) {
 			differenceEdge{from: y, to: x, bound: bound},
 			differenceEdge{from: x, to: y, bound: -bound})
 	}
-}
-
-// moveDifference rewrites `a - b op k` to `a op b + k`, and `k op a - b` to
-// `b + k op a`, for a closed int k and int a and b, so a bound on a difference
-// of two terms is an edge between them. Over floats the rewrite is unsound
-// (inf - inf is NaN), so a float side is left as it is.
-func (g *differenceGraph) moveDifference(left, right syntax.Expr) (syntax.Expr, syntax.Expr) {
-	if difference, k, ok := g.differenceOfInts(left, right); ok {
-		return difference.Left, shiftedBy(difference.Right, k)
-	}
-	if difference, k, ok := g.differenceOfInts(right, left); ok {
-		return shiftedBy(difference.Right, k), difference.Left
-	}
-	return left, right
-}
-
-// differenceOfInts reads side as `a - b` over ints with other a closed int k.
-func (g *differenceGraph) differenceOfInts(side, other syntax.Expr) (*syntax.Binary, int64, bool) {
-	difference, ok := side.(*syntax.Binary)
-	if !ok || difference.Operator != syntax.Minus || !g.cc.typing.isInt(difference.Left) || !g.cc.typing.isInt(difference.Right) {
-		return nil, 0, false
-	}
-	k, closed := ClosedValue(other)
-	if !closed {
-		k, closed = g.cc.classConstant(other)
-	}
-	if !closed || k != math.Trunc(k) || math.Abs(k) > maxSafeInt {
-		return nil, 0, false
-	}
-	return difference, int64(k), true
-}
-
-// shiftedBy builds `term + k`, or `term - |k|` for a negative k.
-func shiftedBy(term syntax.Expr, k int64) syntax.Expr {
-	if k == 0 {
-		return term
-	}
-	operator := syntax.Plus
-	if k < 0 {
-		operator, k = syntax.Minus, -k
-	}
-	return &syntax.Binary{Operator: operator, Left: term, Right: &syntax.Literal{Kind: syntax.IntLit, Value: strconv.FormatInt(k, 10)}}
 }
 
 // infeasible reports whether the constraints close a negative cycle. The

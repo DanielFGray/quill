@@ -156,6 +156,8 @@ type unfoldRun struct {
 	capped string
 	// hints holds, by callee, the reason a call could not be unfolded.
 	hints map[string]string
+	// unfoldedText holds the text of each call the run unfolded, which hints leave out.
+	unfoldedText map[string]bool
 	// added holds the key of each fact the run added, so a fact is added once.
 	added map[string]struct{}
 }
@@ -170,13 +172,14 @@ type failedUnfold struct {
 func (c *Checker) unfoldEntails(demand syntax.Expr, facts []syntax.Expr) bool {
 	c.unfoldNote = ""
 	u := &unfoldRun{
-		c:        c,
-		demand:   c.constructorTerms(demand),
-		facts:    slices.Clone(facts),
-		unfolded: map[string]syntax.Expr{},
-		added:    map[string]struct{}{},
-		failed:   map[string]failedUnfold{},
-		hints:    map[string]string{},
+		c:            c,
+		demand:       c.constructorTerms(demand),
+		facts:        slices.Clone(facts),
+		unfolded:     map[string]syntax.Expr{},
+		added:        map[string]struct{}{},
+		failed:       map[string]failedUnfold{},
+		hints:        map[string]string{},
+		unfoldedText: map[string]bool{},
 	}
 	if len(u.candidates()) == 0 {
 		return false
@@ -357,6 +360,7 @@ func (u *unfoldRun) unfoldKnown(candidate unfoldCandidate) {
 func (u *unfoldRun) unfold(call *syntax.Call) (syntax.Expr, bool) {
 	key := u.c.exprKey(call)
 	if value, done := u.unfolded[key]; done {
+		u.unfoldedText[u.callText(call)] = true
 		return value, true
 	}
 	if len(u.assume) > 0 {
@@ -395,6 +399,7 @@ func (u *unfoldRun) unfold(call *syntax.Call) (syntax.Expr, bool) {
 		return nil, false
 	}
 	u.steps++
+	u.unfoldedText[u.callText(call)] = true
 	value = u.c.constructorTerms(value)
 	guard := u.guard()
 	// A value read while an operand is assumed holds only under that assumption, so it is not
@@ -523,20 +528,26 @@ func (u *unfoldRun) hint(call *syntax.Call, reason string) {
 	if reason == "" {
 		return
 	}
-	text := u.c.sourceSlice(call.Span)
-	if text == "" {
-		if name, ok := call.Function.(*syntax.Name); ok {
-			text = name.Text
-		} else {
-			text = "a call"
-		}
-	}
+	text := u.callText(call)
 	if _, seen := u.hints[text]; !seen {
 		u.hints[text] = reason
 	}
 }
 
-// note renders the cap reached and the calls that stayed folded.
+// callText names a call in a hint: its source text, or its callee.
+func (u *unfoldRun) callText(call *syntax.Call) string {
+	if text := u.c.sourceSlice(call.Span); text != "" {
+		return text
+	}
+	if name, ok := call.Function.(*syntax.Name); ok {
+		return name.Text
+	}
+	return "a call"
+}
+
+// note renders the cap reached and the calls that stayed folded. A call the run
+// unfolded in some place is not listed, even when an earlier attempt, made before
+// a fact or an assumption was known, failed: the proof then fails elsewhere.
 func (u *unfoldRun) note() string {
 	var lines []string
 	switch u.capped {
@@ -547,7 +558,9 @@ func (u *unfoldRun) note() string {
 	}
 	texts := make([]string, 0, len(u.hints))
 	for text := range u.hints {
-		texts = append(texts, text)
+		if !u.unfoldedText[text] {
+			texts = append(texts, text)
+		}
 	}
 	slices.Sort(texts)
 	for _, text := range texts {
