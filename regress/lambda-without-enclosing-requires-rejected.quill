@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: lambda-without-enclosing-requires-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: g requires p < 1, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#narrowing. The twin of lambda-knows-enclosing-requires-accepted: with no requires on f, the lambda body has no fact that meets the demand of g.
+g : (x: int) -> int
+  requires x < 1
+g = x -> x
+
+f : (p: int) -> int
+f = p -> let h = (z -> g(p)) in h(0)
+
+main = ok(0)

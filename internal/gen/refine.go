@@ -203,13 +203,6 @@ func (s scope) unreachable() scope {
 	return s
 }
 
-// forgetting drops the facts, for a lambda body: a function value may run where the
-// facts do not hold, and the generator does not rely on a checker carrying them in.
-func (s scope) forgetting() scope {
-	s.facts = nil
-	return s
-}
-
 // follows reports whether the facts entail d. Facts with a negative cycle (no int
 // satisfies them) describe a branch that never runs, and every demand holds there:
 // design.md#implication, the same reading the checker takes.

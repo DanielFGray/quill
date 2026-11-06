@@ -108,13 +108,13 @@ func TestValidateHoldsADemandToTheFactsInScope(t *testing.T) {
 			product := mk(NBin, IntT(), intVar("p0"), intVar("p0")).named("*")
 			drive(p).Body.Kids[0] = compare("and", compare(">=", product, intLit(2)), compare("<=", intVar("p0"), intLit(6)))
 		}, "does not follow"},
-		{"a lambda forgets the facts", func(p *Program) {
+		{"a lambda body knows the facts of its scope", func(p *Program) {
 			body := drive(p).Body
 			fn := FunT([]Type{IntT()}, IntT())
 			lam := mk(NLam, fn, body.Kids[1])
 			lam.Names = []string{"v1"}
 			body.Kids[1] = mk(NApply, IntT(), lam, lit(0))
-		}, "does not follow"},
+		}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

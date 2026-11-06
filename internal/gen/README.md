@@ -13,7 +13,7 @@ lists the known findings.
 | `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection (a base with lemmas costs one more compile) | about 4 ms to 40 ms, no node |
 
 `go test ./internal/gen/...` runs only the checked-in seeds
-(`testdata/fuzz/<Target>/`): 30 for the first target, 23 for the second (the second holds one for each
+(`testdata/fuzz/<Target>/`): 30 for the first target, 24 for the second (the second holds one for each
 operator and the fixed findings). That takes about 18 seconds, most of it node start-up in the first. A seed stays in the corpus when it adds
 coverage of the compiler (checker, emitter, syntax, types, decider) that the other
 seeds do not, or when it guards a fixed finding. To check this, run each seed with

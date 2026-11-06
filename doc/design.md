@@ -1274,7 +1274,10 @@ that the checker knows to hold at a point in the program.
    above it. That goes through the same call as an `if` branch, so a bound such as
    `c >= 0` also reaches a range fold in the arm. In the arm `Cons(h, t)` of `match xs`, the fact
    `xs == Cons(h, t)` is known; the tag fact is the constructor pattern's fact, and a
-   constructor arm adds no negation to the arms below it. The other sources of a fact are in
+   constructor arm adds no negation to the arms below it. A lambda body knows the facts of
+   the scope it is written in, because facts are about immutable values and the lambda
+   captures those values: a fact that held where the lambda was made holds whenever it
+   runs, even after it escapes. The other sources of a fact are in
    [item 11](#no-forged-facts).
 7. <a id="result-facts"></a>**Result facts.** A checked pure function may return an
    inline refinement that states a predicate about its value: `(n: int) -> int where

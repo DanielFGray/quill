@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: lambda-knows-enclosing-requires-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#narrowing. A lambda body knows the facts of the scope it is written in, because facts are about immutable values the lambda captures; the requires of f is such a fact.
+g : (x: int) -> int
+  requires x < 1
+g = x -> x
+
+f : (p: int) -> int
+  requires p < 1
+f = p -> let h = (z -> g(p)) in h(0)
+
+main = ok(0)

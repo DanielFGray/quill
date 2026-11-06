@@ -366,7 +366,6 @@ func (v *validator) checkLambda(e *Expr, want Type, env scope) error {
 	if len(e.Names) != len(want.Args) {
 		return fmt.Errorf("a lambda of %d parameters where %s is required", len(e.Names), want)
 	}
-	env = env.forgetting()
 	for i, name := range e.Names {
 		env = env.with(name, want.Args[i])
 	}
