@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -104,4 +105,37 @@ func corpusBody(args ...any) string {
 		}
 	}
 	return b.String()
+}
+
+// parseCorpus is the inverse of corpusBody: it returns the []byte and uint8 arguments
+// of a Go fuzz corpus file, in order.
+func parseCorpus(body string) ([]any, error) {
+	header, rest, _ := strings.Cut(body, "\n")
+	if header != "go test fuzz v1" {
+		return nil, fmt.Errorf("corpus header %q", header)
+	}
+	var args []any
+	for _, line := range strings.Split(strings.TrimSuffix(rest, "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "[]byte(") && strings.HasSuffix(line, ")"):
+			s, err := strconv.Unquote(line[len("[]byte(") : len(line)-1])
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, []byte(s))
+		case strings.HasPrefix(line, "byte(") && strings.HasSuffix(line, ")"):
+			s, err := strconv.Unquote(line[len("byte(") : len(line)-1])
+			if err != nil {
+				return nil, err
+			}
+			r := []rune(s)
+			if len(r) != 1 || r[0] > 0xff {
+				return nil, fmt.Errorf("byte argument %q", line)
+			}
+			args = append(args, uint8(r[0]))
+		default:
+			return nil, fmt.Errorf("corpus line %q", line)
+		}
+	}
+	return args, nil
 }

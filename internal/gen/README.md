@@ -185,6 +185,29 @@ engine found them, marked "not minimised". Shrink one of those by hand: copy it 
 
 A generator defect (`generator-defect`) is recorded the same way.
 
+### Re-judge a findings run
+
+After a fix to the checker or the judgement, `TestRejudge` (`rejudge_test.go`) says
+which recorded findings are still findings. `QUILL_REJUDGE` names the findings
+directory of a long run; the test only reads it. Each `<class>-<hash>` input goes
+through its own target (`rejudgeTargets`) with `QUILL_FUZZ_FINDINGS` pointed at a
+fresh temporary directory, so the recorder writes what is still a finding, under the
+class the tree gives it now. The target shrinks the first `shrinkFirst` findings of
+each class, as in a long run.
+
+```sh
+QUILL_REJUDGE=/tmp/quill-findings \
+  flock /tmp/quill-gate.lock nice -n 19 script/safe-go-test.sh ./internal/gen/ -run TestRejudge -v -parallel 4 | tee rejudge.log
+```
+
+The log ends with a table per target: for each recorded class, the inputs recorded,
+the inputs still a finding, and the inputs now passing. It lists an input whose class
+changed, and prints the message of the first still-present input of each class.
+Inputs run as parallel subtests, so `-parallel` bounds the workers (default
+GOMAXPROCS). The time is dominated by shrinking, which costs about 20 s for a
+`completeness-gap`; the later inputs of a class cost one check each. The full
+directory of 17,695 inputs took 9 minutes with `-parallel 4`.
+
 ### Restart
 
 The engine keeps the inputs that reached new coverage in its cache (see "Where
