@@ -8,7 +8,7 @@ import "testing"
 func TestShrinkKeepsAMutantsSiteByPath(t *testing.T) {
 	picks := seedBytes(7, 8)
 	for seed := uint64(0); seed < 400; seed++ {
-		result, _, err := generateWithoutLemmas(seedBytes(seed, 200))
+		result, _, err := generateAccepted(seedBytes(seed, 200))
 		if err != nil || result.Program.Size() < 150 {
 			continue
 		}

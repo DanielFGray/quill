@@ -10,21 +10,29 @@ lists the known findings.
 | Target | One input is | One exec does | Cost of an exec |
 | --- | --- | --- | --- |
 | `FuzzGeneratedProgramsRun` | bytes the generator reads | generate, compile in checked mode, run under node, compare with the reference evaluator | about 100 ms, 45 ms of it node start-up |
-| `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection | about 4 ms to 40 ms, no node |
+| `FuzzMutantsRejected` | program bytes, choice bytes, one operator byte | generate, apply one operator, compile, expect a rejection (a base with lemmas costs one more compile) | about 4 ms to 40 ms, no node |
 
 `go test ./internal/gen/...` runs only the checked-in seeds
-(`testdata/fuzz/<Target>/`): 30 for the first target, 16 for the second (the second holds one for each
+(`testdata/fuzz/<Target>/`): 30 for the first target, 18 for the second (the second holds one for each
 operator and the fixed findings). That takes about 18 seconds, most of it node start-up in the first. A seed stays in the corpus when it adds
 coverage of the compiler (checker, emitter, syntax, types, decider) that the other
 seeds do not, or when it guards a fixed finding. To check this, run each seed with
 `-coverprofile -coverpkg=...` and keep the greedy cover.
-`lemma-induction-with-case-split-seed8` is the seed with an accepted lemma call: against
-the other seeds it covers 224 more blocks of the checker, decider, emitter, parser and types
-(67 in `checker/unfold.go`, 49 in `checker/totality.go`, 48 in `emit/boundary.go`).
+Measured 2026-11-05 against the other seeds of the same target (blocks of `checker`,
+`decider`, `emit`, `syntax` and `types` that only this seed covers):
+`lemma-induction-with-case-split-seed8` has an accepted induction lemma whose arm splits
+on a condition (`if (v83 <= 1)`); it covers 6 more blocks (2 each in `checker/unfold.go`,
+`checker/totality.go`, `checker/checker.go`). It covered 224 before the generator stopped writing false
+claims; the cause of the drop is not measured.
 `lemma-split-on-call-result-seed4` is the seed whose lemma proof splits on a condition
 that reads a call's result (`if (f3(v50) == 1)`, from a `let` in an induction arm's
-body): against the other seeds it covers 28 more blocks (9 in `decider/decider.go`, 7 in
-`checker/unfold.go`, 7 in `emit/derive_decode.go`).
+body); it covers 29 more blocks (8 in `decider/decider.go`, 7 in `emit/derive_decode.go`,
+7 in `checker/unfold.go`).
+`false-claim` is the seed whose mutant makes the checker reject a lemma claim; it covers
+41 more blocks of the mutants target (15 in `checker/checker.go`, 13 in `emit/emit.go`,
+7 in `emit/derive_decode.go`). `drop-requires` is the seed whose mutant leaves a lemma's
+proof without its hypothesis; it covers 93 more blocks (35 in `emit/emit.go`, 32 in
+`decider/decider.go`, 10 in `decider/linear.go`, 5 in `checker/unfold.go`).
 
 ## Lemmas
 
@@ -34,7 +42,7 @@ in `Program.Lemmas`; its claim, written over the program's plain pure functions
 (`lemma_gen.go`), is a predicate, because `Proof<...>` takes nothing else. A lemma is
 one of three shapes: an unfold (a function equals its body, or a ground value, under a
 requires clause), an induction (two folds over a recursive type agree) or a restatement
-of an earlier lemma. A claim is false about one time in four. `main` calls each lemma on
+of an earlier lemma. The generator writes claims meant to be true. `main` calls each lemma on
 generated arguments, one call per entry.
 
 A lemma's proof follows the subject body the prover unfolds (`generator.split`). Where the
@@ -52,9 +60,43 @@ call's arguments. A false claim that the checker accepted is `lemma-unsound`; th
 oracles disagreeing is `lemma-oracle-disagree`. `TestSweep` prints how many programs
 write a lemma and how many keep an accepted call.
 
-Mutation tests use `generateWithoutLemmas`: they expect one named diagnostic, and a
-rejected lemma would add another. The shrinker drops a lemma with the entries that call
-it (`WithoutLemmas`).
+## Lemma mutants
+
+The mutation targets start from `generateAccepted`: the program with the lemmas the
+checker rejects dropped (`keepAccepted`, the same loop as `build`). A mutant of a base
+that the checker rejects for any other reason is skipped; the first target reports it.
+The shrinker drops a lemma with the entries that call it (`WithoutLemmas`).
+
+Two operators edit an accepted lemma (`mutate_lemma.go`). They break one rule, "a lemma's
+claim holds for every argument its requires admits" (design.md#lemmas), and their
+judgement is the reference evaluator, not `Validate`: a mutant is kept only when the
+evaluator finds an argument tuple that meets the requires clause and makes the claim
+false. The search is bounded: every int from -10 to 10, the literals of the requires
+clause and their neighbours, and 6 closed values for any other type, at most 1200
+tuples. An edit with no counterexample in that space is `Discarded`, so a perturbation
+that leaves the claim true is never a mutant.
+
+- `false-claim` changes one literal or operator (`swapped`) in the claim, or in the body
+  of a function the claim calls, to another of the same type. Editing the called body
+  keeps the false claims the generator once wrote by perturbing the twin of a recursive
+  function.
+- `drop-requires` removes one conjunct of the requires clause, or the whole clause. A call
+  that met the clause meets the weaker one, so no entry changes. Its site is the claim.
+
+A judged mutant is rejected when a diagnostic lies in the declaration of the lemma it
+falsified (`Mutant.Lemma`). An accepted one is class `lemma-mutant-accepted`, a
+soundness finding (`testdata/findings/README.md`).
+
+The other operators run on programs that hold accepted lemmas too. No lemma body, claim
+or requires clause is one of their sites (`collectSites` lists functions, entries and
+main), so none is excluded by name. They edit a function a lemma unfolds, and the lemma
+may then be rejected as a consequence. For that reason `judge` takes a diagnostic inside
+a lemma's declaration as no rejection of an edit made elsewhere: the checker must reject
+the edited node at its own declaration.
+
+There is no operator that drops a case split from a lemma's proof. The claim stays true,
+and the decider may still prove it without the split, so an accepted mutant would not be
+a checker bug: no evaluator can say the proof is missing a case.
 
 ## Long run
 

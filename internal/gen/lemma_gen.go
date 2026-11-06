@@ -8,7 +8,7 @@ import "fmt"
 // program without the block keeps the text it had before the block existed.
 //
 // Three shapes, each a claim the checker can prove only by unfolding functions, and each
-// true by construction unless the generator perturbs it:
+// true by construction:
 //
 //   - unfold: f(a) == the body of f with a for the parameters. The proof splits the cases
 //     the body splits (its if conditions and match scrutinees), so the checker can decide
@@ -17,9 +17,9 @@ import "fmt"
 //     and, on each field of the same type, calls the lemma itself: the induction step.
 //   - restate: the claim and requires clause of an earlier lemma, proved by calling it.
 //
-// A perturbed claim (one literal or operator changed) is usually false. The checker
-// must reject it, and when it accepts a claim that is false on a call's arguments the
-// oracle reports a finding (oracle_test.go).
+// A false claim is not written here: the false-claim operator (mutate_lemma.go) edits
+// an accepted lemma into one, and a lemma the checker accepts although its claim is false
+// on a call's arguments is a finding of the run oracle (oracle_test.go).
 func (g *generator) lemmas() {
 	if g.src.Pick(3) == 0 {
 		return
@@ -148,10 +148,6 @@ func (g *generator) universalLemma(f *Func) *Func {
 		}
 	}
 	rhs := substituted(f.Body, sub)
-	if g.src.Pick(4) == 0 {
-		g.fire("lemma.false")
-		g.perturb(rhs)
-	}
 	l.Claim = compare("==", call, rhs)
 	if len(ints) > 0 && g.src.Pick(2) == 0 {
 		x, y, bound := g.pairOf(ints)
@@ -204,10 +200,6 @@ func (g *generator) groundLemma(f *Func) *Func {
 	value, err := g.p.valueOf(point)
 	if err != nil {
 		return nil
-	}
-	if g.src.Pick(4) == 0 {
-		g.fire("lemma.false")
-		g.perturb(value)
 	}
 	l.Claim = compare("==", call, value)
 	l.Body = g.split(f.Body, sub, scope, 4)
@@ -422,41 +414,6 @@ func substituted(e *Expr, sub map[string]*Expr) *Expr {
 	return c
 }
 
-// perturb changes one literal or operator under e, in place, to another of the same
-// type, so the tree stays well typed and its value usually changes.
-func (g *generator) perturb(e *Expr) {
-	var sites []*Expr
-	e.Walk(func(x *Expr) {
-		switch x.Tag {
-		case NIntLit, NBoolLit, NStrLit:
-			sites = append(sites, x)
-		case NBin:
-			if _, ok := swapped[x.Name]; ok {
-				sites = append(sites, x)
-			}
-		}
-	})
-	if len(sites) == 0 {
-		return
-	}
-	site := sites[g.src.Pick(len(sites))]
-	switch site.Tag {
-	case NIntLit:
-		site.Int++
-	case NBoolLit:
-		site.Bool = !site.Bool
-	case NStrLit:
-		site.Str += "a"
-	case NBin:
-		site.Name = swapped[site.Name]
-	}
-}
-
-// swapped maps an operator to one with the same operand and result types.
-var swapped = map[string]string{
-	"+": "-", "-": "+", "*": "+", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "==", "and": "or", "or": "and",
-}
-
 // inductLemma states that a recursive function over a data type equals a copy of
 // itself, and proves it by structural induction.
 func (g *generator) inductLemma(f *Func) *Func {
@@ -467,11 +424,7 @@ func (g *generator) inductLemma(f *Func) *Func {
 			x.Name = twin.Name
 		}
 	})
-	switch g.src.Pick(4) {
-	case 0:
-		g.fire("lemma.false")
-		g.perturb(twin.Body)
-	case 1:
+	if g.src.Pick(4) == 0 {
 		commute(twin.Body)
 	}
 	g.p.Funcs = append(g.p.Funcs, twin)

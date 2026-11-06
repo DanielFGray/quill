@@ -80,11 +80,17 @@ the same lemma. The prover proved a false claim.
 Class `lemma-oracle-disagree`: the reference evaluator and the checked run disagree
 about whether an accepted lemma holds on a call. One of the two is wrong.
 
+Class `lemma-mutant-accepted` (found by `FuzzMutantsRejected`, operators `false-claim`
+and `drop-requires`, indexes 11 and 12 of `Operators`): the checker accepted a lemma that
+the operator made false, with a counterexample the reference evaluator found. The prover
+proved a claim that fails for an argument the requires clause admits. The failure message
+names the class and the operator, and prints the shrunk program.
+
 A lemma the checker rejects, and a program whose only rejection is a lemma, are not
 findings. A rejection that no lemma explains (an entry-site `requires` message, for
 example) is a `completeness-gap`.
 
-No input of either class exists yet: the standard sweep below found none.
+No input of these classes exists yet: the standard sweep below found none, and a 2 minute `FuzzMutantsRejected` run (11709 execs) found none for the lemma operators.
 
 ## The refinement sweep standard (ts-eb49cd)
 

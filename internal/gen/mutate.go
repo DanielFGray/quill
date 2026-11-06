@@ -3,44 +3,57 @@ package gen
 import "slices"
 
 // This file makes the programs of oracle O3: a valid program with one edit that
-// breaks one typing rule, which the checker must therefore reject. An operator
-// applies only where the tree proves the edit ill-typed, and Mutate keeps a mutant
-// only when this package's own Validate rejects it. A mutant the checker accepts is
-// then a finding about the checker, not about the mutation.
+// breaks one rule, which the checker must therefore reject. An operator applies only
+// where the generator's own judgement shows the edit breaks the rule, and Mutate keeps
+// a mutant only when that judgement holds. For a typing rule the judgement is this
+// package's Validate rejecting the mutant. For a lemma operator (mutate_lemma.go) it is
+// the reference evaluator finding a counterexample to the lemma. A mutant the checker
+// accepts is then a finding about the checker, not about the mutation.
 
 // Operator is one kind of edit and the rule it breaks.
 type Operator struct {
 	Name string
-	// Rule is the typing rule the edit breaks, in the words of the language's rules.
+	// Rule is the rule the edit breaks, in the words of the language's rules.
 	Rule string
 	edit func(sites []site, p *Program, src *Source) *Expr
+	// breaks is the operator's judgement of its edit.
+	breaks Judgement
 }
+
+// Judgement says whether the mutated program p, edited at site, is shown to break the
+// operator's rule, and names the lemma the edit made false when the rule is about lemmas.
+type Judgement func(p *Program, site *Expr) (lemma string, broken bool)
+
+// illTyped is the judgement of a typing rule: this package's Validate rejects the program.
+func illTyped(p *Program, _ *Expr) (string, bool) { return "", p.Validate() != nil }
 
 // Operators lists every operator in report order.
 var Operators = []Operator{
-	{"wrong-type", "a value of another type where the position fixes the type", wrongType},
-	{"wrong-lambda-body", "a lambda's body has the result type its function type states", wrongLambdaBody},
-	{"wrong-param-use", "a use of a lambda parameter has the type of the parameter", wrongParamUse},
-	{"drop-arm", "a match is exhaustive, and an Effect match leaves the tags it does not handle in its row (design.md#exhaustiveness)", dropArm},
-	{"missing-field", "a field read names a field of the record type", missingField},
-	{"arity", "a call, or an application of a function value, passes one argument for each parameter, and a lambda takes the parameters its type lists", arity},
-	{"dead-handler", "S5: a handler arm is for a tag the guarded effect can raise", deadHandler},
-	{"escaping-error", "an effect fails only with the tags of the declared error row", escapingError},
-	{"narrow-row", "a declared error row lists every tag its body raises", narrowRow},
-	{"missing-requirement", "a declared requirement row names every service its body uses", missingRequirement},
-	{"unbound-name", "a name is used only inside its scope", unboundName},
+	{Name: "wrong-type", Rule: "a value of another type where the position fixes the type", edit: wrongType, breaks: illTyped},
+	{Name: "wrong-lambda-body", Rule: "a lambda's body has the result type its function type states", edit: wrongLambdaBody, breaks: illTyped},
+	{Name: "wrong-param-use", Rule: "a use of a lambda parameter has the type of the parameter", edit: wrongParamUse, breaks: illTyped},
+	{Name: "drop-arm", Rule: "a match is exhaustive, and an Effect match leaves the tags it does not handle in its row (design.md#exhaustiveness)", edit: dropArm, breaks: illTyped},
+	{Name: "missing-field", Rule: "a field read names a field of the record type", edit: missingField, breaks: illTyped},
+	{Name: "arity", Rule: "a call, or an application of a function value, passes one argument for each parameter, and a lambda takes the parameters its type lists", edit: arity, breaks: illTyped},
+	{Name: "dead-handler", Rule: "S5: a handler arm is for a tag the guarded effect can raise", edit: deadHandler, breaks: illTyped},
+	{Name: "escaping-error", Rule: "an effect fails only with the tags of the declared error row", edit: escapingError, breaks: illTyped},
+	{Name: "narrow-row", Rule: "a declared error row lists every tag its body raises", edit: narrowRow, breaks: illTyped},
+	{Name: "missing-requirement", Rule: "a declared requirement row names every service its body uses", edit: missingRequirement, breaks: illTyped},
+	{Name: "unbound-name", Rule: "a name is used only inside its scope", edit: unboundName, breaks: illTyped},
+	{Name: "false-claim", Rule: "a lemma's claim holds for every argument its requires admits (design.md#lemmas)", edit: falseClaim, breaks: refutedBy},
+	{Name: "drop-requires", Rule: "a lemma's claim holds for every argument its requires admits (design.md#lemmas)", edit: dropRequires, breaks: refutedBy},
 }
 
 // Status says what Mutate did.
 type Status int
 
 const (
-	// Made means the mutant is ill-typed by Validate's own judgement.
+	// Made means the operator's judgement shows the mutant breaks the operator's rule.
 	Made Status = iota
 	// NoSite means the program has no place the operator applies.
 	NoSite
-	// Discarded means the edit was made and Validate accepted the result, so the
-	// operator's claim that it is ill-typed is unproved.
+	// Discarded means the edit was made and the judgement did not show it breaks the rule,
+	// so the operator's claim is unproved.
 	Discarded
 )
 
@@ -52,6 +65,8 @@ type Mutant struct {
 	Site *Expr
 	// At names the edit, so that MutateAt can make it again in a smaller program.
 	At Target
+	// Lemma is the lemma the judgement named, empty when the broken rule is not about a lemma.
+	Lemma string
 }
 
 // Mutate applies op to a copy of p at a site chosen by src.
@@ -75,7 +90,8 @@ func mutate(p *Program, op Operator, src *Source, at *Target) (*Mutant, Status) 
 	if site == nil {
 		return nil, NoSite
 	}
-	if clone.Validate() == nil {
+	lemma, broken := op.breaks(clone, site)
+	if !broken {
 		return nil, Discarded
 	}
 	made := Target{}
@@ -89,7 +105,7 @@ func mutate(p *Program, op Operator, src *Source, at *Target) (*Mutant, Status) 
 		}
 		made.Path = path
 	}
-	return &Mutant{Operator: op, Program: clone, Site: site, At: made}, Made
+	return &Mutant{Operator: op, Program: clone, Site: site, At: made, Lemma: lemma}, Made
 }
 
 // flow says where an error raised at a node goes. A declared error row is the only

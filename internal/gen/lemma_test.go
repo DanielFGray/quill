@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,15 +10,21 @@ import (
 	"quill/internal/inspect"
 )
 
-// generateWithoutLemmas is Generate for tests that measure something other than the
-// lemma prover: the mutation tests expect one named diagnostic, and a lemma the checker
-// rejects would add another.
-func generateWithoutLemmas(data []byte) (*Result, *Stats, error) {
+// generateAccepted is Generate for the mutation tests: the program it returns holds only
+// the lemmas the checker accepts, because a mutant expects one named diagnostic and a
+// lemma the base program is rejected for would add another. A base the checker rejects
+// for any other reason is an error, as an ungenerated program is.
+func generateAccepted(data []byte) (*Result, *Stats, error) {
 	r, s, err := Generate(data)
-	if err == nil {
-		r.Program = r.Program.WithoutLemmas(nil)
+	if err != nil || len(r.Program.Lemmas) == 0 {
+		return r, s, err
 	}
-	return r, s, err
+	kept, _, failed := keepAccepted(r.Program)
+	if failed != nil {
+		return nil, s, fmt.Errorf("the base program is rejected: %s: %s", failed.Class, failed.Detail)
+	}
+	r.Program = kept
+	return r, s, nil
 }
 
 // withLemma adds to the hand-written program the lemma "f0(a0) == claim" under

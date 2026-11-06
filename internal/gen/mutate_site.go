@@ -80,6 +80,9 @@ func rootNodes(p *Program) (names []string, roots []*Expr) {
 	for _, f := range p.Funcs {
 		names, roots = append(names, "func "+f.Name), append(roots, f.Body)
 	}
+	for _, l := range p.Lemmas {
+		names, roots = append(names, "lemma "+l.Name), append(roots, l.Claim)
+	}
 	for _, e := range p.Entries {
 		names, roots = append(names, "entry "+e.Name), append(roots, e.Body)
 	}

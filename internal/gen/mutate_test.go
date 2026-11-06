@@ -24,8 +24,16 @@ type verdict struct {
 // judge compiles the mutant and reports whether the checker rejected it and where
 // the diagnostic sits. An emit failure on a program the checker accepted counts as
 // accepted: the checker, not the emitter, is the oracle here.
+//
+// A diagnostic inside a lemma's declaration is not a rejection of an edit made
+// elsewhere: the ill-typed edit sits in a node the checker must reject at its own
+// declaration, and a lemma that unfolds an edited function is rejected as a
+// consequence. A lemma mutant is rejected when the lemma it falsified holds a
+// diagnostic.
 func judge(m *Mutant) verdict {
 	source, start, end := m.Program.SourceMarking(m.Site)
+	_, declarations := m.Program.SourceDeclarations()
+	lemmas := m.Program.lemmaNames()
 	result := inspect.Compile(inspect.Input{
 		Files:   []inspect.SourceFile{{Name: "program.quill", Source: source}},
 		Runtime: "../../runtime/js/index.js",
@@ -36,11 +44,27 @@ func judge(m *Mutant) verdict {
 		case inspect.PhaseParse:
 			return verdict{Unparsed: true, Detail: d.Text}
 		case inspect.PhaseCheck:
-			inside := d.Span.Start.Offset >= start && d.Span.End.Offset <= end || namesBranchIn(source, d.Message, start, end)
-			return verdict{Rejected: true, Blamed: inside, Detail: firstLine(d.Message)}
+			in := declarationAt(declarations, d.Span.Start.Line)
+			switch {
+			case m.Lemma != "" && in == m.Lemma:
+				return verdict{Rejected: true, Blamed: true, Detail: firstLine(d.Message)}
+			case m.Lemma == "" && !lemmas[in]:
+				inside := d.Span.Start.Offset >= start && d.Span.End.Offset <= end || namesBranchIn(source, d.Message, start, end)
+				return verdict{Rejected: true, Blamed: inside, Detail: firstLine(d.Message)}
+			}
 		}
 	}
 	return verdict{}
+}
+
+// declarationAt names the declaration that holds a source line, or "".
+func declarationAt(declarations []Declaration, line int) string {
+	for _, d := range declarations {
+		if d.First <= line && line <= d.Last {
+			return d.Name
+		}
+	}
+	return ""
 }
 
 // namesBranchIn reports whether a join diagnostic names, as the origin of one of
@@ -105,6 +129,16 @@ func withLambda() *Program {
 	return p
 }
 
+// withDependentLemma adds to the hand-written program a lemma the checker accepts and
+// whose claim needs its requires clause: f0(a0) >= 1 under a0 >= 0, with f0(a) = 2a + 1.
+// An entry calls it on 3.
+func withDependentLemma() *Program {
+	p := withLemma(0, 3)
+	call := mk(NCall, IntT(), intVar("a0")).named("f0")
+	p.Lemmas[0].Claim = compare(">=", call, intLit(1))
+	return p
+}
+
 // programFor is the hand-written program an operator is tried on: one that holds the
 // construct the operator edits.
 func programFor(operator string) *Program {
@@ -113,6 +147,8 @@ func programFor(operator string) *Program {
 		return withFieldRead()
 	case "wrong-lambda-body", "wrong-param-use":
 		return withLambda()
+	case "false-claim", "drop-requires":
+		return withDependentLemma()
 	}
 	return handWritten()
 }
@@ -131,7 +167,13 @@ func TestEachOperatorBreaksItsRule(t *testing.T) {
 			if p.Source() != before {
 				t.Fatal("Mutate edited the program it was given")
 			}
-			if err := m.Program.Validate(); err == nil {
+			err := m.Program.Validate()
+			if lemmaOperators[op.Name] {
+				// A lemma mutant is well typed: the evaluator, not Validate, shows the edit breaks the rule.
+				if err != nil {
+					t.Fatalf("a lemma mutant must validate and name its lemma: %v, lemma %q", err, m.Lemma)
+				}
+			} else if err == nil {
 				t.Fatal("Validate accepts the mutant")
 			}
 			source, start, end := m.Program.SourceMarking(m.Site)
@@ -204,7 +246,7 @@ func TestErrorsEscapeOnlyPastTheirHandler(t *testing.T) {
 func TestMutateDiscardsAnEditValidateAccepts(t *testing.T) {
 	harmless := Operator{Name: "harmless", edit: func(sites []site, p *Program, src *Source) *Expr {
 		return sites[0].node()
-	}}
+	}, breaks: illTyped}
 	if m, status := Mutate(handWritten(), harmless, NewSource(nil)); status != Discarded || m != nil {
 		t.Fatalf("status %d, want Discarded", status)
 	}
@@ -256,23 +298,51 @@ func mutationTable(stats map[string]*operatorStats) string {
 	return b.String()
 }
 
-// mutationSeeds is how many generated programs the table test mutates.
-const mutationSeeds = 60
+// lemmaOperators names the operators that need a program with an accepted lemma.
+var lemmaOperators = map[string]bool{"false-claim": true, "drop-requires": true}
+
+// mutationSeeds is how many generated programs the table test mutates with the
+// operators judged by Validate. A lemma operator needs a program with an accepted
+// lemma, which about one program in eight holds at 512 bytes, so it has its own count.
+const (
+	mutationSeeds      = 60
+	lemmaMutationSeeds = 150
+)
 
 // TestMutationTable mutates generated programs with every operator and prints the
 // per-operator counts under -v. An accepted mutant is a finding about the checker,
 // reported by FuzzMutantsRejected; here it is only counted, as is wrong blame.
 func TestMutationTable(t *testing.T) {
 	stats := map[string]*operatorStats{}
+	var typing, lemma []Operator
 	for _, op := range Operators {
 		stats[op.Name] = &operatorStats{}
+		if lemmaOperators[op.Name] {
+			lemma = append(lemma, op)
+		} else {
+			typing = append(typing, op)
+		}
 	}
-	for seed := uint64(0); seed < mutationSeeds; seed++ {
-		result, _, err := generateWithoutLemmas(seedBytes(seed, 80+int(seed%20)*12))
+	tabulate(t, stats, typing, mutationSeeds, func(seed uint64) int { return 80 + int(seed%20)*12 })
+	tabulate(t, stats, lemma, lemmaMutationSeeds, func(uint64) int { return 512 })
+	for _, op := range Operators {
+		if s := stats[op.Name]; s.Made == 0 {
+			t.Errorf("operator %s made no mutant", op.Name)
+		}
+	}
+	t.Logf("\n%s", mutationTable(stats))
+}
+
+// tabulate applies each operator in ops to the programs of seeds 0..seeds-1, whose size
+// in bytes is size(seed), and adds what happened to stats.
+func tabulate(t *testing.T, stats map[string]*operatorStats, ops []Operator, seeds uint64, size func(uint64) int) {
+	t.Helper()
+	for seed := uint64(0); seed < seeds; seed++ {
+		result, _, err := generateAccepted(seedBytes(seed, size(seed)))
 		if err != nil {
 			continue
 		}
-		for _, op := range Operators {
+		for _, op := range ops {
 			s := stats[op.Name]
 			m, status := Mutate(result.Program, op, NewSource(seedBytes(seed+1000, 8)))
 			switch status {
@@ -301,12 +371,6 @@ func TestMutationTable(t *testing.T) {
 			}
 		}
 	}
-	for _, op := range Operators {
-		if s := stats[op.Name]; s.Made == 0 {
-			t.Errorf("operator %s made no mutant in %d programs", op.Name, mutationSeeds)
-		}
-	}
-	t.Logf("\n%s", mutationTable(stats))
 }
 
 // judge reports acceptance: a program that is well typed, wrapped as a mutant, is

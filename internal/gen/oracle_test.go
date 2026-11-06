@@ -43,7 +43,10 @@ const (
 	classLemmaUnsound = "lemma-unsound"
 	// classLemmaDisagree: the reference evaluator and the checked run disagree about
 	// whether an accepted lemma holds on a call, so one of them is wrong.
-	classLemmaDisagree   = "lemma-oracle-disagree"
+	classLemmaDisagree = "lemma-oracle-disagree"
+	// classLemmaMutant: the checker accepted a lemma that the false-claim or drop-requires
+	// operator made false, by the reference evaluator's counterexample (FuzzMutantsRejected).
+	classLemmaMutant     = "lemma-mutant-accepted"
 	runtimeIndexRelative = "../../runtime/js/index.js"
 )
 
@@ -213,25 +216,36 @@ func TestOracleAgreesOnAHandWrittenProgram(t *testing.T) {
 
 // build compiles the program in checked mode and writes the emitted modules into a new
 // directory, which the caller removes. A non-nil outcome means it did not get that far.
-// It drops each lemma the checker rejects and builds again, so a rejected lemma is not a
-// finding. It returns the program it built: p, or p without the rejected lemmas and the
-// calls of them. A rejection that no lemma explains is classified by its diagnostic.
+// It returns the program it built (keepAccepted).
 func build(p *Program) (string, *Program, *outcome) {
+	kept, result, failed := keepAccepted(p)
+	if failed != nil {
+		return "", kept, failed
+	}
+	return writeBuild(kept, result)
+}
+
+// keepAccepted compiles the program in checked mode, drops each lemma the checker rejects
+// (with the calls of it) and compiles again, so a rejected lemma is not a finding. It
+// returns the program the checker accepts, p or p without the rejected lemmas, and the
+// compile result of it. A rejection that no lemma explains is classified by its
+// diagnostic.
+func keepAccepted(p *Program) (*Program, inspect.Result, *outcome) {
 	runtimePath, err := filepath.Abs(runtimeIndexRelative)
 	if err != nil {
-		return "", p, &outcome{classGeneratorBug, err.Error()}
+		return p, inspect.Result{}, &outcome{classGeneratorBug, err.Error()}
 	}
 	kept := p
 	for {
 		files := []inspect.SourceFile{{Name: "program.quill", Source: kept.Source()}}
 		result := inspect.Compile(inspect.Input{Files: files, Runtime: runtimePath, Checked: true})
 		if len(result.Diagnostics) == 0 {
-			return writeBuild(kept, result)
+			return kept, result, nil
 		}
 		rejected := rejectedLemmas(kept, result.Diagnostics)
 		if len(rejected) == 0 {
 			failed := classifyDiagnostics(kept, result.Diagnostics)
-			return "", kept, &failed
+			return kept, result, &failed
 		}
 		kept = kept.WithoutLemmas(rejected)
 	}
