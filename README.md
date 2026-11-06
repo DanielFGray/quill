@@ -215,7 +215,7 @@ The notices file includes their MIT license.
 - **Effect 4.0.0 Layer.ts MemoMap** — memoized service defaults.
 
 ### Effect row opening at each use ([rows-open-at-use](doc/design.md#rows-open-at-use))
-- **Koka src/Type/Operations.hs instantiateEx/extend (rev 046254c1); unifyLabels (src/Type/Unify.hs:425-452)** — effect row opening at each use.
+- **Koka, commit [`d23ee7c`](https://github.com/koka-lang/koka/tree/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b): `instantiateEx` ([src/Type/InferMonad.hs:233-235](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/InferMonad.hs#L233-L235)), `extend` ([src/Type/Operations.hs:87-98](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/Operations.hs#L87-L98)), the occurrence rule ([src/Type/Infer.hs:645](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/Infer.hs#L645)), and `unifyLabels` ([src/Type/Unify.hs:418-450](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/Unify.hs#L418-L450))** — effect row opening at each use of a name.
 
 ### Trait abstraction coherence ([protocols](doc/design.md#protocols))
 - **Rust** — trait abstraction coherence.

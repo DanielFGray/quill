@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: function-param-row-curried-result-widens-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: design.md#effect-rows-open-at-each-use. The Effect at the end of a function returning a function is positive, so it opens at the use of the parameter.
+
+error A { why: string }
+lift : (unit -> (unit -> Effect<{}, never, int>)) -> (unit -> (unit -> Effect<{}, (A), int>))
+lift = g -> g
+main = ok(0)

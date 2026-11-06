@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: function-param-row-call-widens-requirement-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: design.md#effect-rows-open-at-each-use. The requirement row of a parameter's result opens at the use as the error row does, so an action that needs fewer services stands where the result type allows more.
+
+service out : { putInt: int -> unit }
+f1 : (string -> Effect<{}, never, bool>) -> ((bool, int) -> Effect<{ out: { putInt: int -> unit } }, never, bool>)
+f1 = p0 -> ((v1, v2) -> p0(""))
+main = ok(0)

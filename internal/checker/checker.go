@@ -5218,7 +5218,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		if b, ok := local[n.Text]; ok {
 			c.bindings[n] = b.id
-			return &Name{ExprInfo: info(b.typ), Text: n.Text}
+			// Each use of a local opens the Effects it produces (design.md#effect-rows-open-at-each-use).
+			return &Name{ExprInfo: info(c.u.OpenPositiveEffects(b.typ)), Text: n.Text}
 		}
 		c.requireEntryForm(n)
 		declaration := c.identities[n.Text]
@@ -5241,8 +5242,13 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
 				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
-			if _, isCon := c.constructors[n.Text]; !isCon && !c.monomorphic[n.Text] && !c.open[n.Text] {
-				t = c.u.Instantiate(t)
+			if _, isCon := c.constructors[n.Text]; !isCon {
+				if c.monomorphic[n.Text] || c.open[n.Text] {
+					// No quantifier: the variables are shared, the Effects it produces still open.
+					t = c.u.OpenPositiveEffects(t)
+				} else {
+					t = c.u.Instantiate(t)
+				}
 			}
 			return &Name{ExprInfo: info(t), Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 		}

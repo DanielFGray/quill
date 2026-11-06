@@ -272,6 +272,24 @@ func (u *Unifier) Instantiate(t Type) Type {
 	return m.mapType(t)
 }
 
+// OpenPositiveEffects is Instantiate's opening without its freshening: it gives
+// each closed Effect row at positive polarity a fresh tail and keeps every
+// variable. A monomorphic name (a lambda parameter, say) is used at one type, so
+// its variables stay shared, but each occurrence still produces its Effects and
+// may widen them (design.md#effect-rows-open-at-each-use).
+func (u *Unifier) OpenPositiveEffects(t Type) Type {
+	t = u.Resolve(t)
+	m := typeMapper{nodes: map[scopedKey]Type{}, polarity: 1, register: u}
+	m.variable = func(v Type) Type { return v }
+	m.effect = func(app Apply) Apply {
+		if m.polarity <= 0 {
+			return app
+		}
+		return u.extendEffect(app)
+	}
+	return m.mapType(t)
+}
+
 // Substitute replaces variables by identity in a type graph while preserving
 // shared subterms. Replacement values are not recursively rewritten. Each union
 // the copy makes registers its Distinct constraint (CopiedUnion).

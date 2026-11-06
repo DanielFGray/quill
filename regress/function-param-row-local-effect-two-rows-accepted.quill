@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: function-param-row-local-effect-two-rows-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-rows
+-- role: must-compile
+-- note: design.md#effect-rows-open-at-each-use. Each use of a parameter opens on its own, so one Effect with no failures stands at (A) in one place and at (B) in another.
+
+error A { why: string }
+error B { why: string }
+useA : Effect<{}, (A), int> -> Effect<{}, (A), int>
+useA = x -> x
+useB : Effect<{}, (B), int> -> Effect<{}, (B), int>
+useB = x -> x
+both : Effect<{}, never, int> -> (Effect<{}, (A), int>, Effect<{}, (B), int>)
+both = act -> (useA(act), useB(act))
+main = ok(0)

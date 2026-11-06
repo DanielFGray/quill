@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: function-param-row-call-handler-hole-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: row labels differ
+-- feature: effect-rows
+-- role: must-reject
+-- note: design.md#effect-rows-open-at-each-use. A use opens the Effects a parameter produces, not the ones it consumes: a handler parameter typed for (A) keeps its closed argument row, so an action failing with B cannot be passed to it.
+
+error A { why: string }
+error B { why: string }
+run : (Effect<{}, (A), int> -> Effect<{}, never, int>, Effect<{}, (B), int>) -> Effect<{}, never, int>
+run = (h, act) -> h(act)
+main = ok(0)

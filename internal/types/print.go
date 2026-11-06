@@ -271,7 +271,7 @@ func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) 
 			if tail == nil {
 				return "{}"
 			}
-			return parenthesise(layout.left+"| "+p.typeString(tail, precAtomic)+layout.right, precAtomic, need)
+			return parenthesise(layout.left+"| "+p.tailString(tail)+layout.right, precAtomic, need)
 		}
 		// A row with no members is whatever stands behind them: the tail, or
 		// `never` when nothing does.
@@ -294,12 +294,22 @@ func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) 
 	}
 	body := strings.Join(parts, layout.sep)
 	if tail != nil {
-		body += layout.tailSep + p.typeString(tail, precAtomic)
+		body += layout.tailSep + p.tailString(tail)
 	}
 	if bareUnion && !layout.values {
 		return body
 	}
 	return parenthesise(layout.left+body+layout.right, precAtomic, need)
+}
+
+// tailString renders the tail of a row. In hole mode a free row variable there
+// is not an undetermined type: it stands for the cases the row may still gain,
+// so it prints as `...`. Any other tail prints as a type.
+func (p *printer) tailString(tail Type) string {
+	if _, free := tail.(RowVar); free && p.holes != nil {
+		return "..."
+	}
+	return p.typeString(tail, precAtomic)
 }
 
 // parenthesise wraps s when its precedence is looser than the position it is

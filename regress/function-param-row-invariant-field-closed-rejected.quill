@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: function-param-row-invariant-field-closed-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: row labels differ
+-- feature: effect-rows
+-- role: must-reject
+-- note: design.md#effect-rows-open-at-each-use. A type argument in an invariant position keeps a closed Effect closed: a cell that is read and written cannot change its error row.
+
+error A { why: string }
+type Cell<a> = MkCell { get: unit -> a, set: a -> unit }
+widen : Cell<Effect<{}, never, int>> -> Cell<Effect<{}, (A), int>>
+widen = c -> c
+main = ok(0)

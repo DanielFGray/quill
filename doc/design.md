@@ -434,6 +434,17 @@ position stays closed. The argument's own rows are open at its own use, so a lam
 with fewer effects still fits a larger closed parameter row, and one with more is
 refused.
 
+A name whose type has no quantifier (a lambda or pattern binder, a top-level name that is
+mutable or still being inferred) has one type, so all its uses share the
+variables of that type, but each use still produces the type's Effects. A use opens the
+closed rows of the positive Effects in the name's type, as Instantiation does for a let
+binding, and it freshens no variable. So in `p0 -> ((v1, v2) -> p0(""))` with
+`p0 : string -> Effect<R, never, bool>`, the use of `p0` has the result
+`Effect<R | r, (e), bool>`, and `never` widens to the `(E0)` that the declared result
+allows. Each use opens on its own, so one use does not widen another. The parameters of
+`p0` keep their rows closed, so a handler parameter
+`h : Effect<{}, (A), int> -> …` still refuses an action that fails with `B`.
+
 So `ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>` instantiates to
 `(int -> Effect<{}, (A), int>, int) -> Effect<{}, (A | r), int>`: the parameter stays
 closed and the result opens. A type argument in an invariant or contravariant
@@ -449,10 +460,16 @@ zipWith, race and forEach are ordinary typed functions, and only the
 [record form of `all`](#all-over-records) needs compiler-owned `Gather` evidence rather
 than a source-written instance.
 
-Source: Koka, [`src/Type/Operations.hs`](https://github.com/koka-lang/koka/blob/master/src/Type/Operations.hs)
-`instantiateEx` and `extend`. Koka puts effects on function arrows; `extend` opens only
-the outermost function's effect when its tail is empty, and does not walk into argument
-types. Quill puts `Effect<R,E,A>` in the type, so Instantiation and SimplifyEffectRows
+Source: Koka at commit `d23ee7c`.
+[`src/Type/Operations.hs:87-98`](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/Operations.hs#L87-L98)
+`extend` opens the outermost function's effect when its tail is empty, and does not walk
+into argument types.
+[`src/Type/InferMonad.hs:233-235`](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/InferMonad.hs#L233-L235)
+`instantiateEx` applies `extend` to a type with no quantifier (a Rho, such as the type of
+a lambda-bound name), and
+[`src/Type/Infer.hs:645`](https://github.com/koka-lang/koka/blob/d23ee7cd73737c1da7a7a5fa837a2806facc3d6b/src/Type/Infer.hs#L645)
+calls it for every variable occurrence, so each use of a monomorphic function opens its
+effect. Koka puts effects on function arrows. Quill puts `Effect<R,E,A>` in the type, so Instantiation and SimplifyEffectRows
 share one polarity descent (function arguments, constructor variance, Effect's R, row
 entries) and open or close Effects only on positive paths. `unifyLabels` in
 `src/Type/Unify.hs` is the row-unification counterpart.
@@ -464,7 +481,9 @@ entries) and open or close Effects only on positive paths. `unifyLabels` in
 Every row entry carries the variance of its type, as a constructor argument does
 (`types.Entry.Variance`). The unifier decides which row states are forbidden or
 normalised. Print and Equal are total over every row that can be represented, and they
-never normalise without saying so. Equal rows print identically.
+never normalise without saying so. Equal rows print identically. In a diagnostic, a free
+row variable in the tail of a row prints as `...` (the cases the row may still gain), not
+as an undetermined type `?`: `rest has type (B | ...)`.
 
 <a id="one-row-variable-per-union"></a>
 

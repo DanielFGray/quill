@@ -2,7 +2,7 @@
 -- id: effect-match-catchall-wrong-tag-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: need expects C for argument 1, but rest has type B
+-- diagnostic: need expects C for argument 1, but rest has type (B | ...): row labels differ: expected B; found C
 -- feature: value-unions
 -- role: must-reject
 -- note: a binder that holds only B is not a C (design.md#catch-all-binder).
