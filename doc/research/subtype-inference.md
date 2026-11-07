@@ -18,10 +18,15 @@ log` on this file is its history.
 - An **unknown** is a unification variable that has no type yet.
 - **Shape** is a type with every refinement removed. `int -> int` is the shape of
   `R0 -> int`.
-- **Qualifier** is the part of a type position that says which atom it carries, if any.
-  The **flat set** is the qualifiers of one base: `⊤` (no atom, the plain base) and each
-  atom. Every atom is below `⊤`. Two different atoms are not comparable. Write `int^q`
-  for a position of shape `int` with qualifier `q`.
+- **Qualifier** is the set of refinements a type position carries over its shape: nominal
+  names (`R0`) and inline predicates (`P`). The plain base is the empty set, written `⊤`.
+  The order is **superset is lower**: `a ≤ b` when `b ⊆ a`, so `{R0,P} ≤ {R0} ≤ ⊤`. Two
+  sets neither of which contains the other are not comparable. Each refinement is an
+  independent two-point qualifier: a position has it or lacks it. The **join** of two
+  qualifiers is their intersection, and the **meet** is their union. A refinement
+  written over a refined type, `R0 where P`, adds `P` to the set of `R0`: it is `{R0,P}`
+  (a **stacked** qualifier). Write `int^q` for a position of shape `int` with qualifier
+  `q`.
 - A **qualifier variable** (`q`) is an unknown qualifier. A **bound edge** `a ⊑ b` says the
   qualifier `a` is below `b`.
 - **Variance** says which way a type position carries `<:`. **Polarity** is the product of
@@ -124,16 +129,48 @@ the copies I tried refused my fetches. What I state comes from Simple-sub's pape
 
 ### 3.1 Shapes unify as today; qualifiers are solved apart
 
-Every type position has a **qualifier slot**. A declared type fills a slot with a
-constant (`⊤` or an atom). Every inferred position gets a fresh `q`. Every unification
-variable owns one slot, which becomes the slot of the position it is bound to.
+Every type position has a **qualifier slot**: a set of refinements. A declared type fills
+a slot with a constant set. Every inferred position gets a fresh qualifier variable `q`,
+an unknown set held as one unknown two-point value per refinement. A unification
+variable has no slot of its own: its position reads the slot of what it is bound to.
 
-Shape unification ignores slots. It is `Unify` as it is now, with `Refined` and `Inline`
-read as their base. Whatever unifies today as shapes still does. Where shapes do not
-unify, nothing changes: a join falls to a union as it does now, and a flow is a mismatch.
+**Unify in slice 2 keeps today's order.** `unify` decides a pair in this order
+(internal/types/unify.go:100-290), with `Refined` and `Inline` as wrappers:
 
-Qualifiers are never unified. **Nothing binds a `q` by equality.** The solver (section 3.4)
-chooses every `q`.
+1. An `ApplyVar` whose head is bound is rewritten to its `Apply`.
+2. A `Var` or `RowVar` on either side binds to the other side whole. This comes before
+   any refinement is read.
+3. A union on either side takes the other side as a case (`unifyCase`).
+4. `Apply` against `Apply` goes to `unifyApply`.
+5. A `Refined` on the left unifies only with a `Refined` of the same name; its base is not
+   unified. Any other right is a mismatch. A `Refined` on the right against another left
+   is a kind mismatch.
+6. An `Inline` on the left unifies with an `Inline` that is `Equal` (structural, base
+   included, binding nothing), or with a right that is not inline when the `assumeGap`
+   hook allows it, in which case the inline's base unifies with the right. Otherwise it is
+   a mismatch. An `Inline` on the right against another left is a mismatch.
+7. The structural walk over the parts.
+
+A node that carries a slot takes part as the wrapper does today. Steps 1, 3 (a union
+*node*), 4 and 7 look at a node's type only when its slot is empty. Step 2 applies to a `Var` or `RowVar` with an empty slot and binds it to the other
+side whole, slot included. A `Var` that carries a slot (`a where P`) is not a variable for step 2, as `Inline{Base: Var}` is not today (step 2 is a type switch on the node itself, unify.go:127-141); it goes to step 6. A union on the other side still takes the
+slotted node as a case. Steps 5 and 6 read the outermost member of the slot, which is
+what the outermost wrapper is today; in step 6 the `assumeGap` path unifies the rest of
+the slot (the outer member removed) and the shape with the right. The slot is therefore a
+list, outermost first, in slice 2: `Unify` observes the order of a stack, and the solver
+reads the same list as a set (section 3.3). This is a re-spelling of the wrappers, not a
+new rule. Slice 4 relaxes steps 5 and 6: `Unify` then ignores slots and each flow adds
+the edges of section 3.2. There is no slot-blind unify beside the slot-reading one at any
+point.
+
+After slice 4, whatever unifies today as shapes still does. Where shapes do not unify,
+nothing changes: a join falls to a union as it does now, and a flow is a mismatch.
+
+A unifier step never binds a `q`: unification does not touch slots in this design after
+slice 4, and no flow site sets a `q` equal to another. The solver (section 3.4) chooses
+every `q`. Two positions joined by mutual edges (an invariant position) end in one
+strongly connected component, which the solver merges and gives one value; that is a
+solve result, not a binding.
 
 ### 3.2 Edges: every flow site adds bounds
 
@@ -151,7 +188,12 @@ A join of siblings `a`, `b` makes a result with fresh slots and adds `a ⊑ resu
 
 Both edges on an invariant position give equality as two bounds, not as a binding. The
 solver merges the strongly connected components, so `Array<R0>` against `Array<int>`
-is still refused: `R0 ⊑ ⊤` holds and `⊤ ⊑ R0` is a demand that nothing guards.
+is still refused. The edge `⊤ ⊑ R0` is a demand with no guard: an edge made under an
+invariant position comes from the flow of the whole container, so its site holds the
+container expression and no value expression for an element. A guard would have to prove
+`R0`'s predicate for every element that is ever written, and the decider proves a
+predicate of one expression. So the rule is stated, not derived from the order: an edge
+made under an invariant position is never guarded, and the decider is not asked.
 
 An edge whose upper end is the constant `⊤` always holds and is not stored. An edge
 between two constants is decided at once (section 3.3). The rest are stored.
@@ -168,50 +210,73 @@ a flow where its operands are a value and an expected type.
 
 ### 3.3 Constants, demands and guards
 
-An edge `c ⊑ d` between constants holds when `c = d` or `d = ⊤`. Any other case is a
-**demand** that the value meets `d`. This is today's rule that a value enters a refined
-type only by `R.check`, a derived Decode, or a proof at that point
+An edge `c ⊑ d` between constants holds when `d ⊆ c`: `c` has every refinement `d` has.
+Each refinement `r` in `d` and not in `c` is a **demand** that the value meets `r`. This
+is today's rule that a value enters a refined type only by `R.check`, a derived Decode,
+or a proof at that point
 ([design.md#refined-types-are-nominal](design.md#refined-types-are-nominal)). A demand is
-met by a **guard**: the decider proves `d`'s predicate for the value at a site, with the
+met by a **guard**: the decider proves `r`'s predicate for the value at a site, with the
 facts known at that site. The checker keeps this as it does today. The demand queue
 already exists: `dischargeDemands` replays each queued demand under the `knownFacts`,
 `branchFacts`, `bounds` and binding name that were current when the call was typed
 (checker.go:2118).
 
 Every stored edge keeps its **site record**: the span, the value expression, and that
-same snapshot. A guard on an edge for atom `d` is the decider's answer for `d`'s
-predicate at the edge's value under the edge's snapshot. The answer is cached by (edge,
-atom).
+same snapshot. A **guard on an edge** is a set of guards, one for each refinement `r` the
+upper end has and the lower end lacks: the decider proves `r`'s predicate over the edge's
+value expression, using only the snapshot's facts. Each is cached by (edge, `r`). The
+guard on the edge holds when every one of them does. A guard sees no fact about the value's
+own refinements beyond what the snapshot holds (section 6), and an edge made under an
+invariant position has no value expression and no guard (section 3.2).
 
 ### 3.4 Solving
 
-Solving runs at the end of a declaration (section 3.6 for schemes). It has two parts.
+Solving runs at the end of a declaration (section 3.6 for schemes). Each refinement is a
+two-point problem, so the solve runs once per refinement `r` that some demand mentions,
+and the runs do not depend on each other.
 
-**Acceptance.** For each atom `d`, find every demand edge `q ⊑ d`, and search backwards
-over stored edges from `q`. The search does not cross an edge that is guarded for `d`. If
-it reaches a constant `c ≠ d` (a `⊤` source, or another atom), the program is refused
-with the path: the source, each unguarded edge, and the demand. If it reaches only `d`
-itself or guarded edges, the demand holds. This is breadth-first search, linear in edges
-for each atom. A guard is evaluated only for an edge the search reaches.
+**Acceptance.** For a refinement `r`, find every demand edge `q ⊑ d` with `r` in `d`, and
+search backwards over stored edges from `q`. The search does not cross an edge that is
+guarded for `r`. If it reaches a constant that lacks `r` (a `⊤` source, or a set without
+`r`), the program is refused with the path: the source, each unguarded edge, and the
+demand. If it reaches only constants that have `r`, or guarded edges, the demand holds.
+This is breadth-first search, linear in edges for each refinement, with a membership test
+at each source. A guard is evaluated only for an edge the search reaches. An edge that
+mentions a variable position uses the edge of that position for `r`: `(q_a ∪ {P}) ⊑ y`
+adds, for `r ≠ P`, the edge `q_a ⊑ y` at `r`, and for `r = P` nothing.
+
+**Why reachability is enough.** The order is a product of two-point orders, so a
+constraint on a set is a constraint on each of its refinements separately. Edges compose
+by transitivity, so a source meets a demand through an unguarded path exactly when the
+source has `r`. This is the shape of the atomic system of Foster et al. for a fixed set
+of qualifiers, run once per refinement. That the refinements do not interact follows
+from the order being a product; I did not check that their paper states it. The order
+test is membership of `r`, and it is defined for a variable position, whose set is
+unknown but whose membership of `r` is a variable. No order test waits for the solve to
+fix a parent.
 
 This rule is sound: a value moves along edges unchanged, so a guard at any site on the
 path proves the predicate for that value there.
 
-**Types.** After acceptance, each `q` gets one value, `σ(q)`:
+**Types.** After acceptance, each `q` gets one set, `σ(q)`. A refinement `r` is in it
+when either
 
-1. Let `U` be the distinct atoms `d` with a demand edge reachable from `q` upward. If
-   `U` has exactly one atom, `σ(q)` is that atom.
-2. Otherwise `σ(q)` is the join of the constants that reach `q` from below: one atom if
-   all are that atom, `⊤` if they differ or include `⊤`, and `⊤` if none reach.
+1. a demand of `r` is reachable from `q` upward through edges not guarded for `r`, or
+2. at least one source reaches `q` from below and every source that does has `r`.
+
+So the demands of `q` are all in `σ(q)`, and otherwise `σ(q)` is the intersection of the
+sets that reach it (`⊤` when none reach: a position no source reaches holds no value).
 
 One rule, whatever the polarity of the occurrence. A demand wins because an accepted
-demand means every value reaching `q` meets the atom. Rule 2 is the least solution of
-the edges when no demand exists. Polarity decides nothing at solve time. It matters for
-display (section 3.7) and for simplifying schemes.
+demand means every value reaching `q` has `r`. Rule 2 is the least solution of the
+edges when no demand exists (an intersection is a least upper bound here). Polarity
+decides nothing at solve time. It matters for display (section 3.7) and for simplifying
+schemes. An edge whose ends get `σ` values that the order does not relate is a guarded
+edge, so the final typing records the guard there, as the checker does today.
 
-Cost, stated now: a `q` below two different atoms gets `⊤`, and each of its demands
-must be guarded at some site. Today the first meeting wins. This rule does not depend
-on order.
+Cost, stated now: a `q` that must meet a refinement none of its sources has needs a
+guard at some site on every path from such a source, and a `q` below demands of `R0` and
+`R1` gets both. Today the first meeting wins. This rule does not depend on order.
 
 ### 3.5 Schemes: edges are kept and copied
 
@@ -360,7 +425,7 @@ result (positive). The rule has three parts.
 - **In a scheme** it stays a variable with its edges. Nothing fixes it at generalisation.
   Each use fixes its own copy (D4).
 - **At the end of a declaration** where it is not in a scheme, `σ` of section 3.4 decides
-  it, whatever its polarity: the one atom it must reach, else the join of what reaches it.
+  it, whatever its polarity: the refinements it must meet, else the intersection of what reaches it.
 - **In display**, a positive occurrence prints the join of its lower constants and a
   negative occurrence the meet of its upper constants, else the base. `keep` prints as
   `(bool, int) -> int`. The scheme is more exact than this text.
@@ -369,6 +434,20 @@ I considered a polarity rule at solve time (least at positive, greatest at negat
 rejected it. A position that is both has no consistent choice, and fixing it at the
 declaration loses what a caller needs (D4). `σ` depends on what reaches `q` and what `q`
 must meet, and both are the same set for every occurrence.
+
+### D6. A stacked qualifier (new in the set order)
+
+D1 to D5 use sets of at most one refinement. In them the join of two different sets is
+`{}` (their intersection), which is `⊤`, as the flat set gave, so no table above
+changes. Only a stacked qualifier is new. Let `p : int^{R0,P}` (`R0 where P`) and
+`q : int^{R0}`.
+
+`t = (c, p, q) -> sink0(if c then p else q)` with `sink0 : R0 -> int`. The join result
+`jr` has edges `{R0,P} ⊑ jr`, `{R0} ⊑ jr`; the call adds the demand `jr ⊑ {R0}`. The
+refinement `R0` is in both sources, so the demand holds with no guard, and
+`σ(jr) = {R0}`, the intersection. Today this is refused (`j2` in section 6). With
+`sinki : int -> int` in place of `sink0` there is no demand, and `σ(jr)` is again the
+intersection `{R0}`.
 
 ## 5. Protocols and the code that reads types
 
@@ -394,6 +473,11 @@ emitter's boundary checks.
 **after the solve** and read `σ`. `resolvePredicates` already waits for shapes; it now
 also waits for the qualifier solve of its declaration. A predicate over a `q` waits.
 
+**The key is the set.** After slice 4 an instance, a derived codec or a boundary check
+keys on the solved qualifier as a canonical sorted set, not on the slot list. The order of
+a stack carries no meaning for the solver, so two permuted stacks (section 6) pick the
+same instance. Before slice 4 the slot list is the key, as the wrapper stack is today.
+
 **This cannot be proved not to change.** Today the first meeting binds an unknown to an
 atom and later flows widen. The type, and so the instance, depends on order. `σ` does
 not. Two programs I ran:
@@ -411,24 +495,139 @@ f = (c, p1) -> let h = (x -> Tag.tag(x)) in let a = h(p1) in let b = h(1) in a +
 
 If the two calls are written `h(1)` then `h(p1)`, today gives `Tag<int>` for both, so
 today's answer in `cx` is an accident of order. `σ` gives the answer both orders agree
-on. The refusal of `cx2` is a real loss. A fix is possible and I list it as a decision
-(section 11): when `σ(q)` has no instance and exactly one atom at that base has one, and
+on. The refusal of `cx2` is a real loss. One fix (decision 2 of section 12 rejects it:
+no rule picks an atom because it has an instance): when `σ(q)` has no instance and exactly one atom at that base has one, and
 every source reaching `q` is guarded for that atom, choose that atom.
 
 ## 6. Inline refinements: the boundary with the decider
 
-**What the flat set holds.** One atom per distinct refinement: a nominal atom by module
-and name; an inline atom by `types.Equal` on the type (binder-normalised predicate).
-Order: atom ⊑ itself, atom ⊑ `⊤`. Nothing else.
+**What the order holds.** One refinement per distinct meaning: a nominal one by module
+and name; an inline one by `types.Equal` on the type (binder-normalised predicate). The
+qualifier of a position is the set of refinements it carries over its shape. The order is
+superset-is-lower, and nothing more. A stacked wrapper is a set of two, not two
+qualifiers in a chain. Join is intersection and meet is union. Each refinement is an
+independent two-point qualifier (the position has it or lacks it), so the whole order is
+a product of two-point orders.
+
+**What today's checker does with a stack** (probes run 2026-11-07 with `quill check`;
+`P` is `v -> v > 5`, `R0 = int where n -> n > (-1)`, `sink0 : R0 -> int`,
+`sinki : int -> int`, `sinkP : (int where w -> w > 0) -> int`; a probe passes a value of
+the first type where the second is expected, or joins the two in an `if`):
+
+| Probe | Today | Reading |
+| --- | --- | --- |
+| `int where P` into `int` (b1) | accepted | inline over a plain base reaches its base |
+| `int where P` into `R0` (b2) | refused, "Check it: R0.check" | demand, no guard |
+| `int where P` into `int where w > 0` (b3) | refused, "must imply" | demand, no guard |
+| `R0 where P` into `R0` (p1) | refused, "R0 needs n > (-1)" | the stack does not reach its inner atom |
+| `R0 where P` into `int` (p2) | refused, "R0 is a refined type" | nor its base |
+| inline over inline into `int` (p3) | refused, "does not unify with int" | nor its base |
+| inline over inline into the inner inline (p4) | refused, "must imply" | nor its inner atom |
+| `R0` into `R0 where P` (p7, g4) | refused, "does not unify with int" | no entry from the inner atom |
+| `int` literal `7` into `R0 where P` (g1) | refused, "R0 ... does not unify with int" | no entry from the base |
+| join `int where P` with `int` (b4) | accepted | |
+| join `int where P` with `R0` (b5) | refused, "do not unify" | |
+| join `R0 where P` with `int` (j1) | accepted | disagrees with p2: the join accepts what the flow refuses |
+| join `R0 where P` with `R0` (j2, j3, j5) | refused, "do not unify" | |
+| join `R0 where P` with `R0 where P` into `R0` (j4) | refused, "R0 needs n > (-1)" | |
+
+So today a stacked type is an island: it flows to nothing but itself and nothing enters
+it, and a join with it disagrees with a flow. The set order (a stacked set below
+its inner set below the base) is **not** an order the checker applies. It is sound, since
+the stacked value carries the inner refinements by construction, and it only adds acceptances:
+every row above that is refused would be accepted by the set order, except the demands
+(b2, b3, p7, g1) whose source is not `≤` the demand, which stay demands with a guard.
+
+**Counts.** In `program/`, `examples/`, `stdlib/`, `regress/` and the prelude
+(`internal/syntax/core.quill`, which has no `where`), by `rg` over `*.quill`:
+- `where` over a nominal refined type: **none**. Every nominal refinement has a plain
+  base (`int`, `string`, `float`); `Path` (program/tasks/entry.quill:85) is an `Array<int>`
+  alias and `Post`, `Pst`, `Og` are records, so `Path where`, `Post where` and
+  `Pst where` (program/posts/*.quill, program/tasks/*.quill, regress/assume-layer-accepted.quill)
+  sit on plain bases.
+- `where` over a type variable: **2 files, both regress**:
+  regress/foreign-proof-named-generic-changing-argument-rejected.quill:10 and
+  regress/foreign-proof-named-generic-field-rejected.quill:10 (`value: a where x -> 0 <= 0`).
+  No file in `program/`, `examples/` or `stdlib/`.
+So no real program makes a stack. The checker builds one only from a generic inline
+refinement used at a refined argument (probe `pick`, which printed `R0 where v -> v == v`).
+
+**Today's inconsistency the set order removes.** The join of `R0 where P` with `int` is
+accepted (j1) while the flow of `R0 where P` into `int` is refused (p2): the checker
+disagrees with itself. Under the set order both hold, because `{R0,P} ⊇ {R0} ⊇ {}`.
+
+**A variable's slot, and `a where P`.** A variable has no slot of its own: the slot of its
+position is the slot of what it is bound to, read through the binding as `Resolve` reads
+the shape. `a where P` is the node of shape `a` whose slot is the slot of `a` plus `P`.
+When `a` binds to `int^{R0}` the node reads `int^{R0,P}`, which is what instantiation
+builds today (`mapType` substitutes and the stack then exists). No parent is stored, so
+nothing depends on a slot the solve has not fixed: the edge `(q_a ∪ {P}) ⊑ y` asks, for
+each refinement `r` of `y`, nothing when `r` is `P` and "`q_a` has `r`" otherwise. Each
+refinement is its own two-point problem (section 3.4).
+
+**Unify in slice 2 needs no new rule here.** The probe `id : (x: a where v -> v > 5) -> a`
+called with `p : int where v -> v > 5` is refused today and leaves `a` unbound. It
+follows from the order of `unify` (section 3.1, step 6): two inline refinements unify
+only when `Equal`, which binds nothing, and `a` against `int` is not equal. A slot that
+copies that order gives the same answer.
+
+**What slices 4 and 6 change.** Slice 4: a variable's slot becomes a qualifier variable
+`q`, so `a where P` is `q_a ∪ {P}`, and `Unify` stops reading slots. Slice 6: a scheme
+keeps `q_a ∪ {P}` as it keeps its other slots, and `Instantiate` copies it with them, so
+each use fixes its own `q`. Two regress files use `a where P`; no real program does.
+
+**Guards on a stacked qualifier.** One definition serves every case (section 3.3): the
+guard for an edge proves the predicate of each refinement the upper end has and the lower
+end lacks, and the decider takes their conjunction. A demand for `{R0,P}` from `{}`
+proves `R0`'s predicate and `P`; from `{R0}` it proves `P` only. Today no flow reaches a
+stacked type (g1 to g5 are refused before the decider runs), so slice 3's guard tests
+carry the first check that the decider accepts a conjunction.
+
+**Costs of the set order, stated.**
+- *Two nominal refinements over one base* have the meet `{R1,R2}`. That changes one
+  accepted program (decision 7).
+- *Nominal stays nominal.* `R0` is the element `R0`, found by module and name. A value
+  enters `{R0}` from a position that lacks it only by `R0.check`, a derived Decode or a
+  proof (section 3.3), as today. An inline predicate equal to `R0`'s is a different
+  element.
+- *Permuted stacks.* `(int where Q) where P` and `(int where P) where Q` are two
+  different stacks that `Equal` and `Unify` refuse today, and slice 2 keeps refusing
+  them, because the slot is the stack in order. After slice 4 the solver orders them as
+  equal, as the same set. Reaching either needs a generic `a where P` bound to an inline
+  type; no program in the repository does.
+- *Nominal over nominal* (`type R2 = R0 where …`) is the set `{R2,R0}`. No program in the
+  repository declares one.
 
 **What stays the decider's job.** Everything that needs a value: a base value entering a
 nominal atom; one atom entering a different atom; `v` against an inline `b => P`, which
 is "does `v => P` follow from the facts"
 ([design.md#implication](design.md#implication), `inlineImplied`); a proof `Proof<P>`;
 the `assume` escape (`takeAsStated`). In this design each is a guard on an edge (section
-3.3). Implication is between predicates, not atoms, so the lattice has no way to see it.
+3.3). Implication is between predicates, not atoms, so the order has no way to see it.
 Where `P ⇒ Q` holds and `P ≠ Q`, the edge `P ⊑ Q` is a demand, and the guard at its site
-proves `Q` for the value, using the fact that the value's own atom `P` states.
+is the decider's proof of `Q` over the value expression with the facts in hand at that
+site. A guard sees exactly the site snapshot (section 3.3). It sees no fact about the
+value's own refinements unless the checker already put one in the snapshot. The checker
+puts one there for a parameter whose type is a refinement, nominal or inline (decision 8;
+`refinedParameterFacts`, through `refinementFacts`).
+
+**How a value enters a nominal refinement (decision 8).** A value enters a named refined
+type `R` by a proof of `R`'s condition over the value expression, from the facts in hand,
+whatever the value's own type is. This is what
+design.md#refined-types-are-nominal states ("where the decider proves the predicate at
+that point"). The checker (`flowValue`, checker.go:866-881, and `refinementHolds`) did
+not follow it for an inline-typed value: it added a second condition, that the actual
+type be a `Refined` or unify with `R`'s base, and its `refinementFacts` read
+`types.Refined` only, so an inline-refined parameter gave no fact. Probed 2026-11-07 with
+`sink0 : R0 -> int` and `p : int where v -> v > 5`:
+- `u = p -> sink0(p)` was refused, "R0 needs n > (-1). Check it" (probe b2): no fact.
+- `t = p -> if p > 5 then sink0(p) else 0` was refused, "an inline refinement does not
+  unify with int": the proof held and the second condition failed.
+The user decided that the design text wins: both `t` and `u` are accepted, and an
+inline-refined parameter's condition is a fact. The checker is fixed first (ts-b04c7f), so
+slice 2 copies the corrected behaviour, and the rows of the probe table above that show
+these refusals (b2, p7, g1 to g5) describe the checker before that fix. The set order
+meets a demand by the proof alone, as the decision says.
 
 **Nested refinements.** The qualifier is on a node, not a wrapper. A `Range`
 (`{start: int, end: int} where …`) has an atom on the record node and its own slot on
@@ -484,7 +683,7 @@ the shape appears, each needs its own skeleton of inner slots, because an inner 
 position of one must be allowed to differ from the other's. So a pending edge between two
 shapeless positions must wait and expand into one edge per inner position when the shape
 arrives. Suspend and wake give the wake. The expansion is new. For an invariant inner
-position the two sides share one slot, which is correct.
+position the two sides have mutual edges, and the solver merges them into one component (section 3.2), which is correct.
 
 ## 8. Does anything that checks today fail to check?
 
@@ -497,18 +696,21 @@ program. Shapes: today's unification implies shape unification, so v2's shapes u
 Where today formed a union because two types did not unify, the shapes did not unify
 either, and v2 forms the same union. For each flow site:
 
-1. If τ orders the two ends in the flat set (equal, or atom against `⊤`), the edge holds
-   in τ.
+1. If τ orders the two ends (the upper end's set of refinements is within the lower
+   end's: equal, or an atom against `⊤`; the order adds stacked sets against their
+   members, which today's flows never use), the edge holds in τ.
 2. Otherwise today proved a demand at that site, with the facts and value v2 saved. The
    edge is guarded for the atom `τ(upper)` there, and the decider gives the same answer
    on the same inputs.
 
-Now take any demand edge `q ⊑ d` and a path from a source `c ≠ d` to it. Each edge on the
-path is of kind 1 or 2. If all were kind 1, τ would give `c ⊑ … ⊑ d` in the flat set, so
-`c = d`: a contradiction. So some edge is of kind 2. Take the **last** one. After it,
-every edge is kind 1, so its upper end has `τ = d`. Its guard is for `d`. The search does
-not cross it, so the path does not count. By the rule of section 3.4, the demand is met.
-∎
+Now take a refinement `r`, a demand edge `q ⊑ d` with `r` in `τ(d)`, and a path from a
+source `c` that lacks `r`. Each edge on the path is of kind 1 or 2. If all were kind 1, τ
+would give `c ⊑ … ⊑ d`, so `c` holds every refinement of `τ(d)`, `r` among them: a
+contradiction. So some edge is of kind 2. Take the **last** one. After it, every edge is
+kind 1, so `r` is in `τ` of its upper end. Today's guard at that site proved the
+predicate of every refinement of the expected type that the value lacked, so the edge is
+guarded for `r`. The search does not cross it, so the path does not count. By the rule
+of section 3.4, the demand is met. ∎
 
 The guard in the middle of a path is needed. Example: `if z > -1 then g(z)`, where `z`
 was bound to `-5` and `g` demands `R0` of its argument. The source `-5` is not `R0`; the
@@ -522,8 +724,9 @@ unknown that meets a refined value and a plain value that the decider proves. To
 meaning of such a program depends on the order of its uses. I found no other class.
 
 **New acceptances.** v2 accepts some programs that are refused today: D1, D3, `a1` of
-D4, and any chain that today binds an unknown to an atom early and then sees a base
-value. This is the intent. The user should confirm that `a1` is wanted, because it
+D4, D6 and every stacked flow or join that the set order relates (section 6: p1 to p4, and
+the joins b5, j2, j3, j4, j5), and any chain that today binds an unknown to an atom early and then sees a base
+value. This is the intent. Decision 1 covers `a1` and decision 6 the stacked growth; `a1` is new because it
 accepts a call whose result is an atom through a generic function.
 
 ## 9. Variance, and which hand rules stay
@@ -573,10 +776,15 @@ and every `runtime/conformance/cases.json` case. New: `Array<R0 -> int>` against
 `Array<int -> int>` stays refused. It lands alone and is retired by slice 4, which
 replaces the relation it extends.
 
-**Slice 2: positions with slots, no behaviour.** Add slots and shape unification that
-ignores them, behind the existing types: every slot is a constant, so nothing differs.
-Gate: the whole suite unchanged, and `BenchmarkCheckCorpus` (ts-e6b9d2) within noise.
-This slice carries the speed question; if the benchmark moves, stop and report.
+**Slice 2: positions with slots, no behaviour.** Add one slot to each position: the
+refinements it carries, outermost first, as a list (the stack of `Refined`
+and `Inline` wrappers becomes the list of one node; an empty list is `⊤`). `Unify` keeps
+its present order and reads a node with a slot as the wrapper it is today (section 3.1
+lists the order, with line numbers); nothing differs, and no rule is added. A variable
+has no slot of its own, and `a where P` is the slot of `a` plus `P` (section 6). Slice 4
+relaxes the slot rules of `Unify`. Gate: the whole suite unchanged, and
+`BenchmarkCheckCorpus` (ts-e6b9d2) within noise. This slice carries the speed question; if
+the benchmark moves, stop and report.
 
 **Slice 3: the solver, tested alone.** Edge store, trail, pending edges, the acceptance
 search, `σ`, guards over saved snapshots, with unit tests on hand-built graphs in
@@ -607,7 +815,7 @@ Conformance: `runtime/conformance/cases.json` unchanged.
 **Slice 8: the generator.** `internal/gen/validate.go:132-141` requires each `if` branch
 to equal the wanted type, and `mutate.go:301` calls a position fixed on that basis. The
 judgement must model, in order: the union join (ts-92f276); a type that does not depend on
-reachability (ts-7d8f60); function variance; and edges: shapes first, then the flat set
+reachability (ts-7d8f60); function variance; and edges: shapes first, then the order of the base
 by the rules of sections 3 and 6. Acceptance: `TestRejudge` over the fourth run's
 findings gives no completeness gap of either shape.
 
@@ -619,20 +827,25 @@ findings gives no completeness gap of either shape.
   fails, slots can sit only on variables and on nodes a flow touches.
 - **Size.** About 2,100 lines, with a type representation change that touches 39
   `Refined` and 65 `Inline` uses. This is the cost of "every construct".
-- **Principal types.** Within the flat set the scheme with its edges is principal in the
+- **Principal types.** Within the set order the scheme with its edges is principal in the
   sense of Simple-sub: it is the most general constraint set. The display type is not.
   A `q` in a protocol predicate is not generalised (section 3.5), which gives up
   principality for dispatching positions.
 - **Dispatch changes** (section 8, claim B).
-- **Fixed after the solve.** `σ` gives `⊤` below two different atoms. A program that
-  today passes one value to two different refined parameters through an unknown relies
-  on guards at both sites.
+- **Fixed after the solve.** For a `q` with demands of refinements no source has, `σ` is
+  the demands, and each needs a guard at some site (section 3.4). A program that today
+  passes one value to two different refined parameters through an unknown relies on
+  guards at both sites.
+- **Set size.** A slot is a short sorted list of refinements; nearly every position holds
+  none, and the stacked case holds two. Equality and the order test are linear in that
+  length. Slice 2's benchmark measures the field and the list; slice 4 measures a `q`
+  per inferred position.
 - **Unread sources.** Claims from MLsub, Fuh and Mishra, and Liquid Types are second-hand
   or absent.
 
 ## 12. Decisions
 
-Decisions 1, 2 and 4 were put to the user on 2026-11-07 (recorded on ts-aa849a).
+Decisions 1, 2, 4, 6 and 7 were put to the user on 2026-11-07 (1, 2 and 4 recorded on ts-aa849a, 6 and 7 on ts-ed09e4)..
 
 1. Build v2, all eight slices, in the order of section 10. Programs refused today that
    v2 accepts (`a1` of D4, D1, D3) become accepted, and the instance chosen in an
@@ -647,3 +860,29 @@ Decisions 1, 2 and 4 were put to the user on 2026-11-07 (recorded on ts-aa849a).
    `BenchmarkCheckCorpus` moves, work stops and the result goes to the user.
 5. The recorded shape-1 inputs are verified (ts-84b700): all 6,278 check once the
    do-bound value is made plain, so each is the join limit and none is a generator fault.
+6. Put to the user, 2026-11-07 (asked by the coordinator, recorded on ts-ed09e4): a
+   stacked refinement (`R0 where P`) is used wherever `R0` or its base is expected. The
+   qualifier of a position is a set of refinements ordered by superset (sections 3.3,
+   3.4, 6). The growth of the accepted set that this brings (stacked flows and joins
+   refused today, section 6) is accepted, and decision 1 covers it.
+7. Put to the user, 2026-11-07 (asked by the coordinator, recorded on ts-ed09e4), decided:
+   the meet of two different nominal refinements over one base is their union, a
+   position that needs both `R0` and `R1`. A function that takes `R0` and a function that
+   takes `R1` join to a function that takes a value proved to be both, and the call that
+   passes such a value is accepted. Today it is refused ("has no tag at run time"):
+   regress/function-join-parameter-two-atoms-rejected.quill is the one regress case whose
+   outcome flips, when slice 4 lands. Slice 2 changes no behaviour, so it does not flip
+   there. The step is sound, since the argument is proved both, and it needs no rule that
+   names two nominal refinements.
+   Coordinator rulings, not put to the user: `Unify` keeps today's order in slice 2
+   (section 3.1); slice 2 keeps the slot on each node, so the representation change (113
+   wrapper uses) is separate from the behaviour change of slice 4 and the speed gate
+   measures the representation alone, where a `Qualifier(t)` view over the wrappers would
+   move the churn and the speed question into slice 4; decision 4's text for slice 2
+   changed as stated in section 10. Decisions 2, 3 and 5 keep their meaning.
+8. Put to the user, 2026-11-07 (asked by the coordinator, recorded on ts-ed09e4), decided:
+   the design text wins. A value enters a named refined type by a proof of its condition
+   whatever its own type is, and an inline-refined parameter's condition is a fact, so
+   programs `t` and `u` of section 6 are accepted. The checker is fixed first, in
+   ts-b04c7f, so slice 2 copies the corrected behaviour. The set order needs no rule for
+   it: a demand for `R0` is met by the proof alone.
