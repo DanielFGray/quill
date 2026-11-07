@@ -71,6 +71,53 @@ func (l lin) plus(o lin, sign int64) lin {
 
 func (l lin) negated() lin { return lin{}.plus(l, -1) }
 
+// scaled multiplies every part of l by k. It fails when a product leaves ±(2^53 - 1),
+// the range in which the decider keeps an int term exact; plus needs no such check
+// for a sign of ±1 because its operands are in range, and a sum of two in-range
+// values does not wrap int64.
+func (l lin) scaled(k int64) (lin, bool) {
+	out := lin{coef: map[string]int64{}}
+	var ok bool
+	if out.k, ok = mulInRange(l.k, k); !ok {
+		return lin{}, false
+	}
+	for v, c := range l.coef {
+		if out.coef[v], ok = mulInRange(c, k); !ok {
+			return lin{}, false
+		}
+	}
+	return out, true
+}
+
+// inRange reports whether the constant and every coefficient lie within ±(2^53 - 1).
+func (l lin) inRange() bool {
+	if l.k > maxInt || l.k < -maxInt {
+		return false
+	}
+	for _, c := range l.coef {
+		if c > maxInt || c < -maxInt {
+			return false
+		}
+	}
+	return true
+}
+
+// mulInRange is a*b when both factors and the product lie within ±(2^53 - 1). Two
+// in-range factors have a product below 2^106, so the check divides instead.
+func mulInRange(a, b int64) (int64, bool) {
+	if a == 0 || b == 0 {
+		return 0, true
+	}
+	if a > maxInt || a < -maxInt || b > maxInt || b < -maxInt {
+		return 0, false
+	}
+	p := a * b
+	if p/b != a || p > maxInt || p < -maxInt {
+		return 0, false
+	}
+	return p, true
+}
+
 // asIneq reads l <= 0 as a difference constraint; it fails when l is not one.
 func (l lin) asIneq() (ineq, bool) {
 	out := ineq{k: l.k}
@@ -88,10 +135,17 @@ func (l lin) asIneq() (ineq, bool) {
 	return out, true
 }
 
-// linOf reads an int term: literals, int variables, + and -. sub replaces a variable
-// by a term; a variable sub does not name stays itself, unless strict, which fails on
-// it (a callee's predicate may name only its own parameters).
+// linOf reads an int term: literals, int variables, + and -, and a product with a closed
+// factor. sub replaces a variable by a term; a variable sub does not name stays itself,
+// unless strict, which fails on it (a callee's predicate may name only its own
+// parameters). A term with a constant or coefficient outside ±(2^53 - 1) is outside the
+// fragment, as the decider leaves such an expression whole (design.md#refinement-decider).
 func linOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
+	l, ok := linTerm(e, sub, strict)
+	return l, ok && l.inRange()
+}
+
+func linTerm(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
 	switch e.Tag {
 	case NIntLit:
 		return lin{k: e.Int, coef: map[string]int64{}}, true
@@ -110,6 +164,9 @@ func linOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
 		}
 		return lin{coef: map[string]int64{e.Name: 1}}, true
 	case NBin:
+		if e.Name == "*" {
+			return productOf(e, sub, strict)
+		}
 		if e.Name != "+" && e.Name != "-" {
 			return lin{}, false
 		}
@@ -122,6 +179,24 @@ func linOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
 			return l.plus(r, -1), true
 		}
 		return l.plus(r, 1), true
+	}
+	return lin{}, false
+}
+
+// productOf reads a product with a closed factor as that constant times the other
+// factor, as the decider does (design.md#refinement-decider). A product of two
+// non-constant terms is outside the fragment.
+func productOf(e *Expr, sub map[string]lin, strict bool) (lin, bool) {
+	for i := range 2 {
+		c, closed := foldInt(e.Kids[i])
+		if !closed {
+			continue
+		}
+		l, ok := linOf(e.Kids[1-i], sub, strict)
+		if !ok {
+			return lin{}, false
+		}
+		return l.scaled(c)
 	}
 	return lin{}, false
 }
@@ -143,6 +218,9 @@ func atomsOf(e *Expr, sub map[string]lin, strict bool) ([]ineq, bool) {
 		return nil, false
 	}
 	d := left.plus(right, -1)
+	if !d.inRange() {
+		return nil, false
+	}
 	switch e.Name {
 	case "==":
 		// An equation is two difference constraints.
@@ -165,9 +243,10 @@ func atomsOf(e *Expr, sub map[string]lin, strict bool) ([]ineq, bool) {
 	return []ineq{c}, ok
 }
 
-// assuming returns the scope inside the then-branch of `if cond`. The condition
-// gives facts only when the whole of it is in the fragment, so the facts are exactly
-// what the checker is told. `not e` is the else-branch fact of e. A condition the
+// assuming returns the scope inside the then-branch of `if cond`. A true `a and b`
+// gives the facts of a and of b, each on its own, so a conjunct outside the fragment
+// gives none and costs the others nothing; any other condition gives facts only when
+// the whole of it is in the fragment. `not e` is the else-branch fact of e. A condition the
 // checker reads as false leaves facts that no value satisfies (deadIfTrue).
 func (s scope) assuming(cond *Expr) scope {
 	if deadIfTrue(cond) {
@@ -182,6 +261,11 @@ func (s scope) assuming(cond *Expr) scope {
 	}
 	if cond.Tag == NNot {
 		return s.refuting(cond.Kids[0])
+	}
+	if cond.Tag == NBin && cond.Name == "and" {
+		// A true `a and b` gives a and b, each as a fact of its own, so a conjunct
+		// outside the fragment loses only its own facts (design.md#narrowing).
+		return s.assuming(cond.Kids[0]).assuming(cond.Kids[1])
 	}
 	atoms, ok := atomsOf(cond, nil, false)
 	if !ok {

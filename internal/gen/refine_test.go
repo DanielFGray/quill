@@ -328,7 +328,8 @@ func TestValidateKnowsALetEquation(t *testing.T) {
 		{"a literal", lit(4), false},
 		{"a negated literal", mk(NNeg, IntT(), mk(NNeg, IntT(), lit(4))), false},
 		{"an unconstrained parameter", offset(intVar("p0"), 0), true},
-		{"a product is outside the fragment", mk(NBin, IntT(), lit(2), lit(2)).named("*"), true},
+		{"a product with a closed factor is one linear form", mk(NBin, IntT(), lit(2), lit(2)).named("*"), false},
+		{"a product of two names is outside the fragment", mk(NBin, IntT(), intVar("p0"), intVar("p0")).named("*"), true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := refinedProgram()
@@ -383,6 +384,36 @@ func TestValidateAgreesWithTheCheckerOnAnOperand(t *testing.T) {
 			}
 			if accepted := failed == nil; accepted != c.accepted {
 				t.Fatalf("the compiler accepts the program: %v, want %v\n%s", accepted, c.accepted, p.Source())
+			}
+		})
+	}
+}
+
+// The model keeps the decider's range: a constant or coefficient outside ±(2^53 - 1)
+// leaves the expression whole (design.md#refinement-decider). 4294967296 * (4294967296 *
+// p0) wraps int64 to coefficient 0, which would read as the constant 0.
+func TestLinOfLeavesTheFragmentOutsideTheExactIntRange(t *testing.T) {
+	product := func(k int64, e *Expr) *Expr { return mk(NBin, IntT(), lit(k), e).named("*") }
+	p0 := intVar("p0")
+	cases := []struct {
+		name string
+		term *Expr
+		ok   bool
+		coef int64
+	}{
+		{"a wrapping product", product(1<<32, product(1<<32, p0)), false, 0},
+		{"a coefficient at the bound", product(maxInt, p0), true, maxInt},
+		{"a coefficient past the bound", product(maxInt+1, p0), false, 0},
+		{"a constant past the bound", mk(NBin, IntT(), lit(maxInt), lit(1)).named("+"), false, 0},
+		{"a literal past the bound", lit(maxInt + 1), false, 0},
+		{"a factor of one product past the bound", product(1<<30, product(1<<24, p0)), false, 0},
+		{"a product inside the bound", product(1<<30, product(1<<22, p0)), true, 1 << 52},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l, ok := linOf(c.term, nil, false)
+			if ok != c.ok || (ok && l.coef["p0"] != c.coef) {
+				t.Fatalf("linOf = %v, %v; want ok %v with coefficient %d", l, ok, c.ok, c.coef)
 			}
 		})
 	}

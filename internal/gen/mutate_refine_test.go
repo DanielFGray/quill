@@ -171,6 +171,17 @@ func TestValidateKnowsTheFactsTheCheckerUses(t *testing.T) {
 			cond := compare("and", compare(">", intVar("p0"), intLit(9)), compare("<", intVar("p0"), intLit(0)))
 			return mk(NIf, IntT(), cond, lit(0), callGuard(intVar("p0")))
 		}, []Param{{Name: "p0", Type: IntT()}}, true},
+		{"a conjunct outside the fragment loses only its own facts", func() *Expr {
+			open := compare(">=", intVar("p0"), intLit(0))
+			cond := compare("and", compare("or", open, open),
+				compare("and", open, compare("<=", intVar("p0"), intLit(9))))
+			return mk(NIf, IntT(), cond, callGuard(intVar("p0")), lit(0))
+		}, []Param{{Name: "p0", Type: IntT()}}, false},
+		{"a conjunct outside the fragment gives no fact of the others", func() *Expr {
+			open := compare(">=", intVar("p0"), intLit(0))
+			cond := compare("and", compare("or", open, open), open)
+			return mk(NIf, IntT(), cond, callGuard(intVar("p0")), lit(0))
+		}, []Param{{Name: "p0", Type: IntT()}}, true},
 		{"an arm for another constructor than the scrutinee's never runs", func() *Expr {
 			k0 := mk(NCtor, DataT("D0")).named("K0")
 			arms := []Arm{
@@ -198,4 +209,30 @@ func TestValidateKnowsTheFactsTheCheckerUses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A true `and` gives each conjunct as a fact of its own (design.md#narrowing), so a
+// conjunct outside the decided fragment, here an `or`, costs the condition only its
+// own facts. The outer facts p0 >= 20 make the inner arm dead, so widening the inner
+// bound keeps every demand: the edit is discarded, as the checker accepts it.
+func TestWidenOffsetDiscardsAMutantInAnArmThatTheOtherConjunctsKill(t *testing.T) {
+	p := refinedProgram()
+	open := compare(">=", intVar("p0"), intLit(0))
+	inner := mk(NIf, IntT(), compare("<", intVar("p0"), intLit(5)), p.Funcs[1].Body.Kids[1], lit(0))
+	outer := compare("and", compare("or", open, open), compare(">=", intVar("p0"), intLit(20)))
+	p.Funcs[1].Body = mk(NIf, IntT(), outer, inner, lit(0))
+	sameStatuses(t, statuses(t, p, "widen-offset", 1), []Status{Discarded})
+}
+
+// `let v1 = 0 * 0` states v1 == 0, because a product with a closed factor is one
+// linear form (design.md#refinement-decider). guard(v1 + 1, v1) then meets a requires
+// of p0 <= 3 with room to spare, so making the clause stricter by one step keeps the
+// demand: both edits are discarded, as the checker accepts them.
+func TestStrengthenRequiresDiscardsAMutantThatAClosedProductStillMeets(t *testing.T) {
+	p := refinedProgram()
+	p.Funcs[0].Requires = compare("<=", intVar("p0"), intLit(3))
+	call := mk(NCall, IntT(), offset(intVar("v1"), 1), intVar("v1")).named("f0")
+	product := mk(NBin, IntT(), lit(0), lit(0)).named("*")
+	p.Funcs[1].Body = mkLet(IntT(), "v1", product, call)
+	sameStatuses(t, statuses(t, p, "strengthen-requires", 2), []Status{Discarded, Discarded})
 }
