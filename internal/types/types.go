@@ -1261,6 +1261,9 @@ func equalQualifier(a, b Qualifier) bool {
 	case Where:
 		b, ok := b.(Where)
 		return ok && equalPredicate(a.Predicate, b.Predicate, map[string]string{a.Binder: b.Binder})
+	case QVar:
+		b, ok := b.(QVar)
+		return ok && a == b
 	}
 	return false
 }

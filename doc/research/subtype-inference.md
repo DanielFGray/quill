@@ -190,15 +190,15 @@ types together and adds, at each position pair, an edge by the variance of the p
 
 | Position | Edge added |
 | --- | --- |
-| covariant (function result, closed record field, tuple element, `Effect` success) | `actual ⊑ expected` |
+| covariant (function result, closed record field, tuple element, `Effect` success, a type argument declared covariant such as `Array`'s) | `actual ⊑ expected` |
 | contravariant (function parameter) | `expected ⊑ actual` |
-| invariant (type argument, open row entry) | both edges |
+| invariant (a type argument declared invariant such as `Ref`'s, open row entry) | both edges |
 
 A join of siblings `a`, `b` makes a result with fresh slots and adds `a ⊑ result` and
 `b ⊑ result` on covariant positions, and the reverse on contravariant ones.
 
 Both edges on an invariant position give equality as two bounds, not as a binding. The
-solver merges the strongly connected components, so `Array<R0>` against `Array<int>`
+solver merges the strongly connected components, so `Ref<R0>` against `Ref<int>`
 is still refused. The edge `⊤ ⊑ R0` is a demand with no guard: an edge made under an
 invariant position comes from the flow of the whole container, so its site holds the
 container expression and no value expression for an element. A guard would have to prove
@@ -643,7 +643,8 @@ meets a demand by the proof alone, as the decision says.
 **Nested refinements.** The qualifier is on a node, not a wrapper. A `Range`
 (`{start: int, end: int} where …`) has an atom on the record node and its own slot on
 each field. Widening `Range` to its base record changes the node's slot only. A refined
-type inside a type argument is an invariant position: both edges.
+type inside a type argument takes the edge of that argument's declared variance: covariant
+for `Array` and tuples, both edges for `Ref`, `Map` and a parameter with no declaration.
 
 **What a deferred demand keeps from its source site.** The site record of section 3.3:
 `knownFacts`, `branchFacts`, `bounds` and the binding name (the fields `dischargeDemands`
@@ -748,8 +749,9 @@ accepts a call whose result is an atom through a generic function.
 | Function parameter | contravariant | `expected ⊑ actual` |
 | Closed record field, tuple element | covariant | `actual ⊑ expected` |
 | `Effect` success `A` | covariant | `actual ⊑ expected` |
-| `Array<T>`, `Option<T>`, other type argument | invariant | both edges |
-| `Effect` R and E; open record row | rows | rows unify as now; qualifiers inside entries by the entry's variance |
+| Type argument | the parameter's declared variance (`Array` and tuples covariant; `Ref`, `Map` and an undeclared parameter invariant) | covariant: `actual ⊑ expected`; invariant: both edges |
+| Open record row entry | invariant | both edges |
+| `Effect` R and E | rows | rows unify as now; qualifiers inside entries by the entry's variance |
 
 **Replaced.** The "unknown takes sibling" cases in `joinFlowPart` and `join`. The
 `joinFlow*` family (`joinFlowParts`, `joinFlowPart`, `joinFlowStructure`,
@@ -817,6 +819,10 @@ sites to edges and remove the unknown branch of `flowValue`. Audit the 40 `c.uni
 calls. Acceptance: `cx` and the dead-branch program of ts-7d8f60 (still refused); the
 guard-in-the-middle program; the purity test of section 6. This is the largest slice and
 may be cut by site (arguments; then returns and annotations; then literals).
+It also flips `regress/refined-array-invariant-rejected`, whose outcome becomes accepted
+(`Array<R1>` passes as `Array<int>`, decision 9), and it changes
+[design.md#refined-types-are-nominal](design.md#refined-types-are-nominal) in the same
+slice: "never into a type argument" becomes "into a type argument declared covariant".
 
 **Slice 6: schemes.** Kept edges at generalisation, copied at `Instantiate`. Acceptance:
 D4 with `a1` and `a2`. Gate: `program/**` and `examples/**` check as before; the
@@ -872,7 +878,7 @@ findings gives no completeness gap of either shape.
 
 ## 12. Decisions
 
-Decisions 1, 2, 4, 6 and 7 were put to the user on 2026-11-07 (1, 2 and 4 recorded on ts-aa849a, 6 and 7 on ts-ed09e4)..
+Decisions 1, 2, 4, 6, 7 and 9 were put to the user on 2026-11-07 (1, 2 and 4 recorded on ts-aa849a, 6 and 7 on ts-ed09e4, 9 on ts-541c31).
 
 1. Build v2, all eight slices, in the order of section 10. Programs refused today that
    v2 accepts (`a1` of D4, D1, D3) become accepted, and the instance chosen in an
@@ -917,3 +923,12 @@ Decisions 1, 2, 4, 6 and 7 were put to the user on 2026-11-07 (1, 2 and 4 record
    programs `t` and `u` of section 6 are accepted. The checker is fixed first, in
    ts-b04c7f, so slice 2 copies the corrected behaviour. The set order needs no rule for
    it: a demand for `R0` is met by the proof alone.
+9. Put to the user, 2026-11-07 (asked by the coordinator, recorded on ts-541c31), decided:
+   a type argument's declared variance decides its edge, for every refinement. `Array` and
+   tuples are covariant, so `Array<R1>` passes as `Array<int>`; `Ref`, `Map` and a
+   parameter with no declaration are invariant. Today a named refinement is invariant
+   inside `Array` (regress `refined-array-invariant-rejected`) while an inline one widens
+   there; the set order has one variance per position, so that split has no place.
+   `refined-array-invariant-rejected` flips to accepted in slice 5, and
+   `design.md#refined-types-are-nominal` changes in that slice. A solver test pins it
+   (`TestSolverCovariantConstructorArgumentWidens`).

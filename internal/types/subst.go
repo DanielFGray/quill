@@ -68,6 +68,12 @@ type Unifier struct {
 	checked     bool
 	// copiedFrom names, for a variable Instantiate made, the variable it copied.
 	copiedFrom map[string]string
+	// qvars counts the qualifier variables made; qedges, qpending and qwatch are the edge
+	// store of the qualifier solver (qualifier.go), all on the trail.
+	qvars    int
+	qedges   []qedge
+	qpending []pendingFlow
+	qwatch   map[string][]int
 }
 
 // A variable is one metavariable being solved for, or a skolem. row says whether

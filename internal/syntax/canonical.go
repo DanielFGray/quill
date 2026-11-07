@@ -298,6 +298,8 @@ func (c *canonizer) canonicalType(t types.Type) any {
 				members[i] = Object{{"kind", "Named"}, {"name", q.Name}, {"module", q.Module}}
 			case types.Where:
 				members[i] = Object{{"kind", "Where"}, {"binder", q.Binder}, {"predicate", c.predicate(q.Predicate)}}
+			case types.QVar:
+				members[i] = Object{{"kind", "QVar"}, {"id", int(q)}}
 			}
 		}
 		return node("Slotted", Member{"members", members}, Member{"base", c.canonicalType(t.Shape())})

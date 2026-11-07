@@ -158,6 +158,8 @@ func (p *printer) typeString(t Type, need int) string {
 			return parenthesise(q.Name, precApply, need)
 		case Where:
 			return parenthesise(p.typeString(t.Rest(), precApply)+" where "+q.Binder+" -> "+PredicateString(q.Predicate, nil), precArrow, need)
+		case QVar:
+			return p.typeString(t.Rest(), need)
 		}
 	case Func:
 		key := nodeKey(t)
