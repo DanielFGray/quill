@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-inline-value-enters-named-by-proof-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A value enters a named refined type by a proof of its condition whatever its own type is, an inline refinement included.
+
+type R0 = int where n -> n > (-1)
+sink0 : (x: R0) -> int
+sink0 = x -> 0
+t : (p: int where v -> v > (-5)) -> int
+t = p -> if p > 5 then sink0(p) else 0
+main = ok(t(6))

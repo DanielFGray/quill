@@ -869,13 +869,11 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 			return true
 		}
 		// The predicate is a demand on the value, proven as a `requires` is
-		// (design.md#precondition-discharge). A refined value of a different name
-		// also needs this proof before it enters the expected type.
+		// (design.md#precondition-discharge). Any value, of a plain type, another
+		// refined type or an inline refinement, enters R by this proof alone; its own
+		// type only has to share R's base shape.
 		if c.refinementHolds(r.Name, value) {
-			if _, isRefined := actual.(types.Refined); isRefined {
-				return true
-			}
-			return c.unify(span, name, r.Base, actual)
+			return c.unify(span, name, r.Base, c.refinementBase(actual))
 		}
 		c.report(span, name, c.refinementMessage(r, c.u.Resolve(actual), value), nil, nil)
 		return false
@@ -1473,16 +1471,20 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 	return c.u.Resolve(joined)
 }
 
-// refinementBase reads through a refinement to its base: a refined operand
-// runs as its base value, so an operator reads the base to decide the result.
+// refinementBase reads through every refinement to the base: a refined operand
+// runs as its base value, so an operator reads the base to decide the result. A
+// stacked refinement, an inline over a named one, reads through both.
 func (c *Checker) refinementBase(t types.Type) types.Type {
-	switch refinement := c.u.Head(t).(type) {
-	case types.Refined:
-		return c.u.Resolve(refinement.Base)
-	case types.Inline:
-		return c.u.Resolve(refinement.Base)
+	for {
+		switch refinement := c.u.Head(t).(type) {
+		case types.Refined:
+			t = refinement.Base
+		case types.Inline:
+			t = refinement.Base
+		default:
+			return c.u.Resolve(t)
+		}
 	}
-	return c.u.Resolve(t)
 }
 
 // widenedOperands reads two operator operands through any refinement: a

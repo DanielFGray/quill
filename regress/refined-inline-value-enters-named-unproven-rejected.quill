@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-inline-value-enters-named-unproven-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. An inline-typed value with a branch fact too weak for the named condition is refused, with the check escape.
+
+type R0 = int where n -> n > (-1)
+sink0 : (x: R0) -> int
+sink0 = x -> 0
+t : (p: int where v -> v > (-5)) -> int
+t = p -> if p > (-3) then sink0(p) else 0
+main = ok(t(6))

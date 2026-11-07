@@ -19,14 +19,16 @@ func (c *Checker) refinementHolds(name string, value syntax.Expr) bool {
 }
 
 // refinedParameterFacts lists, for each parameter, the refinements its type holds: the type's
-// predicate over that parameter. Every value of a refined type meets its predicate
+// predicate over that parameter, with the other parameters its condition names bound to their
+// own bindings, not to a name of the same spelling. Every value of a refined type meets its predicate
 // (design.md#guarantee), so the body may rely on it like a `requires`.
 func (c *Checker) refinedParameterFacts(names []string, parameterTypes []types.Type, scope map[string]localBinding) []fact {
 	var facts []fact
 	for i, name := range names {
 		use := &syntax.Name{Text: name}
 		c.bindings[use] = scope[name].id
-		facts = append(facts, c.refinementFacts(use, parameterTypes[i], selectionDepth)...)
+		parameterType := tagResultNames(parameterTypes[i], scope, names)
+		facts = append(facts, c.refinementFacts(use, parameterType, selectionDepth)...)
 	}
 	return facts
 }

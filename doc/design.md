@@ -1231,7 +1231,10 @@ that the checker knows to hold at a point in the program.
    field, an element and a result. Flow lets a refined value widen to its base. Any
    other value enters a refined type only through `R.check`, through a derived Decode
    (which runs the same predicate `R.check` runs), or where the decider proves the predicate
-   at that point. At run time, a refined value is its base value.
+   at that point. The proof alone decides, whatever the value's own type is: a plain
+   `int`, another refined type, or an inline refinement enters `R` when `R`'s condition is
+   proved from the facts in hand, and its type then only has to share `R`'s base. At run
+   time, a refined value is its base value.
    A record, tuple or array literal met by an expected type flows each of its parts
    against the expected part, so `f = p -> { a: p }` with `p : Port` meets the result
    `{ a: int }`. An `if` or `match` branch and a call argument carry the expected type
@@ -1821,9 +1824,14 @@ atom entails, and an unproven demand is an error, never dropped.
 binder replaced by the argument, is a demand on that argument. `refinementHolds` proves it
 with `demandHolds`, the function that proves each conjunct of a `requires`: the same known
 facts (branch conditions, strict bounds, facts chained through a second variable) and the
-same decider. There is no weaker check for a refined argument. A parameter of refined type
-also adds its predicate to the known facts of the body, as a `requires` does, so a
-comparison that names it gives facts like one that names an `int`.
+same decider. There is no weaker check for a refined argument. A parameter whose type is a
+refinement, named or an inline value refinement such as `int where v -> v > 5`, also adds its
+condition to the known facts of the body, as a `requires` does, so a
+comparison that names it gives facts like one that names an `int`. A name the condition
+mentions, such as `limit` in `p: int where v -> v > limit`, stands for that parameter's own
+binding, so a shadowing name of the same spelling never matches it. A parameter of the
+implication form `bool where b -> b => P` gives no fact yet: the decider holds no
+conditional fact (ts-f87a2a).
 
 **Unification expands facts.** Two function types unify when their preconditions are
 equal after each protocol fact is expanded under the types known. When a fact in either

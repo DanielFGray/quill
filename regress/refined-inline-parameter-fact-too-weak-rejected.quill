@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-inline-parameter-fact-too-weak-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. An inline parameter's condition proves only what it implies: v > -5 does not imply n > -1.
+
+type R0 = int where n -> n > (-1)
+sink0 : (x: R0) -> int
+sink0 = x -> 0
+w : (p: int where v -> v > (-5)) -> int
+w = p -> sink0(p)
+main = ok(w(0))

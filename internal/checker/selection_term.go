@@ -105,15 +105,36 @@ func (c *Checker) selectionFacts(value syntax.Expr, t types.Type, depth int) []f
 }
 
 // refinementFacts is the predicate of t's refinement over value, then the
-// refinements of value's own fields.
+// refinements of value's own fields. A named refinement states its condition; so
+// does an inline value refinement `int where v -> v > 5`, and an inline over a
+// named refinement states both (design.md#refined-types-are-nominal).
 func (c *Checker) refinementFacts(value syntax.Expr, t types.Type, depth int) []fact {
 	var facts []fact
-	if refined, ok := c.u.Head(t).(types.Refined); ok {
+	switch refined := c.u.Head(t).(type) {
+	case types.Refined:
 		if info, ok := c.refinements[refined.Name]; ok {
 			facts = append(facts, fact{atom: substituteName(info.predicate, info.binder, value)})
 		}
+	case types.Inline:
+		if stated, ok := c.inlineConditionFact(refined, value); ok {
+			facts = append(facts, stated)
+		}
+		facts = append(facts, c.refinementFacts(value, refined.Base, 0)...)
 	}
 	return append(facts, c.selectionFacts(value, t, depth)...)
+}
+
+// inlineConditionFact is the condition an inline value refinement states about
+// value, with its binder replaced by value. A result fact `b => P` and a proof
+// `unit where _ -> P` state a fact about a call or an argument, not about the
+// value itself, so they give none here.
+func (c *Checker) inlineConditionFact(inline types.Inline, value syntax.Expr) (fact, bool) {
+	if _, implies := inline.Predicate.(types.PredImplies); implies || types.Equal(inline.Base, types.Unit) || inline.Binder == "" {
+		return fact{}, false
+	}
+	args := map[string]syntax.Expr{inline.Binder: value}
+	c.bindTaggedNames(inline.Predicate, args)
+	return fact{atom: predicateToSyntax(inline.Predicate, args)}, true
 }
 
 // constructorSelection builds `value.field` for a field of the constructor named

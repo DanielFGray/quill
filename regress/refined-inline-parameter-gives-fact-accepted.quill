@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-inline-parameter-gives-fact-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A parameter whose type is an inline refinement gives its condition as a fact, as a named refined parameter does, so the condition proves a named refinement it implies.
+
+type R0 = int where n -> n > (-1)
+sink0 : (x: R0) -> int
+sink0 = x -> 0
+u : (p: int where v -> v > 5) -> int
+u = p -> sink0(p)
+main = ok(u(6))

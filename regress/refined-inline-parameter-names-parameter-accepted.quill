@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-inline-parameter-names-parameter-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal. A name in an inline parameter condition stands for that parameter's own binding, so the fact p > limit proves a demand b > a on (limit, p). A lambda that captures both parameters keeps the binding.
+
+gt : (a: int, b: int) -> int requires b > a
+gt = (a, b) -> 0
+direct : (limit: int, p: int where v -> v > limit) -> int
+direct = (limit, p) -> gt(limit, p)
+captured : (limit: int, p: int where v -> v > limit) -> int
+captured = (limit, p) -> (f -> f(0))(z -> gt(limit, p))
+main = ok(0)

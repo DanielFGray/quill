@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-inline-parameter-name-shadowed-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: gt requires
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. A lambda parameter that shadows limit is a different binding; the fact p > limit does not speak of it.
+
+gt : (a: int, b: int) -> int requires b > a
+gt = (a, b) -> 0
+shadowed : (limit: int, p: int where v -> v > limit) -> int
+shadowed = (limit, p) -> (limit -> gt(limit, p))(5)
+main = ok(0)
