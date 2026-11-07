@@ -417,9 +417,9 @@ func parameterCandidates(t types.Type, refined []checker.RefinedType, top bool) 
 	case types.String:
 		return []any{"", "a"}, "", true
 	}
-	if r, isRefined := t.(types.Refined); isRefined && top {
+	if r, rBase, isRefined := types.NamedOuter(t); isRefined && top {
 		decl, found := refinedNamed(refined, r.Name)
-		if !found || r.Base != types.Int {
+		if !found || rBase != types.Int {
 			return nil, "", false
 		}
 		values := []any{-1, 0, 1}

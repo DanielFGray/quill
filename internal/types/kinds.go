@@ -193,15 +193,8 @@ func (u *Unifier) typeKindSeen(t Type, seen map[any]*kindTerm) (*kindTerm, error
 		result, err = u.rowWrapperKind(t.Row(), seen)
 	case UnionType:
 		result, err = u.rowWrapperKind(t.Row(), seen)
-	case Refined:
-		base, e := u.typeKindSeen(t.Base, seen)
-		if e == nil {
-			e = u.kinds.unify(base, starKind())
-		}
-		err = e
-		result = starKind()
-	case Inline:
-		base, e := u.typeKindSeen(t.Base, seen)
+	case Slotted:
+		base, e := u.typeKindSeen(t.Shape(), seen)
 		if e == nil {
 			e = u.kinds.unify(base, starKind())
 		}
@@ -378,10 +371,8 @@ func (u *Unifier) DefaultKinds(t Type) error {
 			return walk(t.Row())
 		case UnionType:
 			return walk(t.Row())
-		case Refined:
-			return walk(t.Base)
-		case Inline:
-			return walk(t.Base)
+		case Slotted:
+			return walk(t.Shape())
 		case RowExtend:
 			if err := walk(t.Value()); err != nil {
 				return err

@@ -528,12 +528,10 @@ func (c *Checker) foreignResultRefinement(member syntax.ForeignMember) (types.Ty
 	var walk func(types.Type, *namedTypeShape) bool
 	walk = func(t types.Type, resolver *namedTypeShape) bool {
 		switch value := t.(type) {
-		case types.Inline:
-			if !types.Equal(value.Base, types.Unit) {
-				found = value
-				return true
+		case types.Slotted:
+			if _, inlineBase, isInline := types.WhereOuter(value); isInline && types.Equal(inlineBase, types.Unit) {
+				break
 			}
-		case types.Refined:
 			found = value
 			return true
 		case types.Func:
@@ -643,8 +641,8 @@ func (c *Checker) effectfulResultFact(member syntax.ForeignMember, factsStated b
 	var found types.PredicateExpr
 	var walk func(types.Type) bool
 	walk = func(t types.Type) bool {
-		if inline, ok := t.(types.Inline); ok {
-			if fact, ok := inlineFactPred(inline); ok && predicateHasCheck(c.expandPredicateAliasExpr(fact), effectParams, skip) {
+		if inline, inlineBase, ok := types.WhereOuter(t); ok {
+			if fact, ok := inlineFactPred(inline, inlineBase); ok && predicateHasCheck(c.expandPredicateAliasExpr(fact), effectParams, skip) {
 				found = fact
 				return true
 			}

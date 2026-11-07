@@ -43,7 +43,7 @@ type decoder struct {
 	// predicate renders an inline refinement's test with the binder bound to a
 	// JavaScript expression of the built base value, as an operand of the position
 	// whose precedence is enclosing.
-	predicate func(inline types.Inline, value string, enclosing int) string
+	predicate func(inline types.Where, inlineBase types.Type, value string, enclosing int) string
 }
 
 func (de decoder) Primitive(t types.Type) decoding {
@@ -181,19 +181,18 @@ func (de decoder) Refinement(t types.Type, base decoding) decoding {
 	// may need parentheses there.
 	var holds func(v string, enclosing int) string
 	var expected string
-	switch refined := t.(type) {
-	case types.Refined:
+	if refined, _, ok := types.NamedOuter(t); ok {
 		ref := de.refinement(refined.Name)
 		holds = func(v string, _ int) string {
 			return refined.Name + ".holds(" + base.build(v) + ")"
 		}
 		expected = refined.Name + " (" + ref.Text + ")"
-	case types.Inline:
+	} else if refined, refinedBase, ok := types.WhereOuter(t); ok {
 		holds = func(v string, enclosing int) string {
-			return de.predicate(refined, base.build(v), enclosing)
+			return de.predicate(refined, refinedBase, base.build(v), enclosing)
 		}
-		expected = inlineBaseAsWritten(refined.Base) + " (" + types.PredicateString(refined.Predicate, nil) + ")"
-	default:
+		expected = inlineBaseAsWritten(refinedBase) + " (" + types.PredicateString(refined.Predicate, nil) + ")"
+	} else {
 		refuse("derive: Decode of a refinement met %T, which is neither named nor inline", t)
 	}
 	return decoding{
@@ -357,12 +356,12 @@ func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation
 				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", name)
 			}
 			return ref
-		}, predicate: func(inline types.Inline, value string, enclosing int) string {
+		}, predicate: func(inline types.Where, inlineBase types.Type, value string, enclosing int) string {
 			// A decoder mints a refined value from this test, so every conjunct must run.
 			if checker.NamesBodilessFact(e.bodilessFacts, inline.Predicate) {
 				refuse("derive: the refinement %s names a fact with no body, which a decoder cannot test", types.PredicateString(inline.Predicate, nil))
 			}
-			clause, found := e.inlineTests[checker.SiteOf(inline, nil)]
+			clause, found := e.inlineTests[checker.SiteOf(inline, inlineBase, nil)]
 			if !found {
 				refuse("derive: the checker holds no typed test of the refinement %s", types.PredicateString(inline.Predicate, nil))
 			}

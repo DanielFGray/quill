@@ -72,9 +72,9 @@ func typeConstructorID(t types.Type) (DeclarationID, bool) {
 		return DeclarationID{Module: coreModule, Name: types.Print(t)}, true
 	case types.Func:
 		return DeclarationID{Module: coreModule, Name: "Function"}, true
-	case types.Refined:
-		if t.Module != "" {
-			return DeclarationID{Module: t.Module, Name: t.Name}, true
+	case types.Slotted:
+		if refined, _, nominal := types.NamedOuter(t); nominal && refined.Module != "" {
+			return DeclarationID{Module: refined.Module, Name: refined.Name}, true
 		}
 		return DeclarationID{}, false
 	default:

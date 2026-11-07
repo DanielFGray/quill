@@ -182,9 +182,12 @@ func implementationArgumentValid(argument types.Type) bool {
 			}
 		}
 		return true
-	case types.Refined:
+	case types.Slotted:
 		// A named refined type is a valid implementation argument.
-		return implementationArgumentValid(argument.Base)
+		if _, refinedBase, nominal := types.NamedOuter(argument); nominal {
+			return implementationArgumentValid(refinedBase)
+		}
+		return false
 	case types.Func:
 		for _, child := range argument.Parameters() {
 			if !implementationArgumentValid(child) {

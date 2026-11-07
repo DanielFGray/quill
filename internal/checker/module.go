@@ -681,7 +681,7 @@ func (c *Checker) exportTypeShapes(declaration export) []*namedTypeShape {
 // whose `check` maps the base to Option of the refined type. The declaring module
 // and each module that imports the type build it here, so both read the type alike.
 func refinedNamespace(module, name string, base types.Type) types.Type {
-	refined := types.Refined{Name: name, Base: base, Module: module}
+	refined := types.Refine(base, name, module)
 	return types.Record(types.Row(
 		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}, Args: []types.Type{refined}})},
 	))

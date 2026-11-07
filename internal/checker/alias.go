@@ -197,7 +197,7 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 		return c.rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
 	if ref, isRefined := c.refinements[x.Con.Name]; isRefined {
-		return types.Refined{Name: x.Con.Name, Base: c.expand(ref.base, expanding), Module: ref.module}
+		return types.Refine(c.expand(ref.base, expanding), x.Con.Name, ref.module)
 	}
 	info, isAlias := c.aliases[x.Con.Name]
 	if !isAlias || len(x.Args) != len(info.params) {
@@ -292,10 +292,8 @@ func typeChildren(t types.Type) []types.Type {
 		return []types.Type{x.Value(), x.Tail()}
 	case types.RowCase:
 		return []types.Type{x.Value(), x.Tail()}
-	case types.Refined:
-		return []types.Type{x.Base}
-	case types.Inline:
-		return []types.Type{x.Base}
+	case types.Slotted:
+		return []types.Type{x.Rest()}
 	}
 	return nil
 }
@@ -319,10 +317,8 @@ func (c *Checker) rebuild(t types.Type, with func(types.Type) types.Type) types.
 		return types.Member(x.Label, with(x.Value()), with(x.Tail()))
 	case types.RowCase:
 		return types.Case(x.Label, with(x.Value()), with(x.Tail()))
-	case types.Refined:
-		return types.Refined{Name: x.Name, Base: with(x.Base), Module: x.Module}
-	case types.Inline:
-		return types.Inline{Base: with(x.Base), Binder: x.Binder, Predicate: x.Predicate}
+	case types.Slotted:
+		return types.Qualify(with(x.Rest()), x.Outer())
 	}
 	return t
 }
@@ -628,7 +624,7 @@ func (c *Checker) checkResultFacts(span syntax.Span, member string, declared typ
 			return name
 		})
 	}
-	types.MapInlines(function.Result(), func(inline types.Inline, _ []string) types.Inline {
+	types.MapInlines(function.Result(), func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
 		visit(inline.Predicate)
 		return inline
 	})
@@ -664,7 +660,7 @@ func (c *Checker) qualifyFactBodies() {
 func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, function types.Func) (reported bool) {
 	reportedNames := map[string]bool{}
 	parameters := function.ParameterNames()
-	types.MapInlines(function.Result(), func(inline types.Inline, bound []string) types.Inline {
+	types.MapInlines(function.Result(), func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
 		mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
 			if name.Module != "" || name.ID != 0 || name.Name == inline.Binder || slices.Contains(bound, name.Name) || slices.Contains(parameters, name.Name) || reportedNames[name.Name] {
 				return name

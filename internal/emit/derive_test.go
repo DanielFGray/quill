@@ -29,9 +29,8 @@ func (outline) Array(element string) string { return "[" + element + "]" }
 func (outline) Option(element string) string { return "option<" + element + ">" }
 
 func (outline) Refinement(t types.Type, base string) string {
-	switch t := t.(type) {
-	case types.Refined:
-		return "refined " + t.Name + "(" + base + ")"
+	if refined, _, ok := types.NamedOuter(t); ok {
+		return "refined " + refined.Name + "(" + base + ")"
 	}
 	return "inline(" + base + ")"
 }
@@ -71,7 +70,7 @@ func TestWalkOutlinesEachShape(t *testing.T) {
 		{"option of an array", preludeOption(types.ArrayOf(types.Bool)), "option<[bool]>"},
 		{"named type is a reference", types.ArrayOf(inner), "[named Inner]"},
 		{"inline refinement", types.InlineWhere(types.Int, "p", types.PredBool{Value: true}), "inline(int)"},
-		{"named refinement", types.Refined{Name: "Port", Base: types.Int}, "refined Port(int)"},
+		{"named refinement", types.Refine(types.Int, "Port", ""), "refined Port(int)"},
 		{"record nests a union", types.Record(types.Member("shape", types.Case("On", types.Record(types.RowEmpty{}), types.RowEmpty{}), types.RowEmpty{})),
 			"{shape: On{}}"},
 	}

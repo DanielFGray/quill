@@ -59,8 +59,8 @@ func (c *Checker) inLemma() bool {
 	if _, isLemma := c.functionProofPredicate(declared); isLemma {
 		return true
 	}
-	inline, isInline := c.u.Resolve(declared).(types.Inline)
-	return isInline && types.Equal(inline.Base, types.Unit)
+	_, inlineBase, isInline := types.WhereOuter(c.u.Resolve(declared))
+	return isInline && types.Equal(inlineBase, types.Unit)
 }
 
 // takeUnfoldNote returns and clears the sentence a failed proof adds to its diagnostic: the cap the last

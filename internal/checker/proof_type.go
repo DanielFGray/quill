@@ -24,7 +24,7 @@ func (c *Checker) applyCallResult(function types.Func, arguments []syntax.Expr, 
 			repl[name] = c.argumentPredicate(arguments[i], local)
 		}
 	}
-	return types.MapInlines(c.u.Resolve(function.Result()), func(inline types.Inline, bound []string) types.Inline {
+	return types.MapInlines(c.u.Resolve(function.Result()), func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
 		inline.Predicate = substitutePredNames(inline.Predicate, repl, append(append([]string(nil), bound...), inline.Binder))
 		return inline
 	})
@@ -118,7 +118,7 @@ func tagResultNames(t types.Type, child map[string]localBinding, names []string)
 	for _, name := range names {
 		ids[name] = child[name].id
 	}
-	return types.MapInlines(t, func(inline types.Inline, bound []string) types.Inline {
+	return types.MapInlines(t, func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
 		inline.Predicate = mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
 			id, ok := ids[name.Name]
 			if !ok || name.ID != 0 || name.Name == inline.Binder || slices.Contains(bound, name.Name) {
@@ -133,9 +133,9 @@ func tagResultNames(t types.Type, child map[string]localBinding, names []string)
 // proofMap lifts a predicate rewrite to the Proof refinements of a type: a
 // refinement whose base is unit. Other refinements are left as they are. bound
 // is the parameter names of the function types around the refinement.
-func proofMap(rewrite func(pred types.PredicateExpr, bound []string) types.PredicateExpr) func(types.Inline, []string) types.Inline {
-	return func(inline types.Inline, bound []string) types.Inline {
-		if !types.Equal(inline.Base, types.Unit) {
+func proofMap(rewrite func(pred types.PredicateExpr, bound []string) types.PredicateExpr) func(types.Where, types.Type, []string) types.Where {
+	return func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
+		if !types.Equal(inlineBase, types.Unit) {
 			return inline
 		}
 		inline.Predicate = rewrite(inline.Predicate, bound)
@@ -250,8 +250,8 @@ func (c *Checker) narrowProofCall(call *syntax.Call, checked *Call) ([]fact, boo
 	if _, _, value, isEffect := types.EffectParts(c.u.Resolve(result)); isEffect {
 		result = value
 	}
-	inline, ok := c.u.Resolve(result).(types.Inline)
-	if !ok || !types.Equal(inline.Base, types.Unit) {
+	inline, inlineBase, ok := types.WhereOuter(c.u.Resolve(result))
+	if !ok || !types.Equal(inlineBase, types.Unit) {
 		return nil, false
 	}
 	name, ok := inline.Predicate.(types.PredName)

@@ -95,10 +95,12 @@ func (e *emitter) boundaryGuard(who guardSubject, t types.Type, names guardScope
 	switch t := t.(type) {
 	case types.Primitive:
 		return "(" + value + ") => { " + intViolation(who.here, value) + " return " + value + "; }", true
-	case types.Refined:
-		return e.boundaryGuard(who, t.Base, names)
-	case types.Inline:
-		return e.inlineGuard(who, t, value, names)
+	case types.Slotted:
+		if _, refinedBase, ok := types.NamedOuter(t); ok {
+			return e.boundaryGuard(who, refinedBase, names)
+		}
+		inline, inlineBase, _ := types.WhereOuter(t)
+		return e.inlineGuard(who, inline, inlineBase, value, names)
 	case types.Func:
 		return e.functionGuard(who, t, value, names)
 	case types.RecordType:
@@ -145,10 +147,12 @@ func (e *emitter) classify(who guardSubject, t types.Type) need {
 		if who.ints && who.incoming && types.Equal(t, types.Int) {
 			return needTest
 		}
-	case types.Refined:
-		return e.need(who, t.Base)
-	case types.Inline:
-		if who.ints && who.incoming && types.Equal(t.Base, types.Int) || who.facts && e.hasTestableFact(t) {
+	case types.Slotted:
+		if _, refinedBase, ok := types.NamedOuter(t); ok {
+			return e.need(who, refinedBase)
+		}
+		_, inlineBase, _ := types.WhereOuter(t)
+		if who.ints && who.incoming && types.Equal(inlineBase, types.Int) || who.facts && e.hasTestableFact(t) {
 			return needTest
 		}
 	case types.Func:
@@ -264,7 +268,7 @@ func (e *emitter) componentGuard(who guardSubject, component types.Type, names g
 // walk does not follow.
 func (e *emitter) refuseUntestedFact(who guardSubject, t types.Type) {
 	switch t := t.(type) {
-	case types.Primitive, types.Refined, types.Inline, types.Func, types.RecordType:
+	case types.Primitive, types.Slotted, types.Func, types.RecordType:
 		return
 	case types.Apply:
 		if _, isArray := types.ArrayElement(t); isArray {
@@ -344,13 +348,13 @@ func (e *emitter) tupleGuard(inner func(types.Type) (string, bool), elements []t
 	return "(" + value + ") => { " + strings.Join(tests, " ") + " return " + value + "; }", true
 }
 
-func (e *emitter) inlineGuard(who guardSubject, inline types.Inline, value string, names guardScope) (string, bool) {
+func (e *emitter) inlineGuard(who guardSubject, inline types.Where, inlineBase types.Type, value string, names guardScope) (string, bool) {
 	var checks []string
-	if who.ints && who.incoming && types.Equal(inline.Base, types.Int) {
+	if who.ints && who.incoming && types.Equal(inlineBase, types.Int) {
 		checks = append(checks, intViolation(who.here, value))
 	}
 	if who.facts {
-		if check, ok := e.factViolation(who, inline, value, names); ok {
+		if check, ok := e.factViolation(who, inline, inlineBase, value, names); ok {
 			checks = append(checks, check)
 		}
 	}

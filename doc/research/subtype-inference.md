@@ -129,13 +129,18 @@ the copies I tried refused my fetches. What I state comes from Simple-sub's pape
 
 ### 3.1 Shapes unify as today; qualifiers are solved apart
 
-Every type position has a **qualifier slot**: a set of refinements. A declared type fills
-a slot with a constant set. Every inferred position gets a fresh qualifier variable `q`,
-an unknown set held as one unknown two-point value per refinement. A unification
-variable has no slot of its own: its position reads the slot of what it is bound to.
+A position's **qualifier slot** is a set of refinements. In slice 2 a slot exists only
+where the position carries a refinement: it is the `Slotted` node around the base shape,
+and a position with none has no node (the representation is described below, with the
+order of `Unify`). A declared type fills a slot with a constant set. From slice 4 a position
+a flow touches gets a fresh qualifier variable `q`, an unknown set held as one unknown
+two-point value per refinement, by being wrapped in a `Slotted` whose members are
+constants plus at most one reference to `q`; a position no flow touches stays without a
+node. A unification variable has no slot of its own: its position reads the slot of what
+it is bound to.
 
 **Unify in slice 2 keeps today's order.** `unify` decides a pair in this order
-(internal/types/unify.go:100-290), with `Refined` and `Inline` as wrappers:
+(internal/types/unify.go:100-290, before slice 2), with `Refined` and `Inline` as nested wrappers; in slice 2 each is the outer member of a `Slotted` node:
 
 1. An `ApplyVar` whose head is bound is rewritten to its `Apply`.
 2. A `Var` or `RowVar` on either side binds to the other side whole. This comes before
@@ -151,17 +156,23 @@ variable has no slot of its own: its position reads the slot of what it is bound
    a mismatch. An `Inline` on the right against another left is a mismatch.
 7. The structural walk over the parts.
 
-A node that carries a slot takes part as the wrapper does today. Steps 1, 3 (a union
-*node*), 4 and 7 look at a node's type only when its slot is empty. Step 2 applies to a `Var` or `RowVar` with an empty slot and binds it to the other
-side whole, slot included. A `Var` that carries a slot (`a where P`) is not a variable for step 2, as `Inline{Base: Var}` is not today (step 2 is a type switch on the node itself, unify.go:127-141); it goes to step 6. A union on the other side still takes the
-slotted node as a case. Steps 5 and 6 read the outermost member of the slot, which is
-what the outermost wrapper is today; in step 6 the `assumeGap` path unifies the rest of
-the slot (the outer member removed) and the shape with the right. The slot is therefore a
-list, outermost first, in slice 2: `Unify` observes the order of a stack, and the solver
-reads the same list as a set (section 3.3). This is a re-spelling of the wrappers, not a
-new rule. Slice 4 relaxes steps 5 and 6: `Unify` then ignores slots and each flow adds
-the edges of section 3.2. There is no slot-blind unify beside the slot-reading one at any
-point.
+A position's slot is the `Slotted` node around it (internal/types/types.go): a list of
+refinements, outermost first, over a base shape that is never itself a `Slotted`. A
+position with no refinement has no node and no slot. The `Slotted` node is the wrapper of
+today with its stack flattened into one list, and the other node kinds are unchanged, so a
+type switch on `Var`, `Apply` or `Func` still skips a refined type, as it does now. Steps 1,
+3 (a union *node*), 4 and 7 see a `Slotted` node's base shape only by taking its outer
+member off. Step 2 applies to a `Var` or `RowVar` that has no `Slotted` around it, and
+binds it to the other side whole. A `Var` under a `Slotted` (`a where P`) is not a
+variable for step 2, as `Inline{Base: Var}` is not today (step 2 is a type switch on the
+node itself, unify.go:127-141); it goes to step 6. A union on the other side still takes
+the `Slotted` node as a case. Steps 5 and 6 read the outermost member, which is what the
+outermost wrapper is today; in step 6 the `assumeGap` path unifies the rest (the node
+with the outer member removed) with the right. The list is ordered, outermost first, in
+slice 2: `Unify` observes the order of a stack, and the solver reads the same list as a
+set (section 3.3). This is a re-spelling of the wrappers, not a new rule. Slice 4 relaxes
+steps 5 and 6: `Unify` then ignores the members and each flow adds the edges of section
+3.2. There is no slot-blind unify beside the slot-reading one at any point.
 
 After slice 4, whatever unifies today as shapes still does. Where shapes do not unify,
 nothing changes: a join falls to a union as it does now, and a flow is a mismatch.
@@ -667,7 +678,7 @@ existing code; none is measured):
 
 | Part | Lines |
 | --- | --- |
-| Slots on positions, skeletons for a flow, shape unify that ignores slots | 300 |
+| `Slotted` node (slice 2); wrapping the positions a flow touches, shape unify that ignores members (slice 4) | 300 |
 | Edge store on the trail; **pending edges between positions that have no shape yet**, expanded when a shape binds | 200 |
 | Acceptance search per atom, `σ`, error paths | 250 |
 | Scheme: collect kept edges at generalisation, copy at `Instantiate` | 250 |
@@ -776,15 +787,18 @@ and every `runtime/conformance/cases.json` case. New: `Array<R0 -> int>` against
 `Array<int -> int>` stays refused. It lands alone and is retired by slice 4, which
 replaces the relation it extends.
 
-**Slice 2: positions with slots, no behaviour.** Add one slot to each position: the
-refinements it carries, outermost first, as a list (the stack of `Refined`
-and `Inline` wrappers becomes the list of one node; an empty list is `⊤`). `Unify` keeps
-its present order and reads a node with a slot as the wrapper it is today (section 3.1
-lists the order, with line numbers); nothing differs, and no rule is added. A variable
-has no slot of its own, and `a where P` is the slot of `a` plus `P` (section 6). Slice 4
-relaxes the slot rules of `Unify`. Gate: the whole suite unchanged, and
-`BenchmarkCheckCorpus` (ts-e6b9d2) within noise. This slice carries the speed question; if
-the benchmark moves, stop and report.
+**Slice 2: positions with slots, no behaviour.** Replace the `Refined` and `Inline`
+wrappers by one node, `Slotted{Members, Base}`: the refinements a position carries,
+outermost first, over a base shape (a stack of wrappers becomes one list; a position with
+no refinement has no node, and an empty slot is `⊤`). `Unify` keeps its present order and
+reads the outermost member as the wrapper it replaces (section 3.1 lists the order, with
+line numbers); nothing differs, and no rule is added. A variable has no slot of its own,
+and `a where P` is a `Slotted` over `a` with the member `P` (section 6). Callers read a
+`Slotted` through `NamedOuter` and `WhereOuter`, which return the outermost member and what
+it refines. Slice 4 relaxes the member
+rules of `Unify` and wraps the positions a flow touches. Gate: the whole suite unchanged,
+and `BenchmarkCheckCorpus` (ts-e6b9d2) within noise. This slice carries the speed
+question; if the benchmark moves, stop and report.
 
 **Slice 3: the solver, tested alone.** Edge store, trail, pending edges, the acceptance
 search, `σ`, guards over saved snapshots, with unit tests on hand-built graphs in
@@ -822,11 +836,24 @@ findings gives no completeness gap of either shape.
 ## 11. Risks
 
 - **Speed.** ts-e6b9d2 measures about 40 ms on a 100-node generated program, with
-  `Resolve` and `mapType` the hot spots. Slots add a field to every position, and
-  `Instantiate` copies kept edges. I have not measured it. Slice 2 is the gate. If it
-  fails, slots can sit only on variables and on nodes a flow touches.
-- **Size.** About 2,100 lines, with a type representation change that touches 39
-  `Refined` and 65 `Inline` uses. This is the cost of "every construct".
+  `Resolve` and `mapType` the hot spots. Slice 2 replaced the two wrappers by one
+  `Slotted` node and added no field to any other node, so a position with no refinement
+  costs what it cost. Measured on 2026-11-07 by instruction count, which a shared
+  machine does not disturb: the checker test binary, `BenchmarkCheckCorpus` 5 times at
+  `-test.cpu 1`, 12 runs of each binary (`hyperfine -N`), base is the commit before
+  slice 2.
+
+  | binary | instructions, mean | min | max |
+  | ------ | ------------------ | --- | --- |
+  | base   | 28.436e9           | 28.325e9 | 28.506e9 |
+  | change | 28.439e9           | 28.409e9 | 28.490e9 |
+
+  The change is +0.01% in the mean, inside the 2% gate and inside the spread of the base.
+  Wall time and user time were too noisy to use. Slice 4 wraps the positions a flow
+  touches, so its cost is one `Slotted` per touched position and one `Instantiate` copy of
+  kept edges; slice 4 measures that.
+- **Size.** About 2,100 lines. The type representation change (slice 2) is done: it touched 39
+  `Refined` and 65 `Inline` uses, found by the build. This is the cost of "every construct".
 - **Principal types.** Within the set order the scheme with its edges is principal in the
   sense of Simple-sub: it is the most general constraint set. The display type is not.
   A `q` in a protocol predicate is not generalised (section 3.5), which gives up
@@ -875,11 +902,15 @@ Decisions 1, 2, 4, 6 and 7 were put to the user on 2026-11-07 (1, 2 and 4 record
    there. The step is sound, since the argument is proved both, and it needs no rule that
    names two nominal refinements.
    Coordinator rulings, not put to the user: `Unify` keeps today's order in slice 2
-   (section 3.1); slice 2 keeps the slot on each node, so the representation change (113
-   wrapper uses) is separate from the behaviour change of slice 4 and the speed gate
-   measures the representation alone, where a `Qualifier(t)` view over the wrappers would
-   move the churn and the speed question into slice 4; decision 4's text for slice 2
-   changed as stated in section 10. Decisions 2, 3 and 5 keep their meaning.
+   (section 3.1). A position's slot is the `Slotted` node around it, one wrapper node
+   holding the refinement list, and a position with no refinement has no node. A field on
+   every node was rejected: it leaves the 255 type switches on `Var`, `Apply`, `Func` and
+   the other node kinds compiling while they match a refined node as a bare shape, which
+   no build or test finds. One wrapper node is checked by the compiler (the 113 uses),
+   deletes two types and the nesting, and adds one concept. From slice 4 a position a flow
+   touches is wrapped, with members that are constants plus at most one reference to a
+   qualifier variable; a position no flow touches stays unwrapped. Decision 4's text for
+   slice 2 changed as stated in section 10. Decisions 2, 3 and 5 keep their meaning.
 8. Put to the user, 2026-11-07 (asked by the coordinator, recorded on ts-ed09e4), decided:
    the design text wins. A value enters a named refined type by a proof of its condition
    whatever its own type is, and an inline-refined parameter's condition is a fact, so

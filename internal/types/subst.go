@@ -40,7 +40,7 @@ type Unifier struct {
 	// assumeGap, while set, is asked about each inline refinement that meets a value
 	// carrying no refinement. It answers true to take the refinement as stated, so
 	// unification continues on the bases (design.md#assume).
-	assumeGap func(path []string, expected Inline, actual Type) bool
+	assumeGap func(path []string, expected Where, below, actual Type) bool
 	// expandFacts, once set, rewrites a function type's precondition before two are compared:
 	// it expands the protocol facts whose implementation the parameter types select, and
 	// returns nil for a demand that is then `true`. It also reports whether a fact is
@@ -531,7 +531,7 @@ type typeMapper struct {
 	nodes    map[scopedKey]Type
 	variable func(Type) Type
 	effect   func(Apply) Apply
-	inline   func(Inline, []string) Inline
+	inline   func(Where, Type, []string) Where
 	// precondition rewrites the `requires` demand of each function type, with the parameter
 	// names of that function and of those around it as bound.
 	precondition func(*Precondition, []string) *Precondition
@@ -564,7 +564,7 @@ type scopedKey struct {
 // MapInlines rewrites every inline refinement in t with f, leaving the shape of t
 // as it is. f receives the parameter names of the function types that enclose the
 // refinement. A checker uses it to substitute names inside the predicates of a Proof.
-func MapInlines(t Type, f func(in Inline, bound []string) Inline) Type {
+func MapInlines(t Type, f func(in Where, below Type, bound []string) Where) Type {
 	m := typeMapper{nodes: map[scopedKey]Type{}, inline: f}
 	m.variable = func(v Type) Type { return v }
 	return m.mapType(t)
@@ -658,21 +658,21 @@ func (m *typeMapper) mapType(t Type) Type {
 			return memo(t)
 		}
 		return copied
-	case Refined:
-		base := m.mapType(node.Base)
-		if same(base, node.Base) {
-			return t
-		}
-		return Refined{Name: node.Name, Base: base, Module: node.Module}
-	case Inline:
+	case Slotted:
+		members := node.members
 		if m.inline != nil {
-			node = m.inline(node, m.bound)
+			members = slices.Clone(members)
+			for i, member := range members {
+				if where, ok := member.(Where); ok {
+					members[i] = m.inline(where, node.below(i), m.bound)
+				}
+			}
 		}
-		base := m.mapType(node.Base)
-		if m.inline == nil && same(base, node.Base) {
+		base := m.mapType(node.base)
+		if m.inline == nil && same(base, node.base) {
 			return t
 		}
-		return Inline{Base: base, Binder: node.Binder, Predicate: node.Predicate}
+		return Qualify(base, members...)
 	case Apply:
 		out := Apply{Con: node.Con, Args: make([]Type, len(node.Args))}
 		copied := memo(out)
@@ -774,9 +774,18 @@ func same(a, b Type) bool {
 		y, ok := b.(Apply)
 		return ok && len(y.Args) == 0 && x.Con.Module == y.Con.Module && x.Con.Name == y.Con.Name &&
 			len(x.Con.Params) == len(y.Con.Params) && sliceKey(x.Con.Params) == sliceKey(y.Con.Params)
-	case Refined:
-		y, ok := b.(Refined)
-		return ok && x.Name == y.Name && x.Module == y.Module && same(x.Base, y.Base)
+	case Slotted:
+		y, ok := b.(Slotted)
+		if !ok || len(x.members) != len(y.members) {
+			return false
+		}
+		for i, member := range x.members {
+			named, isNamed := member.(Named)
+			if !isNamed || named != y.members[i] {
+				return false
+			}
+		}
+		return same(x.base, y.base)
 	}
 	return false
 }
@@ -856,10 +865,8 @@ func polarizedChildren(t Type, polarity int) []polarizedChild {
 			{node.Value(), polarityUnder(polarity, node.Variance)},
 			{node.Tail(), polarity},
 		}
-	case Refined:
-		return []polarizedChild{{node.Base, polarity}}
-	case Inline:
-		return []polarizedChild{{node.Base, polarity}}
+	case Slotted:
+		return []polarizedChild{{node.Shape(), polarity}}
 	}
 	return nil
 }
@@ -1256,10 +1263,8 @@ func typeChildren(t Type) []Type {
 		return node.parts
 	case RowCase:
 		return node.parts
-	case Refined:
-		return []Type{node.Base}
-	case Inline:
-		return []Type{node.Base}
+	case Slotted:
+		return []Type{node.Shape()}
 	}
 	return nil
 }
@@ -1317,7 +1322,7 @@ func NormalizeRowVariables(t Type) Type {
 func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateExpr) Type {
 	m := typeMapper{nodes: map[scopedKey]Type{}}
 	m.variable = func(v Type) Type { return v }
-	m.inline = func(in Inline, bound []string) Inline {
+	m.inline = func(in Where, _ Type, bound []string) Where {
 		in.Predicate = f(in.Predicate, bound)
 		return in
 	}
@@ -1329,7 +1334,7 @@ func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateE
 
 // AssumingGaps runs check with gap deciding each refinement the checked value does not
 // carry. The path names the record labels the unifier has entered.
-func (u *Unifier) AssumingGaps(gap func(path []string, expected Inline, actual Type) bool, check func()) {
+func (u *Unifier) AssumingGaps(gap func(path []string, expected Where, below, actual Type) bool, check func()) {
 	previous := u.assumeGap
 	u.assumeGap = gap
 	defer func() { u.assumeGap = previous }()

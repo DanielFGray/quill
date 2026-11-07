@@ -58,8 +58,10 @@ func (u *Unifier) CaseTests(t Type) ([]string, bool) {
 		case Bool:
 			return []string{BooleanTest}, true
 		}
-	case Refined:
-		return u.CaseTests(t.Base)
+	case Slotted:
+		if _, named := t.Outer().(Named); named {
+			return u.CaseTests(t.Rest())
+		}
 	case Apply:
 		if _, ok := ArrayElement(t); ok {
 			return []string{ArrayTest}, true

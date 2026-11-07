@@ -290,10 +290,17 @@ func (c *canonizer) canonicalType(t types.Type) any {
 			Member{"result", c.canonicalType(t.Result())}, Member{"precondition", precondition})
 	case types.Apply:
 		return node("Apply", Member{"con", c.value(reflect.ValueOf(t.Con))}, Member{"args", list(t.Args)})
-	case types.Refined:
-		return node("Refined", Member{"name", t.Name}, Member{"base", c.canonicalType(t.Base)}, Member{"module", t.Module})
-	case types.Inline:
-		return node("Inline", Member{"base", c.canonicalType(t.Base)}, Member{"binder", t.Binder}, Member{"predicate", c.predicate(t.Predicate)})
+	case types.Slotted:
+		members := make([]any, t.Len())
+		for i := range members {
+			switch q := t.At(i).(type) {
+			case types.Named:
+				members[i] = Object{{"kind", "Named"}, {"name", q.Name}, {"module", q.Module}}
+			case types.Where:
+				members[i] = Object{{"kind", "Where"}, {"binder", q.Binder}, {"predicate", c.predicate(q.Predicate)}}
+			}
+		}
+		return node("Slotted", Member{"members", members}, Member{"base", c.canonicalType(t.Shape())})
 	case types.ApplyVar:
 		return node("ApplyVar", Member{"head", c.variable("Var", t.Head.Name, nil)}, Member{"args", list(t.Args)})
 	}

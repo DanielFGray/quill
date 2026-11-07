@@ -72,9 +72,9 @@ func (s guardScope) kinds() map[string]types.Type {
 
 // factViolation is the statement that throws when value breaks the pure result facts of
 // inline: the checker's typed test of its predicate, lowered as any expression is.
-func (e *emitter) factViolation(subject guardSubject, inline types.Inline, value string, scope guardScope) (string, bool) {
+func (e *emitter) factViolation(subject guardSubject, inline types.Where, inlineBase types.Type, value string, scope guardScope) (string, bool) {
 	who := subject.name
-	clause, found := e.inlineTests[checker.SiteOf(inline, scope.kinds())]
+	clause, found := e.inlineTests[checker.SiteOf(inline, inlineBase, scope.kinds())]
 	if !found {
 		return "", false // nothing in the predicate is testable
 	}
@@ -117,7 +117,7 @@ func lemmaArguments(scope guardScope) string {
 // hasTestableFact reports whether t holds an inline refinement a checked build could test.
 func (e *emitter) hasTestableFact(t types.Type) bool {
 	found := false
-	types.MapInlines(t, func(inline types.Inline, _ []string) types.Inline {
+	types.MapInlines(t, func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
 		predicate := inline.Predicate
 		if implies, ok := predicate.(types.PredImplies); ok {
 			predicate = implies.Right

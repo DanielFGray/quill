@@ -18,9 +18,9 @@ import (
 type InlineSite string
 
 // SiteOf is the site of inline when the parameters in scope have the given types.
-func SiteOf(inline types.Inline, scope map[string]types.Type) InlineSite {
+func SiteOf(inline types.Where, inlineBase types.Type, scope map[string]types.Type) InlineSite {
 	var text strings.Builder
-	text.WriteString(types.Print(inline))
+	text.WriteString(types.Print(types.Qualify(inlineBase, inline)))
 	for _, name := range scopedNames(inline, scope) {
 		text.WriteString("|" + name + ":" + types.Print(scope[name]))
 	}
@@ -29,7 +29,7 @@ func SiteOf(inline types.Inline, scope map[string]types.Type) InlineSite {
 
 // scopedNames is the names in scope, other than the binder, that inline's predicate reads,
 // in sorted order.
-func scopedNames(inline types.Inline, scope map[string]types.Type) []string {
+func scopedNames(inline types.Where, scope map[string]types.Type) []string {
 	var names []string
 	mapPredNames(inline.Predicate, func(name types.PredName) types.PredicateExpr {
 		if _, inScope := scope[name.Name]; inScope && name.Name != inline.Binder && !slices.Contains(names, name.Name) {
@@ -84,23 +84,25 @@ func (c *Checker) inlineTests(t types.Type, scope map[string]types.Type, bodiles
 		for _, argument := range t.Args {
 			c.inlineTests(argument, scope, bodiless, out)
 		}
-	case types.Inline:
-		c.inlineTest(t, scope, bodiless, out)
+	case types.Slotted:
+		if inline, inlineBase, isInline := types.WhereOuter(t); isInline {
+			c.inlineTest(inline, inlineBase, scope, bodiless, out)
+		}
 	}
 }
 
 // inlineTest types one inline refinement's predicate, with the binder bound to the base and
 // each named parameter to its type. A refinement with nothing testable has no entry. One
 // the checker could not type has an entry with no Test, and the emitter refuses it.
-func (c *Checker) inlineTest(inline types.Inline, scope map[string]types.Type, bodiless map[FactKey]bool, out map[InlineSite]*CheckedClause) {
+func (c *Checker) inlineTest(inline types.Where, inlineBase types.Type, scope map[string]types.Type, bodiless map[FactKey]bool, out map[InlineSite]*CheckedClause) {
 	tested, ok := resultFact(bodiless, inline.Predicate)
-	site := SiteOf(inline, scope)
+	site := SiteOf(inline, inlineBase, scope)
 	if _, done := out[site]; done || !ok {
 		return
 	}
 	names := append([]string{inline.Binder}, scopedNames(inline, scope)...)
 	nameTypes := make([]types.Type, len(names))
-	nameTypes[0] = inline.Base
+	nameTypes[0] = inlineBase
 	for i, name := range names[1:] {
 		nameTypes[i+1] = scope[name]
 	}
@@ -115,8 +117,8 @@ func (c *Checker) inlineTest(inline types.Inline, scope map[string]types.Type, b
 // derivedInlineTests types the inline refinements of a derived implementation's shape.
 // Such a predicate names the binder alone.
 func (c *Checker) derivedInlineTests(shape types.Type, bodiless map[FactKey]bool, out map[InlineSite]*CheckedClause) {
-	types.MapInlines(shape, func(inline types.Inline, _ []string) types.Inline {
-		c.inlineTest(inline, nil, bodiless, out)
+	types.MapInlines(shape, func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
+		c.inlineTest(inline, inlineBase, nil, bodiless, out)
 		return inline
 	})
 }

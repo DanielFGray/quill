@@ -232,8 +232,8 @@ func (c *Checker) functionProofPredicate(t types.Type) (types.PredicateExpr, boo
 	if !ok {
 		return nil, false
 	}
-	inline, ok := c.u.Resolve(function.Result()).(types.Inline)
-	if !ok || !types.Equal(inline.Base, types.Unit) {
+	inline, inlineBase, ok := types.WhereOuter(c.u.Resolve(function.Result()))
+	if !ok || !types.Equal(inlineBase, types.Unit) {
 		return nil, false
 	}
 	return inline.Predicate, true
@@ -585,15 +585,11 @@ func (c *Checker) isIntParameter(function types.Type, position int) bool {
 	}
 	t := c.u.Resolve(signature.Parameters()[position])
 	for {
-		switch refined := t.(type) {
-		case types.Refined:
-			t = c.u.Resolve(refined.Base)
-			continue
-		case types.Inline:
-			t = c.u.Resolve(refined.Base)
-			continue
+		slotted, ok := t.(types.Slotted)
+		if !ok {
+			return types.Equal(t, types.Int)
 		}
-		return types.Equal(t, types.Int)
+		t = c.u.Resolve(slotted.Rest())
 	}
 }
 

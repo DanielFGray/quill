@@ -2945,11 +2945,8 @@ func (e *emitter) ordComparison(n *checker.Binary, left, right string) (string, 
 // ordOperandBase reads through a refinement to the type Ord decided on: a refined
 // int or string compares as its base (design.md#refined-types-are-nominal).
 func ordOperandBase(t types.Type) types.Type {
-	switch refinement := t.(type) {
-	case types.Refined:
-		return ordOperandBase(refinement.Base)
-	case types.Inline:
-		return ordOperandBase(refinement.Base)
+	if refinement, ok := t.(types.Slotted); ok {
+		return ordOperandBase(refinement.Rest())
 	}
 	return t
 }

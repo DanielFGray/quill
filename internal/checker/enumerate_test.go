@@ -364,10 +364,8 @@ func enumerateHasTypeVariable(typ types.Type) bool {
 		return enumerateHasTypeVariable(t.Value()) || enumerateHasTypeVariable(t.Tail())
 	case types.RowCase:
 		return enumerateHasTypeVariable(t.Value()) || enumerateHasTypeVariable(t.Tail())
-	case types.Refined:
-		return enumerateHasTypeVariable(t.Base)
-	case types.Inline:
-		return enumerateHasTypeVariable(t.Base)
+	case types.Slotted:
+		return enumerateHasTypeVariable(t.Rest())
 	}
 	return false
 }
@@ -405,10 +403,8 @@ func enumerateResolvedBase(typ types.Type, file *syntax.File, files map[string]*
 		}
 	case types.RecordType:
 		return 4, true
-	case types.Refined:
-		return enumerateResolvedBase(t.Base, file, files, seen)
-	case types.Inline:
-		return enumerateResolvedBase(t.Base, file, files, seen)
+	case types.Slotted:
+		return enumerateResolvedBase(t.Rest(), file, files, seen)
 	case types.Apply:
 		if len(t.Args) == 0 && !seen[t.Con.Name] {
 			seen[t.Con.Name] = true

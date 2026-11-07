@@ -1212,7 +1212,8 @@ that the checker knows to hold at a point in the program.
    and Liquid Haskell's well-formedness of refinements
    ([Vazou et al., ICFP 2014](https://doi.org/10.1145/2628136.2628161)).
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
-   During inference, `Port` is its own type. Unifying `Port` with `int` fails, and a
+   During inference, `Port` is its own type, identified by its declaring module and its
+   name. Unifying `Port` with `int` fails, and a
    refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
    nominality and invariance belong to named refinements. The base may be a primitive or a
    record: `type Range = { start: int, end: int } where r -> r.start < r.end` is nominal

@@ -740,15 +740,15 @@ func implementationHead(args []types.Type) (string, DeclarationID, bool) {
 		variables = head.Args
 	case types.Primitive:
 		constructor = DeclarationID{Module: coreModule, Name: types.Print(head)}
-	case types.Refined:
+	case types.Slotted:
 		// A named refined type is a valid implementation head (like a nominal type).
-		if head.Module != "" {
-			constructor = DeclarationID{Module: head.Module, Name: head.Name}
-			// A refined type has no type variables in its head; the base type is fixed.
-			variables = nil
-		} else {
+		refined, _, nominal := types.NamedOuter(head)
+		if !nominal || refined.Module == "" {
 			return "", DeclarationID{}, false
 		}
+		constructor = DeclarationID{Module: refined.Module, Name: refined.Name}
+		// A refined type has no type variables in its head; the base type is fixed.
+		variables = nil
 	case types.ApplyVar:
 		return "", DeclarationID{}, false
 	default:

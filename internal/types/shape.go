@@ -66,10 +66,8 @@ func Describe(t Type) Structure {
 		if cases, ok := unionCases(t); ok {
 			return Structure{Shape: ShapeUnion, Cases: cases}
 		}
-	case Inline:
-		return Structure{Shape: ShapeRefinement, Inner: t.Base}
-	case Refined:
-		return Structure{Shape: ShapeRefinement, Inner: t.Base}
+	case Slotted:
+		return Structure{Shape: ShapeRefinement, Inner: t.Rest()}
 	case Apply:
 		if element, ok := ArrayElement(t); ok {
 			return Structure{Shape: ShapeArray, Inner: element}

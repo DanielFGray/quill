@@ -16,7 +16,7 @@ func TestDescribeNamesEachShape(t *testing.T) {
 		{"union", Case("On", RowEmpty{}, RowEmpty{}), ShapeUnion},
 		{"array", ArrayOf(Int), ShapeArray},
 		{"option", option, ShapeOption},
-		{"refinement", Refined{Name: "Port", Base: Int}, ShapeRefinement},
+		{"refinement", Refine(Int, "Port", ""), ShapeRefinement},
 		{"inline refinement", InlineWhere(Int, "p", PredBool{Value: true}), ShapeRefinement},
 		{"declared type", Apply{Con: inner}, ShapeNamed},
 		{"type parameter", Var{Name: "a"}, ShapeNamed},

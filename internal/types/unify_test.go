@@ -1228,7 +1228,7 @@ func TestMismatchReasonNamesKinds(t *testing.T) {
 		{"a tuple", Apply{Con: Tuple2, Args: []Type{Int, String}}, "a tuple"},
 		{"a function", Function([]Type{Int}, Int), "a function"},
 		{"a record", Record(RowEmpty{}), "a record"},
-		{"a refined type", Refined{Name: "Port", Base: Int}, "a refined type"},
+		{"a refined type", Refine(Int, "Port", ""), "a refined type"},
 		{"a type variable", Var{Name: "a"}, "a type variable"},
 		{"a row", RowVar{Name: "r"}, "a row"},
 	}

@@ -59,14 +59,16 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 		return
 	}
 	a := &assumption{name: name, body: body, found: map[string]bool{}, returned: returnedValues(body)}
-	types.MapInlines(declared, func(inline types.Inline, _ []string) types.Inline {
-		a.declared = append(a.declared, types.Print(inline))
+	types.MapInlines(declared, func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
+		a.declared = append(a.declared, types.Print(types.Qualify(inlineBase, inline)))
 		return inline
 	})
 	c.assumption = a
 	defer func() { c.assumption = nil }()
 	reported := len(c.diagnostics)
-	c.u.AssumingGaps(func(at []string, expected types.Inline, _ types.Type) bool { return c.takeAsStated(at, expected) }, check)
+	c.u.AssumingGaps(func(at []string, expected types.Where, below types.Type, _ types.Type) bool {
+		return c.takeAsStated(at, expected, below)
+	}, check)
 	// A body that failed its check may have stopped before it reached the obligations.
 	if len(a.found) == 0 && len(c.diagnostics) == reported {
 		c.report(span, name, "assume "+name+" is unnecessary: the checker proves every result fact its type states", nil, nil)
@@ -183,12 +185,11 @@ func (c *Checker) inferAssumeCall(n *syntax.Call, local map[string]localBinding,
 		return value
 	}
 	base := c.u.Resolve(value.Info().Type)
-	refined := types.Inline{Base: base, Binder: "_", Predicate: predicate}
+	binder, stated := "_", predicate
 	if types.Equal(base, types.Bool) {
-		refined.Binder = "b"
-		refined.Predicate = types.PredImplies{Left: types.PredName{Name: "b"}, Right: predicate}
+		binder, stated = "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: predicate}
 	}
-	value.Info().Type = refined
+	value.Info().Type = types.InlineWhere(base, binder, stated)
 	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span, Predicate: predicate})
 	return value
 }
@@ -237,7 +238,7 @@ func (c *Checker) checkAssumedForeign(member syntax.ForeignMember) bool {
 		return false
 	}
 	var stated []types.PredicateExpr
-	types.MapInlines(DeclaredResult(member.Type), func(inline types.Inline, _ []string) types.Inline {
+	types.MapInlines(DeclaredResult(member.Type), func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
 		stated = append(stated, inline.Predicate)
 		return inline
 	})
@@ -428,9 +429,9 @@ func (p *Program) Assumptions() int {
 // takes it as stated. It answers false outside a comparison of a returned value, and for a
 // refinement the declared type does not state, which the body must prove. at is the record
 // labels below the compared value.
-func (c *Checker) takeAsStated(at []string, expected types.Inline) bool {
+func (c *Checker) takeAsStated(at []string, expected types.Where, expectedBase types.Type) bool {
 	a := c.assumption
-	if a == nil || a.comparing == 0 || !slices.Contains(a.declared, types.Print(expected)) {
+	if a == nil || a.comparing == 0 || !slices.Contains(a.declared, types.Print(types.Qualify(expectedBase, expected))) {
 		return false
 	}
 	members, span := obligationMember(a.compared, at)

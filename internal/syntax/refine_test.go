@@ -68,7 +68,7 @@ func TestComparisonInTypeArgumentRefinementParses(t *testing.T) {
 		if len(app.Args) != 3 {
 			t.Fatalf("%s: Effect has %d arguments, want 3", source, len(app.Args))
 		}
-		inline, ok := app.Args[2].(types.Inline)
+		inline, inlineBase, ok := types.WhereOuter(app.Args[2])
 		if !ok {
 			t.Fatalf("%s: third argument is %T, want an inline refinement", source, app.Args[2])
 		}
@@ -76,8 +76,8 @@ func TestComparisonInTypeArgumentRefinementParses(t *testing.T) {
 		if !ok || predicate.Op != operator {
 			t.Fatalf("%s: predicate is %#v, want a %s comparison", source, inline.Predicate, operator)
 		}
-		if !types.Equal(inline.Base, types.Int) {
-			t.Fatalf("%s: base = %s, want int", source, types.Print(inline.Base))
+		if !types.Equal(inlineBase, types.Int) {
+			t.Fatalf("%s: base = %s, want int", source, types.Print(inlineBase))
 		}
 	}
 }
@@ -89,7 +89,7 @@ func TestComparisonlessRefinementStillParses(t *testing.T) {
 	if len(diagnostics) != 0 {
 		t.Fatalf("the comparisonless refinement must keep parsing: %v", diagnostics)
 	}
-	inline := file.Declarations[0].(*syntax.TypeSig).Type.(types.Apply).Args[2].(types.Inline)
+	inline := file.Declarations[0].(*syntax.TypeSig).Type.(types.Apply).Args[2]
 	if got := types.Print(inline); got != "bool where b -> b => mayRead(path)" {
 		t.Fatalf("inline prints as %q, want the implication", got)
 	}
@@ -110,17 +110,17 @@ func TestInlineWhereParsesInTypePosition(t *testing.T) {
 		t.Fatalf("signature type is %T, want a function", decl.Type)
 	}
 	result := function.Result()
-	inline, ok := result.(types.Inline)
+	inline, inlineBase, ok := types.WhereOuter(result)
 	if !ok {
 		t.Fatalf("result type is %T, want an inline refinement", result)
 	}
-	if !types.Equal(inline.Base, types.Bool) {
-		t.Fatalf("inline base = %s, want bool", types.Print(inline.Base))
+	if !types.Equal(inlineBase, types.Bool) {
+		t.Fatalf("inline base = %s, want bool", types.Print(inlineBase))
 	}
 	if inline.Binder != "b" {
 		t.Fatalf("binder = %s, want b", inline.Binder)
 	}
-	if got := types.Print(inline); got != "bool where b -> b => isPublic(path)" {
+	if got := types.Print(result); got != "bool where b -> b => isPublic(path)" {
 		t.Fatalf("inline prints as %q, want the result fact", got)
 	}
 

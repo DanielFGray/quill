@@ -152,10 +152,13 @@ func (p *printer) typeString(t Type, need int) string {
 		}
 		b.WriteByte('>')
 		return parenthesise(b.String(), precApply, need)
-	case Refined:
-		return parenthesise(t.Name, precApply, need)
-	case Inline:
-		return parenthesise(p.typeString(t.Base, precApply)+" where "+t.Binder+" -> "+PredicateString(t.Predicate, nil), precArrow, need)
+	case Slotted:
+		switch q := t.Outer().(type) {
+		case Named:
+			return parenthesise(q.Name, precApply, need)
+		case Where:
+			return parenthesise(p.typeString(t.Rest(), precApply)+" where "+q.Binder+" -> "+PredicateString(q.Predicate, nil), precArrow, need)
+		}
 	case Func:
 		key := nodeKey(t)
 		if !p.enter(key) {

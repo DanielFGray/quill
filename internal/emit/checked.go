@@ -25,7 +25,7 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) ([]string,
 	argumentsJSON := "JSON.stringify({ " + strings.Join(params, ", ") + " })"
 	var checks []string
 	for i, domain := range function.Parameters() {
-		refined, isRefined := domain.(types.Refined)
+		refined, _, isRefined := types.NamedOuter(domain)
 		if !isRefined || i >= len(params) {
 			continue
 		}

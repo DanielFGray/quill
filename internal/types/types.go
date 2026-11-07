@@ -575,41 +575,112 @@ func ServiceLabel(name string) Type {
 	return Apply{Con: Con{Module: ServiceLabelModule, Name: name}}
 }
 
-// Refined is a nominal refined type (design.md#refined-types-are-nominal): a name the checker gives a base
-// type guarded by a predicate, `type Port = int where p -> p >= 0`. A value of a
-// refined type is its base at run time, and the only run-time check is inside
-// the refined type's check function, so the type itself carries only the name
-// and the base. The name is the nominal identity: unifying `Port` with `int`
-// fails, and a refinement inside a type argument is invariant. Module is the
-// declaring module of the refinement, so `implement Ord<Port>` keys and resolves
-// like any nominal type.
-type Refined struct {
+// Slotted is a position's qualifier slot (doc/research/subtype-inference.md, section 3.1):
+// the refinements a type carries over a base shape, outermost first. A position with no
+// refinement has no Slotted node around it. The members are a stack in slice 2, so
+// `Unify` reads the outermost one, as it read the outermost wrapper before; the solver
+// reads the same list as a set. Qualify is the only way to build one, so the list is never
+// empty and the base is never itself a Slotted.
+type Slotted struct {
+	members []Qualifier
+	base    Type
+}
+
+func (Slotted) isType() {}
+
+// Qualifier is one refinement in a slot: Named or Where.
+type Qualifier interface {
+	isQualifier()
+}
+
+// Named is a refinement the checker names, `type Port = int where p -> p >= 0`
+// (design.md#refined-types-are-nominal). A value of it is its base at run time, and its
+// identity is its module and name: unifying `Port` with `int` fails, and a refinement
+// inside a type argument is invariant. The module is the declaring one, so
+// `implement Ord<Port>` keys and resolves like any nominal type.
+type Named struct {
 	Name   string
-	Base   Type
 	Module string
 }
 
-func (Refined) isType() {}
-
-// Inline is an inline refinement in a type position: a structural
-// predicate-qualified type `bool where b -> b => c` (design.md#refined-types-are-nominal).
-// It is distinct from the nominal Refined: its identity is its predicate (base
-// plus predicate under alpha-renaming of the binder), it is checked by
-// implication and never unified, and it erases to its base at run time. The
-// base is the value the refined type is; Binder names that value inside
-// Predicate.
-type Inline struct {
-	Base      Type
+// Where is an inline refinement, `bool where b -> b => c`. Its identity is its predicate
+// under alpha-renaming of Binder, which names the refined value inside Predicate. It is
+// checked by implication and never unified, and it erases to its base at run time.
+type Where struct {
 	Binder    string
 	Predicate PredicateExpr
 }
 
-func (Inline) isType() {}
+func (Named) isQualifier() {}
+func (Where) isQualifier() {}
+
+// Qualify puts members, outermost first, around base. With no members it is base. A base
+// that is already slotted contributes its members after the new ones, so the result is
+// one node however many refinements stack.
+func Qualify(base Type, members ...Qualifier) Type {
+	if len(members) == 0 {
+		return base
+	}
+	if inner, ok := base.(Slotted); ok {
+		return Slotted{members: append(slices.Clone(members), inner.members...), base: inner.base}
+	}
+	return Slotted{members: slices.Clone(members), base: base}
+}
+
+// Len is the number of members.
+func (s Slotted) Len() int { return len(s.members) }
+
+// At is member i, counted from the outermost.
+func (s Slotted) At(i int) Qualifier { return s.members[i] }
+
+// Shape is the base under every member.
+func (s Slotted) Shape() Type { return s.base }
+
+// Outer is the outermost member: the one `Unify` reads first.
+func (s Slotted) Outer() Qualifier { return s.members[0] }
+
+// Rest is the type under the outermost member: what that member refines. It builds a node
+// when members remain, so a walk over all members goes by At and Shape instead.
+func (s Slotted) Rest() Type { return s.below(0) }
+
+// below is the type under member i: the members after it over the base.
+func (s Slotted) below(i int) Type {
+	if i+1 == len(s.members) {
+		return s.base
+	}
+	return Slotted{members: s.members[i+1:], base: s.base}
+}
+
+// NamedOuter reads t as a named refinement of another type: the name and the type under it.
+func NamedOuter(t Type) (Named, Type, bool) {
+	if s, ok := t.(Slotted); ok {
+		if named, isNamed := s.Outer().(Named); isNamed {
+			return named, s.Rest(), true
+		}
+	}
+	return Named{}, nil, false
+}
+
+// WhereOuter reads t as an inline refinement of another type: the refinement and the type
+// under it.
+func WhereOuter(t Type) (Where, Type, bool) {
+	if s, ok := t.(Slotted); ok {
+		if where, isWhere := s.Outer().(Where); isWhere {
+			return where, s.Rest(), true
+		}
+	}
+	return Where{}, nil, false
+}
+
+// Refine builds the named refinement of base.
+func Refine(base Type, name, module string) Type {
+	return Qualify(base, Named{Name: name, Module: module})
+}
 
 // InlineWhere builds an inline refinement: the base, the binder name, and the
 // predicate the binder satisfies when the value holds (design.md#result-facts).
-func InlineWhere(base Type, binder string, predicate PredicateExpr) Inline {
-	return Inline{Base: base, Binder: binder, Predicate: predicate}
+func InlineWhere(base Type, binder string, predicate PredicateExpr) Type {
+	return Qualify(base, Where{Binder: binder, Predicate: predicate})
 }
 
 // ApplyVar is an application whose head is a type variable. Its arguments are
@@ -717,8 +788,12 @@ func ContainsConstructor(t Type, constructors ...Con) bool {
 // anywhere, which is what a Proof<P> expands to.
 func ContainsUnitRefinement(t Type) bool {
 	return ContainsType(t, func(part Type) bool {
-		inline, ok := part.(Inline)
-		return ok && Equal(inline.Base, Unit)
+		slotted, ok := part.(Slotted)
+		if !ok {
+			return false
+		}
+		_, inline := slotted.At(slotted.Len() - 1).(Where)
+		return inline && Equal(slotted.Shape(), Unit)
 	})
 }
 
@@ -831,16 +906,17 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 	case ApplyVar:
 		o, ok := b.(ApplyVar)
 		return ok && a.Head == o.Head && sameArgs(a.Args, o.Args, seen)
-	case Refined:
-		o, ok := b.(Refined)
-		return ok && a.Name == o.Name && equal(a.Base, o.Base, seen)
-	case Inline:
-		o, ok := b.(Inline)
-		if !ok || !equal(a.Base, o.Base, seen) {
+	case Slotted:
+		o, ok := b.(Slotted)
+		if !ok || len(a.members) != len(o.members) || !equal(a.base, o.base, seen) {
 			return false
 		}
-		rename := map[string]string{a.Binder: o.Binder}
-		return equalPredicate(a.Predicate, o.Predicate, rename)
+		for i, member := range a.members {
+			if !equalQualifier(member, o.members[i]) {
+				return false
+			}
+		}
+		return true
 	case Func:
 		o, ok := b.(Func)
 		return ok && len(a.Parameters()) == len(o.Parameters()) && sameArgs(a.parts, o.parts, seen) && equalPrecondition(a.precondition, o.precondition)
@@ -1166,8 +1242,25 @@ func CaseLabel(t Type) (string, bool) {
 		return t.Con.Name, true
 	case Primitive:
 		return Print(t), true
-	case Refined:
-		return t.Name, true
+	case Slotted:
+		if named, ok := t.Outer().(Named); ok {
+			return named.Name, true
+		}
 	}
 	return "", false
+}
+
+// equalQualifier reports whether two slot members are the same refinement: one module and
+// name (design.md#refined-types-are-nominal), or one predicate under alpha-renaming of the
+// binder.
+func equalQualifier(a, b Qualifier) bool {
+	switch a := a.(type) {
+	case Named:
+		b, ok := b.(Named)
+		return ok && a == b
+	case Where:
+		b, ok := b.(Where)
+		return ok && equalPredicate(a.Predicate, b.Predicate, map[string]string{a.Binder: b.Binder})
+	}
+	return false
 }

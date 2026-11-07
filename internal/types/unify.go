@@ -116,10 +116,8 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 		parts = node.parts
 	case RowCase:
 		parts = node.parts
-	case Refined:
-		parts = []Type{node.Base}
-	case Inline:
-		parts = []Type{node.Base}
+	case Slotted:
+		parts = []Type{node.Shape()}
 	case Primitive, RowEmpty:
 		return nil
 	default:
@@ -137,10 +135,7 @@ func (u *Unifier) register(t Type, nodes map[any]uint8) error {
 	if _, ok := t.(Func); ok {
 		expectedParts = 2
 	}
-	if _, ok := t.(Refined); ok {
-		expectedParts = 1
-	}
-	if _, ok := t.(Inline); ok {
+	if _, ok := t.(Slotted); ok {
 		expectedParts = 1
 	}
 	if !namedApp && !variableApp && len(parts) < expectedParts {
@@ -247,31 +242,30 @@ func (u *Unifier) unify(left, right Type) error {
 	// A refined type is nominal (design.md#refined-types-are-nominal): it unifies only with itself, the same
 	// name, and never with its base. Widening to the base is the checker's flow
 	// rule, not unification.
-	if refined, ok := left.(Refined); ok {
-		other, ok := right.(Refined)
-		if ok && other.Name == refined.Name {
+	if refined, _, ok := NamedOuter(left); ok {
+		if other, _, ok := NamedOuter(right); ok && other == refined {
 			return nil
 		}
 		return u.mismatch(refined.Name + " is a refined type and does not unify with " + Print(right))
 	}
-	if _, ok := right.(Refined); ok {
+	if _, _, ok := NamedOuter(right); ok {
 		return u.kindMismatch(left, right)
 	}
 	// An inline refinement is structural and checked by implication, never
 	// unified (design.md#refined-types-are-nominal): the checker's flow rule
 	// handles it, so the unifier only recognises two structurally equal
 	// inline refinements and refuses any other pairing.
-	if inline, ok := left.(Inline); ok {
-		other, ok := right.(Inline)
-		if ok && Equal(inline, other) {
+	if inline, below, ok := WhereOuter(left); ok {
+		_, _, isInline := WhereOuter(right)
+		if isInline && Equal(left, right) {
 			return nil
 		}
-		if !ok && u.assumeGap != nil && u.assumeGap(slices.Clone(u.pos), inline, right) {
-			return u.unify(inline.Base, right)
+		if !isInline && u.assumeGap != nil && u.assumeGap(slices.Clone(u.pos), inline, below, right) {
+			return u.unify(below, right)
 		}
 		return u.mismatch("an inline refinement does not unify with " + Print(right))
 	}
-	if _, ok := right.(Inline); ok {
+	if _, _, ok := WhereOuter(right); ok {
 		return u.mismatch("an inline refinement does not unify with " + Print(left))
 	}
 	if u.seenPair(left, right) {
@@ -1080,9 +1074,10 @@ func kindName(t Type) string {
 		return "a record"
 	case UnionType:
 		return "a union"
-	case Refined:
-		return "a refined type"
-	case Inline:
+	case Slotted:
+		if _, named := t.Outer().(Named); named {
+			return "a refined type"
+		}
 		return "an inline refinement"
 	case Var:
 		return "a type variable"

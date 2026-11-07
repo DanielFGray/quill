@@ -130,9 +130,11 @@ Its members are lower case and in the order shown.
 | `UnionType`  | `row`                                                                |
 | `Func`       | `params`, `names`, `result`, `precondition`                          |
 | `Apply`      | `con` (a `Con` node: `Module`, `Name`, `Params`), `args`             |
-| `Refined`    | `name`, `base`, `module`                                             |
-| `Inline`     | `base`, `binder`, `predicate`                                        |
+| `Slotted`    | `members` (outermost first), `base`                                  |
 | `ApplyVar`   | `head` (a `Var`), `args`                                             |
+
+A `Slotted` member is `{"kind": "Named", "name", "module"}` or
+`{"kind": "Where", "binder", "predicate"}`.
 
 `precondition` is `null` or `{"params": [...], "predicate": <predicate>}`.
 

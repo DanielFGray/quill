@@ -864,8 +864,8 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	if union, ok := expected.(types.UnionType); ok {
 		return c.inject(span, name, union, actual)
 	}
-	if r, ok := expected.(types.Refined); ok {
-		if a, ok := actual.(types.Refined); ok && a.Name == r.Name {
+	if r, rBase, ok := types.NamedOuter(expected); ok {
+		if a, _, ok := types.NamedOuter(actual); ok && a.Name == r.Name {
 			return true
 		}
 		// The predicate is a demand on the value, proven as a `requires` is
@@ -873,33 +873,34 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 		// refined type or an inline refinement, enters R by this proof alone; its own
 		// type only has to share R's base shape.
 		if c.refinementHolds(r.Name, value) {
-			return c.unify(span, name, r.Base, c.refinementBase(actual))
+			return c.unify(span, name, rBase, c.refinementBase(actual))
 		}
 		c.report(span, name, c.refinementMessage(r, c.u.Resolve(actual), value), nil, nil)
 		return false
 	}
-	if a, ok := actual.(types.Refined); ok {
-		return c.unify(span, name, expected, c.u.Head(a.Base))
+	if _, aBase, ok := types.NamedOuter(actual); ok {
+		return c.unify(span, name, expected, c.u.Head(aBase))
 	}
 	// An inline refinement is structural and checked by implication, never
 	// unified (design.md#refined-types-are-nominal). A value meets an inline
 	// expected type when it already carries the same fact, or when the
 	// predicate, read at this value, follows from the facts known here. A
 	// refined actual widens through unifyCovariantInline.
-	if _, ok := expected.(types.Inline); ok {
-		inline, _ := c.u.Resolve(expected).(types.Inline)
+	if _, _, ok := types.WhereOuter(expected); ok {
+		resolved := c.u.Resolve(expected)
+		inline, inlineBase, _ := types.WhereOuter(resolved)
 		actual = c.u.Resolve(actual)
-		if types.Equal(inline, actual) {
+		if types.Equal(resolved, actual) {
 			return true
 		}
-		if c.inlineImplied(inline, value) {
-			return c.unify(span, name, inline.Base, actual)
+		if c.inlineImplied(inline, inlineBase, value) {
+			return c.unify(span, name, inlineBase, actual)
 		}
 		// A returned value of an assumed binding takes its declared fact as stated.
-		if _, refined := actual.(types.Inline); !refined && c.takeAsStated(nil, inline) {
-			return c.unify(span, name, inline.Base, actual)
+		if _, _, refined := types.WhereOuter(actual); !refined && c.takeAsStated(nil, inline, inlineBase) {
+			return c.unify(span, name, inlineBase, actual)
 		}
-		c.report(span, name, "this value must imply "+types.Print(inline), nil, nil)
+		c.report(span, name, "this value must imply "+types.Print(resolved), nil, nil)
 		return false
 	}
 	// A record type that a field access inferred is a constraint, "has field x of
@@ -1017,9 +1018,9 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 // not one the caller may drop.
 func (c *Checker) widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
 	switch x := t.(type) {
-	case types.Inline:
-		if variance == types.Covariant {
-			return x.Base
+	case types.Slotted:
+		if _, inlineBase, ok := types.WhereOuter(x); ok && variance == types.Covariant {
+			return inlineBase
 		}
 		return x
 	case types.Apply:
@@ -1083,7 +1084,7 @@ func composeVariance(outer, inner types.Variance) types.Variance {
 // design.md#result-facts, design.md#proof-values). The refinement's binder
 // stands for the value, so `bool where b -> b => P` asks whether `value => P`
 // holds, and a proof `unit where _ -> P` asks whether P does.
-func (c *Checker) inlineImplied(inline types.Inline, value syntax.Expr) bool {
+func (c *Checker) inlineImplied(inline types.Where, inlineBase types.Type, value syntax.Expr) bool {
 	args := map[string]syntax.Expr{}
 	if inline.Binder != "" {
 		args[inline.Binder] = value
@@ -1100,11 +1101,11 @@ func (c *Checker) inlineImplied(inline types.Inline, value syntax.Expr) bool {
 // inlineFactPred returns the fact an inline refinement states: the right side of
 // a result fact `b => c`, or the whole predicate of a proof `unit where _ -> P`
 // (design.md#proof-values). It reports false for an inline that states neither.
-func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
+func inlineFactPred(inline types.Where, inlineBase types.Type) (types.PredicateExpr, bool) {
 	if implies, ok := inline.Predicate.(types.PredImplies); ok {
 		return implies.Right, true
 	}
-	if types.Equal(inline.Base, types.Unit) {
+	if types.Equal(inlineBase, types.Unit) {
 		return inline.Predicate, true
 	}
 	return nil, false
@@ -1117,8 +1118,8 @@ func inlineFactPred(inline types.Inline) (types.PredicateExpr, bool) {
 // side widenLeft / widenRight names, then Unify again.
 func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, right types.Type, widenLeft, widenRight bool) (types.Type, bool) {
 	left, right = c.u.Head(left), c.u.Head(right)
-	if li, ok := left.(types.Inline); ok {
-		if ri, same := right.(types.Inline); same && types.Equal(c.u.Resolve(li), c.u.Resolve(ri)) {
+	if _, _, ok := types.WhereOuter(left); ok {
+		if _, _, same := types.WhereOuter(right); same && types.Equal(c.u.Resolve(left), c.u.Resolve(right)) {
 			return left, true
 		}
 	}
@@ -1148,8 +1149,8 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 	a, b = c.u.Head(a), c.u.Head(b)
 	_, aVar := a.(types.Var)
 	_, bVar := b.(types.Var)
-	_, aRefined := a.(types.Refined)
-	_, bRefined := b.(types.Refined)
+	_, _, aRefined := types.NamedOuter(a)
+	_, _, bRefined := types.NamedOuter(b)
 	if !aVar && !bVar && !aRefined && !bRefined {
 		if joined, ok := c.joinFlowParts(a, b); ok {
 			return joined
@@ -1239,10 +1240,10 @@ func (b flowBound) flip() flowBound {
 // Two different refined types over one base have a join (the base) and no meet.
 func (c *Checker) flowBound(a, b types.Type, bound flowBound) (types.Type, bool) {
 	a, b = c.u.Head(a), c.u.Head(b)
-	ar, aRefined := a.(types.Refined)
-	br, bRefined := b.(types.Refined)
-	ai, aInline := a.(types.Inline)
-	bi, bInline := b.(types.Inline)
+	ar, arBase, aRefined := types.NamedOuter(a)
+	br, brBase, bRefined := types.NamedOuter(b)
+	_, aiBase, aInline := types.WhereOuter(a)
+	_, biBase, bInline := types.WhereOuter(b)
 	_, aVar := a.(types.Var)
 	_, bVar := b.(types.Var)
 	switch {
@@ -1253,7 +1254,7 @@ func (c *Checker) flowBound(a, b types.Type, bound flowBound) (types.Type, bool)
 			return nil, false
 		}
 		return c.u.Resolve(a), true
-	case aInline && bInline && types.Equal(c.u.Resolve(ai), c.u.Resolve(bi)):
+	case aInline && bInline && types.Equal(c.u.Resolve(a), c.u.Resolve(b)):
 		return a, true
 	case aRefined && bRefined && ar.Name == br.Name:
 		return a, true
@@ -1274,19 +1275,19 @@ func (c *Checker) flowBound(a, b types.Type, bound flowBound) (types.Type, bool)
 		switch {
 		case aInline || bInline:
 			if aInline {
-				a = c.u.Head(ai.Base)
+				a = c.u.Head(aiBase)
 			}
 			if bInline {
-				b = c.u.Head(bi.Base)
+				b = c.u.Head(biBase)
 			}
 			return c.flowBound(a, b, bound)
 		case aRefined || bRefined:
 			baseA, baseB := a, b
 			if aRefined {
-				baseA = c.u.Resolve(ar.Base)
+				baseA = c.u.Resolve(arBase)
 			}
 			if bRefined {
-				baseB = c.u.Resolve(br.Base)
+				baseB = c.u.Resolve(brBase)
 			}
 			if c.u.Unify(baseA, baseB) != nil {
 				return nil, false
@@ -1452,20 +1453,20 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 		c.unify(span, name, a, b)
 		return c.u.Resolve(a)
 	}
-	if ar, ok := a.(types.Refined); ok {
-		if br, ok := b.(types.Refined); ok && br.Name == ar.Name {
+	if ar, arBase, ok := types.NamedOuter(a); ok {
+		if br, _, ok := types.NamedOuter(b); ok && br.Name == ar.Name {
 			return c.u.Resolve(a)
 		}
 		other := b
-		if br, ok := b.(types.Refined); ok {
-			other = c.u.Resolve(br.Base)
+		if _, brBase, ok := types.NamedOuter(b); ok {
+			other = c.u.Resolve(brBase)
 		}
-		c.unify(span, name, c.u.Resolve(ar.Base), other)
-		return c.u.Resolve(ar.Base)
+		c.unify(span, name, c.u.Resolve(arBase), other)
+		return c.u.Resolve(arBase)
 	}
-	if br, ok := b.(types.Refined); ok {
-		c.unify(span, name, a, c.u.Resolve(br.Base))
-		return c.u.Resolve(br.Base)
+	if _, brBase, ok := types.NamedOuter(b); ok {
+		c.unify(span, name, a, c.u.Resolve(brBase))
+		return c.u.Resolve(brBase)
 	}
 	joined, _ := c.unifyCovariantInline(span, name, a, b, true, true)
 	return c.u.Resolve(joined)
@@ -1476,14 +1477,11 @@ func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Typ
 // stacked refinement, an inline over a named one, reads through both.
 func (c *Checker) refinementBase(t types.Type) types.Type {
 	for {
-		switch refinement := c.u.Head(t).(type) {
-		case types.Refined:
-			t = refinement.Base
-		case types.Inline:
-			t = refinement.Base
-		default:
+		slotted, ok := c.u.Head(t).(types.Slotted)
+		if !ok {
 			return c.u.Resolve(t)
 		}
+		t = slotted.Rest()
 	}
 }
 
@@ -1508,18 +1506,18 @@ func (c *Checker) widenedOperands(left, right types.Type) (types.Type, types.Typ
 // only when none is (design.md#ord).
 func (c *Checker) ordResolutionType(operand types.Type) types.Type {
 	resolved := c.u.Resolve(operand)
-	switch r := resolved.(type) {
-	case types.Refined:
+	if r, rBase, ok := types.NamedOuter(resolved); ok {
 		if r.Module != "" {
 			pred := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{resolved}}
 			if c.hasImplementation(pred) {
 				return resolved
 			}
 		}
-		return c.ordResolutionType(r.Base)
-	case types.Inline:
-		// Inline refinements are structural and always widen to their base.
-		return c.ordResolutionType(r.Base)
+		return c.ordResolutionType(rBase)
+	}
+	// Inline refinements are structural and always widen to their base.
+	if _, rBase, ok := types.WhereOuter(resolved); ok {
+		return c.ordResolutionType(rBase)
 	}
 	return resolved
 }
@@ -1546,7 +1544,7 @@ func typeConstructorIDs(args []types.Type) []DeclarationID {
 
 func (c *Checker) isRefinement(t types.Type) bool {
 	switch c.u.Head(t).(type) {
-	case types.Refined, types.Inline:
+	case types.Slotted:
 		return true
 	default:
 		return false
@@ -1607,7 +1605,7 @@ func (c *Checker) predicateText(name string) string {
 // refinementMessage names the refined type, its predicate and the check escape:
 // `70000 is int, and Port needs p >= 0 and p < 65536. Check it:
 // Port.check(70000) returns Option<Port>.`
-func (c *Checker) refinementMessage(r types.Refined, actual types.Type, value syntax.Expr) string {
+func (c *Checker) refinementMessage(r types.Named, actual types.Type, value syntax.Expr) string {
 	naming, check := c.valueText(value)
 	predicate := c.predicateText(r.Name)
 	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
@@ -2036,11 +2034,11 @@ func (c *Checker) typeKind(t types.Type) bindingKind {
 	// A refined int is an int at run time (design.md#refined-types-are-nominal), so
 	// the decider reads arithmetic and comparisons over it as it reads them over an int.
 	for {
-		refined, ok := resolved.(types.Refined)
+		_, refinedBase, ok := types.NamedOuter(resolved)
 		if !ok {
 			break
 		}
-		resolved = c.u.Resolve(refined.Base)
+		resolved = c.u.Resolve(refinedBase)
 	}
 	if types.Equal(resolved, types.Int) {
 		return kindInt | kindNoFloat
@@ -2062,8 +2060,10 @@ func (c *Checker) equalsItself(t types.Type) bool {
 	switch n := c.u.Head(t).(type) {
 	case types.Primitive:
 		return !types.Equal(n, types.Float)
-	case types.Refined:
-		return c.equalsItself(n.Base)
+	case types.Slotted:
+		if _, refinedBase, ok := types.NamedOuter(n); ok {
+			return c.equalsItself(refinedBase)
+		}
 	case types.Apply:
 		return constructorID(n.Con) != constructorID(types.Effect)
 	}
@@ -2394,8 +2394,8 @@ func isBoolResult(t types.Type) bool {
 	if types.Equal(t, types.Bool) {
 		return true
 	}
-	if inline, ok := t.(types.Inline); ok {
-		return types.Equal(inline.Base, types.Bool)
+	if _, inlineBase, ok := types.WhereOuter(t); ok {
+		return types.Equal(inlineBase, types.Bool)
 	}
 	return false
 }
@@ -2418,7 +2418,7 @@ func (c *Checker) narrowFacts(value syntax.Expr, checked Expr) []fact {
 	if _, _, valueType, isEffect := types.EffectParts(c.u.Resolve(result)); isEffect {
 		result = valueType
 	}
-	inline, ok := c.u.Resolve(result).(types.Inline)
+	inline, _, ok := types.WhereOuter(c.u.Resolve(result))
 	if !ok {
 		return facts
 	}
@@ -2454,8 +2454,8 @@ func (c *Checker) narrowFacts(value syntax.Expr, checked Expr) []fact {
 // the fact is the predicate itself. The one exception is a call whose proof is a
 // parameter's check: that check's own result fact needs the call's argument syntax.
 func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, checked Expr) {
-	inline, isProof := c.u.Resolve(result).(types.Inline)
-	if !isProof || !types.Equal(inline.Base, types.Unit) {
+	inline, inlineBase, isProof := types.WhereOuter(c.u.Resolve(result))
+	if !isProof || !types.Equal(inlineBase, types.Unit) {
 		return
 	}
 	if call, isCall := source.(*syntax.Call); isCall {
@@ -2500,8 +2500,8 @@ func (c *Checker) tagOrigin(from int, source syntax.Expr) {
 }
 
 func (c *Checker) addKnownReturnedResultFact(result types.Type, name string, local map[string]localBinding) bool {
-	inline, ok := c.u.Resolve(result).(types.Inline)
-	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+	inline, inlineBase, ok := types.WhereOuter(c.u.Resolve(result))
+	if !ok || inline.Binder == "" || types.Equal(inlineBase, types.Unit) || types.Equal(inlineBase, types.Bool) {
 		return false
 	}
 	binding, ok := local[name]
@@ -2539,8 +2539,8 @@ func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local ma
 	if _, _, _, isEffect := types.EffectParts(result); isEffect {
 		return
 	}
-	inline, ok := result.(types.Inline)
-	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+	inline, inlineBase, ok := types.WhereOuter(result)
+	if !ok || inline.Binder == "" || types.Equal(inlineBase, types.Unit) || types.Equal(inlineBase, types.Bool) {
 		return
 	}
 	parameterArgs := make(map[string]syntax.Expr, len(call.Arguments))
@@ -2610,8 +2610,8 @@ func (c *Checker) trustedEffectResultValue(value syntax.Expr, typ types.Type, lo
 	if !isEffect {
 		return false
 	}
-	inline, ok := c.u.Resolve(result).(types.Inline)
-	if !ok || inline.Binder == "" || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+	inline, inlineBase, ok := types.WhereOuter(c.u.Resolve(result))
+	if !ok || inline.Binder == "" || types.Equal(inlineBase, types.Unit) || types.Equal(inlineBase, types.Bool) {
 		return false
 	}
 	switch source := value.(type) {
@@ -2646,13 +2646,13 @@ func (c *Checker) widenResultBinding(name string, local map[string]localBinding)
 	if !ok {
 		return
 	}
-	inline, ok := c.u.Resolve(binding.typ).(types.Inline)
-	if !ok || types.Equal(inline.Base, types.Unit) || types.Equal(inline.Base, types.Bool) {
+	_, inlineBase, ok := types.WhereOuter(c.u.Resolve(binding.typ))
+	if !ok || types.Equal(inlineBase, types.Unit) || types.Equal(inlineBase, types.Bool) {
 		return
 	}
-	binding.typ = inline.Base
+	binding.typ = inlineBase
 	local[name] = binding
-	c.bindingTypes[binding.id] = inline.Base
+	c.bindingTypes[binding.id] = inlineBase
 }
 
 // resultFactOf reads the predicate a function result declares and holds its body
@@ -2665,11 +2665,11 @@ func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 	if isEffect {
 		t = valueType
 	}
-	inline, ok := c.u.Resolve(t).(types.Inline)
+	inline, inlineBase, ok := types.WhereOuter(c.u.Resolve(t))
 	if !ok {
 		return nil
 	}
-	if isEffect && types.Equal(inline.Base, types.Bool) {
+	if isEffect && types.Equal(inlineBase, types.Bool) {
 		if _, booleanImplication := inline.Predicate.(types.PredImplies); !booleanImplication {
 			return nil
 		}
@@ -2679,12 +2679,12 @@ func (c *Checker) resultFactOf(t types.Type) *resultFactCheck {
 	// A boolean implication states its right side only when the result is true,
 	// so a returned value owes the right side where its own value holds.
 	// Other inline refinements state a predicate about the returned value itself.
-	if implies, ok := predicate.(types.PredImplies); ok && types.Equal(inline.Base, types.Bool) {
+	if implies, ok := predicate.(types.PredImplies); ok && types.Equal(inlineBase, types.Bool) {
 		predicate, when = implies.Right, implies.Left
 	}
-	expected := types.Type(inline)
-	if !types.Equal(inline.Base, types.Unit) {
-		expected = inline.Base
+	expected := types.Qualify(inlineBase, inline)
+	if !types.Equal(inlineBase, types.Unit) {
+		expected = inlineBase
 	}
 	return &resultFactCheck{predicate: predicate, when: when, binder: inline.Binder, expected: expected}
 }
@@ -2694,11 +2694,11 @@ func widenEffectResultRefinement(t types.Type) types.Type {
 	if !isEffect {
 		return t
 	}
-	inline, refined := result.(types.Inline)
-	if !refined || types.Equal(inline.Base, types.Unit) {
+	_, inlineBase, refined := types.WhereOuter(result)
+	if !refined || types.Equal(inlineBase, types.Unit) {
 		return t
 	}
-	return types.EffectOf(requirements, errors, inline.Base)
+	return types.EffectOf(requirements, errors, inlineBase)
 }
 
 // resultFactSyntax renders a result fact as a syntax expression over the local
@@ -2795,8 +2795,8 @@ func (c *Checker) proofResult(result types.Type) bool {
 	if _, _, value, isEffect := types.EffectParts(result); isEffect {
 		result = c.u.Head(value)
 	}
-	proof, ok := result.(types.Inline)
-	return ok && types.Equal(c.u.Head(proof.Base), types.Unit)
+	_, proofBase, ok := types.WhereOuter(result)
+	return ok && types.Equal(c.u.Head(proofBase), types.Unit)
 }
 
 func (c *Checker) proofExpected(expected types.Type) types.Type {
@@ -2867,7 +2867,7 @@ func (c *Checker) preconditionCalleeName(function syntax.Expr) string {
 }
 
 func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
-	r, ok := c.u.Head(t).(types.Refined)
+	r, _, ok := types.NamedOuter(c.u.Head(t))
 	if !ok {
 		return decider.Interval{}, false
 	}
@@ -4497,13 +4497,16 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 		if precondition := x.Precondition(); precondition != nil {
 			c.validateIntPredicate(precondition.Predicate, span)
 		}
-	case types.Refined:
-		// A use of a named refined type validates its base here; the predicate
-		// is checked once at the declaration, not again at every use.
-		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
-	case types.Inline:
-		c.validateTypeStructureWithArity(x.Base, span, allowPartial)
-		c.validatePredicateFieldAccess(x.Base, x.Binder, x.Predicate, span)
+	case types.Slotted:
+		if _, _, nominal := types.NamedOuter(x); nominal {
+			// A use of a named refined type validates its base here; the predicate
+			// is checked once at the declaration, not again at every use.
+			c.validateTypeStructureWithArity(x.Rest(), span, allowPartial)
+			break
+		}
+		inline, inlineBase, _ := types.WhereOuter(x)
+		c.validateTypeStructureWithArity(inlineBase, span, allowPartial)
+		c.validatePredicateFieldAccess(inlineBase, inline.Binder, inline.Predicate, span)
 	case types.RecordType, types.UnionType:
 		for _, row := range typeChildren(x) {
 			c.validateTypeStructureWithArity(row, span, allowPartial)
@@ -4900,8 +4903,8 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 // or literal type (design.md#refinement-types).
 func (c *Checker) matchScrutineeType(t types.Type) types.Type {
 	t = c.u.Resolve(t)
-	if inline, ok := t.(types.Inline); ok {
-		return c.matchScrutineeType(inline.Base)
+	if _, inlineBase, ok := types.WhereOuter(t); ok {
+		return c.matchScrutineeType(inlineBase)
 	}
 	return t
 }
@@ -4998,8 +5001,8 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			c.checkPredicateDemands(rf.predicate, rf.params, child, lambda.Info().Span)
 		}
 		for _, parameterType := range parameterTypes {
-			proof, ok := c.u.Resolve(parameterType).(types.Inline)
-			if ok && types.Equal(proof.Base, types.Unit) {
+			proof, proofBase, ok := types.WhereOuter(c.u.Resolve(parameterType))
+			if ok && types.Equal(proofBase, types.Unit) {
 				atom := c.predicateSyntax(proof.Predicate, function.ParameterNames(), child)
 				c.knownFacts = append(c.knownFacts, fact{atom: atom})
 			}
@@ -5060,8 +5063,8 @@ func (c *Checker) isCoreProofName(name *syntax.Name, local map[string]localBindi
 func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, expected types.Type) Expr {
 	info := func(t types.Type) ExprInfo { return ExprInfo{Span: name.Span, Type: t} }
 	if expected != nil {
-		proof, ok := c.u.Resolve(expected).(types.Inline)
-		if !ok || !types.Equal(proof.Base, types.Unit) {
+		proof, proofBase, ok := types.WhereOuter(c.u.Resolve(expected))
+		if !ok || !types.Equal(proofBase, types.Unit) {
 			c.report(name.Span, name.Text, "this proof must establish an expected Proof type", nil, nil)
 			return &Literal{ExprInfo: info(types.Unit), Value: ""}
 		}
@@ -5070,17 +5073,17 @@ func (c *Checker) inferProof(name *syntax.Name, local map[string]localBinding, e
 			tail = name
 		}
 		c.unfoldNote = ""
-		if !c.inlineFactKnownAt(proof, local, tail) {
+		if !c.inlineFactKnownAt(proof, proofBase, local, tail) {
 			c.report(name.Span, name.Text, "this proof must establish "+types.PredicateString(proof.Predicate, nil)+c.ownerNote(proof.Predicate)+c.takeUnfoldNote(), nil, nil)
 		}
-		return &Literal{ExprInfo: info(proof), Value: ""}
+		return &Literal{ExprInfo: info(types.Qualify(proofBase, proof)), Value: ""}
 	}
 	c.report(name.Span, name.Text, "this proof must establish an expected Proof type", nil, nil)
 	return &Literal{ExprInfo: info(types.Unit), Value: ""}
 }
 
-func (c *Checker) inlineFactKnownAt(inline types.Inline, local map[string]localBinding, tail syntax.Expr) bool {
-	predicate, ok := inlineFactPred(inline)
+func (c *Checker) inlineFactKnownAt(inline types.Where, inlineBase types.Type, local map[string]localBinding, tail syntax.Expr) bool {
+	predicate, ok := inlineFactPred(inline, inlineBase)
 	if !ok {
 		return false
 	}
@@ -5228,8 +5231,8 @@ func isProofResult(t types.Type) bool {
 		}
 		t = function.Result()
 	}
-	inline, ok := t.(types.Inline)
-	return ok && types.Equal(inline.Base, types.Unit)
+	_, inlineBase, ok := types.WhereOuter(t)
+	return ok && types.Equal(inlineBase, types.Unit)
 }
 
 func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBinding, expected types.Type) Expr {
