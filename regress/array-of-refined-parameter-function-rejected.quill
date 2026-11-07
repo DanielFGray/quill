@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: array-of-refined-parameter-function-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: but gs has type Array<(R0 -> int)>
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. The relation lifts through a function type and never into a type argument, so Array<R0 -> int> is not Array<int -> int>.
+type R0 = int where n -> n > (-1)
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+total : Array<int -> int> -> int
+total = fs -> 0
+
+gs : Array<R0 -> int>
+gs = [fromAtom]
+
+main = ok(total(gs))

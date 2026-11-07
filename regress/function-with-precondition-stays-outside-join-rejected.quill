@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: function-with-precondition-stays-outside-join-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: has no tag at run time
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. A function with a `requires` precondition is outside the relation, so it does not join a function without one; as two functions of different types they would be a union, and a function has no run-time tag.
+type R0 = int where n -> n > (-1)
+
+guarded : (x: int) -> int requires x > 0
+guarded = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+pick : (c: bool) -> R0 -> int
+pick = c -> if c then guarded else fromAtom
+
+main = ok(1)

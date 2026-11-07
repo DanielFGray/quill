@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: function-join-parameter-meet-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. A parameter is contravariant: int -> int and R0 -> int join to R0 -> int, the function that serves a caller of either, so the call passes an R0. The join is inferred, so the branches are not checked against a declared type.
+type R0 = int where n -> n > (-1)
+
+fromBase : int -> int
+fromBase = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> (let g = (if c then fromBase else fromAtom) in g(p1))
+
+main = ok(f(true, 1))

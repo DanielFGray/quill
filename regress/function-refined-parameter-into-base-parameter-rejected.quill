@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: function-refined-parameter-into-base-parameter-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: apply expects int -> int for argument 1
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal. A function is below another when its parameter is greater, so R0 -> int is not int -> int: a caller of the second passes any int.
+type R0 = int where n -> n > (-1)
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+apply : (int -> int) -> int
+apply = f -> f(-5)
+
+main = ok(apply(fromAtom))

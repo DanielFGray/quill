@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: function-join-result-refinement-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. Two lambdas whose results are int and R0 join as one function: the results join to int, the parameters are the same unknown, and no union of two functions is formed.
+type R0 = int where n -> n > (-1)
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> (let g = (if c then (x -> 1) else (x -> p1)) in g(true))
+
+main = ok(f(true, 1))

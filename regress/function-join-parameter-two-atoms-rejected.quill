@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: function-join-parameter-two-atoms-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: has no tag at run time
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#union-joins. Two different refined types over one base have no meet in a parameter, so the functions do not join, and a function has no run-time tag to be a union case.
+type R0 = int where n -> n > (-1)
+type R1 = int where n -> n < 10
+
+fromR1 : R1 -> int
+fromR1 = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+pick : (c: bool) -> R0 -> int
+pick = c -> if c then fromR1 else fromAtom
+
+main = ok(1)

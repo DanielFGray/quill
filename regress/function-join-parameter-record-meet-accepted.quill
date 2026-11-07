@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: function-join-parameter-record-meet-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. The meet of two parameters is part by part, as the join of two results is: { a: int } -> int and { a: R0 } -> int join to { a: R0 } -> int.
+type R0 = int where n -> n > (-1)
+
+fromBase : { a: int } -> int
+fromBase = r -> r.a
+
+fromAtom : { a: R0 } -> int
+fromAtom = r -> r.a
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> (let g = (if c then fromBase else fromAtom) in g({ a: p1 }))
+
+main = ok(f(true, 1))

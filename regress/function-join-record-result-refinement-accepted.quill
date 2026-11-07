@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: function-join-record-result-refinement-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins. The relation lifts through a function result, and through the record in it: x -> { a: 1 } and x -> { a: p1 } join to a function whose result is { a: int }.
+type R0 = int where n -> n > (-1)
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> (let g = (if c then (x -> { a: 1 }) else (x -> { a: p1 })) in g(true).a)
+
+main = ok(f(true, 1))

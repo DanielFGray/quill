@@ -916,8 +916,9 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 			return false
 		}
 	}
-	// The relation lifts through the fields of closed records and the elements of
-	// tuples, so a name r : { a: R1 } meets { a: int } (design.md#refined-types-are-nominal).
+	// The relation lifts through the fields of closed records, the elements of
+	// tuples and function types, so a name r : { a: R1 } meets { a: int }
+	// (design.md#refined-types-are-nominal).
 	if c.liftsThroughParts(expected) && c.liftsThroughParts(actual) && c.flowsTo(actual, expected) {
 		return true
 	}
@@ -925,10 +926,16 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	return ok
 }
 
+// liftsThroughParts reports whether the one subtype relation reads inside t: a
+// record, a tuple, or a function with no `requires` precondition. A precondition
+// is a demand on the caller, so the relation leaves such a function to unify.
 func (c *Checker) liftsThroughParts(t types.Type) bool {
 	t = c.u.Head(t)
-	if _, ok := t.(types.RecordType); ok {
+	switch x := t.(type) {
+	case types.RecordType:
 		return true
+	case types.Func:
+		return x.Precondition() == nil
 	}
 	_, ok := types.TupleElements(t)
 	return ok
@@ -1172,16 +1179,17 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, a
 // joinFlowParts is the join under flow's subtype relation, tried before a union
 // is formed (design.md#refined-types-are-nominal): the least type both siblings
 // flow to. A nominal refined type joins its base, or another refined type over
-// the same base, as the base. Records with the same labels and tuples of the same
-// length join part by part, so { a: R1 } and { a: int } join to { a: int }. Every
-// other position, a type argument included, must unify: invariance stands, so
-// Array<R1> and Array<int> are left to the union rule. It reports false and
-// binds nothing when the siblings do not join this way.
+// the same base, as the base. Records with the same labels, tuples of the same
+// length and functions of the same arity join part by part, so { a: R1 } and
+// { a: int } join to { a: int }. Every other position, a type argument included,
+// must unify: invariance stands, so Array<R1> and Array<int> are left to the
+// union rule. It reports false and binds nothing when the siblings do not join
+// this way.
 func (c *Checker) joinFlowParts(a, b types.Type) (types.Type, bool) {
 	var joined types.Type
 	err := c.u.Transact(func() error {
 		var ok bool
-		if joined, ok = c.joinFlowPart(a, b); !ok {
+		if joined, ok = c.flowBound(a, b, joinBound); !ok {
 			return errNoFlowJoin
 		}
 		return nil
@@ -1195,13 +1203,13 @@ func (c *Checker) joinFlowParts(a, b types.Type) (types.Type, bool) {
 var errNoFlowJoin = errors.New("no flow join")
 
 // flowsTo reports whether a value of type actual is below expected under the
-// relation joinFlowPart lifts through closed records and tuples: actual is below
-// expected exactly when their join is expected. It binds nothing when it is
-// false. A value is never below a refined type it is not already (narrowing needs
-// a proof, which flow takes from the value's expression).
+// relation flowBound lifts through closed records, tuples and functions: actual
+// is below expected exactly when their join is expected. It binds nothing when
+// it is false. A value is never below a refined type it is not already
+// (narrowing needs a proof, which flow takes from the value's expression).
 func (c *Checker) flowsTo(actual, expected types.Type) bool {
 	return c.u.Transact(func() error {
-		joined, ok := c.joinFlowPart(actual, expected)
+		joined, ok := c.flowBound(actual, expected, joinBound)
 		if !ok || !types.Equal(c.u.Resolve(joined), c.u.Resolve(expected)) {
 			return errNoFlowJoin
 		}
@@ -1209,7 +1217,29 @@ func (c *Checker) flowsTo(actual, expected types.Type) bool {
 	}) == nil
 }
 
-func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
+// flowBound is which bound of two types the relation computes: the least type
+// both are below (join), or the greatest type below both (meet). A function
+// parameter is contravariant, so the join of two functions meets their
+// parameters and the meet joins them.
+type flowBound int
+
+const (
+	joinBound flowBound = iota
+	meetBound
+)
+
+func (b flowBound) flip() flowBound {
+	if b == joinBound {
+		return meetBound
+	}
+	return joinBound
+}
+
+// flowBound combines a and b under the one subtype relation, in the direction
+// bound names. A refined type, nominal or inline, is below its base, so the join
+// of a refined type and its base is the base and their meet is the refined type.
+// Two different refined types over one base have a join (the base) and no meet.
+func (c *Checker) flowBound(a, b types.Type, bound flowBound) (types.Type, bool) {
 	a, b = c.u.Head(a), c.u.Head(b)
 	ar, aRefined := a.(types.Refined)
 	br, bRefined := b.(types.Refined)
@@ -1227,44 +1257,57 @@ func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
 		return c.u.Resolve(a), true
 	case aInline && bInline && types.Equal(c.u.Resolve(ai), c.u.Resolve(bi)):
 		return a, true
-	case aInline || bInline:
-		// An inline refinement is below its base, as a nominal one is.
-		if aInline {
-			a = c.u.Head(ai.Base)
-		}
-		if bInline {
-			b = c.u.Head(bi.Base)
-		}
-		return c.joinFlowPart(a, b)
-	}
-	switch {
 	case aRefined && bRefined && ar.Name == br.Name:
 		return a, true
-	case aRefined || bRefined:
-		baseA, baseB := a, b
-		if aRefined {
-			baseA = c.u.Resolve(ar.Base)
-		}
-		if bRefined {
-			baseB = c.u.Resolve(br.Base)
-		}
-		if c.u.Unify(baseA, baseB) != nil {
-			return nil, false
-		}
-		return c.u.Resolve(baseA), true
 	}
-	// Closed records and tuples join part by part before they unify whole:
-	// unifying whole would bind an unknown part to a refined sibling part, where
-	// the join promises only the base.
-	var joined types.Type
+	if bound == meetBound {
+		// The refined side is the lesser; two different ones have no common lower
+		// bound, since neither is below the other.
+		switch {
+		case (aRefined || aInline) && (bRefined || bInline):
+			return nil, false
+		case aRefined || aInline:
+			return c.meetWithBase(a, b)
+		case bRefined || bInline:
+			return c.meetWithBase(b, a)
+		}
+	} else {
+		// Each refinement is read as its base, then the bases join.
+		switch {
+		case aInline || bInline:
+			if aInline {
+				a = c.u.Head(ai.Base)
+			}
+			if bInline {
+				b = c.u.Head(bi.Base)
+			}
+			return c.flowBound(a, b, bound)
+		case aRefined || bRefined:
+			baseA, baseB := a, b
+			if aRefined {
+				baseA = c.u.Resolve(ar.Base)
+			}
+			if bRefined {
+				baseB = c.u.Resolve(br.Base)
+			}
+			if c.u.Unify(baseA, baseB) != nil {
+				return nil, false
+			}
+			return c.u.Resolve(baseA), true
+		}
+	}
+	// Closed records, tuples and functions combine part by part before they unify
+	// whole: unifying whole would bind an unknown part to a refined sibling part,
+	// where the join promises only the base.
+	var combined types.Type
 	if c.u.Transact(func() error {
 		var ok bool
-		if joined, ok = c.joinFlowStructure(a, b); !ok {
+		if combined, ok = c.flowStructure(a, b, bound); !ok {
 			return errNoFlowJoin
 		}
 		return nil
 	}) == nil {
-		return joined, true
+		return combined, true
 	}
 	if c.u.Unify(a, b) == nil {
 		return a, true
@@ -1272,15 +1315,32 @@ func (c *Checker) joinFlowPart(a, b types.Type) (types.Type, bool) {
 	return nil, false
 }
 
-// joinFlowStructure joins two closed records or two tuples of the same shape part
-// by part. It reports false when the siblings are not that shape.
-func (c *Checker) joinFlowStructure(a, b types.Type) (types.Type, bool) {
+// meetWithBase is the meet of a refinement and a type that is not a refinement:
+// the refinement, when its base unifies with the other type.
+func (c *Checker) meetWithBase(refinement, other types.Type) (types.Type, bool) {
+	if c.u.Unify(c.refinementBase(refinement), other) != nil {
+		return nil, false
+	}
+	return c.u.Resolve(refinement), true
+}
+
+// flowStructure combines two closed records, two tuples of the same length or two
+// functions of one arity part by part. It reports false when the siblings are not
+// that shape.
+func (c *Checker) flowStructure(a, b types.Type, bound flowBound) (types.Type, bool) {
+	if left, ok := a.(types.Func); ok {
+		right, ok := b.(types.Func)
+		if !ok {
+			return nil, false
+		}
+		return c.flowFuncs(left, right, bound)
+	}
 	if left, ok := a.(types.RecordType); ok {
 		right, ok := b.(types.RecordType)
 		if !ok {
 			return nil, false
 		}
-		return c.joinFlowRecords(left, right)
+		return c.flowRecords(left, right, bound)
 	}
 	if left, ok := types.TupleElements(a); ok {
 		right, ok := types.TupleElements(b)
@@ -1289,7 +1349,7 @@ func (c *Checker) joinFlowStructure(a, b types.Type) (types.Type, bool) {
 		}
 		parts := make([]types.Type, len(left))
 		for i := range left {
-			if parts[i], ok = c.joinFlowPart(left[i], right[i]); !ok {
+			if parts[i], ok = c.flowBound(left[i], right[i], bound); !ok {
 				return nil, false
 			}
 		}
@@ -1298,8 +1358,36 @@ func (c *Checker) joinFlowStructure(a, b types.Type) (types.Type, bool) {
 	return nil, false
 }
 
-// joinFlowRecords joins two closed records over the same labels field by field.
-func (c *Checker) joinFlowRecords(left, right types.RecordType) (types.Type, bool) {
+// flowFuncs combines two functions of one arity: the result in the same
+// direction and each parameter in the opposite one, because a function that
+// accepts the lesser parameter type serves every caller of either. A function
+// with a precondition stays outside the relation (liftsThroughParts), since a
+// join would have to choose whose demand a caller meets.
+func (c *Checker) flowFuncs(left, right types.Func, bound flowBound) (types.Type, bool) {
+	leftParams, rightParams := left.Parameters(), right.Parameters()
+	if !c.liftsThroughParts(left) || !c.liftsThroughParts(right) || len(leftParams) != len(rightParams) {
+		return nil, false
+	}
+	params := make([]types.Type, len(leftParams))
+	for i := range leftParams {
+		var ok bool
+		if params[i], ok = c.flowBound(leftParams[i], rightParams[i], bound.flip()); !ok {
+			return nil, false
+		}
+	}
+	result, ok := c.flowBound(left.Result(), right.Result(), bound)
+	if !ok {
+		return nil, false
+	}
+	names := left.ParameterNames()
+	if !slices.Equal(names, right.ParameterNames()) {
+		names = nil
+	}
+	return types.NamedFunction(params, names, result), true
+}
+
+// flowRecords combines two closed records over the same labels field by field.
+func (c *Checker) flowRecords(left, right types.RecordType, bound flowBound) (types.Type, bool) {
 	leftEntries, rightEntries := coreRecordEntries(left), coreRecordEntries(right)
 	if len(leftEntries) != len(rightEntries) || !isClosedRow(c.u.Resolve(left.Row())) || !isClosedRow(c.u.Resolve(right.Row())) {
 		return nil, false
@@ -1310,7 +1398,7 @@ func (c *Checker) joinFlowRecords(left, right types.RecordType) (types.Type, boo
 		if j < 0 {
 			return nil, false
 		}
-		part, ok := c.joinFlowPart(entry.Type, rightEntries[j].Type)
+		part, ok := c.flowBound(entry.Type, rightEntries[j].Type, bound)
 		if !ok {
 			return nil, false
 		}

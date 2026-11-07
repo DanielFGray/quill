@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: function-join-parameter-meet-plain-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs n > (-1)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#union-joins. The joined parameter is the meet R0, so a plain int argument is a base value entering a refined type unproven.
+type R0 = int where n -> n > (-1)
+
+fromBase : int -> int
+fromBase = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+f : (c: bool, n: int) -> int
+f = (c, n) -> (let g = (if c then fromBase else fromAtom) in g(n))
+
+main = ok(f(true, 1))
