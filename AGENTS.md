@@ -109,6 +109,9 @@ it measurably serves those two (design.md#speed-and-size-first).
 
 ## Playground specifics
 
+- `bun run test` in `playground/` runs the unit tests of the playground and of
+  `runner-core/`. It is part of the full gate: run it with output teed, after the Go
+  tests and before `bun run e2e`.
 - `bun run e2e` in `playground/` runs the curated examples against a production
   build, in the browsers `e2e/playwright.config.ts` lists. It is part of the full gate:
   run it once, serially, with output teed, after the Go tests.
