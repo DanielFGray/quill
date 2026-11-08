@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: join-lambda-unknown-parameter-else-first-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference D1. the same join with the lambdas in the other order.
+f0 : (c: bool, p1: int where n -> n > 0) -> int
+f0 = (c, p1) -> let g = (if c then ((u, w) -> { a: p1 }) else ((x, y) -> { a: y })) in let r = g(1, 0) in 1
+
+main = ok(1)

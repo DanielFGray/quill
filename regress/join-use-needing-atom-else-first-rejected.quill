@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: join-use-needing-atom-else-first-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: The path: a value with no refinement → if branches
+-- feature: refinement-types
+-- role: must-reject
+-- note: the same join with the siblings in the other order gives the same refusal.
+type R0 = int where n -> n > (-1)
+
+needR0 : R0 -> int
+needR0 = x -> x
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let y = (if c then p1 else (-1)) in needR0(y)
+
+main = ok(1)

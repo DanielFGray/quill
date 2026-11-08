@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: function-join-parameter-two-atoms-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins, subtype-inference decision 7. The join of a function that takes R1 and one that takes R0 takes a value proved to be both. The call passes 5, and the guard at that call proves each predicate.
+type R0 = int where n -> n > (-1)
+type R1 = int where n -> n < 10
+
+fromR1 : R1 -> int
+fromR1 = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+pick : (c: bool) -> int
+pick = c -> (if c then fromR1 else fromAtom)(5)
+
+main = ok(1)

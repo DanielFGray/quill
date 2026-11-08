@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-join-array-covariant-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal, subtype-inference decision 9. Array is covariant, so the join of Array<R1> and Array<int> is Array<int>: the element position has the sources R1 and a plain int and no demand.
+type R1 = int where n -> n <= 7
+
+f : (p0: Array<R1>, p1: Array<int>, c: bool) -> Array<int>
+f = (p0, p1, c) -> if c then p0 else p1
+
+main = ok(1)

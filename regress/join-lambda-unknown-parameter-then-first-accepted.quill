@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: join-lambda-unknown-parameter-then-first-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference D1. A lambda whose parameter is unknown joins one whose result part is refined; the unknown parameter takes no refinement, so the plain argument 0 is accepted. The base refused it.
+f0 : (c: bool, p1: int where n -> n > 0) -> int
+f0 = (c, p1) -> let g = (if c then ((x, y) -> { a: y }) else ((u, w) -> { a: p1 })) in let r = g(1, 0) in 1
+
+main = ok(1)

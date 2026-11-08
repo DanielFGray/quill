@@ -762,8 +762,10 @@ pick = (b, p) -> if b then 70000 else p
 	}
 }
 
-// Match arms join without direction: Port then int is int in both arm orders,
-// and a Port result refuses the joined int.
+// Match arms join without direction: Port then int is int in both arm orders.
+// A Port result refuses the joined int when the int arm is not provably a Port,
+// and accepts it when the arm is: the sibling edge is guarded by the decider
+// (subtype-inference section 3.3), where the join used to be the base.
 func TestMatchArmsJoinSymmetrically(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 type Port = int where p -> p >= 0 and p < 65536
@@ -786,10 +788,10 @@ second = (b, p) -> match b {
 	_, diagnostics = checkSource(t, `
 type Port = int where p -> p >= 0 and p < 65536
 
-refused : (bool, Port) -> Port
-refused = (b, p) -> match b {
+refused : (bool, Port, int) -> Port
+refused = (b, p, n) -> match b {
   true -> p,
-  false -> 0
+  false -> n
 }
 `)
 	if len(diagnostics) == 0 {
@@ -797,6 +799,18 @@ refused = (b, p) -> match b {
 	}
 	if !hasDiagnostic(diagnostics, "result", "this value is int, and Port needs p >= 0 and p < 65536. Check it: Port.check(n) returns Option<Port>.") {
 		t.Fatalf("want the value-naming diagnostic, got %v", diagnostics)
+	}
+	_, diagnostics = checkSource(t, `
+type Port = int where p -> p >= 0 and p < 65536
+
+proved : (bool, Port) -> Port
+proved = (b, p) -> match b {
+  true -> p,
+  false -> 0
+}
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("an arm the decider proves is a Port must join as one: %v", diagnostics)
 	}
 }
 

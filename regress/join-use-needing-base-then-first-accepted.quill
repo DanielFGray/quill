@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: join-use-needing-base-then-first-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: a use that needs only the base reads the join's slot as the base: no refinement is demanded.
+type R0 = int where n -> n > (-1)
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let y = (if c then (-1) else p1) in y + 1
+
+main = ok(1)

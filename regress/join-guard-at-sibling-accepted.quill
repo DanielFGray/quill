@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: join-guard-at-sibling-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference section 3.3. The sibling 1 proves R0's predicate at the join, so the use that needs R0 is met by the guard on that edge.
+type R0 = int where n -> n > (-1)
+
+needR0 : R0 -> int
+needR0 = x -> x
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let y = (if c then 1 else p1) in needR0(y)
+
+main = ok(1)

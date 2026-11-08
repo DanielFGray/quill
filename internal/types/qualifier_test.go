@@ -310,13 +310,12 @@ func TestSolverRecordFieldVariance(t *testing.T) {
 	if refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
 		t.Fatalf("{x: int} into {x: R0} was not a demand for R0: %v", refusal)
 	}
-	solution, refusal := func() (*QSolution, *QRefusal) {
-		u := New()
-		u.Flow(closed(Int), closed(refined), "arg")
-		return u.SolveQualifiers(func(any, Qualifier) bool { return true })
-	}()
-	if refusal != nil || solution == nil {
-		t.Fatal("a guard at the field's site did not meet the demand")
+	// The site holds the whole record, not the field, so the decider has no value to prove
+	// the field's predicate over: a part of a value is never guarded.
+	u = New()
+	u.Flow(closed(Int), closed(refined), "arg")
+	if _, refusal := u.SolveQualifiers(func(any, Qualifier) bool { t.Fatal("asked to guard a field"); return true }); refusal == nil {
+		t.Fatal("a guard met a demand on a field of a whole-value site")
 	}
 	open := func(field Type) Type { return Record(Member("x", field, Var{Name: "rest"})) }
 	u = New()
@@ -468,5 +467,85 @@ func TestSolverCovariantConstructorArgumentWidens(t *testing.T) {
 	u.Flow(ArrayOf(Int), ArrayOf(refined), "arg")
 	if _, refusal := u.SolveQualifiers(nil); refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
 		t.Fatalf("Array<int> into Array<R0> was not a demand for R0: %v", refusal)
+	}
+}
+
+// A solved set reads in one order whatever order the edges met its members, so a protocol
+// instance keyed on the outermost refinement picks the same one (section 5).
+func TestInstallSolutionOrdersSetCanonically(t *testing.T) {
+	for _, order := range [][]Qualifier{{atomR0, atomR1}, {atomR1, atomR0}} {
+		u := New()
+		q := u.FreshQVar()
+		u.InstallSolution(&QSolution{sets: map[QVar][]Qualifier{q: order}})
+		got := u.Resolve(Qualify(Int, q))
+		want := Qualify(Int, atomR0, atomR1)
+		if !Equal(got, want) {
+			t.Fatalf("set %v resolved to %s, want %s", order, Print(got), Print(want))
+		}
+	}
+}
+
+// A join of a refined sibling and a plain one has a qualifier variable where the siblings
+// differ and none where they do not.
+func TestJoinPutsAVariableWhereASiblingRefines(t *testing.T) {
+	u := New()
+	refined := Qualify(Int, atomR0)
+	a := Function([]Type{Int}, refined)
+	b := Function([]Type{Int}, Int)
+	result, edges, err := u.Join(a, b)
+	if err != nil || !edges {
+		t.Fatalf("a refined result position was not slotted (err %v)", err)
+	}
+	f, ok := result.(Func)
+	if !ok {
+		t.Fatalf("join of two functions is %T", result)
+	}
+	if _, parameterSlotted := f.Parameters()[0].(Slotted); parameterSlotted {
+		t.Fatal("a parameter neither sibling refines was slotted")
+	}
+	if EndOf(f.Result()).Var == 0 {
+		t.Fatal("the refined result position has no qualifier variable")
+	}
+	if _, edges, _ := u.Join(b, b); edges {
+		t.Fatal("two plain siblings were slotted")
+	}
+}
+
+// A variable that a join binds takes a slot of its own where the sibling holds one, so
+// what flows into it later is a source of that slot and not of the sibling's; where the
+// sibling holds none, it stays plain.
+func TestJoinGivesABoundVariableASlotWhereASiblingHasOne(t *testing.T) {
+	u := New()
+	x := Var{Name: "x", Level: 1}
+	if _, edges, err := u.Join(x, Qualify(Int, atomR0)); err != nil || !edges {
+		t.Fatalf("a refined sibling did not slot the join (err %v)", err)
+	}
+	if EndOf(u.Head(x)).Var == 0 {
+		t.Fatalf("x bound to %s with no slot", Print(u.Resolve(x)))
+	}
+	y := Var{Name: "y", Level: 1}
+	if _, edges, err := u.Join(y, Int); err != nil || edges {
+		t.Fatalf("plain siblings were slotted (err %v)", err)
+	}
+	if _, slotted := u.Head(y).(Slotted); slotted {
+		t.Fatal("a variable with a plain sibling was slotted")
+	}
+}
+
+// Unify reads a slot that holds a qualifier variable as the shape under it, and refuses
+// it against a refinement: an equality cannot say which way the refinement flows, so a
+// flow relates the two by edges instead (UnifyShapes, then Flow).
+func TestUnifyReadsQualifierSlotAsShape(t *testing.T) {
+	u := New()
+	slot := Qualify(Int, u.FreshQVar())
+	if err := u.Unify(slot, Int); err != nil {
+		t.Fatalf("slot against its shape: %v", err)
+	}
+	refined := Qualify(Int, atomR0)
+	if err := u.Unify(slot, refined); err == nil {
+		t.Fatal("a slot unified with a refinement")
+	}
+	if err := u.UnifyShapes(slot, refined); err != nil {
+		t.Fatalf("the shapes of a slot and a refinement: %v", err)
 	}
 }

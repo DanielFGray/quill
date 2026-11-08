@@ -70,8 +70,15 @@ type Unifier struct {
 	copiedFrom map[string]string
 	// qvars counts the qualifier variables made; qedges, qpending and qwatch are the edge
 	// store of the qualifier solver (qualifier.go), all on the trail.
-	qvars    int
-	qedges   []qedge
+	qvars int
+	// qsol is σ for every qualifier variable below qsolved: Resolve and Head replace each
+	// by its set. A variable above qsolved belongs to a declaration still being inferred.
+	qsol    map[QVar][]Qualifier
+	qsolved int
+	qedges  []qedge
+	// bindLog, when not nil, collects the variables bind binds: a join gives each one the
+	// slots of its result (Join).
+	bindLog  *[]*variable
 	qpending []pendingFlow
 	qwatch   map[string][]int
 }
@@ -231,6 +238,9 @@ func (u *Unifier) Resolve(t Type) Type {
 // so a caller drops it before it unifies again.
 func (u *Unifier) Resolver() func(Type) Type {
 	m := &typeMapper{nodes: map[scopedKey]Type{}}
+	if u != nil {
+		m.solution = u.qsol
+	}
 	m.variable = func(v Type) Type { return u.resolve(v, m.mapType) }
 	return m.mapType
 }
@@ -242,6 +252,7 @@ func (u *Unifier) Resolver() func(Type) Type {
 // Apply, as Resolve gives it.
 func (u *Unifier) Head(t Type) Type {
 	t = u.deref(t)
+	t = u.headQualifiers(t)
 	node, ok := t.(ApplyVar)
 	if !ok {
 		return t
@@ -556,6 +567,10 @@ type typeMapper struct {
 	// registers its Distinct constraint there. Resolve leaves it nil, because
 	// following bindings makes no new union.
 	register *Unifier
+	// strip drops every slot, leaving the bare shape. solution replaces each qualifier
+	// variable the solver has chosen a set for.
+	strip    bool
+	solution map[QVar][]Qualifier
 }
 
 // scopedKey is a node's memo key within one set of bound names and one polarity:
@@ -665,7 +680,14 @@ func (m *typeMapper) mapType(t Type) Type {
 		}
 		return copied
 	case Slotted:
+		if m.strip {
+			return m.mapType(node.base)
+		}
 		members := node.members
+		solved := false
+		if m.solution != nil {
+			members, solved = substituteSolution(members, m.solution)
+		}
 		if m.inline != nil {
 			members = slices.Clone(members)
 			for i, member := range members {
@@ -675,7 +697,7 @@ func (m *typeMapper) mapType(t Type) Type {
 			}
 		}
 		base := m.mapType(node.base)
-		if m.inline == nil && same(base, node.base) {
+		if m.inline == nil && !solved && same(base, node.base) {
 			return t
 		}
 		return Qualify(base, members...)

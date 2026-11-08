@@ -2,7 +2,6 @@
 package checker
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -861,6 +860,11 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	if _, ok := actual.(types.Var); ok {
 		return c.unify(span, name, expected, actual)
 	}
+	// A type that holds a qualifier variable meets its expected type by edges first: the
+	// rules below read refinements, and a variable has none until the solve.
+	if _, union := expected.(types.UnionType); !union && (c.u.HasQualifierVar(actual) || c.u.HasQualifierVar(expected)) && c.flowByEdges(span, name, expected, actual, value) {
+		return true
+	}
 	if union, ok := expected.(types.UnionType); ok {
 		return c.inject(span, name, union, actual)
 	}
@@ -918,7 +922,7 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	// The relation lifts through the fields of closed records, the elements of
 	// tuples and function types, so a name r : { a: R1 } meets { a: int }
 	// (design.md#refined-types-are-nominal).
-	if c.liftsThroughParts(expected) && c.liftsThroughParts(actual) && c.flowsTo(actual, expected) {
+	if c.liftsThroughParts(expected) && c.liftsThroughParts(actual) && c.flowByEdges(span, name, expected, actual, value) {
 		return true
 	}
 	_, ok := c.unifyCovariantInline(span, name, expected, actual, false, true)
@@ -945,7 +949,7 @@ func (c *Checker) liftsThroughParts(t types.Type) bool {
 // part by the subtype rule, so a refined value widens to its base, a base value
 // enters a nominal refined type only with its predicate proven, and a part meets
 // an inline refinement by implication. The literal takes the expected part as its
-// type. It stays apart from flow's own lifting through records (flowsTo) because
+// type. It stays apart from flow's own lifting through records (flowByEdges) because
 // it reads the part's expression, which proving a base value into a refined part
 // needs (design.md#refined-types-are-nominal).
 func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, value Expr, part syntax.Expr) types.Type {
@@ -1138,338 +1142,18 @@ func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, righ
 	return left, ok
 }
 
-// joinBranches is the join of two siblings: the branches of an `if`, the arms of a
-// match, or two elements of an array literal (design.md#union-joins). Siblings
-// that agree keep their type, and two that cannot unify become a union, each case
-// remembering the span it came from so a later refusal names it. Two Effects join
-// their success types and compose their requirements and errors. What
-// joinAsUnion leaves, such as two instances of one type with different
-// arguments, joins as join does.
-func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, at [2]syntax.Span) types.Type {
-	a, b = c.u.Head(a), c.u.Head(b)
-	_, aVar := a.(types.Var)
-	_, bVar := b.(types.Var)
-	_, _, aRefined := types.NamedOuter(a)
-	_, _, bRefined := types.NamedOuter(b)
-	if !aVar && !bVar && !aRefined && !bRefined {
-		if joined, ok := c.joinFlowParts(a, b); ok {
-			return joined
-		}
-		if c.unifyAt(unifySite{span: span, name: name}, a, b) == nil {
-			return c.u.Resolve(a)
-		}
-		// A nested inline refinement meets its base by widening, which is a plain
-		// join and no union (design.md#refined-types-are-nominal).
-		widenedA := c.widenInlineRefinements(c.u.Resolve(a), types.Covariant)
-		widenedB := c.widenInlineRefinements(c.u.Resolve(b), types.Covariant)
-		if c.unifyAt(unifySite{span: span, name: name}, widenedA, widenedB) == nil {
-			return c.u.Resolve(widenedA)
-		}
-		if joined, ok := c.joinEffects(span, name, a, b, at); ok {
-			return joined
-		}
-		if joined, ok := c.joinAsUnion(span, name, a, b, at); ok {
-			return joined
-		}
-	}
-	return c.join(span, name, a, b)
-}
-
-// joinFlowParts is the join under flow's subtype relation, tried before a union
-// is formed (design.md#refined-types-are-nominal): the least type both siblings
-// flow to. A nominal refined type joins its base, or another refined type over
-// the same base, as the base. Records with the same labels, tuples of the same
-// length and functions of the same arity join part by part, so { a: R1 } and
-// { a: int } join to { a: int }. Every other position, a type argument included,
-// must unify: invariance stands, so Array<R1> and Array<int> are left to the
-// union rule. It reports false and binds nothing when the siblings do not join
-// this way.
-func (c *Checker) joinFlowParts(a, b types.Type) (types.Type, bool) {
-	var joined types.Type
-	err := c.u.Transact(func() error {
-		var ok bool
-		if joined, ok = c.flowBound(a, b, joinBound); !ok {
-			return errNoFlowJoin
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, false
-	}
-	return c.u.Resolve(joined), true
-}
-
-var errNoFlowJoin = errors.New("no flow join")
-
-// flowsTo reports whether a value of type actual is below expected under the
-// relation flowBound lifts through closed records, tuples and functions: actual
-// is below expected exactly when their join is expected. It binds nothing when
-// it is false. A value is never below a refined type it is not already
-// (narrowing needs a proof, which flow takes from the value's expression).
-func (c *Checker) flowsTo(actual, expected types.Type) bool {
-	return c.u.Transact(func() error {
-		joined, ok := c.flowBound(actual, expected, joinBound)
-		if !ok || !types.Equal(c.u.Resolve(joined), c.u.Resolve(expected)) {
-			return errNoFlowJoin
-		}
-		return nil
-	}) == nil
-}
-
-// flowBound is which bound of two types the relation computes: the least type
-// both are below (join), or the greatest type below both (meet). A function
-// parameter is contravariant, so the join of two functions meets their
-// parameters and the meet joins them.
-type flowBound int
-
-const (
-	joinBound flowBound = iota
-	meetBound
-)
-
-func (b flowBound) flip() flowBound {
-	if b == joinBound {
-		return meetBound
-	}
-	return joinBound
-}
-
-// flowBound combines a and b under the one subtype relation, in the direction
-// bound names. A refined type, nominal or inline, is below its base, so the join
-// of a refined type and its base is the base and their meet is the refined type.
-// Two different refined types over one base have a join (the base) and no meet.
-func (c *Checker) flowBound(a, b types.Type, bound flowBound) (types.Type, bool) {
-	a, b = c.u.Head(a), c.u.Head(b)
-	ar, arBase, aRefined := types.NamedOuter(a)
-	br, brBase, bRefined := types.NamedOuter(b)
-	_, aiBase, aInline := types.WhereOuter(a)
-	_, biBase, bInline := types.WhereOuter(b)
-	_, aVar := a.(types.Var)
-	_, bVar := b.(types.Var)
-	switch {
-	case aVar || bVar:
-		// An unknown part is an unknown sibling: it unifies and takes the other's
-		// type, as it does at the top of a join.
-		if c.u.Unify(a, b) != nil {
-			return nil, false
-		}
-		return c.u.Resolve(a), true
-	case aInline && bInline && types.Equal(c.u.Resolve(a), c.u.Resolve(b)):
-		return a, true
-	case aRefined && bRefined && ar.Name == br.Name:
-		return a, true
-	}
-	if bound == meetBound {
-		// The refined side is the lesser; two different ones have no common lower
-		// bound, since neither is below the other.
-		switch {
-		case (aRefined || aInline) && (bRefined || bInline):
-			return nil, false
-		case aRefined || aInline:
-			return c.meetWithBase(a, b)
-		case bRefined || bInline:
-			return c.meetWithBase(b, a)
-		}
-	} else {
-		// Each refinement is read as its base, then the bases join.
-		switch {
-		case aInline || bInline:
-			if aInline {
-				a = c.u.Head(aiBase)
-			}
-			if bInline {
-				b = c.u.Head(biBase)
-			}
-			return c.flowBound(a, b, bound)
-		case aRefined || bRefined:
-			baseA, baseB := a, b
-			if aRefined {
-				baseA = c.u.Resolve(arBase)
-			}
-			if bRefined {
-				baseB = c.u.Resolve(brBase)
-			}
-			if c.u.Unify(baseA, baseB) != nil {
-				return nil, false
-			}
-			return c.u.Resolve(baseA), true
-		}
-	}
-	// Closed records, tuples and functions combine part by part before they unify
-	// whole: unifying whole would bind an unknown part to a refined sibling part,
-	// where the join promises only the base.
-	var combined types.Type
-	if c.u.Transact(func() error {
-		var ok bool
-		if combined, ok = c.flowStructure(a, b, bound); !ok {
-			return errNoFlowJoin
-		}
-		return nil
-	}) == nil {
-		return combined, true
-	}
-	if c.u.Unify(a, b) == nil {
-		return a, true
-	}
-	return nil, false
-}
-
-// meetWithBase is the meet of a refinement and a type that is not a refinement:
-// the refinement, when its base unifies with the other type.
-func (c *Checker) meetWithBase(refinement, other types.Type) (types.Type, bool) {
-	if c.u.Unify(c.refinementBase(refinement), other) != nil {
-		return nil, false
-	}
-	return c.u.Resolve(refinement), true
-}
-
-// flowStructure combines two closed records, two tuples of the same length or two
-// functions of one arity part by part. It reports false when the siblings are not
-// that shape.
-func (c *Checker) flowStructure(a, b types.Type, bound flowBound) (types.Type, bool) {
-	if left, ok := a.(types.Func); ok {
-		right, ok := b.(types.Func)
-		if !ok {
-			return nil, false
-		}
-		return c.flowFuncs(left, right, bound)
-	}
-	if left, ok := a.(types.RecordType); ok {
-		right, ok := b.(types.RecordType)
-		if !ok {
-			return nil, false
-		}
-		return c.flowRecords(left, right, bound)
-	}
-	if left, ok := types.TupleElements(a); ok {
-		right, ok := types.TupleElements(b)
-		if !ok || len(left) != len(right) {
-			return nil, false
-		}
-		parts := make([]types.Type, len(left))
-		for i := range left {
-			if parts[i], ok = c.flowBound(left[i], right[i], bound); !ok {
-				return nil, false
-			}
-		}
-		return types.TupleOf(parts...), true
-	}
-	return nil, false
-}
-
-// flowFuncs combines two functions of one arity: the result in the same
-// direction and each parameter in the opposite one, because a function that
-// accepts the lesser parameter type serves every caller of either. A function
-// with a precondition stays outside the relation (liftsThroughParts), since a
-// join would have to choose whose demand a caller meets.
-func (c *Checker) flowFuncs(left, right types.Func, bound flowBound) (types.Type, bool) {
-	leftParams, rightParams := left.Parameters(), right.Parameters()
-	if !c.liftsThroughParts(left) || !c.liftsThroughParts(right) || len(leftParams) != len(rightParams) {
-		return nil, false
-	}
-	params := make([]types.Type, len(leftParams))
-	for i := range leftParams {
-		var ok bool
-		if params[i], ok = c.flowBound(leftParams[i], rightParams[i], bound.flip()); !ok {
-			return nil, false
-		}
-	}
-	result, ok := c.flowBound(left.Result(), right.Result(), bound)
-	if !ok {
-		return nil, false
-	}
-	names := left.ParameterNames()
-	if !slices.Equal(names, right.ParameterNames()) {
-		names = nil
-	}
-	return types.NamedFunction(params, names, result), true
-}
-
-// flowRecords combines two closed records over the same labels field by field.
-func (c *Checker) flowRecords(left, right types.RecordType, bound flowBound) (types.Type, bool) {
-	leftEntries, rightEntries := coreRecordEntries(left), coreRecordEntries(right)
-	if len(leftEntries) != len(rightEntries) || !isClosedRow(c.u.Resolve(left.Row())) || !isClosedRow(c.u.Resolve(right.Row())) {
-		return nil, false
-	}
-	entries := make([]types.Entry, len(leftEntries))
-	for i, entry := range leftEntries {
-		j := slices.IndexFunc(rightEntries, func(other types.Entry) bool { return other.Label == entry.Label })
-		if j < 0 {
-			return nil, false
-		}
-		part, ok := c.flowBound(entry.Type, rightEntries[j].Type, bound)
-		if !ok {
-			return nil, false
-		}
-		entries[i] = types.Entry{Label: entry.Label, Type: part, Variance: entry.Variance}
-	}
-	return types.Record(types.Row(entries...)), true
-}
-
-// isClosedRow reports whether a row ends in the empty row, not a variable.
-func isClosedRow(row types.Type) bool {
-	for {
-		member, ok := row.(types.RowExtend)
-		if !ok {
-			_, empty := row.(types.RowEmpty)
-			return empty
-		}
-		row = member.Tail()
-	}
-}
-
 // joinEffects is the join of two Effect values whose types differ: the join of
 // their success types, with their requirements and error rows composed as the
 // arms of an Effect match compose them.
-func (c *Checker) joinEffects(span syntax.Span, name string, a, b types.Type, at [2]syntax.Span) (types.Type, bool) {
+func (c *Checker) joinEffects(span syntax.Span, name string, a, b types.Type, sides [2]sibling) (types.Type, bool) {
 	leftR, leftE, leftA, leftOK := c.effectRows(a)
 	rightR, rightE, rightA, rightOK := c.effectRows(b)
 	if !leftOK || !rightOK {
 		return nil, false
 	}
-	joined := c.joinBranches(span, name, leftA, rightA, at)
+	// A success type is no one expression, so neither side carries a value to prove over.
+	joined := c.joinBranches(span, name, leftA, rightA, [2]sibling{{span: sides[0].span}, {span: sides[1].span}})
 	return types.EffectOf(types.Record(c.composeRows(span, []types.Type{leftR, rightR})), c.composeRows(span, []types.Type{leftE, rightE}), joined), true
-}
-
-// join combines the types of two sibling values with no direction between
-// them, where joinBranches found nothing to make a union of
-// (design.md#refined-types-are-nominal). It is
-// symmetric: join(a, b) and join(b, a) give the same type and the same
-// diagnostics. Two refined types with the same name give that refined type.
-// If either side is refined and the two are not the same refined type, the
-// result is the join of their bases: the bases unify, and the result is the
-// base, because a refined value is its base at run time, so widening siblings
-// to their common base is sound. Otherwise unifyCovariantInline joins them,
-// widening both sides so a nested refinement meets a plain sibling.
-func (c *Checker) join(span syntax.Span, name string, a, b types.Type) types.Type {
-	a, b = c.u.Head(a), c.u.Head(b)
-	// Symmetric unification, where either side is still unknown, stays unify:
-	// the unknown takes the other's type, refinement included.
-	if _, ok := a.(types.Var); ok {
-		c.unify(span, name, a, b)
-		return c.u.Resolve(a)
-	}
-	if _, ok := b.(types.Var); ok {
-		c.unify(span, name, a, b)
-		return c.u.Resolve(a)
-	}
-	if ar, arBase, ok := types.NamedOuter(a); ok {
-		if br, _, ok := types.NamedOuter(b); ok && br.Name == ar.Name {
-			return c.u.Resolve(a)
-		}
-		other := b
-		if _, brBase, ok := types.NamedOuter(b); ok {
-			other = c.u.Resolve(brBase)
-		}
-		c.unify(span, name, c.u.Resolve(arBase), other)
-		return c.u.Resolve(arBase)
-	}
-	if _, brBase, ok := types.NamedOuter(b); ok {
-		c.unify(span, name, a, c.u.Resolve(brBase))
-		return c.u.Resolve(brBase)
-	}
-	joined, _ := c.unifyCovariantInline(span, name, a, b, true, true)
-	return c.u.Resolve(joined)
 }
 
 // refinementBase reads through every refinement to the base: a refined operand
@@ -3616,6 +3300,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
+	c.solveQualifiers()
 	// Every body is inferred and every type is solved, so a call's purity is final.
 	c.dischargeDemands()
 	c.settlePreconditions()
@@ -3637,6 +3322,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.currentBindingName = ""
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.closeEffects(d.Span, d.Name, t)
+	c.solveQualifiers()
 	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
 		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 	}
@@ -3705,6 +3391,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			c.retainWrittenAliases("main")
 		}
 		c.closeEffects(m.Span, "main", c.env["main"])
+		c.solveQualifiers()
 		t := c.u.Resolve(c.env["main"])
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
@@ -3771,6 +3458,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	var resolved []types.Predicate
 	solve := func() {
 		c.checkAssumed(name, span, body, t, check)
+		c.solveQualifiers()
 		declared = c.resolvePredicates(declared, span)
 		if hasSignature {
 			// A declared constraint fixes the output of the same operator at the same
@@ -5246,6 +4934,7 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.narrowBranch(expression.Condition, true)
 	c.knownFacts = c.introduceImplication(expression.Condition, local, priorKnown)
 	thenBranch := c.infer(expression.Then, local, expected)
+	thenSide := c.siblingHere(expression.Then.Info().Span, expression.Then)
 	// Compounds (do/if/let/match) check their own tails while inferred; reporting
 	// again at the branch span duplicates the leaf diagnostic (and points at the
 	// enclosing else/then rather than the failing return).
@@ -5257,13 +4946,14 @@ func (c *Checker) inferIf(expression *syntax.IfExpr, local map[string]localBindi
 	c.narrowBranch(expression.Condition, false)
 	c.knownFacts = priorKnown
 	elseBranch := c.infer(expression.Else, local, expected)
+	elseSide := c.siblingHere(expression.Else.Info().Span, expression.Else)
 	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Else) {
 		c.checkResultFactTail(expression.Else, elseBranch.Info().Type, local)
 	}
 	c.bounds = priorBounds
 	c.branchFacts = priorFacts
 	c.knownFacts = priorKnown
-	joined := c.joinBranches(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type, [2]syntax.Span{expression.Then.Info().Span, expression.Else.Info().Span})
+	joined := c.joinBranches(expression.Span, "if branches", thenBranch.Info().Type, elseBranch.Info().Type, [2]sibling{thenSide, elseSide})
 	joined = c.carryHost(joined, thenBranch, elseBranch)
 	return &If{ExprInfo: ExprInfo{Span: expression.Span, Type: joined}, Condition: condition, Then: thenBranch, Else: elseBranch}
 }
@@ -5897,7 +5587,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			element = expectedUnion
 		}
 		values := make([]ArrayElement, 0, len(n.Elements))
-		var elementAt syntax.Span // where the element type so far came from: the first element
+		// elementSide is where the element type so far came from: the first element, which
+		// stops being one expression once a join makes the type.
+		var elementSide sibling
 		var spreads []Expr
 		for _, item := range n.Elements {
 			var itemWant types.Type
@@ -5917,9 +5609,10 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				if element == nil {
 					// The fold has no seed: the first element is the accumulated type.
 					element = elementType
-					elementAt = item.Value.Info().Span
+					elementSide = c.siblingHere(item.Value.Info().Span, item.Value)
 				} else {
-					element = c.joinBranches(item.Value.Info().Span, "array element", element, elementType, [2]syntax.Span{elementAt, item.Value.Info().Span})
+					element = c.joinBranches(item.Value.Info().Span, "array element", element, elementType, [2]sibling{elementSide, c.siblingHere(item.Value.Info().Span, item.Value)})
+					elementSide = sibling{span: elementSide.span}
 				}
 			}
 		}
@@ -6560,9 +6253,10 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		r = types.RowEmpty{}
 	}
 	var result types.Type
-	// resultAt is where the match result so far came from: the guarded effect for
-	// an Effect match, else the first arm.
-	var resultAt syntax.Span
+	// resultSide is where the match result so far came from: the guarded effect for an
+	// Effect match, else the first arm, which stops being one expression once a join
+	// makes the type.
+	var resultSide sibling
 	var errRows, reqRows []types.Type
 	seen := map[string]bool{}
 	arms := make([]Arm, 0, len(n.Arms))
@@ -6571,7 +6265,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	// here, so the rule for combining two bodies is written once. An Effect
 	// match seeds that result with the guarded effect's success type so each
 	// handler arm must agree with it.
-	addBody := func(arm syntax.Arm, body Expr) {
+	addBody := func(arm syntax.Arm, body Expr, side sibling) {
 		if isEffect {
 			br, be, ba, ok := c.effectRows(body.Info().Type)
 			if !ok {
@@ -6580,19 +6274,20 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			}
 			if result == nil {
 				result = a
-				resultAt = scrut.Info().Span
+				resultSide = sibling{span: scrut.Info().Span}
 			}
-			result = c.joinBranches(arm.Span, "match result", result, ba, [2]syntax.Span{resultAt, arm.Span})
+			result = c.joinBranches(arm.Span, "match result", result, ba, [2]sibling{resultSide, {span: arm.Span}})
 			errRows = append(errRows, be)
 			reqRows = append(reqRows, br)
 			return
 		}
 		if result == nil {
 			result = body.Info().Type
-			resultAt = arm.Span
+			resultSide = side
 			return
 		}
-		result = c.joinBranches(arm.Span, "match result", result, body.Info().Type, [2]syntax.Span{resultAt, arm.Span})
+		result = c.joinBranches(arm.Span, "match result", result, body.Info().Type, [2]sibling{resultSide, side})
+		resultSide = sibling{span: resultSide.span}
 	}
 	patternsValid := true
 	boolMatch := !isEffect && types.Equal(c.matchScrutineeType(a), types.Bool)
@@ -6637,12 +6332,13 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			checked.Guard = guard
 		}
 		body = c.infer(arm.Body, child, expected)
+		side := c.siblingHere(arm.Span, arm.Body)
 		c.branchFacts = priorBranches
 		c.bounds = priorBounds
 		if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(arm.Body) {
 			c.checkResultFactTail(arm.Body, body.Info().Type, child)
 		}
-		addBody(arm, body)
+		addBody(arm, body, side)
 		checked.Body = body
 		arms = append(arms, checked)
 		c.knownFacts = priorKnown

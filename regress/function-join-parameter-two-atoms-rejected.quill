@@ -2,10 +2,10 @@
 -- id: function-join-parameter-two-atoms-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: has no tag at run time
+-- diagnostic: R1 needs n < 10
 -- feature: refinement-types
 -- role: must-reject
--- note: design.md#union-joins. Two different refined types over one base have no meet in a parameter, so the functions do not join, and a function has no run-time tag to be a union case.
+-- note: design.md#union-joins, subtype-inference decision 7. The join of a function that takes R1 and one that takes R0 takes a value proved to be both (the meet of two nominal refinements is their union). pick is declared to take R0 alone, so its argument lacks R1 and the path from R0 to the demand for R1 is refused.
 type R0 = int where n -> n > (-1)
 type R1 = int where n -> n < 10
 

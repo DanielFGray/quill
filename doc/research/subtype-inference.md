@@ -240,6 +240,18 @@ guard on the edge holds when every one of them does. A guard sees no fact about 
 own refinements beyond what the snapshot holds (section 6), and an edge made under an
 invariant position has no value expression and no guard (section 3.2).
 
+The snapshot of a join's sibling is taken where that sibling is typed, so the edge from the
+then-branch of an `if` reads the condition and the edge from the else-branch reads its
+negation; an arm of a `match` reads its pattern and its guard.
+
+**Only the top edge of a flow is guarded.** A site holds one value expression, the whole
+value. An edge at a part of it (a record field, a tuple element, a function parameter or
+result, a constructor argument) has no expression for that part, so it is never guarded,
+and a demand there is met only by a source that has the refinement. So `{ a: if c then 1
+else p }` flowing into `{ a: R0 }` is refused even though the decider could prove `1`: the
+field's edge has no guard. A literal's parts are typed against their expected parts one
+by one (`flowPart`), so a literal met by its expected type at once proves each part.
+
 ### 3.4 Solving
 
 Solving runs at the end of a declaration (section 3.6 for schemes). Each refinement is a
@@ -596,7 +608,7 @@ carry the first check that the decider accepts a conjunction.
 
 **Costs of the set order, stated.**
 - *Two nominal refinements over one base* have the meet `{R1,R2}`. That changes one
-  accepted program (decision 7).
+  refused program: the join is accepted (decision 7).
 - *Nominal stays nominal.* `R0` is the element `R0`, found by module and name. A value
   enters `{R0}` from a position that lacks it only by `R0.check`, a derived Decode or a
   proof (section 3.3), as today. An inline predicate equal to `R0`'s is a different
@@ -858,6 +870,12 @@ findings gives no completeness gap of either shape.
   Wall time and user time were too noisy to use. Slice 4 wraps the positions a flow
   touches, so its cost is one `Slotted` per touched position and one `Instantiate` copy of
   kept edges; slice 4 measures that.
+  Slice 4 measured the same way (2026-11-07, base is the commit before slice 4, 12 runs of
+  each binary, instructions): base 28.458e9 (28.406e9 to 28.516e9), change 28.533e9
+  (28.492e9 to 28.587e9), +0.27%. A first build of slice 4 measured +2.1%, over the gate:
+  every join and every lifted flow took the slots out of both types, which copies them. A
+  join or flow of two types that hold no slot now unifies them as they are
+  (`HoldsSlot`), and the copy is made only when one has a slot.
 - **Size.** About 2,100 lines. The type representation change (slice 2) is done: it touched 39
   `Refined` and 65 `Inline` uses, found by the build. This is the cost of "every construct".
 - **Principal types.** Within the set order the scheme with its edges is principal in the
@@ -902,10 +920,11 @@ Decisions 1, 2, 4, 6, 7 and 9 were put to the user on 2026-11-07 (1, 2 and 4 rec
    the meet of two different nominal refinements over one base is their union, a
    position that needs both `R0` and `R1`. A function that takes `R0` and a function that
    takes `R1` join to a function that takes a value proved to be both, and the call that
-   passes such a value is accepted. Today it is refused ("has no tag at run time"):
-   regress/function-join-parameter-two-atoms-rejected.quill is the one regress case whose
-   outcome flips, when slice 4 lands. Slice 2 changes no behaviour, so it does not flip
-   there. The step is sound, since the argument is proved both, and it needs no rule that
+   passes such a value is accepted (regress/function-join-parameter-two-atoms-accepted
+   from slice 4; before it, the join was refused with "has no tag at run time"). The
+   join itself is what changes: regress/function-join-parameter-two-atoms-rejected stays
+   refused, with a new message, because its annotation `R0 -> int` asks the joined
+   function to take every `R0`, and an `R0` lacks `R1`. The step is sound, since the argument is proved both, and it needs no rule that
    names two nominal refinements.
    Coordinator rulings, not put to the user: `Unify` keeps today's order in slice 2
    (section 3.1). A position's slot is the `Slotted` node around it, one wrapper node

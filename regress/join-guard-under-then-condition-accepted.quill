@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: join-guard-under-then-condition-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference section 3.3. The then branch x is typed under x < 10, so the guard on the edge from it proves R1 with that fact.
+type R1 = int where n -> n < 10
+
+needR1 : R1 -> int
+needR1 = v -> v
+
+f : (x: int, p: R1) -> int
+f = (x, p) -> let y = (if x < 10 then x else p) in needR1(y)
+
+main = ok(1)

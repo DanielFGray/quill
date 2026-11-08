@@ -59,7 +59,7 @@ func (u *Unifier) CaseTests(t Type) ([]string, bool) {
 			return []string{BooleanTest}, true
 		}
 	case Slotted:
-		if _, named := t.Outer().(Named); named {
+		if _, named := t.Outer().(Named); named || isQVar(t.Outer()) {
 			return u.CaseTests(t.Rest())
 		}
 	case Apply:

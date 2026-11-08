@@ -201,6 +201,7 @@ func (e *MismatchError) Detail() string {
 // makes the answer right: the same node against two different types is two
 // different questions.
 func (u *Unifier) unify(left, right Type) error {
+	left, right = u.headQualifiers(left), u.headQualifiers(right)
 	if app, ok := left.(ApplyVar); ok {
 		if bound, ok := u.deref(app.Head).(Apply); ok {
 			return u.unify(Apply{Con: bound.Con, Args: append(slices.Clone(bound.Args), app.Args...)}, right)
@@ -224,6 +225,14 @@ func (u *Unifier) unify(left, right Type) error {
 		return u.unifyVar(v, left)
 	case RowVar:
 		return u.unifyRowVar(v, left)
+	}
+	// A slot that holds an unsolved qualifier variable is not part of the shape: the solver
+	// chooses it, so unification reads the type under it (section 3.1).
+	if slotted, ok := left.(Slotted); ok && isQVar(slotted.Outer()) {
+		return u.unify(slotted.Rest(), right)
+	}
+	if slotted, ok := right.(Slotted); ok && isQVar(slotted.Outer()) {
+		return u.unify(left, slotted.Rest())
 	}
 	if union, ok := left.(UnionType); ok {
 		if other, ok := right.(UnionType); ok {
@@ -775,6 +784,9 @@ func (u *Unifier) bind(target *variable, right Type) error {
 	if err := u.adjust(target, right); err != nil {
 		return err
 	}
+	if u.bindLog != nil {
+		*u.bindLog = append(*u.bindLog, target)
+	}
 	u.record(func() { target.bound = nil })
 	target.bound = right
 	return u.wake(target.name)
@@ -809,6 +821,9 @@ func (u *Unifier) bindRow(target *variable, row Type) error {
 	}
 	if err := u.constrain(view.rest, unionLabels(target.lacks, rowLacks(view))); err != nil {
 		return err
+	}
+	if u.bindLog != nil {
+		*u.bindLog = append(*u.bindLog, target)
 	}
 	u.record(func() { target.bound = nil })
 	target.bound = row

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: join-effect-requirement-unknown-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference slice 4. Joining an effect that calls a service with a refined parameter and `ok(())`, whose requirements are unknown, gives the unknown requirements the refinement's position, so the join demands nothing of a plain value.
+type Port = int where p -> p >= 1
+service net : { post: (Port, string) -> unit }
+
+send : Port -> Effect<{ net: { post: (Port, string) -> unit } }, never, unit>
+send = port -> if true then net.post(port, "alert") else ok(())

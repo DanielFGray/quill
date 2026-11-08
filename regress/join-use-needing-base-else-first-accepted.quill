@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: join-use-needing-base-else-first-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: the same join with the siblings in the other order.
+type R0 = int where n -> n > (-1)
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let y = (if c then p1 else (-1)) in y + 1
+
+main = ok(1)

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-join-lambda-param-record-field-unknown-part-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#union-joins, subtype-inference section 3.2. g is not applied at once, so its parameter v is unknown where { c: v } meets { c: R1 }. The unknown keeps a slot of its own and takes no refinement from the sibling, so g(p1) with a plain int is accepted; it was refused while the unknown took R1.
+type R1 = int where n -> n >= (-3)
+
+f : (p0: R1, p1: int) -> int
+f = (p0, p1) -> let g = (v -> match false { true -> { c: v }, false -> { c: p0 } }) in g(p1).c
+
+main = ok(f(1, 2))

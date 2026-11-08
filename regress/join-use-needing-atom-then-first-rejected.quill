@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: join-use-needing-atom-then-first-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: The path: a value with no refinement → if branches
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refined-types-are-nominal, subtype-inference section 3.4. The join of -1 and an R0 value has a slot no guard fixes: the use that needs R0 is refused, and the message names the path from the sibling that lacks it.
+type R0 = int where n -> n > (-1)
+
+needR0 : R0 -> int
+needR0 = x -> x
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let y = (if c then (-1) else p1) in needR0(y)
+
+main = ok(1)

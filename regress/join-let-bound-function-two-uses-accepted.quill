@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: join-let-bound-function-two-uses-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference D2. A let-bound join of two functions is monomorphic: both uses reach the same slots, and the plain argument and the refined one both pass.
+type R0 = int where n -> n > (-1)
+
+f : (c: bool, p1: R0) -> int
+f = (c, p1) -> let g = (if c then (x -> x) else (y -> p1)) in g(1) + g(p1)
+
+main = ok(1)

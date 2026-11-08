@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: function-join-parameter-two-atoms-argument-lacks-one-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R1 needs n < 10
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#union-joins, subtype-inference decision 7. The joined function takes a value proved to be both R0 and R1. 20 is R0 and not R1, so the call is refused with the path from the argument to the demand.
+type R0 = int where n -> n > (-1)
+type R1 = int where n -> n < 10
+
+fromR1 : R1 -> int
+fromR1 = x -> x
+
+fromAtom : R0 -> int
+fromAtom = x -> x
+
+pick : (c: bool) -> int
+pick = c -> (if c then fromR1 else fromAtom)(20)
+
+main = ok(1)

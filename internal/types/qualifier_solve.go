@@ -7,10 +7,12 @@ import "slices"
 // stored with the edge and hands back unread.
 type GuardFunc func(site any, refinement Qualifier) bool
 
-// QEdge is a stored edge as a refusal reports it.
+// QEdge is a stored edge as a refusal reports it. Guardable says a guard may prove a
+// refinement across it, which only the top edge of a flow allows (qedge).
 type QEdge struct {
-	Lo, Hi QEnd
-	Site   any
+	Lo, Hi    QEnd
+	Site      any
+	Guardable bool
 }
 
 // QRefusal is a demand no guard meets: Refinement reaches Hi's demand from Source, a
@@ -147,7 +149,7 @@ func (s *solveRun) run(ri int) (map[QVar]bool, *QRefusal) {
 		}
 		refusal := &QRefusal{Refinement: r, Source: s.edges[source].lo}
 		for _, i := range path {
-			refusal.Path = append(refusal.Path, QEdge{Lo: s.edges[i].lo, Hi: s.edges[i].hi, Site: s.edges[i].site})
+			refusal.Path = append(refusal.Path, QEdge{Lo: s.edges[i].lo, Hi: s.edges[i].hi, Site: s.edges[i].site, Guardable: s.edges[i].guardable})
 		}
 		return refusal
 	}
