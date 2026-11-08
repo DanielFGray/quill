@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: predicate-alias-names-missing-conjunct-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: engine.ignite requires go(), of which weather.calm() is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#predicate-aliases. The alias body is a conjunction, so the demand is split through it and the refusal names the one part no check made known.
+
+import "quill/prelude"
+service range : { clear: unit -> bool }
+service weather : { calm: unit -> bool }
+alias go() = range.clear(()) and weather.calm(())
+service engine : { ignite: unit -> unit requires go() }
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
+}
+error Scrub { station: string }
+launch = do {
+  ensure(range.clear(()), Scrub { station: "range" }),
+  engine.ignite(())
+}
+main = match launch { Scrub { station: s } -> ok(()) }

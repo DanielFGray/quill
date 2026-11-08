@@ -362,6 +362,8 @@ func (c *canonizer) predicate(p types.PredicateExpr) any {
 		return node("PredFloat", p.At, Member{"text", p.Text})
 	case types.PredBool:
 		return node("PredBool", p.At, Member{"value", p.Value})
+	case types.PredUnit:
+		return node("PredUnit", p.At)
 	case types.PredRecord:
 		fields := make([]any, len(p.Fields))
 		for i, f := range p.Fields {

@@ -384,6 +384,8 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 		return p.Text
 	case PredBool:
 		return strconv.FormatBool(p.Value)
+	case PredUnit:
+		return "()"
 	case PredRecord:
 		fields := make([]string, len(p.Fields))
 		for i, field := range p.Fields {
@@ -410,6 +412,13 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 	case PredSelect:
 		return PredicateString(p.Value, replace) + "." + p.Field
 	case PredCall:
+		// `f()` is a call of one unit argument (design.md#one-call-form), and prints as
+		// it is written.
+		if len(p.Arguments) == 1 {
+			if _, unit := p.Arguments[0].(PredUnit); unit {
+				return PredicateString(p.Function, replace) + "()"
+			}
+		}
 		arguments := make([]string, len(p.Arguments))
 		for i, argument := range p.Arguments {
 			arguments[i] = PredicateString(argument, replace)

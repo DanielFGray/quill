@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-expression-named-in-refusal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: t - 1 is int, and Tick needs t >= 0 and t <= 10. Check it: Tick.check(t - 1)
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. Under t >= 0, t - 1 can be -1, so it is not a Tick. A short argument is named by its own text in the refusal.
+
+import "quill/prelude"
+type Tick = int where t -> t >= 0 and t <= 10
+countdown : (t: Tick) -> int
+countdown = t -> if t >= 0 then countdown(t - 1) else 0
+main = ok(countdown(3))

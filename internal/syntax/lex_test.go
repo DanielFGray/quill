@@ -64,6 +64,9 @@ func TestLocatedDiagnosticsAndRecovery(t *testing.T) {
 		{"x=1+", "P44 Atom", "", 1, 5},
 		{"x=main", "P44 Atom", "main", 1, 3},
 		{`x="bad\q"`, "P10 Escape", `\q`, 1, 7},
+		// A body that is no predicate is pointed at where it starts.
+		{"alias go(x) = f(y -> y)", "P14i PredicateAlias", "f", 1, 15},
+		{"service s : { m: int -> int requires f(y -> y) }", "P20 FunctionType", "f", 1, 38},
 	} {
 		_, diagnostics := syntax.Parse("bad.quill", c.source)
 		if len(diagnostics) != 1 {

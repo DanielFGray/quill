@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: predicate-alias-unit-argument-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#one-call-form and #predicate-aliases. A check that takes unit is a fact atom, range.clear(()), and an alias of no parameters is called as go(), which passes the one unit argument. Both ensure steps make go() known at engine.ignite(()).
+
+import "quill/prelude"
+service range : { clear: unit -> bool }
+service weather : { calm: unit -> bool }
+alias go() = range.clear(()) and weather.calm(())
+service engine : { ignite: unit -> unit requires go() }
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
+}
+error Scrub { station: string }
+launch = do {
+  ensure(range.clear(()), Scrub { station: "range" }),
+  ensure(weather.calm(()), Scrub { station: "weather" }),
+  engine.ignite(())
+}
+main = match launch { Scrub { station: s } -> ok(()) }

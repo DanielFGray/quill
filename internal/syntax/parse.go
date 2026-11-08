@@ -1294,7 +1294,7 @@ func (p *parser) readPredicateBody(production, message string) (types.PredicateE
 		if operator, found := p.tokenInSpan(DotDot, body.Info().Span); found {
 			return nil, p.failAt(operator, production, message)
 		}
-		return nil, p.fail(production, message)
+		return nil, p.failIn(body, production, message)
 	}
 	return predicate, nil
 }
@@ -1504,7 +1504,7 @@ func (p *parser) readTypePrecondition(typ types.Type, names []string) (types.Typ
 		}
 		predicate, ok := PredicateFromExpr(predicateExpr)
 		if !ok {
-			return nil, p.fail("P20 FunctionType", "requires must be a pure predicate")
+			return nil, p.failIn(predicateExpr, "P20 FunctionType", "requires must be a pure predicate")
 		}
 		function = function.WithPrecondition(names, predicate)
 	}
@@ -1544,6 +1544,9 @@ func PredicateFromExprWhere(expr Expr, pure func(*Call) bool) (types.PredicateEx
 		}
 		if n.Kind == True || n.Kind == False {
 			return types.PredBool{Value: n.Kind == True, At: at}, true
+		}
+		if n.Kind == Unit {
+			return types.PredUnit{At: at}, true
 		}
 	case *Unary:
 		operand, ok := PredicateFromExprWhere(n.Operand, pure)
@@ -3308,6 +3311,19 @@ func (p *parser) tokenInSpan(kind Kind, span Span) (Token, bool) {
 	}
 	return Token{}, false
 }
+
+// failIn reports a failure at the first token of an expression already read, so a
+// refused construct is pointed at where it starts and not at the token after it.
+func (p *parser) failIn(expr Expr, production, message string) *Diagnostic {
+	start := expr.Info().Span.Start.Offset
+	for _, token := range p.tokens {
+		if token.Span.Start.Offset == start {
+			return p.failAt(token, production, message)
+		}
+	}
+	return p.fail(production, message)
+}
+
 func (p *parser) enter(production string) *Diagnostic {
 	if p.depth >= maxNesting {
 		return p.fail(production, "nesting exceeds the safe parser depth")

@@ -1099,9 +1099,20 @@ func (c *Checker) valueText(value syntax.Expr) (naming, check string) {
 			}
 			return v.Value, v.Value
 		}
+		// A term (arithmetic, a member read, a call: what a predicate can hold) short
+		// enough to read inside a sentence is named by its own text, so the advice is a
+		// call the reader can paste. A branch or a block reads better as "this value".
+		if _, term := syntax.PredicateFromExpr(value); term {
+			if text := c.sourceSlice(value.Info().Span); text != "" && len(text) <= maxNamedValueText && !strings.ContainsRune(text, '\n') {
+				return text, text
+			}
+		}
 	}
 	return "this value", "n"
 }
+
+// maxNamedValueText is the longest expression a diagnostic quotes in place of "this value".
+const maxNamedValueText = 40
 
 // declaredAt names where a predicate is declared when that is another module. A
 // demand that fails at a call reports at the call, so this is how the reader
@@ -1185,7 +1196,9 @@ func (c *Checker) dischargePrecondition(site demandSite, precondition *types.Pre
 	}
 	demand := types.PredicateString(unprovenDemand, replace)
 	partial := len(unproven) < len(conjuncts)
-	subject := site.Callee + " requires " + demand
+	// With nothing proven, the demand is printed as the callee states it, so an alias
+	// keeps its name.
+	subject := site.Callee + " requires " + types.PredicateString(demandPredicate, replace)
 	if partial {
 		// The whole demand stays in the text so the reader sees what the callee asks
 		// for; the clause names the conjuncts that are not proven.
@@ -1231,7 +1244,7 @@ func (c *Checker) expandDemand(site demandSite, precondition *types.Precondition
 	if d.expanded = simplifyTrue(d.expanded); d.expanded == nil {
 		return d
 	}
-	d.conjuncts = predicateConjuncts(d.expanded)
+	d.conjuncts = c.demandConjuncts(d.expanded, map[FactKey]bool{})
 	for _, conjunct := range d.conjuncts {
 		holds := c.demandHolds(predicateToSyntax(conjunct, d.args))
 		d.holds = append(d.holds, holds)
@@ -1258,6 +1271,46 @@ func predicateConjuncts(pred types.PredicateExpr) []types.PredicateExpr {
 		return append(predicateConjuncts(b.Left), predicateConjuncts(b.Right)...)
 	}
 	return []types.PredicateExpr{pred}
+}
+
+// demandConjuncts is predicateConjuncts that also splits through a predicate alias whose
+// body is a conjunction, so a call that meets one part of `alias go(p) = A(p) and B(p)` is
+// told which part it lacks. An alias whose body is one conjunct stays whole, keeping its
+// name in the diagnostic. seen stops a recursive alias at the revisit.
+func (c *Checker) demandConjuncts(pred types.PredicateExpr, seen map[FactKey]bool) []types.PredicateExpr {
+	var out []types.PredicateExpr
+	for _, conjunct := range predicateConjuncts(pred) {
+		if body, key, ok := c.conjunctionAliasBody(conjunct); ok && !seen[key] {
+			seen[key] = true
+			out = append(out, c.demandConjuncts(body, seen)...)
+			delete(seen, key)
+			continue
+		}
+		out = append(out, conjunct)
+	}
+	return out
+}
+
+// conjunctionAliasBody reads pred as a call of a predicate alias whose body has more than
+// one conjunct, and gives that body with the call's arguments in place of the parameters.
+func (c *Checker) conjunctionAliasBody(pred types.PredicateExpr) (types.PredicateExpr, FactKey, bool) {
+	call, ok := pred.(types.PredCall)
+	if !ok {
+		return nil, FactKey{}, false
+	}
+	name, ok := call.Function.(types.PredName)
+	if !ok {
+		return nil, FactKey{}, false
+	}
+	info, ok := c.aliasFor(name.Name, name.Module)
+	if !ok || !info.fitsPredicates(call.Arguments) || len(predicateConjuncts(info.body)) < 2 {
+		return nil, FactKey{}, false
+	}
+	replacements := make(map[string]types.PredicateExpr, len(info.params))
+	for i, param := range info.params {
+		replacements[param] = call.Arguments[i]
+	}
+	return substitutePredicate(info.body, replacements), FactKey{name.Module, name.Name}, true
 }
 
 // syntaxConjuncts splits a fact at its top-level `and`s, left to right. A fact
@@ -1825,6 +1878,8 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 			kind, value = syntax.True, "true"
 		}
 		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: kind, Value: value}
+	case types.PredUnit:
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.Unit}, Kind: syntax.Unit}
 	case types.PredRecord:
 		fields := make([]syntax.PayloadField, len(p.Fields))
 		for i, field := range p.Fields {
@@ -3146,7 +3201,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// are rejected separately by checkDefaultLayers.
 	if program.Main != nil {
 		if _, errRow, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok && !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
-			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled", c.u.Resolve(errRow), types.RowEmpty{})
+			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled: "+types.Print(c.u.Resolve(errRow)), c.u.Resolve(errRow), types.RowEmpty{})
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)

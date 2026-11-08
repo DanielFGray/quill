@@ -1297,7 +1297,11 @@ that the checker knows to hold at a point in the program.
    never inserts a check.
 5. <a id="predicate-aliases"></a>**Predicate aliases.** `alias mayRead(user, path) =
    policy.isPublic(path) or policy.owns(user, path)` names a predicate. The checker
-   expands it, and diagnostics keep its name. Both forms of `alias` are names for the
+   expands it, and diagnostics keep its name. An alias of no parameters, `alias go() = …`,
+   is called as `go()`, which passes the one unit argument. Where an alias body is a
+   conjunction, a demand that names the alias is proved part by part, and a refusal names
+   the parts that are not known: `requires goForLaunch(pad), of which weather.calm(pad) is
+   not known here`. Both forms of `alias` are names for the
    checker only and emit nothing.
 6. <a id="narrowing"></a>**Narrowing.** Running a check, `ok <- c`, gives
    `ok : bool where b -> b => c`, joined with any result fact that the type of c
@@ -1379,7 +1383,9 @@ that the checker knows to hold at a point in the program.
    `ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>`.
 9. <a id="predicate-terms"></a>**Predicate terms use the expression grammar's pure
    literal values.** A predicate can contain integer, float, string and boolean
-   literals, constructor or record values, and array literals. A checker converts
+   literals, the unit value `()`, constructor or record values, and array literals. The
+   unit value is the argument of a check that takes no input: `range.clear()` is the call
+   `range.clear(())` ([#one-call-form](#one-call-form)), and prints as written. A checker converts
    syntax terms to predicate terms in one place, then adds binding identities and
    checks call purity. Predicate terms convert back to ordinary expressions before
    proof, so float equality keeps the IEEE rule of

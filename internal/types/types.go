@@ -257,6 +257,12 @@ type PredBool struct {
 	At    Span
 }
 
+// PredUnit is the unit value `()`, the argument of a check that takes no input:
+// `range.clear(())`.
+type PredUnit struct {
+	At Span
+}
+
 // PredRecord is a constructor or record value. An empty Constructor names an
 // anonymous record. Fields retain source order for stable printing and emission.
 type PredRecord struct {
@@ -359,6 +365,8 @@ func (PredFloat) isPredicateExpr()   {}
 func (p PredFloat) Source() Span     { return p.At }
 func (PredBool) isPredicateExpr()    {}
 func (p PredBool) Source() Span      { return p.At }
+func (PredUnit) isPredicateExpr()    {}
+func (p PredUnit) Source() Span      { return p.At }
 func (PredRecord) isPredicateExpr()  {}
 func (p PredRecord) Source() Span    { return p.At }
 func (PredArray) isPredicateExpr()   {}
@@ -1154,6 +1162,9 @@ func equalPredicate(a, b PredicateExpr, rename map[string]string) bool {
 	case PredBool:
 		o, ok := b.(PredBool)
 		return ok && a.Value == o.Value
+	case PredUnit:
+		_, ok := b.(PredUnit)
+		return ok
 	case PredRecord:
 		o, ok := b.(PredRecord)
 		if !ok || a.Constructor != o.Constructor || len(a.Fields) != len(o.Fields) {

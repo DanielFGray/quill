@@ -341,6 +341,26 @@ type predicateAliasInfo struct {
 	span   syntax.Span
 }
 
+// fitsExprs says whether a call with these arguments applies the alias: one argument per
+// parameter, or, for an alias of no parameters, the one unit argument that `go()` passes
+// (design.md#one-call-form).
+func (info predicateAliasInfo) fitsExprs(arguments []syntax.Expr) bool {
+	if len(info.params) == 0 && len(arguments) == 1 {
+		literal, ok := arguments[0].(*syntax.Literal)
+		return ok && literal.Kind == syntax.Unit
+	}
+	return len(arguments) == len(info.params)
+}
+
+// fitsPredicates is fitsExprs for a call in a predicate.
+func (info predicateAliasInfo) fitsPredicates(arguments []types.PredicateExpr) bool {
+	if len(info.params) == 0 && len(arguments) == 1 {
+		_, ok := arguments[0].(types.PredUnit)
+		return ok
+	}
+	return len(arguments) == len(info.params)
+}
+
 // collectPredicateAlias records a predicate alias before checking uses, including
 // uses that appear earlier.
 func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
@@ -359,7 +379,7 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[FactKey]bo
 	switch n := expr.(type) {
 	case *syntax.Call:
 		if name, ok := n.Function.(*syntax.Name); ok {
-			if info, ok := c.aliasFor(name.Text, name.Module); ok && !seen[FactKey{name.Module, name.Text}] && len(n.Arguments) == len(info.params) {
+			if info, ok := c.aliasFor(name.Text, name.Module); ok && !seen[FactKey{name.Module, name.Text}] && info.fitsExprs(n.Arguments) {
 				args := make(map[string]syntax.Expr, len(info.params))
 				for i, param := range info.params {
 					args[param] = c.expandPredicateAliasSeen(n.Arguments[i], seen)
@@ -402,7 +422,7 @@ func (c *Checker) expandPredicateAliasExprSeen(pred types.PredicateExpr, seen ma
 	switch p := pred.(type) {
 	case types.PredCall:
 		if name, ok := p.Function.(types.PredName); ok {
-			if info, ok := c.aliasFor(name.Name, name.Module); ok && !seen[FactKey{name.Module, name.Name}] && len(p.Arguments) == len(info.params) {
+			if info, ok := c.aliasFor(name.Name, name.Module); ok && !seen[FactKey{name.Module, name.Name}] && info.fitsPredicates(p.Arguments) {
 				repl := make(map[string]types.PredicateExpr, len(info.params))
 				for i, param := range info.params {
 					repl[param] = c.expandPredicateAliasExprSeen(p.Arguments[i], seen)

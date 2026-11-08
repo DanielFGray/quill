@@ -2,7 +2,7 @@
 -- id: effect-partial-match-main
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S4: main leaves a typed error unhandled
+-- diagnostic: S4: main leaves a typed error unhandled: (NoSuchFile)
 -- feature: main-boundary
 -- role: must-reject
 -- note: a match that handles only some error tags leaves the others in E; they must not move into R, where the boundary cannot see them.
