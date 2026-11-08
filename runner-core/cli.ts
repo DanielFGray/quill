@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execute } from "./execute";
 import type { TimelineEvent } from "./protocol";
@@ -37,7 +37,11 @@ if (input === undefined) {
     );
 
     const modulePath = join(output, basename(source).replace(/\.quill$/, ".js"));
-    const hostSource = readFileSync(join(root, "examples/services/host.js"), "utf8");
+    // An example keeps its host stubs beside its entry; a program with none runs against
+    // the services example's stubs.
+    const besideEntry = join(dirname(source), "host.js");
+    const hostPath = existsSync(besideEntry) ? besideEntry : join(root, "examples/services/host.js");
+    const hostSource = readFileSync(hostPath, "utf8");
     const events: Array<TimelineEvent> = [];
     const result = await execute(
       {
