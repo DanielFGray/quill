@@ -1,0 +1,77 @@
+-- Launch control: read the tanks, poll the stations, count down, ignite.
+--
+-- The host reports full tanks and two go answers. main prints:
+--   tanks 97% and 94%
+--   T-10 ... T-0
+--   ignition on 39A
+--   liftoff
+
+import "quill/prelude"
+import "quill/concurrency" { all, Unbounded }
+import foreign js global { show : int -> string as "String" }
+
+error Scrub { station: string }
+error LowTank { tank: string, level: int }
+error BadReading { tank: string, reading: int }
+
+-- A tank level is a percentage. A sensor gives a plain int, and it becomes a
+-- Percent only through Percent.check.
+type Percent = int where p -> p >= 0 and p <= 100
+
+-- The countdown runs from ten to zero.
+type Tick = int where t -> t >= 0 and t <= 10
+
+service sensors : { fuel: unit -> int, oxidiser: unit -> int }
+service range : { clear: (pad: string) -> bool }
+service weather : { calm: (pad: string) -> bool }
+service out : { printLine: string -> unit }
+
+-- The launch rule for a pad, written once.
+alias goForLaunch(pad) = range.clear(pad) and weather.calm(pad)
+
+-- The engine demands the rule, so no program can ignite a pad that both
+-- stations have not called go.
+service engine : { ignite: (pad: string) -> unit requires goForLaunch(pad) }
+
+-- Run a check, or fail. The Proof it returns makes the check's answer a fact
+-- for the rest of the do block.
+ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
+}
+
+-- A reading enters Percent through its check. A reading outside 0 to 100 is a
+-- sensor fault; a level under 90 is a short tank.
+tank = (name, reading) -> match Percent.check(reading) {
+  Some { value: level } -> if level >= 90 then ok(level) else err(LowTank { tank: name, level: level }),
+  None -> err(BadReading { tank: name, reading: reading })
+}
+
+-- t - 1 is a Tick only because t > 0 here. The checker proves it, so no check
+-- runs at run time.
+countdown : (t: Tick) -> Effect<{ out: { printLine: string -> unit } | r }, never, unit>
+countdown = t -> do {
+  out.printLine("T-" ++ show(t)),
+  if t > 0 then countdown(t - 1) else ok(())
+}
+
+launch = pad -> do {
+  -- Both sensors are read at once; the Effect type records both services.
+  readings <- all({ fuel: sensors.fuel(()), oxidiser: sensors.oxidiser(()) }, { concurrency: Unbounded }),
+  fuel <- tank("fuel", readings.fuel),
+  oxidiser <- tank("oxidiser", readings.oxidiser),
+  out.printLine("tanks " ++ show(fuel) ++ "% and " ++ show(oxidiser) ++ "%"),
+  ensure(range.clear(pad), Scrub { station: "range" }),
+  ensure(weather.calm(pad), Scrub { station: "weather" }),
+  countdown(10),
+  engine.ignite(pad),
+  out.printLine("liftoff")
+}
+
+-- Every failure launch can raise is handled here: main may leave none.
+main = match launch("39A") {
+  Scrub { station: s } -> out.printLine("scrub: " ++ s ++ " is no-go"),
+  LowTank { tank: t, level: l } -> out.printLine("scrub: " ++ t ++ " at " ++ show(l) ++ "%"),
+  BadReading { tank: t, reading: r } -> out.printLine("scrub: " ++ t ++ " sensor reads " ++ show(r))
+}
