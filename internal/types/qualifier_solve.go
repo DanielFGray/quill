@@ -2,18 +2,10 @@ package types
 
 import "slices"
 
-// GuardFunc asks the decider whether refinement r holds for the value at a site, with the
-// facts known there. The decider stays in the checker; the site is the data the solver
-// stored with the edge and hands back unread.
-type GuardFunc func(site any, refinement Qualifier) bool
-
-// QEdge is a stored edge as a refusal reports it. Guardable says a guard may prove a
-// refinement across it, which only the top edge of a flow allows (qedge).
-type QEdge struct {
-	Lo, Hi    QEnd
-	Site      any
-	Guardable bool
-}
+// GuardFunc decides whether refinement r holds of the value that moves along edge, which
+// lacks it at its lower end. The decider stays in the checker, and reads the edge's site
+// and Guardable (section 3.3).
+type GuardFunc func(edge QEdge, refinement Qualifier) bool
 
 // QRefusal is a demand no guard meets: Refinement reaches Hi's demand from Source, a
 // constant that lacks it, along Path. Path holds the unguarded edges in order from the
@@ -41,12 +33,12 @@ func (u *Unifier) SolveQualifiers(guard GuardFunc) (*QSolution, *QRefusal) {
 	s := &solveRun{edges: u.qedges, guard: guard, cache: map[guardKey]bool{}}
 	solution := &QSolution{sets: map[QVar][]Qualifier{}}
 	for _, edge := range s.edges {
-		for _, end := range []QEnd{edge.lo, edge.hi} {
+		for _, end := range []QEnd{edge.Lo, edge.Hi} {
 			if end.Var != 0 {
 				solution.sets[end.Var] = nil
 			}
 			for _, member := range end.Members {
-				if !slices.ContainsFunc(s.refinements, func(r Qualifier) bool { return equalQualifier(r, member) }) {
+				if !slices.ContainsFunc(s.refinements, func(r Qualifier) bool { return SameQualifier(r, member) }) {
 					s.refinements = append(s.refinements, member)
 				}
 			}
@@ -72,7 +64,7 @@ type guardKey struct {
 }
 
 type solveRun struct {
-	edges       []qedge
+	edges       []QEdge
 	guard       GuardFunc
 	cache       map[guardKey]bool
 	refinements []Qualifier
@@ -97,13 +89,13 @@ type edgeAt struct {
 // guarded reports whether the edge proves r for the value that moves along it.
 func (s *solveRun) guarded(i, ri int) bool {
 	edge := s.edges[i]
-	if !edge.guardable || s.guard == nil {
+	if s.guard == nil {
 		return false
 	}
 	key := guardKey{i, ri}
 	held, done := s.cache[key]
 	if !done {
-		held = s.guard(edge.site, s.refinements[ri])
+		held = s.guard(edge, s.refinements[ri])
 		s.cache[key] = held
 	}
 	return held
@@ -119,20 +111,20 @@ func (s *solveRun) run(ri int) (map[QVar]bool, *QRefusal) {
 	for i, edge := range s.edges {
 		a := &at[i]
 		switch {
-		case edge.lo.has(r):
+		case edge.Lo.has(r):
 			a.from = endHas
-		case edge.lo.Var != 0:
-			a.from, a.fromVar = endVar, edge.lo.Var
-			out[edge.lo.Var] = append(out[edge.lo.Var], i)
+		case edge.Lo.Var != 0:
+			a.from, a.fromVar = endVar, edge.Lo.Var
+			out[edge.Lo.Var] = append(out[edge.Lo.Var], i)
 		default:
 			a.from = endLacks
 		}
 		switch {
-		case edge.hi.has(r):
+		case edge.Hi.has(r):
 			a.to = endDemand
-		case edge.hi.Var != 0:
-			a.to, a.toVar = endVar, edge.hi.Var
-			into[edge.hi.Var] = append(into[edge.hi.Var], i)
+		case edge.Hi.Var != 0:
+			a.to, a.toVar = endVar, edge.Hi.Var
+			into[edge.Hi.Var] = append(into[edge.Hi.Var], i)
 		default:
 			a.to = endNone
 		}
@@ -147,9 +139,9 @@ func (s *solveRun) run(ri int) (map[QVar]bool, *QRefusal) {
 		for at[path[len(path)-1]].to == endVar {
 			path = append(path, next[at[path[len(path)-1]].toVar])
 		}
-		refusal := &QRefusal{Refinement: r, Source: s.edges[source].lo}
+		refusal := &QRefusal{Refinement: r, Source: s.edges[source].Lo}
 		for _, i := range path {
-			refusal.Path = append(refusal.Path, QEdge{Lo: s.edges[i].lo, Hi: s.edges[i].hi, Site: s.edges[i].site, Guardable: s.edges[i].guardable})
+			refusal.Path = append(refusal.Path, s.edges[i])
 		}
 		return refusal
 	}

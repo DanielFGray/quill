@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-array-covariant-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refined-types-are-nominal and subtype-inference decision 9. Array's element is covariant, so Array<R1> is an Array<int>: every element is an int.
+type R1 = int where n -> n <= 7
+
+f : (p0: Array<R1>) -> Array<int>
+f = p0 -> p0
+
+main = ok(1)

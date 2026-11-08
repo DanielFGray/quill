@@ -1214,9 +1214,9 @@ that the checker knows to hold at a point in the program.
    ([Vazou et al., ICFP 2014](https://doi.org/10.1145/2628136.2628161)).
 3. <a id="refined-types-are-nominal"></a>**A refined type is nominal.**
    During inference, `Port` is its own type, identified by its declaring module and its
-   name. Unifying `Port` with `int` fails, and a
-   refinement inside a type argument is invariant: `Array<Port>` is not `Array<int>`. This
-   nominality and invariance belong to named refinements. The base may be a primitive or a
+   name. Unifying `Port` with `int` fails, and a refinement inside a type argument follows
+   the argument's declared variance: `Array<Port>` is an `Array<int>`, and `Ref<Port>` is
+   not a `Ref<int>`. This nominality belongs to named refinements. The base may be a primitive or a
    record: `type Range = { start: int, end: int } where r -> r.start < r.end` is nominal
    like `Port`, with `Range.check` over the base record, field reads through a `Range`
    value reaching the base fields, and widening to the base record where a record is
@@ -1247,14 +1247,20 @@ that the checker knows to hold at a point in the program.
    argument. Siblings with no expected type join under the same relation
    ([#union-joins](#union-joins)): `{ a: R1 }` and `{ a: int }` join to `{ a: int }`.
    **One subtype relation.** A refined type, nominal or inline, is below its base. The
-   relation lifts through the fields of a closed record, the elements of a tuple and a
-   function type, and never into a type argument: `Array<R1>` and `Option<R1>` are not
-   `Array<int>` and `Option<int>`, and `Array<R1 -> int>` is not `Array<int -> int>`.
+   relation lifts through the fields of a closed record, the elements of a tuple, a
+   function type, and an argument of a type constructor declared covariant: `Array<R1>`
+   is an `Array<int>`, and `Array<R1 -> int>` is not an `Array<int -> int>`, since its
+   element is a function whose parameter is contravariant. Only `Array`'s element, the
+   elements of a tuple and an Effect's error and success types are declared covariant.
+   Every other argument, of `Option`, `Ref`, `Map` and every data type a program declares,
+   is invariant: `Option<R1>` is not `Option<int>` (subtype inference decision 9,
+   [research/subtype-inference.md](research/subtype-inference.md)).
    In a function type the result is covariant and each parameter contravariant, and the
    direction flips again inside a parameter. So `int -> R1` is below `int -> int`,
    `int -> int` is below `R1 -> int`, and `{ a: int } -> int` is below `{ a: R1 } -> int`,
-   while `R1 -> int` is not below `int -> int`. A function with a `requires`
-   precondition stays outside the relation and unifies. Flow checks that a value's type
+   while `R1 -> int` is not below `int -> int`. A function's `requires` precondition is
+   part of its shape: two function types unify their preconditions, and relate their
+   parts by the relation. Flow checks that a value's type
    is below the expected type, so a name `r : { a: Port }` meets `{ a: int }`; a join
    takes the least type both siblings are below, before any union is formed, and where
    a parameter flips the direction it takes the greatest type below both, which exists
@@ -1263,10 +1269,15 @@ that the checker knows to hold at a point in the program.
    a refinement is erased at run time: a function that accepts every `int` serves any
    caller that holds an `R1`, and a result that is an `R1` is an `int`. Narrowing is
    never implicit: a name `{ a: int }` does not meet `{ a: Port }`, because only a
-   literal's part is an expression that can prove the predicate. An open record row
-   stays outside the relation: its tail is a variable the unifier solves, and widening a
-   field under it would need a subtype constraint on that variable, which the unifier does not carry.
-   Open rows unify.
+   literal's part is an expression that can prove the predicate. An entry of an open
+   record row is invariant: its tail is a variable the unifier solves, and a value written
+   through it must keep its refinements.
+   An unknown that meets a refined type takes the edges of that flow and no refinement of
+   its own; the solver gives it the refinements every use agrees on at the end of the
+   declaration ([subtype inference](research/subtype-inference.md), sections 3.2 and 9).
+   So a `Ref.new(v)` with `v` refined, passed where a `Ref<bool>` is expected, is a
+   `Ref<bool>`, and a cell read as `R0` after a plain value is written into it is refused,
+   with the path from the written value to the read.
    Erasing refinements for inference and checking them in a later pass, as Liquid Types
    does, needs a rule for every expression form, and a missing rule is a hole.
    **Unsourced.** The cost of nominal refinements is the conversions a program writes.

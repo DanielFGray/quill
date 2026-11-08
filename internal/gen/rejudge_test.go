@@ -124,7 +124,11 @@ func TestRejudge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fmt.Fprintf(&report, "\n  still present: %s (%d inputs). First message:\n%s", class, len(msgs), message)
+			hashes := make([]string, len(msgs))
+			for i, m := range msgs {
+				hashes[i] = strings.TrimSuffix(filepath.Base(m), ".txt")
+			}
+			fmt.Fprintf(&report, "\n  still present: %s (%d inputs: %s). First message:\n%s", class, len(msgs), strings.Join(hashes, " "), message)
 		}
 	}
 	t.Log(report.String())

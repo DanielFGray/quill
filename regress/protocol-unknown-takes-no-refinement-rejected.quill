@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: protocol-unknown-takes-no-refinement-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: protocol: no implementation for Tag<int>
+-- feature: protocols
+-- role: must-reject
+-- note: subtype-inference section 5 (cx2) and decision 2. The parameter x of h is an unknown with two sources, p1 (R0) and 1, and no demand, so it takes no refinement and Tag.tag(x) needs Tag<int>. No rule picks R0 because it has an instance.
+
+import "quill/prelude"
+type R0 = int where n -> n > (-1)
+protocol Tag<a> { tag: a -> string }
+implement Tag<R0> { tag = x -> "r0" }
+
+f : (c: bool, p1: R0) -> string
+f = (c, p1) -> let h = (x -> Tag.tag(x)) in let a = h(p1) in let b = h(1) in a ++ b
+
+main = ok(f(true, 2))

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: refined-match-on-unsolved-slot-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference section 3.2. The join of the two lambdas gives g a result with a qualifier variable that is solved only at the end of f. The match on g(0) reads the scrutinee's shape, int, through that variable.
+
+type R0 = int where n -> n > (-1)
+
+f : (p: R0) -> int
+f = p -> let g = (match true { true -> (x -> p), false -> (x -> 1) }) in match g(0) { 0 -> 1, _ -> 2 }
+
+main = ok(f(2))

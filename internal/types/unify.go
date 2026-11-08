@@ -264,13 +264,10 @@ func (u *Unifier) unify(left, right Type) error {
 	// unified (design.md#refined-types-are-nominal): the checker's flow rule
 	// handles it, so the unifier only recognises two structurally equal
 	// inline refinements and refuses any other pairing.
-	if inline, below, ok := WhereOuter(left); ok {
+	if _, _, ok := WhereOuter(left); ok {
 		_, _, isInline := WhereOuter(right)
 		if isInline && Equal(left, right) {
 			return nil
-		}
-		if !isInline && u.assumeGap != nil && u.assumeGap(slices.Clone(u.pos), inline, below, right) {
-			return u.unify(below, right)
 		}
 		return u.mismatch("an inline refinement does not unify with " + Print(right))
 	}

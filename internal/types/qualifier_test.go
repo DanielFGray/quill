@@ -2,6 +2,7 @@ package types
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func sameSet(set []Qualifier, want ...Qualifier) bool {
 	for _, w := range want {
 		found := false
 		for _, m := range set {
-			found = found || equalQualifier(m, w)
+			found = found || SameQualifier(m, w)
 		}
 		if !found {
 			return false
@@ -84,7 +85,7 @@ func TestSolverD1JoinThenAUseNeedingTheAtom(t *testing.T) {
 	}
 	u.AddEdge(at(qa), atoms(atomP), "needP", true)
 	_, refusal := u.SolveQualifiers(nil)
-	if refusal == nil || !equalQualifier(refusal.Refinement, atomP) {
+	if refusal == nil || !SameQualifier(refusal.Refinement, atomP) {
 		t.Fatalf("a use needing P over the literal true was not refused for P: %v", refusal)
 	}
 	if got := pathSites(refusal); len(got) != 3 || got[0] != "true" || got[1] != "param-a" || got[2] != "needP" {
@@ -136,7 +137,7 @@ func TestSolverD4TwoUsesOfOneFunction(t *testing.T) {
 		s, r := u.SolveQualifiers(guard)
 		return s, r, [2]QVar{qx, qj}
 	}
-	provesLiteral := func(site any, r Qualifier) bool { return site == "literal" && equalQualifier(r, atomR0) }
+	provesLiteral := func(e QEdge, r Qualifier) bool { return e.Site == "literal" && SameQualifier(r, atomR0) }
 	solution, refusal, vars := a1(provesLiteral)
 	if refusal != nil {
 		t.Fatalf("a1 refused although the literal's guard holds: %v", pathSites(refusal))
@@ -146,7 +147,7 @@ func TestSolverD4TwoUsesOfOneFunction(t *testing.T) {
 			t.Fatalf("σ = %v, want {R0}", got)
 		}
 	}
-	_, refusal, _ = a1(func(any, Qualifier) bool { return false })
+	_, refusal, _ = a1(func(QEdge, Qualifier) bool { return false })
 	if refusal == nil {
 		t.Fatal("a1 accepted with a failing guard")
 	}
@@ -192,10 +193,10 @@ func TestSolverTwoAtomsBelowOneVariable(t *testing.T) {
 	u.AddEdge(atoms(atomR0), at(q), "source", true)
 	demand(u, q)
 	_, refusal := u.SolveQualifiers(nil)
-	if refusal == nil || !equalQualifier(refusal.Refinement, atomR1) {
+	if refusal == nil || !SameQualifier(refusal.Refinement, atomR1) {
 		t.Fatalf("refusal = %v, want R1", refusal)
 	}
-	solution := solved(t, u, func(site any, r Qualifier) bool { return site == "source" && equalQualifier(r, atomR1) })
+	solution := solved(t, u, func(e QEdge, r Qualifier) bool { return e.Site == "source" && SameQualifier(r, atomR1) })
 	if got := solution.Set(q); !sameSet(got, atomR0, atomR1) {
 		t.Fatalf("σ = %v, want {R0,R1}", got)
 	}
@@ -213,9 +214,9 @@ func TestSolverGuardInTheMiddleOfAPath(t *testing.T) {
 	u.AddEdge(at(q2), atoms(atomR0), "demand", true)
 	u.AddEdge(top, at(unreached), "elsewhere", true)
 	asked := map[any]int{}
-	solution := solved(t, u, func(site any, r Qualifier) bool {
-		asked[site]++
-		return site == "middle"
+	solution := solved(t, u, func(e QEdge, r Qualifier) bool {
+		asked[e.Site]++
+		return e.Site == "middle"
 	})
 	if got := solution.Set(q2); !sameSet(got, atomR0) {
 		t.Fatalf("σ(q2) = %v, want {R0}", got)
@@ -236,14 +237,14 @@ func TestSolverGuardInTheMiddleOfAPath(t *testing.T) {
 	}
 }
 
-// An edge made under an invariant position is never guarded: the guard is not asked, and
-// a source that lacks the refinement is refused.
+// An edge made under an invariant position is never guarded: the guard hears that it is
+// not guardable, and a source that lacks the refinement is refused.
 func TestSolverInvariantEdgeHasNoGuard(t *testing.T) {
 	u := New()
 	q := u.FreshQVar()
 	u.AddEdge(top, at(q), "element", false)
 	u.AddEdge(at(q), atoms(atomR0), "demand", false)
-	_, refusal := u.SolveQualifiers(func(any, Qualifier) bool { t.Fatal("the guard was asked for an unguardable edge"); return true })
+	_, refusal := u.SolveQualifiers(provesAcrossGuardable)
 	if refusal == nil {
 		t.Fatal("an unguarded demand over a ⊤ source was accepted")
 	}
@@ -271,26 +272,42 @@ func TestSolverStronglyConnectedVariablesShareOneSet(t *testing.T) {
 
 // A constructor argument that is invariant: Cell<R0> against Cell<int> is refused, since
 // the R0 side would have to accept every ⊤ element. A function parameter is
-// contravariant: R0 -> int is not an int -> int.
+// contravariant: R0 -> int is not an int -> int. Both leave an edge between constants,
+// below the top of the flow, for the checker to refuse.
 func TestSolverInvariantConstructorArgumentAndFunctionParameter(t *testing.T) {
 	cell := Con{Module: "m", Name: "Cell", Params: []Param{{Name: "a", Variance: Invariant}}}
 	of := func(element Type) Type { return Apply{Con: cell, Args: []Type{element}} }
 	refined := Qualify(Int, atomR0)
 	u := New()
 	u.Flow(of(refined), of(Int), "arg")
-	_, refusal := u.SolveQualifiers(func(any, Qualifier) bool { t.Fatal("asked to guard an element"); return true })
-	if refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
-		t.Fatalf("Cell<R0> into Cell<int> was not refused for R0: %v", refusal)
-	}
+	refusedPart(t, u, "a")
 	u = New()
 	u.Flow(of(Int), of(Int), "arg")
 	solved(t, u, nil)
+	if edges := u.ConstantEdges(); len(edges) != 0 {
+		t.Fatalf("Cell<int> into Cell<int> left %v", edges)
+	}
 	u = New()
 	u.Flow(Function([]Type{refined}, Int), Function([]Type{Int}, Int), "arg")
-	if _, refusal := u.SolveQualifiers(nil); refusal == nil {
-		t.Fatal("R0 -> int was accepted where int -> int is expected")
+	refusedPart(t, u)
+}
+
+// refusedPart checks that the flow left exactly one edge, ⊤ ⊑ R0 between constants below
+// the top of the flow at the positions at, and nothing for the solver.
+func refusedPart(t *testing.T, u *Unifier, at ...string) {
+	t.Helper()
+	edges := u.ConstantEdges()
+	if len(edges) != 1 || edges[0].Guardable || len(edges[0].Lo.Members) != 0 || !edges[0].Hi.has(atomR0) || !slices.Equal(edges[0].At, at) {
+		t.Fatalf("constant edges %+v, want one unguardable ⊤ ⊑ R0 at %v", edges, at)
+	}
+	if len(u.qedges) != 0 {
+		t.Fatalf("%d edges stored for the solver, want none", len(u.qedges))
 	}
 }
+
+// provesAcrossGuardable is a decider that proves every refinement across an edge it may
+// prove one across, and none across any other (section 3.3).
+func provesAcrossGuardable(e QEdge, _ Qualifier) bool { return e.Guardable }
 
 // A field of a closed record is covariant: {x: R0} widens into {x: int} with no demand,
 // and {x: int} into {x: R0} is a demand. An entry of an open row is invariant, so the
@@ -304,26 +321,15 @@ func TestSolverRecordFieldVariance(t *testing.T) {
 	if len(u.qedges) != 0 {
 		t.Fatalf("%d edges for a widening field, want none", len(u.qedges))
 	}
-	u = New()
-	u.Flow(closed(Int), closed(refined), "arg")
-	_, refusal := u.SolveQualifiers(nil)
-	if refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
-		t.Fatalf("{x: int} into {x: R0} was not a demand for R0: %v", refusal)
-	}
 	// The site holds the whole record, not the field, so the decider has no value to prove
 	// the field's predicate over: a part of a value is never guarded.
 	u = New()
 	u.Flow(closed(Int), closed(refined), "arg")
-	if _, refusal := u.SolveQualifiers(func(any, Qualifier) bool { t.Fatal("asked to guard a field"); return true }); refusal == nil {
-		t.Fatal("a guard met a demand on a field of a whole-value site")
-	}
+	refusedPart(t, u, "x")
 	open := func(field Type) Type { return Record(Member("x", field, Var{Name: "rest"})) }
 	u = New()
 	u.Flow(open(refined), open(Int), "arg")
-	_, refusal = u.SolveQualifiers(func(any, Qualifier) bool { t.Fatal("asked to guard an open row entry"); return true })
-	if refusal == nil {
-		t.Fatal("{x: R0 | r} was accepted where {x: int | r} is expected")
-	}
+	refusedPart(t, u, "x")
 }
 
 // An end with constants and a variable: `(q ∪ {P}) ⊑ y` has P already, so a demand of P
@@ -344,7 +350,7 @@ func TestSolverEndWithConstantsAndAVariable(t *testing.T) {
 	}
 	u.AddEdge(at(y), atoms(atomR0), "needs R0", true)
 	_, refusal := u.SolveQualifiers(nil)
-	if refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
+	if refusal == nil || !SameQualifier(refusal.Refinement, atomR0) {
 		t.Fatalf("refusal = %v, want R0", refusal)
 	}
 	if got := pathSites(refusal); len(got) != 3 || got[0] != "source" || got[1] != "mixed" || got[2] != "needs R0" {
@@ -465,9 +471,7 @@ func TestSolverCovariantConstructorArgumentWidens(t *testing.T) {
 	}
 	u = New()
 	u.Flow(ArrayOf(Int), ArrayOf(refined), "arg")
-	if _, refusal := u.SolveQualifiers(nil); refusal == nil || !equalQualifier(refusal.Refinement, atomR0) {
-		t.Fatalf("Array<int> into Array<R0> was not a demand for R0: %v", refusal)
-	}
+	refusedPart(t, u, positionName(Array, 0))
 }
 
 // A solved set reads in one order whatever order the edges met its members, so a protocol
@@ -534,7 +538,7 @@ func TestJoinGivesABoundVariableASlotWhereASiblingHasOne(t *testing.T) {
 
 // Unify reads a slot that holds a qualifier variable as the shape under it, and refuses
 // it against a refinement: an equality cannot say which way the refinement flows, so a
-// flow relates the two by edges instead (UnifyShapes, then Flow).
+// flow relates the two by edges instead (Subtype).
 func TestUnifyReadsQualifierSlotAsShape(t *testing.T) {
 	u := New()
 	slot := Qualify(Int, u.FreshQVar())
@@ -545,7 +549,10 @@ func TestUnifyReadsQualifierSlotAsShape(t *testing.T) {
 	if err := u.Unify(slot, refined); err == nil {
 		t.Fatal("a slot unified with a refinement")
 	}
-	if err := u.UnifyShapes(slot, refined); err != nil {
+	if err := u.Subtype(refined, slot, "arg"); err != nil {
 		t.Fatalf("the shapes of a slot and a refinement: %v", err)
+	}
+	if len(u.qedges) != 1 {
+		t.Fatalf("%d edges from R0 into a slot, want one", len(u.qedges))
 	}
 }

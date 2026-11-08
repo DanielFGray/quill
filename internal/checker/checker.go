@@ -849,99 +849,50 @@ func (c *Checker) flow(span syntax.Span, name string, expected, actual types.Typ
 	return c.comparingReturned(value, func() bool { return c.flowValue(span, name, expected, actual, value) })
 }
 
+// flowValue is the subtype relation by edges (doc/research/subtype-inference.md, section
+// 3.2): the shapes unify with their slots left out, an unknown that meets a refined
+// position takes a slot of its own, and each pair of positions adds the edge of its
+// variance. An edge between two constants is decided here, where the value's facts are
+// known; an edge that holds a qualifier variable is the solver's, at the end of the
+// declaration. Two rules come first. A union's cases are labelled by their printed
+// types, refinements included, so a value meets a union as one of its cases, and an
+// unknown or another union meets it whole (design.md#union-joins). A single-constructor
+// ADT meets the record a field access inferred through its one constructor's fields
+// (design.md#field-access).
 func (c *Checker) flowValue(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
-	// Only the top of each type decides the rule. A branch that prints a type or
-	// compares two whole types resolves them there; a unification failure prints
-	// its pair resolved (Checker.unify).
 	expected, actual = c.u.Head(expected), c.u.Head(actual)
-	if _, ok := expected.(types.Var); ok {
+	expectedUnion, isUnion := expected.(types.UnionType)
+	_, actualUnion := actual.(types.UnionType)
+	_, actualVar := actual.(types.Var)
+	if isUnion && !actualVar {
+		return c.inject(span, name, expectedUnion, actual)
+	}
+	if isUnion || actualUnion {
 		return c.unify(span, name, expected, actual)
 	}
-	if _, ok := actual.(types.Var); ok {
-		return c.unify(span, name, expected, actual)
-	}
-	// A type that holds a qualifier variable meets its expected type by edges first: the
-	// rules below read refinements, and a variable has none until the solve.
-	if _, union := expected.(types.UnionType); !union && (c.u.HasQualifierVar(actual) || c.u.HasQualifierVar(expected)) && c.flowByEdges(span, name, expected, actual, value) {
-		return true
-	}
-	if union, ok := expected.(types.UnionType); ok {
-		return c.inject(span, name, union, actual)
-	}
-	if r, rBase, ok := types.NamedOuter(expected); ok {
-		if a, _, ok := types.NamedOuter(actual); ok && a.Name == r.Name {
-			return true
-		}
-		// The predicate is a demand on the value, proven as a `requires` is
-		// (design.md#precondition-discharge). Any value, of a plain type, another
-		// refined type or an inline refinement, enters R by this proof alone; its own
-		// type only has to share R's base shape.
-		if c.refinementHolds(r.Name, value) {
-			return c.unify(span, name, rBase, c.refinementBase(actual))
-		}
-		c.report(span, name, c.refinementMessage(r, c.u.Resolve(actual), value), nil, nil)
-		return false
-	}
-	if _, aBase, ok := types.NamedOuter(actual); ok {
-		return c.unify(span, name, expected, c.u.Head(aBase))
-	}
-	// An inline refinement is structural and checked by implication, never
-	// unified (design.md#refined-types-are-nominal). A value meets an inline
-	// expected type when it already carries the same fact, or when the
-	// predicate, read at this value, follows from the facts known here. A
-	// refined actual widens through unifyCovariantInline.
-	if _, _, ok := types.WhereOuter(expected); ok {
-		resolved := c.u.Resolve(expected)
-		inline, inlineBase, _ := types.WhereOuter(resolved)
-		actual = c.u.Resolve(actual)
-		if types.Equal(resolved, actual) {
-			return true
-		}
-		if c.inlineImplied(inline, inlineBase, value) {
-			return c.unify(span, name, inlineBase, actual)
-		}
-		// A returned value of an assumed binding takes its declared fact as stated.
-		if _, _, refined := types.WhereOuter(actual); !refined && c.takeAsStated(nil, inline, inlineBase) {
-			return c.unify(span, name, inlineBase, actual)
-		}
-		c.report(span, name, "this value must imply "+types.Print(resolved), nil, nil)
-		return false
-	}
-	// A record type that a field access inferred is a constraint, "has field x of
-	// type t". A single-constructor ADT satisfies it through its one constructor's
-	// fields, which is the untagged object its values are (design.md#field-access).
 	if view, ok := c.singleConstructorRecord(expected, actual); ok {
 		return c.unify(span, name, expected, view)
 	}
-	if _, record := c.u.Head(expected).(types.RecordType); record {
-		if app, ok := c.u.Head(actual).(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
+	if _, record := expected.(types.RecordType); record {
+		if app, ok := actual.(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
 			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(c.u.Resolve(actual))+" has more than one constructor. Annotate the parameter with its type", nil, nil)
 			return false
 		}
 	}
-	// The relation lifts through the fields of closed records, the elements of
-	// tuples and function types, so a name r : { a: R1 } meets { a: int }
-	// (design.md#refined-types-are-nominal).
-	if c.liftsThroughParts(expected) && c.liftsThroughParts(actual) && c.flowByEdges(span, name, expected, actual, value) {
-		return true
+	site := c.newFlowSite(span, name, value, actual, expected)
+	c.u.Site = unifySite{span: span, name: name}
+	err := c.u.Subtype(actual, expected, site)
+	c.u.Site = nil
+	if err != nil {
+		// The shapes were unified with their slots left out; the message names the types
+		// as written, refinements included.
+		if m, ok := err.(*types.MismatchError); ok {
+			m.Left, m.Right = c.u.Resolve(expected), c.u.Resolve(actual)
+		}
+		c.reportUnify(span, name, err.Error(), expected, actual, err)
+		return false
 	}
-	_, ok := c.unifyCovariantInline(span, name, expected, actual, false, true)
-	return ok
-}
-
-// liftsThroughParts reports whether the one subtype relation reads inside t: a
-// record, a tuple, or a function with no `requires` precondition. A precondition
-// is a demand on the caller, so the relation leaves such a function to unify.
-func (c *Checker) liftsThroughParts(t types.Type) bool {
-	t = c.u.Head(t)
-	switch x := t.(type) {
-	case types.RecordType:
-		return true
-	case types.Func:
-		return x.Precondition() == nil
-	}
-	_, ok := types.TupleElements(t)
-	return ok
+	return c.decideConstantEdges(site)
 }
 
 // flowPart is flow for one part of a literal whose expected type is known: a
@@ -949,7 +900,7 @@ func (c *Checker) liftsThroughParts(t types.Type) bool {
 // part by the subtype rule, so a refined value widens to its base, a base value
 // enters a nominal refined type only with its predicate proven, and a part meets
 // an inline refinement by implication. The literal takes the expected part as its
-// type. It stays apart from flow's own lifting through records (flowByEdges) because
+// type. It stays apart from flow's own lifting through records (Unifier.Subtype) because
 // it reads the part's expression, which proving a base value into a refined part
 // needs (design.md#refined-types-are-nominal).
 func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, value Expr, part syntax.Expr) types.Type {
@@ -1009,80 +960,6 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 	return types.Record(row), true
 }
 
-// widenInlineRefinements replaces every inline refinement in a covariant
-// position with its base, so a refined value meets its base type inside a
-// covariant container (design.md#refined-types-are-nominal). Nominal refinements
-// are not widened: they are invariant, and their conversion is R.check.
-// Variance is composed through the tree: a function's result keeps the
-// direction and its parameters flip it, and a constructor argument uses its
-// declared variance. An invariant position — Ref's cell, Map's key or value —
-// is not widened, because a mutable cell could still hold the refined fact.
-// A contravariant position — a function parameter, or an Effect requirement —
-// is not widened either: a refinement there is a guarantee the callee reads,
-// not one the caller may drop.
-func (c *Checker) widenInlineRefinements(t types.Type, variance types.Variance) types.Type {
-	switch x := t.(type) {
-	case types.Slotted:
-		if _, inlineBase, ok := types.WhereOuter(x); ok && variance == types.Covariant {
-			return inlineBase
-		}
-		return x
-	case types.Apply:
-		args := make([]types.Type, len(x.Args))
-		for i, arg := range x.Args {
-			declared := types.Invariant
-			if i < len(x.Con.Params) {
-				declared = x.Con.Params[i].Variance
-			}
-			args[i] = c.widenInlineRefinements(arg, composeVariance(variance, declared))
-		}
-		return types.Apply{Con: x.Con, Args: args}
-	case types.ApplyVar:
-		args := make([]types.Type, len(x.Args))
-		for i, arg := range x.Args {
-			args[i] = c.widenInlineRefinements(arg, variance)
-		}
-		return types.ApplyVar{Head: x.Head, Args: args}
-	case types.Func:
-		params := make([]types.Type, len(x.Parameters()))
-		for i, parameter := range x.Parameters() {
-			params[i] = c.widenInlineRefinements(parameter, flipVariance(variance))
-		}
-		result := c.widenInlineRefinements(x.Result(), variance)
-		rebuild := types.NamedFunction(params, x.ParameterNames(), result)
-		if precondition := x.Precondition(); precondition != nil {
-			rebuild = rebuild.WithPrecondition(precondition.Params, precondition.Predicate)
-		}
-		return rebuild
-	}
-	return c.rebuild(t, func(child types.Type) types.Type { return c.widenInlineRefinements(child, variance) })
-}
-
-// flipVariance returns the polarity of a position nested under a contravariant
-// position: a function parameter, or a contravariant constructor argument.
-func flipVariance(v types.Variance) types.Variance {
-	switch v {
-	case types.Covariant:
-		return types.Contravariant
-	case types.Contravariant:
-		return types.Covariant
-	}
-	return types.Invariant
-}
-
-// composeVariance combines the variance of a type position with the declared
-// variance of a constructor argument it sits in. An invariant argument freezes
-// the subtree regardless of the outer position.
-func composeVariance(outer, inner types.Variance) types.Variance {
-	switch inner {
-	case types.Covariant:
-		return outer
-	case types.Contravariant:
-		return flipVariance(outer)
-	}
-	return types.Invariant
-}
-
 // inlineImplied reports whether the predicate an inline refinement states, read
 // at value, follows from the facts in hand (design.md#refined-types-are-nominal,
 // design.md#result-facts, design.md#proof-values). The refinement's binder
@@ -1113,33 +990,6 @@ func inlineFactPred(inline types.Where, inlineBase types.Type) (types.PredicateE
 		return inline.Predicate, true
 	}
 	return nil, false
-}
-
-// unifyCovariantInline is the single subtype step for inline refinements
-// (design.md#refined-types-are-nominal): the subtype rule lives here, and both
-// flow and join call it. A shared top-level Inline is kept. Otherwise a plain
-// Unify runs; on failure, Inline in covariant positions is widened on each
-// side widenLeft / widenRight names, then Unify again.
-func (c *Checker) unifyCovariantInline(span syntax.Span, name string, left, right types.Type, widenLeft, widenRight bool) (types.Type, bool) {
-	left, right = c.u.Head(left), c.u.Head(right)
-	if _, _, ok := types.WhereOuter(left); ok {
-		if _, _, same := types.WhereOuter(right); same && types.Equal(c.u.Resolve(left), c.u.Resolve(right)) {
-			return left, true
-		}
-	}
-	if c.unifyAt(unifySite{span: span, name: name}, left, right) == nil {
-		return left, true
-	}
-	// Widening rewrites the whole type, so it reads the whole type.
-	left, right = c.u.Resolve(left), c.u.Resolve(right)
-	if widenLeft {
-		left = c.widenInlineRefinements(left, types.Covariant)
-	}
-	if widenRight {
-		right = c.widenInlineRefinements(right, types.Covariant)
-	}
-	ok := c.unify(span, name, left, right)
-	return left, ok
 }
 
 // joinEffects is the join of two Effect values whose types differ: the join of
@@ -3457,8 +3307,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
 	var resolved []types.Predicate
 	solve := func() {
-		c.checkAssumed(name, span, body, t, check)
-		c.solveQualifiers()
+		// The solve runs inside the assumption, so a demand it decides may take a declared
+		// refinement as stated (holds).
+		c.checkAssumed(name, span, body, t, func() { check(); c.solveQualifiers() })
 		declared = c.resolvePredicates(declared, span)
 		if hasSignature {
 			// A declared constraint fixes the output of the same operator at the same
@@ -4586,15 +4437,23 @@ func (c *Checker) validMatchScrutinee(t types.Type) bool {
 	return c.adtNames[constructorID(app.Con)] || constructorID(app.Con) == CoreArrayDeclarationID
 }
 
-// matchScrutineeType is the type patterns and coverage see: an inline
-// refinement widens to its base, because a match arm meets a plain ADT, bool,
-// or literal type (design.md#refinement-types).
+// matchScrutineeType is the type patterns and coverage see: the scrutinee read through
+// its inline refinements and its qualifier variables, because a match arm meets a plain
+// ADT, bool, or literal type (design.md#refinement-types). A qualifier variable is not
+// solved until the end of the declaration, and its set never changes the shape under it.
+// A named refinement stays: it is the type the arm meets.
 func (c *Checker) matchScrutineeType(t types.Type) types.Type {
 	t = c.u.Resolve(t)
-	if _, inlineBase, ok := types.WhereOuter(t); ok {
-		return c.matchScrutineeType(inlineBase)
+	for {
+		slotted, ok := t.(types.Slotted)
+		if !ok {
+			return t
+		}
+		if _, named := slotted.Outer().(types.Named); named {
+			return t
+		}
+		t = slotted.Rest()
 	}
-	return t
 }
 
 func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type) types.Type {

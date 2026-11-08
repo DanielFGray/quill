@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-dead-branch-demand-proved-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference sections 4 and 9 (ts-7d8f60). The applied lambda types v49 as int from its argument, so no type depends on the branch; the demand for R0 at f0(v49, 0, 0) is proved by the branch fact false.
+type R0 = int where n -> n > (-1)
+
+f0 : (p0: R0, p1: int, p2: int) -> bool
+f0 = (p0, p1, p2) -> true
+
+e0 : bool
+e0 = (v49 -> if false then f0(v49, 0, 0) else false)((-6))
+
+main = ok(1)

@@ -129,7 +129,11 @@ func (u *Unifier) CopiedUnion(row Type) UnionType {
 // bound, and suspends each one that still holds on the variables its row has
 // now. A failure names its constraint, so the checker can mark it reported.
 func (u *Unifier) wake(name string) error {
-	u.expandPending(name)
+	// A step that logs its bindings gives them slots first, then expands their pending
+	// flows itself (settleBound).
+	if u.bindLog == nil {
+		u.expandPending(name)
+	}
 	for _, id := range u.watching[name] {
 		if u.failed[id] {
 			continue

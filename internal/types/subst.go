@@ -37,10 +37,6 @@ type Unifier struct {
 	// pair that unified under one set of bindings says nothing about another.
 	seen  map[pairKey]bool
 	level int
-	// assumeGap, while set, is asked about each inline refinement that meets a value
-	// carrying no refinement. It answers true to take the refinement as stated, so
-	// unification continues on the bases (design.md#assume).
-	assumeGap func(path []string, expected Where, below, actual Type) bool
 	// expandFacts, once set, rewrites a function type's precondition before two are compared:
 	// it expands the protocol facts whose implementation the parameter types select, and
 	// returns nil for a demand that is then `true`. It also reports whether a fact is
@@ -68,16 +64,17 @@ type Unifier struct {
 	checked     bool
 	// copiedFrom names, for a variable Instantiate made, the variable it copied.
 	copiedFrom map[string]string
-	// qvars counts the qualifier variables made; qedges, qpending and qwatch are the edge
-	// store of the qualifier solver (qualifier.go), all on the trail.
+	// qvars counts the qualifier variables made; qedges, qconstant, qpending and qwatch are
+	// the edge store of the qualifier solver (qualifier.go), all on the trail.
 	qvars int
 	// qsol is σ for every qualifier variable below qsolved: Resolve and Head replace each
 	// by its set. A variable above qsolved belongs to a declaration still being inferred.
-	qsol    map[QVar][]Qualifier
-	qsolved int
-	qedges  []qedge
-	// bindLog, when not nil, collects the variables bind binds: a join gives each one the
-	// slots of its result (Join).
+	qsol      map[QVar][]Qualifier
+	qsolved   int
+	qedges    []QEdge
+	qconstant []QEdge
+	// bindLog, when not nil, collects the variables bind binds: a join or a subtype step
+	// gives each one slots of its own (Join, Subtype).
 	bindLog  *[]*variable
 	qpending []pendingFlow
 	qwatch   map[string][]int
@@ -1358,15 +1355,6 @@ func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateE
 		return &Precondition{Params: p.Params, Predicate: f(p.Predicate, bound)}
 	}
 	return m.mapType(t)
-}
-
-// AssumingGaps runs check with gap deciding each refinement the checked value does not
-// carry. The path names the record labels the unifier has entered.
-func (u *Unifier) AssumingGaps(gap func(path []string, expected Where, below, actual Type) bool, check func()) {
-	previous := u.assumeGap
-	u.assumeGap = gap
-	defer func() { u.assumeGap = previous }()
-	check()
 }
 
 // ExpandPreconditionFacts sets the function that expands a precondition's protocol facts

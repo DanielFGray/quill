@@ -749,8 +749,9 @@ meaning of such a program depends on the order of its uses. I found no other cla
 
 **New acceptances.** v2 accepts some programs that are refused today: D1, D3, `a1` of
 D4, D6 and every stacked flow or join that the set order relates (section 6: p1 to p4, and
-the joins b5, j2, j3, j4, j5), and any chain that today binds an unknown to an atom early and then sees a base
-value. This is the intent. Decision 1 covers `a1` and decision 6 the stacked growth; `a1` is new because it
+the joins b5, j2, j3, j4, j5), any chain that today binds an unknown to an atom early and then sees a base
+value, an `Array<R1>` passed as `Array<int>` (decision 9), and a `Ref` or `Map` cell made
+from a refined value and passed as the plain cell (slice 5). This is the intent. Decision 1 covers `a1` and decision 6 the stacked growth; `a1` is new because it
 accepts a call whose result is an atom through a generic function.
 
 ## 9. Variance, and which hand rules stay
@@ -835,6 +836,26 @@ It also flips `regress/refined-array-invariant-rejected`, whose outcome becomes 
 (`Array<R1>` passes as `Array<int>`, decision 9), and it changes
 [design.md#refined-types-are-nominal](design.md#refined-types-are-nominal) in the same
 slice: "never into a type argument" becomes "into a type argument declared covariant".
+Done 2026-11-07. Every flow goes through `Unifier.Subtype`: the shapes unify, expected
+first, with the slots left out, and each variable bound on the way takes fresh slots
+copied from the other side, so an unknown takes edges and not a binding. An edge between
+two constants is decided at its own site by the guard the solver uses (`holds`). The
+unknown branch of `flowValue`, the widening path and the hand rule that let an assumed
+binding's gap through are deleted. Three regress outcomes flip to accepted:
+`refined-array-covariant-accepted` (decision 9), and `refine-bound-bool-map-accepted`
+and `refine-bound-bool-ref-accepted`, where the cell of `Ref.new(v)` or `Map.new(())` with
+`v` refined is an unknown that takes no refinement, so the cell is a plain `Ref<bool>`.
+Two results differ from the text above. The dead-branch program
+(`refined-dead-branch-demand-proved-accepted`) is accepted: its applied lambda types
+the branch value from its argument, so no type depends on the branch, and the branch fact
+proves the demand. And `cx` and `cx2` of section 5 change here, not in slice 7: `cx`
+uses `Tag<int>` for both calls, and `cx2` is refused
+(`protocol-unknown-takes-no-refinement-rejected`), as section 5 predicts for v2. The
+audit of the `c.unify` calls (31 remain) is not done. A match reads its scrutinee through
+an unsolved qualifier variable to the shape under it (`refined-match-on-unsolved-slot-accepted`):
+slice 4 gave a joined result such a variable, slice 5 gives one to every unknown a refined
+value flows into, and the re-judge of the fourth run's findings refused 93 inputs (S3)
+until the match read through it.
 
 **Slice 6: schemes.** Kept edges at generalisation, copied at `Instantiate`. Acceptance:
 D4 with `a1` and `a2`. Gate: `program/**` and `examples/**` check as before; the
@@ -876,6 +897,8 @@ findings gives no completeness gap of either shape.
   every join and every lifted flow took the slots out of both types, which copies them. A
   join or flow of two types that hold no slot now unifies them as they are
   (`HoldsSlot`), and the copy is made only when one has a slot.
+  Slice 5 measured the same way (base is the commit before slice 5): base 28.539e9
+  (28.511e9 to 28.572e9), change 28.637e9 (28.607e9 to 28.683e9), +0.34%.
 - **Size.** About 2,100 lines. The type representation change (slice 2) is done: it touched 39
   `Refined` and 65 `Inline` uses, found by the build. This is the cost of "every construct".
 - **Principal types.** Within the set order the scheme with its edges is principal in the
@@ -948,6 +971,6 @@ Decisions 1, 2, 4, 6, 7 and 9 were put to the user on 2026-11-07 (1, 2 and 4 rec
    parameter with no declaration are invariant. Today a named refinement is invariant
    inside `Array` (regress `refined-array-invariant-rejected`) while an inline one widens
    there; the set order has one variance per position, so that split has no place.
-   `refined-array-invariant-rejected` flips to accepted in slice 5, and
+   That case flips to accepted in slice 5 (`refined-array-covariant-accepted`), and
    `design.md#refined-types-are-nominal` changes in that slice. A solver test pins it
    (`TestSolverCovariantConstructorArgumentWidens`).

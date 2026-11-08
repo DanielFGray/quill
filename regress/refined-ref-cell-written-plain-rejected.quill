@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: refined-ref-cell-written-plain-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: R0 needs n > (-1)
+-- feature: refinement-types
+-- role: must-reject
+-- note: subtype-inference sections 3.2 and 9. The cell of Ref.new(p) is an unknown with two sources, p (R0) and -3, and a demand: need reads it as R0. -3 is not R0, so the demand is refused, and the message prints the path from -3 to need.
+
+import "quill/prelude"
+
+type R0 = int where n -> n > (-1)
+
+need : R0 -> int
+need = v -> v
+
+f : (p: R0) -> int
+f = p -> { let r = Ref.new(p); Ref.set(r, (-3)); need(Ref.get(r)) }
+
+main = ok(f(2))

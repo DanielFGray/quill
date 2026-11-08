@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: refine-bound-bool-ref-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference sections 8 and 9. Ref's cell is invariant, and the cell type of Ref.new(v) is an unknown: v, a bool bound from ok(true) with its inline refinement, flows into it, and accept writes a plain bool into it. The solver gives the unknown the plain bool both uses agree on, so the Ref is a Ref<bool> and v widens where it is stored. A later read of the cell gives a plain bool, so no fact is lost that was ever stated.
+
+import "quill/prelude"
+
+accept : Ref<bool> -> Effect<{}, never, unit>
+accept = w -> { Ref.set(w, false); ok(()) }
+
+main = do {
+  v <- ok(true),
+  accept(Ref.new(v))
+}

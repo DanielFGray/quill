@@ -193,7 +193,7 @@ import foreign js global {
 }
 widened : (make: unit -> unit) -> unit = consume
 `)
-	if !hasDiagnostic(diagnostics, "widened", "inline refinement") {
+	if !hasDiagnostic(diagnostics, "widened", `does not imply policy.owns("ana") reaches this part`) {
 		t.Fatalf("a refinement in a contravariant position must not widen: %v", diagnostics)
 	}
 }

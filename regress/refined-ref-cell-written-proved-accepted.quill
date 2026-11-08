@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: refined-ref-cell-written-proved-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference sections 3.3 and 9. The cell of Ref.new(p) is an unknown with two sources, p (R0) and 4, and a demand: need reads it as R0. The decider proves 4 > -1 where 4 is written, so the demand is met.
+
+import "quill/prelude"
+
+type R0 = int where n -> n > (-1)
+
+need : R0 -> int
+need = v -> v
+
+f : (p: R0) -> int
+f = p -> { let r = Ref.new(p); Ref.set(r, 4); need(Ref.get(r)) }
+
+main = ok(f(2))

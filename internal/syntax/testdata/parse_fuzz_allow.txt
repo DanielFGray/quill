@@ -21,4 +21,4 @@
 # not named and the diagnostic stays at the later construct. The parser sees the
 # same tokens in both cases, so the pin records this miss.
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
-../../regress/refine-bound-bool-map-rejected.quill delete ")" -> (P41 Args) #0
+../../regress/refine-bound-bool-map-accepted.quill delete ")" -> (P41 Args) #0

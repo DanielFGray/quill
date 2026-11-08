@@ -658,18 +658,6 @@ ports : Array<Port> = [70000]
 	}
 }
 
-func TestRefinedArraysAreInvariant(t *testing.T) {
-	_, diagnostics := checkSource(t, `
-type Port = int where p -> p >= 0 and p < 65536
-
-one : Array<Port> = []
-xs : Array<int> = one
-`)
-	if len(diagnostics) == 0 {
-		t.Fatal("Array<Port> must not flow into Array<int>")
-	}
-}
-
 // The checked value of Port.check flows into a Port parameter.
 func TestMatchOnCheckAccepted(t *testing.T) {
 	_, diagnostics := checkSource(t, `
@@ -1015,37 +1003,19 @@ main = do { text <- read("a.txt"), ok(text) }
 	}
 }
 
-// Ref and Map are invariant: a refined bool inside them must not widen to plain
-// bool (design.md#refined-types-are-nominal).
-func TestBoundBoolDoesNotWidenInsideRefOrMap(t *testing.T) {
+// Ref is invariant: a cell whose type states a refinement does not widen to the plain
+// cell, whose writes need not meet it (subtype-inference section 3.2).
+func TestStatedRefinedCellDoesNotWiden(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import "quill/prelude"
-accept : Ref<bool> -> Effect<{}, never, unit>
+type Pos = int where n -> n > 0
+accept : Ref<int> -> Effect<{}, never, unit>
 accept = w -> ok(())
-main = do {
-  v <- ok(true),
-  accept(Ref.new(v))
-}
+keep : (r: Ref<Pos>) -> Effect<{}, never, unit>
+keep = r -> accept(r)
 `)
-	if !hasDiagnostic(diagnostics, "call", "an inline refinement does not unify with bool") {
-		t.Fatalf("Ref must not widen a refined bool cell, got %v", diagnostics)
-	}
-
-	_, diagnostics = checkSource(t, `
-import "quill/prelude"
-accept : Map<int, bool> -> Effect<{}, never, unit>
-accept = m -> ok(())
-main = do {
-  v <- ok(true),
-  {
-    let m = Map.new(());
-    Map.set(m, 0, v);
-    accept(m)
-  }
-}
-`)
-	if !hasDiagnostic(diagnostics, "call", "an inline refinement does not unify with bool") {
-		t.Fatalf("Map must not widen a refined bool value, got %v", diagnostics)
+	if !hasDiagnostic(diagnostics, "call", "Pos needs n > 0, and a value without it reaches this part") {
+		t.Fatalf("Ref<Pos> must not flow into Ref<int>, got %v", diagnostics)
 	}
 }
 

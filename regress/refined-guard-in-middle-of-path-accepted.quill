@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: refined-guard-in-middle-of-path-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference section 4 (the guard in the middle of a path). z is -5, which is not R0; the guard at g(z) proves it under z > -1, so the dead branch is accepted.
+type R0 = int where n -> n > (-1)
+
+g : R0 -> int
+g = v -> v
+
+f : int -> int
+f = n -> let z = (-5) in if z > (-1) then g(z) else n
+
+main = ok(1)

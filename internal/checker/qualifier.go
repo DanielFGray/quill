@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +28,9 @@ type flowSite struct {
 	actual   types.Type
 	expected types.Type
 	facts    siteFacts
+	// stated is set when the value is a returned value of an assumed binding, compared with
+	// its declared type: that comparison may take a declared refinement as stated.
+	stated *statedAt
 }
 
 // siteFacts is what the decider knew at one point: the facts, the branch facts, the bounds
@@ -73,7 +75,11 @@ func (c *Checker) siblingHere(span syntax.Span, value syntax.Expr) sibling {
 // decider to prove something about.
 func (c *Checker) newFlowSite(span syntax.Span, role string, value syntax.Expr, actual, expected types.Type) *flowSite {
 	side := c.siblingHere(span, value)
-	return &flowSite{span: span, role: role, value: value, actual: actual, expected: expected, facts: side.facts}
+	site := &flowSite{span: span, role: role, value: value, actual: actual, expected: expected, facts: side.facts}
+	if a := c.assumption; a != nil && a.comparing > 0 {
+		site.stated = &statedAt{assumption: a, compared: a.compared, members: a.members}
+	}
+	return site
 }
 
 // joinBranches is the join of two siblings: the branches of an `if`, the arms of a
@@ -117,35 +123,31 @@ func (c *Checker) joinBranches(span syntax.Span, name string, a, b types.Type, s
 	return c.u.Resolve(shapeA)
 }
 
-var errNoFlow = errors.New("no flow")
-
-// flowByEdges is the subtype relation by edges: the shapes unify with their slots left
-// out, and each pair of positions adds the edge of its variance (section 3.2). An edge
-// between two constants that does not hold refuses the flow at once, since no choice of
-// the solver changes it (section 3.3); it binds and stores nothing then, so the caller's
-// remaining rules run on the types as they were. An edge that holds a qualifier variable
-// is the solver's, decided at the end of the declaration.
-func (c *Checker) flowByEdges(span syntax.Span, name string, expected, actual types.Type, value syntax.Expr) bool {
-	return c.u.Transact(func() error {
-		if c.u.UnifyShapes(expected, actual) != nil {
-			return errNoFlow
-		}
-		mark := c.u.QualifierEdges()
-		c.u.Flow(actual, expected, c.newFlowSite(span, name, value, actual, expected))
-		if c.u.ConstantEdgeSince(mark) {
-			return errNoFlow
-		}
-		return nil
-	}) == nil
-}
-
-// qualifierGuard is the solver's guard callback: it asks the decider whether refinement r
-// holds of the value at a site, under the facts known there (section 3.3).
-func (c *Checker) qualifierGuard(site any, r types.Qualifier) bool {
-	s, ok := site.(*flowSite)
-	if !ok || s.value == nil {
+// holds is the one rule by which a refinement r holds of a value whose type lacks it, as
+// the value moves along edge (section 3.3). Across the top edge of a flow, the decider
+// proves r of the value expression under the facts known at the site. Across any edge of
+// a returned value's flow into an assumed binding's declared type, an inline refinement
+// the declaration states is taken as stated, unless the value carries an inline of its
+// own (design.md#assume). The constant edges of a flow and the solver's edges both ask
+// here.
+func (c *Checker) holds(edge types.QEdge, r types.Qualifier) bool {
+	s, ok := edge.Site.(*flowSite)
+	if !ok {
 		return false
 	}
+	if edge.Guardable && s.value != nil && c.provedAt(s, r) {
+		return true
+	}
+	inline, isInline := r.(types.Where)
+	if !isInline || slices.ContainsFunc(edge.Lo.Members, func(m types.Qualifier) bool { _, w := m.(types.Where); return w }) {
+		return false
+	}
+	return c.takeAsStated(s.stated, edge.At, inline)
+}
+
+// provedAt asks the decider whether refinement r holds of the site's value, under the
+// facts known at the site.
+func (c *Checker) provedAt(s *flowSite, r types.Qualifier) bool {
 	known, branch, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
 	c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = s.facts.known, s.facts.branch, s.facts.bounds, s.facts.binding
 	defer func() { c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding }()
@@ -158,22 +160,44 @@ func (c *Checker) qualifierGuard(site any, r types.Qualifier) bool {
 	return false
 }
 
-// solveQualifiers chooses the set of every qualifier variable the declaration just
-// inferred, and reports the first demand no guard meets with the path that reaches it.
-// Every shown type is ground from here on (section 3.7).
+// decideConstantEdges decides each edge between two constants made since the last call,
+// at its own site (section 3.3): it holds when every refinement its upper end has and its
+// lower end lacks holds across it. It reports each edge that does not, and says whether
+// every edge of site held. An edge of an earlier site arrives here when a pending flow
+// expanded since.
+func (c *Checker) decideConstantEdges(site *flowSite) bool {
+	held := true
+	for _, edge := range c.u.ConstantEdges() {
+		for _, r := range edge.Demands() {
+			if !c.holds(edge, r) {
+				c.reportRefusal(&types.QRefusal{Refinement: r, Source: edge.Lo, Path: []types.QEdge{edge}})
+				held = held && edge.Site != site
+				break
+			}
+		}
+	}
+	return held
+}
+
+// solveQualifiers decides the constant edges still waiting, then chooses the set of every
+// qualifier variable the declaration just inferred, and reports the first demand no
+// guard meets with the path that reaches it. Every shown type is ground from here on
+// (section 3.7).
 func (c *Checker) solveQualifiers() {
+	c.decideConstantEdges(nil)
 	if !c.u.LiveQualifiers() {
 		return
 	}
-	solution, refusal := c.u.SolveQualifiers(c.qualifierGuard)
+	solution, refusal := c.u.SolveQualifiers(c.holds)
 	if refusal != nil {
 		c.reportRefusal(refusal)
 	}
 	c.u.InstallSolution(solution)
 }
 
-// reportRefusal prints a refused demand: the message of the flow that made it, then the
-// path of edges from the value that lacks the refinement to the demand (section 3.7).
+// reportRefusal prints a refused demand: the message of the flow that made it, then, when
+// the demand was reached through more than one edge, the path of edges from the value
+// that lacks the refinement to the demand (section 3.7).
 func (c *Checker) reportRefusal(refusal *types.QRefusal) {
 	demand, ok := refusal.Path[len(refusal.Path)-1].Site.(*flowSite)
 	if !ok {
@@ -181,7 +205,15 @@ func (c *Checker) reportRefusal(refusal *types.QRefusal) {
 	}
 	// The demand sits at the top of its flow when its edge is guardable: an edge below the
 	// top never is (types.QEdge).
-	top := refusal.Path[len(refusal.Path)-1].Guardable
+	last := refusal.Path[len(refusal.Path)-1]
+	top := last.Guardable
+	if !top && len(refusal.Path) == 1 {
+		// A part of the value lacks the refinement in its own type, and no proof can reach a
+		// part: the two types do not fit, so it is a mismatch at that part, which a caller
+		// can put in its own sentence (rewriteMismatch).
+		c.reportPartMismatch(demand, last.At, refusal.Refinement)
+		return
+	}
 	var message string
 	switch r := refusal.Refinement.(type) {
 	case types.Named:
@@ -193,13 +225,30 @@ func (c *Checker) reportRefusal(refusal *types.QRefusal) {
 	default:
 		message = "this value must imply " + types.Print(c.u.Resolve(demand.expected))
 	}
-	steps := []string{c.describeEnd(refusal.Source)}
-	for _, edge := range refusal.Path {
-		if s, ok := edge.Site.(*flowSite); ok {
-			steps = append(steps, fmt.Sprintf("%s at %d:%d", s.role, s.span.Start.Line, s.span.Start.Column))
+	if len(refusal.Path) > 1 {
+		steps := []string{c.describeEnd(refusal.Source)}
+		for _, edge := range refusal.Path {
+			if s, ok := edge.Site.(*flowSite); ok {
+				steps = append(steps, fmt.Sprintf("%s at %d:%d", s.role, s.span.Start.Line, s.span.Start.Column))
+			}
 		}
+		message += " The path: " + strings.Join(steps, " → ") + "."
 	}
-	c.report(demand.span, demand.role, message+" The path: "+strings.Join(steps, " → ")+".", nil, nil)
+	c.report(demand.span, demand.role, message, nil, nil)
+}
+
+// reportPartMismatch reports a flow refused at a part of its value, at the positions at,
+// for refinement r, as the unifier reports two types that do not fit.
+func (c *Checker) reportPartMismatch(site *flowSite, at []string, r types.Qualifier) {
+	var reason string
+	switch r := r.(type) {
+	case types.Named:
+		reason = r.Name + " needs " + c.predicateText(r.Name) + ", and a value without it reaches this part"
+	case types.Where:
+		reason = "a value that does not imply " + types.PredicateString(r.Predicate, nil) + " reaches this part"
+	}
+	err := &types.MismatchError{Left: c.u.Resolve(site.expected), Right: c.u.Resolve(site.actual), Path: at, Reason: reason}
+	c.reportUnify(site.span, site.role, err.Error(), site.expected, site.actual, err)
 }
 
 // describeEnd names the constants a path starts from.

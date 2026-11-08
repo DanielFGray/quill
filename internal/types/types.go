@@ -595,8 +595,8 @@ type Qualifier interface {
 
 // Named is a refinement the checker names, `type Port = int where p -> p >= 0`
 // (design.md#refined-types-are-nominal). A value of it is its base at run time, and its
-// identity is its module and name: unifying `Port` with `int` fails, and a refinement
-// inside a type argument is invariant. The module is the declaring one, so
+// identity is its module and name: unifying `Port` with `int` fails, and inside a type
+// argument it follows the argument's declared variance. The module is the declaring one, so
 // `implement Ord<Port>` keys and resolves like any nominal type.
 type Named struct {
 	Name   string
@@ -912,7 +912,7 @@ func equal(a, b Type, seen map[pairKey]bool) bool {
 			return false
 		}
 		for i, member := range a.members {
-			if !equalQualifier(member, o.members[i]) {
+			if !SameQualifier(member, o.members[i]) {
 				return false
 			}
 		}
@@ -1250,10 +1250,10 @@ func CaseLabel(t Type) (string, bool) {
 	return "", false
 }
 
-// equalQualifier reports whether two slot members are the same refinement: one module and
+// SameQualifier reports whether two slot members are the same refinement: one module and
 // name (design.md#refined-types-are-nominal), or one predicate under alpha-renaming of the
 // binder.
-func equalQualifier(a, b Qualifier) bool {
+func SameQualifier(a, b Qualifier) bool {
 	switch a := a.(type) {
 	case Named:
 		b, ok := b.(Named)

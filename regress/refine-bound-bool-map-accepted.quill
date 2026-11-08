@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: refine-bound-bool-map-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference sections 8 and 9. Map's value parameter is invariant, and m's value type is an unknown: v, a bool bound from ok(true) with its inline refinement, flows into it, and accept reads it as plain bool. The solver gives the unknown the plain bool both uses agree on, so m is a Map<int, bool> and v widens where it is set. Before, the unknown took v's refinement at its first use and the call was refused.
+
+import "quill/prelude"
+
+accept : Map<int, bool> -> Effect<{}, never, unit>
+accept = m -> ok(())
+
+main = do {
+  v <- ok(true),
+  {
+    let m = Map.new(());
+    Map.set(m, 0, v);
+    accept(m)
+  }
+}

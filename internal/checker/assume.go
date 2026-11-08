@@ -32,10 +32,10 @@ type Obligation struct {
 type assumption struct {
 	name string
 	body syntax.Expr
-	// declared holds the printed inline refinements of the declared type. Only these are
-	// taken as stated, so a refinement a call inside the body demands of its argument still
-	// has to be proved.
-	declared []string
+	// declared holds the inline refinements of the declared type. Only these are taken as
+	// stated, so a refinement a call inside the body demands of its argument still has to
+	// be proved.
+	declared []types.Where
 	found    map[string]bool
 	// returned holds the expressions whose value the body returns: the body, a returned
 	// lambda's body, and the argument of a returned `ok`. Only a comparison made there may take a
@@ -59,16 +59,14 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 		return
 	}
 	a := &assumption{name: name, body: body, found: map[string]bool{}, returned: returnedValues(body)}
-	types.MapInlines(declared, func(inline types.Where, inlineBase types.Type, _ []string) types.Where {
-		a.declared = append(a.declared, types.Print(types.Qualify(inlineBase, inline)))
+	types.MapInlines(declared, func(inline types.Where, _ types.Type, _ []string) types.Where {
+		a.declared = append(a.declared, inline)
 		return inline
 	})
 	c.assumption = a
 	defer func() { c.assumption = nil }()
 	reported := len(c.diagnostics)
-	c.u.AssumingGaps(func(at []string, expected types.Where, below types.Type, _ types.Type) bool {
-		return c.takeAsStated(at, expected, below)
-	}, check)
+	check()
 	// A body that failed its check may have stopped before it reached the obligations.
 	if len(a.found) == 0 && len(c.diagnostics) == reported {
 		c.report(span, name, "assume "+name+" is unnecessary: the checker proves every result fact its type states", nil, nil)
@@ -424,17 +422,31 @@ func (p *Program) Assumptions() int {
 	return len(declared) + expressions
 }
 
-// takeAsStated is the assumption's answer to a declared refinement that a returned value
-// does not carry: it lists the fact as an obligation of the member the value leads to and
-// takes it as stated. It answers false outside a comparison of a returned value, and for a
-// refinement the declared type does not state, which the body must prove. at is the record
-// labels below the compared value.
-func (c *Checker) takeAsStated(at []string, expected types.Where, expectedBase types.Type) bool {
-	a := c.assumption
-	if a == nil || a.comparing == 0 || !slices.Contains(a.declared, types.Print(types.Qualify(expectedBase, expected))) {
+// statedAt is a comparison of an assumed binding's returned value with its declared type,
+// as a flow site keeps it: the assumption, the value compared, and the record members
+// that lead to it.
+type statedAt struct {
+	assumption *assumption
+	compared   syntax.Expr
+	members    []string
+}
+
+// takeAsStated is the assumption's answer to a declared inline refinement that a returned
+// value does not carry: it lists the fact as an obligation of the member the value leads
+// to and takes it as stated. It answers false outside a comparison of a returned value
+// (stated is nil), and for a refinement the declared type does not state, which the body
+// must prove. at is the record labels below the compared value.
+func (c *Checker) takeAsStated(stated *statedAt, at []string, expected types.Where) bool {
+	if stated == nil || !slices.ContainsFunc(stated.assumption.declared, func(w types.Where) bool { return inlineText(w) == inlineText(expected) }) {
 		return false
 	}
-	members, span := obligationMember(a.compared, at)
-	c.statedResult(a.name, append(slices.Clone(a.members), members...), span, expected.Predicate)
+	members, span := obligationMember(stated.compared, at)
+	c.statedResult(stated.assumption.name, append(slices.Clone(stated.members), members...), span, expected.Predicate)
 	return true
+}
+
+// inlineText is the key by which an inline refinement a flow demands is matched against
+// the ones the assumed declaration states: its binder and printed predicate.
+func inlineText(w types.Where) string {
+	return w.Binder + " -> " + types.PredicateString(w.Predicate, nil)
 }

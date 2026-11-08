@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-unknown-parameter-takes-demand-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-compile
+-- note: subtype-inference section 9 (the unknown branch of flowValue). An unannotated parameter used as an R0 argument makes the function take R0; the call h(3) proves 3 > -1.
+type R0 = int where n -> n > (-1)
+
+g : R0 -> int
+g = v -> v
+
+h = x -> g(x)
+
+main = ok(h(3))
