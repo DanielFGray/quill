@@ -42,11 +42,11 @@ binding. Compiler-generated pure prelude helpers may appear as local implementat
 - A local `let` lifts to `const`s of the enclosing body where evaluation order allows,
   and never out of a conditional branch (ts-423958).
 - Data matches use `switch` on `_tag`, the direct exhaustive JS form.
-- A single-tag match on an Effect value uses `CatchTag`. A match with multiple error
-  constructors uses one `Catch`: its handler receives the error value once, switches on
-  `_tag`, and returns a re-failure unchanged if the source match is partial. This avoids a
-  second handler catching an error raised from the first handler. The match in
-  `emit-constructor-field-collision.js` is exhaustive, so it needs no default branch.
+- A match on an Effect value is one handler. A match that ends in a catch-all is a
+  `Catch`; any other is a `CatchTag` that lists every tag its arms name, so the runtime
+  raises any other failure again untouched and the handler's last arm needs no tag test.
+  The handler receives the error value once and tests `_tag` arm by arm. One handler keeps
+  an error raised by one arm from reaching a sibling arm.
 - Service methods are read at qualified call sites. `Service(label)` yields the
   capability, and each method call supplies its full parameter list. `run` wraps
   declared host methods in the same convention and lifts their plain results through
@@ -115,7 +115,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `Fail` | `runtime/js/index.js` | `(error) => Effect` | Exists today |
 | `FlatMap` | `runtime/js/index.js` | `(effect, continuation) => Effect` | Exists today |
 | `Catch` | `runtime/js/index.js` | `(effect, handler) => Effect`; handler receives the typed error value | Exists today |
-| `CatchTag` | `runtime/js/index.js` | `(effect, tag, handler) => Effect` | Exists; reads the error's string `_tag` |
+| `CatchTag` | `runtime/js/index.js` | `(effect, tags, handler) => Effect`; handler receives a typed error whose `_tag` is listed | Exists; reads the error's string `_tag` |
 | `Sync` | `runtime/js/index.js` | `(thunkReturningResult) => Effect` | Exists today |
 | `Ok` | `runtime/js/index.js` | `(value) => Result` | Exists today |
 | `Service` | `runtime/js/index.js` | `(label) => Effect<capability>` | Exists today |
@@ -131,7 +131,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `MakeRunner` | `runtime/js/index.js` | `() => Effect<Runner>` | design.md#effect-callbacks; the core member `makeRunner`, read off the running fiber; `RunWith`, `RunExitWith` and `ForkWith` take the runner |
 
 The current runtime's `Catch` passes the typed error value to the handler, not a Cause; the
-multi-tag switch uses that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`
+arm-by-arm tag tests use that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`
 data. `list` and `option` take definition arity and read flat values. `Map` and `Ref`
 members are the runtime functions themselves (`MapNew`, `MapGet`, `RefGet`, ...), reached
 directly: an alias would shadow the JavaScript `Map` the run boundary uses.

@@ -154,26 +154,9 @@ function FlatMap(self, f) {
 // handler may change the error channel: the error type of a computation is the
 // type of the errors that can still reach its caller, and catching one only ever
 // removes errors. A defect is a bug and an interruption is a cancellation, and
-// neither belongs to the program to handle.
+// neither belongs to the program to handle. Every typed failure is the handler's,
+// so an observer hears each one caught, under the failure's own tag.
 function Catch(self, handle) {
-  return fromProgram(
-    bind(
-      self.program,
-      (value) => valueProgram(value),
-      (cause) => {
-        const [error, isFailure] = cause.typed();
-        return isFailure ? handle(error).program : failureProgram(cause);
-      },
-    ),
-  );
-}
-
-// CatchTag handles one tag of a multi-tag error union and leaves the other tags
-// alone. The tag names the case and the handler takes the error of that case,
-// which is how the compiler narrows the union at the call site. A failure whose
-// error carries no tag, or a different tag, is raised again untouched, so a
-// catchTag never loses a failure the program has not handled.
-function CatchTag(self, tag, handle) {
   const watch = watching();
   return fromProgram(
     bind(
@@ -184,30 +167,56 @@ function CatchTag(self, tag, handle) {
         if (!isFailure) {
           return failureProgram(cause);
         }
-        // A value without a string _tag is not a tagged error, and Go reads that as a
-        // failed type assertion. Nothing in JavaScript fails: reading a property off
-        // null throws, so the same test is written out.
-        const hasTag = error !== null && error !== undefined && typeof error._tag === 'string';
-        if (!hasTag || error._tag !== tag) {
-          if (watch !== null) {
-            emit(watch, { kind: 'passed', tag: hasTag ? error._tag : '', handles: tag });
-          }
-          return failureProgram(cause);
-        }
         if (watch !== null) {
-          emit(watch, { kind: 'caught', tag, handles: tag });
+          emit(watch, { kind: 'caught', tag: tagOf(error) ?? '' });
         }
-        // Go then asserts the value is the case the tag names, and a value that
-        // disagrees becomes a defect, because the compiler knows the tag and the
-        // type cannot part ways. A tag is a string a value reports about itself
-        // here, so nothing ties it to a shape: a value that lies about its tag
-        // reaches the handler. Forcing agreement would need a table of tags to
-        // classes that the Go spec gets from its type system, and that table would
-        // be a second way of knowing a type, so the difference is left standing.
         return handle(error).program;
       },
     ),
   );
+}
+
+// CatchTag handles the tags of a multi-tag error union that tags lists, and leaves
+// the other tags alone. The handler takes the error of any listed case and tells
+// them apart by tag, which is how the compiler lowers a whole match to one handler.
+// A failure whose error carries no tag, or a tag not listed, is raised again
+// untouched, cause and all, so a catchTag never loses a failure the program has not
+// handled and an observer hears it raised once.
+function CatchTag(self, tags, handle) {
+  const watch = watching();
+  return fromProgram(
+    bind(
+      self.program,
+      (value) => valueProgram(value),
+      (cause) => {
+        const [error, isFailure] = cause.typed();
+        if (!isFailure) {
+          return failureProgram(cause);
+        }
+        const tag = tagOf(error);
+        if (tag === null || !tags.includes(tag)) {
+          if (watch !== null) {
+            emit(watch, { kind: 'passed', tag: tag ?? '', handles: tags });
+          }
+          return failureProgram(cause);
+        }
+        if (watch !== null) {
+          emit(watch, { kind: 'caught', tag });
+        }
+        // A tag is a string a value reports about itself, so nothing ties it to a
+        // shape: a value that lies about its tag reaches the handler. Forcing
+        // agreement would need a table of tags to classes, a second way of knowing
+        // a type, so the handler trusts the tag as the compiler does.
+        return handle(error).program;
+      },
+    ),
+  );
+}
+
+// tagOf is an error's string _tag, or null for a value that carries none. Reading
+// a property off null throws, so the test is written out.
+function tagOf(error) {
+  return error !== null && error !== undefined && typeof error._tag === 'string' ? error._tag : null;
 }
 
 // Sync lifts a plain function into an Effect. The function runs when a fiber

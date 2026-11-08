@@ -74,8 +74,8 @@ const failThrough = (runtime, n, misses) => {  if (runtime === E.Effect) {
   let effect = runtime.Succeed(0);
   for (let i = 0; i < n; i++) {
     let failed = runtime.Fail(qError);
-    for (let k = 0; k < misses; k++) failed = runtime.CatchTag(failed, `Miss${k}`, () => runtime.Succeed(0));
-    effect = runtime.FlatMap(effect, (count) => runtime.CatchTag(failed, "BenchError", () => runtime.Succeed(count + 1)));
+    for (let k = 0; k < misses; k++) failed = runtime.CatchTag(failed, [`Miss${k}`], () => runtime.Succeed(0));
+    effect = runtime.FlatMap(effect, (count) => runtime.CatchTag(failed, ["BenchError"], () => runtime.Succeed(count + 1)));
   }
   return effect;
 };

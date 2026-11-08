@@ -57,25 +57,36 @@ const mapTraceEvent = (
   const line = source.split("\n")[original.line - 1] ?? "";
   const offset = indexToByte(source, lineStart + Math.min(original.column, line.length));
   const path = findPath(file.checked, offset);
-  const node =
-    event._tag === "caught" || event._tag === "passed"
-      ? [...path].reverse().find((candidate) => candidate.kind === "arm")
-      : event._tag === "raised"
-        ? ([...path].reverse().find((candidate) => candidate.kind === "call") ?? path.at(-1))
-        : ([...path].reverse().find((candidate) => candidate.kind === "foreign") ?? path.at(-1));
-  if (node === undefined) return { event };
 
+  // An Effect match compiles to one handler, which reports at the match. A catch is
+  // placed on the arm whose pattern names the failure's tag, and on the whole match
+  // when no arm names it (a catch-all or an or-pattern took it); a pass is placed on
+  // the match it went through.
   if (event._tag === "caught" || event._tag === "passed") {
     const match = [...path].reverse().find((candidate) => candidate.kind === "match");
-    const scrutinee = match?.children?.find((child) => child.role === "scrutinee");
+    if (match === undefined) return { event };
+    const scrutinee = match.children?.find((child) => child.role === "scrutinee");
+    const arm =
+      event._tag === "caught"
+        ? match.children?.find(
+            (child) =>
+              child.kind === "arm" &&
+              child.children?.some((part) => part.kind === "pattern" && part.text === event.tag),
+          )
+        : undefined;
     return {
       event,
       file: file.name,
-      span: node.span,
+      span: (arm ?? match).span,
       before: scrutinee?.effect?.e.tags,
-      after: match?.effect?.e.tags,
+      after: match.effect?.e.tags,
     };
   }
+  const node =
+    event._tag === "raised"
+      ? ([...path].reverse().find((candidate) => candidate.kind === "call") ?? path.at(-1))
+      : ([...path].reverse().find((candidate) => candidate.kind === "foreign") ?? path.at(-1));
+  if (node === undefined) return { event };
   const errors = node.effect?.e.tags;
   return {
     event,

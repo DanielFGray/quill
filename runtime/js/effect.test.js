@@ -102,11 +102,11 @@ test('a catch handles a typed failure and leaves a defect alone', async () => {
 // Go runtime would make that a defect. The conformance report says so, and the
 // corpus carries the cases where the tags tell the truth on both sides.
 test('a catchTag handles one tag of a union and leaves the others', async () => {
-  const handled = await Run(CatchTag(Fail(notFound('quill')), 'NotFound', (missing) => Succeed(`no ${missing.key}`)));
+  const handled = await Run(CatchTag(Fail(notFound('quill')), ['NotFound'], (missing) => Succeed(`no ${missing.key}`)));
   assert.equal(value(assert, handled), 'no quill');
 
   let called = false;
-  const c = cause(assert, await Run(CatchTag(Fail(invalid('empty')), 'NotFound', () => {
+  const c = cause(assert, await Run(CatchTag(Fail(invalid('empty')), ['NotFound'], () => {
     called = true;
     return Succeed(null);
   })));
@@ -121,7 +121,7 @@ test('a catchTag handles one tag of a union and leaves the others', async () => 
 // value with no string _tag in JavaScript is the same answer written out.
 test('a catchTag leaves a failure whose error carries no tag alone', async () => {
   let called = false;
-  const c = cause(assert, await Run(CatchTag(Fail('a bare string'), 'NotFound', () => {
+  const c = cause(assert, await Run(CatchTag(Fail('a bare string'), ['NotFound'], () => {
     called = true;
     return Succeed(null);
   })));
@@ -134,7 +134,7 @@ test('a catchTag leaves a failure whose error carries no tag alone', async () =>
 test('a catchTag leaves a defect and an interruption alone', async () => {
   for (const ending of [Die('a bug'), Interrupt()]) {
     let called = false;
-    const exit = await Run(CatchTag(ending, 'NotFound', () => {
+    const exit = await Run(CatchTag(ending, ['NotFound'], () => {
       called = true;
       return Succeed(null);
     }));

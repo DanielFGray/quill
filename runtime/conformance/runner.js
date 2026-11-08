@@ -263,7 +263,7 @@ function build(ctx, node, arg) {
     case 'catch':
       return rt.Catch(build(ctx, node.of, arg), (caught) => withRestore(ctx, restore, () => continuation(ctx, node.then, caught)));
     case 'catchTag':
-      return rt.CatchTag(build(ctx, node.of, arg), node.on, (caught) => withRestore(ctx, restore, () => continuation(ctx, node.then, caught)));
+      return rt.CatchTag(build(ctx, node.of, arg), node.tags, (caught) => withRestore(ctx, restore, () => continuation(ctx, node.then, caught)));
     case 'bracket':
       return rt.AcquireUseRelease(
         build(ctx, node.acquire, arg),

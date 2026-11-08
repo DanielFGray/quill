@@ -80,7 +80,7 @@
       "why": "The selected tag recovers only after the failed builder's resource has closed.",
       "source": { "suite": "effect-layer", "relationship": "translation", "tests": ["catchTag - uses an alternative layer"] },
       "program": { "tag": "scoped", "of": {
-        "tag": "catchTag", "on": "Invalid",
+        "tag": "catchTag", "tags": ["Invalid"],
         "of": { "tag": "scoped", "of": {
           "tag": "flatMap",
           "of": { "tag": "acquireRelease",
@@ -898,7 +898,7 @@
             "key": "quill"
           }
         },
-        "on": "NotFound",
+        "tags": ["NotFound"],
         "then": {
           "note": "handled",
           "return": {
@@ -934,7 +934,7 @@
             "why": "empty"
           }
         },
-        "on": "NotFound",
+        "tags": ["NotFound"],
         "then": {
           "note": "handled",
           "return": {
@@ -957,7 +957,7 @@
       "why": "The registered resource closes once, the typed failure retains its payload, and a nonmatching handler acquires no fallback resource.",
       "source": { "suite": "effect-layer", "relationship": "control", "tests": ["catchTag - uses an alternative layer"], "variant": "nonmatching tag control" },
       "program": {
-        "tag": "catchTag", "on": "NotFound",
+        "tag": "catchTag", "tags": ["NotFound"],
         "of": { "tag": "scoped", "of": {
           "tag": "flatMap",
           "of": { "tag": "acquireRelease",
@@ -1924,7 +1924,7 @@
               "key": "quill"
             }
           },
-          "on": "Invalid",
+          "tags": ["Invalid"],
           "then": {
             "return": {
               "tag": "succeed",
@@ -1932,7 +1932,7 @@
             }
           }
         },
-        "on": "NotFound",
+        "tags": ["NotFound"],
         "then": {
           "return": {
             "tag": "succeed",
@@ -1954,11 +1954,88 @@
           {
             "kind": "passed",
             "tag": "NotFound",
-            "handles": "Invalid"
+            "handles": ["Invalid"]
           },
           {
             "kind": "caught",
             "tag": "NotFound"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observed: a catchTag of two tags handles the second and reports it caught",
+      "why": "A compiled match is one catchTag that lists every arm's tag. A port that tested only the first tag, or reported a pass for a listed tag, settles it here.",
+      "observed": true,
+      "program": {
+        "tag": "catchTag",
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "NotFound",
+            "key": "quill"
+          }
+        },
+        "tags": ["Invalid", "NotFound"],
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "recovered"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "recovered",
+        "events": [
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "NotFound",
+              "key": "quill"
+            }
+          },
+          {
+            "kind": "caught",
+            "tag": "NotFound"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observed: a catch reports every typed failure it handles as caught, under the failure's tag",
+      "why": "A catch takes every typed failure, so each one it handles is a catch the host hears about. A port that reported nothing for a catch, or reported a pass, settles it here.",
+      "observed": true,
+      "program": {
+        "tag": "catch",
+        "of": {
+          "tag": "fail",
+          "error": {
+            "tag": "Invalid",
+            "why": "empty"
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "succeed",
+            "value": "recovered"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "recovered",
+        "events": [
+          {
+            "kind": "raised",
+            "value": {
+              "tag": "Invalid",
+              "why": "empty"
+            }
+          },
+          {
+            "kind": "caught",
+            "tag": "Invalid"
           }
         ]
       }
@@ -1978,7 +2055,7 @@
               "why": "empty"
             }
           },
-          "on": "NotFound",
+          "tags": ["NotFound"],
           "then": {
             "return": {
               "tag": "succeed",
@@ -1986,7 +2063,7 @@
             }
           }
         },
-        "on": "Timeout",
+        "tags": ["Timeout"],
         "then": {
           "return": {
             "tag": "succeed",
@@ -2011,12 +2088,12 @@
           {
             "kind": "passed",
             "tag": "Invalid",
-            "handles": "NotFound"
+            "handles": ["NotFound"]
           },
           {
             "kind": "passed",
             "tag": "Invalid",
-            "handles": "Timeout"
+            "handles": ["Timeout"]
           }
         ]
       }
@@ -2031,7 +2108,7 @@
           "tag": "die",
           "defect": "a bug"
         },
-        "on": "NotFound",
+        "tags": ["NotFound"],
         "then": {
           "return": {
             "tag": "succeed",
@@ -2122,7 +2199,7 @@
             }
           }
         },
-        "on": "NotFound",
+        "tags": ["NotFound"],
         "then": {
           "return": {
             "tag": "succeed",
@@ -5684,7 +5761,7 @@
             "message": "offline"
           }
         },
-        "on": "JsError",
+        "tags": ["JsError"],
         "then": {
           "note": "handled",
           "return": {

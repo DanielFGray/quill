@@ -1,24 +1,23 @@
 // An observer is how a host watches what a program does with its failures and its
-// services, without the program knowing. This is the port of internal/runtime's
-// observe.go, which is the specification and carries the full account. It reports
-// four events, and every one of them is something the program said, never
-// something the interpreter did to get there:
+// services, without the program knowing. It reports four events, and every one of
+// them is something the program said, never something the interpreter did to get
+// there:
 //
 //   raised  a fail or die node ran. value is the typed error or the defect, and
 //           defect says which.
-//   caught  a catchTag handled a typed failure. tag is the tag it handled.
+//   caught  a catch or a catchTag handled a typed failure. tag is the failure's own
+//           tag, empty when it carries none.
 //   passed  a catchTag saw a typed failure and let it through. tag is the failure's
-//           own tag, null when the failure carries none, and handles is the tag the
-//           catchTag was waiting for.
+//           own tag, empty when it carries none, and handles lists the tags the
+//           catchTag takes.
 //   lookup  a service node ran. label is the key it reads.
 //
 // The observer is installed before the program is built, because the constructors
-// read it. Fail, Die, CatchTag and Service take the observer and a site into the
-// node they build, and a node built with none installed holds neither and reports
-// nothing, whatever is installed when it runs.
+// read it. Fail, Die, Catch, CatchTag and Service take the observer and a site into
+// the node they build, and a node built with none installed holds neither and
+// reports nothing, whatever is installed when it runs.
 //
-// The one difference from the spec is the default site. Go's site is whatever the
-// host's site function returns and nil without one. A JavaScript host most wants the
+// The default site is where the node was built. A JavaScript host most wants the
 // place in its code the node was built, and an Error's stack is how a program asks
 // for that, so with no site function the site is that stack, kept as the raw string.
 // It is captured only here, only while an observer is installed, which is what keeps

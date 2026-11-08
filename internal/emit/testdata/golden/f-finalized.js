@@ -1,11 +1,11 @@
 import { gen as $gen } from "../../../../runtime/js/emitter.js";
-import { Catch as $Catch, Fail as $Fail, FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { CatchTag as $CatchTag, Fail as $Fail, FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const parse = (text) => text === "" ? $Fail({ _tag: "ParseError", message: "empty input", line: 1 }) : text === "missing" ? $Fail({ _tag: "NoSuchFile", path: "in.txt" }) : $Succeed({ number: 1, text: text });
 
 export const main = $gen(function* () {
   const raw = yield* $FlatMap($Service("file"), ($cap) => $Succeed($cap.readFile("in.txt")));
-  const line = yield* $Catch(parse(raw), ($err) => { if ($err._tag === "ParseError") { const m = $err.message; return $Succeed({ number: 0, text: m }); } if ($err._tag === "NoSuchFile") { const p = $err.path; return $Succeed({ number: 0, text: p }); } return $Fail($err); });
+  const line = yield* $CatchTag(parse(raw), ["ParseError", "NoSuchFile"], ($err) => { if ($err._tag === "ParseError") { const m = $err.message; return $Succeed({ number: 0, text: m }); } { const p = $err.path; return $Succeed({ number: 0, text: p }); } });
   return $FlatMap($Service("out"), ($cap) => $Succeed($cap.printLine(line.text)));
 });
 

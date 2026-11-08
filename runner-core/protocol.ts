@@ -93,7 +93,7 @@ export const TraceEvent = Schema.Union([
   Schema.TaggedStruct("caught", { tag: Schema.String, site: Schema.optionalKey(Site) }),
   Schema.TaggedStruct("passed", {
     tag: Schema.String,
-    handles: Schema.String,
+    handles: Schema.Array(Schema.String),
     site: Schema.optionalKey(Site),
   }),
   Schema.TaggedStruct("lookup", { label: Schema.String, site: Schema.optionalKey(Site) }),

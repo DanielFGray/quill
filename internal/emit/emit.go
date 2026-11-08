@@ -3311,25 +3311,49 @@ func (e *emitter) irrefutableStmts(n *checker.Match, loop *tailContext) ([]strin
 	return append(out, inner...), converted
 }
 
-// effectMatch lowers an Effect match to one Catch over the scrutinee. The handler
-// tests the failure's tag against each arm in source order and returns the first
-// matching arm's body as its result. An arm body runs outside the Catch, so a
-// failure an arm raises leaves the match instead of reaching a sibling arm.
+// effectMatch lowers an Effect match to one handler over the scrutinee. A match
+// that ends in a catch-all takes every typed failure, so it is a Catch. Any other
+// match is a CatchTag that lists every tag its arms name: the runtime raises any
+// other failure again untouched, and the handler's last arm needs no tag test. The
+// handler tests the failure's tag against each arm in source order. An arm body
+// runs outside the handler, so a failure an arm raises leaves the match instead of
+// reaching a sibling arm.
 func (e *emitter) effectMatch(n *checker.Match) string {
 	scrutinee := e.eff(n.Value)
 	var handler strings.Builder
+	last := len(n.Arms) - 1
+	for i, arm := range n.Arms {
+		handler.WriteString(e.effectArm(arm, i == last) + " ")
+	}
+	if endsWithCatchAll(n.Arms) {
+		return e.marked(e.use("Catch"), n) + "(" + scrutinee + ", ($err) => { " + handler.String() + "})"
+	}
+	var tags []string
 	for _, arm := range n.Arms {
-		handler.WriteString(e.effectArm(arm) + " ")
+		for _, name := range armTags(arm.Pattern) {
+			tags = append(tags, strconv.Quote(name))
+		}
 	}
-	if !endsWithCatchAll(n.Arms) {
-		handler.WriteString("return " + e.marked(e.use("Fail"), n) + "($err);")
+	return e.marked(e.use("CatchTag"), n) + "(" + scrutinee + ", [" + strings.Join(tags, ", ") + "], ($err) => { " + handler.String() + "})"
+}
+
+// armTags names the tags a tag arm or an or-pattern takes, in source order.
+func armTags(pattern syntax.Pattern) []string {
+	if pattern.Kind == syntax.OrPattern {
+		names := make([]string, len(pattern.Alternatives))
+		for i, alternative := range pattern.Alternatives {
+			names[i] = alternative.Name
+		}
+		return names
 	}
-	return e.marked(e.use("Catch"), n) + "(" + scrutinee + ", ($err) => { " + handler.String() + " })"
+	return []string{pattern.Name}
 }
 
 // effectArm writes one arm as a block of the handler. A tag arm and an or-pattern
 // test the failure's tag first; a catch-all arm has no test, so it ends the handler.
-func (e *emitter) effectArm(arm checker.Arm) string {
+// The last arm reaches only failures no earlier arm took, and its handler receives
+// only tags the match lists, so it needs no test either.
+func (e *emitter) effectArm(arm checker.Arm, last bool) string {
 	pattern := arm.Pattern
 	var test, binds string
 	switch pattern.Kind {
@@ -3350,7 +3374,7 @@ func (e *emitter) effectArm(arm checker.Arm) string {
 	e.withLocals(pattern.BoundNames(), func() {
 		block = "{ " + binds + "return " + e.eff(arm.Body) + "; }"
 	})
-	if test == "" {
+	if test == "" || last {
 		return block
 	}
 	return "if (" + test + ") " + block

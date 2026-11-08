@@ -232,7 +232,7 @@ const traceTitle = (event: TraceEvent): string => {
     case "caught":
       return `Caught ${event.tag}`;
     case "passed":
-      return `Passed ${event.tag} through handler for ${event.handles}`;
+      return `Passed ${event.tag} through handler for ${event.handles.join(" | ")}`;
     case "lookup":
       return `Lookup ${event.label}`;
     default: {

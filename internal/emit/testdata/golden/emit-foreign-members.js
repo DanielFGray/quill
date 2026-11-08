@@ -1,7 +1,7 @@
 import greet from "host-kit";
 import { add, find, look, newCounter, read, trim as rename } from "host-kit";
 import { fromNullable as $fromNullable, gen as $gen } from "../../../../runtime/js/emitter.js";
-import { CaptureSync as $CaptureSync, Catch as $Catch, Fail as $Fail, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
+import { CaptureSync as $CaptureSync, CatchTag as $CatchTag, Run as $Run, Succeed as $Succeed } from "../../../../runtime/js/index.js";
 
 export const sum = /* @__PURE__ */ add(2, 3);
 
@@ -30,7 +30,7 @@ export const present = (key) => {
   }
 };
 
-export const readable = (path) => $Catch($CaptureSync((_) => read(path), true), ($err) => { if ($err._tag === "JsError") { const why = $err.message; return $Succeed(why); } return $Fail($err); });
+export const readable = (path) => $CatchTag($CaptureSync((_) => read(path), true), ["JsError"], ($err) => { { const why = $err.message; return $Succeed(why); } });
 
 export const main = $gen(function* () {
   const contents = yield* readable("quill.txt");

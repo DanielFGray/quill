@@ -83,7 +83,7 @@ const eventText = (event: TimelineEvent): string => {
     case "caught":
       return `caught ${event.tag}`;
     case "passed":
-      return `passed ${event.tag} to ${event.handles}`;
+      return `passed ${event.tag} to ${event.handles.join(" | ")}`;
     case "lookup":
       return `lookup ${event.label}`;
     default: {

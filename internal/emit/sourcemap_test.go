@@ -76,11 +76,11 @@ func TestPrimitivesMapToTheirQuillNodes(t *testing.T) {
 	lines := strings.Split(source, "\n")
 	atSource := func(line, col int) string { return lines[line][col:] }
 
-	// A Fail is either the error the example raises, or the fallthrough of the
-	// match, which maps to the match because no arm took the failure.
-	want := map[string][]string{"Fail": {"err(", "match"}, "Catch": {"match"}, "Service": {"file.readFile"}}
+	// The match is one CatchTag, and a failure no arm takes leaves it with no new
+	// Fail, so the only Fail is the error the example raises.
+	want := map[string][]string{"Fail": {"err("}, "CatchTag": {"match"}, "Service": {"file.readFile"}}
 	found := map[string]int{}
-	for _, m := range regexp.MustCompile(`\$(Fail|Catch|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
+	for _, m := range regexp.MustCompile(`\$(Fail|CatchTag|Service)\(`).FindAllStringSubmatchIndex(js, -1) {
 		name := js[m[2]:m[3]]
 		pos := base + m[0]
 		line := strings.Count(module.JS[:pos], "\n")

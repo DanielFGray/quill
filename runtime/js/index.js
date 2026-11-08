@@ -12,7 +12,7 @@
 //   carries both halves of that, the type and the key, on every case that touches
 //   a service.
 //
-//   CatchTag hands the handler any value whose string `_tag` property names the tag, where
+//   CatchTag hands the handler any value whose string `_tag` property is a listed tag, where
 //   Go also asserts that the value is the case the tag names and makes a value
 //   that disagrees a defect. A tag in JavaScript is a string a value reports about
 //   itself, so nothing ties it to a shape.

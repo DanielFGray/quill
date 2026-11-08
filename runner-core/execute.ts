@@ -99,13 +99,12 @@ type RuntimeTraceEvent =
   | {
       readonly kind: "caught";
       readonly tag: string;
-      readonly handles: string;
       readonly site: string;
     }
   | {
       readonly kind: "passed";
       readonly tag: string;
-      readonly handles: string;
+      readonly handles: ReadonlyArray<string>;
       readonly site: string;
     }
   | { readonly kind: "lookup"; readonly label: string | symbol; readonly site: string };

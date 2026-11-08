@@ -23,32 +23,32 @@ const handled = () => Succeed(1);
 
 test('a failure the second catchTag handles reports raised, passed, caught', async () => {
   const { heard, exit } = await observed(() => {
-    const first = CatchTag(Fail(notFound('k')), 'Invalid', handled);
-    return CatchTag(first, 'NotFound', handled);
+    const first = CatchTag(Fail(notFound('k')), ['Invalid'], handled);
+    return CatchTag(first, ['NotFound'], handled);
   });
   assert.deepEqual(heard, [
     { kind: 'raised', value: notFound('k'), site: 1 },
-    { kind: 'passed', tag: 'NotFound', handles: 'Invalid', site: 2 },
-    { kind: 'caught', tag: 'NotFound', handles: 'NotFound', site: 3 },
+    { kind: 'passed', tag: 'NotFound', handles: ['Invalid'], site: 2 },
+    { kind: 'caught', tag: 'NotFound', site: 3 },
   ]);
   assert.equal(exit.isSuccess(), true);
 });
 
 test('a failure no catchTag handles ends the run after every passed', async () => {
   const { heard, exit } = await observed(() => {
-    const first = CatchTag(Fail(invalid('x')), 'NotFound', handled);
-    return CatchTag(first, 'Other', handled);
+    const first = CatchTag(Fail(invalid('x')), ['NotFound'], handled);
+    return CatchTag(first, ['Other'], handled);
   });
   assert.deepEqual(heard.map(({ kind, tag, handles }) => [kind, tag, handles]), [
     ['raised', undefined, undefined],
-    ['passed', 'Invalid', 'NotFound'],
-    ['passed', 'Invalid', 'Other'],
+    ['passed', 'Invalid', ['NotFound']],
+    ['passed', 'Invalid', ['Other']],
   ]);
   assert.equal(exit.isSuccess(), false);
 });
 
 test('a defect is raised and no catchTag sees it', async () => {
-  const { heard } = await observed(() => CatchTag(Die('bug'), 'NotFound', handled));
+  const { heard } = await observed(() => CatchTag(Die('bug'), ['NotFound'], handled));
   assert.deepEqual(heard, [{ kind: 'raised', value: 'bug', defect: true, site: 1 }]);
 });
 
@@ -63,7 +63,7 @@ test('unwinding through flatMaps reports nothing between raised and caught', asy
     for (let i = 0; i < 50; i++) {
       chain = FlatMap(chain, () => Succeed(0));
     }
-    return CatchTag(chain, 'NotFound', handled);
+    return CatchTag(chain, ['NotFound'], handled);
   });
   assert.deepEqual(heard.map((e) => e.kind), ['raised', 'caught']);
 });
@@ -79,7 +79,7 @@ test('with no site function the site is the raw stack of the construction', asyn
 });
 
 test('a node built with no observer reports nothing even if one is installed when it runs', async () => {
-  const program = CatchTag(Fail(notFound('k')), 'NotFound', handled);
+  const program = CatchTag(Fail(notFound('k')), ['NotFound'], handled);
   const heard = [];
   const restore = Observe({ report: (event) => heard.push(event) });
   await Run(program);

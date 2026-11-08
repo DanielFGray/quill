@@ -36,8 +36,8 @@ const qFail = (n, misses = 0) => {
   let effect = Q.Succeed(0);
   for (let i = 0; i < n; i++) {
     let failed = Q.Fail(qError);
-    for (let k = 0; k < misses; k++) failed = Q.CatchTag(failed, `Miss${k}`, () => Q.Succeed(0));
-    effect = Q.FlatMap(effect, (count) => Q.CatchTag(failed, "BenchError", () => Q.Succeed(count + 1)));
+    for (let k = 0; k < misses; k++) failed = Q.CatchTag(failed, [`Miss${k}`], () => Q.Succeed(0));
+    effect = Q.FlatMap(effect, (count) => Q.CatchTag(failed, ["BenchError"], () => Q.Succeed(count + 1)));
   }
   return effect;
 };
@@ -109,7 +109,7 @@ const qRealistic = (n) => {
   let effect = Q.Succeed(0);
   for (let i = 0; i < n; i++) {
     effect = Q.FlatMap(effect, (total) => Q.FlatMap(Q.Service("svc"), (service) =>
-      Q.FlatMap(Q.CatchTag(Q.Fail(qError), "BenchError", () => Q.Succeed(service.value)), (value) => Q.Succeed(total + value))));
+      Q.FlatMap(Q.CatchTag(Q.Fail(qError), ["BenchError"], () => Q.Succeed(service.value)), (value) => Q.Succeed(total + value))));
   }
   return effect;
 };
