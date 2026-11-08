@@ -31,12 +31,16 @@ const sources = (dir: string) => {
 
 let compiler: Layer.Layer<Compiler, CompilerError>;
 
-beforeAll(() => {
+// The module is compiled once here, under the build's timeout. Each test provides the
+// layer again and so instantiates afresh, which is cheap; compiling inside a test put
+// the cold compile of the whole compiler under the first test's five seconds.
+beforeAll(async () => {
   const { wasm, glue } = buildQuillWasm();
   runInThisContext(glue);
+  const module = await WebAssembly.compile(wasm.slice());
   compiler = layerFrom("/quill-runtime/index.js", (imports) =>
     Effect.tryPromise({
-      try: async () => WebAssembly.instantiate(await WebAssembly.compile(wasm.slice()), imports),
+      try: () => WebAssembly.instantiate(module, imports),
       catch: (cause) => new CompilerError({ stage: "load", message: String(cause) }),
     }),
   );
