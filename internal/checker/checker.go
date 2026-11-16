@@ -4469,20 +4469,21 @@ func intrinsicFor(id DeclarationID) Intrinsic {
 }
 
 // headName is the label a row case takes for its resolved type: its case label
-// (types.CaseLabel), or a bare variable's binding name. A type with neither (a
-// record or a function) is "unknown".
+// (types.CaseLabel), or a type variable's declared name (a signature's `f` in
+// `(e | f)`). A type with neither, such as a record, a function or an inference
+// variable with no written name, has the empty label, which no case label equals;
+// err gives such a value a union (design.md#value-unions), not a label.
 func headName(t types.Type) string {
 	if label, ok := types.CaseLabel(t); ok {
 		return label
 	}
-	switch t := t.(type) {
-	case types.Var:
-		if separator := strings.LastIndexByte(t.Name, '/'); separator >= 0 {
-			return t.Name[separator+1:]
+	if v, ok := t.(types.Var); ok {
+		if separator := strings.LastIndexByte(v.Name, '/'); separator >= 0 {
+			return v.Name[separator+1:]
 		}
-		return t.Name
+		return v.Name
 	}
-	return "unknown"
+	return ""
 }
 
 // caseLabel names a row case for matching from its current value type. A variable
@@ -5041,8 +5042,23 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			var failures types.Type
 			if union, isUnion := argType.(types.UnionType); isUnion {
 				failures = union.Row()
+			} else if variable, isVar := argType.(types.Var); isVar && !c.u.IsRigid(variable) {
+				// An argument of unknown type is a value of some case whose label is
+				// not known yet: make it a union over an open row with no cases, so
+				// the caller's tag lands in that row (design.md#value-unions).
+				row := c.freshRow()
+				union, _ := c.union(n.Span, "err", row)
+				c.unify(n.Span, "err", variable, union)
+				failures = row
 			} else {
-				failures = types.Case(headName(argType), argType, c.freshRow())
+				// A declared type variable is a case under its written name; a value with
+				// no run-time test (a record, a function) is refused by Distinct.
+				label := unionLabel(argType)
+				if v, isVar := argType.(types.Var); isVar {
+					label = headName(v)
+				}
+				one, _ := c.union(n.Span, "err", types.Case(label, argType, c.freshRow()))
+				failures = one.Row()
 			}
 			fn := &Name{ExprInfo: info(c.freshType()), Text: "err", Declaration: coreErr, Intrinsic: ErrIntrinsic}
 			return &Call{ExprInfo: info(types.EffectOf(types.Record(c.freshRow()), failures, c.freshType())), Function: fn, Arguments: []Expr{arg}}

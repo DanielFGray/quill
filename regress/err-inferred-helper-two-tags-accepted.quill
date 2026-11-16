@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: err-inferred-helper-two-tags-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: each call of an inferred raising helper gets its own failure row, so two tags in one block make E hold both.
+import "quill/prelude"
+error Gone {}
+error Late {}
+
+
+orFail = (option, failure) -> match option {
+  None -> err(failure),
+  Some { value: v } -> ok(v)
+}
+
+both : Effect<{}, (Gone | Late), int> = do {
+  a <- orFail(Some { value: 1 }, Gone {}),
+  b <- orFail(Some { value: 2 }, Late {}),
+  ok(a + b)
+}
+
+main = ok(0)

@@ -1363,3 +1363,11 @@ func MapPredicates(t Type, f func(pred PredicateExpr, bound []string) PredicateE
 func (u *Unifier) ExpandPreconditionFacts(expand func(p *Precondition, parameters []Type) (*Precondition, bool)) {
 	u.expandFacts = expand
 }
+
+// IsRigid reports whether v is held as a skolem: a variable its declaration's
+// signature leaves to the caller, which the body being checked cannot choose
+// (design.md#rigid-and-flexible).
+func (u *Unifier) IsRigid(v Var) bool {
+	found, ok := u.vars[v.Name]
+	return ok && found.rigid
+}

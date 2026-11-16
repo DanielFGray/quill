@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: err-inferred-helper-tag-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a helper with no signature that raises its argument infers an open failure row, so the caller's tag is the helper's E at that call (design.md#value-unions).
+import "quill/prelude"
+error Gone {}
+
+
+orFail = (option, failure) -> match option {
+  None -> err(failure),
+  Some { value: v } -> ok(v)
+}
+
+use : Effect<{}, (Gone), int> = orFail(Some { value: 1 }, Gone {})
+
+main = ok(0)

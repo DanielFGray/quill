@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: err-inferred-helper-tag-missing-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: value-unions
+-- role: must-reject
+-- diagnostic: row labels differ: expected none; found Late
+-- note: an annotation that omits a tag the helper raises is rejected, and the message names the tag.
+import "quill/prelude"
+error Gone {}
+error Late {}
+
+
+orFail = (option, failure) -> match option {
+  None -> err(failure),
+  Some { value: v } -> ok(v)
+}
+
+both : Effect<{}, (Gone), int> = do {
+  a <- orFail(Some { value: 1 }, Gone {}),
+  b <- orFail(Some { value: 2 }, Late {}),
+  ok(a + b)
+}
+
+main = ok(0)

@@ -703,11 +703,11 @@ func (u *Unifier) unifyRows(left, right Type) error {
 	// turned out to be the same variable are bound to each other here.
 	leftTail, err := u.grow(a.rest, onlyRight, b.notation)
 	if err != nil {
-		return u.mismatch(err.Error())
+		return u.growFailure(err)
 	}
 	rightTail, err := u.grow(b.rest, onlyLeft, a.notation)
 	if err != nil {
-		return u.mismatch(err.Error())
+		return u.growFailure(err)
 	}
 	return u.unify(leftTail, rightTail)
 }
@@ -738,6 +738,17 @@ func (u *Unifier) mergeEntries(a, b rowView) (onlyLeft, onlyRight []Entry, err e
 		}
 	}
 	return append(onlyLeft, a.entries[i:]...), append(onlyRight, b.entries[j:]...), nil
+}
+
+// growFailure is the unification failure for an error from grow. A mismatch
+// already names its types and, when a Distinct constraint refused the growth,
+// that constraint, so the checker can report the constraint once; any other
+// error becomes a mismatch here.
+func (u *Unifier) growFailure(err error) error {
+	if m, ok := err.(*MismatchError); ok {
+		return m
+	}
+	return u.mismatch(err.Error())
 }
 
 // grow makes a row variable stand for the given members and for whatever is left

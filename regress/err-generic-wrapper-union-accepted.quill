@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: err-generic-wrapper-union-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a generic wrapper around err passes a catch-all binder's row through (design.md#catch-all-binder).
+error A { why: string }
+error B { code: int }
+error C { n: int }
+raise = x -> err(x)
+g : Effect<{}, (A | B | C), int> -> Effect<{}, (B | C), int> = e -> match e { A { why: w } -> ok(1), rest -> raise(rest) }
+
+main = ok(0)
