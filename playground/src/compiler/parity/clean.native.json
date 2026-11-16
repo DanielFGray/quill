@@ -151,9 +151,9 @@
                     "offset": 244
                   },
                   "start": {
-                    "col": 10,
+                    "col": 9,
                     "line": 6,
-                    "offset": 218
+                    "offset": 217
                   }
                 },
                 "type": "string -\u003e string"
@@ -521,9 +521,9 @@
                     "offset": 244
                   },
                   "start": {
-                    "col": 10,
+                    "col": 9,
                     "line": 6,
-                    "offset": 218
+                    "offset": 217
                   }
                 },
                 "type": "a1 -\u003e a3"

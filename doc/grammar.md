@@ -48,6 +48,9 @@ P9   Op             ::= "->" | "*" | "/" | "+" | "-" | "++" | "==" | "!=" | "<"
 P10  Escape         ::= "\\" ( "n" | "t" | "r" | '"' | "\\" )
 ```
 
+Names are camelCase: a name holds letters and digits only. `to_rna` is refused
+with its camelCase spelling, `toRna`; a lone `_` is the wildcard.
+
 Reserved words cannot name value bindings or be rebound. `main` is the head
 of P17b `MainDecl`, not a value that an expression can reference. Lower-case
 reserved words can name fields through P19k; a field label does not bind a value.

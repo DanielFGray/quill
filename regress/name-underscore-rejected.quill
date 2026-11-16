@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: name-underscore-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: a name holds letters and digits only; write toRna, not to_rna
+-- feature: bindings
+-- role: must-reject
+-- note: names are camelCase; the lexer gives the camelCase spelling and keeps the word one name, so the parse does not cascade
+to_rna : string -> string
+to_rna = s -> s

@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: lambda-parameter-annotation-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: a lambda parameter takes no type annotation
+-- feature: function-types
+-- role: must-reject
+-- note: a lambda's parameter types come from the binding's signature (grammar.md section 3); the parser names that instead of reporting a missing )
+less = (a: string, b: string) -> a < b

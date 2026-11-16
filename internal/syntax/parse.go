@@ -2033,8 +2033,12 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 		return nil, err
 	}
 	defer p.leave()
-	if p.token().Kind == LParen {
-		if parameters, ok := p.readLambdaParams(); ok {
+	if open := p.token(); open.Kind == LParen {
+		parameters, ok, err := p.readLambdaParams()
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			body, err := p.readExpr()
 			if err != nil {
 				return nil, err
@@ -2043,7 +2047,7 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 			for i := range parameters {
 				parameterTypes[i] = parameters[i].Type
 			}
-			return &Lambda{ExprInfo: ExprInfo{Span: p.info(parameters[0].Span.Start, body.Info().Span.End).Span, Type: types.Function(parameterTypes, body.Info().Type)}, Parameters: parameters, Body: body}, nil
+			return &Lambda{ExprInfo: ExprInfo{Span: p.info(open.Span.Start, body.Info().Span.End).Span, Type: types.Function(parameterTypes, body.Info().Type)}, Parameters: parameters, Body: body}, nil
 		}
 	}
 	if p.token().Kind == LowerName && p.peek(1).Kind == Arrow && !p.stops[p.pos+1] {
@@ -2068,23 +2072,29 @@ func (p *parser) readExpr() (Expr, *Diagnostic) {
 	return p.readBinary(0)
 }
 
-func (p *parser) readLambdaParams() ([]Binding, bool) {
+// readLambdaParams reads `(a, b) ->` and reports ok; on any other shape it
+// rewinds so the caller reads a parenthesized expression. `( name :` starts no
+// expression, so it is reported as an annotated lambda parameter.
+func (p *parser) readLambdaParams() ([]Binding, bool, *Diagnostic) {
 	mark := p.pos
 	open := p.take()
 	if p.token().Kind == RParen {
 		p.pos++
 		if p.stops[p.pos] || !p.match(Arrow) {
 			p.pos = mark
-			return nil, false
+			return nil, false, nil
 		}
-		return []Binding{{Span: Span{open.Span.Start, p.previous().Span.End}, Name: "_", Type: p.fresh(), Unit: true}}, true
+		return []Binding{{Span: Span{open.Span.Start, p.previous().Span.End}, Name: "_", Type: p.fresh(), Unit: true}}, true, nil
 	}
 	var params []Binding
 	for {
 		t, err := p.expect(LowerName, "P31 Lambda")
 		if err != nil {
 			p.pos = mark
-			return nil, false
+			return nil, false, nil
+		}
+		if p.token().Kind == Colon {
+			return nil, false, p.fail("P31 Lambda", "a lambda parameter takes no type annotation; write the types in the binding's signature, as in `f : (string, int) -> bool`")
 		}
 		params = append(params, p.binding(t))
 		if p.match(Comma) {
@@ -2092,9 +2102,9 @@ func (p *parser) readLambdaParams() ([]Binding, bool) {
 		}
 		if _, err = p.expect(RParen, "P31 Lambda"); err != nil || p.stops[p.pos] || !p.match(Arrow) {
 			p.pos = mark
-			return nil, false
+			return nil, false, nil
 		}
-		return params, true
+		return params, true, nil
 	}
 }
 

@@ -68,20 +68,65 @@ func (l *lexer) scan() {
 	l.report(l.tokens[len(l.tokens)-1], "P1-P10 lexical token", "this character has no token in the grammar")
 }
 
+// word scans a name or keyword. Names are camelCase: an underscore joining two
+// parts (`to_rna`) is reported with the camelCase spelling, and the whole word
+// stays one name token, so the parser reads on as if the name were well formed.
 func (l *lexer) word(start Position) {
 	initial := l.peek()
 	l.advance()
-	for unicode.IsLetter(l.peek()) || unicode.IsDigit(l.peek()) {
+	joined := false
+	for {
+		r := l.peek()
+		if r == '_' && isNamePart(l.runeAfterNext()) {
+			joined = true
+		} else if !isNamePart(r) {
+			break
+		}
 		l.advance()
 	}
+	text := l.source[start.Offset:l.position.Offset]
 	kind := LowerName
 	if unicode.IsUpper(initial) {
 		kind = UpperName
 	}
-	if keyword, ok := vocabulary[l.source[start.Offset:l.position.Offset]]; ok {
+	if keyword, ok := vocabulary[text]; ok && !joined {
 		kind = keyword
 	}
 	l.emit(start, kind)
+	if joined {
+		l.report(l.tokens[len(l.tokens)-1], "P1-P10 lexical token", "a name holds letters and digits only; write "+camelCase(text)+", not "+text)
+	}
+}
+
+func isNamePart(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// runeAfterNext is the rune after the one peek returns, or 0 at the end.
+func (l *lexer) runeAfterNext() rune {
+	_, width := utf8.DecodeRuneInString(l.source[l.position.Offset:])
+	next := l.position.Offset + width
+	if next >= len(l.source) {
+		return 0
+	}
+	r, _ := utf8.DecodeRuneInString(l.source[next:])
+	return r
+}
+
+// camelCase drops each joining underscore and capitalises the part after it.
+func camelCase(name string) string {
+	out := make([]rune, 0, len(name))
+	upper := false
+	for _, r := range name {
+		switch {
+		case r == '_':
+			upper = true
+		case upper:
+			out = append(out, unicode.ToUpper(r))
+			upper = false
+		default:
+			out = append(out, r)
+		}
+	}
+	return string(out)
 }
 
 func (l *lexer) punctuation(start Position) bool {
