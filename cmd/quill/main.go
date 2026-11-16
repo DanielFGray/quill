@@ -4,12 +4,18 @@
 //	quill check [-json] <entry.quill>...
 //	quill test -runtime <path> <entry.quill>...
 //	quill dump-syntax <entry.quill>
+//	quill log stats <log>
 //
 // It compiles the entry and every module it imports, found by file name beside
 // it, and writes <name>.js and <name>.js.map for each into the output directory.
 // The runtime specifier is written into each module's import as given, so it is
 // resolved from the output directory: a relative path, an absolute path, or a
 // URL the page serves. Diagnostics print as file:line:col and the exit code is 1.
+//
+// With QUILL_LOG set to a file path, every check, build and test run appends one JSON line
+// to it: the entry file, its hash, the outcome and the diagnostics. `quill log stats <log>`
+// prints the first-attempt compile rate, the median retries to compile, the files that
+// never compiled and the top first diagnostics by kind. Unset, nothing is written.
 package main
 
 import (
@@ -27,9 +33,20 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test" && os.Args[1] != "dump-syntax") {
-		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>... | quill dump-syntax <entry.quill>")
+	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test" && os.Args[1] != "dump-syntax" && os.Args[1] != "log") {
+		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>... | quill dump-syntax <entry.quill> | quill log stats <log>")
 		os.Exit(2)
+	}
+	if os.Args[1] == "log" {
+		if len(os.Args) != 4 || os.Args[2] != "stats" {
+			fmt.Fprintln(os.Stderr, "usage: quill log stats <log>")
+			os.Exit(2)
+		}
+		if err := logStats(os.Args[3], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if os.Args[1] == "dump-syntax" {
 		if len(os.Args) != 3 {
@@ -67,6 +84,9 @@ func main() {
 		}
 		results, err := checkWithConfig(flags.Args(), checker.Config{})
 		if err == nil {
+			for _, result := range results {
+				recordRun("check", result.entry, outcomeOf(result.diagnostics), result.diagnostics)
+			}
 			err = writeCheck(results, *jsonOutput, os.Stdout, os.Stderr)
 		}
 		if err != nil {
@@ -102,6 +122,7 @@ func build(entry, runtime, out string, checked, checkInt bool) error {
 		return err
 	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked, CheckInt: checkInt})
+	recordRun("build", entry, outcomeOf(result.Diagnostics), result.Diagnostics)
 	if len(result.Diagnostics) > 0 {
 		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
 	}

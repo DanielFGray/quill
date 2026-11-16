@@ -53,6 +53,7 @@ func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, e
 	}
 	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Tests: true, CheckInt: true})
 	if len(result.Diagnostics) > 0 {
+		recordRun("test", entry, outcomeRejected, result.Diagnostics)
 		return 0, fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))
 	}
 	if header {
@@ -89,11 +90,13 @@ func runEntryTests(entry, runtime string, header bool, stdout io.Writer) (int, e
 	err = cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
+		recordRun("test", entry, outcomeTestsFailed, nil)
 		return exitErr.ExitCode(), nil
 	}
 	if err != nil {
 		return 0, fmt.Errorf("quill test needs node on the PATH: %w", err)
 	}
+	recordRun("test", entry, outcomeCompiled, nil)
 	return 0, nil
 }
 
