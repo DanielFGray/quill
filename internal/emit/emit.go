@@ -3711,13 +3711,13 @@ func (e *emitter) refuseUnsupportedMatch(match *checker.Match) {
 			e.refuseMatchAt(arm.Pattern.Span, "guarded match arms")
 		}
 		if reason := unsupported(arm.Pattern, true); reason != "" {
-			e.refuseMatchAt(arm.Pattern.Span, "%s are not supported by the emitter", reason)
+			e.refuseMatchAt(arm.Pattern.Span, "%s", reason)
 		}
 	}
 }
 
 func (e *emitter) refuseMatchAt(span syntax.Span, format string, args ...any) {
-	panic(Unlowerable{Reason: fmt.Sprintf(format, args...), File: e.moduleName, Span: span})
+	panic(Unlowerable{Reason: "the JavaScript emitter cannot compile " + fmt.Sprintf(format, args...) + " in this match yet", File: e.moduleName, Span: span})
 }
 
 func isBoolMatch(arms []checker.Arm) bool {

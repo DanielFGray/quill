@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: literal-or-pattern-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: match-patterns
+-- role: must-compile
+-- note: an or-pattern whose alternatives are literals is one arm that tests the scrutinee against several values, at the root of a match and inside a constructor field.
+
+type Bracket = | Open { kind: string }
+
+classify : string -> int
+classify = c -> match c { ")" -> 0, "(" | "[" -> 1, _ -> 2 }
+
+small : int -> int
+small = n -> match n { 0 -> 0, 1 | 2 -> 1, _ -> 2 }
+
+field : Bracket -> int
+field = b -> match b { Open { kind: "(" | "[" } -> 1, Open { kind: _ } -> 0 }
+
+main = ok(classify("[") + small(2) + field(Open { kind: "(" }))

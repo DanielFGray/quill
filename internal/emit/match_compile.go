@@ -1064,15 +1064,18 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			if unionRoot || (!literalRoot && !root) {
 				return
 			}
-			e.refuseMatchAt(pattern.Span, "literal match patterns")
+			e.refuseMatchAt(pattern.Span, "literal patterns")
 		case syntax.RestPattern:
 			e.refuseMatchAt(pattern.Span, "rest subpatterns")
 		default:
-			e.refuseMatchAt(pattern.Span, "unsupported constructor subpattern")
+			e.refuseMatchAt(pattern.Span, "this subpattern")
 		}
 	}
 	for i := range match.Arms {
 		arm := &match.Arms[i]
+		if literalRoot && isLiteralOrPattern(&arm.Pattern) {
+			continue
+		}
 		if arm.Pattern.Kind == syntax.OrPattern {
 			check(&arm.Pattern, true)
 			continue
@@ -1093,7 +1096,7 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			case syntax.WildcardPattern, syntax.VariablePattern:
 				continue
 			default:
-				e.refuseMatchAt(arm.Pattern.Span, "array, wildcard, and binding patterns")
+				e.refuseMatchAt(arm.Pattern.Span, "a pattern other than an array, wildcard or binding pattern")
 			}
 		}
 		if tupleRoot {
@@ -1104,7 +1107,7 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			case syntax.WildcardPattern, syntax.VariablePattern:
 				continue
 			default:
-				e.refuseMatchAt(arm.Pattern.Span, "tuple, wildcard, and binding patterns")
+				e.refuseMatchAt(arm.Pattern.Span, "a pattern other than a tuple, wildcard or binding pattern")
 			}
 		}
 		if booleanRoot {
@@ -1115,7 +1118,7 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			case syntax.WildcardPattern, syntax.VariablePattern:
 				continue
 			default:
-				e.refuseMatchAt(arm.Pattern.Span, "boolean, wildcard, and binding patterns")
+				e.refuseMatchAt(arm.Pattern.Span, "a pattern other than a constructor, wildcard or binding pattern")
 			}
 		}
 		if literalRoot {
@@ -1123,11 +1126,11 @@ func (e *emitter) refuseUnsupportedConstructorMatch(match *checker.Match) {
 			case syntax.LiteralPattern, syntax.WildcardPattern, syntax.VariablePattern:
 				continue
 			default:
-				e.refuseMatchAt(arm.Pattern.Span, "literal, wildcard, and binding patterns")
+				e.refuseMatchAt(arm.Pattern.Span, "a pattern other than a literal, wildcard or binding pattern")
 			}
 		}
 		if arm.Pattern.Kind != syntax.ConstructorPattern && !constructorPatternIrrefutable(&arm.Pattern) {
-			e.refuseMatchAt(arm.Pattern.Span, "constructor patterns")
+			e.refuseMatchAt(arm.Pattern.Span, "a pattern other than a constructor pattern")
 		}
 		check(&arm.Pattern, true)
 	}
@@ -1142,12 +1145,34 @@ func isLiteralValueMatch(match *checker.Match) bool {
 		switch arm.Pattern.Kind {
 		case syntax.LiteralPattern:
 			sawLiteral = true
+		case syntax.OrPattern:
+			if !isLiteralOrPattern(&arm.Pattern) {
+				return false
+			}
+			sawLiteral = true
 		case syntax.WildcardPattern, syntax.VariablePattern:
 		default:
 			return false
 		}
 	}
 	return sawLiteral
+}
+
+// isLiteralOrPattern reports whether a pattern is a literal, or an or-pattern whose
+// alternatives are all literals: one arm that tests the scrutinee against several values.
+func isLiteralOrPattern(pattern *syntax.Pattern) bool {
+	switch pattern.Kind {
+	case syntax.LiteralPattern:
+		return true
+	case syntax.OrPattern:
+		for i := range pattern.Alternatives {
+			if !isLiteralOrPattern(&pattern.Alternatives[i]) {
+				return false
+			}
+		}
+		return len(pattern.Alternatives) > 0
+	}
+	return false
 }
 
 func isConstructorPattern(pattern *syntax.Pattern) bool {
