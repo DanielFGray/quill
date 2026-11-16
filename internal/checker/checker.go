@@ -888,11 +888,49 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 		// as written, refinements included.
 		if m, ok := err.(*types.MismatchError); ok {
 			m.Left, m.Right = c.u.Resolve(expected), c.u.Resolve(actual)
+			if reason, ok := c.recordForNamedRecord(expected, actual); ok {
+				m.Reason = reason
+			}
 		}
 		c.reportUnify(span, name, err.Error(), expected, actual, err)
 		return false
 	}
 	return c.decideConstantEdges(site)
+}
+
+// recordForNamedRecord is the mismatch reason for a record where a named record
+// type is expected: the sentence says what to write, because the two printed
+// types do not. A named record type is a single-constructor ADT, which is built
+// by its constructor and not by a bare record literal.
+func (c *Checker) recordForNamedRecord(expected, actual types.Type) (string, bool) {
+	if _, record := c.u.Head(actual).(types.RecordType); !record {
+		return "", false
+	}
+	app, ok := c.u.Head(expected).(types.Apply)
+	if !ok {
+		return "", false
+	}
+	// The constructor's name is its key in c.constructors, and it may differ from
+	// the type's: `type Wrapper = | Box { v: int }` is built as Box { v: ... }.
+	parent := constructorID(app.Con)
+	var conName string
+	var con constructor
+	count := 0
+	for n, k := range c.constructors {
+		if k.parent == parent {
+			conName, con, count = n, k, count+1
+		}
+	}
+	if count != 1 || c.foreignOpaque(con) || len(con.order) == 0 {
+		return "", false
+	}
+	fields := make([]string, 0, len(con.order))
+	for _, field := range con.order {
+		fields = append(fields, field+": ...")
+	}
+	name := app.Con.Name
+	return name + " is a named record type; build it as " + conName + " { " + strings.Join(fields, ", ") +
+		" }, or declare " + name + " with alias for a structural record", true
 }
 
 // flowPart is flow for one part of a literal whose expected type is known: a

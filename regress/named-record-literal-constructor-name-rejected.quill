@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: named-record-literal-constructor-name-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Wrapper is a named record type; build it as Box { v: ... }, or declare Wrapper with alias for a structural record
+-- feature: records
+-- role: must-reject
+-- note: the suggested form names the type's one constructor, which may differ from the type's own name.
+
+type Wrapper = | Box { v: int }
+
+w : Wrapper
+w = { v: 1 }

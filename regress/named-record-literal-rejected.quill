@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: named-record-literal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Robot is a named record type; build it as Robot { direction: ..., position: ... }, or declare Robot with alias for a structural record
+-- feature: records
+-- role: must-reject
+-- note: a bare record literal where a named record type is expected says what to write, the constructor form with the type's own field names, rather than only that a named type and a record do not unify (design.md#diagnostics-are-design).
+
+type Direction = | North | South
+type Robot = { direction: Direction, position: int }
+
+start : Robot
+start = { direction: North, position: 1 }
