@@ -9,6 +9,9 @@ import { Output } from "./Output";
 import { DiagnosticList, Emitted } from "./Panes";
 import { ReadmePane } from "./ReadmePane";
 import { RunControl } from "./RunControl";
+import { Section } from "./Section";
+import { loadSections, saveSections, type SectionId } from "./sections";
+import { endingView } from "./report";
 import { toLint } from "./diagnostics";
 import { examples, loadExample, type LoadedExample } from "./examples";
 import { createSelections } from "./selection";
@@ -23,14 +26,6 @@ import type { Session } from "./session";
 import { useTheme } from "./theme";
 import "./app.css";
 
-const panes = [
-  { id: "bindings", label: "Bindings" },
-  { id: "js", label: "Emitted JS" },
-  { id: "ast", label: "AST" },
-  { id: "output", label: "Output" },
-] as const;
-type PaneId = (typeof panes)[number]["id"];
-
 export function App(props: { initial: Session; runtime: AppRuntime }) {
   useTheme();
   // The workspace is built once, from the session the page opened with.
@@ -39,7 +34,17 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
     draws: () => workspace.draws(),
     mountId: "quill-frame-mount",
   });
-  const [pane, setPane] = createSignal<PaneId>("bindings");
+  const [sections, setSections] = createSignal(loadSections(() => localStorage));
+  const setOpen = (id: SectionId, open: boolean) => {
+    if (sections()[id] === open) return;
+    const next = { ...sections(), [id]: open };
+    setSections(next);
+    saveSections(() => localStorage, next);
+  };
+  const outputDigest = () => {
+    const state = runner.state();
+    return state._tag === "Finished" ? endingView(state.report.ending).headline : "not run";
+  };
   const [selectedTrace, setSelectedTrace] = createSignal<number | undefined>(undefined);
   // The open example's README as Markdown, or "" when it holds none.
   const [readme, setReadme] = createSignal("");
@@ -125,7 +130,11 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
           onRun={() => {
             setSelectedTrace(undefined);
             void runner.start();
-            setPane("output");
+            setOpen("output", true);
+            // The body mounts on the toggle, so scroll once the frame has shown it.
+            requestAnimationFrame(() =>
+              document.getElementById("section-output")?.scrollIntoView({ block: "nearest" }),
+            );
           }}
         />
       </header>
@@ -160,32 +169,14 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
           </Errored>
         </section>
         <section class="right">
-          <div class="tabs">
-            <For each={panes}>
-              {(p) => (
-                <button class={["tab", { active: pane() === p.id }]} onClick={() => setPane(p.id)}>
-                  {p.label}
-                </button>
-              )}
-            </For>
-          </div>
           <div class="pane">
-            <Errored
-              fallback={(error) => <p class="failure">The compiler failed: {String(error())}</p>}
+            <Section
+              id="output"
+              title="Output"
+              digest={outputDigest()}
+              open={sections().output}
+              onToggle={(open) => setOpen("output", open)}
             >
-              <Loading fallback={<p class="muted">Loading the compiler…</p>}>
-                <Show when={pane() === "bindings"}>
-                  <Bindings result={workspace.result()} workspace={workspace} />
-                </Show>
-                <Show when={pane() === "js"}>
-                  <Emitted result={workspace.result()} />
-                </Show>
-                <Show when={pane() === "ast"}>
-                  <Ast result={workspace.result()} workspace={workspace} />
-                </Show>
-              </Loading>
-            </Errored>
-            <Show when={pane() === "output"}>
               <div class="output-split">
                 <Output
                   runner={runner}
@@ -195,13 +186,55 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
                 />
                 <HostPane workspace={workspace} target={runner.target()} />
               </div>
-            </Show>
-            <div id="quill-frame-mount" class="drawing-frame" />
+              <div id="quill-frame-mount" class="drawing-frame" />
+            </Section>
+            <Errored
+              fallback={(error) => <p class="failure">The compiler failed: {String(error())}</p>}
+            >
+              <Loading fallback={<p class="muted">Loading the compiler…</p>}>
+                <Section
+                  id="bindings"
+                  title="Bindings"
+                  digest={bindingCount()}
+                  open={sections().bindings}
+                  onToggle={(open) => setOpen("bindings", open)}
+                >
+                  <Bindings result={workspace.result()} workspace={workspace} />
+                </Section>
+                <Section
+                  id="js"
+                  title="Emitted JS"
+                  digest={moduleCount()}
+                  open={sections().js}
+                  onToggle={(open) => setOpen("js", open)}
+                >
+                  <Emitted result={workspace.result()} />
+                </Section>
+                <Section
+                  id="ast"
+                  title="AST"
+                  open={sections().ast}
+                  onToggle={(open) => setOpen("ast", open)}
+                >
+                  <Ast result={workspace.result()} workspace={workspace} />
+                </Section>
+              </Loading>
+            </Errored>
           </div>
         </section>
       </main>
     </div>
   );
+
+  function bindingCount() {
+    const n = workspace.result().files.reduce((sum, f) => sum + f.bindings.length, 0);
+    return `${n} ${n === 1 ? "binding" : "bindings"}`;
+  }
+
+  function moduleCount() {
+    const n = workspace.result().files.filter((f) => f.emitted !== undefined).length;
+    return `${n} ${n === 1 ? "module" : "modules"}`;
+  }
 
   function activeDiagnostics() {
     const file = workspace.activeFile();
