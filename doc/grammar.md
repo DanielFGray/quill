@@ -588,6 +588,21 @@ them. The checker expands the alias where a demand or a fact names it, compared
 by name first and expanded after (design.md#implication). Both forms are names for
 the checker only and emit nothing.
 
+### A named record type is distinct
+
+```quill
+type Point = { x: int, y: int }
+
+origin : Point
+origin = Point { x: 1, y: 2 }
+```
+
+`type Point = { ... }` declares a new type, and `Point { ... }` builds a value of it.
+A record literal with the same fields, such as `{ x: 1, y: 2 }` assigned to a `Point`,
+is refused: the checker says `Point` is a named record type. `alias Pair = { x: int, y: int }`
+declares a structural record instead, and `{ x: 1, y: 2 }` is a `Pair`
+(design.md#distinct-record-types, design.md#type-aliases).
+
 ### A type declaration may take type parameters
 
 ```
@@ -1208,6 +1223,22 @@ module's declaration identities.
 
 P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 
+`Option` and `Result` are not builtins. The prelude declares them, and a file gets them
+with `import "quill/prelude"`:
+
+```quill
+import "quill/prelude"
+
+first : (Array<int>) -> Option<int>
+first = xs -> Array.get(xs, 0)
+```
+
+Without the import, the checker reports `S11: type Option is undeclared`. The import
+also brings the `Option` functions (`getOrElse`, `map`, `andThen`, `isSome`, `isNone`),
+the `Result` type with its Functor and Monad instances, and the members whose type
+names `Option`: `Array.get`, `Array.head`, `String.head`, `Int.parse`, `Int.fromFloat`
+and `Float.parse`.
+
 | name | type | note |
 |---|---|---|
 | `core.quill` | the fixed core declarations | embedded by the compiler; names resolve by declaration identity |
@@ -1218,7 +1249,29 @@ P51 is the compiler's fixed, embedded core module, `internal/syntax/core.quill`.
 | `/` `%` | `(int, int) -> int` and `(float, float) -> float` | int demands `b != 0` (design.md#int-division) |
 | `++` | `(string, string) -> string` | |
 | `==` `!=` | `(a, a) -> bool` | structural data equality; Ref cells compare by identity |
-| `<` `<=` `>` `>=` | on `int` and `float` | |
+| `<` `<=` `>` `>=` | on `int`, `float` and `string` | through the `Ord` protocol (design.md#ord); strings compare by UTF-16 code unit |
+| `String.length` | `string -> int` | |
+| `String.contains` | `(s: string, part: string) -> bool` | |
+| `String.startsWith` | `(s: string, prefix: string) -> bool` | |
+| `String.take` | `(s: string, n: int) -> string requires n >= 0` | |
+| `String.drop` | `(s: string, n: int) -> string requires n >= 0` | |
+| `String.dropEnd` | `(s: string, n: int) -> string requires n >= 0` | |
+| `String.chars` | `string -> Array<string>` | counts UTF-16 code units (design.md#string-operations) |
+| `String.lines` | `string -> Array<string>` | the newline that ends the last line is dropped |
+| `String.words` | `string -> Array<string>` | cuts at runs of whitespace and drops empty words |
+| `String.split` | `(s: string, separator: string) -> Array<string>` | |
+| `String.join` | `(parts: Array<string>, separator: string) -> string` | |
+| `String.repeat` | `(s: string, n: int) -> string requires n >= 0` | |
+| `String.padStart` | `(s: string, n: int, fill: string) -> string requires n >= 0` | pads and never cuts |
+| `String.padEnd` | `(s: string, n: int, fill: string) -> string requires n >= 0` | pads and never cuts |
+| `String.trim` | `string -> string` | |
+| `String.toUpper` | `string -> string` | |
+| `String.replace` | `(s: string, from: string, to: string) -> string` | replaces every occurrence |
+| `Int.max` | `(a: int, b: int) -> int` | |
+| `Int.min` | `(a: int, b: int) -> int` | |
+| `Int.isNumeral` | `string -> bool` | an optional minus, then decimal digits, within the safe-integer range (design.md#int-parse) |
+| `Int.fromNumeral` | `(s: string) -> int requires Int.isNumeral(s)` | the checker proves the precondition, e.g. by a `match` on `Int.isNumeral(s)` |
+| `Int.toFloat` | `int -> float` | exact (design.md#float-int-conversion) |
 | `bool` | `true` or `false` | an ADT with two nullary constructors, so it is matchable |
 
 `bool` being a two-constructor ADT is why the language has no `if`: branching is
@@ -1323,7 +1376,10 @@ The spread expression must have type `Array<a>` for the literal's element type
 | `Array.fold` | `(Array<a>, b, (b, a) -> b) -> b` | the left fold; compiles to a JavaScript loop, so its stack use does not grow with the array |
 | `Array.map` | `(Array<a>, a -> b) -> Array<b>` | a new array; nothing is changed in place |
 | `Array.length` | `Array<a> -> int` | |
-| `Array.get` | `(Array<a>, int) -> Option<a>` | `None` for an index below zero or at the length |
+| `Array.at` | `(xs: Array<a>, i: int) -> a requires 0 <= i and i < Array.length(xs)` | the checker proves the bound, so no `Option` and no run-time test |
+| `Array.flatMap` | `(Array<a>, (a, int) -> Array<b>) -> Array<b>` | the callback also receives the index |
+| `Array.get` | `(Array<a>, int) -> Option<a>` | `None` for an index below zero or at the length; from `quill/prelude` |
+| `Array.head` | `Array<a> -> Option<a>` | `None` for an empty array; from `quill/prelude` |
 
 They take the data first. There is no index syntax (design.md#no-index-syntax): reading an
 element is a match over `Array.get`, or one of the two pattern forms above, which

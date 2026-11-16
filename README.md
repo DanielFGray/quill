@@ -2,6 +2,17 @@
 
 Quill is a typed effect language that compiles to JavaScript. It takes the good parts of Effect-TS — typed errors, capabilities, structured concurrency — and puts them on a type system that expresses effect rows honestly, so the workarounds Effect needs for TypeScript become unnecessary. The compiler is written in Go, the runtime is a small JavaScript fiber scheduler, and the target is plain ES modules that run in any modern host.
 
+## A first program
+
+```quill
+import "quill/prelude"
+
+first : (Array<int>) -> Option<int>
+first = xs -> Array.get(xs, 0)
+```
+
+`Option` and `Result` come from `import "quill/prelude"`. The [grammar](doc/grammar.md#10-builtins) lists the builtin members.
+
 ## Build and test
 
 ```bash
