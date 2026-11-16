@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: type-constructor-share-name-accepted
+-- outcome: ACCEPTED
+-- feature: adt
+-- role: must-compile
+-- note: a type and a constructor of its own may share a name in the `|` form as in the record form (grammar.md S7, design.md#type-and-constructor-share-a-name); Gleam and Elm write a one-constructor type this way
+import "quill/prelude"
+
+type Position =
+  | Position { x: int, y: int }
+
+type Shape =
+  | Shape { sides: int }
+  | Circle { radius: int }
+
+sides : Shape -> int
+sides = s -> match s {
+  Shape { sides: n } -> n,
+  Circle { radius: _ } -> 0
+}
+
+test "share a name" = expect(Position { x: 1, y: 2 }.x == 1 and sides(Shape { sides: 4 }) == 4 and sides(Circle { radius: 1 }) == 0)

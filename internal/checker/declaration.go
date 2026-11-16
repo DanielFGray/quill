@@ -43,7 +43,7 @@ func declaredNames(declaration syntax.Decl) []declaredName {
 	case *syntax.TypeDecl:
 		names := []declaredName{{name: d.Name, span: d.Span, isType: true, params: d.Params, isADT: true}}
 		for _, constructor := range d.Constructors {
-			if !d.Record || constructor.Name != d.Name {
+			if constructor.Name != d.Name {
 				names = append(names, declaredName{name: constructor.Name, span: constructor.Span})
 			}
 		}

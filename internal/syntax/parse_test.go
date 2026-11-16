@@ -871,7 +871,7 @@ func TestRecordTypeDeclaresItsOwnConstructor(t *testing.T) {
 		t.Fatal(diagnostics)
 	}
 	declaration := file.Declarations[0].(*syntax.TypeDecl)
-	if !declaration.Record || len(declaration.Constructors) != 1 || declaration.Constructors[0].Name != "V4" {
+	if len(declaration.Constructors) != 1 || declaration.Constructors[0].Name != "V4" {
 		t.Fatalf("record declaration = %#v, want a V4 constructor", declaration)
 	}
 }

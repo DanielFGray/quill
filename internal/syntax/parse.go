@@ -1078,7 +1078,7 @@ func (p *parser) readTypeDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 			}
 			return &RefinedDecl{Span: span, Public: public, Name: name.Text, Params: params, Base: recordTypeFromFields(fields), Binder: binder.Text, Predicate: predicate}, nil
 		}
-		declared := &TypeDecl{Public: public, Name: name.Text, Params: params, Record: true, Constructors: []Constructor{{Span: name.Span, Name: name.Text, Fields: fields}}}
+		declared := &TypeDecl{Public: public, Name: name.Text, Params: params, Constructors: []Constructor{{Span: name.Span, Name: name.Text, Fields: fields}}}
 		if err := p.readDerives(declared); err != nil {
 			return nil, err
 		}

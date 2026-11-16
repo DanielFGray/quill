@@ -1442,7 +1442,7 @@ S6   A field pattern may contain another pattern and may match any subset of a
      constructor's fields. The rest are ignored. Every or-pattern alternative
      binds the same names at the same types.
 S7   Types, constructors, values, and service names share one flat namespace per
-     file. A record type and its own constructor may share a name; no other pair
+     file. A type and a constructor of its own may share a name; no other pair
      may. A duplicate name is an error; local values shadow top-level names.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.

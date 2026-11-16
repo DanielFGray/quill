@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: type-constructor-other-type-name-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S7: duplicate declaration
+-- feature: adt
+-- role: must-reject
+-- note: a constructor may share a name only with its own type, not with another type
+type Point = { x: int }
+
+type Shape =
+  | Point { sides: int }

@@ -259,16 +259,13 @@ type ForeignMember struct {
 // `Fiber<e, a>`'s `e` is possible. A variance annotation on P14a is a separate
 // amendment.
 type TypeDecl struct {
-	Span         Span
-	Public       bool
-	Name         string
-	Params       []types.Param
+	Span   Span
+	Public bool
+	Name   string
+	Params []types.Param
+	// Constructors may include one named for the type, as `type Name = { … }`
+	// always does; the pair shares the name (design.md#type-and-constructor-share-a-name).
 	Constructors []Constructor
-	// Record says the declaration was written as a record type, `type Name = { … }`.
-	// Its one constructor takes the type's name, so the pair shares a name (design.md#type-and-constructor-share-a-name).
-	// A type written with P15's `| Constructor` list has Record false, and S7 applies
-	// to it as to every other pair of names.
-	Record bool
 	// Opaque says the declaration was written `opaque type`: only the declaring
 	// module builds or reads the type's values, in an expression or a pattern
 	// (design.md#opaque-types).
