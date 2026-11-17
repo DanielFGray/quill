@@ -1248,7 +1248,7 @@ and `Float.parse`.
 | `ok` | `a -> Effect<{}, never, a>` | lifts a value |
 | `err` | no first-class type | a direct call infers the typed failure from its argument |
 | `expect` | no first-class type | `expect(c)` with `c: bool` has type `Effect<{}, ExpectFailed, unit>`; see S25 |
-| `Option.orFail` | `(Option<a>, Union(ρ)) -> Effect<{}, ρ, a>` | Some gives `ok(value)`, None gives `err(failure)`; the failure is a value union, so its tag joins the error row |
+| `Option.orFail` | `(Option<a>, e) -> Effect<{}, e, a>` | Some gives `ok(value)`, None gives `err(failure)`; the failure is a value union, so its tag joins the error row |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
 | `/` `%` | `(int, int) -> int` and `(float, float) -> float` | int demands `b != 0` (design.md#int-division) |
 | `++` | `(string, string) -> string` | |
