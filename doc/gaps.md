@@ -14,8 +14,6 @@ with at least one nonzero count has a line, and a kind at zero is left out.
 A change to a count fails the gate until the ledger records it.
 
 program/catalog/catalog.quill foreign-trust=9
-program/config-fallback/today.quill foreign-trust=1
-program/file_fanout/fanout.quill foreign-trust=1
 regress/assume-expression-owner-accepted.quill assume=1
 regress/assume-foreign-owned-accepted.quill assume=2
 regress/assume-layer-accepted.quill assume=1

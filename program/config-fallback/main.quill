@@ -7,7 +7,6 @@
 -- value of three kinds, taken apart by describe with a match (design.md#value-unions).
 -- The failures that remain are passed to a helper that knows only them.
 
-import foreign js global { show : int -> string as "String" }
 
 service disk : { read: string -> string }
 service codec : { port: string -> int }
@@ -48,7 +47,7 @@ withFallback = path -> match load(path) {
 
 describe : (Loaded | Defaulted | ParseError | Locked) -> string
 describe = result -> match result {
-  l : Loaded -> "port " ++ show(l.port),
+  l : Loaded -> "port " ++ Int.toString(l.port),
   d : Defaulted -> "default, no " ++ d.reason,
   rest -> explain(rest)
 }

@@ -8,7 +8,6 @@
 --   Goodbye, Ada!
 --   party size: 3
 
-import foreign js global { show : int -> string as "String" }
 
 service out : { printLine: string -> unit }
 
@@ -23,5 +22,5 @@ main = do {
   out.printLine(welcome("Ada")),
   out.printLine(welcome("Grace")),
   out.printLine(goodbye("Ada")),
-  out.printLine("party size: " ++ show(add(1, 2)))
+  out.printLine("party size: " ++ Int.toString(add(1, 2)))
 }

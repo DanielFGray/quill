@@ -1275,6 +1275,7 @@ and `Float.parse`.
 | `Int.isNumeral` | `string -> bool` | an optional minus, then decimal digits, within the safe-integer range (design.md#int-parse) |
 | `Int.fromNumeral` | `(s: string) -> int requires Int.isNumeral(s)` | the checker proves the precondition, e.g. by a `match` on `Int.isNumeral(s)` |
 | `Int.toFloat` | `int -> float` | exact (design.md#float-int-conversion) |
+| `Int.toString` | `int -> string` | the decimal numeral, with a minus when negative; the inverse of `Int.fromNumeral` |
 | `bool` | `true` or `false` | an ADT with two nullary constructors, so it is matchable |
 
 `bool` being a two-constructor ADT is why the language has no `if`: branching is

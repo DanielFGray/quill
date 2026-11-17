@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: int-to-string-accepted
+-- outcome: ACCEPTED
+-- feature: core-members
+-- role: must-compile
+-- note: Int.toString is the core int-to-numeral conversion; examples imported String from JavaScript for it before
+label : int -> string
+label = n -> "n=" ++ Int.toString(n)
+
+test "numerals" = expect(label(42) == "n=42" and Int.toString(0 - 7) == "-7" and Int.toString(0) == "0")

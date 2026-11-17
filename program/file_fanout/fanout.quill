@@ -7,7 +7,6 @@ import "quill/concurrency" {
   forEach, all, race, Bounded, Unbounded
 }
 
-import foreign js global { show : int -> string as "String" }
 
 error ReadFailed { path: string, message: string }
 error EmptyRoot { message: string }
@@ -73,8 +72,8 @@ joinNames = entries -> Array.fold(entries, "", (acc, entry) ->
 
 render : Summary -> string
 render = summary ->
-  "files=" ++ show(summary.count) ++
-  "\nbytes=" ++ show(summary.bytes) ++
+  "files=" ++ Int.toString(summary.count) ++
+  "\nbytes=" ++ Int.toString(summary.bytes) ++
   "\nnames=" ++ summary.names ++
   "\nsample=" ++ summary.sample
 

@@ -3,7 +3,6 @@
 -- union value, built by an if whose branches join; describe handles every case
 -- by name, so no catch-all binder has to be narrowed.
 
-import foreign js global { show : int -> string as "String" }
 
 service disk : { read: string -> string }
 service codec : { port: string -> int }
@@ -36,7 +35,7 @@ explain = failure -> match failure {
 
 describe : (Loaded | Defaulted | ParseError | Locked) -> string
 describe = result -> match result {
-  l : Loaded -> "port " ++ show(l.port),
+  l : Loaded -> "port " ++ Int.toString(l.port),
   d : Defaulted -> "default, no " ++ d.reason,
   p : ParseError -> explain(p),
   k : Locked -> explain(k)

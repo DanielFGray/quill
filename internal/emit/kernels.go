@@ -81,6 +81,8 @@ var coreKernels = map[checker.DeclarationID]map[string]coreKernel{
 		"parse": {"(/^-?\\d+$/.test(%[1]s) && Number.isSafeInteger(Number(%[1]s)) ? { _tag: \"Some\", value: Number(%[1]s) + 0 } : { _tag: \"None\" })", 1},
 		// Every safe int is a binary64 value, so toFloat is the value itself.
 		"toFloat": {"(%[1]s)", 1},
+		// No int is -0 and every int is safe, so String gives the plain numeral.
+		"toString": {"String(%[1]s)", 1},
 		// fromFloat is a prelude member that truncates, and answers None for the
 		// floats Float.trunc refuses: NaN fails both comparisons.
 		"fromFloat": {"(%[1]s >= -9007199254740991 && %[1]s <= 9007199254740991 ? { _tag: \"Some\", value: Math.trunc(%[1]s) + 0 } : { _tag: \"None\" })", 1},

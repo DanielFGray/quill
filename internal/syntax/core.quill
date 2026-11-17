@@ -63,7 +63,10 @@ import foreign js global {
     fromNumeral: (s: string) -> int requires Int.isNumeral(s),
     -- Every safe int is a binary64 value, so the conversion is exact
     -- (design.md#float-int-conversion).
-    toFloat: int -> float
+    toFloat: int -> float,
+    -- The decimal numeral of the int, with a minus when it is negative; the
+    -- inverse of fromNumeral.
+    toString: int -> string
   },
   -- The four conversions from float to int differ only in how they round. Each
   -- demands a float inside the safe-integer range, which also refuses NaN and the

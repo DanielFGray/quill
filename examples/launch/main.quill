@@ -8,7 +8,6 @@
 
 import "quill/prelude"
 import "quill/concurrency" { all, Unbounded }
-import foreign js global { show : int -> string as "String" }
 
 error Scrub { station: string }
 error LowTank { tank: string, level: int }
@@ -52,7 +51,7 @@ tank = (name, reading) -> match Percent.check(reading) {
 -- runs at run time.
 countdown : (t: Tick) -> Effect<{ out: { printLine: string -> unit } | r }, never, unit>
 countdown = t -> do {
-  out.printLine("T-" ++ show(t)),
+  out.printLine("T-" ++ Int.toString(t)),
   if t > 0 then countdown(t - 1) else ok(())
 }
 
@@ -61,7 +60,7 @@ launch = pad -> do {
   readings <- all({ fuel: sensors.fuel(()), oxidiser: sensors.oxidiser(()) }, { concurrency: Unbounded }),
   fuel <- tank("fuel", readings.fuel),
   oxidiser <- tank("oxidiser", readings.oxidiser),
-  out.printLine("tanks " ++ show(fuel) ++ "% and " ++ show(oxidiser) ++ "%"),
+  out.printLine("tanks " ++ Int.toString(fuel) ++ "% and " ++ Int.toString(oxidiser) ++ "%"),
   ensure(range.clear(pad), Scrub { station: "range" }),
   ensure(weather.calm(pad), Scrub { station: "weather" }),
   countdown(10),
@@ -72,6 +71,6 @@ launch = pad -> do {
 -- Every failure launch can raise is handled here: main may leave none.
 main = match launch("39A") {
   Scrub { station: s } -> out.printLine("scrub: " ++ s ++ " is no-go"),
-  LowTank { tank: t, level: l } -> out.printLine("scrub: " ++ t ++ " at " ++ show(l) ++ "%"),
-  BadReading { tank: t, reading: r } -> out.printLine("scrub: " ++ t ++ " sensor reads " ++ show(r))
+  LowTank { tank: t, level: l } -> out.printLine("scrub: " ++ t ++ " at " ++ Int.toString(l) ++ "%"),
+  BadReading { tank: t, reading: r } -> out.printLine("scrub: " ++ t ++ " sensor reads " ++ Int.toString(r))
 }

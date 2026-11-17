@@ -6,7 +6,6 @@
 --   ana notes.txt: 4
 --   bo notes.txt: denied
 
-import foreign js global { show : int -> string as "String" }
 
 error Denied { user: string, path: string }
 
@@ -55,7 +54,7 @@ measure = (user, path) -> do {
 report = (user, path) -> do {
   ensure(canRead(user, path), Denied { user: user, path: path }),
   n <- measure(user, path),
-  out.printLine(user ++ " " ++ path ++ ": " ++ show(n))
+  out.printLine(user ++ " " ++ path ++ ": " ++ Int.toString(n))
 }
 
 -- A denial is a typed failure: the checker cannot know which user the host

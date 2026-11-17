@@ -13,7 +13,7 @@
 --   lang
 --   positive
 
-import foreign js global { show : int -> string as "String", showFloat : float -> string as "String" }
+import foreign js global { showFloat : float -> string as "String" }
 
 service out : { printLine: string -> unit }
 
@@ -72,9 +72,9 @@ word = b -> match b {
 checks = (a, b, c, d, e, f) -> word(a) ++ " " ++ word(b) ++ " " ++ word(c) ++ " " ++ word(d) ++ " " ++ word(e) ++ " " ++ word(f)
 
 main = do {
-  out.printLine("sum=" ++ show(sum) ++ " diff=" ++ show(diff)),
+  out.printLine("sum=" ++ Int.toString(sum) ++ " diff=" ++ Int.toString(diff)),
   out.printLine("area=" ++ showFloat(area) ++ " ratio=" ++ showFloat(ratio)),
-  out.printLine("neg=" ++ show(neg) ++ " offset=" ++ show(offset)),
+  out.printLine("neg=" ++ Int.toString(neg) ++ " offset=" ++ Int.toString(offset)),
   out.printLine("checks: " ++ checks(eq, ne, lt, le, gt, ge)),
   out.printLine(name),
   out.printLine(verdict)
