@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: value-union-print-case-arguments-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: (Array<int> | string)
+-- feature: value-unions
+-- role: must-reject
+-- note: the diagnostic prints each case's type, so the Array case shows its type argument rather than its bare head.
+f : (Array<int> | string) -> int = v -> v
+main : Effect<{}, never, unit> = ok(())

@@ -236,7 +236,7 @@ func TestRepresentableRowsRemainReadable(t *testing.T) {
 		want string
 	}{
 		{RowExtend{}, "{ : <unknown> }"},
-		{RowCase{}, "()"},
+		{RowCase{}, "(<unknown>)"},
 		{cycle, "{ io: Io | <cycle> }"},
 		{Member("x", Int, Member("x", Bool, RowEmpty{})), "{ x: int, x: bool }"},
 	} {

@@ -1207,7 +1207,7 @@ func TestScopedErrorsMatchFirstOccurrence(t *testing.T) {
 	if !Equal(u.Resolve(tail), Case("Stop", String, RowEmpty{})) {
 		t.Fatalf("residual = %s", Print(u.Resolve(tail)))
 	}
-	if got := Print(left); got != "(Stop)" {
+	if got := Print(left); got != "(int)" {
 		t.Fatalf("display = %s", got)
 	}
 	if err := New().Unify(left, Case("Stop", String, RowVar{Name: "other"})); err == nil {

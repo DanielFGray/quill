@@ -295,7 +295,10 @@ func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) 
 			parts = append(parts, m.Label+": "+p.typeString(m.Type, precApply))
 			continue
 		}
-		parts = append(parts, m.Label)
+		// A union case prints the type it stands for, so its arguments show:
+		// Array<int> rather than the bare head Array. The label is that type's
+		// head, which the row-label diagnostics already name.
+		parts = append(parts, p.typeString(m.Type, precApply))
 	}
 	body := strings.Join(parts, layout.sep)
 	if tail != nil {

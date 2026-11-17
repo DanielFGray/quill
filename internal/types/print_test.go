@@ -54,6 +54,11 @@ func TestPrint(t *testing.T) {
 			Case("ParseError", named("ParseError"), rowVar("r")),
 			"(ParseError | r)",
 		},
+		{
+			"union case prints its type arguments, not its bare label",
+			Case("Array", ArrayOf(Int), Case("string", String, RowEmpty{})),
+			"(Array<int> | string)",
+		},
 
 		{
 			"effect over a row",
