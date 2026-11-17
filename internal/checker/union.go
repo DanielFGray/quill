@@ -283,6 +283,47 @@ func (c *Checker) joinOriginNote(sides ...types.Type) string {
 	return " (branches: " + strings.Join(parts, ", ") + ")"
 }
 
+// valueSlotRows reads a row variable in a value slot as the value union over that
+// row (design.md#value-unions). The parser reads a signature variable that fills
+// a row slot anywhere as a row variable everywhere, so `(Option<a>, e) ->
+// Effect<{}, e, a>` arrives with `e` in the argument slot; the union makes it say
+// what the inferred type of the same unsigned helper says. A variable that fills
+// no row slot is a plain type variable and stays one.
+func (c *Checker) valueSlotRows(t types.Type) types.Type {
+	var value, row func(types.Type) types.Type
+	value = func(node types.Type) types.Type {
+		switch x := node.(type) {
+		case types.RowVar:
+			return c.u.CopiedUnion(x)
+		case types.RecordType:
+			return types.Record(row(x.Row()))
+		case types.UnionType:
+			return c.u.CopiedUnion(row(x.Row()))
+		case types.Apply:
+			args := make([]types.Type, len(x.Args))
+			for i, arg := range x.Args {
+				if i < len(x.Con.Params) && x.Con.Params[i].Row {
+					args[i] = row(arg)
+				} else {
+					args[i] = value(arg)
+				}
+			}
+			return types.Apply{Con: x.Con, Args: args}
+		}
+		return c.rebuild(node, value)
+	}
+	row = func(node types.Type) types.Type {
+		switch x := node.(type) {
+		case types.RowExtend:
+			return types.Member(x.Label, value(x.Value()), row(x.Tail()))
+		case types.RowCase:
+			return types.Case(x.Label, value(x.Value()), row(x.Tail()))
+		}
+		return node
+	}
+	return value(t)
+}
+
 // union makes a union of row, reporting at span a case the row already holds
 // that Distinct refuses.
 func (c *Checker) union(span syntax.Span, name string, row types.Type) (types.UnionType, bool) {

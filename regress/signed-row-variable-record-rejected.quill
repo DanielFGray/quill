@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: signed-row-variable-record-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: value-unions
+-- role: must-reject
+-- diagnostic: has no tag at run time
+-- note: a record has no run-time test, so Distinct refuses it as the value of a row variable.
+import "quill/prelude"
+
+
+raiseIt : e -> Effect<{}, e, int>
+raiseIt = (x) -> err(x)
+
+main = do {
+  a <- raiseIt({ n: 1 }),
+  ok(a)
+}

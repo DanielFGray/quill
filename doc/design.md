@@ -523,7 +523,11 @@ primitive, `Array.isArray` for `Array`, the `_tag` of each constructor for a tag
 slot's kind chooses the meaning, as [#singleton-error-row-syntax](#singleton-error-row-syntax)
 already chooses it: `(A | B)` or bare `A | B` in a `*` slot is `Union((A | B))`; in a row
 slot it is the row. A closed union of one case is that case: `Union((B))` is `B`. The
-resolver normalises it, so `(B)` never prints in a `*` slot.
+resolver normalises it, so `(B)` never prints in a `*` slot. The same rule reads a bare
+variable: one that fills a row slot (Effect's E) is a row variable, and each of its
+occurrences in a `*` slot is `Union(e)`, so `orFail : (Option<a>, e) -> Effect<{}, e, a>`
+is the type the unsigned helper infers, and a union of no cases and only a tail prints as
+`e`. A variable that fills no row slot stays a plain type variable.
 
 **What a case may be.** A case must be told apart from every other case of its row at
 run time, by a test the emitter already makes, because

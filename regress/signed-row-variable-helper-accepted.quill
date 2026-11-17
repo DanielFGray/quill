@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: signed-row-variable-helper-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a signature variable that fills Effect's E slot is a row, and in a value slot it is the union over that row, so the signed helper is the inferred one; two call sites raise two tags.
+import "quill/prelude"
+error Gone {}
+error Late {}
+
+
+orFail : (Option<a>, e) -> Effect<{}, e, a>
+orFail = (option, failure) -> match option {
+  None -> err(failure),
+  Some { value: v } -> ok(v)
+}
+
+both : Effect<{}, (Gone | Late), int> = do {
+  a <- orFail(Some { value: 1 }, Gone {}),
+  b <- orFail(Some { value: 2 }, Late {}),
+  ok(a + b)
+}
+
+main = ok(0)

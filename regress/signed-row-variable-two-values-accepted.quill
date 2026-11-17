@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: signed-row-variable-two-values-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: two value-slot occurrences of one row variable are one union over one row, so two different error tags meet in it.
+import "quill/prelude"
+error Gone {}
+error Late {}
+
+
+f : (e, e) -> Effect<{}, e, int>
+f = (x, y) -> match 1 {
+  1 -> err(x),
+  _ -> err(y)
+}
+
+both : Effect<{}, (Gone | Late), int> = do {
+  a <- f(Gone {}, Late {}),
+  ok(a)
+}
+
+main = ok(0)

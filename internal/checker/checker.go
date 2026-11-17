@@ -2895,7 +2895,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	c.checkAliasCycles()
 	for name, signature := range c.signatures {
-		c.signatures[name] = c.expandAliases(signature)
+		c.signatures[name] = c.valueSlotRows(c.expandAliases(signature))
 		c.schemes[name] = types.Qualified{
 			Type:       c.signatures[name],
 			Predicates: c.signaturePredicates[name],
@@ -4057,7 +4057,7 @@ func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
 }
 
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
-	t = c.expandAliases(t)
+	t = c.valueSlotRows(c.expandAliases(t))
 	if err := c.u.DefaultKinds(t); err != nil {
 		c.reportUnify(span, "type", "S11: "+err.Error(), t, nil, err)
 		return
